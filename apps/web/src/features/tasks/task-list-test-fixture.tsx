@@ -182,7 +182,7 @@ export function makeUpdate(
   const { news, ...update } = overrides;
   const subject = { kind: "task", id: update.id } as const;
   return subjectUpdateSchema.parse({
-    mentionedAt: null,
+    waiting: null,
     at: NOW - 12 * 60_000,
     firstCommentId: null,
     through: 1,
@@ -232,6 +232,7 @@ export async function createSeededSession(options: {
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
+    fetch: async () => Response.json({ version: 1, phase: "open", recoveryGeneration: 1 }),
     connectWebSocket: options.connectWebSocket ?? (() => new Promise(() => undefined)),
     storage: {
       loadInitialState: async () => ({

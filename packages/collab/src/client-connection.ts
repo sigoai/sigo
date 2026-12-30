@@ -18,12 +18,15 @@ import {
 } from "./client-support.ts";
 import { createSocketMessageDispatcher } from "./client-sync-handler.ts";
 import {
+  COLLAB_CONTRACT_VERSION,
   COLLAB_ROOM_PROTOCOL,
   COLLAB_STALE_GENERATION_CLOSE_CODE,
   collabRoomPath,
 } from "./schema.ts";
 
 export interface CollabConnectionManagerOptions {
+  readonly recoveryGeneration: number;
+  readonly accountId?: string;
   readonly workspaceId: string;
   readonly roomId: string;
   readonly serviceOrigin: string;
@@ -161,7 +164,12 @@ export function createCollabConnectionManager(
       }
 
       const connectGeneration = options.getConnectGeneration();
-      const params = new URLSearchParams({ client: options.clientSessionId });
+      const params = new URLSearchParams({
+        client: options.clientSessionId,
+        ...(options.accountId && { accountId: options.accountId }),
+        collabContract: String(COLLAB_CONTRACT_VERSION),
+        recoveryGeneration: String(options.recoveryGeneration),
+      });
       if (connectGeneration !== null) {
         params.set("generation", String(connectGeneration));
       }
@@ -185,12 +193,13 @@ export function createCollabConnectionManager(
       options.setStatus("connected");
 
       ws.addEventListener("message", (event) => {
-        dispatcher.handleMessage(event.data);
+        if (activeSocket === ws && !options.isDestroyed()) dispatcher.handleMessage(event.data);
       });
 
       ws.addEventListener("close", (event) => {
-        if (activeSocket === ws) activeSocket = null;
         dispatcher.cleanup();
+        if (activeSocket !== ws) return;
+        activeSocket = null;
         if (options.isDestroyed()) return;
 
         const code = event.code ?? 1000;

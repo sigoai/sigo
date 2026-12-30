@@ -555,6 +555,23 @@ test("an overdue Schedule gets its own model turn while Main answers independent
   }
 });
 
+test("a Routine cannot ask the owner a Main question even if the model calls the tool", async () => {
+  const { close, start, requests } = await reporter();
+  try {
+    const outcome = await start();
+    await expect.poll(() => requests.length).toBe(1);
+    expect(requests[0]!.body).not.toContain("bot_ask_owner");
+    requests[0]!.reply.call("bot_ask_owner", { question: "Which project?", options: ["Atlas"] });
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests[1]!.body).toContain("This tool is unavailable in this conversation.");
+    requests[1]!.reply.send("Waiting for a project.");
+    requests[1]!.reply.finish();
+    await expect.poll(outcome).toMatchObject({ state: { kind: "reported" } });
+  } finally {
+    await close();
+  }
+});
+
 test("Routine outcomes distinguish a failed model call from a report", async () => {
   const { close, start, model } = await reporter();
   try {

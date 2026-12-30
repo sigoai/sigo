@@ -14,7 +14,7 @@ import type {
   SyncStoragePort,
 } from "@sigo/sync-client";
 
-import type { WorkspaceRole } from "../contract.ts";
+import type { WorkspaceRole, WorkspaceRecoveryStatus } from "../contract.ts";
 import type {
   WorkspaceChangeRecord,
   WorkspaceMutateInput,
@@ -80,6 +80,8 @@ export interface WorkspaceSyncOutboxPort {
 }
 
 export interface OpenWorkspaceSyncSessionOptions {
+  readonly onRecoveryStatus?: (status: WorkspaceRecoveryStatus) => void;
+  readonly onRecoveryGenerationChanged?: ((generation: number) => void) | undefined;
   readonly workspaceId: string;
   readonly serviceOrigin: string;
   /** Account confirmed by the Access lifecycle before opening browser storage. */
@@ -129,6 +131,7 @@ export interface OpenWorkspaceSyncSessionOptions {
 }
 
 export interface WorkspaceSyncSession {
+  getRecoveryGeneration?(): number;
   readonly workspaceId: string;
   /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */
   readonly localReady: Promise<void>;

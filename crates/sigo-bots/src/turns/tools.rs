@@ -183,7 +183,9 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "list_routines"
         | SEARCH_TOOLS
         | super::reply::DECIDE_REPLY => Some(ToolEffect::Read),
-        super::proposals::PROPOSE_TASK
+        super::new_bot::PROPOSE_BOT
+        | super::questions::ASK_OWNER
+        | super::proposals::PROPOSE_TASK
         | "bot_create_task"
         | "bot_dispatch_task"
         | "bot_present_result"

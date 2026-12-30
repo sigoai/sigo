@@ -14,6 +14,11 @@
       "types": "./src/schema.ts",
       "import": "./dist/schema.js"
     },
+    "./attachments": {
+      "@sigo/source": "./src/attachments.ts",
+      "types": "./src/attachments.ts",
+      "import": "./dist/attachments.js"
+    },
     "./server": {
       "@sigo/source": "./src/server.ts",
       "types": "./src/server.ts",

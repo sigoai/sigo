@@ -28,6 +28,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-blocks", title: "LocalTaskRows" },
   { id: "bot-decision-card", title: "BotDecisionCard" },
   { id: "bot-lend-card", title: "BotLendCard" },
+  { id: "bot-proposal-card", title: "BotProposalCard" },
   { id: "agent-request-card", title: "AgentRequestCard" },
   { id: "agent-request-card-answers", title: "AgentRequestCard: Answers" },
   { id: "delegated-answers", title: "DelegatedAnswers" },

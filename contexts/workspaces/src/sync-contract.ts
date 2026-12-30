@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import type { WorkspaceRole } from "./contract.ts";
+import { recoveryGenerationSchema } from "./contract/recovery.ts";
 import {
   WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,
   WORKSPACE_SYNC_CONTRACT_VERSION,
@@ -192,6 +193,7 @@ export type WorkspaceUpgradeRequired = z.infer<typeof workspaceUpgradeRequiredSc
 export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   readonly [
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"snapshot_start">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
@@ -199,30 +201,36 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"snapshot_chunk">;
       collection: z.ZodString;
       items: z.ZodArray<z.ZodUnknown>;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"snapshot_deferred">;
       collections: z.ZodArray<z.ZodString>;
       totalCount: z.ZodNumber;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"snapshot_end">;
       seq: z.ZodNumber;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"delta">;
       change: typeof workspaceChangeRecordSchema;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"caught_up">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
       role: typeof syncRoleSchema;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       type: z.ZodLiteral<"roster_updated">;
       workspaceKey: z.ZodString;
       role: typeof syncRoleSchema;
@@ -232,6 +240,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   "type"
 > = z.discriminatedUnion("type", [
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("snapshot_start"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
@@ -240,6 +249,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     totalCount: z.number().int().min(0),
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("snapshot_chunk"),
     collection: z.string().min(1),
     items: z.array(z.unknown()),
@@ -249,25 +259,30 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
    * collections, which `snapshot_start` left out of `totalCount`.
    */
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("snapshot_deferred"),
     collections: z.array(z.string().min(1)).min(1),
     totalCount: z.number().int().min(0),
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("snapshot_end"),
     seq: z.number().int().min(0),
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("delta"),
     change: workspaceChangeRecordSchema,
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("caught_up"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
     role: syncRoleSchema,
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     type: z.literal("roster_updated"),
     workspaceKey: z.string(),
     role: syncRoleSchema,
@@ -277,13 +292,16 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
 export type WorkspaceSyncEvent = z.infer<typeof workspaceSyncEventSchema>;
 
 export const workspaceSyncInputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   sinceSeq: z.ZodNumber;
 }> = z.object({
+  recoveryGeneration: recoveryGenerationSchema.optional(),
   sinceSeq: z.number().int().min(0),
 });
 export type WorkspaceSyncInput = z.infer<typeof workspaceSyncInputSchema>;
 
 export const workspacePullInputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   sinceSeq: z.ZodNumber;
   withoutDeferred: z.ZodOptional<z.ZodLiteral<true>>;
 }> = workspaceSyncInputSchema.extend({
@@ -293,10 +311,12 @@ export const workspacePullInputSchema: z.ZodObject<{
 export type WorkspacePullInput = z.infer<typeof workspacePullInputSchema>;
 
 export const workspaceMutateInputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   mutationId: z.ZodString;
   type: z.ZodString;
   payload: z.ZodUnknown;
 }> = z.object({
+  recoveryGeneration: recoveryGenerationSchema.optional(),
   mutationId: z.string().min(1).max(128),
   type: z.string().min(1).max(128),
   payload: z.unknown(),
@@ -304,12 +324,14 @@ export const workspaceMutateInputSchema: z.ZodObject<{
 export type WorkspaceMutateInput = z.infer<typeof workspaceMutateInputSchema>;
 
 export const workspaceMutateOutputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   mutationId: z.ZodString;
   seq: z.ZodNumber;
   result: z.ZodUnknown;
   changes: z.ZodArray<typeof workspaceChangeRecordSchema>;
   deduplicated: z.ZodBoolean;
 }> = z.object({
+  recoveryGeneration: recoveryGenerationSchema.optional(),
   mutationId: z.string(),
   seq: z.number().int().min(0),
   result: z.unknown(),
@@ -321,6 +343,7 @@ export type WorkspaceMutateOutput = z.infer<typeof workspaceMutateOutputSchema>;
 export const workspacePullOutputSchema: z.ZodDiscriminatedUnion<
   readonly [
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       mode: z.ZodLiteral<"delta">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
@@ -328,6 +351,7 @@ export const workspacePullOutputSchema: z.ZodDiscriminatedUnion<
       changes: z.ZodArray<typeof workspaceChangeRecordSchema>;
     }>,
     z.ZodObject<{
+      recoveryGeneration: z.ZodOptional<z.ZodNumber>;
       mode: z.ZodLiteral<"snapshot">;
       seq: z.ZodNumber;
       workspaceKey: z.ZodString;
@@ -338,6 +362,7 @@ export const workspacePullOutputSchema: z.ZodDiscriminatedUnion<
   "mode"
 > = z.discriminatedUnion("mode", [
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     mode: z.literal("delta"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
@@ -345,6 +370,7 @@ export const workspacePullOutputSchema: z.ZodDiscriminatedUnion<
     changes: z.array(workspaceChangeRecordSchema),
   }),
   z.object({
+    recoveryGeneration: recoveryGenerationSchema.optional(),
     mode: z.literal("snapshot"),
     seq: z.number().int().min(0),
     workspaceKey: z.string(),
@@ -355,17 +381,21 @@ export const workspacePullOutputSchema: z.ZodDiscriminatedUnion<
 export type WorkspacePullOutput = z.infer<typeof workspacePullOutputSchema>;
 
 export const workspaceQueryInputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   type: z.ZodString;
   payload: z.ZodUnknown;
 }> = z.object({
+  recoveryGeneration: recoveryGenerationSchema.optional(),
   type: z.string().min(1).max(128),
   payload: z.unknown(),
 });
 export type WorkspaceQueryInput = z.infer<typeof workspaceQueryInputSchema>;
 
 export const workspaceQueryOutputSchema: z.ZodObject<{
+  recoveryGeneration: z.ZodOptional<z.ZodNumber>;
   result: z.ZodUnknown;
 }> = z.object({
+  recoveryGeneration: recoveryGenerationSchema.optional(),
   result: z.unknown(),
 });
 export type WorkspaceQueryOutput = z.infer<typeof workspaceQueryOutputSchema>;

@@ -21,6 +21,7 @@ export interface BotChatScreenProps {
   readonly active: boolean;
   readonly now: number;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
+  readonly onOpenBot?: ((id: string) => void) | undefined;
   readonly onDeleted?: (() => void) | undefined;
   readonly onViewPlans?: (() => void) | undefined;
   readonly onMoveBackToLocal?: (() => void) | undefined;

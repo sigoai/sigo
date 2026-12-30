@@ -9,6 +9,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
+import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
 import {
@@ -19,8 +20,6 @@ import {
 import {
   workspaceInviteLinkSchema,
   workspaceSchema,
-  WORKSPACE_SYNC_CONTRACT_HEADER,
-  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -41,14 +40,10 @@ async function mutateTask(
   payload: object,
   mutationId: string = crypto.randomUUID(),
 ) {
-  return service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-    },
-    body: JSON.stringify({ json: { mutationId, type, payload } }),
-  });
+  return service.fetch(
+    `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
+    initialWorkspaceSyncRequest(headers, { mutationId, type, payload }),
+  );
 }
 
 test.use({ trace: "off", screenshot: "off", video: "off" });

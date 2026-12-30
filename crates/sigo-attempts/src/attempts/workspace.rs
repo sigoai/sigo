@@ -17,6 +17,7 @@ use crate::{AttemptInput, AttemptTerminal, EventId, LentTerminal, OwnerCommand};
 
 #[derive(Clone)]
 pub struct WorkspaceStart {
+    pub recovery_generation: i64,
     pub service: String,
     pub account: AccountId,
     pub workspace: WorkspaceId,
@@ -37,6 +38,8 @@ pub struct WorkspaceStarted {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct WorkspaceWrite {
+    pub recovery_generation: i64,
+    pub first_attempt_at: i64,
     pub service: String,
     pub account: AccountId,
     pub workspace: WorkspaceId,
@@ -161,8 +164,8 @@ impl TaskPort for WorkspaceTasks {
             "taskId": remote, "environmentId": environment, "workId": attempt, "outcome": outcome
         });
         tx.execute(
-            "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload)
-            VALUES (?1, ?2, 'tasks.endWork', ?3)",
+            "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
+            SELECT ?1, ?2, 'tasks.endWork', ?3, recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
             params![
                 task.as_str(),
                 Uuid::new_v4().to_string(),
@@ -340,6 +343,14 @@ impl Attempts {
                 return Err(conflict());
             }
             let attempt = if let Some(current) = work.unfinished_attempt() {
+                let original: i64 = tx.query_row(
+                    "SELECT recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
+                    [task.as_str()],
+                    |row| row.get(0),
+                )?;
+                if original != request.recovery_generation {
+                    return Err(conflict());
+                }
                 let conversation = Self::lent_conversation(tx, &task, &current.terminal)?;
                 if current.terminal != AttemptTerminal::Lent(request.terminal)
                     || conversation.as_ref() != Some(&request.conversation)
@@ -350,8 +361,8 @@ impl Attempts {
             } else {
                 let attempt = new_attempt_id();
                 tx.execute(
-                    "UPDATE attempt_workspace_tasks SET environment_id = ?2 WHERE task_id = ?1",
-                    params![task.as_str(), request.environment.as_str()],
+                    "UPDATE attempt_workspace_tasks SET environment_id = ?2, recovery_generation = ?3 WHERE task_id = ?1",
+                    params![task.as_str(), request.environment.as_str(), request.recovery_generation],
                 )?;
                 tx.execute("INSERT INTO attempt_workspace_requirements (task_id, version, title, description)
                     SELECT ?1, COALESCE(MAX(version), 0) + 1, ?2, ?3
@@ -367,9 +378,9 @@ impl Attempts {
                     "taskId": request.task, "environmentId": request.environment,
                     "agentName": request.agent, "startedAt": now
                 });
-                tx.execute("INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload)
-                    VALUES (?1, ?2, 'tasks.startWork', ?3)",
-                    params![task.as_str(), attempt.as_str(), payload.to_string()])?;
+                tx.execute("INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
+                    VALUES (?1, ?2, 'tasks.startWork', ?3, ?4)",
+                    params![task.as_str(), attempt.as_str(), payload.to_string(), request.recovery_generation])?;
                 attempt
             };
             let token = ReportToken::new();
@@ -384,16 +395,24 @@ impl Attempts {
     /// Each linked Account and Workspace has its own FIFO. A failed handoff
     /// stays at the head of its scope across restarts.
     pub async fn pending_workspace_writes(&self) -> Result<Vec<WorkspaceWrite>, AttemptsError> {
-        self.snapshot(|_, conn| {
-            let mut query = conn.prepare_cached(
-                "SELECT service, account_id, workspace_id, mutation_id, mutation, payload
-                 FROM attempt_workspace_writes JOIN attempt_workspace_tasks USING (task_id)
-                 WHERE position IN (
-                    SELECT MIN(position) FROM attempt_workspace_writes
+        // Commit the first handoff time before the Runtime can lose a Host reply.
+        self.store(|_, conn, now| {
+            const HEADS: &str = "SELECT MIN(position) FROM attempt_workspace_writes
                     JOIN attempt_workspace_tasks USING (task_id)
-                    GROUP BY service, account_id, workspace_id
-                 ) ORDER BY position",
+                    GROUP BY service, account_id, workspace_id";
+            conn.execute(
+                &format!(
+                    "UPDATE attempt_workspace_writes SET first_attempt_at=?1
+                WHERE first_attempt_at IS NULL AND position IN ({HEADS})"
+                ),
+                [now],
             )?;
+            let mut query = conn.prepare_cached(&format!(
+                "SELECT service, account_id, workspace_id, mutation_id, mutation, payload,
+                        attempt_workspace_writes.recovery_generation, first_attempt_at
+                 FROM attempt_workspace_writes JOIN attempt_workspace_tasks USING (task_id)
+                 WHERE position IN ({HEADS}) ORDER BY position"
+            ))?;
             let rows = query.query_map([], |row| {
                 Ok(WorkspaceWrite {
                     service: row.get(0)?,
@@ -402,6 +421,8 @@ impl Attempts {
                     id: sigo_store::row_id(row, 3)?,
                     mutation: row.get(4)?,
                     payload: super::evidence_rows::parsed(row, 5)?,
+                    recovery_generation: row.get(6)?,
+                    first_attempt_at: row.get(7)?,
                 })
             })?;
             Ok(rows.collect::<Result<_, _>>()?)

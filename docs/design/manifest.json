@@ -131,66 +131,6 @@
       ]
     },
     {
-      "board": "DeskCliInstall",
-      "state": {
-        "state": "menu"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "Native application menu surface",
-          "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
-          "ticket": "SIGO-697"
-        },
-        {
-          "state": {
-            "state": "menu"
-          },
-          "what": "The row reads Install sigo command and follows About and the update item.",
-          "reason": "The board was redrawn after the ticket fixed the label and the position. docs/cli.md names the menu item with the same words.",
-          "ticket": "SIGO-1201"
-        }
-      ]
-    },
-    {
-      "board": "DeskCliInstall",
-      "state": {
-        "state": "installed|error"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the command and says how to use it",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "installed|error"
-          },
-          "what": "Native result dialog surface",
-          "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
-          "ticket": "SIGO-697"
-        },
-        {
-          "state": {
-            "state": "installed|error"
-          },
-          "what": "Both results are a message box with one OK button. A taken name is reported, not replaced.",
-          "reason": "The redrawn board shows a notice, and asks before it moves the other program to the Trash. The command never touches a file it did not write, so a replacement needs a change of the CLI first.",
-          "ticket": "SIGO-1201"
-        }
-      ]
-    },
-    {
       "board": "DeskUpdateComplete",
       "state": {
         "state": "updated|ready|available|required|requiredBusy|unsynced|unsyncedOld"
@@ -3195,7 +3135,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "ios",
@@ -3814,6 +3754,58 @@
         "component": "apps/mobile/src/lending/lending-host.tsx#LendingHost"
       },
       "status": "not-started"
+    },
+    {
+      "board": "IOSTaskDetail",
+      "state": {
+        "platform": "ios",
+        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSTaskDetail",
+      "state": {
+        "platform": "android",
+        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "state": "mention|assignment|assignments|handled|private",
+        "platform": "ios"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/push-notifications.ts#decodePush"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSLockScreen",
+      "state": {
+        "state": "mention|assignment|assignments|handled|private",
+        "platform": "android"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/push-notifications.ts#decodePush"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSLockScreen",
@@ -4872,7 +4864,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "android",
@@ -10874,6 +10866,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "pending": "false",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -10909,6 +10916,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "true|false",
+            "pending": "false",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -11003,6 +11025,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -11039,6 +11076,21 @@
           "what": "The top bar has Tasks, Projects, and Documents tabs.",
           "reason": "The Designs tab destination is pending.",
           "ticket": "SIGO-726"
+        },
+        {
+          "state": {
+            "tab": "tasks|projects|documents|designs",
+            "menu": "closed",
+            "workspace": "payments",
+            "primary": "true|false",
+            "offline": "false",
+            "pending": "true",
+            "guest": "true|false",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
         }
       ]
     },
@@ -11106,7 +11158,21 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "gallery:workspace-sync-stopped",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "sync": "fine|update-required|update-downloading|update-ready|server-behind",
+            "platform": "desktop"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceBar",
@@ -11122,7 +11188,21 @@
         "component": "apps/web/src/features/tasks/workspace-sync-status.tsx#WorkspaceOfflineStatus"
       },
       "fixture": "gallery:workspace-sync-stopped",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "tab": "tasks",
+            "menu": "closed",
+            "workspace": "payments",
+            "sync": "fine|update-required|server-behind",
+            "platform": "web"
+          },
+          "what": "During recovery the switcher stays available above the status. After recovery the bar offers Review recovery.",
+          "reason": "A frozen Workspace cannot display unverifiable content. Members need an entry to review changes after it reopens.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "LabelPicker",
@@ -14967,7 +15047,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "view": "advanced|notificationsOff|neverAsks"
+        "view": "advanced|notificationsOff|neverAsks|commandTaken|commandMissing"
       },
       "platform": "desktop",
       "target": {
@@ -15871,7 +15951,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
       "fixture": "manual:verify-desktop",
@@ -15899,12 +15979,45 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
+        "state": "assignment",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignment",
+            "platform": "desktop"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1538"
+        },
+        {
+          "state": {
+            "state": "assignment",
+            "platform": "desktop"
+          },
+          "what": "An assignment in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1538"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
         "state": "document-mention",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
       "fixture": "manual:verify-desktop",
@@ -15937,7 +16050,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
@@ -15965,12 +16078,45 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
+        "state": "assignment",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Workspaces and waits in one card until opened or withdrawn",
+      "exceptions": [
+        {
+          "state": {
+            "state": "assignment",
+            "platform": "web"
+          },
+          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
+          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
+          "ticket": "SIGO-1538"
+        },
+        {
+          "state": {
+            "state": "assignment",
+            "platform": "web"
+          },
+          "what": "An assignment in a Workspace that is not open ends its first line with the name of that Workspace",
+          "reason": "`Open` leads to another Workspace, so the card says to which.",
+          "ticket": "SIGO-1538"
+        }
+      ]
+    },
+    {
+      "board": "DeskWorkspaceWaiting",
+      "state": {
         "state": "document-mention",
         "platform": "web"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
+        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-document-waiting.spec.ts#a Guest opens a Document mention and returns from the linked Task",
@@ -17139,7 +17285,18 @@
         "component": "apps/web/src/ui/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "gallery:connector-card"
+      "fixture": "gallery:connector-card",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -17200,7 +17357,18 @@
         "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ConnectorCard"
+      "fixture": "mobile-gallery:ConnectorCard",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -17261,7 +17429,18 @@
         "component": "apps/mobile/src/bots/connectors/connector-card.tsx#ConnectorCard"
       },
       "status": "partial",
-      "fixture": "mobile-gallery:ConnectorCard"
+      "fixture": "mobile-gallery:ConnectorCard",
+      "exceptions": [
+        {
+          "state": {
+            "kind": "connect",
+            "state": "open"
+          },
+          "what": "The connector card of a newly created Bot names the approved level and offers Connect on the phone as well.",
+          "reason": "The owner approved the level on the Bot proposal. Decision 0241 and rule T16 allow sign-in from that card.",
+          "ticket": "SIGO-1551"
+        }
+      ]
     },
     {
       "board": "BotDecisionCard",
@@ -17827,7 +18006,18 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions"
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+            "platform": "desktop"
+          },
+          "what": "Workspace recovery compares the restored text, the retained local draft, and the proposed result in a dialog.",
+          "reason": "Applying a saved draft requires an explicit decision based on the current authorized version.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -17948,7 +18138,18 @@
         "component": "apps/web/src/features/workspaces/versions/earlier-versions.tsx#EarlierVersions"
       },
       "status": "partial",
-      "fixture": "gallery:earlier-versions"
+      "fixture": "gallery:earlier-versions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "chosen|open|name|rename|name-now|name-failed|first|loading|slow|more|more-failed|failed|offline|update|guest|restored",
+            "platform": "web"
+          },
+          "what": "Workspace recovery compares the restored text, the retained local draft, and the proposed result in a dialog.",
+          "reason": "Applying a saved draft requires an explicit decision based on the current authorized version.",
+          "ticket": "SIGO-1529"
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -18062,7 +18263,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",
-        "state": "open|idleOpen|calm|people|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "ios",
@@ -18099,7 +18300,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "android",
-        "state": "open|idleOpen|calm|people|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "android",
@@ -18275,8 +18476,48 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        },
+        {
+          "state": {
+            "state": "declined"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        },
+        {
+          "state": {
+            "state": "replaced"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18286,8 +18527,48 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        },
+        {
+          "state": {
+            "state": "declined"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        },
+        {
+          "state": {
+            "state": "replaced"
+          },
+          "what": "The result is plain text without a chevron.",
+          "reason": "There is no new Bot to open, so the result has no link."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18297,8 +18578,34 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18308,8 +18615,34 @@
         "state": "open|onMessage|now|full|signIn|longText|outsideText|models|noModel|creating|failed|offline|created|createdElsewhere|needsSignIn|declined|replaced"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        },
+        {
+          "state": {
+            "state": "created"
+          },
+          "what": "The result repeats the proposed weekday schedule instead of a relative start time.",
+          "reason": "The shared conversation result uses the schedule agreed to on the card."
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -18321,8 +18654,11 @@
         "fresh": "none"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-proposal-in-chat.tsx#BotProposalInChat"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -18334,8 +18670,11 @@
         "fresh": "none"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/bots/bot-proposal-in-chat.tsx#BotProposalInChat"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "IOSBotChat",
@@ -18344,8 +18683,11 @@
         "state": "newBot|newBotMade|newBotOpened"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -18354,8 +18696,11 @@
         "state": "newBot|newBotMade|newBotOpened"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotProposalCard",
@@ -18365,8 +18710,27 @@
         "state": "open|longText|models|failed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18376,8 +18740,27 @@
         "state": "open|longText|models|failed"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/ui/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-proposal-card",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 212 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The Gallery shows the trigger. The open menu puts the check on the right.",
+          "reason": "The shared dropdown places selection marks after the label and opens in a portal outside the card."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18387,8 +18770,27 @@
         "state": "open|longText|models|failed"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 463 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        }
+      ]
     },
     {
       "board": "BotProposalCard",
@@ -18398,8 +18800,27 @@
         "state": "open|longText|models|failed"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-proposal-card.tsx#BotProposalCard"
+      },
+      "status": "partial",
+      "fixture": "mobile-gallery:BotProposalCard",
+      "exceptions": [
+        {
+          "state": {
+            "state": "longText"
+          },
+          "what": "The Gallery shows 600 characters of the job and marks 5 more characters. The board marks 463 more characters.",
+          "reason": "Decision 0206 sets one limit of 600 characters or 12 lines for approval on every device. Decision 0241 applies it to Create."
+        },
+        {
+          "state": {
+            "state": "models"
+          },
+          "what": "The trigger opens a system menu on iOS and a choice sheet on Android. The Gallery shows the trigger before it is pressed.",
+          "reason": "Native menus use the platform picker for accessibility and selection."
+        }
+      ]
     }
   ]
 }

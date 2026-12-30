@@ -9,13 +9,6 @@
       "h": 2560,
       "title": "Component · Sidebar and title menus"
     },
-    "DeskCliInstall.dc.html": {
-      "h": 900,
-      "title": "Desktop · Install sigo command",
-      "w": 1440,
-      "x": 13240,
-      "y": 3668
-    },
     "DeskUpdateComplete.dc.html": {
       "h": 900,
       "title": "Desktop · Update complete",
@@ -1246,6 +1239,13 @@
       "h": 900,
       "title": "Desktop · Bot Routine"
     },
+    "IOSTaskDetail.dc.html": {
+      "x": 83720,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Workspace Task"
+    },
     "IOSBotRoutine.dc.html": {
       "x": 7520,
       "y": 2464,
@@ -1544,6 +1544,7 @@
     "DeskBotChatApps.dc.html",
     "WebBotChatApps.dc.html",
     "IOSBotChatApps.dc.html",
+    "IOSTaskDetail.dc.html",
     "IOSBotRoutine.dc.html",
     "BotLarkCards.dc.html",
     "EarlierVersions.dc.html"

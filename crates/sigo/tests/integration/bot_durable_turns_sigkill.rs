@@ -1075,7 +1075,8 @@ input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult comment_issue'; then
   echo '{"type":"item.completed","item":{"type":"agent_message","text":"Comment handled."}}'
 else
-  id=$(printf '%s' "$input" | sed -n 's/.*"connectionId":"\([^"]*\)".*/\1/p')
+  # Only the Bot's grants authorize a call. The proposal catalog may list the same service.
+  id=$(printf '%s' "$input" | sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*/\1/p')
   /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
     -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connectors_call_tool","arguments":{"connectionId":"'"$id"'","toolName":"comment_issue","args":{"owner":"acme","repo":"app","issueNumber":7,"body":"Shipped"}}}}'
@@ -1235,7 +1236,8 @@ input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult list_issues'; then
   echo '{"type":"item.completed","item":{"type":"agent_message","text":"Issues handled."}}'
 else
-  id=$(printf '%s' "$input" | sed -n 's/.*"connectionId":"\([^"]*\)".*/\1/p')
+  # Only the Bot's grants authorize a call. The proposal catalog may list the same service.
+  id=$(printf '%s' "$input" | sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*/\1/p')
   /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
     -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connectors_call_tool","arguments":{"connectionId":"'"$id"'","toolName":"list_issues"}}}'

@@ -78,7 +78,7 @@ mod account_or_empty {
     }
 }
 
-fn table_exists(conn: &Connection, table_name: &str) -> bool {
+pub(crate) fn table_exists(conn: &Connection, table_name: &str) -> bool {
     conn.query_row(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?1",
         params![table_name],

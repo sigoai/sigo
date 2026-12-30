@@ -15,19 +15,16 @@ import { describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { applyMigrations, migrationFiles } from "./d1.ts";
+import { fixtureGrants } from "./grant-fixtures.ts";
+import { startService } from "./service.ts";
 import { json } from "./workspace-members-helpers.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
 describe("Workspace membership transactional side effects", () => {
   test("removal, leave, and demotion execute review, invitation, Bot, attempt, and Task effects atomically", async () => {
-    const mf = new Miniflare({
-      modules: true,
-      script: "export default { fetch() { return new Response(null); } };",
-      d1Databases: { DB: randomUUID() },
-    });
+    const mf = await startService();
     try {
-      const d1 = await mf.getD1Database("DB");
-      await applyMigrations(d1);
+      const d1 = await mf.d1();
       // Test-only D1 tables stand in for Workspace Tasks, Review Requests, Workspace Bots, Attempts, and Invitations
       // to prove WorkspaceMembershipEffects executes atomically in the same db.batch as membership writes.
       await d1.batch([
@@ -222,6 +219,7 @@ describe("Workspace membership transactional side effects", () => {
           }),
           {
             db,
+            grants: fixtureGrants(d1),
             accountId: actor.accountId,
             entitlement: alwaysAllowWorkspaceEntitlement,
             memberProfiles: (ids) => readAccountProfiles(db, ids),

@@ -57,6 +57,7 @@ export function BotChatScreen({
   active,
   now,
   onOpenTerminal,
+  onOpenBot,
   onDeleted,
   onViewPlans,
   onMoveBackToLocal,
@@ -183,6 +184,7 @@ export function BotChatScreen({
     !localTasks.failed &&
     !localTasks.tasks?.length &&
     isBotFirstMessageState({
+      responsibility: bot?.responsibility,
       items: state.items,
       activeTurn,
       hasEarlierMessages: conv.hasEarlierMessages,
@@ -231,6 +233,7 @@ export function BotChatScreen({
             conversation={conv}
             items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
             onOpenRoutine={routines.openReport}
+            onOpenBot={onOpenBot}
             cardsById={cardsById}
             now={now}
             active={active}
@@ -269,6 +272,7 @@ export function BotChatScreen({
           top={
             bot && {
               bot,
+              target: conv.outsideTarget,
               proposal: lend.proposal,
               askProblem: problemOfAsk ? problem.text : undefined,
               busy: conv.answeringCardId !== null,

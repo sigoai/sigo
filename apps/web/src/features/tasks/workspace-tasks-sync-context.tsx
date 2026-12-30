@@ -1,4 +1,4 @@
-import { persistLocalCollabMarkdown } from "@sigo/collab/client";
+import { collabScopeKey, persistLocalCollabMarkdown } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { canMutateTasks, type TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceRole } from "@sigo/workspaces/contract";
@@ -21,6 +21,7 @@ import {
   isEditableShortcutTarget,
   isTaskComposingKey,
 } from "./task-undo-stack.ts";
+import { useCollabPrefetchScope } from "./use-collab-scope.ts";
 
 // The replica keeps Tasks plus the Projects and Document titles the Command palette finds (SIGO-739).
 
@@ -138,9 +139,6 @@ function ActiveWorkspaceTasksSyncProvider({
   }
 
   const undoStackRef = useRef(createTaskUndoStack());
-  const activeCollabRoomsRef = useRef(new Set<string>());
-  const prefetchedCollabRoomsRef = useRef(new Set<string>());
-  const pendingNewTaskCollabIdsRef = useRef(new Set<string>());
   const [collabSyncTrigger, setCollabSyncTrigger] = useState(0);
 
   const workspaceId = workspace?.id ?? null;
@@ -262,12 +260,13 @@ function ActiveWorkspaceTasksSyncProvider({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [canUndo, session]);
 
-  // Reset prefetch tracking when switching Workspaces.
-  useEffect(() => {
-    prefetchedCollabRoomsRef.current.clear();
-    activeCollabRoomsRef.current.clear();
-  }, [workspaceId]);
-
+  const {
+    collabScope,
+    pendingNewTaskCollabIdsRef,
+    activeCollabRoomsRef,
+    prefetchedCollabRoomsRef,
+    setCollabRoomActive,
+  } = useCollabPrefetchScope(workspaceId);
   async function getAuthToken(): Promise<string> {
     if (!service) return "";
     return createSyncTokenProvider(service, desktopHost)();
@@ -289,15 +288,6 @@ function ActiveWorkspaceTasksSyncProvider({
     recordWorkspaceUndo,
   );
 
-  function setCollabRoomActive(roomId: string, active: boolean): void {
-    if (active) {
-      activeCollabRoomsRef.current.add(roomId);
-      prefetchedCollabRoomsRef.current.add(roomId);
-    } else {
-      activeCollabRoomsRef.current.delete(roomId);
-    }
-  }
-
   function setCollabPendingCount(roomId: string, count: number): void {
     setCollabPendingState((prev) => updateCollabPendingCounts(prev, workspaceId, roomId, count));
   }
@@ -310,7 +300,7 @@ function ActiveWorkspaceTasksSyncProvider({
     if (!workspace || descriptionMarkdown.trim().length === 0) return;
     const roomId = formatTaskDescriptionRoomId(taskId);
     const saved = await persistLocalCollabMarkdown(workspace.id, roomId, descriptionMarkdown);
-    if (!saved) return;
+    if (!saved || collabScope !== collabScopeKey(workspace.id)) return;
     pendingNewTaskCollabIdsRef.current.add(taskId);
     if (serviceOrigin) {
       addPendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);

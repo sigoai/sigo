@@ -1,4 +1,4 @@
-//! `sigo workspace unsent`: changes that an older version of Sigo queued and that were never sent
+//! `sigo workspace unsent`: paused changes and uncertain outcomes
 //! (ADR-0090). The Host daemon keeps them with their content.
 
 use std::time::Duration;
@@ -36,6 +36,8 @@ struct UnsentChange {
     mutation_type: String,
     payload: Value,
     queued_at: i64,
+    state: String,
+    recovery_generation: i64,
 }
 
 #[derive(Serialize)]
@@ -68,6 +70,8 @@ impl TryFrom<UnsentChangeEntry> for UnsentChange {
             workspace_name: entry.workspace_name,
             mutation_type: entry.mutation_type,
             queued_at: entry.queued_at,
+            recovery_generation: entry.recovery_generation,
+            state: entry.state,
         })
     }
 }
@@ -112,10 +116,10 @@ pub(crate) async fn announce_unsent(output: &mut OutputWriter<'_>) {
     match answer.map_or(0, |answer| answer.count) {
         0 => {}
         1 => output.progress(&format!(
-            "1 change from an older version of Sigo was never sent. See it with: {COMMAND}"
+            "1 paused change needs review. Check it with {COMMAND}"
         )),
         count => output.progress(&format!(
-            "{count} changes from an older version of Sigo were never sent. See them with: {COMMAND}"
+            "{count} paused changes need review. Check them with {COMMAND}"
         )),
     }
 }
@@ -246,6 +250,15 @@ fn unsent_text(changes: &[UnsentChange]) -> String {
             "  Change ID: {}",
             sanitize_display(change.mutation_id.as_str())
         ));
+        let status = match change.state.as_str() {
+            "unsent" => "Unsent",
+            "confirmed_unobserved" => "Confirmed before recovery, not yet observed",
+            _ => "Unknown outcome",
+        };
+        lines.push(format!(
+            "  {status} (generation {})",
+            change.recovery_generation
+        ));
         if let Value::Object(fields) = &change.payload {
             for (name, value) in fields {
                 push_field(&mut lines, name, value);
@@ -256,7 +269,7 @@ fn unsent_text(changes: &[UnsentChange]) -> String {
         lines.push(String::new());
     }
     lines.push(
-        "These were queued by an older version of Sigo and will not be sent. Make the changes that you still need again."
+        "Automatic retries have stopped. Check the current Workspace and any external effects before making a missing change again."
             .to_owned(),
     );
     lines.push(String::new());
@@ -297,6 +310,8 @@ mod tests {
             mutation_type: mutation_type.to_owned(),
             payload,
             queued_at: 0,
+            state: "unknown".into(),
+            recovery_generation: 1,
         }
     }
 
@@ -313,6 +328,7 @@ mod tests {
             text,
             "Task comment in Payments (PAY), 1970-01-01T00:00:00.000Z
   Change ID: m-1
+  Unknown outcome (generation 1)
   taskId: t-1
   body:
     First line
@@ -320,9 +336,10 @@ mod tests {
 
 tasks.newInV9 in Payments (PAY), 1970-01-01T00:00:00.000Z
   Change ID: m-1
+  Unknown outcome (generation 1)
   labelIds: [\"a\"]
 
-These were queued by an older version of Sigo and will not be sent. Make the changes that you still need again.
+Automatic retries have stopped. Check the current Workspace and any external effects before making a missing change again.
 
 sigo workspace unsent --discard"
         );

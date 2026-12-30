@@ -32,6 +32,13 @@ import {
   type SettledErrorAnswer,
   type SettledQuestionAnswer,
 } from "./decision-payloads.ts";
+import {
+  newBotDecisionPayloadSchema,
+  settledNewBotAnswerSchema,
+  type NewBotDecisionAnswer,
+  type NewBotDecisionPayload,
+  type SettledNewBotAnswer,
+} from "./new-bot.ts";
 
 /** Whether Retry can run the turn of this card again. */
 export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
@@ -52,7 +59,8 @@ export type BotDecisionAnswer =
   | GuardrailDecisionAnswer
   | ErrorDecisionAnswer
   | SettingDecisionAnswer
-  | ConnectorDecisionAnswer;
+  | ConnectorDecisionAnswer
+  | NewBotDecisionAnswer;
 
 export interface DecisionOrigin {
   readonly conversationId: string;
@@ -112,6 +120,11 @@ export type BotDecisionCardView = DecisionCardBase &
         readonly answer?: SettingDecisionAnswer | undefined;
       }
     | {
+        readonly kind: "new_bot";
+        readonly payload: NewBotDecisionPayload;
+        readonly answer?: SettledNewBotAnswer | undefined;
+      }
+    | {
         readonly kind: "connector";
         readonly payload: ConnectorDecisionPayload;
         readonly answer?: SettledConnectorAnswer | undefined;
@@ -169,6 +182,12 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
     }),
     z.object({
       ...decisionCardBaseFields,
+      kind: z.literal("new_bot"),
+      payload: newBotDecisionPayloadSchema,
+      answer: settledNewBotAnswerSchema.optional(),
+    }),
+    z.object({
+      ...decisionCardBaseFields,
       kind: z.literal("connector"),
       payload: connectorDecisionPayloadSchema,
       answer: settledConnectorAnswerSchema.optional(),
@@ -178,10 +197,14 @@ export const botDecisionCardViewSchema: z.ZodType<BotDecisionCardView> = z.discr
 
 /** What an open connector card says under its title. `computer` stands inside a sentence. */
 export function connectorCardText(
-  { ask, account, why }: ConnectorDecisionPayload,
+  { ask, account, why, proposalLevel }: ConnectorDecisionPayload,
   botName: string,
   computer: string,
 ): string {
+  if (proposalLevel) {
+    const level = proposalLevel === "read" ? "Read only" : "Read and write";
+    return `Sign in to give ${botName} ${level} access.`;
+  }
   if (ask === "reconnect") {
     const expired = account ? `The sign-in for ${account} expired.` : "The sign-in expired.";
     return `${expired} ${botName} goes on by itself once you are back.`;

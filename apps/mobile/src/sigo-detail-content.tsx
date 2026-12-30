@@ -39,6 +39,7 @@ export interface DetailContentProps {
       place?: TerminalPlace,
     ) => void;
   };
+  readonly onOpenBot: (id: string, environmentId: string) => void;
   /** Opens who waits next. */
   readonly onNext: (next: NextUp) => void;
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
@@ -96,6 +97,7 @@ export function DetailContent(props: DetailContentProps) {
         active={foregroundActive && entryVisible}
         now={now}
         onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
+        onOpenBot={(id) => props.onOpenBot(id, entry.ref.environmentId)}
         onDeleted={onPopDetail}
         onHome={split ? undefined : onGoToInbox}
         onNext={onNext}

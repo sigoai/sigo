@@ -176,6 +176,7 @@ function Page(props: Omit<TerminalsScreenProps, "terminals">) {
     computers,
     computersState,
     people: props.workspaceItems ?? [],
+    waitingCount: props.workspaceWaiting?.count ?? 0,
     notifications: props.workspaceNotifications ?? [],
     readAt: NOW - 2 * 60_000,
     now: NOW,

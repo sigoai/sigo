@@ -20,6 +20,7 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotProposalLine } from "./bot-proposal-card.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -60,6 +61,7 @@ export function BotChatTimeline({
   taskCards,
   onProblem,
   onOpenOutside,
+  onOpenBot,
   onOpenRoutine,
 }: {
   readonly scroll: {
@@ -76,6 +78,7 @@ export function BotChatTimeline({
   readonly taskCards: ReactNode;
   readonly onProblem: (text: string) => void;
   readonly onOpenRoutine: (selection: RoutineSelection) => void;
+  readonly onOpenBot: ((id: string) => void) | undefined;
   readonly onOpenOutside: (id: string) => void;
 }) {
   const colors = useThemeColors();
@@ -173,6 +176,14 @@ export function BotChatTimeline({
           );
         if (item.kind === "decision_card") {
           const card = cardsById.get(item.cardId);
+          if (card?.kind === "new_bot")
+            return (
+              <BotProposalLine
+                card={card}
+                device={mobileDeviceLabel().name}
+                onOpenBot={onOpenBot}
+              />
+            );
           return card ? (
             <BotDecisionCard
               key={card.id}

@@ -154,6 +154,7 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 
 const computerSnap = signal<ComputerSnapshot>({
   service: { kind: "running" },
+  commandIssue: "none",
   actionError: "",
   actionInFlight: false,
   daemonPid: 0,

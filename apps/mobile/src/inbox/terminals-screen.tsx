@@ -17,6 +17,7 @@ import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
 import { Sheet, TitleSwitcher, useSheetWith } from "../ui/index.ts";
+import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerFeeds } from "./computer-feeds.tsx";
 import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
@@ -59,6 +60,7 @@ export interface TerminalsScreenProps {
   /** The terminal that is open beside the list. */
   readonly selected?: TerminalReference | undefined;
   readonly workspaceItems?: readonly WorkspaceInboxItem[] | undefined;
+  readonly workspaceWaiting?: TaskWaiting | undefined;
   readonly workspaceNotifications?: readonly AccountNotification[] | undefined;
   readonly workspaceHandlers?: WorkspaceInboxHandlers | undefined;
   readonly computers: readonly Computer[] | undefined;
@@ -97,6 +99,7 @@ export function TerminalsScreen({
   onSearch,
   selected,
   workspaceItems = NONE,
+  workspaceWaiting,
   workspaceNotifications = NONE,
   workspaceHandlers,
 }: TerminalsScreenProps) {
@@ -286,6 +289,7 @@ export function TerminalsScreen({
             approvals={chosen ? NONE : terminals.approvals}
             onApprovalDecision={decide}
             people={chosen ? NONE : workspaceItems}
+            workspaceWaiting={chosen ? undefined : workspaceWaiting}
             onPerson={(item) => void person.present(item)}
             notifications={chosen ? NONE : workspaceNotifications}
             handlers={workspaceHandlers}

@@ -19,7 +19,12 @@ import { DOMAIN_CODES, isDaemonRpcError, type DaemonRpcClient } from "@sigo/daem
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
-import { closeServicePage, signInRequestOf, SYSTEM_BROWSER } from "./sign-in-browser.ts";
+import {
+  closeServicePage,
+  signInRequestOf,
+  SYSTEM_BROWSER,
+  type SignInRow,
+} from "./sign-in-browser.ts";
 
 /** Which page the sheet shows. */
 export type ConnectorsStep =
@@ -35,10 +40,10 @@ export type ConnectorsStep =
     }
   /** Signing in again: on the page of the service, with a code for it, or with a token. */
   | { readonly name: "browser"; readonly row: BotConnectionRow }
-  | { readonly name: "code"; readonly row: BotConnectionRow }
+  | { readonly name: "code"; readonly row: SignInRow }
   | {
       readonly name: "token";
-      readonly row: BotConnectionRow;
+      readonly row: SignInRow;
       readonly pending?: boolean;
       readonly problem?: string | undefined;
     };
@@ -81,8 +86,8 @@ export interface ConnectorsFlow {
   readonly changeLevel: (row: BotConnectionRow, level: ConnectionGrantLevel) => void;
   readonly reconnect: (row: BotConnectionRow) => void;
   readonly signedIn: (connection: ConnectionView) => void;
-  readonly chooseToken: (row: BotConnectionRow) => void;
-  readonly connectToken: (row: BotConnectionRow, token: string) => void;
+  readonly chooseToken: (row: SignInRow) => void;
+  readonly connectToken: (row: SignInRow, token: string) => void;
   readonly review: (connection: ConnectionView) => void;
   readonly allowTools: () => void;
 }
@@ -247,7 +252,7 @@ export function useConnectorsFlow({
     browser.start(request);
   }
 
-  async function connectToken(row: BotConnectionRow, token: string) {
+  async function connectToken(row: SignInRow, token: string) {
     const current = go({ name: "token", row, pending: true });
     try {
       const connection = await signInWithToken(row, token);
@@ -264,19 +269,19 @@ export function useConnectorsFlow({
   }
 
   async function signInWithToken(
-    row: BotConnectionRow,
+    row: SignInRow,
     token: string,
   ): Promise<ConnectionView | undefined> {
-    const { id, serverUrl } = row.connection;
     if (row.entry) {
       const answer = await api.connectToken.mutateAsync({
         connectorId: row.entry.id,
         token,
         botId: bot.id,
-        reconnectConnectionId: id,
+        reconnectConnectionId: row.connection?.id,
       });
       return answer.connection;
     }
+    const serverUrl = row.connection?.serverUrl;
     if (serverUrl === undefined) return undefined;
     const signIn = { method: "token", token } as const;
     const answer = await api.addMcp.mutateAsync({ serverUrl, signIn });

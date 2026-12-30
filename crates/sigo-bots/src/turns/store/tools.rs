@@ -440,7 +440,7 @@ impl TurnStore {
                     "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
                         answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
                  FROM bot_decision_cards
-                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector')
+                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question', 'connector', 'new_bot')
                  ORDER BY created_at ASC, id ASC",
                 )?;
                 let rows = stmt.query_map([], map_card_row)?;

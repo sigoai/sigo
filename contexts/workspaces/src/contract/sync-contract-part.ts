@@ -22,6 +22,8 @@ export interface WorkspaceSyncMutationContract {
 export interface WorkspaceSyncContractPart {
   /** Row schema of each synced collection, keyed by collection name. */
   readonly collections: Readonly<Record<string, z.ZodType>>;
+  /** Exported query results keyed by query type (ADR-0125). */
+  readonly queries?: Readonly<Record<string, z.ZodType>>;
   /** Mutation shapes keyed by mutation type. */
   readonly mutations: Readonly<Record<string, WorkspaceSyncMutationContract>>;
 }

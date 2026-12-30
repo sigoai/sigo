@@ -83,7 +83,7 @@ mod tests {
     /// revision 10 (ADR-0108, ADR-0122).
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [10]);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [11]);
         assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 

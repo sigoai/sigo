@@ -86,6 +86,12 @@ impl TurnEngine {
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
         }
+        if tool_name == super::new_bot::PROPOSE_BOT {
+            return self.propose_bot(bot_id, turn_id, args, tainted, kind).await;
+        }
+        if tool_name == super::questions::ASK_OWNER {
+            return self.ask_owner(bot_id, turn_id, args).await;
+        }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
         }
@@ -507,6 +513,8 @@ impl TurnEngine {
     ) -> Vec<BrainToolSpec> {
         let mut specs = self.conversation_tools(kind);
         if kind == ConversationKind::MAIN {
+            specs.push(super::questions::tool());
+            specs.push(super::new_bot::tool());
             specs.push(BrainToolSpec {
                 name: "routine_read_reports".to_owned(),
                 description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
@@ -618,6 +626,12 @@ impl TurnEngine {
                 "<connections>\nServices this Bot may use. Find a tool with {SEARCH_TOOLS}, then run it with {CALL_TOOL}. For a service that is not here, {REQUEST_CONNECTION} asks the owner for it.\n{}\n</connections>",
                 connectors.describe_connections(bot_id).await?
             ));
+            if kind == ConversationKind::MAIN {
+                sys_sections.push(format!(
+                    "Connections available for a new Bot proposal only. These do not grant this Bot access.\n{}",
+                    connectors.describe_proposal_connections().await?
+                ));
+            }
         }
         let history = mirror
             .filter(|m| !m.summary.is_empty())

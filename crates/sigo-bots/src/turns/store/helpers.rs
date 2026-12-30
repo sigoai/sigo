@@ -208,7 +208,7 @@ pub(crate) fn append_turn_message_tx(
     clippy::too_many_arguments,
     reason = "standalone decisions share the card and conversation transaction"
 )]
-pub(super) fn open_card_tx(
+pub(crate) fn open_card_tx(
     conn: &Connection,
     bot_id: &BotId,
     conversation: &ConversationId,
@@ -621,7 +621,7 @@ pub(crate) fn query_bot_cards(
     let mut stmt = conn.prepare(
         "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
             answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
-         FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, id",
+         FROM bot_decision_cards WHERE scope_id = ?1 ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
     )?;
     let rows = stmt.query_map([bot_id.as_str()], map_card_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -636,7 +636,7 @@ pub(crate) fn query_cards_by_conversation(
                 answered_by, stale_reason, created_at, updated_at, expires_at, settled_at, conversation_id
          FROM bot_decision_cards
          WHERE conversation_id = ?1
-         ORDER BY created_at ASC, id ASC",
+         ORDER BY created_at, json_extract(payload_json, '$.proposalOrder'), id",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], map_card_row)?;
     let mut out = Vec::new();

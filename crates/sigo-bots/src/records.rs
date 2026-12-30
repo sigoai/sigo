@@ -4,7 +4,7 @@ use sigo_types::id::{
     BotId, ConversationId, ConversationItemId, EnvironmentId, ReplyPartId, TurnId,
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BotAvatar {
     pub seed: u32,
     pub tone: u32,

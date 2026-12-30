@@ -119,9 +119,21 @@ impl TurnEngine {
             if matches!(source, crate::MessageSource::ChatAccount { .. }) && !card.takes_typing() {
                 return Ok(CardAnswer::Rejected {
                     reason: "trusted_device_required",
-                    detail: Some("Answer this decision on a trusted device.".to_owned()),
+                    detail: Some(
+                        if card.kind == "new_bot" {
+                            "The Bot proposal is waiting for you in Sigo."
+                        } else {
+                            "Answer this decision on a trusted device."
+                        }
+                        .to_owned(),
+                    ),
                     card: Some(card),
                 });
+            }
+            if card.kind == "new_bot" {
+                return self
+                    .answer_new_bot(card, expected_version, answer, answered_by)
+                    .await;
             }
             if card.kind == CONNECTOR_CARD_KIND {
                 return self
@@ -360,6 +372,12 @@ impl TurnEngine {
         let now_ms = self.core.now_ms();
 
         if card.payload.get("proposal").is_some() {
+            return Err(TurnCommandError::InvalidAnswer);
+        }
+
+        // A second device can still have the composer open after the first answer won.
+        // Its answer must not fall through to the ordinary message path.
+        if card.is_owner_question() && card.status != "pending" {
             return Err(TurnCommandError::InvalidAnswer);
         }
 

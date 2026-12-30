@@ -4,7 +4,7 @@ use super::WindowState;
 use super::session::Connection;
 use super::{
     AccountState, ComputerError, ComputerListing, ComputerSessionEntry, ComputerStatus,
-    ComputersManager, ComputersSnapshot, ComputersState, HeldComputers, PendingRemoval,
+    ComputersManager, ComputersSnapshot, HeldComputers, PendingRemoval,
 };
 use sigo_environment_client::{
     ComputerOrigin, EnvironmentClient, EnvironmentDevicesInfo, EnvironmentInbox, ReachableComputer,
@@ -15,61 +15,62 @@ use sigo_types::id::{DeviceId, EnvironmentId};
 use std::collections::BTreeMap;
 
 impl ComputersManager {
-    pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ComputerError> {
+    /// Lists the local Host as this computer from what it says itself. The Service only adds to it,
+    /// so its Bots show without waiting for an answer of the Service.
+    pub(super) async fn list_this_computer(&self) -> Option<EnvironmentId> {
         let account = self.inner.port.account();
-        let signed_in = account.phase == AccountState::SignedIn;
-        let local_env = self.inner.port.local_environment();
-        let local_catalog = if let Some(ref env) = local_env {
-            env.get_catalog().await.ok()
-        } else {
-            None
-        };
-        let local_inbox = if let Some(ref env) = local_env {
-            env.get_inbox().await.unwrap_or_default()
-        } else {
-            EnvironmentInbox::default()
-        };
-        let local_env_id = local_catalog
+        let env = self.inner.port.local_environment()?;
+        let catalog = env.get_catalog().await.ok();
+        let inbox = env.get_inbox().await.unwrap_or_default();
+        let id = catalog
             .as_ref()
-            .map(|c| c.environment_id.clone())
-            .or_else(|| local_env.as_ref()?.snapshot().environment_id);
-
-        let unlisted_local = |state: &mut ComputersState, id: &EnvironmentId| {
-            let name = local_catalog
+            .map(|catalog| catalog.environment_id.clone())
+            .or_else(|| env.snapshot().environment_id)?;
+        if account != self.inner.port.account() {
+            return Some(id);
+        }
+        {
+            let mut state = self.state();
+            if state.listing == ComputerListing::Revoking {
+                return Some(id);
+            }
+            let name = catalog
                 .as_ref()
-                .map(|c| c.name.as_str())
+                .map(|catalog| catalog.name.as_str())
                 .filter(|name| !name.is_empty())
                 .unwrap_or("This computer");
             let entry = state.computers.entry(id.clone()).or_insert_with(|| {
                 ComputerSessionEntry::new(id.clone(), name.to_owned(), ComputerOrigin::Local)
             });
             entry.origin = ComputerOrigin::Local;
-            if !signed_in {
+            entry.access = RemoteAccess::Online;
+            // Signed in, the name in the account wins.
+            if account.phase != AccountState::SignedIn {
                 name.clone_into(&mut entry.name);
-                entry.access = RemoteAccess::Online;
             }
-            if let Some(client) = &local_env {
-                entry.connection.attach(client.clone());
+            entry.connection.attach(env);
+            if catalog.is_some() {
+                entry.catalog = catalog;
             }
-            if local_catalog.is_some() {
-                entry.catalog.clone_from(&local_catalog);
-            }
-            entry.inbox.clone_from(&local_inbox);
-        };
+            entry.inbox = inbox;
+        }
+        self.publish_snapshot();
+        Some(id)
+    }
 
+    pub async fn refresh_computers(&self) -> Result<ComputersSnapshot, ComputerError> {
+        let account = self.inner.port.account();
+        let local_env_id = self.list_this_computer().await;
         if account != self.inner.port.account() {
             return Ok(self.snapshot());
         }
-        if !signed_in {
+        if account.phase != AccountState::SignedIn {
             {
                 let mut state = self.state();
                 if state.listing == ComputerListing::Revoking {
                     return Ok(self.snapshot());
                 }
                 state.listing = ComputerListing::SignedOut;
-                if let Some(id) = local_env_id.as_ref() {
-                    unlisted_local(&mut state, id);
-                }
             }
             return Ok(self.publish_snapshot());
         }
@@ -145,10 +146,6 @@ impl ComputersManager {
                 }
             }
 
-            // Ensure local computer is present even if not yet linked on Service.
-            if let Some(id) = local_env_id.as_ref().filter(|id| !listed_ids.contains(*id)) {
-                unlisted_local(&mut state, id);
-            }
             for env_info in &listed.environments {
                 let is_self = local_env_id.as_ref() == Some(&env_info.id);
                 let entry = state
@@ -179,14 +176,6 @@ impl ComputersManager {
                 entry.latency_ms = env_info.latency_ms;
                 entry.generation = env_info.generation.clone().unwrap_or_default();
                 if is_self {
-                    entry.access = RemoteAccess::Online;
-                    if let Some(client) = &local_env {
-                        entry.connection.attach(client.clone());
-                    }
-                    if local_catalog.is_some() {
-                        entry.catalog.clone_from(&local_catalog);
-                    }
-                    entry.inbox.clone_from(&local_inbox);
                     continue;
                 }
                 let connects = env_info.online && (shows_development || !entry.development);

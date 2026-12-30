@@ -39,6 +39,7 @@ import { rememberOpened } from "./storage/preferences-storage.ts";
 import { TasksScreen } from "./tasks/tasks-screen.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
 import { useSheet, type HomeTabKey, type SideMenuMethods } from "./ui/index.ts";
+import type { TaskTarget } from "./workspaces/task-waiting.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
@@ -72,6 +73,7 @@ export function HomeTabs({
   onExpired,
   activeWorkspace,
   onWorkspaceJoined,
+  onOpenTask,
   onOpenWorkspaceJoin,
   onActiveWorkspaceRemoved,
 }: {
@@ -107,6 +109,7 @@ export function HomeTabs({
   /** Currently active Workspace in this mobile session; triggers removed state when access is revoked. */
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
   onWorkspaceJoined?: ((workspace: Workspace) => void) | undefined;
+  onOpenTask?: ((target: TaskTarget) => void) | undefined;
   onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
@@ -159,6 +162,7 @@ export function HomeTabs({
   const now = useNow();
   const {
     items: workspaceItems,
+    waiting,
     notifications: workspaceNotifications,
     handlers: workspaceHandlers,
     refetch: refetchContainers,
@@ -168,6 +172,7 @@ export function HomeTabs({
     now,
     activeContainer: activeWorkspace,
     onJoined: onWorkspaceJoined,
+    onOpenTask,
     onOpenJoin: onOpenWorkspaceJoin,
     onRemoved: onActiveWorkspaceRemoved,
   });
@@ -245,6 +250,7 @@ export function HomeTabs({
     computers: own,
     computersState,
     people: workspaceItems,
+    waitingCount: waiting.count,
     notifications: workspaceNotifications,
     readAt,
     now,
@@ -293,7 +299,10 @@ export function HomeTabs({
           tab={tab}
           onTab={onTab}
           counts={{
-            inbox: accountInboxView(inboxes, { kind: "all" }).attention + workspaceItems.length,
+            inbox:
+              accountInboxView(inboxes, { kind: "all" }).attention +
+              workspaceItems.length +
+              waiting.count,
             bots: botsThatWait(accountBots.entries),
           }}
           pages={{
@@ -319,6 +328,7 @@ export function HomeTabs({
                 split={split}
                 onSearch={onSearch}
                 workspaceItems={workspaceItems}
+                workspaceWaiting={waiting}
                 workspaceNotifications={workspaceNotifications}
                 workspaceHandlers={workspaceHandlers}
               />

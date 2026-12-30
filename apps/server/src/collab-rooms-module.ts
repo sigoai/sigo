@@ -15,25 +15,46 @@ import type { SqliteStore } from "@sigo/sqlite-store";
 import type { WorkspaceContentModule } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
+import {
+  collectWorkspaceFile,
+  fileIdentity,
+  putImmutableFile,
+  type FileArchive,
+} from "./workspace-files.ts";
 
 // Bridges `WorkspaceStore` lifecycle hooks and its `ws_rooms` registry to `CollabRoom` Durable Objects,
 // and owns the `collab_revisions` table + R2 overflow cleanup (ADR-0060).
 // Never imports `@sigo/tasks/*` or `yjs`.
 
-export function createR2CollabBlobStorage(bucket: R2Bucket): CollabBlobStoragePort {
+export function createR2CollabBlobStorage(
+  bucket: R2Bucket,
+  archive: FileArchive | "purge" | undefined,
+  owner: () => string | undefined,
+): CollabBlobStoragePort {
+  function verifyOwner(key: string) {
+    if (fileIdentity(key).workspaceId !== owner()) throw new Error("Workspace file owner mismatch");
+  }
   return {
     async put(key, value) {
-      await bucket.put(key, value, {
-        httpMetadata: { contentType: "application/json" },
-      });
+      verifyOwner(key);
+      await putImmutableFile(
+        bucket,
+        key,
+        new TextEncoder().encode(value).slice().buffer,
+        archive === "purge" ? undefined : archive,
+        "application/json",
+      );
     },
     async get(key) {
+      verifyOwner(key);
       const object = await bucket.get(key);
       if (!object) return null;
       return object.text();
     },
-    async delete(key) {
-      await bucket.delete(key);
+    async delete(key, eligible) {
+      verifyOwner(key);
+      if (archive === "purge") await bucket.delete(key);
+      else await collectWorkspaceFile(bucket, key, archive, eligible);
     },
   };
 }
@@ -45,27 +66,37 @@ export const COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER = "collab:attachment-sweep";
 
 export function createCollabRevisionStore(
   store: SqliteStore,
-  cloudStorage?: R2Bucket,
+  cloudStorage: R2Bucket | undefined,
+  archive: FileArchive | "purge" | undefined,
+  owner: () => string | undefined,
 ): CollabRevisionStore {
   return new CollabRevisionStore(store, {
     skipMigrations: true,
-    ...(cloudStorage !== undefined && { blobStorage: createR2CollabBlobStorage(cloudStorage) }),
+    ...(cloudStorage !== undefined && {
+      blobStorage: createR2CollabBlobStorage(cloudStorage, archive, owner),
+    }),
   });
 }
 
 export function createCollabAttachmentRefStore(
   store: SqliteStore,
-  cloudStorage?: R2Bucket,
+  cloudStorage: R2Bucket | undefined,
+  archive: FileArchive | "purge" | undefined,
+  owner: () => string | undefined,
 ): CollabAttachmentRefStore {
   return new CollabAttachmentRefStore(store, {
     skipMigrations: true,
-    ...(cloudStorage !== undefined && { blobStorage: createR2CollabBlobStorage(cloudStorage) }),
+    ...(cloudStorage !== undefined && {
+      blobStorage: createR2CollabBlobStorage(cloudStorage, archive, owner),
+    }),
   });
 }
 
 export function createCollabRoomsWorkspaceModule(deps: {
+  readonly bindingId?: string | undefined;
   readonly collabRooms: DurableObjectNamespace<CollabRoom>;
   readonly cloudStorage?: R2Bucket | undefined;
+  readonly archive?: FileArchive | undefined;
 }): WorkspaceContentModule {
   const { collabRooms, cloudStorage } = deps;
 
@@ -78,7 +109,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .disconnectMember(event.accountId, "member_removed"),
           ),
         );
@@ -89,7 +120,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .updateMemberRole(event.accountId, event.nextRole),
           ),
         );
@@ -107,7 +138,9 @@ export function createCollabRoomsWorkspaceModule(deps: {
           await Promise.allSettled(
             rooms.map((room) =>
               collabRooms
-                .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+                .getByName(
+                  formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId),
+                )
                 .setEntityDeleted(true),
             ),
           );
@@ -116,7 +149,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .closeAllConnections("entity_deleted"),
           ),
         );
@@ -132,7 +165,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .setEntityDeleted(false),
           ),
         );
@@ -146,7 +179,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         const results = await Promise.allSettled(
           rooms.map(async (room) => {
             await collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .purgeStorage();
             ctx.rooms.unregister(room.roomId);
           }),
@@ -156,10 +189,20 @@ export function createCollabRoomsWorkspaceModule(deps: {
         );
         if (failures.length > 0)
           throw new AggregateError(failures, "Could not purge entity rooms.");
-        const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
+        const revisions = createCollabRevisionStore(
+          ctx.store,
+          cloudStorage,
+          deps.archive,
+          () => ctx.workspaceId,
+        );
         await revisions.purgeEntityRevisions(event.entityType, event.entityId);
         if (!revisions.hasRevisionWork()) await ctx.cancelAlarm(REVISION_SWEEP);
-        const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+        const attachmentRefs = createCollabAttachmentRefStore(
+          ctx.store,
+          cloudStorage,
+          deps.archive,
+          () => ctx.workspaceId,
+        );
         attachmentRefs.clearEntityAttachmentRefs(event.entityType, event.entityId);
       },
 
@@ -168,7 +211,7 @@ export function createCollabRoomsWorkspaceModule(deps: {
         await Promise.allSettled(
           rooms.map((room) =>
             collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
               .closeAllConnections("workspace_deleted"),
           ),
         );
@@ -176,30 +219,50 @@ export function createCollabRoomsWorkspaceModule(deps: {
 
       async onWorkspacePurged(ctx) {
         const rooms = ctx.rooms.list();
-        await Promise.allSettled(
-          rooms.map((room) =>
-            collabRooms
-              .getByName(formatCollabRoomObjectName(ctx.workspaceId, room.roomId))
-              .purgeStorage(),
-          ),
+        const results = await Promise.allSettled(
+          rooms.map(async (room) => {
+            await collabRooms
+              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
+              .purgeStorage();
+            ctx.rooms.unregister(room.roomId);
+          }),
         );
-        const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
+        const failures = results.flatMap((result) =>
+          result.status === "rejected" ? [result.reason] : [],
+        );
+        if (failures.length) throw new AggregateError(failures, "Could not purge Workspace rooms.");
+        const revisions = createCollabRevisionStore(
+          ctx.store,
+          cloudStorage,
+          "purge",
+          () => ctx.workspaceId,
+        );
         await revisions.purgeAllRevisions();
-        const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+        const attachmentRefs = createCollabAttachmentRefStore(
+          ctx.store,
+          cloudStorage,
+          deps.archive,
+          () => ctx.workspaceId,
+        );
         attachmentRefs.purgeAll();
         if (cloudStorage) {
-          const prefix = workspaceAttachmentR2Prefix(ctx.workspaceId);
-          let cursor: string | undefined;
-          for (;;) {
-            const listed = await cloudStorage.list({
-              prefix,
-              ...(cursor !== undefined && { cursor }),
-            });
-            if (listed.objects.length > 0) {
-              await cloudStorage.delete(listed.objects.map((object) => object.key));
+          // Include abandoned writes that never reached a revision row.
+          for (const prefix of [
+            workspaceAttachmentR2Prefix(ctx.workspaceId),
+            `workspaces/${ctx.workspaceId}/revisions/`,
+          ]) {
+            let cursor: string | undefined;
+            for (;;) {
+              const listed = await cloudStorage.list({
+                prefix,
+                ...(cursor !== undefined && { cursor }),
+              });
+              if (listed.objects.length > 0) {
+                await cloudStorage.delete(listed.objects.map((object) => object.key));
+              }
+              if (!listed.truncated || !listed.cursor) break;
+              cursor = listed.cursor;
             }
-            if (!listed.truncated || !listed.cursor) break;
-            cursor = listed.cursor;
           }
         }
       },
@@ -215,7 +278,12 @@ export function createCollabRoomsWorkspaceModule(deps: {
 
     async onAlarm(ctx) {
       if (!ctx.store.get("SELECT 1 FROM ws_alarms WHERE owner=?", REVISION_SWEEP)) {
-        const revisions = createCollabRevisionStore(ctx.store, cloudStorage);
+        const revisions = createCollabRevisionStore(
+          ctx.store,
+          cloudStorage,
+          deps.archive,
+          () => ctx.workspaceId,
+        );
         if (revisions.hasRevisionWork()) {
           let delay = 60_000;
           try {
@@ -231,17 +299,25 @@ export function createCollabRoomsWorkspaceModule(deps: {
         COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
       );
       if (pendingSweep) return;
-      const attachmentRefs = createCollabAttachmentRefStore(ctx.store, cloudStorage);
+      const attachmentRefs = createCollabAttachmentRefStore(
+        ctx.store,
+        cloudStorage,
+        deps.archive,
+        () => ctx.workspaceId,
+      );
       if (!attachmentRefs.hasRefs()) return;
-      await attachmentRefs.sweepUnreferenced({
-        workspaceId: ctx.workspaceId,
-        now: ctx.now,
-      });
-      if (attachmentRefs.hasRefs()) {
-        await ctx.scheduleAlarm(
-          COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
-          ctx.now + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
-        );
+      try {
+        await attachmentRefs.sweepUnreferenced({
+          workspaceId: ctx.workspaceId,
+          now: ctx.now,
+        });
+      } finally {
+        if (attachmentRefs.hasRefs()) {
+          await ctx.scheduleAlarm(
+            COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+            ctx.now + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+          );
+        }
       }
     },
   };

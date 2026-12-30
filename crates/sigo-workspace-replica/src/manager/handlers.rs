@@ -112,7 +112,7 @@ impl WorkspaceReplicaManager {
         account: &AccountId,
         workspace: &WorkspaceId,
         task: &TaskId,
-    ) -> Result<crate::TaskRow, sigo_types::error::DomainError> {
+    ) -> Result<(crate::TaskRow, i64), sigo_types::error::DomainError> {
         use sigo_types::error::{DomainError, ErrorKind, codes};
         let refusal = |message: String, next: String| {
             DomainError::new(
@@ -128,6 +128,10 @@ impl WorkspaceReplicaManager {
         }
         self.ensure_workspace_fresh(&store, &credential, &guard.key, workspace)
             .await?;
+        let generation = store
+            .generation(&credential.scope, workspace)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let view = store
             .read_task_view(&credential.scope, workspace, None, Some(task))
             .await
@@ -184,7 +188,10 @@ impl WorkspaceReplicaManager {
                 format!("Ask {name} to reassign the Task first."),
             ));
         }
-        Ok(view.task)
+        if store.generation(&credential.scope, workspace).await.ok() != Some(generation) {
+            return Err(ReplicaError::unavailable_workspace().into());
+        }
+        Ok((view.task, generation))
     }
 
     /// The Runtime hands off public work mutations only. A replay after a lost
@@ -195,6 +202,8 @@ impl WorkspaceReplicaManager {
         account: &AccountId,
         workspace: &WorkspaceId,
         mutation: ReplicaMutation,
+        recovery_generation: i64,
+        first_attempt_at: i64,
     ) -> Result<(), ReplicaError> {
         validate_replica_mutation(&mutation)
             .map_err(|_| ReplicaError::usage("Invalid Task work mutation."))?;
@@ -207,7 +216,13 @@ impl WorkspaceReplicaManager {
         let credential = self.work_credential(service, account).await?;
         let store = self.ensure_store().await?;
         match store
-            .enqueue(&credential.scope, workspace, mutation)
+            .enqueue_with_origin(
+                &credential.scope,
+                workspace,
+                mutation,
+                recovery_generation,
+                Some(first_attempt_at),
+            )
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?
         {
@@ -426,6 +441,7 @@ impl WorkspaceReplicaManager {
         req: WorkspaceQuery,
         mutation: Result<ReplicaMutation, ReplicaError>,
         wait: bool,
+        generation: i64,
     ) -> Result<Option<serde_json::Value>, ReplicaError> {
         let WorkspaceQuery {
             credential: cred,
@@ -462,6 +478,12 @@ impl WorkspaceReplicaManager {
         // A submitted write survives RPC cancellation. Keep its scope and wake the
         // sender in the same tracked task, even if the caller no longer awaits its reply.
         let manager = self.clone();
+        if generation <= 0 {
+            return Err(crate::error::SyncContractMismatch {
+                required_version: Some(sigo_service_client::WORKSPACE_SYNC_CONTRACT_VERSION),
+            }
+            .into());
+        }
         let write_store = store.clone();
         let writer = credential.clone();
         let workspace = workspace_id.clone();
@@ -470,7 +492,7 @@ impl WorkspaceReplicaManager {
             .tasks
             .spawn(async move {
                 match write_store
-                    .enqueue(&writer.scope, &workspace, mutation)
+                    .enqueue_with_origin(&writer.scope, &workspace, mutation, generation, None)
                     .await
                     .map_err(|err| ReplicaError::failed(err.to_string()))?
                 {
@@ -514,8 +536,8 @@ impl WorkspaceReplicaManager {
                         if code == "sign_in_required" {
                             return Err(ReplicaError::sign_in_required());
                         }
-                        let msg = if code == "unconfirmed" {
-                            "The previous write could not be confirmed safely. Check current data before retrying.".to_owned()
+                        let msg = if matches!(code.as_str(), "unconfirmed" | "paused") {
+                            "Delivery paused. Use sigo workspace unsent and check current data before retrying.".to_owned()
                         } else {
                             message.unwrap_or_else(|| {
                                 "The Service rejected the Workspace write. Check the inputs and current data.".to_owned()
@@ -568,10 +590,9 @@ impl WorkspaceReplicaManager {
                 if outbox_finished {
                     outbox_cancel = None;
                     if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
-                        // The Service refused it before applying anything. Reporting a failure while
-                        // keeping it queued would let it apply later without the caller knowing.
+                        // Keep the request available for review, outside automatic delivery.
                         store
-                            .discard_pending(&credential.scope, &workspace_id, &mutation_id)
+                            .pause_pending(&credential.scope, &workspace_id, &mutation_id)
                             .await
                             .map_err(|err| ReplicaError::failed(err.to_string()))?;
                         return Err(mismatch.into());
@@ -595,8 +616,10 @@ impl WorkspaceReplicaManager {
         &self,
         cred: Credential,
     ) -> Result<Vec<UnsentChange>, ReplicaError> {
-        let (store, credential, _guard) = self
+        let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
+            .await?;
+        self.ensure_catalog_fresh(&store, &credential, &guard.key)
             .await?;
         store
             .unsent_changes(&credential.scope)

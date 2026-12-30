@@ -18,6 +18,7 @@ pub(crate) use helpers::*;
 pub(crate) use machine::load_conversation_state_conn;
 pub(super) use outside::outside_reply;
 pub(crate) use turns::context_tainted_conn;
+pub(super) use turns::insert_quiet_turn_tx;
 pub use types::*;
 
 use crate::records::{BotConversationItem, BotSummary};

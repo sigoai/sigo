@@ -143,7 +143,7 @@ function markerKey(scope: AccessScopeCleanup) {
   return `${markerPrefix}${scope.kind}.${scopeId}`;
 }
 
-function bearerReceipt(bearer: string): string {
+export function bearerReceipt(bearer: string): string {
   return bytesToHex(sha256(new TextEncoder().encode(bearer)));
 }
 

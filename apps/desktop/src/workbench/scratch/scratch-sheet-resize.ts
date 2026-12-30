@@ -1,4 +1,4 @@
-import { type Accessor, effect, signal } from "nsh";
+import { type Accessor, type AnimatedNode, createAnimatedValue, effect, signal } from "nsh";
 import type { ScratchSnapshot } from "sigo-native";
 
 import {
@@ -21,59 +21,44 @@ export interface ScratchSheetResizeInput {
 
 /** Drag/keyboard resize state; commits only the sheet height and never resizes layout panes. */
 export function createScratchSheetResize(input: ScratchSheetResizeInput) {
-  const dragHeight = signal<number | null>(null);
+  const panY = createAnimatedValue(0);
+  const drag = signal<{ startHeight: number; offset: AnimatedNode; tail: number } | null>(null);
   const pendingHeight = signal<number | null>(null);
-  const resizing = signal(false);
-  const panStartY = signal(0);
-  const panStartHeight = signal(0);
 
   const commitHeight = (innerHeight: number) => {
     const bounds = input.grid();
     if (!bounds) return;
     const clamped = clampScratchInnerHeight(innerHeight, bounds.height);
     pendingHeight.set(clamped);
-    dragHeight.set(null);
     input.onCommit(clamped);
   };
 
-  const handlePanStart = (event: { readonly origin: { readonly y: number } }) => {
+  const handlePanStart = () => {
     const bounds = input.grid();
-    if (!bounds || input.exiting()) return;
-    resizing.set(true);
-    panStartY.set(event.origin.y);
-    const startHeight = resolveScratchInnerHeight(input.display(), bounds.height);
-    panStartHeight.set(startHeight);
-    dragHeight.set(startHeight);
-  };
-
-  const handleMouseMove = (event: { readonly pagePosition: { readonly y: number } }) => {
-    if (!resizing()) return;
-    const bounds = input.grid();
-    if (!bounds) return;
-    dragHeight.set(
-      clampScratchInnerHeight(
-        panStartHeight() - (event.pagePosition.y - panStartY()),
-        bounds.height,
-      ),
-    );
+    if (!bounds || input.exiting() || input.display().zoomed) return;
+    const startHeight =
+      pendingHeight() ?? resolveScratchInnerHeight(input.display(), bounds.height);
+    const min = scratchHeightMin(bounds.height);
+    const max = scratchHeightMax(bounds.height);
+    if (min === max) return;
+    // The native pan tracks the pointer outside the handle. Move the sheet over a clipped
+    // tail so the terminal keeps its grid until release.
+    const range = [startHeight - max, startHeight - min];
+    drag.set({
+      startHeight,
+      offset: panY.interpolate({ inputRange: range, outputRange: range }),
+      tail: max - startHeight,
+    });
   };
 
   const handlePanEnd = (event: {
     readonly cancelled: boolean;
     readonly translation: { readonly y: number };
   }) => {
-    if (!resizing()) return;
-    resizing.set(false);
-    if (event.cancelled) {
-      dragHeight.set(null);
-      return;
-    }
-    const bounds = input.grid();
-    if (!bounds) {
-      dragHeight.set(null);
-      return;
-    }
-    commitHeight(panStartHeight() - event.translation.y);
+    const current = drag();
+    drag.set(null);
+    panY.set(0);
+    if (current && !event.cancelled) commitHeight(current.startHeight - event.translation.y);
   };
 
   const handleResizeKeyDown = (event: {
@@ -101,11 +86,10 @@ export function createScratchSheetResize(input: ScratchSheetResizeInput) {
   });
 
   return {
-    dragHeight,
+    drag,
+    panY,
     pendingHeight,
-    resizing,
     handlePanStart,
-    handleMouseMove,
     handlePanEnd,
     handleResizeKeyDown,
   };

@@ -1,7 +1,11 @@
 use super::*;
 use sigo_environment_client::{
-    ComputerOrigin, EnvironmentConnectionSnapshot, RemoteAccess, VersionMismatchInfo,
+    ChannelError, ComputerOrigin, EnvironmentClient, EnvironmentConnectionSnapshot, FakeHost,
+    RelayAccountPort, RemoteAccess, VersionMismatchInfo, WindowDemand,
 };
+use sigo_service_client::{ReportedEnvironmentOrigin, ServiceOrigin};
+use sigo_types::{BoxFuture, id::AccountId, secret::SecretString};
+use tokio::sync::watch;
 
 fn entry(id: &str, origin: ComputerOrigin, access: RemoteAccess) -> ComputerSessionEntry {
     let mut entry = ComputerSessionEntry::new(id.parse().unwrap(), id.to_owned(), origin);
@@ -91,4 +95,147 @@ fn a_release_build_lists_development_instances_in_settings_only() {
     let development = state.build_snapshot();
     assert_eq!(ids(&development.computers), ["self", "studio", "worktree"]);
     assert_eq!(development.settings_only.len(), 0);
+}
+
+/// Native has an account, and its Service takes requests but never answers one.
+struct SilentService {
+    origin: ServiceOrigin,
+    local: watch::Sender<Option<EnvironmentClient>>,
+    superseded: watch::Sender<bool>,
+    window: WindowDemand,
+}
+
+struct SameAccount(AccountView);
+
+impl AccountChanges for SameAccount {
+    fn current(&mut self) -> AccountView {
+        self.0.clone()
+    }
+
+    fn changed(&mut self) -> BoxFuture<'_, bool> {
+        Box::pin(std::future::pending())
+    }
+}
+
+impl ComputerPort for SilentService {
+    fn account(&self) -> AccountView {
+        AccountView {
+            phase: AccountState::SignedIn,
+            service_origin: self.origin.to_string(),
+            account_id: Some(AccountId::from_static("account-1")),
+        }
+    }
+
+    fn service_origin(&self) -> ServiceOrigin {
+        self.origin.clone()
+    }
+
+    fn account_changes(&self) -> Box<dyn AccountChanges> {
+        Box::new(SameAccount(self.account()))
+    }
+
+    fn session_bearer(&self) -> BoxFuture<'_, Result<SecretString, ComputerError>> {
+        Box::pin(async { Ok(SecretString::from("bearer".to_owned())) })
+    }
+
+    fn local_environment(&self) -> Option<EnvironmentClient> {
+        self.local.borrow().clone()
+    }
+
+    fn ensure_local_environment(&self) -> BoxFuture<'_, Result<EnvironmentClient, ComputerError>> {
+        Box::pin(async { Err(ComputerError::Workbench("not started".into())) })
+    }
+
+    fn subscribe_environment(&self) -> watch::Receiver<Option<EnvironmentClient>> {
+        self.local.subscribe()
+    }
+
+    fn subscribe_superseded(&self) -> watch::Receiver<bool> {
+        self.superseded.subscribe()
+    }
+
+    fn window_demand(&self) -> WindowDemand {
+        self.window.clone()
+    }
+
+    fn reported_origin<'a>(
+        &'a self,
+        _service: &'a ServiceOrigin,
+        _account: &'a AccountId,
+    ) -> BoxFuture<'a, Option<ReportedEnvironmentOrigin>> {
+        Box::pin(async { None })
+    }
+}
+
+impl RelayAccountPort for SilentService {
+    fn service_origin(&self) -> ServiceOrigin {
+        self.origin.clone()
+    }
+
+    fn account_jwt_secret(
+        &self,
+        _force_refresh: bool,
+    ) -> BoxFuture<'_, Result<SecretString, ChannelError>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn session_bearer(&self) -> BoxFuture<'_, Result<SecretString, ChannelError>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn get_secret(&self, _name: &str) -> Option<SecretString> {
+        None
+    }
+
+    fn set_secret(&self, _name: &str, _value: &str) -> Result<(), ChannelError> {
+        Ok(())
+    }
+
+    fn delete_secret(&self, _name: &str) {}
+}
+
+#[tokio::test]
+async fn this_computer_is_listed_while_the_service_never_answers() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let service = Arc::new(SilentService {
+        origin: ServiceOrigin::parse(&format!("http://127.0.0.1:{port}")).unwrap(),
+        local: watch::Sender::new(None),
+        superseded: watch::Sender::new(false),
+        window: WindowDemand::new(true),
+    });
+    let shutdown = CancellationToken::new();
+    let port = Arc::clone(&service);
+    let relay = Arc::clone(&service);
+    let manager = ComputersManager::new(
+        tokio::runtime::Handle::current(),
+        &shutdown,
+        port,
+        Arc::new(DesktopRelay::new(relay, "Mac".into())),
+        false,
+    );
+    let mut snapshots = manager.subscribe();
+    manager.start_background();
+    // The account task is already waiting for the Service when the local Host connects.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let host = FakeHost::connect("env-local").await;
+    service.local.send_replace(Some(host.client));
+
+    let listed = tokio::time::timeout(
+        Duration::from_secs(2),
+        snapshots.wait_for(|snapshot| !snapshot.computers.is_empty()),
+    )
+    .await
+    .expect("this computer is listed without the Service")
+    .unwrap()
+    .clone();
+    let [computer] = listed.computers.as_slice() else {
+        panic!("only this computer is known: {:?}", listed.computers);
+    };
+    assert_eq!(computer.environment_id.as_str(), "env-local");
+    assert!(computer.origin.is_local());
+    assert_eq!(computer.status, ComputerStatus::Online);
+    // The other computers of the account are still unknown.
+    assert_eq!(listed.listing, ComputerListing::AwaitingService);
+    shutdown.cancel();
 }

@@ -94,6 +94,7 @@ export function BotChatComposer({
     onAnswerCard: top?.onAnswer ?? NO_ANSWER,
   });
   const { answers, ticked } = reply;
+  const proposing = ask?.from === "bot" && ask.card.kind === "new_bot" && !top?.proposal;
   const away = !top?.live || top.block === "quota" || top.block === "offline";
   // An answer needs no model of the Bot; a message does.
   const held =
@@ -152,7 +153,11 @@ export function BotChatComposer({
           onDraftChange(text);
           if (text === "") voice.clearTranscribedHint();
         }}
-        placeholder={reply.placeholder ?? (botName ? `Message ${botName}` : "Message")}
+        placeholder={
+          proposing
+            ? "Or say what to change"
+            : (reply.placeholder ?? (botName ? `Message ${botName}` : "Message"))
+        }
         ticked={ticked}
         // What was written stays while it cannot be sent.
         canSend={!held && (words !== "" || ticked > 0)}

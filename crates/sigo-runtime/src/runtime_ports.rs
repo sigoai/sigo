@@ -1,6 +1,7 @@
 //! Port adapters wiring `sigo-bots` and the four capability crates to the Runtime shell.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
+    TurnId,
 };
 
 use std::sync::Arc;
@@ -11,7 +12,8 @@ use sigo_bots::{
 };
 use sigo_connectors::{
     AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
-    ConnectorsServiceState, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+    ConnectorsServiceState, ConversationKind, MissingAccess, ProposalGrant, ProposalRequest,
+    ToolSearch, WantedAccess,
 };
 use sigo_model_access::ModelReadiness;
 use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
@@ -84,6 +86,24 @@ impl ModelAccessAdapter {
 }
 
 impl ModelAccessPort for ModelAccessAdapter {
+    fn proposal_model_ready(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        requested: &ModelId,
+    ) -> Result<bool, StoreError> {
+        self.state.proposal_model_ready(tx, requested)
+    }
+
+    fn assign_proposal_model(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        requested: Option<&ModelId>,
+        now_ms: i64,
+    ) -> Result<Option<ModelId>, StoreError> {
+        self.state
+            .assign_proposal_model(tx, bot_id, requested, now_ms)
+    }
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
         Box::pin(self.state.auto_assign_ready_coding_plan(bot_id))
     }
@@ -144,12 +164,30 @@ impl SkillsAdapter {
 }
 
 impl SkillsPort for SkillsAdapter {
-    fn bind_preset_official_skill<'a>(
-        &'a self,
-        bot_id: &'a BotId,
-        preset: &'a str,
-    ) -> BoxFuture<'a, ()> {
-        Box::pin(self.state.bind_preset_official_skill(bot_id, preset))
+    fn proposal_skill(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        slug: &str,
+    ) -> Result<Option<sigo_skills::ProposalSkill>, StoreError> {
+        self.state.proposal_skill(tx, slug)
+    }
+
+    fn bind_proposal_skills_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        skills: &[sigo_skills::ProposalSkill],
+    ) -> Result<Vec<String>, StoreError> {
+        self.state.bind_proposal_skills_tx(tx, bot_id, skills)
+    }
+
+    fn bind_preset_official_skill_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        preset: &str,
+    ) -> Result<(), StoreError> {
+        self.state.bind_preset_official_skill_tx(tx, bot_id, preset)
     }
 
     fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()> {
@@ -209,6 +247,24 @@ impl ConnectorsPort for ConnectorsAdapter {
         Box::pin(self.state.describe_connections(bot_id))
     }
 
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
+        Box::pin(self.state.describe_proposal_connections())
+    }
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        requests: &'a [ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<ProposalGrant>, ConnectorsError>> {
+        Box::pin(self.state.resolve_proposal_grants(requests))
+    }
+    fn grant_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        grant: &ProposalGrant,
+        now_ms: i64,
+    ) -> Result<sigo_connectors::ProposalGrantResult, StoreError> {
+        self.state.grant_proposal_tx(tx, bot, grant, now_ms)
+    }
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>> {
         Box::pin(self.state.search_tools(search))
     }
@@ -365,6 +421,19 @@ impl RoutinesPort for RoutinesAdapter {
         Box::pin(self.state.propose_delete_from_tool(args, open_card))
     }
 
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError> {
+        self.state
+            .insert_bot_proposal_tx(tx, bot_id, trigger, name, instructions, now_ms)
+    }
+
     fn import_migration_routines_tx(
         &self,
         tx: &rusqlite::Connection,
@@ -386,7 +455,7 @@ impl RoutinesPort for RoutinesAdapter {
 
     fn refresh_next_wake(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let _ = self.state.refresh_next_wake().await;
+            self.state.routine_created().await;
         })
     }
 }

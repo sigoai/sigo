@@ -66,6 +66,7 @@ impl Alert {
         let kind = match self.category {
             "question" => NoticeKind::Question,
             "guardrail" => NoticeKind::Guardrail,
+            "new_bot" => NoticeKind::Proposal,
             "delivery" => NoticeKind::Review,
             "error" => NoticeKind::Error,
             _ => return None,

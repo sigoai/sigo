@@ -1,5 +1,6 @@
 import type { Connection } from "partyserver";
 
+import { fenced } from "./room-admission.ts";
 import {
   closeAllRoomSockets,
   disconnectRoomMemberSockets,
@@ -9,7 +10,9 @@ import {
 import { TaskRoomWriteQueue } from "./room-description-conversion.ts";
 import type { DocumentEditHost } from "./room-document-edit.ts";
 import { CollabRoomHooks } from "./room-hooks.ts";
+import { restoreCollabRevision, type RestoreRevisionInput } from "./room-revisions.ts";
 import type { RoomSnapshots } from "./room-snapshots.ts";
+import type { RestoreCollabRevisionResult } from "./room-support.ts";
 import type { CollabMemberRole, CollabRoomIdentity } from "./room-support.ts";
 import {
   applyTaskEdit,
@@ -22,12 +25,40 @@ import type { CollabRoomStorage } from "./server.ts";
 
 /** Room RPCs used by WorkspaceStore for the room and its connected members. */
 export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends CollabRoomHooks<Env> {
+  abstract readonly admitWork: <T>(run: () => Promise<T>, method: string) => Promise<T>;
   protected abstract readonly collabStorage: CollabRoomStorage;
   protected abstract readonly snapshots: RoomSnapshots;
   protected abstract resolveIdentity(): CollabRoomIdentity | null;
   protected abstract resetRoomSeed(): void;
   protected abstract sendWireMessage(connection: Connection, message: CollabWireMessage): void;
   protected purged = false;
+
+  /** Restores a revision with a forward update that preserves stationary blocks. */
+  @fenced
+  async restoreRevision(input: RestoreRevisionInput): Promise<RestoreCollabRevisionResult> {
+    await this.__unsafe_ensureInitialized();
+    const reserveWrite = this.taskRoomWriteReservation();
+    const restore = () =>
+      this.snapshots.revisionWrites.enqueue(() =>
+        restoreCollabRevision(
+          {
+            document: this.document,
+            collabStorage: this.collabStorage,
+            resolveIdentity: () => this.resolveIdentity(),
+            readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
+            reserveWrite,
+            isPurged: () => this.purged,
+            maxStateBytes: () => this.maxStateBytes(),
+            now: () => this.now(),
+            scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
+            flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
+            recordRevision: (identity, record) => this.recordRevision(identity, record),
+          },
+          input,
+        ),
+      );
+    return reserveWrite ? this.taskWrites.enqueue(restore) : restore();
+  }
 
   protected abstract rpcHost(): DocumentEditHost;
   protected readonly taskWrites: TaskRoomWriteQueue = new TaskRoomWriteQueue();
@@ -73,6 +104,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Returns observable room generation, Yjs state size, and compaction stats. */
+  @fenced
   async getRoomStats(): Promise<CollabRoomStats> {
     await this.__unsafe_ensureInitialized();
     let openConnections = 0;
@@ -87,6 +119,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Closes every open socket belonging to `accountId` (invoked by `WorkspaceStore` on member removal). */
+  @fenced
   async disconnectMember(accountId: string, reason: string): Promise<number> {
     await this.__unsafe_ensureInitialized();
     const closed = disconnectRoomMemberSockets(this.getConnections(), accountId, reason);
@@ -97,6 +130,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Updates the live role on every open socket belonging to `accountId` (switches read/write immediately). */
+  @fenced
   async updateMemberRole(accountId: string, nextRole: CollabMemberRole): Promise<number> {
     await this.__unsafe_ensureInitialized();
     return updateRoomMemberRoleSockets(this.getConnections(), accountId, nextRole, (conn, msg) =>
@@ -108,6 +142,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
    * Switches every open socket in this room to read-only on Document soft-delete, or restores
    * writeability (respecting Guest roles) on restore without closing sockets with `4404` (ADR-0069).
    */
+  @fenced
   async setEntityDeleted(deleted: boolean): Promise<number> {
     await this.__unsafe_ensureInitialized();
     if (deleted) {
@@ -119,6 +154,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Closes every open socket in this room while preserving persisted Yjs state (soft-delete). */
+  @fenced
   async closeAllConnections(reason: string): Promise<number> {
     await this.__unsafe_ensureInitialized();
     const closed = closeAllRoomSockets(this.getConnections(), 4404, reason);
@@ -138,6 +174,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Closes every socket and permanently erases all SQLite state for this room (entity/Workspace purge). */
+  @fenced
   async purgeStorage(): Promise<void> {
     this.purged = true;
     closeAllRoomSockets(this.getConnections(), 4404, "room_purged");
@@ -148,6 +185,7 @@ export abstract class CollabRoomLifecycle<Env extends Cloudflare.Env> extends Co
   }
 
   /** Reports whether this room currently has persisted Yjs state in SQLite. */
+  @fenced
   async hasPersistedState(): Promise<boolean> {
     if (this.purged) return false;
     return this.collabStorage.hasPersistedData();

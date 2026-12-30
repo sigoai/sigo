@@ -9,13 +9,19 @@ import {
 } from "@sigo/workspaces/server";
 
 import { COMMENT_SUBJECTS_STEP } from "./workspace-sync-step-v4.ts";
+import { WAITING_STEP } from "./workspace-sync-step-v6.ts";
 
 /**
  * How the Service serves clients of each older contract version, the oldest first (ADR-0090). A
  * breaking change adds one step here; `pnpm check:sync-contract` says what the step has to cover and
  * when an old one may go.
  */
-export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [COMMENT_SUBJECTS_STEP];
+export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [
+  COMMENT_SUBJECTS_STEP,
+  // v5 differs from v6 only in its recovery envelope.
+  { from: 5, collections: {}, mutations: {} },
+  WAITING_STEP,
+];
 
 const adapters = new Map<number, WorkspaceSyncAdapter>();
 for (

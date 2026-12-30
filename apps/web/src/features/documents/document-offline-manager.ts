@@ -1,4 +1,8 @@
-import { deleteCollabDocumentStorage, syncOfflineCollabDocument } from "@sigo/collab/client";
+import {
+  collabScopeKey,
+  deleteCollabDocumentStorage,
+  syncOfflineCollabDocument,
+} from "@sigo/collab/client";
 import { formatDocumentBodyRoomId } from "@sigo/collab/schema";
 import {
   clearAllDocumentOfflineReasons,
@@ -39,7 +43,10 @@ export function getOrCreateDocumentOfflineStore(
 ): WorkspaceDocumentOfflineReasonsStore {
   const existing = stores.get(workspaceId);
   if (existing) return existing;
-  const created = createWorkspaceDocumentOfflineReasonsStore({ workspaceId });
+  const created = createWorkspaceDocumentOfflineReasonsStore({
+    workspaceId,
+    cacheScope: collabScopeKey(workspaceId),
+  });
   stores.set(workspaceId, created);
   return created;
 }
@@ -56,7 +63,7 @@ export function ensureDocumentOfflineReasonsHydrated(workspaceId: string): Promi
       bumpVersion();
     })
     .finally(() => {
-      hydrating.delete(workspaceId);
+      if (stores.get(workspaceId) === store) hydrating.delete(workspaceId);
     });
   hydrating.set(workspaceId, task);
   return task;
@@ -113,7 +120,7 @@ async function evictUnretainedDocuments(
 }
 
 function syncKey(workspaceId: string, documentId: string): string {
-  return `${workspaceId}/${documentId}`;
+  return `${collabScopeKey(workspaceId)}/${workspaceId}/${documentId}`;
 }
 
 async function syncSingleDocumentBody(options: {
@@ -161,6 +168,7 @@ async function syncSingleDocumentBody(options: {
       }
 
       await store.markDownloadState(doc.id, "complete", { syncedAt: Date.now() });
+      if (signal.aborted || stores.get(workspaceId) !== store) return false;
       if (!wasComplete || result.changed) {
         const effectiveTitle = result.title.trim().length > 0 ? result.title : doc.title;
         upsertWorkspaceDocumentSearchBody(workspaceId, doc.id, result.plainText, {
@@ -352,6 +360,12 @@ export async function syncRetainedWorkspaceDocuments(options: {
 }
 
 /** Erases one Workspace's in-memory and IndexedDB `document_offline_reasons` (revocation/removal). */
+export function resetWorkspaceDocumentDownloads(workspaceId: string): void {
+  abortWorkspaceOfflineDownloads(workspaceId);
+  hydrating.delete(workspaceId);
+  stores.delete(workspaceId);
+  bumpVersion();
+}
 export async function eraseWorkspaceDocumentOfflineReasons(workspaceId: string): Promise<void> {
   abortWorkspaceOfflineDownloads(workspaceId);
   hydrating.delete(workspaceId);

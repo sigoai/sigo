@@ -8,6 +8,8 @@ use crate::error::{ServiceError, ServiceResult};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentEditSnapshot {
+    #[serde(skip)]
+    pub recovery_generation: i64,
     pub base: String,
     pub markdown: String,
 }
@@ -28,6 +30,8 @@ pub struct DocumentConflictDecision {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SaveDocumentEditInput {
+    #[serde(skip)]
+    pub recovery_generation: i64,
     pub base: String,
     pub markdown: String,
     pub decisions: Vec<DocumentConflictDecision>,
@@ -77,11 +81,23 @@ impl ServiceClient {
         document_id: &DocumentId,
     ) -> ServiceResult<DocumentEditSnapshot> {
         let url = self.endpoint(&document_edit_path(workspace_id, document_id))?;
-        let response = self.http().get(url).bearer_auth(bearer).send().await?;
+        let generation = self.workspace_generation(bearer, workspace_id).await?;
+        let response = self
+            .http()
+            .get(url)
+            .bearer_auth(bearer)
+            .header("x-sigo-recovery-generation", generation)
+            .header("Sigo-Collab-Contract", "2")
+            .send()
+            .await?;
         match response.status().as_u16() {
             200 => response
                 .json::<DocumentEditSnapshot>()
                 .await
+                .map(|snapshot| DocumentEditSnapshot {
+                    recovery_generation: generation,
+                    ..snapshot
+                })
                 .map_err(ServiceError::invalid_http_response),
             401 => Err(ServiceError::Unauthorized),
             403 => Err(ServiceError::Forbidden { code: None }),
@@ -107,6 +123,8 @@ impl ServiceClient {
             .http()
             .post(url)
             .bearer_auth(bearer)
+            .header("x-sigo-recovery-generation", input.recovery_generation)
+            .header("Sigo-Collab-Contract", "2")
             .json(input)
             .send()
             .await?;

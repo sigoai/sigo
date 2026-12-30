@@ -5,6 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   dismissMobileDetail,
+  openBotFromBot,
   openBotFromHome,
   openChangesFromHome,
   openTerminalChanges,
@@ -61,6 +62,10 @@ export function useMobileNavigationActions({
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
+    selectBotFromBot: (ref: SelectedBotRef) => {
+      setNav((current) => openBotFromBot(current, { ref }));
+      dismissOverlays();
+    },
     selectChangesFromHome,
     popDetail,
     dismissDetail,

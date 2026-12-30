@@ -269,10 +269,10 @@ test("Rust signed update enforces signature/expiry/downgrade/symlink rejection a
       SIGO_RUNTIME_UPDATE_ORIGIN: feed.origin,
     };
 
-    // 1. Seed runtime store at 1.0.0 and install command shim.
+    // 1. Seed runtime store at 1.0.0 and install the command.
     const boot = await runSigoAsync(
       baseEnv,
-      ["update", "--bootstrap", "--install-command", "--bin-dir", binDir, "--json"],
+      ["update", "--bootstrap", "--bin-dir", binDir, "--json"],
       rustBin,
     );
     expect(boot.code, boot.output).toBe(0);
@@ -280,7 +280,7 @@ test("Rust signed update enforces signature/expiry/downgrade/symlink rejection a
       type: "runtime_update",
       version: "1.0.0",
       changed: true,
-      commandPath: join(binDir, "sigo"),
+      command: { outcome: "installed", path: join(binDir, "sigo") },
     });
 
     const store = rustRuntimeStoreDir(home, baseEnv);

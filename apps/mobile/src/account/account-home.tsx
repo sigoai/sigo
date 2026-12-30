@@ -8,6 +8,7 @@ import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
 import type { InboxVerification } from "../inbox/use-inbox-verification.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { LoadingPanel, useSheet } from "../ui/index.ts";
+import type { TaskTarget } from "../workspaces/task-waiting.ts";
 import type {
   MobileJoinViewerSummary,
   MobileWorkspaceJoinTarget,
@@ -44,6 +45,7 @@ export function AccountHome({
   onViewerChange,
   activeWorkspace,
   onWorkspaceJoined,
+  onOpenTask,
   onOpenWorkspaceJoin,
   onActiveWorkspaceRemoved,
 }: {
@@ -81,6 +83,7 @@ export function AccountHome({
     | undefined;
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
   onWorkspaceJoined?: ((space: Workspace) => void) | undefined;
+  onOpenTask?: ((target: TaskTarget) => void) | undefined;
   onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
@@ -199,6 +202,7 @@ export function AccountHome({
       onExpired={account.reload}
       activeWorkspace={activeWorkspace}
       onWorkspaceJoined={onWorkspaceJoined}
+      onOpenTask={onOpenTask}
       onOpenWorkspaceJoin={onOpenWorkspaceJoin}
       onActiveWorkspaceRemoved={onActiveWorkspaceRemoved}
     />

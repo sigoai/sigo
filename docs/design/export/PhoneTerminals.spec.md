@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:cc762c99f95faacd`
+- Source hash: `sha256:ea3cc194a10e2eed`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 | `lent` | data | — | — |
 | `h` | data | — | — |
@@ -30,9 +30,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / idleOpen / calm / people / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
+| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
 | platform=ios, state=spaceMenu / spaceEmpty / outside, scroll=top / scrolled | ios | partial | 1 |
-| platform=android, state=open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
+| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
 
 State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/export/PhoneTerminals/`, 2×, not committed):
 
@@ -54,6 +54,10 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=people, scroll=top | light | `PhoneTerminals/platform-ios__state-people__scroll-top.light.png` |
 | platform=ios, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.dark.png` |
 | platform=ios, state=people, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.light.png` |
+| platform=ios, state=mentions, scroll=top | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-top.dark.png` |
+| platform=ios, state=mentions, scroll=top | light | `PhoneTerminals/platform-ios__state-mentions__scroll-top.light.png` |
+| platform=ios, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.dark.png` |
+| platform=ios, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.light.png` |
 | platform=ios, state=space, scroll=top | dark | `PhoneTerminals/platform-ios__state-space__scroll-top.dark.png` |
 | platform=ios, state=space, scroll=top | light | `PhoneTerminals/platform-ios__state-space__scroll-top.light.png` |
 | platform=ios, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-space__scroll-scrolled.dark.png` |
@@ -142,6 +146,10 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=people, scroll=top | light | `PhoneTerminals/platform-android__state-people__scroll-top.light.png` |
 | platform=android, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-people__scroll-scrolled.dark.png` |
 | platform=android, state=people, scroll=scrolled | light | `PhoneTerminals/platform-android__state-people__scroll-scrolled.light.png` |
+| platform=android, state=mentions, scroll=top | dark | `PhoneTerminals/platform-android__state-mentions__scroll-top.dark.png` |
+| platform=android, state=mentions, scroll=top | light | `PhoneTerminals/platform-android__state-mentions__scroll-top.light.png` |
+| platform=android, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.dark.png` |
+| platform=android, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.light.png` |
 | platform=android, state=space, scroll=top | dark | `PhoneTerminals/platform-android__state-space__scroll-top.dark.png` |
 | platform=android, state=space, scroll=top | light | `PhoneTerminals/platform-android__state-space__scroll-top.light.png` |
 | platform=android, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-space__scroll-scrolled.dark.png` |
@@ -262,6 +270,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.right}}` “{{r.right}}”
           - if `{{r.runs}}`
             - component **StateMark**
+          - if `{{r.task}}` “{{r.task}}”
           - “{{r.line}}”
   - if `{{notify}}`
     - “Know when an agent needs you”
@@ -366,6 +375,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken”
 - “Let Ken into Design Crit?”
 - “Let Leen read “How a terminal reaches your phone”?”
+- “M”
+- “Mei gave you PAY-46”
+- “Apple Pay on web checkout”
+- “B”
+- “Bea in PAY-12”
+- “Pay suppliers”
+- “@You Can you check the bank details?”
+- “Ken in CRIT-4”
+- “Pick a color”
+- “@You Does the new palette work in dark mode?”
+- “Bea via Codex in PAY-15”
+- “Check invoice”
+- “@You The two totals differ by $20.”
 - “Leen · 2m”
 - “Leen invited you as a Member. You will see its Tasks, Projects and Documents.”
 - “Join”

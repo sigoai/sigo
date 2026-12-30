@@ -96,6 +96,7 @@ pub struct DegradedModuleSnapshot {
 pub struct ComputerSnapshot {
     /// What the service does, which decides the page of the main window (ADR-0101).
     pub service: HostService,
+    pub command_issue: CommandIssue,
     pub action_error: String,
     pub action_in_flight: bool,
     /// Active Host daemon PID (`0` when none).
@@ -216,6 +217,28 @@ impl From<sigo_desktop_supervisor::login_item::LoginItemIssue> for LoginItemIssu
     }
 }
 
+/// Why `sigo` does not run in a terminal, for Settings to explain (ADR-0126).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandIssue {
+    #[default]
+    None,
+    /// Another program has the name, and Sigo keeps it.
+    Occupied,
+    Missing,
+}
+
+impl From<sigo_desktop_supervisor::host_service::CommandIssue> for CommandIssue {
+    fn from(issue: sigo_desktop_supervisor::host_service::CommandIssue) -> Self {
+        use sigo_desktop_supervisor::host_service::CommandIssue as Issue;
+        match issue {
+            Issue::None => Self::None,
+            Issue::Occupied => Self::Occupied,
+            Issue::Missing => Self::Missing,
+        }
+    }
+}
+
 /// What this computer's service is doing, in the states of the `DeskComputer*` boards.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(
@@ -292,6 +315,7 @@ impl Default for ComputerSnapshot {
     fn default() -> Self {
         Self {
             service: HostService::default(),
+            command_issue: CommandIssue::None,
             action_error: String::new(),
             action_in_flight: false,
             daemon_pid: 0,
@@ -341,6 +365,7 @@ impl From<sigo_desktop_supervisor::supervisor::Snapshot> for ComputerSnapshot {
         let login = state.surface.login;
         Self {
             service: state.service.into(),
+            command_issue: state.command_issue.into(),
             action_error: state.action_error,
             action_in_flight: state.action_in_flight,
             daemon_pid: state.daemon_pid,

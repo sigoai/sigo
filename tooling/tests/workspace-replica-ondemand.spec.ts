@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
+import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
 import { CREATE_TASK_MUTATION, UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
@@ -18,8 +19,6 @@ import {
   WORKSPACES_PATH,
   workspaceInviteLinkSchema,
   workspaceSchema,
-  WORKSPACE_SYNC_CONTRACT_HEADER,
-  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -123,12 +122,19 @@ class ObservingServiceProxy {
     let recordedMutationId: string | undefined;
     if (isPull && bodyBuffer.length > 0) {
       const parsed = z
-        .object({ json: z.object({ sinceSeq: z.number().int() }).optional() })
+        .object({
+          json: z
+            .object({ sinceSeq: z.number().int(), recoveryGeneration: z.int().positive() })
+            .optional(),
+        })
         .safeParse(JSON.parse(bodyBuffer.toString("utf8")));
       if (parsed.success && parsed.data.json) {
         recordedSinceSeq = parsed.data.json.sinceSeq;
         if (this.forceSnapshotOnPull && recordedSinceSeq > 0) {
-          bodyBuffer = Buffer.from(JSON.stringify({ json: { sinceSeq: 0 } }), "utf8");
+          bodyBuffer = Buffer.from(
+            JSON.stringify({ json: { ...parsed.data.json, sinceSeq: 0 } }),
+            "utf8",
+          );
         }
       }
     } else if (isMutate && bodyBuffer.length > 0) {
@@ -245,14 +251,10 @@ async function mutateTask(
   payload: object,
   mutationId: string = crypto.randomUUID(),
 ) {
-  return service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
-    method: "POST",
-    headers: {
-      ...headers,
-      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-    },
-    body: JSON.stringify({ json: { mutationId, type, payload } }),
-  });
+  return service.fetch(
+    `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
+    initialWorkspaceSyncRequest(headers, { mutationId, type, payload }),
+  );
 }
 
 test("compiled Workspace replica pauses live subscriptions when idle, catches up from cursor or snapshot, and enforces revocation on re-access", async () => {

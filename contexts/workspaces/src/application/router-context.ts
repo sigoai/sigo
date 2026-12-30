@@ -15,7 +15,6 @@ import {
   createInvitationMembershipEffects,
   type InvitationStoreRefusal,
   type SendInvitationEmail,
-  type SendWorkspaceInvitationPush,
 } from "../infrastructure/invitation-store.ts";
 import type {
   BuildWorkspaceJoinUrl,
@@ -23,10 +22,7 @@ import type {
 } from "../infrastructure/invite-link-store.ts";
 import type { MemberProfiles, MemberProfilesByEmails } from "../infrastructure/member-store.ts";
 import { readWorkspaceRosterSnapshot } from "../infrastructure/roster-store.ts";
-import type {
-  SendWorkspaceTransferPush,
-  TransferStoreRefusal,
-} from "../infrastructure/transfer-store.ts";
+import type { TransferStoreRefusal } from "../infrastructure/transfer-store.ts";
 import type {
   WorkspaceRefusal,
   WorkspacesDatabase,
@@ -41,6 +37,7 @@ import type { WorkspaceStorePort } from "./workspace-store-port.ts";
 // the oRPC contract stays the single source of procedure types.
 
 export interface WorkspacesContext {
+  grants: (workspaceId: string) => import("./grant-control.ts").WorkspaceGrantPort;
   db: WorkspacesDatabase;
   /** Account resolved from the Bearer session; undefined answers authenticated calls with `UNAUTHORIZED`. */
   accountId: string | undefined;
@@ -51,10 +48,7 @@ export interface WorkspacesContext {
   memberProfilesByEmails?: MemberProfilesByEmails | undefined;
   /** Sends a Workspace invitation email through the Notifications context; injected by the API Worker. */
   sendInvitationEmail?: SendInvitationEmail | undefined;
-  /** Sends a push notification for a verified-email Workspace invitation; injected by the API Worker (ADR-0052). */
-  notifyInvitationPush?: SendWorkspaceInvitationPush | undefined;
-  /** Sends a push notification for a Workspace ownership transfer request; injected by the API Worker (ADR-0052). */
-  notifyTransferPush?: SendWorkspaceTransferPush | undefined;
+  wakeMembershipAlerts?: ((workspaceId: string) => Promise<void>) | undefined;
   /** Builds a shareable `/join/<token>` URL for newly created or rotated Invite links; injected by the API Worker. */
   buildJoinUrl?: BuildWorkspaceJoinUrl | undefined;
   /** Transactional side effects and impact counts for membership departure and demotion. */

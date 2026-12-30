@@ -9,7 +9,7 @@ date: 2026-12-03
 
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): New Bot asks for a name, `Works on` and `Works with`.
 
-> Amended by [0241](./0241-a-bot-proposes-a-bot.md) (2026-12-30, not implemented yet): a Bot can also be created from a card in the conversation with another Bot. New Bot stays as it is.
+> Amended by [0241](./0241-a-bot-proposes-a-bot.md) (2026-12-30): a Bot can also be created from a card in the conversation with another Bot. New Bot stays as it is.
 
 ## Background
 

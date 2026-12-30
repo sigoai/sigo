@@ -1,6 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, RoutineId, RoutineProposalId, TurnId,
+    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
+    TurnId,
 };
 
 use std::collections::HashMap;
@@ -10,7 +11,8 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_connectors::{
-    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ToolSearch, WantedAccess,
+    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
+    ProposalRequest, ToolSearch, WantedAccess,
 };
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
 use sigo_model_access::ModelReadiness;
@@ -55,6 +57,24 @@ impl SavedCoreSelectionPort for NoSavedCore {
 
 /// Narrow port for Model Access readiness, target resolution, and quota reporting.
 pub trait ModelAccessPort: Send + Sync + 'static {
+    fn proposal_model_ready(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _requested: &ModelId,
+    ) -> Result<bool, StoreError> {
+        Ok(false)
+    }
+
+    /// Assign the chosen ready plan within the caller's Bot creation transaction.
+    fn assign_proposal_model(
+        &self,
+        _tx: &rusqlite::Transaction<'_>,
+        _bot_id: &BotId,
+        _requested: Option<&ModelId>,
+        _now_ms: i64,
+    ) -> Result<Option<ModelId>, StoreError> {
+        Ok(None)
+    }
     fn auto_assign_ready_coding_plan<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn model_readiness<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ModelReadiness>;
     fn resolve_model_target<'a>(
@@ -78,11 +98,26 @@ pub trait ModelAccessPort: Send + Sync + 'static {
 
 /// Narrow port for Skill bindings, message preprocessing, and skill tool execution.
 pub trait SkillsPort: Send + Sync + 'static {
-    fn bind_preset_official_skill<'a>(
-        &'a self,
-        bot_id: &'a BotId,
-        preset: &'a str,
-    ) -> BoxFuture<'a, ()>;
+    fn proposal_skill(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        slug: &str,
+    ) -> Result<Option<sigo_skills::ProposalSkill>, StoreError>;
+
+    fn bind_proposal_skills_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        skills: &[sigo_skills::ProposalSkill],
+    ) -> Result<Vec<String>, StoreError>;
+
+    fn bind_preset_official_skill_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        preset: &str,
+    ) -> Result<(), StoreError>;
+
     fn delete_bot_bindings<'a>(&'a self, bot_id: &'a BotId) -> BoxFuture<'a, ()>;
     fn preprocess_user_message<'a>(
         &'a self,
@@ -111,6 +146,18 @@ pub trait ConnectorsPort: Send + Sync + 'static {
         &'a self,
         bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<String, ConnectorsError>>;
+    fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>>;
+    fn resolve_proposal_grants<'a>(
+        &'a self,
+        requests: &'a [ProposalRequest],
+    ) -> BoxFuture<'a, Result<Vec<ProposalGrant>, ConnectorsError>>;
+    fn grant_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        grant: &ProposalGrant,
+        now_ms: i64,
+    ) -> Result<sigo_connectors::ProposalGrantResult, StoreError>;
     /// The tools that fit a search, as text for the model.
     fn search_tools(&self, search: ToolSearch) -> BoxFuture<'_, Result<String, ConnectorsError>>;
     fn execute_tool(
@@ -182,6 +229,15 @@ pub trait RoutinesPort: Send + Sync + 'static {
         args: &'a Value,
         open_card: &'a ProposalCardOpener<'_>,
     ) -> BoxFuture<'a, Result<(RoutineProposalId, Option<DecisionCardId>), AutomationError>>;
+    fn insert_bot_proposal_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot_id: &BotId,
+        trigger: sigo_routines::RoutineTrigger,
+        name: &str,
+        instructions: &str,
+        now_ms: i64,
+    ) -> Result<(), StoreError>;
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,

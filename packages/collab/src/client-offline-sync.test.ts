@@ -5,6 +5,10 @@ import * as Y from "yjs";
 
 import {
   createIndexedDbCollabPersistence,
+  bindCollabWorkspace,
+  reviewCollabDraft,
+  clearWorkspaceCollabStorage,
+  persistLocalCollabMarkdown,
   syncOfflineCollabDocument,
   type CollabOfflineSyncResult,
 } from "./client.ts";
@@ -25,10 +29,14 @@ function createTestRoomHost(workspaceId: string, documentId: string) {
   let doc = new Y.Doc({ gc: true });
   let generation = 1;
   let now = 1_000;
+  let guest = false;
 
   return {
     roomId,
     storage,
+    setGuest: (value: boolean) => {
+      guest = value;
+    },
     getDoc: () => doc,
     getGeneration: () => generation,
     compactToNextGeneration() {
@@ -67,7 +75,7 @@ function createTestRoomHost(workspaceId: string, documentId: string) {
           }),
           admitMember: async () => ({
             allowed: true,
-            role: "member",
+            role: guest ? "guest" : "member",
             displayName: "Leen",
             seedMarkdown: null,
             seedTitle: null,
@@ -299,4 +307,50 @@ describe("incremental state-vector offline collab sync & compaction replay (SIGO
     expect(followUp.changed).toBe(false);
     expect(followUp.generation).toBe(2);
   });
+});
+
+it("reviews an authorized draft and applies it once with current permissions and unchanged room state", async () => {
+  const workspaceId = "review";
+  const serviceOrigin = "https://api.sigo.test";
+  const host = createTestRoomHost(workspaceId, crypto.randomUUID());
+  host.storage.seedOnce(host.getDoc(), { title: "Current", markdown: "Restored" }, 1000);
+  const scope = { workspaceId, serviceOrigin, accountId: "acc-leen" };
+  const requests: Request[] = [];
+  const options = {
+    ...scope,
+    roomId: host.roomId,
+    getToken: () => "token",
+    fetchImpl: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      expect(req.headers.get("x-sigo-recovery-generation")).toBe("2");
+      requests.push(req.clone());
+      return host.handleHttp(req);
+    },
+  };
+  bindCollabWorkspace({ ...scope, recoveryGeneration: 1 });
+  await persistLocalCollabMarkdown(workspaceId, host.roomId, "Local");
+  bindCollabWorkspace({ ...scope, recoveryGeneration: 2 });
+  const review = await reviewCollabDraft(options, 1);
+  expect(review?.local.markdown).toContain("Local");
+  expect(review?.current.markdown).toContain("Restored");
+  expect(review?.proposed.markdown).toContain("Local");
+  expect(requests).toHaveLength(1);
+  host.getDoc().getText("concurrent").insert(0, "change");
+  await expect(review!.reapply()).rejects.toThrow("400");
+  const downgraded = await reviewCollabDraft(options, 1);
+  host.setGuest(true);
+  await expect(downgraded!.reapply()).rejects.toThrow("403");
+  host.setGuest(false);
+  const updated = await reviewCollabDraft(options, 1);
+  await Promise.all([updated!.reapply(), updated!.reapply()]);
+  expect(requests).toHaveLength(6);
+  expect(await requests.at(-1)!.clone().json()).toMatchObject({
+    reapply: { requestId: expect.any(String) },
+  });
+  await host.handleHttp(requests.at(-1)!);
+  expect(yjsStateToMarkdown(Y.encodeStateAsUpdate(host.getDoc())).match(/Local/g)).toHaveLength(1);
+  await clearWorkspaceCollabStorage(workspaceId);
+  expect(() => updated!.local).toThrow("revoked");
+  await expect(updated!.reapply()).rejects.toBe("revoked");
+  expect(await reviewCollabDraft(options, 1)).toBeNull();
 });

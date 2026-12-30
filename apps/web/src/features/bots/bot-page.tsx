@@ -214,7 +214,12 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
     !conversations.some(({ hit }) => hit.state.kind === "reported") &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
-    isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
+    isBotFirstMessageState({
+      responsibility: bot.responsibility,
+      items,
+      activeTurn,
+      hasEarlierMessages,
+    });
   const asks = waitingAsks(thread.mainCards, localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
@@ -373,7 +378,14 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision }: BotP
               stopping={stopTurn.isPending}
               updatingBot={updateBot.isPending}
               answerPending={answerDecision.isPending || replyDecision.isPending}
-              answerProblem={answerDecision.isError ? "Not sent. Try again." : undefined}
+              answerProblem={
+                answerDecision.variables?.cardId === asks[0]?.key &&
+                answerDecision.data?.ok === false
+                  ? answerDecision.data.detail
+                  : answerDecision.isError
+                    ? "Not sent. Try again."
+                    : undefined
+              }
               skills={skills}
               draft={composerDraft}
               onDraftChange={setComposerDraft}

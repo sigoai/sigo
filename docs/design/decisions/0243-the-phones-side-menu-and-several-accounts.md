@@ -80,7 +80,8 @@ date: 2026-12-30
 
 ## Not covered
 
-- **Invitations to a Workspace reach only the account in use.** The service knows one account for a phone.
+- **Invitations to a Workspace and mentions in it reach only the account in use.** The service knows one account for a phone.
+- **A reply to a mention that is still waiting for a connection is lost by a switch**, as by signing out.
 - **The page where the address of a self-hosted server is typed** keeps its look.
 - **An account that is not in use cannot be taken off the phone** without switching to it and signing out there. Its session is not renewed meanwhile: after the time that the server gives a session, one signs in again.
 - **`Devices` on `Account` is not in the app**: the phone cannot read the trusted devices of a computer.

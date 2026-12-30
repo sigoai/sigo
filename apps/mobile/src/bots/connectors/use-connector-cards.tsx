@@ -4,9 +4,9 @@ import {
   ChangeUnconfirmed,
   atStart,
   listBotConnections,
+  proposalConnection,
   useBotConnectors,
   useBrowserSignIn,
-  type BotConnectionRow,
   type BrowserSignInPhase,
   type BrowserSignInRequest,
   type SignInProblem,
@@ -18,7 +18,7 @@ import { relayConnectionFor } from "../../environment/relay.ts";
 import { useSheet } from "../../ui/index.ts";
 import { ConnectorCard, type ConnectorCardState } from "./connector-card.tsx";
 import { ConnectorsSheet } from "./connectors-sheet.tsx";
-import { signInRequestOf, SYSTEM_BROWSER } from "./sign-in-browser.ts";
+import { signInRequestOf, SYSTEM_BROWSER, type SignInRow } from "./sign-in-browser.ts";
 import type { ConnectorsStart } from "./use-connectors-flow.ts";
 
 type ConnectorCardView = Extract<BotDecisionCardView, { kind: "connector" }>;
@@ -29,7 +29,7 @@ interface Attempt {
   readonly stage: "asking" | "browser" | "done" | "failed";
   readonly problem?: string;
   /** What is signed in to in the browser. */
-  readonly row?: BotConnectionRow;
+  readonly row?: SignInRow;
 }
 
 export interface ConnectorCards {
@@ -135,6 +135,22 @@ export function useConnectorCards({
   async function reconnect({ id: cardId, payload }: ConnectorCardView) {
     const data = await ask(cardId, () => listConnectors(relay.rpc, {}));
     if (!data) return;
+    if (payload.proposalLevel && payload.ask === "connect" && !payload.connectionId) {
+      const connectionId = proposalConnection(data, payload.connectorId);
+      if (connectionId) {
+        const level = payload.proposalLevel;
+        const on = await ask(cardId, () =>
+          api.setGrant.mutateAsync({ connectionId, level }).then(() => true),
+        );
+        if (on) setAttempt({ cardId, stage: "done" });
+        return;
+      }
+      const entry = data.catalog.find(({ id }) => id === payload.connectorId);
+      if (entry) {
+        signIn(cardId, { entry, name: entry.name });
+        return;
+      }
+    }
     const row = listBotConnections(data, bot.id).find(
       ({ connection }) => connection.id === payload.connectionId,
     );
@@ -147,7 +163,7 @@ export function useConnectorCards({
       });
   }
 
-  function signIn(cardId: string, row: BotConnectionRow) {
+  function signIn(cardId: string, row: SignInRow) {
     const request = signInRequestOf(row, bot.id);
     if (request) {
       setAttempt({ cardId, stage: "browser", row });
@@ -223,7 +239,7 @@ function stateOf(
 }
 
 /** Whether a token gets further where the page of the service did not. */
-function takesToken({ kind }: SignInProblem, { entry }: BotConnectionRow): boolean {
+function takesToken({ kind }: SignInProblem, { entry }: SignInRow): boolean {
   if (kind === "needsToken") return true;
   return kind === "unsupported" && (!entry || entry.signIn.includes("token"));
 }

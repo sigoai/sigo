@@ -260,7 +260,7 @@ Every command is in crate `sigo`. Tier is the ADR-0063 priority. `-` means the c
 | `daemon run`                                                  | P1   | 3     | every spec through `runHostDaemon`; sigo-cli                                  | `CLI`               |
 | `daemon install`, `uninstall`, `start`, `stop`, `restart`     | P1   | 3     | daemon-service                                                                | `CLI`               |
 | `daemon status`, `daemon logs`                                | P1   | 3     | daemon-service, desktop-computer-service                                      | `CLI`               |
-| `update` (`--bootstrap`, `--install-command`, `--bin-dir`)    | P1   | 3     | terminal-data-channel, cli-remote-computer (with `SIGO_TEST_CLI_UPDATE`)      | `Browser`, `CLI*`   |
+| `update` (`--bootstrap`, `--bin-dir`)                         | P1   | 3     | terminal-data-channel, cli-remote-computer (with `SIGO_TEST_CLI_UPDATE`)      | `Browser`, `CLI*`   |
 | `computer list`, `computer view`                              | P1   | 4     | cli-remote-computer, token-login, cli-workspace                               | `CLI`               |
 | `computer connect`                                            | P1   | 4     | cli-remote-computer, cli-terminal-attach, cli-terminal-write                  | `CLI`               |
 | `computer update`                                             | P1   | 4     | cli-remote-computer                                                           | `CLI*`              |
