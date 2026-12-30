@@ -366,7 +366,7 @@ export {
   type BotTurnWait,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
-export { botTurnWaitLine } from "./contract/turn-wait.ts";
+export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
 export {
   archiveBotConversationResponseSchema,
   botConversationTargetSchema,
@@ -380,6 +380,8 @@ export {
 export {
   NEW_BOT_CONVERSATION,
   botConversationListView,
+  conversationRowLabel,
+  conversationTime,
   openBotConversation,
   type BotConversationListView,
   type BotConversationMark,

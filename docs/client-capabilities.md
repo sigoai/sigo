@@ -46,15 +46,15 @@ While the computer cannot be reached, all three say `Computer offline` and take 
 
 A Bot has its Main conversation and any number of Side conversations with its owner, each with its own content ([ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md), [decision 0238](./design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). The computer keeps them, so a conversation begun on one client is in the list of the others.
 
-| What                                                 | Web                                   | Mobile             | Desktop                            |
-| ---------------------------------------------------- | ------------------------------------- | ------------------ | ---------------------------------- |
-| The list, `New conversation`, a Side conversation    | Yes, `Conversations` in Bot home      | Not yet            | Yes, the Web page                  |
-| An address for each conversation                     | `?conversation=<id>`, reload and Back | Not yet            | Kept in the route of the Bot's tab |
-| A draft for each conversation                        | Yes, on this device                   | Not yet            | Yes, on this device                |
-| Not read, for each conversation and on the Bot's row | Yes                                   | The Bot's row only | Yes                                |
-| Rename, archive and delete a Side conversation       | From its row and from its name        | Not yet            | Yes, the Web page                  |
+| What                                                 | Web                                   | Mobile                                   | Desktop                            |
+| ---------------------------------------------------- | ------------------------------------- | ---------------------------------------- | ---------------------------------- |
+| The list, `New conversation`, a Side conversation    | Yes, `Conversations` in Bot home      | Yes, a page for each                     | Yes, the Web page                  |
+| An address for each conversation                     | `?conversation=<id>`, reload and Back | A page of the app, Back; a push opens it | Kept in the route of the Bot's tab |
+| A draft for each conversation                        | Yes, on this device                   | Yes, until the app is closed             | Yes, on this device                |
+| Not read, for each conversation and on the Bot's row | Yes                                   | Yes                                      | Yes                                |
+| Rename, archive and delete a Side conversation       | From its row and from its name        | Yes                                      | Yes, the Web page                  |
 
-The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
+The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. A push about a card in a Side conversation names that conversation, and pushes stay grouped by Bot. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
 
 ### Lending a terminal to a Bot
 

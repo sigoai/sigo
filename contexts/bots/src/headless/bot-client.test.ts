@@ -15,6 +15,7 @@ import {
 } from "../client.ts";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
+  mainConversationSummary,
   type BotDecisionCardView,
   type BotReadSnapshotPlaintext,
 } from "../contract.ts";
@@ -648,7 +649,19 @@ test("a write lands in the conversation that it names, here and in the saved rea
   const queryClient = createTestQueryClient();
   const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
   const conversation = createBotConversationStore(botId, () => queryClient.getQueryData(detailKey));
-  queryClient.setQueryData(detailKey, { source: "live", conversation: snapshot, main });
+  const side = {
+    ...mainConversationSummary(snapshot.bot),
+    id: "side_1",
+    scope: "side" as const,
+    title: "Refunds",
+    titleSource: "bot" as const,
+  };
+  queryClient.setQueryData(detailKey, {
+    source: "live",
+    conversation: snapshot,
+    main,
+    conversationList: [side],
+  });
   conversation.apply({
     kind: "snapshot",
     environmentId,
@@ -678,4 +691,8 @@ test("a write lands in the conversation that it names, here and in the saved rea
   expect(
     queryClient.getQueryData<BotConversationRead>(detailKey)?.main.items.map(({ seq }) => seq),
   ).toEqual([4, 5, 6]);
+  // The list that the stream gave stays, for the next page of this Bot.
+  expect(queryClient.getQueryData<BotConversationRead>(detailKey)).toMatchObject({
+    conversationList: [side],
+  });
 });

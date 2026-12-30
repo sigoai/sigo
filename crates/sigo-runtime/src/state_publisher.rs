@@ -16,7 +16,7 @@ use std::time::Duration;
 use sigo_bots::{BotSummary, BotsServiceState, DecisionCardView, ShownLoan, StreamEventEnvelope};
 use sigo_connectors::ConnectorDegradation;
 use sigo_routines::RoutinesServiceState;
-use sigo_types::id::{BotId, EnvironmentId, RoutineId};
+use sigo_types::id::{BotId, ConversationId, EnvironmentId, RoutineId};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -92,6 +92,7 @@ struct LastRead {
     accounts: Vec<sigo_chat_apps::AccountPresence>,
     tasks: Vec<ShownTask>,
     cards: Vec<DecisionCardView>,
+    side_conversations: HashSet<ConversationId>,
     loans: Vec<ShownLoan>,
     has_pending_work: bool,
     has_unfinished_attempts: bool,
@@ -105,6 +106,8 @@ impl LastRead {
         update(&mut self.tasks, "Local Tasks", tasks);
         let cards = state.list_push_decision_cards().await;
         update(&mut self.cards, "decision cards", cards);
+        let sides = state.side_conversations().await;
+        update(&mut self.side_conversations, "Side conversations", sides);
         update(&mut self.loans, "loans", state.terminal_loans().await);
         update(
             &mut self.has_unfinished_attempts,
@@ -238,6 +241,7 @@ impl RuntimeStatePublisher {
             bots,
             tasks,
             cards,
+            side_conversations,
             loans,
             has_pending_work,
             has_unfinished_attempts,
@@ -278,6 +282,7 @@ impl RuntimeStatePublisher {
             &self.inner.environment_id,
             &bots_by_id,
             cards,
+            side_conversations,
             tasks,
             &routines_snapshot.pushable_reports,
         );

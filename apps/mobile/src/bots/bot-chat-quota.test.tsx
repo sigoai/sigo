@@ -1,5 +1,7 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem, BotModelReadiness } from "@sigo/bots/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +12,7 @@ import {
   questionCard,
   sampleBot,
   type FakeConversation,
+  botRoutes,
 } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
@@ -82,19 +85,23 @@ async function open(
   props: Partial<Parameters<typeof BotChatScreen>[0]> = {},
 ) {
   conversation.current = botConversation(first);
+  const queries = createTestQueryClient();
   const chat = (more: typeof props = {}) => (
-    <BotChatScreen
-      service={new URL("https://relay.example")}
-      environmentId="env-mac"
-      environmentName="MacBook Pro"
-      online
-      botId="iris"
-      active
-      now={2_000}
-      onOpenTerminal={vi.fn()}
-      {...props}
-      {...more}
-    />
+    <QueryClientProvider client={queries}>
+      <BotChatScreen
+        service={new URL("https://relay.example")}
+        environmentId="env-mac"
+        environmentName="MacBook Pro"
+        online
+        botId="iris"
+        active
+        now={2_000}
+        routes={botRoutes()}
+        onOpenTerminal={vi.fn()}
+        {...props}
+        {...more}
+      />
+    </QueryClientProvider>
   );
   const root = render(chat());
   await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));

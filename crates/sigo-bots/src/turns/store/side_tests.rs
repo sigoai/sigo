@@ -162,6 +162,8 @@ async fn one_operation_creates_one_conversation_whatever_id_a_repeat_names() {
         listed[1].title_source,
         Some(crate::records::TitleSource::FirstWords)
     );
+    let sides = bench.store.side_conversations().await.unwrap();
+    assert_eq!(sides, [listed[1].id.clone()].into());
     let created = first.user_item.conversation_id.clone();
     let items = bench
         .store

@@ -1,22 +1,4 @@
-import {
-  botTurnWaitLine,
-  type ActiveBotTurn,
-  type BotConversationItem,
-  type BotTurnWait,
-} from "@sigo/bots/contract";
-
-/**
- * The message that the line stands under: the newest one of the turn that waits. None once that turn
- * runs, which the stream can say before the list does.
- */
-export function waitingMessageId(
-  items: readonly BotConversationItem[],
-  activeTurn: ActiveBotTurn | null,
-  wait: BotTurnWait | undefined,
-): string | undefined {
-  if (!wait || activeTurn?.turnId === wait.turnId) return undefined;
-  return items.findLast((item) => item.kind === "user_message" && item.turnId === wait.turnId)?.id;
-}
+import { botTurnWaitLine, type BotTurnWait } from "@sigo/bots/contract";
 
 /**
  * One line under a message of the owner that the Bot cannot answer yet (design decision 0238, board `BotBlocks`

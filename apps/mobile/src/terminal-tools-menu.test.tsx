@@ -140,7 +140,7 @@ describe("Terminal More copy actions", () => {
       {
         platform: "ios",
         liquidGlass: true,
-        colors: { fg: "", accent: "", surfaceCanvas: "", surfaceCard: "" },
+        colors: { fg: "", statusDone: "", accent: "", surfaceCanvas: "", surfaceCard: "" },
       },
     );
     const more = config.headerRightBarButtonItems?.[0];
