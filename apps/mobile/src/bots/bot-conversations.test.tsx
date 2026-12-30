@@ -104,7 +104,9 @@ function Phone({
     dismissOverlays: () => undefined,
     clearInlineReply: () => undefined,
   });
-  useLayoutEffect(() => onShown({ nav, back: popDetail }));
+  useLayoutEffect(() => {
+    onShown({ nav, back: popDetail });
+  });
   return nav.stack.map((entry, index) => {
     const page = {
       service: new URL("https://relay.example"),
