@@ -3,11 +3,19 @@ import { expect, test } from "@playwright/test";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite } from "./account-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 
 test("A Lark user can skip the suggestion, add GitHub and remove it in Settings", async ({
   page,
 }) => {
   test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const capture = (state: string) =>
+    recordDesignShot(page, {
+      board: "DeskSignInMethods",
+      state: { platform: "web", state },
+      theme: "light",
+    });
   const github = fakeGitHub();
   const site = await startAccountSite({ github, bindings: { SIGO_LARK_ENABLED: "true" } });
   try {
@@ -46,6 +54,7 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
     });
     await page.goto(site.entry);
     await expect(page.getByText("Add another way to sign in")).toBeVisible();
+    await capture("suggest");
     await page.getByRole("button", { name: "Skip" }).click();
     await page.reload();
     await expect(page.getByText("My computers").first()).toBeVisible();
@@ -55,12 +64,17 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
     await page.goto(settings.href);
     await page.getByRole("button", { name: "Sign-in methods" }).click();
     await expect(page.getByText("Add another method before you remove this one.")).toBeVisible();
+    await capture("last");
     await page.getByRole("button", { name: "Add method…" }).click();
+    await capture("add");
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
     await expect(page.getByText("GitHub added.")).toBeVisible();
+    await capture("added");
     await page.getByRole("button", { name: "Remove GitHub…" }).click();
+    await capture("remove");
     await page.getByRole("button", { name: "Remove GitHub", exact: true }).click();
     await expect(page.getByText("GitHub removed.")).toBeVisible();
+    await capture("removed");
     await expect(page.getByRole("button", { name: "Remove Lark…" })).toBeDisabled();
   } finally {
     await site.dispose();

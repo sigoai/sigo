@@ -9,9 +9,11 @@ import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { leaveApp } from "../account/page-location.ts";
+import { leaveApp, pageRouteOr } from "../account/page-location.ts";
+import { startCompanyLark } from "../workspaces/workspace-lark-authorization.ts";
 
 export type Method = SignInMethodsList["methods"][number];
+export type Provider = AccountProvider | { target: string };
 
 async function request(service: URL, method: string, body?: object, signal?: AbortSignal) {
   const token = readAccountBearerToken(service);
@@ -47,7 +49,11 @@ export function useMethods(service: URL, suggest = false) {
   return { query, account: user?.id };
 }
 
-export async function addMethod(service: URL, provider: AccountProvider) {
+export async function addMethod(service: URL, provider: Provider) {
+  if (typeof provider !== "string") {
+    leaveApp(await startCompanyLark(service, provider.target, pageRouteOr(), true));
+    return;
+  }
   const response = await request(service, "POST", { provider });
   if (!response) throw new Error("failed");
   const { launch } = z.object({ launch: z.url() }).parse(await response.json());

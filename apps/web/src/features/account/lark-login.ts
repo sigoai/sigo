@@ -87,10 +87,6 @@ export function startLark(service: URL, token: string, path: string) {
   return launchLark(service, { token }, path);
 }
 
-export function startVerification(service: URL, workspaceId: string, path: string) {
-  return launchLark(service, { workspaceId }, path, readAccountBearerToken(service));
-}
-
 export async function linkVerification(service: URL, pending: string) {
   const saved = read(service);
   const bearer = readAccountBearerToken(service);
@@ -98,9 +94,9 @@ export async function linkVerification(service: URL, pending: string) {
   return submitDecision(service, saved.browser, pending, "link", bearer);
 }
 
-async function launchLark(
+export async function launchLark(
   service: URL,
-  target: { token: string } | { workspaceId: string },
+  target: Record<string, string | boolean>,
   path: string,
   bearer?: string,
 ) {

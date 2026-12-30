@@ -1,6 +1,6 @@
-import type { AccountProvider, SignInMethodsList } from "@sigo/accounts/contract";
+import type { SignInMethodsList } from "@sigo/accounts/contract";
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
@@ -15,8 +15,15 @@ import {
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { clearLark, larkResult, linkVerification } from "../account/lark-login.ts";
 import { settingsLink } from "./settings-links.ts";
-import { addMethod, removeMethod, useMethods, type Method } from "./sign-in-methods-api.ts";
+import {
+  addMethod,
+  removeMethod,
+  useMethods,
+  type Method,
+  type Provider,
+} from "./sign-in-methods-api.ts";
 
 const names = { github: "GitHub", google: "Google", apple: "Apple", lark: "Lark" };
 const errors: Record<string, string> = {
@@ -69,7 +76,8 @@ function Suggestion({ service }: { service: URL }) {
     !account ||
     skipped ||
     !methods?.available.length ||
-    methods.methods.some((item) => item.provider !== "lark")
+    methods.methods.length !== 1 ||
+    methods.methods[0]?.provider !== "lark"
   )
     return null;
   const key = "sigo:sign-in-suggestion:" + JSON.stringify([service.origin, account]);
@@ -125,7 +133,7 @@ function MethodDialog({
 }: {
   selection: "add" | Method;
   methods: SignInMethodsList;
-  onAdd: (provider: AccountProvider) => void;
+  onAdd: (provider: Provider) => void;
   onRemove: (method: Method) => void;
   close: () => void;
   pending: boolean;
@@ -133,7 +141,7 @@ function MethodDialog({
   const add = selection === "add";
   const name = add ? "" : names[selection.provider];
   const others = methods.methods
-    .filter((item) => item !== selection)
+    .filter((item) => add || item.id !== selection.id)
     .map((item) => names[item.provider])
     .join(" or ");
   return (
@@ -173,6 +181,17 @@ function MethodDialog({
                 ))}
               </ul>
             )}
+        {add &&
+          methods.lark.map((target) => (
+            <Button
+              key={target.id}
+              disabled={pending}
+              variant="secondary"
+              onClick={() => onAdd({ target: target.id })}
+            >
+              Continue with Lark for {target.name}
+            </Button>
+          ))}
         <DialogFooter>
           <Button disabled={pending} variant="secondary" onClick={close}>
             Cancel
@@ -192,6 +211,23 @@ export function SignInMethods({ service }: { service: URL }) {
   const { query } = useMethods(service);
   const session = useBrowserAccountSession(service);
   const navigate = useNavigate();
+  const path = useLocation({ select: (item) => item.pathname + item.searchStr });
+  const lark = larkResult(service, path);
+  const larkLink = useMutation({
+    mutationFn: (pending: string) => linkVerification(service, pending),
+    retry: false,
+    onSuccess: async (result) => {
+      clearLark(service);
+      if ("linked" in result) {
+        setMessage("Lark added.");
+        await query.refetch();
+      } else setError(errors.identity_taken);
+    },
+    onError: () => {
+      clearLark(service);
+      setError("Lark sign-in expired. Add the method again.");
+    },
+  });
   const result = useSearch({ strict: false, select: (search) => search.methodResult });
   const provider = useSearch({ strict: false, select: (search) => search.methodProvider });
   const [selection, setSelection] = useState<"add" | Method>();
@@ -200,11 +236,13 @@ export function SignInMethods({ service }: { service: URL }) {
   );
   const [error, setError] = useState(result && result !== "added" ? errors[result] : undefined);
   const change = useMutation({
-    mutationFn: (method: AccountProvider | Method) =>
-      typeof method === "string" ? addMethod(service, method) : removeMethod(service, method),
+    mutationFn: (method: Provider | Method) =>
+      typeof method === "string" || "target" in method
+        ? addMethod(service, method)
+        : removeMethod(service, method),
     retry: false,
     onSuccess: async (_, method) => {
-      if (typeof method === "string") return;
+      if (typeof method === "string" || "target" in method) return;
       setSelection(undefined);
       setMessage(names[method.provider] + " removed.");
       await query.refetch();
@@ -227,11 +265,12 @@ export function SignInMethods({ service }: { service: URL }) {
   const last = methods.methods.length === 1;
   const onlyLark = last && methods.methods[0]?.provider === "lark";
   const choose = (item: "add" | Method) => {
+    clearLark(service);
     setMessage(undefined);
     setError(undefined);
     setSelection(item);
   };
-  const add = methods.available.length > 0 && (
+  const add = (methods.available.length > 0 || methods.lark.length > 0) && (
     <Button
       variant="primary"
       className="self-start"
@@ -288,6 +327,24 @@ export function SignInMethods({ service }: { service: URL }) {
       {message && (
         <p role="status" className="text-body">
           {message}
+        </p>
+      )}
+      {lark?.lark === "choice" && (
+        <Button
+          variant="primary"
+          loading={larkLink.isPending}
+          disabled={!methods.fresh}
+          onClick={() => larkLink.mutate(lark.pending)}
+        >
+          Add Lark for {lark.company}
+        </Button>
+      )}
+      {lark?.lark === "verified" && <p role="status">Lark added.</p>}
+      {lark && lark.lark !== "choice" && lark.lark !== "verified" && (
+        <p role="alert" className="text-body text-danger">
+          {lark.lark === "identity_taken" || lark.lark === "conflict"
+            ? errors.identity_taken
+            : "Lark sign-in stopped. Add the method again."}
         </p>
       )}
       {error && (

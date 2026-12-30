@@ -16,13 +16,9 @@ import {
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
-import {
-  clearLark,
-  linkVerification,
-  larkResult,
-  startVerification,
-} from "../account/lark-login.ts";
+import { clearLark, linkVerification, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
+import { startCompanyLark } from "./workspace-lark-authorization.ts";
 
 const reviewSchema = z.object({
   enabled: z.boolean(),
@@ -208,7 +204,7 @@ export function VerificationNotice({
         }
         throw new Error("Lark belongs to another Account");
       }
-      leaveApp(await startVerification(service, access.id, path));
+      leaveApp(await startCompanyLark(service, access.id, path));
     },
   });
   const paused = access.status === "paused";

@@ -3,8 +3,10 @@ import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
 import { fakeGitHub } from "./fake-github.ts";
+import { fakeLark } from "./fake-lark.ts";
 import { CookieJar, startService, type TestService } from "./service.ts";
 import { signInOnWeb } from "./web-sign-in.ts";
+import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
 
 const path = "/v1/account/sign-in-methods";
 let service: TestService;
@@ -25,7 +27,13 @@ function request(token: string, method = "GET", body?: unknown) {
 }
 
 const list = z.object({
-  methods: z.array(z.object({ id: z.string(), provider: z.string() })),
+  methods: z.array(
+    z.object({
+      id: z.string(),
+      provider: z.string(),
+      impacts: z.array(z.object({ id: z.string(), name: z.string() })),
+    }),
+  ),
   available: z.array(z.string()),
   lark: z.array(z.object({ id: z.string(), name: z.string() })),
 });
@@ -39,7 +47,7 @@ test("A Web session lists its methods, offers configured alternatives and cannot
   const response = await request(token);
   expect(response.status).toBe(200);
   const data = list.parse(await response.json());
-  expect(data.methods).toEqual([{ id: expect.any(String), provider: "github" }]);
+  expect(data.methods).toEqual([{ id: expect.any(String), provider: "github", impacts: [] }]);
   expect(data.available).toEqual(["google"]);
   const removed = await request(token, "DELETE", { id: data.methods[0]?.id, impacts: [] });
   expect(removed.status).toBe(409);
@@ -188,4 +196,85 @@ test("The callback rejects a session that became stale while signing in", async 
     }),
   ).toBe("sign_in_again");
   expect(list.parse(await (await request(account.sessionToken)).json()).methods).toHaveLength(1);
+});
+
+test("Removing Lark requires the current impact list and pauses only the affected Member", async () => {
+  const lark = fakeLark();
+  service = await startService({
+    origin: "https://sigo.example.test",
+    outbound: (request) =>
+      request.url.includes("larksuite.com") ? lark.outbound(request) : github.outbound(request),
+    bindings: { SIGO_LARK_ENABLED: "true" },
+  });
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const token = await signInOnWeb(service, github);
+  const member = z
+    .object({ user: z.object({ id: z.string(), email: z.string(), name: z.string() }) })
+    .parse(
+      await (
+        await service.fetch("/api/auth/get-session", {
+          headers: { authorization: "Bearer " + token },
+        })
+      ).json(),
+    ).user;
+  const id = crypto.randomUUID();
+  const endpoint = "/v1/workspaces/" + id;
+  await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
+  await addWorkspaceMember(db, id, { ...member, accountId: member.id, sessionToken: token });
+  const call = (path: string, sessionToken: string, method = "GET", body?: object) =>
+    service.fetch(path, {
+      headers: {
+        origin: service.webOrigin,
+        authorization: "Bearer " + sessionToken,
+        "content-type": "application/json",
+      },
+      method,
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  async function authorize(response: Response) {
+    const { launch } = z.object({ launch: z.url() }).parse(await response.json());
+    const redirect = await service.fetch(launch);
+    const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+    return service.fetch(lark.authorize(z.url().parse(redirect.headers.get("location"))), {
+      headers: { cookie },
+    });
+  }
+  const setup = await call(endpoint + "/lark", owner.sessionToken, "POST", {
+    appId: "cli_example",
+    secret: "test-application-key",
+  });
+  const { attempt } = z.object({ attempt: z.uuid() }).parse(await setup.clone().json());
+  expect((await authorize(setup)).status).toBe(200);
+  expect(
+    (await call(endpoint + "/lark", owner.sessionToken, "PUT", { attempt, company: "Acme" }))
+      .status,
+  ).toBe(200);
+  expect(list.parse(await (await request(token)).json()).lark).toEqual([{ id, name: "Payments" }]);
+  const browser = "x".repeat(43);
+  lark.setUser("ou_member");
+  const result = await authorize(
+    await call("/v1/lark/login", token, "POST", { workspaceId: id, browser, link: true }),
+  );
+  const pending = new URLSearchParams(
+    new URL(z.url().parse(result.headers.get("location"))).hash.slice(1),
+  ).get("pending");
+  expect(
+    (await call("/v1/lark/decision", token, "POST", { pending, browser, action: "link" })).status,
+  ).toBe(200);
+  expect(
+    (await call(endpoint + "/lark/verification", owner.sessionToken, "PUT", { pending: [] }))
+      .status,
+  ).toBe(200);
+  const methods = list.parse(await (await request(token)).json());
+  const method = methods.methods.find((item) => item.provider === "lark");
+  expect(method?.impacts).toEqual([{ id, name: "Payments" }]);
+  expect((await request(token, "DELETE", { id: method?.id, impacts: [] })).status).toBe(409);
+  expect((await call(endpoint, token)).status).toBe(200);
+  expect((await request(token, "DELETE", { id: method?.id, impacts: [id] })).status).toBe(204);
+  expect((await call(endpoint, token)).status).toBe(404);
+  expect((await call(endpoint, owner.sessionToken)).status).toBe(200);
+  expect(
+    list.parse(await (await request(token)).json()).methods.map((item) => item.provider),
+  ).toEqual(["github"]);
 });
