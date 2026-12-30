@@ -6,8 +6,11 @@ import { Pressable, Text, View } from "react-native";
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useColumnWidth } from "../../foundation/columnWidth.ts";
 
-/** Room for the back button, one more button, and the edges of the bar. */
-const OTHER_BUTTONS = 132;
+/**
+ * Room for the back button, one more button, and the edges of the bar. A name that is wider than what is left does not
+ * end in dots: iOS takes it away and folds the other button into its own More button.
+ */
+const OTHER_BUTTONS = 160;
 
 export function PageTitle({
   mark,
