@@ -196,6 +196,34 @@ async fn feed_and_wait(
 }
 
 #[tokio::test]
+async fn a_title_alone_updates_metadata_without_waking_the_renderer() {
+    let (_session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(60, 5).await;
+    let before = pane.dirty_generation();
+    let mut updates = pane.subscribe_view_model();
+    for (bytes, expected, changed) in [
+        ("\x1b]0;\u{280b} Build\x07", "Build", true),
+        ("\x1b]2;\u{2819} Build\x1b\\", "Build", false),
+        ("\x1b]2;Build\x07", "Build", false),
+        ("\x1b]2;Renamed\x07", "Renamed", true),
+    ] {
+        feed_and_wait(&down_tx, &pane, bytes.as_bytes()).await;
+        assert_eq!(pane.view_model().title, expected);
+        assert_eq!(updates.has_changed().unwrap(), changed);
+        assert_eq!(updates.borrow_and_update().title, expected);
+        assert_eq!(pane.dirty_generation(), before);
+    }
+    for bytes in [
+        "\x1b]0;Build\x07visible",
+        "visible\x1b]2;Build\x07",
+        "\x1b]2;A\x07visible\x1b]0;B\x07",
+    ] {
+        let before = pane.dirty_generation();
+        feed_and_wait(&down_tx, &pane, bytes.as_bytes()).await;
+        assert!(pane.dirty_generation() > before);
+    }
+}
+
+#[tokio::test]
 async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_end_to_end() {
     let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(60, 5).await;
 

@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0051 Bots in the sidebar and home page: a flat list and two tabs
 
+> Amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): Bot home has a third page, `Conversations`, with the list of the conversations between the Bot and its owner. The sidebar keeps one row for each Bot.
+
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`; Materials is gone.
 
 ## Background
@@ -21,9 +23,9 @@ Bots need an entry point, a session, and a place to see tasks and materials. One
   - Each Bot takes one line (line height 34): a 22px halftone avatar ([0052](./0052-bot-create.md)), the name, and the time on the right. When something is waiting on the user, an amber count replaces the time. There is no subtitle. The last sentence appears only in the hover tooltip and to screen readers.
   - Status is shown by icons and graying out: when the local machine is offline, the avatar is desaturated, the name uses the secondary color, a hollow dot follows the name, and the hover tooltip reads "MacBook offline · N queued". Paused states (including when cloud time runs out) are also grayed out, with a pause icon after the name.
   - A Bot that is manually paused with nothing pending is folded by default into a single line at the end of the section, "Paused N". It is listed only when opened. A Bot that is currently open is never folded.
-  - Bots do not have Runs or child conversations below them. The list is an account-level summary and is not grouped by computer (superseded by [0064](./0064-workspace-boundary-and-sidebar.md): the list shows the current Workspace's Bots).
+  - Bots do not have Runs or child conversations below them (amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): this holds for the sidebar, which keeps one row for each Bot; its Side conversations are listed in Bot home). The list is an account-level summary and is not grouped by computer (superseded by [0064](./0064-workspace-boundary-and-sidebar.md): the list shows the current Workspace's Bots).
   - When there are no Bots, only the section header and one gray line, "New Bot", are shown. Right-clicking the section header offers "Hide from sidebar".
-- **Main area** is the Bot session ([0050](./0050-bot-chat-and-cards.md)). At the top center is the Bot name capsule; clicking it opens or closes the right column.
+- **Main area** is the Bot session ([0050](./0050-bot-chat-and-cards.md); amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): the Main conversation, or the Side conversation that was opened in its place). At the top center is the Bot name capsule; clicking it opens or closes the right column.
 - **Right column: Bot home page**, collapsed by default.
   - Header: large avatar, name, and a status line, for example "3 tasks in progress · cloud environment".
   - "Tasks" tab: a single list grouped into Needs you, In progress, and Planned. Empty groups are not shown, and "Done N" is folded into one line. Each row shows only a status icon, number, and title, with at most one type tag. Clicking a row scrolls the session to the most recent card for that task. There is no separate task detail page. (Superseded by [0065](./0065-task-first-class.md) and [0066](./0066-task-detail.md): a row opens the Task detail.)
@@ -33,7 +35,7 @@ Bots need an entry point, a session, and a place to see tasks and materials. One
 ## Rationale
 
 - A flat sidebar means that even with many Bots, Spaces and Inbox are not pushed out of view. Tasks and Runs are entered from the session or the home page, so they do not need to live permanently in the sidebar.
-- The home page has only two tabs. Looking at tasks and looking at materials are two different mindsets, and splitting further would only add switching.
+- The home page has only two tabs (amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): three pages, `Conversations`, `Tasks` and `Settings`). Looking at tasks and looking at materials are two different mindsets, and splitting further would only add switching.
 - Configuration is rarely needed day to day. Configuration is done in the conversation first, and the settings page is only for review and changes.
 
 ## Superseded old decisions

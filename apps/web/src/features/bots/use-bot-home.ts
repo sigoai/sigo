@@ -11,10 +11,19 @@ export function useBotHome(
   /** False until the Bot is loaded. */
   ready: boolean,
   request?: BotHomeRequest,
+  /** A conversation other than Main stands on the page. */
+  aside = false,
 ) {
   const open = useBotHomeOpen();
+  /** The page that a press or a request chose. */
   const [shown, setView] = useState<BotHomeView>();
-  if (open && ready && !shown) setView({ page: "tasks" });
+  const [mounted, setMounted] = useState(false);
+  if (open && ready && !mounted) setMounted(true);
+  // Until a page is chosen, the list of conversations stands beside one that an address or a link opened, and it
+  // stays when the way leads back to Main.
+  const [listed, setListed] = useState(false);
+  if (aside && !listed) setListed(true);
+  const first: BotHomeView = { page: listed ? "conversations" : "tasks" };
   /** Opens this page beside the conversation. */
   function show(view: BotHomeView) {
     setView(view);
@@ -39,11 +48,11 @@ export function useBotHome(
   useEffect(() => {
     if (connectors || outside) take();
   }, [connectors, outside]);
-  const view: BotHomeView = shown ?? { page: "tasks" };
+  const view: BotHomeView = shown ?? first;
   return {
     open,
     setOpen: setBotHomeOpen,
-    mounted: shown !== undefined,
+    mounted,
     view,
     setView: (next: BotHomeView) => setView(next),
     show,

@@ -11,6 +11,7 @@ export function BotMessageImagesArea({
   ...conversation
 }: {
   readonly place: AttachmentPlace;
+  readonly field?: string | undefined;
   readonly environmentId: string;
   readonly botName: string;
   readonly computerName: string;

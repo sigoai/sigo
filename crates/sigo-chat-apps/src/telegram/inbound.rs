@@ -13,7 +13,7 @@ use crate::{
     ids::{ChatId, MessageId, PersonId, ThreadId},
     inbox::{
         Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, SentFile, SentFileKind,
-        Words,
+        Topic, Words,
     },
     platform::PairingCode,
 };
@@ -119,6 +119,8 @@ struct Posted {
     from: User,
     message_id: i64,
     message_thread_id: Option<i64>,
+    #[serde(default)]
+    is_topic_message: bool,
     date: i64,
     #[serde(default)]
     text: String,
@@ -135,6 +137,56 @@ struct Posted {
     forwarded: bool,
     #[serde(skip)]
     files: Vec<SentFile>,
+}
+
+/// How long a new topic waits for a first message that does not name it, in seconds.
+const FIRST_MESSAGE_S: i64 = 10;
+
+/// A topic of a private chat that was made just now, and has no message yet that is known.
+///
+/// Telegram for Android sends the first message of a new topic without the topic. The message that
+/// says that the topic was made comes right before it and names the topic, so the next one of the
+/// chat is taken as its first (Orca, `src/main/telegram/telegram-router.ts`).
+pub(super) struct NewTopic {
+    chat: i64,
+    thread: i64,
+    made_at: i64,
+}
+
+impl NewTopic {
+    fn read(raw: &Value) -> Option<Self> {
+        #[derive(Deserialize)]
+        struct Made {
+            chat: Chat,
+            message_thread_id: i64,
+            date: i64,
+            #[serde(rename = "forum_topic_created")]
+            _topic: serde::de::IgnoredAny,
+        }
+        let made = Made::deserialize(raw).ok()?;
+        (made.chat.kind == "private" && made.message_thread_id > 1).then_some(Self {
+            chat: made.chat.id,
+            thread: made.message_thread_id,
+            made_at: made.date,
+        })
+    }
+
+    /// The topic, when this message is the one that it waited for.
+    fn begins_with(&self, m: &Posted) -> Option<i64> {
+        let after = m.date.saturating_sub(self.made_at);
+        let first = m.message_thread_id.is_none() && (0..=FIRST_MESSAGE_S).contains(&after);
+        first.then_some(self.thread)
+    }
+}
+
+impl Posted {
+    /// The topic of a private chat that this was written in. Telegram says so only for a bot whose
+    /// owner switched topics on for private chats, and never for what is written outside of one
+    /// (Bot API 9.3). The first topic of a forum, with the id 1, is the chat itself.
+    fn topic(&self) -> Option<i64> {
+        let thread = self.message_thread_id.filter(|_| self.is_topic_message);
+        thread.filter(|thread| *thread > 1)
+    }
 }
 
 impl Posted {
@@ -236,7 +288,14 @@ pub(super) fn album(update: &api::Update) -> Option<AlbumId> {
     })
 }
 
-pub(super) fn read(arrived: Arrived, bot: i64, username: &str) -> Option<Update> {
+/// `new_topic` is what the earlier updates of this connection left: a topic that still waits for
+/// its first message.
+pub(super) fn read(
+    arrived: Arrived,
+    bot: i64,
+    username: &str,
+    new_topic: &mut Option<NewTopic>,
+) -> Option<Update> {
     let Arrived { update, more } = arrived;
     if let Some(raw) = update.my_chat_member {
         return membership(raw, bot).map(Box::new).map(Update::Incoming);
@@ -244,6 +303,10 @@ pub(super) fn read(arrived: Arrived, bot: i64, username: &str) -> Option<Update>
     let raw = update.message?;
     if let Some(upgrade) = upgrade(&raw) {
         return Some(upgrade);
+    }
+    if let Some(made) = NewTopic::read(&raw) {
+        *new_topic = Some(made);
+        return None;
     }
     let more = more.into_iter().filter_map(|update| update.message);
     let m = std::iter::once(raw)
@@ -253,7 +316,7 @@ pub(super) fn read(arrived: Arrived, bot: i64, username: &str) -> Option<Update>
     let incoming = if m.chat.is_group() {
         group(m, bot, username)
     } else {
-        direct(m, bot)
+        direct(m, bot, new_topic)
     };
     incoming.map(Box::new).map(Update::Incoming)
 }
@@ -290,7 +353,7 @@ fn upgrade(raw: &Value) -> Option<Update> {
     })
 }
 
-fn direct(m: Posted, bot: i64) -> Option<Incoming> {
+fn direct(m: Posted, bot: i64, new_topic: &mut Option<NewTopic>) -> Option<Incoming> {
     // A private chat has the id of the person in it.
     if m.chat.kind != "private" || m.chat.id != m.from.id {
         return None;
@@ -313,6 +376,17 @@ fn direct(m: Posted, bot: i64) -> Option<Incoming> {
                     .is_ok_and(|bytes| bytes.len() == 32)
         })
         .map(|code| PairingCode::Link(code.to_owned()));
+    // The next message of the chat ends the wait of a new topic, whether it is its first or not.
+    let waited = new_topic.take_if(|made| made.chat == m.chat.id);
+    let topic = m
+        .topic()
+        .or_else(|| waited.and_then(|made| made.begins_with(&m)));
+    // Telegram can name the message that a topic begins with as what a message in it replies to
+    // (Orca, `src/main/telegram/telegram-addressing.ts`). It says that the topic was made, and is
+    // no message that anybody quotes.
+    let quoted = m
+        .quoted
+        .filter(|q| topic.is_none_or(|top| q.message_id != top));
     let sent_at_ms = m.date.saturating_mul(1000);
     // The caption stands in for the text.
     let text = if m.text.is_empty() { m.caption } else { m.text };
@@ -320,13 +394,17 @@ fn direct(m: Posted, bot: i64) -> Option<Incoming> {
         text,
         sent_at_ms,
         forwarded: m.forwarded,
-        quote: m.quoted.map(|q| Quote {
+        quote: quoted.map(|q| Quote {
             message: message(q.message_id),
             by_bot: q.by(bot),
             text: q.text,
             files: q.file.into_iter().collect(),
         }),
         files: m.files,
+        topic: topic.map(|top| Topic {
+            thread: ThreadId::new(top.to_string()),
+            message: message(m.message_id),
+        }),
     });
     Some(Incoming::Direct(DirectMessage {
         sender: person(m.from.id),
@@ -483,7 +561,7 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            let for_bot = match read(alone(update), 9, "ada_bot") {
+            let for_bot = match read(alone(update), 9, "ada_bot", &mut None) {
                 Some(Update::Incoming(incoming)) => matches!(
                     *incoming,
                     Incoming::Group {
@@ -519,7 +597,7 @@ mod tests {
                 message: Some(raw),
                 my_chat_member: None,
             };
-            match read(alone(update), 9, "ada_bot") {
+            match read(alone(update), 9, "ada_bot", &mut None) {
                 Some(Update::Incoming(incoming)) => match *incoming {
                     Incoming::Group { to, .. } => Some(to),
                     _ => None,

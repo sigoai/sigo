@@ -10,7 +10,6 @@ import {
   botReplyText,
   botStreamEventSchema,
   createBotResponseSchema,
-  getBotResponseSchema,
   sendBotMessageResponseSchema,
   type BotStreamEvent,
 } from "../../contexts/bots/src/contract.ts";
@@ -25,6 +24,7 @@ import {
 } from "./environment-client.ts";
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch } from "./local-environment.ts";
+import { botWithMainSchema } from "./proto-backend/bot-read.ts";
 import { isProtoTestBackend } from "./proto-backend/index.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
@@ -335,24 +335,33 @@ test("reconnects and settles a Bot reply through the encrypted Relay", async ({ 
     client.disconnect();
     model.finish();
 
-    const getProof = () => proveDevice(linked.target, device, "bots", session);
+    const readMain = async () => {
+      const read = await environmentRequest(
+        linked.target,
+        BOT_API_PATHS.get,
+        {
+          ...(await proveDevice(linked.target, device, "bots", session)),
+          botId,
+          protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+        },
+        session,
+      );
+      return botWithMainSchema.parse(read.body).items;
+    };
     await expect
-      .poll(async () => {
-        const reply = await environmentRequest(
-          linked.target,
-          BOT_API_PATHS.get,
-          { ...(await getProof()), botId, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
-          session,
-        );
-        const conversation = getBotResponseSchema.parse(reply.body);
-        return conversation.items.findLast(
-          (item) => item.kind === "assistant_message" && item.turnId === turnId,
-        )?.kind;
-      })
+      .poll(
+        async () =>
+          (await readMain()).findLast(
+            (item) => item.kind === "assistant_message" && item.turnId === turnId,
+          )?.kind,
+      )
       .toBe("assistant_message");
     const finished = await connect();
     await finished.takeUntil((event) => event.kind === "snapshot");
-    const reply = client.store.getState().completedReply;
+    // The snapshot holds no items: the reply comes with the read that follows it.
+    expect(client.store.getState().completedReplies).toEqual({});
+    client.load(bot.ownerConversationId, await readMain());
+    const reply = client.store.getState().completedReplies[bot.ownerConversationId];
     expect(reply?.turnId).toBe(turnId);
     expect(reply && botReplyText(reply.parts)).toBe("Through Relay and back.");
     expect(client.getState().view.activeTurn).toBeNull();

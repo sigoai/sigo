@@ -15,11 +15,12 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   expect(app.shows("id:pane-place-p2")).toBe(false);
   expect(app.shows("id:pane-view-toggle-p2")).toBe(false);
 
-  // Red is the only mark: work shows no badge, and needing you shows it only when not focused.
+  // Work shows a spinner even on the focused pane. Attention is only marked off focus.
   expect(app.shows("id:pane-needs-you-p2")).toBe(true);
   const initialMounts = app.workCounts().mountItems;
   await app.press("id:btn-p1-in-progress");
   expect(app.shows("id:pane-needs-you-p1")).toBe(false);
+  expect(app.shows("id:pane-working-p1")).toBe(true);
   expect(app.workCounts().mountItems - initialMounts).toBeLessThan(initialMounts / 4);
 
   // The name of the focused pane opens the native menu; a secondary click opens it on any pane.
@@ -38,8 +39,12 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   await app.press("id:pane-title-button-p1");
   await app.press("id:btn-select-rename-pane");
   await app.waitFor("id:pane-rename-input-p1");
+  expect(app.shows("id:pane-working-p1")).toBe(false);
   await app.keyboard.press("Escape");
   expect(app.shows("id:pane-rename-input-p1")).toBe(false);
+  expect(app.shows("id:pane-working-p1")).toBe(true);
+  await app.press("id:btn-p1-needs-you");
+  expect(app.shows("id:pane-working-p1")).toBe(false);
 
   const beforeFocus = app.workCounts().mountItems;
   await app.press("id:btn-focus-p2");

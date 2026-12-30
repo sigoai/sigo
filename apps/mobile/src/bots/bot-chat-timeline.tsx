@@ -1,9 +1,11 @@
 // The text of a Bot's chat (IOSBotChat board, decision 0225): messages, settled cards, the Tasks it gave out and their
 // results. What it asks stands in the card below.
 import {
+  botTurnWaitLine,
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
+  waitingMessageId,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -98,6 +100,8 @@ export function BotChatTimeline({
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
+  const { waits } = conversation;
+  const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   return (
     <BotAttachmentsProvider
@@ -178,22 +182,34 @@ export function BotChatTimeline({
           }
           if (item.kind === "user_message")
             return (
-              <BotOwnerMessage
-                item={item}
-                botName={botName}
-                sight={
-                  item.id === withPicture && (
-                    <BotSight
-                      place="message"
-                      target={conversation.target}
-                      botId={item.botId}
-                      botName={botName}
-                      live={live}
-                      onChangeModel={onChangeModel}
-                    />
-                  )
-                }
-              />
+              <View className="gap-3.5">
+                <BotOwnerMessage
+                  item={item}
+                  botName={botName}
+                  sight={
+                    item.id === withPicture && (
+                      <BotSight
+                        place="message"
+                        target={conversation.target}
+                        botId={item.botId}
+                        botName={botName}
+                        live={live}
+                        onChangeModel={onChangeModel}
+                      />
+                    )
+                  }
+                />
+                {waits && item.id === waitsUnder && (
+                  // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
+                  <Text
+                    testID="bot-turn-waits"
+                    accessibilityLiveRegion="polite"
+                    className="px-1 text-body text-fg-muted"
+                  >
+                    {botTurnWaitLine(botName, waits)}
+                  </Text>
+                )}
+              </View>
             );
           if (item.kind === "assistant_message")
             return (

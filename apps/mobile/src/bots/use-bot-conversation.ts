@@ -1,18 +1,27 @@
 import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client";
-import type {
-  BotDecisionAnswer,
-  BotDocumentKind,
-  BotMessageInput,
-  BotSummary,
-  OpenLivePreviewResponse,
-  UpdateBotPolicyRequest,
-  UpdateBotRequest,
+import {
+  botConversationListView,
+  cardsOfConversation,
+  conversationOfCard,
+  type BotConversationListView,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type BotDocumentKind,
+  type BotMessageInput,
+  type BotSummary,
+  type BotTurnWait,
+  type OpenBotConversation,
+  type OpenLivePreviewResponse,
+  type UpdateBotPolicyRequest,
+  type UpdateBotRequest,
 } from "@sigo/bots/contract";
 import {
   freshStartOf,
   useBotConversationSubscription,
   useBotMutations,
   useListedBot,
+  useOpenConversation,
+  waitingConversations,
   type BotActionTarget,
   type OutsideWindow,
   type BotConversationFailure,
@@ -22,15 +31,29 @@ import {
 import { routinesQueryOptions, useRoutineConversations } from "@sigo/routines/headless";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useRef } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { useForgetDeletedBotDrafts } from "../terminal-drafts.ts";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
 
 export interface BotConversationActions {
+  /** The Bot, and the messages and the turn of the conversation that this page shows. */
   readonly state: BotConversationViewState;
+  /** What stands on this page: Main, a Side conversation, or a new one. */
+  readonly open?: OpenBotConversation | undefined;
+  /** The messages of the Side conversation of this page are not here yet. */
+  readonly loadingConversation?: boolean | undefined;
+  /** The cards that ask in the conversation of this page. */
+  readonly cards: readonly BotDecisionCardView[];
+  /** The Side conversation that holds the linked card, while this page shows Main. */
+  readonly cardSide?: string | undefined;
+  /** What the turn of this Side conversation waits for, as long as the computer says so. */
+  readonly waits?: BotTurnWait | undefined;
+  readonly conversations: BotConversationListView;
+  /** The conversations in which the Bot answers now. */
+  readonly working: readonly string[];
   readonly routineReports?: readonly RoutineSelection[];
   /** The computer of the Bot, for what is read beside the conversation. */
   readonly target: BotActionTarget;
@@ -68,13 +91,25 @@ export interface BotConversationActions {
   readonly openPreview: (attemptId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
 }
 
+const CONVERSATION_NOT_READ: BotConversationFailure = {
+  kind: "connection",
+  title: "Could not read this conversation",
+  description: "The computer did not reply. The Bot may still be working.",
+  retryable: true,
+};
+
+/** A Bot with one of its conversations: Main, a Side conversation, or one that is not begun. */
 export function useBotConversation({
   service,
   environmentId,
   botId,
   active,
   avoidWake = false,
-  readingMain,
+  requested,
+  moveDraft,
+  onOpened,
+  decision,
+  reading,
   environmentName,
   now,
 }: {
@@ -82,7 +117,15 @@ export function useBotConversation({
   readonly environmentId: string;
   readonly botId: string;
   readonly active: boolean;
-  readonly readingMain: boolean;
+  /** The Side conversation of this page, or `NEW_BOT_CONVERSATION`. None is Main. */
+  readonly requested?: string | undefined;
+  /** What was typed since the first message left belongs to the conversation that it opened. */
+  readonly moveDraft?: ((from: string, to: string) => void) | undefined;
+  /** The first message of a new conversation arrived, and the conversation has this ID. */
+  readonly onOpened?: ((conversationId: string) => void) | undefined;
+  readonly decision?: string | undefined;
+  /** Whether the person looks at the conversation of this page. */
+  readonly reading: boolean;
   readonly avoidWake?: boolean | undefined;
   readonly environmentName: string;
   readonly now: number;
@@ -116,31 +159,61 @@ export function useBotConversation({
     refetchInterval: 15000,
   });
   const reports = useRoutineConversations(target, botId, live, list.data?.routines);
-  const latestSeq = conversation.view.bot?.lastMessageSeq ?? 0;
-  const unread = readingMain && latestSeq > (conversation.view.bot?.readSeq ?? 0);
-  const failed = conversation.failure !== null;
-  const lastMarked = useRef<{ key: string; seq: number } | undefined>(undefined);
-  const readKey = JSON.stringify([target.environmentKey, botId]);
-  const markRead = mutations.markRead.mutate;
-  useEffect(() => {
-    if (!active || failed || !unread || readOnlySource === "snapshot") return;
-    if (lastMarked.current?.key === readKey && lastMarked.current.seq >= latestSeq) return;
-    lastMarked.current = { key: readKey, seq: latestSeq };
-    markRead(latestSeq);
-  }, [active, failed, unread, readOnlySource, readKey, latestSeq, markRead]);
+  const { bot, decisionCards } = conversation.view;
+  const mainId = bot?.ownerConversationId;
+  const linked = decisionCards.find(({ id }) => id === decision);
+  const cardIn = linked && conversationOfCard(linked, conversation.view);
+  const cardSide = requested === undefined && cardIn !== mainId ? cardIn : undefined;
+  const standing = useOpenConversation(target, botId, conversation, requested, {
+    online: readOnlySource === "live",
+    newOperationId: randomUUID,
+    newUuid: randomUUID,
+    reading:
+      active &&
+      reading &&
+      conversation.failure === null &&
+      // Main is not read on the way to the conversation of a linked card, and until the stream
+      // answers nothing says that there is none.
+      (requested !== undefined || !decision || (conversation.online && !cardSide)),
+    moveDraft: (from, to) => moveDraft?.(from, to),
+    onOpened: (id) => onOpened?.(id),
+  });
+  const { open, owner, list: conversations, working } = standing;
+  useForgetDeletedBotDrafts({ serviceOrigin: service.origin, environmentId, botId }, standing.kept);
+  const aside = requested !== undefined && open?.kind !== "main";
+  const side = open?.kind === "side" ? open : undefined;
 
   return {
-    state: conversation.view,
+    state: aside
+      ? {
+          ...conversation.view,
+          items: owner.content?.items ?? [],
+          activeTurn: owner.content?.activeTurn ?? null,
+        }
+      : conversation.view,
+    open,
+    loadingConversation: aside && open?.kind !== "new" && !owner.content,
+    cards: cardsOfConversation(aside ? side?.id : mainId, conversation.view),
+    cardSide,
+    waits: readOnlySource === "live" ? side?.summary?.waitingTurn : undefined,
+    conversations: botConversationListView(conversations, {
+      openId: side?.id ?? (reading ? mainId : undefined),
+      waiting: waitingConversations(standing, conversation.view, localTasks.cards),
+      working: new Set(working),
+    }),
+    working,
     routineReports: reports.conversations,
     target,
     savedOutside: snapshot?.snapshot.outsideConversations,
     listedBot,
     liveConversation: conversation.conversation,
     loading: conversation.isLoading,
-    failure: conversation.failure,
-    retry: conversation.retry,
-    sending: mutations.sendMessage.isPending,
-    stopping: mutations.stopTurn.isPending,
+    failure:
+      conversation.failure ??
+      (aside && owner.failed && !owner.content ? CONVERSATION_NOT_READ : null),
+    retry: owner.failed && !conversation.failure ? owner.retry : conversation.retry,
+    sending: owner.send.isPending,
+    stopping: owner.stop.isPending,
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
       : null,
@@ -148,16 +221,15 @@ export function useBotConversation({
     previewBusy: mutations.openPreview.isPending,
     readOnlySource,
     queuedEvents: snapshot?.presence?.queuedCount ?? 0,
-    quotaExhausted:
-      snapshot?.presence?.quotaExhausted || conversation.view.bot?.status === "quota_exhausted",
-    hasEarlierMessages: conversation.hasEarlierMessages,
+    quotaExhausted: snapshot?.presence?.quotaExhausted || bot?.status === "quota_exhausted",
+    hasEarlierMessages: !aside && conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,
     loadEarlierMessages: conversation.loadEarlierMessages,
     async sendMessage(message) {
-      await mutations.sendMessage.mutateAsync(message);
+      await owner.send.mutateAsync(message);
     },
     async stopTurn(turnId) {
-      await mutations.stopTurn.mutateAsync(turnId);
+      await owner.stop.mutateAsync(turnId);
     },
     answerCard: async (cardId, expectedVersion, answer) => {
       const result = await mutations.answerDecision.mutateAsync({

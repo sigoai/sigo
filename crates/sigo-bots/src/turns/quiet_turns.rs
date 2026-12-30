@@ -68,6 +68,7 @@ impl TurnEngine {
     ) -> Result<WakeTurn, TurnContextError> {
         let input = InsertQuietTurnInput {
             bot_id: bot_id.to_owned(),
+            side: None,
             turn_id: new_turn_id()?,
             operation_id: operation_id.to_owned(),
             kind: kind.to_owned(),

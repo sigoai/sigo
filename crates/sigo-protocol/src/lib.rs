@@ -283,7 +283,17 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 7;
+/// - 7: a message carries Attachments, and an Attachment is put, read and removed (ADR-0124).
+/// - 8: `GetBotConversation` is the one read of a conversation of any kind. `GetBot` and the
+///   stream snapshot hold no items, and the snapshot names every running turn (ADR-0116).
+/// - 9: Side conversations. A message may open the conversation it names, `ListBotConversations`
+///   lists the owner's conversations, the stream tells each of them apart with
+///   `conversation_updated`, and unread is told for each conversation (ADR-0116).
+/// - 10: The owner renames, archives and deletes a Side conversation, and the stream tells of a
+///   deleted one with `conversation_deleted` (ADR-0116).
+/// - 11: `BotConversationSummary.waiting_turn` names the turn of a conversation that waits for a
+///   shared slot of its Bot, and what holds those slots (ADR-0116).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 11;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

@@ -49,6 +49,40 @@ pub struct FinishedTurn {
     pub reply: String,
 }
 
+/// The conversation that a message of the owner from a chat app is for.
+#[derive(Clone, Copy)]
+pub enum ChatTarget<'a> {
+    /// The Main conversation.
+    Main,
+    /// A conversation that is there: the one of a message that they quoted, such as a Routine
+    /// report, or the one of a topic.
+    Known(&'a ConversationId),
+    /// The Side conversation that this message opens, unless it did so before.
+    Opens(&'a ConversationId),
+}
+
+/// Something that the owner wrote in a chat app.
+pub struct ChatMessage<'a> {
+    /// The chat app, as the owner reads it.
+    pub label: &'a str,
+    pub text: &'a str,
+    /// Somebody else's words that they passed on, which any of their conversations takes.
+    pub quote: Option<&'a str>,
+    pub attachments: MessageAttachments,
+}
+
+impl<'a> ChatMessage<'a> {
+    /// The owner's own words alone.
+    pub fn new(label: &'a str, text: &'a str) -> Self {
+        Self {
+            label,
+            text,
+            quote: None,
+            attachments: MessageAttachments::default(),
+        }
+    }
+}
+
 /// Something said in an Outside conversation.
 #[derive(Clone, Copy)]
 pub struct OutsideMessage<'a> {
@@ -344,6 +378,7 @@ impl OwnerMessages {
                     text,
                     source: MessageSource::Untrusted { label },
                     attachments: message.attachments.clone(),
+                    quote: None,
                 },
                 MessageTarget::Outside(conversation_id, &message),
             )
@@ -403,7 +438,8 @@ impl OwnerMessages {
             .map_err(IntoDomainError::into_domain_error)
     }
 
-    /// Stores what a chat app delivered for a message that is sent after it. The message names it by
+    /// Stores what a chat app delivered for a message that is sent after it. For a message of the owner
+    /// `conversation` is Main, and the message takes it along to the conversation it goes to. The message names it by
     /// its id. A repeat after a crash returns the same one.
     pub async fn stage_attachment(
         &self,
@@ -467,53 +503,36 @@ impl OwnerMessages {
             .map_err(|error: TurnCommandError| error.into_domain_error())
     }
 
-    /// The owner quoted a report sent to their direct chat. This is an owner
-    /// message with chat provenance, never another Routine turn.
-    pub async fn reply_to_report(
-        &self,
-        bot: BotId,
-        conversation: &ConversationId,
-        operation: OperationId,
-        label: &str,
-        text: &str,
-        attachments: MessageAttachments,
-    ) -> Result<TurnId, DomainError> {
-        let text = text.trim();
-        let source = chat_source(label.trim(), text, None, 32_000, &attachments)?;
-        self.0
-            .submit_message(
-                bot,
-                operation,
-                Said {
-                    text,
-                    source,
-                    attachments,
-                },
-                MessageTarget::Owner(conversation.as_str()),
-            )
-            .await
-            .map(|sent| sent.turn_id)
-            .map_err(IntoDomainError::into_domain_error)
-    }
-
+    /// The owner wrote in a chat app. This is an owner message with chat provenance, never another
+    /// Routine turn.
     pub async fn send(
         &self,
-        bot_id: BotId,
-        operation_id: OperationId,
-        label: &str,
-        text: &str,
-        quote: Option<&str>,
-        attachments: MessageAttachments,
+        bot: BotId,
+        operation: OperationId,
+        message: ChatMessage<'_>,
+        target: ChatTarget<'_>,
     ) -> Result<TurnId, DomainError> {
+        let ChatMessage {
+            label,
+            text,
+            quote,
+            attachments,
+        } = message;
         let text = text.trim();
         let source = chat_source(label.trim(), text, quote, 32_000, &attachments)?;
+        let target = match target {
+            ChatTarget::Main => MessageTarget::Main,
+            ChatTarget::Known(conversation) => MessageTarget::Owner(conversation.as_str()),
+            ChatTarget::Opens(conversation) => MessageTarget::NewSide(conversation.as_str()),
+        };
         let said = Said {
             text,
             source,
             attachments,
+            quote,
         };
         self.0
-            .submit_message(bot_id, operation_id, said, MessageTarget::Direct { quote })
+            .submit_message(bot, operation, said, target)
             .await
             .map(|sent| sent.turn_id)
             .map_err(IntoDomainError::into_domain_error)

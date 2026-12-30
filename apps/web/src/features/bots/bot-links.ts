@@ -8,21 +8,26 @@ export const BOT_ROUTE = "/computers/$environmentId/bots/$botId" as const;
 export const botParamsSchema = z.object({
   botId: botIdSchema,
 });
-/** `?connectors=` opens the settings of the Bot there; the page takes it out of the address. */
+/**
+ * `?connectors=` opens the settings of the Bot there; the page takes it out of the address. `?conversation=` names the
+ * Side conversation that stands in the place of the Main conversation, `new` for one that is
+ * not begun, or `waiting` for the one that waits longest for the owner.
+ */
 export const botSearchSchema = z.object({
   decision: decisionIdSchema.optional().catch(undefined),
+  conversation: conversationIdSchema.optional().catch(undefined),
   outside: conversationIdSchema.optional().catch(undefined),
   connectors: z.enum(BOT_CONNECTORS_REQUESTS).optional().catch(undefined),
 });
 
 export type BotParams = z.infer<typeof botParamsSchema>;
 
-/** Route link for a Bot's single continuous conversation inside its owning Environment workbench. */
-export function botLink(environmentId: string, botId: string) {
+/** Route link for a Bot inside its owning Environment workbench: its Main conversation when none is named. */
+export function botLink(environmentId: string, botId: string, conversation?: string) {
   return {
     to: BOT_ROUTE,
     params: { environmentId, botId },
-    search: {},
+    search: conversation === undefined ? {} : { conversation },
   };
 }
 

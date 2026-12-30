@@ -19,6 +19,16 @@ use crate::turn_machine::{
 };
 use sigo_types::id::{BotId, CliSessionId, ConversationItemId, ToolCallId, TurnId};
 
+/// How the tool calls of one step ended.
+enum StepCalls {
+    /// Each has its answer, and the model goes on with them.
+    Answered,
+    /// One waits for a person.
+    Parked,
+    /// The owner stopped the turn.
+    Stopped,
+}
+
 impl TurnEngine {
     pub(super) async fn conversation_for_turn(
         &self,
@@ -35,27 +45,6 @@ impl TurnEngine {
             .load_conversation_state(&turn.conversation_id)
             .await?
             .ok_or_else(|| io::Error::other("Conversation unavailable").into())
-    }
-
-    pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
-        Box::pin(async move {
-            if self.active_turns_token.is_cancelled() {
-                return;
-            }
-            match self
-                .core
-                .turn_store
-                .claim_waiting(bot_id, self.core.now_ms())
-                .await
-            {
-                Ok(turns) => {
-                    for turn in turns {
-                        self.spawn_turn(turn, None).await;
-                    }
-                }
-                Err(error) => tracing::error!(%bot_id, %error, "Could not start waiting turns"),
-            }
-        })
     }
 
     pub(super) async fn spawn_turn(
@@ -382,7 +371,7 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.turn_tools(kind, turn.reply, turn.kind == "routine"),
+                        tools: self.step_tools(kind, &turn, &target).await,
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
@@ -471,6 +460,9 @@ impl TurnEngine {
                     cli_session_id,
                     ..
                 } => {
+                    let tool_calls = self
+                        .calls_after_naming(&initial_turn, &text, tool_calls)
+                        .await;
                     if !text.is_empty() {
                         final_reply = text;
                     }
@@ -504,55 +496,83 @@ impl TurnEngine {
                     )
                     .await;
 
-                    // Execute requested tool calls with capability gate + write-ahead idempotency!
                     let stopped_by_user = || *cancel_rx.borrow() && !turn_token.is_cancelled();
-                    let mut parked = false;
-                    for call in tool_calls {
-                        if stopped_by_user() {
-                            break;
-                        }
-                        if let Some(reason) = reason_not_to_run(&call, parked) {
-                            // The turn goes on without this record; the model only knows less.
-                            if let Err(error) = self
-                                .answer_model_call(&bot_id, &turn_id, &call, reason, true)
-                                .await
-                            {
-                                tracing::warn!(%error, "A call that did not run was not recorded");
-                            }
-                            continue;
-                        }
-                        match self
-                            .run_model_call(&bot_id, &turn_id, call, preapproved_call_id.as_ref())
-                            .await
-                        {
-                            Ok(ToolCallFlow::Continue) => {}
-                            Ok(ToolCallFlow::Parked) => parked = true,
-                            Err(err) => {
-                                self.finish_tool_run_error(
-                                    &bot_id,
-                                    &turn_id,
-                                    started_at,
-                                    retry_item_id.as_ref(),
-                                    &err,
-                                )
+                    let ran = self
+                        .run_step_calls(
+                            &initial_turn,
+                            tool_calls,
+                            preapproved_call_id.as_ref(),
+                            stopped_by_user,
+                        )
+                        .await;
+                    match ran {
+                        Ok(StepCalls::Answered) => {}
+                        Ok(StepCalls::Stopped) => {
+                            self.finish_aborted(&bot_id, &turn_id, started_at, final_reply)
                                 .await;
-                                return;
-                            }
+                            return;
                         }
-                    }
-                    if stopped_by_user() {
-                        self.finish_aborted(&bot_id, &turn_id, started_at, final_reply)
+                        Ok(StepCalls::Parked) => {
+                            // Parked on human DecisionCard: clear live streaming state & drop lease!
+                            self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                            return;
+                        }
+                        Err(err) => {
+                            self.finish_tool_run_error(
+                                &bot_id,
+                                &turn_id,
+                                started_at,
+                                retry_item_id.as_ref(),
+                                &err,
+                            )
                             .await;
-                        return;
-                    }
-                    if parked {
-                        // Parked on human DecisionCard: clear live streaming state & drop lease!
-                        self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                        return;
+                            return;
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// Executes the tool calls of one step with capability gate and write-ahead idempotency.
+    async fn run_step_calls(
+        &self,
+        turn: &TurnRecord,
+        calls: Vec<ModelToolCall>,
+        preapproved: Option<&ToolCallId>,
+        stopped_by_user: impl Fn() -> bool,
+    ) -> Result<StepCalls, ToolRunError> {
+        let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
+        let mut parked = false;
+        for call in calls {
+            if stopped_by_user() {
+                break;
+            }
+            if let Some(reason) = reason_not_to_run(&call, parked) {
+                // The turn goes on without this record; the model only knows less.
+                if let Err(error) = self
+                    .answer_model_call(bot_id, turn_id, &call, reason, true)
+                    .await
+                {
+                    tracing::warn!(%error, "A call that did not run was not recorded");
+                }
+                continue;
+            }
+            match self
+                .run_model_call(bot_id, turn_id, call, preapproved)
+                .await?
+            {
+                ToolCallFlow::Continue => {}
+                ToolCallFlow::Parked => parked = true,
+            }
+        }
+        Ok(if stopped_by_user() {
+            StepCalls::Stopped
+        } else if parked {
+            StepCalls::Parked
+        } else {
+            StepCalls::Answered
+        })
     }
 
     /// Only Runtime shutdown may leave a running owner turn for reconciliation.
@@ -710,7 +730,7 @@ impl TurnEngine {
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
         };
         if turn.kind == "user"
-            && kind == crate::ConversationKind::MAIN
+            && kind.owner_talks()
             && let Err(error) = self
                 .core
                 .turn_store

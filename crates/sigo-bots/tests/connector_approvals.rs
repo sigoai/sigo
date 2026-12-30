@@ -118,7 +118,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
     let turn_id = fixture.send().await;
     let card_id = fixture.pending_guardrail().await;
     assert!(
-        !fixture.bot().await.active_turn_json.is_empty(),
+        !fixture.main().await.active_turn_json.is_empty(),
         "the CLI must still be running when the card is answered"
     );
 
@@ -132,7 +132,7 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
 
     assert_eq!(fixture.connectors.executed().len(), 1);
     let replies: Vec<String> = fixture
-        .bot()
+        .main()
         .await
         .items
         .iter()
@@ -439,7 +439,7 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
     )).await;
     let first = fixture.send_as("op_first").await;
     fixture.turn_reaches(&first, "done").await;
-    let items_before = fixture.bot().await.items.len();
+    let items_before = fixture.main().await.items.len();
 
     fixture
         .state
@@ -450,7 +450,7 @@ async fn a_clean_context_start_ends_the_taint_and_drops_the_old_conversation() {
         })
         .await
         .unwrap();
-    assert_eq!(fixture.bot().await.items.len(), items_before);
+    assert_eq!(fixture.main().await.items.len(), items_before);
 
     let second = fixture.send_as("op_second").await;
     fixture.turn_reaches(&second, "done").await;

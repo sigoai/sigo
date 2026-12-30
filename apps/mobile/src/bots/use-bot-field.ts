@@ -1,3 +1,5 @@
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+
 import {
   mergeDictatedDraft,
   useVoiceDictation,
@@ -16,6 +18,7 @@ export function useBotField({
   live,
   voiceBackend,
 }: {
+  /** With the conversation of this page, when that is not Main. */
   readonly bot: BotDraftTarget;
   readonly conversation: BotConversationActions;
   readonly computerName: string;
@@ -23,10 +26,13 @@ export function useBotField({
   readonly voiceBackend: VoiceDictationBackend | undefined;
 }) {
   const [draft, setDraft] = useBotDraft(bot);
+  // Nothing is added before the Bot is there.
+  const mainId = state.bot?.ownerConversationId ?? "";
   const pictures = useBotPictures({
     target,
-    // Nothing is added before the Bot is there.
-    place: { ...bot, conversationId: state.bot?.ownerConversationId ?? "" },
+    place: { ...bot, conversationId: bot.conversationId ?? mainId },
+    // What comes with the first message of a new conversation waits in the Main conversation.
+    ...(bot.conversationId === NEW_BOT_CONVERSATION && { waitsIn: mainId }),
     computerName,
     live,
   });

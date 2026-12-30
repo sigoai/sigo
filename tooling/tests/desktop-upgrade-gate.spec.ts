@@ -6,7 +6,6 @@ import { expect, test as base } from "@playwright/test";
 
 import {
   createBotResponseSchema,
-  getBotResponseSchema,
   sendBotMessageResponseSchema,
 } from "../../contexts/bots/src/contract.ts";
 import { startScriptedClaude } from "./bot-streaming-fixture.ts";
@@ -19,6 +18,7 @@ import {
 } from "./desktop-upgrade-fixture.ts";
 import { rustDaemonSocketPath } from "./host-daemon-fixture.ts";
 import { localOwnerFetch } from "./local-environment.ts";
+import { botWithMainSchema } from "./proto-backend/bot-read.ts";
 import { connectProtoLocalDaemon, DEFAULT_PROTO_PROTOCOL_VERSIONS } from "./proto-backend/index.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
@@ -307,5 +307,5 @@ async function startTurn(computer: OlderComputer): Promise<string> {
 
 async function conversation(computer: OlderComputer, botId: string): Promise<string> {
   const reply = await (await owner(computer))(BOT_API_PATHS.get, { botId });
-  return JSON.stringify(getBotResponseSchema.parse(await reply.json()));
+  return JSON.stringify(botWithMainSchema.parse(await reply.json()));
 }

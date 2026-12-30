@@ -1,10 +1,12 @@
 import type { BotSummary } from "@sigo/bots/contract";
-import { freshStartCopy, type FreshStart } from "@sigo/bots/headless";
+import { freshStartCopy, type FreshStart, type FreshStartPlace } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
+import { BotConversationDeleteDialog } from "./bot-conversation-delete-dialog.tsx";
+import type { BotConversationActions } from "./bot-conversation-menu.tsx";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
 import { BotHomePanel, type BotHomePanelProps } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
@@ -13,8 +15,13 @@ import { useModelAccessOverview } from "./model-access-api.ts";
 /** The panel beside the conversation, with the question before a fresh start (decision 0205). */
 export function BotChatHome({
   freshStart,
+  freshStartPlace,
   ...props
-}: Omit<BotHomePanelProps, "onStartFresh"> & { readonly freshStart: FreshStart }) {
+}: Omit<BotHomePanelProps, "onStartFresh"> & {
+  /** Of the conversation that stands beside the panel. */
+  readonly freshStart: FreshStart;
+  readonly freshStartPlace: FreshStartPlace;
+}) {
   const { bot } = props;
   const [askingFreshStart, setAskingFreshStart] = useState(false);
   return (
@@ -29,11 +36,12 @@ export function BotChatHome({
       {askingFreshStart && (
         <BotFreshStartDialog
           botName={bot.name}
+          place={freshStartPlace}
           freshStart={freshStart}
           onClose={() => setAskingFreshStart(false)}
           onDone={() => {
             setAskingFreshStart(false);
-            toast.success(freshStartCopy(bot.name).done);
+            toast.success(freshStartCopy(bot.name, freshStartPlace).done);
           }}
         />
       )}
@@ -47,6 +55,8 @@ interface BotChatDialogsProps {
   readonly canReadLive: boolean;
   readonly replaceCredentialId: string | null;
   readonly migrationDirection: "to_cloud" | "to_local" | null;
+  /** What the owner does with a Side conversation; the question before a delete is asked here. */
+  readonly changes: BotConversationActions | undefined;
   readonly onReplaceCredentialClose: () => void;
   readonly onMigrationOpenChange: (open: boolean) => void;
 }
@@ -57,6 +67,7 @@ export function BotChatDialogs({
   canReadLive,
   replaceCredentialId,
   migrationDirection,
+  changes,
   onReplaceCredentialClose,
   onMigrationOpenChange,
 }: BotChatDialogsProps) {
@@ -93,6 +104,8 @@ export function BotChatDialogs({
           initialCredentialId={replaceListedProviderId ? replaceTarget?.id : undefined}
         />
       )}
+
+      <BotConversationDeleteDialog botName={bot.name} changes={changes} />
 
       <BotMigrationDialog
         open={migrationDirection !== null}

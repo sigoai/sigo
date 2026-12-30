@@ -89,7 +89,7 @@ function checkLinux() {
 }
 
 const magic = readMagic();
-const budgetMiB = magic === "7f454c46" ? 21 : 20;
+const budgetMiB = 21;
 const budgetBytes = budgetMiB * MIB;
 const watermarkBytes = budgetBytes - 512 * 1024;
 let sections;

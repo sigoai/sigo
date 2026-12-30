@@ -44,6 +44,23 @@ Timing gates only count on a quiet machine:
 | `gate9`                           | `gates/gate9-steady-cpu.ts`     | QuickJS stall check during divider drag, mouse button down to content on screen for a tab, a Space and an agent (12 Spaces, 60 terminals, 20 agents), and 12-agent steady-state (`steady-agent.py`) CPU time measurement                                                                                                                                                                                                                      | 0 stalls `> 1` frame; content of a click p95 `<= 50 ms`; steady-state CPU within budget                                                                                                                                 |
 | `gate10` (`gate10-idle-recovery`) | `gates/gate10-idle-recovery.ts` | ADR-0093 formal idle/recovery baseline: 10 scenarios over isolated core/Host daemon/app, warm steady windows (5 minutes idle, 1 minute recovery), per-role CPU/wakeups/physical memory (Desktop, Host daemon, herdr-core, WebKit helpers, WindowServer, external), candidate commit/version/digest binding, equal-state menu commits, liveness probes and hidden frames; writes `release-evidence.json` for the signed-candidate release gate | Zero extra menu commits, zero periodic liveness probes, zero hidden frames, idle Desktop/Host CPU mean `<= 1%`, disconnected idle daemon wakeups `<= 1/min`, quiet validity; active multi-pane retains existing budgets |
 
+## Working agent CPU diagnostic
+
+Run on macOS with a packaged automation build, the matching release Host binary,
+`hc` on PATH and Python 3. Leave the benchmark window unobscured. The script takes
+the display lock and creates an isolated core, Host and 22 terminal tabs.
+
+```sh
+SIGO_BIN="$PWD/target/release/sigo" node tooling/bench/desktop-nsh/working-cpu.ts /path/to/Sigo.app
+```
+
+Each JSON line reports a ten-second sample after settling. Compare all idle,
+four Working and one Needs you with static text, four animated titles at 10 Hz,
+titles plus visible text, and title-only traffic while minimized. CPU percentages
+use one logical CPU as 100%. Desktop, Host and core are separate. Bytes and renders
+refer to the first pane. Samples with `quiet: false` are diagnostic only. Use
+Gate 10 for release evidence.
+
 ## Usage
 
 ```sh

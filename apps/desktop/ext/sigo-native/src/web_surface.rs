@@ -713,7 +713,12 @@ impl WebSurfaceController {
         let focused = {
             let target_pane =
                 pane_id.or_else(|| self.layout.snapshot().focused_pane_id.into_option());
-            crate::appkit::pane::focus_pane_by_id(target_pane).await
+            match target_pane {
+                Some(id) => {
+                    crate::appkit::pane::focus_guarded_pane(id, self.surface.clone(), token).await
+                }
+                None => false,
+            }
         };
         #[cfg(not(target_os = "macos"))]
         let focused = {

@@ -348,11 +348,11 @@ _Avoid_: History, frecency (in user-facing copy)
 ### Workspaces and Tasks
 
 **Account**:
-A person's individual identity on a service. Signing up creates only the account: no Workspace, team, or organization. The account owns its environments, Spaces, terminals, bots, bot conversations, connections, plan, and usage ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A person's individual identity on a service. Signing up creates only the account: no Workspace, team, or organization. The account owns its environments, Spaces, terminals, bots, bot conversations, connections, and usage, and has no plan ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: organization, org, team (none exist in Sigo)
 
 **Workspace**:
-The only shared container in Sigo, with Tasks, Documents, Designs, **Explainers** shared by their owners, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Documents, Designs, **Explainers** shared by their owners, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots or connections. It has its own **Plan**. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design board (which means a `.dc.html` file and never appears in product copy)
 
 **Deleted Workspace**:
@@ -360,15 +360,15 @@ A Workspace its Owner deleted: hidden from every member at once and listed under
 _Avoid_: Archived Workspace, trashed Workspace
 
 **Plan**:
-The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, never Workspaces. A plan unlocks features and sets limits: Workspaces owned, Workspaces joined as a Member, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. Each person's own plan alone decides how many Workspaces they may own and join; joining as a Guest is never limited. A Workspace has no member limit, and its Tasks, storage, and history run on its Owner's plan. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
-_Avoid_: Workspace entitlement, seat, subscription tier (in UI), credits
+The tier of a Workspace: `Free` or `Business`. It sets that Workspace's active Tasks, version history, and storage, and Business adds **Lark verification**. Business is billed for the Owner and each Member; Guests, Bots, coding agents, and Members whose access is paused are not billed. An Account has no plan, and personal features such as Bots and Routines are free within operational limits that are equal for everyone. Going over a limit never deletes anything or removes anyone. The Owner pays through Stripe on the web ([ADR-0127](./docs/adr/0127-workspaces-are-billed-and-personal-features-are-free.md), not implemented yet).
+_Avoid_: Account plan, Pro, Max, subscription tier (in UI), credits
 
 **Free model**:
-Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+Sigo's hosted model, with a small daily allowance that is the same for everyone and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Credits, AI usage, model allowance (as something a plan grants)
 
 **Cloud computer time**:
-The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+The daily cloud environment runtime of an Account, resetting each day and never sold. The Cloud computer is not offered for now, and no plan includes it ([ADR-0127](./docs/adr/0127-workspaces-are-billed-and-personal-features-are-free.md), not implemented yet).
 _Avoid_: Cloud hours (monthly), quota top-up
 
 **Workspace member**:
@@ -376,7 +376,7 @@ An Account with active membership in a Workspace and one **Workspace role**: `Ow
 _Avoid_: Seat, collaborator (as a role), Admin (no such role)
 
 **Guest**:
-A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
+A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and are never billed.
 _Avoid_: Viewer, external member, per-item share (Tasks, Documents, and Designs have no per-item sharing)
 
 **Invitation**:
@@ -391,8 +391,16 @@ _Avoid_: Invitation (which is single-use and addressed to one email), share link
 A non-member's request to join a Workspace, made from a link to something on it. It goes to every person who may invite, and approving it makes the requester a member.
 _Avoid_: Join request, permission request
 
+**Lark verification**:
+A Workspace's rule that its Members prove, through a Lark app its Owner set up, that they work at one Lark company. It holds per person and Workspace, on all of that person's devices. It is proven once: Sigo does not notice that someone has left the company. The Owner is never locked out, and Guests are exempt. A Member who does not verify in time has their access paused, not their membership removed, and their Account, Bots, and Computers are untouched ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
+_Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
+
+**Workspace address**:
+The name that finds one Workspace on a service, such as `acme`, unique across that service and changeable by its Owner. A person types it to reach a Workspace they have no link to. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
+_Avoid_: Workspace key, slug (in UI), domain
+
 **Ownership transfer**:
-The Owner's offer to make one existing Member the Owner. The recipient accepts only when their plan fits the Workspace; the previous Owner then stays as a Member.
+The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
@@ -620,19 +628,19 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** and a **Routine conversation** for each started hit. **Task conversations** and **Side conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation**, any number of **Side conversations**, and a **Routine conversation** for each started hit. **Task conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context. Main has a reserved turn slot. Routine and Outside conversations share three other slots. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
+A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. **Side conversations** let the owner start a separate conversation for each topic. The proposed **Task conversation** belongs to one assigned Task. Each keeps its own context. Main has a reserved turn slot. Side, Routine and Outside conversations share three other slots; when they are taken a turn waits, and one that a message of the owner started goes first. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
-The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's **Direct chat** outside of its topics. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:
-A **Bot conversation** its owner starts for one topic that should keep its own context (`New conversation` in UI), with everything the **Main conversation** can do. It belongs to no Task. A Task the Bot creates in it gets its own **Task conversation**, and the Side conversation hears nothing more of that Task unless the owner asks. The owner archives it ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+A **Bot conversation** its owner starts for one topic that should keep its own context (`New conversation` in UI), with everything the **Main conversation** can do. It belongs to no Task. A Task the Bot creates in it gets its own **Task conversation**, and the Side conversation hears nothing more of that Task unless the owner asks (Task conversations are not implemented yet). Its title is the first words of its first message until the Bot names it once, in the first turn it answers there, or the owner renames it; the Bot never replaces a name of the owner. The owner archives it, and a new message brings it back; it never closes by itself. The owner can delete it, which removes its messages and its cards and stops its turn, and leaves its Tasks. In Main and in a Side conversation the Bot can list its conversations with its owner by title and read one in parts; it never lists or reads an **Outside conversation**. A topic of the owner's **Direct chat** is a Side conversation too: on Lark a topic under a message of the owner, on Telegram a topic of the private chat once the owner turned topics on for the bot in BotFather ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md)).
 _Avoid_: Thread, topic, sub-session, Outside conversation (which other people speak in)
 
 **Task conversation**:
@@ -644,7 +652,7 @@ A conversation between a bot and the people in one thread of a **Chat app**, sep
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with two pages, `Tasks` and `Settings` ([Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with three pages, `Conversations`, `Tasks` and `Settings` ([Design Decision 0238](./docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md) added the first to the two of [Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
@@ -660,7 +668,7 @@ The reply of a Bot turn that is still working, shown as it grows on every device
 _Avoid_: Partial, draft, typing, streaming message
 
 **Attachment**:
-An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md); that a Bot sends one is not implemented yet).
+An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
 _Avoid_: Material, upload, media, resource, file (for both kinds)
 
 **Soul**:
@@ -787,7 +795,7 @@ A bot's own account on a **Chat app**, such as a Telegram bot, a Lark app, or a 
 _Avoid_: Connection (a connector credential), shared bot, bot token (as the name of the account)
 
 **Direct chat**:
-The private chat between a **Chat account** and the one person paired with it as the bot's owner. What the owner writes there is the owner's message in the **Bot conversation**.
+The private chat between a **Chat account** and the one person paired with it as the bot's owner. What the owner writes there is the owner's message in a **Bot conversation**: a reply that quotes a message of the Bot goes to the conversation that message came from, a message in a topic goes to the **Side conversation** of that topic, and everything else goes to the **Main conversation**. The Bot answers where it was spoken to, and nothing the owner writes in Sigo is posted to the chat app.
 _Avoid_: DM, private conversation, owner chat
 
 **Allowed group**:

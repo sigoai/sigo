@@ -60,11 +60,9 @@ impl PushTransport {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
-        let linked = self.linked_gateway().await;
-        let active_gw = self.active_linked_gateway().await;
-        if linked.is_none() {
+        let Some(gw) = self.linked_gateway().await else {
             return;
-        }
+        };
 
         let now = self.store.now_ms();
         let visible: Vec<&InboxEntry> = entries.iter().filter(|e| !e.mark.muted).collect();
@@ -226,10 +224,10 @@ impl PushTransport {
         }
 
         // Linked Service gateway Live Activity report.
-        let Some(gw) = active_gw else {
-            return;
-        };
         let service_origin = gw.service.origin().ascii_serialization();
+        if !self.supports_origin(&service_origin) {
+            return;
+        }
         let keys_sig: Vec<(&str, &str, &str, &str)> = keys
             .iter()
             .map(|k| {

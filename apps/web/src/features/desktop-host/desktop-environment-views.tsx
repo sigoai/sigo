@@ -5,6 +5,7 @@ import { BotPage } from "../bots/bot-page.tsx";
 import type { BotPanelHost } from "../bots/bot-panel-host.ts";
 import { LocalTaskDialog } from "../bots/local-task-dialog.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
+import type { BotConversationAddress } from "../bots/use-bot-page-conversation.ts";
 import { ConnectionFixDialog } from "../connectors/settings/connection-fix-dialog.tsx";
 import { environmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
@@ -29,6 +30,7 @@ export function DesktopBotSurface({
   environmentId = "",
   panelHost,
   request,
+  address,
 }: {
   readonly service: URL;
   readonly botId: string;
@@ -36,6 +38,8 @@ export function DesktopBotSurface({
   /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  /** The route of the tab says which conversation is open; outside the tabs the page keeps it. */
+  readonly address?: BotConversationAddress | undefined;
 }) {
   const session = buildDesktopEnvironmentSession(service, environmentId);
   return (
@@ -49,6 +53,7 @@ export function DesktopBotSurface({
           botId={botId}
           panelHost={panelHost}
           request={request}
+          address={address}
         />
       </div>
     </EnvironmentContext>

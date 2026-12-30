@@ -1,6 +1,7 @@
 export * from "./bot-helpers.ts";
 export * from "./bot-summary-schemas.ts";
 export * from "./bot-wire-schemas.ts";
+export * from "./conversation-list-schemas.ts";
 export * from "./conversation-schemas.ts";
 export * from "./core-schemas.ts";
 export * from "./migration-schemas.ts";

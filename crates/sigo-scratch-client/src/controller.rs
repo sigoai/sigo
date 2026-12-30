@@ -122,6 +122,7 @@ enum Command {
     Action(Action, Reply<ScratchSnapshot>),
     Input(String, Reply<()>),
     NativeInput(CaptureTarget, String),
+    NativeFocus { generation: u64, pane: PaneId },
     Paste(Option<CaptureTarget>, Reply<GuardedPasteOutcome>),
     HoldPaste(bool, Reply<bool>),
     FinishPaste(String, Reply<GuardedPasteOutcome>),
@@ -231,6 +232,24 @@ impl Controller {
         self.ask(|reply| Command::Input(text, reply)).await
     }
 
+    /// Observe a completed AppKit handoff without requesting focus a second time.
+    pub fn native_focus(&self, pane: &PaneId) {
+        let snapshot = self.snapshots.borrow();
+        if snapshot.open && snapshot.phase == ScratchPhase::Ready {
+            let _ = self.commands.try_send(Command::NativeFocus {
+                generation: snapshot.generation,
+                pane: pane.clone(),
+            });
+        }
+    }
+
+    pub fn capture_target(&self, generation: u64) -> Option<CaptureTarget> {
+        self.snapshots
+            .borrow()
+            .capture_target()
+            .filter(|target| target.generation == generation)
+    }
+
     pub fn native_input(&self, target: CaptureTarget, text: String) -> Result<(), Error> {
         self.commands
             .try_send(Command::NativeInput(target, text))
@@ -316,6 +335,24 @@ impl Owner {
             }
             Command::Input(text, reply) => {
                 let _ = reply.send(self.send_input(&text));
+            }
+            Command::NativeFocus { generation, pane } => {
+                let snapshot = self.snapshots.borrow();
+                let target = if snapshot.pane_id == pane {
+                    "scratch-input"
+                } else if is_scratch_pane_id(&pane) {
+                    return;
+                } else {
+                    "main-pane"
+                };
+                if snapshot.generation != generation
+                    || snapshot.phase != ScratchPhase::Ready
+                    || snapshot.focus_target == target
+                {
+                    return;
+                }
+                drop(snapshot);
+                self.update_core(|core| core.apply_focus_locked(target));
             }
             Command::NativeInput(target, text) => {
                 if target.matches(&self.core) {

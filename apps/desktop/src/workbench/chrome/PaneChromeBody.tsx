@@ -62,16 +62,10 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
               }}
             >
               <TerminalSurface
-                onSurface={(node) => {
-                  props.onSurfaceRef(node);
-                  if (props.focused() && props.showTerminal()) {
-                    node.command("focus", {});
-                  }
-                }}
+                onSurface={props.onSurfaceRef}
                 paneId={props.paneId}
                 mountKey={props.livePane()?.mountKey}
                 visible={props.showTerminal()}
-                focused={props.focused() && props.showTerminal()}
                 padding={PANE_TERMINAL_PADDING}
                 backgroundToken={props.surface}
               />

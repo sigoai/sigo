@@ -4,6 +4,8 @@ status: accepted
 
 # Feature Plans, Own Models, and One Billing Channel
 
+> **Revised 2026-12-30 by [ADR-0127](./0127-workspaces-are-billed-and-personal-features-are-free.md).** The Account plans, their limits, the freeze rules and the App Store channel are replaced. Model access separate from the plan and the equal free model allowance stay.
+
 > **Revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Workspaces have no member or guest limits. A Free account owns 1 Workspace and joins at most 1 other Workspace as a Member, whatever the Owner's plan; joining as a Guest is never limited. The `Members per Workspace` and `Guests` rows and the Members freeze rule no longer apply.
 >
 > **Revised 2026-12-14 by [ADR-0070](./0070-model-providers-and-verified-api-keys.md).** The BYOK provider list under "Model access is separate from the plan" now covers Anthropic, OpenAI, Google Gemini, OpenRouter, DeepSeek, Kimi, and Custom endpoints, with real pre-save verification and per-Bot model selection.

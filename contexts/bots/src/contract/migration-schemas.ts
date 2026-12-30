@@ -8,6 +8,10 @@ import {
   type RoutineWindow,
 } from "./bot-wire-schemas.ts";
 import {
+  botConversationSummarySchema,
+  type BotConversationSummary,
+} from "./conversation-list-schemas.ts";
+import {
   botConversationItemSchema,
   botDocumentSchema,
   type BotConversationItem,
@@ -102,7 +106,25 @@ const routineWindowSchema: z.ZodType<RoutineWindow> = z.object({
   items: z.array(botConversationItemSchema),
 });
 
+/** A Side conversation in a read snapshot: how the list shows it, and its latest items. */
+export type SideConversationWindow = BotConversationSummary & {
+  readonly scope: "side";
+  readonly items: readonly BotConversationItem[];
+  readonly compactedThroughSeq: number;
+};
+
+const sideConversationWindowSchema: z.ZodType<SideConversationWindow> =
+  botConversationSummarySchema.and(
+    z.object({
+      scope: z.literal("side"),
+      items: z.array(botConversationItemSchema),
+      compactedThroughSeq: z.number().int().nonnegative(),
+    }),
+  );
+
 export interface BotReadSnapshotPlaintext {
+  /** In the order of the list: by their last message, the archived ones at the end. */
+  readonly sideConversations: readonly SideConversationWindow[];
   readonly routineConversations: readonly RoutineWindow[];
   readonly outsideConversations: readonly (OutsideConversation & {
     readonly items: readonly BotConversationItem[];
@@ -121,6 +143,7 @@ export interface BotReadSnapshotPlaintext {
 
 export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext> = z
   .object({
+    sideConversations: z.array(sideConversationWindowSchema),
     routineConversations: z.array(routineWindowSchema),
     outsideConversations: z.array(
       z.object({
@@ -158,7 +181,11 @@ export const botReadSnapshotPlaintextSchema: z.ZodType<BotReadSnapshotPlaintext>
       turns.set(entry.turnId, entry.conversationId);
       return true;
     };
-    for (const window of [...value.routineConversations, ...value.outsideConversations]) {
+    for (const window of [
+      ...value.routineConversations,
+      ...value.outsideConversations,
+      ...value.sideConversations,
+    ]) {
       if (ids.has(window.id)) return false;
       ids.add(window.id);
       if (

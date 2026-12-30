@@ -1,11 +1,23 @@
 // Per-process cumulative CPU time, wakeups, and physical footprint via proc_pid_rusage.
 // Used by the Desktop idle/recovery benchmark (SIGO-1140) for role attribution.
 #include <libproc.h>
+#include <mach/mach_time.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/resource.h>
 
+// proc_pid_rusage returns CPU times in Mach ticks. Convert before reporting
+// cumulative values and keep the intermediate product wide for long-lived processes.
+static unsigned long long nanoseconds(uint64_t ticks, mach_timebase_info_data_t timebase) {
+  return (unsigned long long)((__uint128_t)ticks * timebase.numer / timebase.denom);
+}
+
 int main(int argc, char **argv) {
+  mach_timebase_info_data_t timebase;
+  if (mach_timebase_info(&timebase) != KERN_SUCCESS || timebase.denom == 0) {
+    return 1;
+  }
   for (int i = 1; i < argc; i++) {
     char *end = NULL;
     long pid_value = strtol(argv[i], &end, 10);
@@ -19,8 +31,8 @@ int main(int argc, char **argv) {
     printf(
         "%ld %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
         pid_value,
-        (unsigned long long)info.ri_user_time,
-        (unsigned long long)info.ri_system_time,
+        nanoseconds(info.ri_user_time, timebase),
+        nanoseconds(info.ri_system_time, timebase),
         (unsigned long long)info.ri_interrupt_wkups,
         (unsigned long long)info.ri_pkg_idle_wkups,
         (unsigned long long)info.ri_phys_footprint,

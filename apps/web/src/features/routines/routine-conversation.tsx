@@ -1,11 +1,11 @@
-import { messageOutcome } from "@sigo/bots/client";
+import { messageOutcome, type BotConversationStore } from "@sigo/bots/client";
 import {
   lastPictureMessage,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotMessageInput,
 } from "@sigo/bots/contract";
-import { useRoutineConversation } from "@sigo/bots/headless";
+import { useOwnerConversation } from "@sigo/bots/headless";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { useState } from "react";
@@ -21,6 +21,7 @@ import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-im
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
+import { newOperationId } from "../bots/bots-api.ts";
 import { MessageSight } from "../bots/message-sight.tsx";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
@@ -28,6 +29,7 @@ export function RoutineConversation({
   selection,
   bot,
   target,
+  conversation,
   online,
   cards,
   onShow,
@@ -43,6 +45,8 @@ export function RoutineConversation({
   readonly selection: OpenRoutine;
   readonly bot: { id: string; name: string };
   readonly target: BotHomeLocalTasks["target"];
+  /** The conversation state of the Bot's page. This conversation shows through it. */
+  readonly conversation: BotConversationStore;
   readonly online: boolean;
   readonly cards: readonly BotDecisionCardView[];
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
@@ -56,12 +60,12 @@ export function RoutineConversation({
   const { hit, name } = selection;
   const { conversationId } = hit;
   const [draft, setDraft] = useState("");
-  const { transcript, send, stop } = useRoutineConversation(
+  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
     target,
     bot.id,
-    conversationId,
-    online,
-    () => "web_" + crypto.randomUUID(),
+    conversation,
+    { id: conversationId, source: "own" },
+    { online, newOperationId },
   );
   const blocked =
     block === "quota"
@@ -72,21 +76,21 @@ export function RoutineConversation({
           ? "Choose a model in Settings first."
           : undefined;
   const now = useNow();
-  const active = transcript.data?.activeTurn;
+  const active = content?.activeTurn;
   const reason = hit.manual
     ? "Started by you"
     : hit.createdAt - hit.scheduledFor >= 60000
       ? "Was due at " + clockTime(hit.scheduledFor)
       : hit.triggerSummary;
-  if (online && transcript.isPending) return <BotChatLoading />;
-  if (online && transcript.isError)
+  if (loading) return <BotChatLoading />;
+  if (failed)
     return (
       <BotChatFailed
         failure={{ title: "Could not read this conversation", retryable: true }}
-        onRetry={() => void transcript.refetch()}
+        onRetry={retry}
       />
     );
-  const items = transcript.data?.items ?? [];
+  const items = content?.items ?? [];
   const withPicture = lastPictureMessage(items);
   const reach = { target, online, computerName };
   const thread = cards.filter(

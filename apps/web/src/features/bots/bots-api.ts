@@ -247,7 +247,7 @@ function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
   return { avoidWake, name: topology.projection?.directory.name };
 }
 
-const newOperationId = () => `web_${crypto.randomUUID()}`;
+export const newOperationId = () => `web_${crypto.randomUUID()}`;
 
 export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
   const workbench = useEnvironmentContext();

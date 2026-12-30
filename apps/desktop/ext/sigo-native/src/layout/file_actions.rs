@@ -48,7 +48,7 @@ impl FileActionPort for LayoutController {
     fn focus(&self, pane_id: PaneId) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             #[cfg(target_os = "macos")]
-            crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
+            crate::appkit::pane::queue_focus(crate::appkit::pane::FocusRequest::Explicit(pane_id));
             #[cfg(not(target_os = "macos"))]
             let _ = pane_id;
         })

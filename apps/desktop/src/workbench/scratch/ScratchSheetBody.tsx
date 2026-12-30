@@ -1,24 +1,18 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, computed, Text, View } from "nsh";
 import type { PaneSummarySnapshot, ScratchSnapshot } from "sigo-native";
 
-import {
-  type PaneSurfaceHandle,
-  TerminalSearchBar,
-  TerminalSurface,
-} from "../../terminal/index.ts";
+import { TerminalSearchBar, TerminalSurface } from "../../terminal/index.ts";
 import { Button } from "../../ui/index.ts";
 
 export interface ScratchSheetBodyProps {
   readonly display: Accessor<ScratchSnapshot>;
   readonly present: Accessor<boolean>;
-  readonly exiting: Accessor<boolean>;
   readonly showTerminal: Accessor<boolean>;
   readonly dimmed: Accessor<boolean>;
   readonly statusCopy: Accessor<string>;
   readonly statusAction: Accessor<string | null>;
   readonly errorNoticeVisible: Accessor<boolean>;
   readonly scratchPane: Accessor<PaneSummarySnapshot | undefined>;
-  readonly onSurface: (surface: PaneSurfaceHandle) => void;
   readonly onFocusInput: () => void;
   readonly onFocusTerminal: () => void;
   readonly onRetry: () => void;
@@ -28,6 +22,8 @@ export interface ScratchSheetBodyProps {
 
 /** Direct `sigo.pane` Scratch content; waiting/recovery feedback stays inside this body. */
 export function ScratchSheetBody(props: ScratchSheetBodyProps) {
+  // Keep the native responder alive across focus, geometry and status changes.
+  const paneId = computed(() => (props.showTerminal() ? props.display().paneId : null));
   return (
     <View
       testID="scratch-sheet-body"
@@ -37,26 +33,21 @@ export function ScratchSheetBody(props: ScratchSheetBodyProps) {
       onPress={props.onFocusInput}
     >
       {() => {
-        const current = props.display();
-        if (props.showTerminal()) {
+        const id = paneId();
+        if (id !== null) {
           return (
             <View class="absolute inset-0 flex-col">
               <TerminalSurface
-                paneId={current.paneId}
+                paneId={id}
                 mountKey={props.scratchPane()?.mountKey}
                 visible={props.present() && props.showTerminal()}
-                focused={
-                  !props.exiting() &&
-                  current.phase === "ready" &&
-                  current.focusTarget === "scratch-input"
-                }
                 backgroundToken={() => "surface-card"}
-                onSurface={props.onSurface}
               />
               <TerminalSearchBar pane={props.scratchPane} onFocusTerminal={props.onFocusTerminal} />
             </View>
           );
         }
+        const current = props.display();
         if (current.phase === "opening") {
           return (
             <View

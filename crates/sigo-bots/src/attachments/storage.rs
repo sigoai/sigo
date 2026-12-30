@@ -140,6 +140,29 @@ pub(crate) fn named_attachments(
     read_records(&json)
 }
 
+/// Moves Attachments that were staged in `main` to the conversation of the message that takes them,
+/// inside the transaction that adds it: the conversation did not exist, or nobody knew yet which one
+/// it is, when the bytes arrived. Both are conversations of the owner. One that was sent stays where
+/// it is.
+pub(crate) fn take_along_tx(
+    conn: &Connection,
+    main: &ConversationId,
+    conversation: &ConversationId,
+    ids: &[AttachmentId],
+) -> Result<(), StoreError> {
+    if main == conversation {
+        return Ok(());
+    }
+    for id in ids {
+        conn.execute(
+            "UPDATE bot_attachments SET conversation_id = ?3
+             WHERE id = ?1 AND conversation_id = ?2 AND item_id IS NULL",
+            [id.as_str(), main.as_str(), conversation.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
 /// Gives staged Attachments to the message `item`, inside the transaction that adds it. `false` when
 /// one of them is not a staged one of this conversation: then nothing of the message may commit.
 pub(crate) fn attach_tx(

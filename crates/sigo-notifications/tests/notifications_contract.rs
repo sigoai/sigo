@@ -359,6 +359,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         environment_id: ENV_ID.parse().unwrap(),
         bot_id: "b1".parse().unwrap(),
         bot_name: "Deploy Bot".to_owned(),
+        conversation_id: Some("side_1".parse().unwrap()),
         card_id: "c1".parse().unwrap(),
         card_version: 1,
         task_id: None,
@@ -407,7 +408,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         &reg_id,
         bot_json["data"]["sealed"].as_str().unwrap(),
     );
-    let expected_target = r#"{"environmentId":"env-1","botId":"b1","botName":"Deploy Bot","cardId":"c1","cardVersion":1,"category":"question","options":[{"key":"1","label":"Yes"}]}"#;
+    let expected_target = r#"{"environmentId":"env-1","botId":"b1","botName":"Deploy Bot","conversationId":"side_1","cardId":"c1","cardVersion":1,"category":"question","options":[{"key":"1","label":"Yes"}]}"#;
     assert_eq!(bot_plain["bot"].to_string(), expected_target);
     let (key, target) = stored_delivery(&state_dir, bot_plain["deliveryId"].as_str().unwrap());
     assert_eq!(key, "bot:env:b1:c1:v1");
@@ -636,4 +637,41 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     inbox.close().await;
     http.stop();
     let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn a_projection_without_registrations_reads_the_link_only_for_live_activity() {
+    use std::sync::atomic::Ordering;
+
+    let dir = temp_dir("sigo-notif-reads");
+    fs::write(dir.join("notifications.sqlite"), []).unwrap();
+    let tasks = TaskTracker::new();
+    let clock = Arc::new(FakeClock::new(UnixMs(1000)));
+    let inbox = FakeInbox::new(&dir, tasks.clone(), clock, 250);
+    let link = Arc::new(FakeLink::new());
+    inbox.emit(
+        make_terminal("t1", "working", 1, 1, 1, None, None),
+        ProjectionOrigin::Event,
+    );
+    let manager = NotificationsManager::new(
+        Config::new(&dir, tasks).with_transport_config(PushTransportConfig {
+            direct_expo: false,
+            ..PushTransportConfig::from_env()
+        }),
+        Arc::new(inbox.clone()),
+        Arc::new(FakeAccess::new()),
+        Arc::new(FakeTerminal::new()),
+        Arc::<FakeLink>::clone(&link),
+    );
+    let shutdown = CancellationToken::new();
+    let task = manager.spawn_loop(shutdown.clone());
+    wait_for(Duration::from_secs(2), || {
+        link.reads.load(Ordering::Relaxed) != 0
+    })
+    .await;
+    shutdown.cancel();
+    task.await.unwrap();
+    inbox.close().await;
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(link.reads.load(Ordering::Relaxed), 1);
 }

@@ -4,6 +4,8 @@ status: accepted
 
 # Workspace Membership: Guests, Email Invitations, Invite Links, and a Join Quota Instead of Member Limits
 
+> **Revised 2026-12-30 by [ADR-0127](./0127-workspaces-are-billed-and-personal-features-are-free.md).** The quotas on owning and joining Workspaces are gone, and a transfer no longer checks the recipient's plan. Upgrading turns off `Members can invite` for the `Member` role. [ADR-0128](./0128-lark-verification-guards-a-workspace.md) adds Lark verification for Members.
+
 > [ADR-0075](./0075-explainers.md) allows sharing a single Explainer with a Workspace. Tasks, Documents, and Designs still have no per-item sharing.
 
 Date: 2026-12-10. Decided by the owner.

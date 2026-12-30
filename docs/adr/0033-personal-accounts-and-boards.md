@@ -4,6 +4,8 @@ status: accepted
 
 # Personal Accounts, with Workspaces as the Only Shared Container
 
+> **Revised 2026-12-30 by [ADR-0127](./0127-workspaces-are-billed-and-personal-features-are-free.md).** Sigo bills a Workspace per Member, personal features are free, and the account has no plan. The owner also decided that a person assigns Tasks only to their own Bots, so delegation requests and `Accept delegations automatically` are dropped.
+
 > **Amended 2026-12-26 by [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md).** A Task is kept on one Workspace or on one computer (a **Local Task**), so a Bot works without an account or a Workspace. A Workspace Task is unchanged.
 
 > **Membership revised 2026-12-10 by [ADR-0052](./0052-workspace-membership-invitations-and-join-quota.md).** Roles add `Guest`; invitations are addressed to emails; Invite links and Access requests exist; Members may invite when the Workspace allows it.

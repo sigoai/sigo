@@ -7,7 +7,7 @@ use crate::{
     ids::{ChatId, EventId, MessageId, PersonId, ThreadId},
     inbox::{
         Addressee, DirectMessage, GroupMessage, Incoming, Quote, Said, SentFile, SentFileKind,
-        Words,
+        Topic, Words,
     },
     platform::PairingCode,
     store::Owner,
@@ -214,6 +214,15 @@ fn pressed(event: PressEvent) -> Option<Press> {
     })
 }
 
+impl Message {
+    /// The message at the top of the thread that this one is in. `None` outside of a thread, also
+    /// for a message that only quotes another one.
+    fn top(&self) -> Option<MessageId> {
+        self.thread_id.as_ref()?;
+        Some(self.root_id.clone().unwrap_or_else(|| self.id.clone()))
+    }
+}
+
 impl MessageEvent {
     /// Whether a person wrote it. Another bot is never answered.
     fn is_by_a_person(&self) -> bool {
@@ -272,11 +281,9 @@ impl InGroup {
         let to = addressee(&message.mentions, bot);
         // A thread is known by the message that it is under. That is there before the thread is,
         // which begins with the first answer. A message quoted outside of a thread is no such one.
-        let top = match (&message.thread_id, message.root_id) {
-            (Some(_), Some(root)) => Some(root),
-            (Some(_), None) => Some(message.id.clone()),
-            (None, _) => (to == Addressee::Bot).then(|| message.id.clone()),
-        };
+        let top = message
+            .top()
+            .or_else(|| (to == Addressee::Bot).then(|| message.id.clone()));
         let top = top.filter(|top| is_id(top.as_ref()));
         let incoming = Incoming::Group {
             from: sender.sender_id.open_id,
@@ -321,22 +328,33 @@ fn direct(event: MessageEvent) -> Option<Received> {
         Files::Apart,
     );
     let files = files(&message.id, &message.kind, &message.content);
+    // A topic is known by the message that it is under, as a thread in a group is.
+    let topic = message.top().filter(|top| is_id(top.as_ref()));
+    let topic = topic.map(|top| Topic {
+        thread: ThreadId::new(top.as_ref()),
+        message: message.id.clone(),
+    });
+    // Every message of a thread has a parent, so inside of one Lark does not tell a quote from a
+    // message that only goes on (Orca, `src/main/lark/lark-quoted-message.ts`). What a thread is
+    // under is what its owner answered, so each message in it quotes the message at the top.
+    let quoted = match &topic {
+        Some(topic) => Some(MessageId::new(topic.thread.as_ref())).filter(|top| *top != message.id),
+        None => message.parent_id.filter(|parent| is_id(parent.as_ref())),
+    };
     let said = Said::from(Words {
         text: text.unwrap_or_default(),
         sent_at_ms,
         // Lark does not say that a message was forwarded.
         forwarded: false,
         // Lark says only which message it is. What that one holds is asked for later.
-        quote: message
-            .parent_id
-            .filter(|parent| is_id(parent.as_ref()))
-            .map(|parent| Quote {
-                message: parent,
-                by_bot: false,
-                text: None,
-                files: Vec::new(),
-            }),
+        quote: quoted.map(|parent| Quote {
+            message: parent,
+            by_bot: false,
+            text: None,
+            files: Vec::new(),
+        }),
         files,
+        topic,
     });
     let pairing_code = match &said {
         Said::Words(words) => typed_code(&words.text),
@@ -408,14 +426,33 @@ struct ListedBody {
 pub(super) struct ReadBack {
     /// Absent when the owner did not write it, or took it back.
     pub message: Option<Received>,
-    /// The thread that began with it.
-    pub thread: Option<ThreadId>,
+    /// The thread that began under it.
+    pub began: Option<ListedThread>,
 }
 
-/// Reads one message of the owner's direct chat.
-pub(super) fn read_listed(item: Value, owner: &Owner) -> Option<ReadBack> {
+/// A thread of the direct chat, as a list of the chat shows it on its top message.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ListedThread {
+    /// What Lark lists the thread by.
+    pub id: ThreadId,
+    /// The message that it is under.
+    pub top: MessageId,
+}
+
+/// Reads one message of the owner's direct chat, listed from the chat or from the thread `within`.
+/// The top of a thread is a message of the chat, wherever it is listed.
+pub(super) fn read_listed(
+    item: Value,
+    owner: &Owner,
+    within: Option<&ListedThread>,
+) -> Option<ReadBack> {
     let item: Listed = serde_json::from_value(item).ok()?;
     let thread = item.thread_id.filter(|id| is_id(id.as_ref()));
+    let began = thread.filter(|_| within.is_none()).map(|id| ListedThread {
+        id,
+        top: item.message_id.clone(),
+    });
+    let within = within.filter(|thread| thread.top != item.message_id);
     let by_owner = item.sender.sender_type == "user" && item.sender.id == owner.person;
     let message = match item.body {
         Some(body) if by_owner && !item.deleted => direct(MessageEvent {
@@ -427,9 +464,9 @@ pub(super) fn read_listed(item: Value, owner: &Owner) -> Option<ReadBack> {
             },
             message: Message {
                 id: item.message_id,
-                root_id: None,
+                root_id: within.map(|thread| thread.top.clone()),
                 parent_id: item.parent_id,
-                thread_id: None,
+                thread_id: within.map(|thread| thread.id.clone()),
                 create_time: item.create_time,
                 chat_id: owner.chat.clone(),
                 chat_type: "p2p".to_owned(),
@@ -440,7 +477,7 @@ pub(super) fn read_listed(item: Value, owner: &Owner) -> Option<ReadBack> {
         }),
         _ => None,
     };
-    Some(ReadBack { message, thread })
+    Some(ReadBack { message, began })
 }
 
 /// Six digits and nothing else, also as the dialog shows them, in two groups.

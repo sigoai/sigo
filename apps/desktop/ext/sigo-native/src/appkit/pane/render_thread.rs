@@ -267,11 +267,16 @@ impl PaneRenderShared {
         self.preedit_gen.load(Ordering::Acquire)
     }
 
-    pub(crate) fn set_cursor_metrics(&self, metrics: CursorMetricsSnapshot) {
-        *self
+    fn set_cursor_metrics(&self, metrics: CursorMetricsSnapshot) -> bool {
+        let mut current = self
             .cursor_metrics
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = metrics;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *current == metrics {
+            return false;
+        }
+        *current = metrics;
+        true
     }
 
     pub(crate) fn cursor_metrics(&self) -> CursorMetricsSnapshot {
@@ -340,6 +345,10 @@ impl PaneRenderShared {
         self.vsync_seq.load(Ordering::Acquire)
     }
 
+    pub(super) fn prop_visible(&self) -> bool {
+        self.prop_visible.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_prop_visible(&self, visible: bool) {
         let prev = self.prop_visible.swap(visible, Ordering::AcqRel);
         if visible != prev {
@@ -403,7 +412,7 @@ impl PaneRenderShared {
     }
 
     pub(crate) fn effective_visible(&self, pane: &TerminalPane) -> bool {
-        self.prop_visible.load(Ordering::Acquire)
+        self.prop_visible()
             && self.window_accepts_frames()
             && pane.is_drawn()
             && self.width.load(Ordering::Acquire) > 0
@@ -672,7 +681,7 @@ fn render_loop(
         }
 
         let captured_cursor = frame.captured_cursor;
-        shared.set_cursor_metrics(CursorMetricsSnapshot {
+        let cursor_changed = shared.set_cursor_metrics(CursorMetricsSnapshot {
             cursor_col: captured_cursor.0,
             cursor_row: captured_cursor.1,
             cols: captured_cursor.2.max(1),
@@ -701,6 +710,12 @@ fn render_loop(
             );
             pacing.last_preedit_gen = preedit_gen;
             last_preedit_cursor = captured_cursor;
+        }
+
+        if cursor_changed && !overlay.preedit().is_empty() {
+            let id = pane.pane_id().clone();
+            dispatch2::DispatchQueue::main()
+                .exec_async(move || super::invalidate_ime_coordinates(&id));
         }
 
         if theme_changed {

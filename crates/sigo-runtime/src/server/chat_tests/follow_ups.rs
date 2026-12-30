@@ -498,3 +498,47 @@ async fn a_group_that_was_removed_forgets_who_spoke_to_the_bot() {
     assert!(!topic.brain.last_prompt().contains("secret plan"));
     topic.end().await;
 }
+
+/// The tools about the conversations of the owner belong to Main and the Side conversations
+/// (ADR-0116). An Outside conversation is offered neither, and a call for one runs nothing.
+#[tokio::test]
+async fn an_outside_conversation_has_no_tool_for_the_conversations_of_the_owner() {
+    const TOOLS: [&str; 2] = ["bot_read_conversations", "bot_name_conversation"];
+    let asks = |tool: &str, arguments: Value| {
+        json!({"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","tool_calls":[{
+            "id":format!("call_{tool}"),"type":"function",
+            "function":{"name":tool,"arguments":arguments.to_string()}
+        }]}}]})
+    };
+    // The model asks for each of them once anyway, and then answers.
+    let brain = Brain::start(move |request| {
+        let prompt = request["messages"].to_string();
+        match TOOLS.map(|tool| prompt.contains(&format!("ToolResult {tool}"))) {
+            [false, _] => asks(TOOLS[0], json!({})),
+            [true, false] => asks(TOOLS[1], json!({"title": "Payments"})),
+            [true, true] => says("Hello from Ada."),
+        }
+    })
+    .await;
+    let topic = Topic::open(brain).await;
+    topic.say(in_topic(702, KIM, "@ada_bot hello")).await;
+    wait_for_replies(&topic.telegram, 1).await;
+
+    let requests = topic.brain.requests();
+    assert_eq!(requests.len(), 3);
+    for request in &requests {
+        let offered = request["tools"].as_array().unwrap();
+        let has = |tool: &str| offered.iter().any(|spec| spec["function"]["name"] == tool);
+        assert!(has("bot_propose_task"));
+        assert_eq!(TOOLS.map(has), [false, false]);
+    }
+    let refusals = topic.brain.last_prompt();
+    assert_eq!(
+        refusals
+            .matches("This tool is unavailable in this conversation.")
+            .count(),
+        2
+    );
+    assert!(!refusals.contains("Main conversation"));
+    topic.end().await;
+}

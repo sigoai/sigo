@@ -70,20 +70,12 @@ impl Default for ScratchSnapshot {
 }
 
 impl ScratchSnapshot {
-    /// A capture belongs to the active sheet, never to its mounted terminal.
-    pub fn capture_target(&self, source: Option<&PaneId>) -> Option<crate::CaptureTarget> {
-        if !self.open {
-            return None;
-        }
-        let claim = match self.phase {
-            ScratchPhase::Opening => true,
-            ScratchPhase::Ready => {
-                self.focus_target == "scratch-input" && source != Some(&self.pane_id)
-            }
-            ScratchPhase::Error | ScratchPhase::CoreLost => self.focus_target == "scratch-input",
-            ScratchPhase::Hidden | ScratchPhase::NeedsSpace => false,
-        };
-        claim.then_some(crate::CaptureTarget {
+    /// Only the temporary AppKit responder can buffer input while the sheet opens.
+    pub fn capture_target(&self) -> Option<crate::CaptureTarget> {
+        (self.open
+            && self.focus_target == "scratch-input"
+            && matches!(self.phase, ScratchPhase::Opening | ScratchPhase::Ready))
+        .then_some(crate::CaptureTarget {
             generation: self.generation,
             paste_generation: self.paste_generation,
         })
@@ -111,7 +103,7 @@ mod capture_tests {
     use super::*;
 
     #[test]
-    fn capture_excludes_the_sheet_terminal_and_rejects_obsolete_generations() {
+    fn capture_is_limited_to_the_current_input_session() {
         let snapshot = ScratchSnapshot {
             open: true,
             phase: ScratchPhase::Ready,
@@ -120,12 +112,17 @@ mod capture_tests {
             paste_generation: 8,
             ..ScratchSnapshot::default()
         };
-        assert!(snapshot.capture_target(Some(&snapshot.pane_id)).is_none());
-        let target = snapshot.capture_target(None).unwrap();
+        let target = snapshot.capture_target().unwrap();
         assert_eq!(target.generation, 4);
         assert_eq!(target.paste_generation, 8);
         assert!(snapshot.capture_current(4));
         assert!(!snapshot.capture_current(3));
+        let background = ScratchSnapshot {
+            focus_target: String::from("main-pane"),
+            ..snapshot.clone()
+        };
+        assert!(background.capture_target().is_none());
+        assert!(!background.can_open_as_pane(None));
         assert!(snapshot.can_open_as_pane(None));
         assert!(
             !ScratchSnapshot {

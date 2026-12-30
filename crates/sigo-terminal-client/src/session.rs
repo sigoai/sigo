@@ -727,7 +727,6 @@ async fn spawn_lane(
                         DownstreamRecord::Output { mount_id, data } => {
                             if let Some(pane) = lookup_mount(&reader_mounts, mount_id) {
                                 pane.on_output(&data);
-                                pane.schedule_search_refresh();
                             }
                         }
                         DownstreamRecord::Unmounted { mount_id, reason } => {

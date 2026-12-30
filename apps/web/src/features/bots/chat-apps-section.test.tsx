@@ -137,6 +137,11 @@ test("the owner sees the disclosure, checks a masked token and pairs with the sa
   await user.click(await button(/^Telegram/u));
   expect(screen.getByText(/Telegram keeps your messages/)).toBeVisible();
   expect(screen.getByText(/Anyone with your Telegram account/)).toBeVisible();
+  expect(
+    screen.getByText(
+      "For a conversation per topic, turn on topics in private chats in BotFather. Each topic of your chat with Iris is then a conversation of its own.",
+    ),
+  ).toBeVisible();
   const token = screen.getByLabelText("Bot token");
   expect(token).toHaveAttribute("type", "password");
   expect(await button("Check token")).toBeDisabled();

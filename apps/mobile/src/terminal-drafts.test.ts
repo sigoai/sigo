@@ -340,4 +340,30 @@ describe("createBotDraftStore", () => {
       unbind();
     }
   });
+
+  it("keeps a draft for each conversation, and Main under the key of its Bot", () => {
+    const store = createBotDraftStore();
+    const main = botTarget("https://a.test", "env-1", "bot-1");
+    const inConversation = (conversationId: string) => ({ ...main, conversationId });
+    store.set(main, "To Main");
+    store.set(inConversation("new"), "To a new one");
+    store.set(inConversation("side_a"), "To A");
+    store.set(inConversation("side_b"), "To B");
+    store.set(botTarget("https://a.test", "env-1", "bot-10"), "To another Bot");
+
+    // The Bot has A and no longer has B.
+    const ofRoutine = { ...main, conversationId: "routine_1", ofRoutine: true };
+    store.set(ofRoutine, "Again, for May");
+    store.keepConversations(main, ["bot-1", "side_a"]);
+    // The list never has the conversation of a Routine.
+    expect(store.get(ofRoutine)).toBe("Again, for May");
+    expect(store.get(main)).toBe("To Main");
+    expect(store.get(inConversation("side_a"))).toBe("To A");
+    expect(store.get(inConversation("side_b"))).toBe("");
+    expect(store.get(botTarget("https://a.test", "env-1", "bot-10"))).toBe("To another Bot");
+
+    store.move(inConversation("new"), inConversation("side_c"));
+    expect(store.get(inConversation("new"))).toBe("");
+    expect(store.get(inConversation("side_c"))).toBe("To a new one");
+  });
 });

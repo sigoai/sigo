@@ -35,7 +35,7 @@ describe("UnreadTitle", () => {
   });
 
   it("读屏片段只在未读时给「未读」", () => {
-    expect(unreadLabel(true)).toBe("Unread");
+    expect(unreadLabel(true)).toBe("Not read");
     expect(unreadLabel(false)).toBe("");
   });
 });

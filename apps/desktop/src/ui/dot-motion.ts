@@ -2,25 +2,39 @@ import {
   type AnimatedNode,
   type AnimatedValue,
   createAnimatedValue,
+  Easing,
   effect,
+  type KeyframeTiming,
   reduceMotion,
 } from "nsh";
 
-/** How long the light of a mark takes to go there and back (decision 0179). */
-const LIGHT_MS = 1_600;
-/** How long a wave takes to run along the tail of a folded row. */
-const WAVE_MS = 1_800;
-/** Dots this small need no more frames. */
-const FRAME_RATE = 30;
-
 interface Clock {
   readonly value: AnimatedValue;
-  readonly period: number;
+  readonly timing: KeyframeTiming;
   users: number;
 }
 
-const lightClock: Clock = { value: createAnimatedValue(0), period: LIGHT_MS, users: 0 };
-const waveClock: Clock = { value: createAnimatedValue(0), period: WAVE_MS, users: 0 };
+function clock(duration: number, frameRate: number, easing: Easing = "linear"): Clock {
+  return {
+    value: createAnimatedValue(0),
+    timing: { duration, frameRate, easing, iterations: "infinite" },
+    users: 0,
+  };
+}
+
+const lightClock = clock(1_600, 30);
+const waveClock = clock(1_800, 30);
+
+/** The ten braille frames from decision 0008. Bits 0-2 run down the left, 3-5 down the right. */
+const FRAMES = [0x0b, 0x19, 0x39, 0x38, 0x3c, 0x34, 0x26, 0x27, 0x07, 0x0f] as const;
+const brailleClock = clock(FRAMES.length * 333, 3, Easing.steps(FRAMES.length));
+const cycle = [...FRAMES, FRAMES[0]];
+const positions = cycle.map((_, index) => index / FRAMES.length);
+
+/** A dot is either on or off. Close the loop with the first frame. */
+export function brailleOpacity(dot: number): number[] {
+  return cycle.map((mask) => (mask >> dot) & 1);
+}
 
 /**
  * One native clock from 0 to 1 for all marks of a kind, so they move together and no JS runs
@@ -31,12 +45,7 @@ function useClock(clock: Clock, moving: () => boolean): void {
     if (!moving()) return;
     clock.users += 1;
     if (clock.users === 1) {
-      void clock.value.keyframes([0, 1], {
-        duration: clock.period,
-        easing: "linear",
-        iterations: "infinite",
-        frameRate: FRAME_RATE,
-      });
+      void clock.value.keyframes([0, 1], clock.timing);
     }
     return () => {
       clock.users -= 1;
@@ -48,6 +57,13 @@ function useClock(clock: Clock, moving: () => boolean): void {
 /** Whether a mark moves: never when the person asks for less motion. */
 export function movesWhile(working: () => boolean): () => boolean {
   return () => working() && !reduceMotion();
+}
+
+/** All working marks sample one native animation, including marks mounted mid-cycle. */
+export function useBraille(moving: () => boolean): (dot: number) => AnimatedNode {
+  useClock(brailleClock, moving);
+  return (dot) =>
+    brailleClock.value.interpolate({ inputRange: positions, outputRange: brailleOpacity(dot) });
 }
 
 /** The three places the light passes: near its start, in the middle, near its end. */

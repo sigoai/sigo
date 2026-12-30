@@ -41,10 +41,10 @@ pub(crate) trait PanePort: Send + Sync {
 }
 
 pub(crate) trait ScratchPort: Send + Sync {
-    fn claims(&self, source: Option<&PaneId>) -> bool;
+    fn native_focus(&self, pane: &PaneId);
     fn capture_current(&self, generation: u64) -> bool;
-    fn text(&self, source: Option<&PaneId>, text: &str) -> bool;
-    fn paste(&self, source: Option<&PaneId>) -> bool;
+    fn text(&self, generation: u64, text: &str);
+    fn paste(&self, generation: u64);
     fn wants_focus(&self, pane: &PaneId) -> bool;
     fn open_as_pane(&self, source: Option<&PaneId>) -> bool;
 }

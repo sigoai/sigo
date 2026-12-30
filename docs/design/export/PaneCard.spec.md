@@ -66,7 +66,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | desktop | partial | 1 |
+| status=attention / active / idle / exited, focused=true / false, view=terminal, chatAvailable=false, agent=claude / codex / agy / shell | desktop | partial | 2 |
 | view=chat, chatAvailable=true, requestMode=options / terminal | desktop | partial | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | view=changes | desktop | not-started | 0 |

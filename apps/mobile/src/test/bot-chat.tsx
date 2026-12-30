@@ -7,6 +7,7 @@ import type { FreshStart } from "@sigo/bots/headless";
 import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { vi } from "vitest";
 
+import type { BotConversationRoutes } from "../bots/use-bot-conversation-page.tsx";
 import type { BotConversationActions } from "../bots/use-bot-conversation.ts";
 import { noLocalTasks } from "./no-local-tasks.ts";
 
@@ -270,6 +271,18 @@ export const freshStart: FreshStart = {
 
 export type FakeConversation = Omit<BotConversationActions, "liveConversation">;
 
+/** The ways to the other pages of the Bot, none of which is taken here. */
+export function botRoutes(): BotConversationRoutes {
+  return {
+    openList: vi.fn(),
+    opened: vi.fn(),
+    moveTo: vi.fn(),
+    gone: vi.fn(),
+    showTask: vi.fn(),
+    leave: vi.fn(),
+  };
+}
+
 /** A conversation whose computer takes everything. */
 export function botConversation({
   state,
@@ -283,11 +296,15 @@ export function botConversation({
       items: [],
       documents: [],
       outsideConversations: [],
+      conversationList: [],
       decisionCards: [],
       activeTurn: null,
       deleted: false,
       ...state,
     },
+    cards: state?.decisionCards ?? [],
+    conversations: { rows: [], archived: [], notRead: 0 },
+    working: [],
     loading: false,
     failure: null,
     retry: vi.fn(),

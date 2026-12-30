@@ -169,6 +169,72 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
     }
   });
 
+  test("Scratch keeps keyboard focus across layout changes and hands IME input to the clicked pane", async () => {
+    test.skip(!hc, "Requires an isolated real herdr-core (SIGO_TEST_HC).");
+    test.setTimeout(90_000);
+    const temp = mkdtempSync("/tmp/sigo-scratch-ime-");
+    const root = join(temp, "core");
+    const socket = join(root, "herdr-core", "default.sock");
+    let core: Awaited<ReturnType<typeof startCore>> | undefined;
+    let app: NativeDesktopSession | undefined;
+    try {
+      core = await startCore(root, "scratch-ime", socket, { probeCwd: temp });
+      await seedSinglePaneSpace(socket);
+      app = await launchNativeDesktop(join(temp, "desktop"), { coreSocket: socket, daemon: true });
+      const client = app.client;
+      const main = "probe-pane";
+      await expect.poll(async () => (await client.layoutSnapshot()).focusedPaneId).toBe(main);
+      await client.dispatchIntent({ type: "takeControl", paneId: main });
+      await waitForStablePaneGrids(client, [{ paneId: main, probe: core.probe }]);
+      const { paneId: scratch } = await client.scratchOpen();
+      const expectFocus = async (paneId: string, target: string) => {
+        await expect(async () => {
+          expect((await client.scratchSnapshot()).focusTarget).toBe(target);
+          expect((await client.paneMetrics(paneId)).focused).toBe(true);
+          expect((await client.paneMetrics(paneId === main ? scratch : main)).focused).toBe(false);
+          expect((await client.paneIme(paneId, { action: "state" })).firstResponder).toBe(true);
+        }).toPass({ timeout: 10_000 });
+      };
+      await expectFocus(scratch, "scratch-input");
+      const { mountCount } = await client.paneMetrics(scratch);
+      const mark = { action: "setMarkedText", text: "ni", selection_location: 2 } as const;
+      await client.paneIme(scratch, mark);
+      await client.layoutDispatchIntent({ type: "renamePane", paneId: main, name: "Background" });
+      expect((await client.paneMetrics(scratch)).focused).toBe(true);
+      expect((await client.paneIme(scratch, { action: "state" })).preeditText).toBe("ni");
+      await client.paneIme(scratch, { action: "cancelPreeditKey" });
+      const click = (paneId: string) =>
+        client.call("test.window.clickTerminal", { paneId, col: 3, row: 1 });
+      await click(main);
+      await expectFocus(main, "main-pane");
+      const before = (await client.paneMetrics(scratch)).inputBytes;
+      const marked = await client.paneIme(main, mark);
+      expect(marked.preeditText).toBe("ni");
+      expect((await client.paneIme(scratch, { action: "state" })).preeditText).toBe("");
+      await client.paneIme(main, { action: "insertText", text: "你" });
+      await expect
+        .poll(async () => (await core!.probe()).keys)
+        .toBe(Buffer.from("你").toString("hex"));
+      expect((await client.paneMetrics(scratch)).inputBytes).toBe(before);
+      await click(scratch);
+      await expectFocus(scratch, "scratch-input");
+      expect((await client.paneMetrics(scratch)).mountCount).toBe(mountCount);
+      const active = await client.paneIme(scratch, mark);
+      expect(active.firstRectScreen.y).toBeLessThan(marked.firstRectScreen.y);
+      await client.paneIme(scratch, { action: "insertText", text: "好" });
+      await expect
+        .poll(async () => (await client.paneMetrics(scratch)).inputBytes)
+        .toBe(before + 3);
+      expect((await core.probe()).keys).toBe(Buffer.from("你").toString("hex"));
+    } finally {
+      await cleanUp(
+        () => app?.close(),
+        () => core?.stop(),
+        () => rmSync(temp, { recursive: true, force: true }),
+      );
+    }
+  });
+
   test("SIGO-1190: remembered sheet height reloads after app restart", async () => {
     test.skip(!hc, "Requires an isolated real herdr-core (SIGO_TEST_HC).");
     test.setTimeout(150_000);

@@ -93,8 +93,15 @@ impl TurnEngine {
                 Some(item.id),
             )
         };
+        // The turn of a Side conversation is tried again where it failed.
+        let side = store
+            .conversation_kind(&card.bot_id, &card.conversation_id)
+            .await?
+            .is_some_and(|kind| kind == crate::ConversationKind::SIDE)
+            .then(|| card.conversation_id.clone());
         let input = InsertQuietTurnInput {
             bot_id: card.bot_id.clone(),
+            side,
             turn_id: new_turn_id()?,
             operation_id: format!("{RETRY_OPERATION_PREFIX}{}", card.id)
                 .parse()
@@ -420,6 +427,8 @@ impl TurnEngine {
                     }),
                 );
                 self.emit_bots_updated().await;
+                self.emit_conversation_updated(&bot_id, &user_item.conversation_id)
+                    .await;
 
                 if card.version == 0 {
                     return Err(TurnCommandError::InvalidAnswer);
@@ -452,15 +461,23 @@ impl TurnEngine {
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
+        // A reply to a card of a Side conversation is a message in that conversation.
+        let in_side = ts
+            .conversation_kind(&bot_id, &card.conversation_id)
+            .await?
+            .is_some_and(|kind| kind == crate::ConversationKind::SIDE);
         let input = InsertUserTurnInput {
-            routine_context: None,
-            conversation_id: self
-                .core
-                .bot_store
-                .get_bot(&bot_id)
-                .await?
-                .ok_or(TurnCommandError::BotNotFound)?
-                .owner_conversation_id,
+            opens: None,
+            conversation_id: if in_side {
+                card.conversation_id.clone()
+            } else {
+                self.core
+                    .bot_store
+                    .get_bot(&bot_id)
+                    .await?
+                    .ok_or(TurnCommandError::BotNotFound)?
+                    .owner_conversation_id
+            },
             speaker: None,
             bot_id: bot_id.clone(),
             turn_id,
@@ -469,6 +486,7 @@ impl TurnEngine {
             source: crate::MessageSource::TrustedDevice,
             quote: None,
             attachments: MessageAttachments::default(),
+            staged_in: None,
             prompt_text: prompt,
             tainted: false,
             taint_source: None,
@@ -494,6 +512,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(&bot_id, &outcome.user_item.conversation_id)
+                .await;
 
             if !outcome.steered {
                 self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
