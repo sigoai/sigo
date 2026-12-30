@@ -9,6 +9,7 @@ use sigo_types::{
 use crate::{App, Overheard, Question, Result};
 
 /// Which conversation a message of the owner's direct chat is for.
+#[derive(Clone, Copy)]
 pub enum DirectSource<'a> {
     /// The Main conversation.
     Main,
@@ -16,6 +17,16 @@ pub enum DirectSource<'a> {
     Conversation(&'a ConversationId),
     /// The Side conversation that this message opens, unless it did so before.
     Opens(&'a ConversationId),
+}
+
+impl<'a> DirectSource<'a> {
+    /// `None` for Main, which Bots knows.
+    pub(crate) fn conversation(self) -> Option<&'a ConversationId> {
+        match self {
+            Self::Conversation(id) | Self::Opens(id) => Some(id),
+            Self::Main => None,
+        }
+    }
 }
 
 /// What the owner wrote in the direct chat. Without words, it needs at least one file that was kept.

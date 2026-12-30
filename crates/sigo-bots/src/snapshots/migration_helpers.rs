@@ -254,13 +254,15 @@ pub(super) fn import_bot_core_tx(
     let preview = truncate_preview(&migration_line, 160);
     tx.execute(
         "UPDATE bot_conversations
-         SET last_message_seq = ?1, last_message_preview = ?2, read_seq = ?3
+         SET last_message_seq = ?1, last_message_preview = ?2, read_seq = ?3,
+             last_activity_at = ?5
          WHERE bot_id = ?4 AND scope = 'main'",
         params![
             next_seq,
             preview,
             json_i64(b, "readSeq", 0),
-            bot_id.as_str()
+            bot_id.as_str(),
+            timestamp
         ],
     )?;
 

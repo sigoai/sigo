@@ -18,6 +18,7 @@ pub const ATTACHMENT_TOO_LARGE: &str = "attachment_too_large";
 pub const ATTEMPT_REPORT_CLOSED: &str = "attempt_report_closed";
 pub const ATTEMPT_REPORT_UNKNOWN: &str = "attempt_report_unknown";
 pub const AUTH_FAILED: &str = "auth_failed";
+pub const BOT_CONVERSATION_NOT_FOUND: &str = "bot_conversation_not_found";
 pub const BOT_CONVERSATION_NOT_SIDE: &str = "bot_conversation_not_side";
 pub const BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
 pub const BOT_NOT_FOUND: &str = "bot_not_found";
@@ -178,6 +179,7 @@ pub const ALL: &[&str] = &[
     ATTEMPT_REPORT_CLOSED,
     ATTEMPT_REPORT_UNKNOWN,
     AUTH_FAILED,
+    BOT_CONVERSATION_NOT_FOUND,
     BOT_CONVERSATION_NOT_SIDE,
     BOT_CONVERSATION_VERSION_MISMATCH,
     BOT_NOT_FOUND,

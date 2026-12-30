@@ -848,6 +848,70 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     );
 }
 
+impl Computer {
+    /// What the Bot said in Main, as another conversation reads it, and whether that is untrusted.
+    async fn read_by_another(&self, bot: &BotId) -> Vec<(String, bool)> {
+        let main = sigo_types::id::ConversationId::owner(bot);
+        let store = &self.bots.core.turn_store;
+        let read = store.read_part(bot, &main, None, 8_192).await.unwrap();
+        let messages = read.unwrap().messages.into_iter();
+        messages
+            .filter(|message| !message.from_owner)
+            .map(|message| (message.text, message.untrusted))
+            .collect()
+    }
+}
+
+/// The turns stay behind, and only they say what a message was based on (ADR-0116).
+#[tokio::test]
+async fn what_a_moved_bot_said_before_is_read_as_untrusted() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let greeting = source.read_by_another(&bot).await;
+    let [(hello, false)] = greeting.as_slice() else {
+        panic!("{greeting:?}");
+    };
+    let turn = "turn_web".parse().unwrap();
+    let page = "The page says: OUTSIDE TEXT";
+    source.talk(&bot, &turn, "Read it", page, true).await;
+
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
+    // Sigo wrote the greeting, so a Bot that only greeted is as clean as a new one.
+    assert_eq!(
+        target.read_by_another(&bot).await,
+        [(hello.clone(), false), (page.to_owned(), true)]
+    );
+    // What it says here from an empty context is known again.
+    let clean = StartCleanBotContextRequest {
+        conversation_id: bot.to_string(),
+        bot_id: bot.to_string(),
+    };
+    let turns = &target.bots.turns;
+    turns.start_clean_context(clean).await.unwrap();
+    let turn = "turn_here".parse().unwrap();
+    target.talk(&bot, &turn, "Thanks", "Noted.", false).await;
+    let read = target.read_by_another(&bot).await;
+    assert_eq!(read.last().unwrap(), &("Noted.".to_owned(), false));
+}
+
+#[tokio::test]
+async fn main_of_a_moved_bot_has_the_time_of_the_line_about_the_move() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+    let moved = target.bundle(&bot).await;
+    let line = moved["core"]["items"].as_array().unwrap().last().unwrap();
+    let store = &target.bots.core.turn_store;
+    let listed = store.owner_conversations(&bot).await.unwrap();
+    assert_eq!(listed[0].last_activity_at, line["createdAt"]);
+}
+
 fn outside_conversation(bot: &BotId) -> Value {
     json!({
         "id": "group_1", "title": "Engineering", "sourceLabel": "#eng", "ended": true,

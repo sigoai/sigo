@@ -46,16 +46,16 @@ impl AttachmentForm {
 #[derive(Debug, Clone)]
 pub(crate) struct BotFileStore {
     root_dir: PathBuf,
-    /// One lock per Bot for the notes that its conversations add to `MEMORY.md`: an append reads
-    /// the file and writes it whole, so two at once would lose a note.
-    memory_appends: Arc<Mutex<HashMap<BotId, Arc<tokio::sync::Mutex<()>>>>>,
+    /// One lock per Bot for everything that writes its documents. A note is added to `MEMORY.md`
+    /// by reading the file and writing it whole, so a write in between would be lost.
+    writes: Arc<Mutex<HashMap<BotId, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 impl BotFileStore {
     pub(crate) fn new(root_dir: PathBuf) -> Self {
         Self {
             root_dir,
-            memory_appends: Arc::default(),
+            writes: Arc::default(),
         }
     }
 
@@ -121,12 +121,29 @@ impl BotFileStore {
         }
     }
 
+    async fn lock_writes(&self, bot_id: &BotId) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = Arc::clone(
+            self.writes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .entry(bot_id.clone())
+                .or_default(),
+        );
+        lock.lock_owned().await
+    }
+
     pub(crate) async fn write_document(
         &self,
         bot_id: &BotId,
         kind: &str,
         content: &str,
     ) -> io::Result<()> {
+        let _writing = self.lock_writes(bot_id).await;
+        self.write_locked(bot_id, kind, content).await
+    }
+
+    /// The caller holds the lock of [`Self::lock_writes`].
+    async fn write_locked(&self, bot_id: &BotId, kind: &str, content: &str) -> io::Result<()> {
         ensure_private_dir_async(&self.root_dir)
             .await
             .map_err(io::Error::other)?;
@@ -235,14 +252,7 @@ impl BotFileStore {
         } else {
             format!("- {trimmed}")
         };
-        let lock = Arc::clone(
-            self.memory_appends
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .entry(bot_id.clone())
-                .or_default(),
-        );
-        let _appending = lock.lock().await;
+        let _writing = self.lock_writes(bot_id).await;
         let existing = self
             .read_document(bot_id, "memory")
             .await?
@@ -265,12 +275,12 @@ impl BotFileStore {
         }
         lines.push(added_line.clone());
         let next_content = format!("{}\n", lines.join("\n"));
-        self.write_document(bot_id, "memory", &next_content).await?;
+        self.write_locked(bot_id, "memory", &next_content).await?;
         Ok((next_content, added_line))
     }
 
     pub(crate) async fn delete_bot_files(&self, bot_id: &BotId) -> io::Result<()> {
-        self.memory_appends
+        self.writes
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(bot_id);
@@ -370,6 +380,32 @@ mod tests {
         store.delete_bot_files(&bot_id).await.unwrap();
         assert_eq!(store.read_document(&bot_id, "soul").await.unwrap(), None);
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_note_of_the_bot_never_undoes_what_the_owner_saves_at_the_same_time() {
+        let root = std::env::temp_dir().join(format!("sigo-bot-files-{}", Uuid::new_v4()));
+        let store = BotFileStore::new(root.clone());
+        let bot_id: BotId = "bot_abc123".parse().unwrap();
+        for round in 0..50 {
+            let saved = format!("# Memory\n\n- The owner saved {round}\n");
+            let (append, save) = tokio::join!(
+                tokio::spawn({
+                    let (store, bot_id) = (store.clone(), bot_id.clone());
+                    async move { store.append_memory_entry(&bot_id, "A note").await }
+                }),
+                tokio::spawn({
+                    let (store, bot_id, saved) = (store.clone(), bot_id.clone(), saved.clone());
+                    async move { store.write_document(&bot_id, "memory", &saved).await }
+                }),
+            );
+            append.unwrap().unwrap();
+            save.unwrap().unwrap();
+            let memory = store.read_document(&bot_id, "memory").await.unwrap();
+            let memory = memory.unwrap();
+            assert!(memory.starts_with(saved.trim_end()), "{round}: {memory}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 

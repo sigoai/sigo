@@ -15,6 +15,7 @@
     "attempt_report_closed",
     "attempt_report_unknown",
     "auth_failed",
+    "bot_conversation_not_found",
     "bot_conversation_not_side",
     "bot_conversation_version_mismatch",
     "bot_not_found",

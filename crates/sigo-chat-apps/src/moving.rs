@@ -8,7 +8,10 @@ use sigo_types::{error::DomainError, id::BotId, sync::MutexExt};
 use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 
-use crate::{ChatApps, Connection, Context, Result, inbox::Work};
+use crate::{
+    ChatApps, Connection, Context, Result,
+    inbox::{OwnerMessage, Work},
+};
 
 /// How long a move may take after the export. The Bot is deleted here at its end. When it is still
 /// here after this, the move failed, and its chat accounts go on.
@@ -122,8 +125,15 @@ impl Context {
         for (event, work) in self.store.waiting(&connection.id).await? {
             match &work {
                 Work::Direct(words) => {
-                    self.find_direct_turn(connection, &owner, &event, words)
-                        .await?;
+                    self.find_direct_turn(
+                        connection,
+                        &owner,
+                        OwnerMessage {
+                            event: &event,
+                            words,
+                        },
+                    )
+                    .await?;
                 }
                 Work::Group { from, .. } => {
                     self.find_group_turn(connection, &event, from).await?;

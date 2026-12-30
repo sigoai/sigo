@@ -157,10 +157,10 @@ enum TurnCommandError {
         "Choose an API model for this Bot. The current model is not verified for Outside conversations."
     )]
     ModelNotIsolated,
-    #[error("Conversation not found for this Bot.")]
+    #[error("{}", crate::error::CONVERSATION_GONE)]
     ConversationNotFound,
     /// Only a Side conversation is renamed, archived or deleted by its owner.
-    #[error("Only a Side conversation can be {asked}. This is {this_is}.")]
+    #[error("{this_is} cannot be {asked}. Choose a Side conversation.")]
     NotSide {
         asked: &'static str,
         this_is: &'static str,
@@ -203,9 +203,10 @@ impl IntoDomainError for TurnCommandError {
         let (kind, code) = match self {
             Self::BotNotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
             Self::ModelNotIsolated => (ErrorKind::FailedPrecondition, codes::MODEL_NOT_READY),
-            Self::InvalidAnswer | Self::WrongConversation | Self::ConversationNotFound => {
+            Self::InvalidAnswer | Self::WrongConversation => {
                 (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
+            Self::ConversationNotFound => (ErrorKind::NotFound, codes::BOT_CONVERSATION_NOT_FOUND),
             Self::NotSide { .. } => (
                 ErrorKind::FailedPrecondition,
                 codes::BOT_CONVERSATION_NOT_SIDE,

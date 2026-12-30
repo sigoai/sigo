@@ -96,6 +96,13 @@ impl Said {
     }
 }
 
+/// A message of the owner in the direct chat: what they said, and the event that brought it.
+#[derive(Clone, Copy)]
+pub(crate) struct OwnerMessage<'a> {
+    pub event: &'a EventId,
+    pub words: &'a Words,
+}
+
 /// What somebody said in a direct chat. It is stored only when the owner said it.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

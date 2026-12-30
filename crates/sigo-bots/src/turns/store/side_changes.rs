@@ -1,11 +1,11 @@
 //! What the owner does with a Side conversation: a name, putting it away, and deleting it
 //! (ADR-0116). No other conversation takes any of the three.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, params};
 use sigo_store::{StoreError, row_id};
 use sigo_types::id::{BotId, ConversationId, TurnId};
 
-use super::machine::conversation_kind;
+use super::machine::kind_if_there;
 use super::side::{TITLE_CHARS, summary_conn};
 use crate::presets::truncate_preview;
 use crate::records::{BotConversationSummary, BotSummary, TitleSource};
@@ -39,27 +39,22 @@ pub struct DeletedSide {
     pub unfinished: Vec<TurnId>,
 }
 
-fn side_of(
+/// Why the owner cannot change this conversation. `None` for a Side conversation of the Bot.
+fn refusal<T>(
     conn: &Connection,
     bot: &BotId,
     conversation: &ConversationId,
-) -> Result<OwnerChange<()>, StoreError> {
-    let kind = conn
-        .query_row(
-            "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
-             WHERE bot_id = ?1 AND id = ?2",
-            [bot.as_str(), conversation.as_str()],
-            |row| conversation_kind(row, 0),
-        )
-        .optional()?;
-    Ok(match kind {
-        None => OwnerChange::Missing,
-        Some(ConversationKind::Owner(OwnerScope::Side)) => OwnerChange::Done(()),
-        Some(ConversationKind::Owner(OwnerScope::Main)) => OwnerChange::Refused(NotSide::Main),
-        Some(ConversationKind::Owner(OwnerScope::Routine) | ConversationKind::Webhook { .. }) => {
-            OwnerChange::Refused(NotSide::Routine)
+) -> Result<Option<OwnerChange<T>>, StoreError> {
+    Ok(match kind_if_there(conn, bot, conversation)? {
+        None => Some(OwnerChange::Missing),
+        Some(ConversationKind::Owner(OwnerScope::Side)) => None,
+        Some(ConversationKind::Owner(OwnerScope::Main)) => {
+            Some(OwnerChange::Refused(NotSide::Main))
         }
-        Some(ConversationKind::Outside(_)) => OwnerChange::Refused(NotSide::Outside),
+        Some(ConversationKind::Owner(OwnerScope::Routine) | ConversationKind::Webhook { .. }) => {
+            Some(OwnerChange::Refused(NotSide::Routine))
+        }
+        Some(ConversationKind::Outside(_)) => Some(OwnerChange::Refused(NotSide::Outside)),
     })
 }
 
@@ -85,10 +80,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 if !title.is_empty() {
                     tx.execute(
@@ -121,10 +114,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 tx.execute(
                     "UPDATE bot_conversations SET archived_at = COALESCE(archived_at, ?3)
@@ -153,10 +144,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 let unfinished = {
                     let mut stmt = tx.prepare(

@@ -438,7 +438,8 @@ impl TurnStore {
                        params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
                 }
                 if opens_side && super::side::open_tx(
-                    &tx, &input.bot_id, &conversation, &input.operation_id, &input.display_text, input.now_ms,
+                    &tx, &input.bot_id, &conversation, &input.operation_id,
+                    (!input.tainted).then_some(input.display_text.as_str()), input.now_ms,
                 )?.is_none() {
                     return Ok(super::UserTurnAdmission::WrongConversation);
                 }

@@ -118,3 +118,40 @@ async fn only_valid_schedules_and_conditions_reach_the_owner() {
     assert!(requests[3]["messages"].to_string().contains("trigger.cron"));
     bench.state.shutdown();
 }
+
+/// The answer to a question starts a turn in Main, so another conversation asks in its own words.
+#[tokio::test]
+async fn a_side_conversation_opens_no_question_in_main() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        asks(
+            protocol,
+            "bot_ask_owner",
+            &json!({"question":"Which project?", "options":["Atlas","Boreal"]}),
+        ),
+        replies(protocol, "Which project do you mean?"),
+    ])
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let request = SendBotMessageRequest {
+        bot_id: bench.bot_id.clone(),
+        conversation_id: "side_1".to_owned(),
+        opens_conversation: true,
+        operation_id: "op_side".to_owned(),
+        text: "Plan the project".to_owned(),
+        ..Default::default()
+    };
+    bench.state.turns.send_message(request).await.unwrap();
+    eventually("the answer", async || {
+        (requests.lock().unwrap().len() == 2).then_some(())
+    })
+    .await;
+    assert!(
+        requests.lock().unwrap()[1]["messages"]
+            .to_string()
+            .contains("Ask with this tool only in Main.")
+    );
+    assert_eq!(bench.bot().await.decision_cards_json, Vec::<String>::new());
+    bench.state.shutdown();
+}

@@ -17,8 +17,8 @@ use sigo_types::{
 use tokio::time::Instant;
 
 use super::{
-    Brought, PAUSED, Reader, TOO_LONG, Topic, Words, Work, direct_is_fresh, group_is_fresh,
-    operation,
+    Brought, OwnerMessage, PAUSED, Reader, TOO_LONG, Topic, Words, Work, direct_is_fresh,
+    group_is_fresh, operation,
 };
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
@@ -45,24 +45,26 @@ enum Lane {
     Alone(EventId),
 }
 
-/// A conversation that a message of the owner's direct chat may go to. A message has them in the
-/// order of the rules, and the last one is always there or can be made (ADR-0116).
-enum Target {
-    /// A conversation that is there, unless the owner deleted it: the one that a quoted message
-    /// of the Bot came from, or that of the topic.
-    Known(ConversationId),
-    /// The Side conversation that the message opens for its topic.
-    Opens(ConversationId),
-    Main,
+/// The conversations that a message of the owner's direct chat may go to, in the order of the rules
+/// (ADR-0116).
+struct Places {
+    /// They are there unless the owner deleted them: the one that a quoted message of the Bot came
+    /// from, and that of the topic.
+    known: Vec<ConversationId>,
+    /// The Side conversation that the message opens for its topic when none of those is left.
+    /// Without a topic the Main conversation takes it.
+    opens: Option<ConversationId>,
 }
 
-impl Target {
-    /// `None` for Main, which Bots knows.
-    fn conversation(&self) -> Option<&ConversationId> {
-        match self {
-            Self::Known(id) | Self::Opens(id) => Some(id),
-            Self::Main => None,
-        }
+impl Places {
+    fn last(&self) -> DirectSource<'_> {
+        let opens = self.opens.as_ref();
+        opens.map_or(DirectSource::Main, DirectSource::Opens)
+    }
+
+    fn in_order(&self) -> impl Iterator<Item = DirectSource<'_>> {
+        let known = self.known.iter().map(DirectSource::Conversation);
+        known.chain([self.last()])
     }
 }
 
@@ -188,7 +190,10 @@ impl Context {
     async fn take(&self, connection: &Connection, event: &EventId, work: &Work) -> Result<()> {
         let now = self.clock.now().0;
         match work {
-            Work::Direct(words) => self.answer_owner(connection, event, words, now).await,
+            Work::Direct(words) => {
+                self.answer_owner(connection, OwnerMessage { event, words }, now)
+                    .await
+            }
             Work::NotText { chat } => {
                 let line = SkipReason::NotAccepted.line(connection.app, Reader::Owner);
                 self.answer_line(connection, event, (chat, None), &line)
@@ -271,47 +276,45 @@ impl Context {
         }
     }
 
-    /// Where a message of the owner may go, in the order of the rules, and whether it could answer a
-    /// notice: that is no message of the Bot that a conversation has (ADR-0116).
-    async fn targets(
+    /// Where a message of the owner may go, and whether it quotes something that the Bot said in one
+    /// of its conversations. A notice is no such thing.
+    async fn places(
         &self,
         connection: &Connection,
         owner: &Owner,
         words: &Words,
         operation: &OperationId,
-    ) -> Result<(Vec<Target>, bool)> {
+    ) -> Result<(Places, bool)> {
         let quoted = self.quoted_part(connection, owner, words).await?;
-        let answers_a_notice = quoted.is_none();
-        let mut targets = Vec::with_capacity(3);
-        targets.extend(quoted.map(Target::Known));
-        match &words.topic {
+        let quotes_a_reply = quoted.is_some();
+        let mut known: Vec<ConversationId> = quoted.into_iter().collect();
+        let opens = match &words.topic {
             Some(topic) => {
                 let (account, person) = (&connection.id, &owner.person);
-                let known = self.store.topic(account, person, &topic.thread).await?;
-                targets.extend(known.map(Target::Known));
-                targets.push(Target::Opens(opened_by(operation)?));
+                known.extend(self.store.topic(account, person, &topic.thread).await?);
+                Some(opened_by(operation)?)
             }
-            None => targets.push(Target::Main),
-        }
-        Ok((targets, answers_a_notice))
+            None => None,
+        };
+        Ok((Places { known, opens }, quotes_a_reply))
     }
 
-    /// Whether the Bot has this message in a turn of one of `targets` already, which is recorded then.
+    /// Whether the Bot has this message in a turn of one of `places` already, which is recorded then.
     async fn find_among(
         &self,
         connection: &Connection,
         owner: &Owner,
-        (event, topic, operation): (&EventId, Option<&Topic>, &OperationId),
-        targets: &[Target],
+        said: OwnerMessage<'_>,
+        operation: &OperationId,
+        places: &Places,
     ) -> Result<bool> {
-        for target in targets {
+        for place in places.in_order() {
             let begun = self
                 .host
-                .recover_turn(&connection.bot, target.conversation(), operation)
+                .recover_turn(&connection.bot, place.conversation(), operation)
                 .await?;
             if let Some(turn) = begun {
-                let said = (event, topic, target);
-                self.begun(connection, owner, said, turn).await?;
+                self.begun(connection, owner, said, place, turn).await?;
                 return Ok(true);
             }
         }
@@ -323,13 +326,14 @@ impl Context {
         &self,
         connection: &Connection,
         owner: &Owner,
-        event: &EventId,
-        words: &Words,
+        said: OwnerMessage<'_>,
     ) -> Result<bool> {
-        let operation = operation(connection, event)?;
-        let (targets, _) = self.targets(connection, owner, words, &operation).await?;
-        let said = (event, words.topic.as_ref(), &operation);
-        self.find_among(connection, owner, said, &targets).await
+        let operation = operation(connection, said.event)?;
+        let (places, _) = self
+            .places(connection, owner, said.words, &operation)
+            .await?;
+        self.find_among(connection, owner, said, &operation, &places)
+            .await
     }
 
     /// Gives what the owner said to one conversation, by the first of three rules that fits: it
@@ -338,10 +342,10 @@ impl Context {
     async fn answer_owner(
         &self,
         connection: &Connection,
-        event: &EventId,
-        words: &Words,
+        said: OwnerMessage<'_>,
         now: i64,
     ) -> Result<()> {
+        let OwnerMessage { event, words } = said;
         let operation = operation(connection, event)?;
         let owner = self
             .store
@@ -349,29 +353,24 @@ impl Context {
             .await?
             .ok_or(Error::Missing)?;
         let topic = words.topic.as_ref();
-        let (targets, answers_a_notice) =
-            self.targets(connection, &owner, words, &operation).await?;
+        let (places, quotes_a_reply) = self.places(connection, &owner, words, &operation).await?;
         let fresh = direct_is_fresh(words.sent_at_ms, now);
         if !fresh || !words.files.is_empty() || words.quote.is_some() {
             // A turn that began before a crash still has its reply. It needs no second download,
             // and is not too late.
-            let said = (event, topic, &operation);
-            if self.find_among(connection, &owner, said, &targets).await? {
+            let found = self.find_among(connection, &owner, said, &operation, &places);
+            if found.await? {
                 return Ok(());
             }
         }
         if !fresh {
             return self.store.finish(&connection.id, event).await;
         }
-        if answers_a_notice
-            && self
-                .reply_to_notice(connection, event, words, &owner)
-                .await?
-        {
+        if !quotes_a_reply && self.reply_to_notice(connection, said, &owner).await? {
             return Ok(());
         }
         // What the Bot itself sent has no files.
-        let quote = words.quote.as_ref().filter(|_| answers_a_notice);
+        let quote = words.quote.as_ref().filter(|_| !quotes_a_reply);
         let brought = Brought {
             chat: &owner.chat,
             own: &words.files,
@@ -382,7 +381,7 @@ impl Context {
                 .filter(|_| topic.is_none())
                 .map(|quote| &quote.message),
         };
-        // Kept in Main, from where the message takes them along: one of the targets may be gone, and
+        // Kept in Main, from where the message takes them along: one of the places may be gone, and
         // the conversation of a new topic is not there yet.
         let attached = self.fetch(connection, None, &operation, brought).await?;
         let missing = attached.missing(connection.app, Reader::Owner);
@@ -391,11 +390,7 @@ impl Context {
             && words.text.trim().is_empty()
         {
             // Nothing is left that a turn could answer.
-            let known = targets.iter().find_map(|target| match target {
-                Target::Known(id) => Some(id),
-                Target::Opens(_) | Target::Main => None,
-            });
-            self.show_in_sigo(connection, known, &operation, None, attached)
+            self.show_in_sigo(connection, places.known.first(), &operation, None, attached)
                 .await;
             return self
                 .answer_line(connection, event, (&owner.chat, topic), missing)
@@ -406,13 +401,7 @@ impl Context {
         let taking = connection.sending.read().await;
         // The Bot records this operation ID with the message itself, including when
         // it steers an active turn. A crash before the receipt commits finds that turn.
-        let mut refused = None;
-        for target in &targets {
-            let source = match target {
-                Target::Known(id) => DirectSource::Conversation(id),
-                Target::Opens(id) => DirectSource::Opens(id),
-                Target::Main => DirectSource::Main,
-            };
+        let give = |source| {
             let message = DirectMessage {
                 operation: operation.clone(),
                 text: &words.text,
@@ -420,43 +409,44 @@ impl Context {
                 attached: attached.clone(),
                 source,
             };
-            let sent = self.host.send(&connection.bot, connection.app, message);
-            match sent.await {
-                Ok(turn) => {
-                    #[cfg(feature = "test-support")]
-                    connection.pause(Boundary::BotCommitted).await;
-                    let said = (event, topic, target);
-                    self.begun(connection, &owner, said, turn).await?;
-                    drop(taking);
-                    return match missing {
-                        Some(missing) => {
-                            self.tell(connection, &owner.chat, topic, &missing, event)
-                                .await
-                        }
-                        None => Ok(()),
-                    };
-                }
-                // The conversation is gone, so the next rule decides. A message that the Bot
-                // takes nowhere is refused by the last one too.
-                Err(error)
-                    if matches!(target, Target::Known(_))
-                        && error.code == codes::INVALID_REQUEST => {}
-                Err(error) => {
-                    refused = Some(error);
-                    break;
+            self.host.send(&connection.bot, connection.app, message)
+        };
+        let (place, sent) = 'given: {
+            for id in &places.known {
+                let place = DirectSource::Conversation(id);
+                match give(place).await {
+                    // The conversation is gone, so the next rule decides.
+                    Err(error) if error.code == codes::BOT_CONVERSATION_NOT_FOUND => {}
+                    sent => break 'given (place, sent),
                 }
             }
-        }
-        let declined = match refused {
-            Some(error) if error.code == codes::BOT_PAUSED => PAUSED,
-            Some(error) if error.code == codes::MODEL_NOT_READY => {
-                "This Bot needs a model. Check Models in Sigo and send your message again."
+            (places.last(), give(places.last()).await)
+        };
+        let error = match sent {
+            Ok(turn) => {
+                #[cfg(feature = "test-support")]
+                connection.pause(Boundary::BotCommitted).await;
+                self.begun(connection, &owner, said, place, turn).await?;
+                drop(taking);
+                return match missing {
+                    Some(missing) => {
+                        self.tell(connection, &owner.chat, topic, &missing, event)
+                            .await
+                    }
+                    None => Ok(()),
+                };
             }
+            Err(error) => error,
+        };
+        let declined = if error.code == codes::BOT_PAUSED {
+            PAUSED
+        } else if error.code == codes::MODEL_NOT_READY {
+            "This Bot needs a model. Check Models in Sigo and send your message again."
+        } else if error.kind == ErrorKind::InvalidArgument {
             // The Bot will never take it, so trying again would hold up the next messages.
-            Some(error) if error.kind == ErrorKind::InvalidArgument => TOO_LONG,
-            Some(error) => return Err(Error::Bot(error.kind)),
-            // The last target is never passed over.
-            None => return Err(Error::Storage),
+            TOO_LONG
+        } else {
+            return Err(Error::Bot(error.kind));
         };
         drop(taking);
         self.store.finish(&connection.id, event).await?;
@@ -470,17 +460,17 @@ impl Context {
         &self,
         connection: &Connection,
         owner: &Owner,
-        (event, topic, target): (&EventId, Option<&Topic>, &Target),
+        OwnerMessage { event, words }: OwnerMessage<'_>,
+        place: DirectSource<'_>,
         turn: TurnId,
     ) -> Result<()> {
-        let account = &connection.id;
-        match (target, topic) {
-            (Target::Opens(conversation), Some(topic)) => {
-                let whose = (account.as_str(), &owner.person);
-                let opened = self.store.opened(whose, event, turn, topic, conversation);
+        let (store, account) = (&self.store, &connection.id);
+        match (place, &words.topic) {
+            (DirectSource::Opens(conversation), Some(topic)) => {
+                let opened = store.opened(account, &owner.person, event, turn, topic, conversation);
                 opened.await
             }
-            (_, topic) => self.store.begun(account, event, turn, topic).await,
+            (_, topic) => store.begun(account, event, turn, topic.as_ref()).await,
         }
     }
 }

@@ -13,7 +13,8 @@ import { BotConversationError } from "./bot-conversation-protocol.ts";
 import { decodeBotConversationSummary, decodeBotSummary } from "./bots-codec.ts";
 
 // What the owner does with a Side conversation. A conversation that is not one is refused with
-// the domain code `bot_conversation_not_side` and a sentence that a client can show as it is.
+// the domain code `bot_conversation_not_side`, and one that is not there, as after a delete on
+// another device, with `bot_conversation_not_found`. A client can show either sentence as it is.
 
 /** Names a Side conversation. A blank title keeps the one it has. */
 export async function renameBotConversation(

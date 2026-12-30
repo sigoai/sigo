@@ -812,3 +812,27 @@ async fn a_topic_under_a_message_whose_conversation_is_gone_opens_a_side_convers
     assert_eq!(paired.said_by_the_owner().await, [""; 0]);
     paired.end().await;
 }
+
+#[tokio::test]
+async fn deleting_a_conversation_at_work_ends_what_its_topic_waits_for() {
+    let (model, brain, release) = held_brain().await;
+    let mut setup = Setup::new(None).await;
+    setup.brain.abort();
+    (setup.model, setup.brain) = (model, brain);
+    let paired = setup.pair().await;
+    let app = paired.lark();
+    app.say_in_topic("om_1", OWNER, "Plan the release", "om_pair")
+        .await;
+    paired.settled().await;
+    paired.delete(&paired.topics().await.remove(0).id).await;
+    no_reply_is_expected(&paired.setup.dir).await;
+    // The topic goes on with the next message, and that has the only answer.
+    release.send(true).unwrap();
+    app.say_in_topic("om_2", OWNER, "And the notes?", "om_pair")
+        .await;
+    let sent = app.wait_until_sent(2).await;
+    assert_eq!(place(&sent[1]), (Some("om_pair"), Some("om_2")));
+    no_reply_is_expected(&paired.setup.dir).await;
+    assert_eq!(app.sent().await.len(), 2);
+    paired.end().await;
+}

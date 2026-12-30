@@ -40,13 +40,14 @@ pub(super) fn opened_by(
 }
 
 /// Finds the Side conversation that a first message names, or creates it. `None` when the ID
-/// belongs to another Bot or to a conversation of another kind.
+/// belongs to another Bot or to a conversation of another kind. Every turn of the Bot can read the
+/// title, so `message` is `None` for one with text from outside, which names nothing.
 pub(super) fn open_tx(
     tx: &Connection,
     bot: &BotId,
     named: &ConversationId,
     operation: &OperationId,
-    message: &str,
+    message: Option<&str>,
     now: i64,
 ) -> Result<Option<ConversationId>, StoreError> {
     if let Some(earlier) = opened_by(tx, bot, operation)? {
@@ -69,7 +70,7 @@ pub(super) fn open_tx(
         params![
             named.as_str(),
             bot.as_str(),
-            first_words(message),
+            first_words(message.unwrap_or_default()),
             TitleSource::FirstWords.as_str(),
             operation.as_str(),
             now
@@ -83,11 +84,7 @@ const SUMMARY_COLUMNS: &str = "id, scope, title, title_source, last_message_prev
 
 fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
     let invalid = || rusqlite::Error::InvalidQuery;
-    let scope = match row.get::<_, String>(1)?.as_str() {
-        "main" => OwnerScope::Main,
-        "side" => OwnerScope::Side,
-        _ => return Err(invalid()),
-    };
+    let scope = OwnerScope::parse(&row.get::<_, String>(1)?).ok_or_else(invalid)?;
     let title_source = row
         .get::<_, Option<String>>(3)?
         .map(|source| TitleSource::parse(&source).ok_or_else(invalid))

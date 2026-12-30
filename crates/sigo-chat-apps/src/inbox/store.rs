@@ -167,7 +167,8 @@ impl Store {
     /// topic is that conversation, also when it was another one that is gone.
     pub(crate) async fn opened(
         &self,
-        (account, owner): (&str, &PersonId),
+        account: &str,
+        owner: &PersonId,
         event: &EventId,
         turn: TurnId,
         topic: &Topic,

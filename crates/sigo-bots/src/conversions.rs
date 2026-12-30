@@ -78,12 +78,7 @@ impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
     fn from(value: domain::BotConversationSummary) -> Self {
         Self {
             id: value.id.into_inner(),
-            scope: match value.scope {
-                crate::turn_machine::OwnerScope::Main => "main",
-                crate::turn_machine::OwnerScope::Side => "side",
-                crate::turn_machine::OwnerScope::Routine => "routine",
-            }
-            .to_owned(),
+            scope: value.scope.as_str().to_owned(),
             title: value.title,
             title_source: value
                 .title_source

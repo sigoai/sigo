@@ -23,6 +23,12 @@ const SHARED: &str = "bot_turns t JOIN bot_conversations c ON c.id = t.conversat
 /// first turn of a Routine hit, which a restart can put back into the line.
 const BY_OWNER: &str = "(c.kind = 'owner' AND t.kind <> 'routine')";
 
+/// Whether a turn that waits is the one of its conversation that starts next: none runs there, and
+/// none waited there before it. A conversation has one running turn at most.
+const NEXT_THERE: &str = "NOT EXISTS (SELECT 1 FROM bot_turns o \
+     WHERE o.conversation_id = t.conversation_id AND (o.status IN ('running', 'compacting') \
+        OR (o.status = 'queued' AND o.rowid < t.rowid)))";
+
 /// Who a turn that asks for a shared slot was started by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum StartedBy {
@@ -49,7 +55,8 @@ pub(super) fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreE
 
 /// Whether a new turn of a conversation other than Main has to wait: no shared slot is free, or a
 /// turn that goes before it waits already. A turn of the owner goes before the turns of others, so
-/// only another turn of the owner holds it up.
+/// only another turn of the owner holds it up. A turn that waits for its own conversation holds up
+/// no other one.
 pub(super) fn must_wait(conn: &Connection, bot: &BotId, by: StartedBy) -> Result<bool, StoreError> {
     if shared_slots(conn, bot)? == 0 {
         return Ok(true);
@@ -59,7 +66,7 @@ pub(super) fn must_wait(conn: &Connection, bot: &BotId, by: StartedBy) -> Result
         StartedBy::Others => String::new(),
     };
     Ok(conn.query_row(
-        &format!("SELECT EXISTS (SELECT 1 FROM {SHARED} AND t.status = 'queued' {ahead})"),
+        &format!("SELECT EXISTS (SELECT 1 FROM {SHARED} AND t.status = 'queued' AND {NEXT_THERE} {ahead})"),
         [bot.as_str()],
         |row| row.get(0),
     )?)
@@ -84,9 +91,7 @@ fn waits_conn(
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT t.conversation_id, t.id FROM {SHARED} AND c.scope = 'side' AND t.status = 'queued'
-           AND NOT EXISTS (SELECT 1 FROM bot_turns r WHERE r.conversation_id = t.conversation_id
-                           AND r.status IN ('running', 'compacting'))
-         ORDER BY t.rowid DESC"
+           AND {NEXT_THERE}"
     ))?;
     let rows = stmt.query_map([bot.as_str()], |row| {
         Ok((row_id::<ConversationId>(row, 0)?, row_id::<TurnId>(row, 1)?))
@@ -94,7 +99,6 @@ fn waits_conn(
     let mut waits = HashMap::new();
     for row in rows {
         let (conversation, turn_id) = row?;
-        // The oldest turn of a conversation is the one that starts next.
         waits.insert(
             conversation,
             TurnWait {
@@ -124,7 +128,8 @@ impl TurnStore {
     /// Starts the turns that waited longest, as many as there are free slots. A turn that a
     /// message of the owner started goes before the turns of Outside conversations and before a
     /// Routine turn; each of the two groups starts in the order it arrived, also where two turns
-    /// read the same clock.
+    /// read the same clock. Of one conversation only the turn that is next there starts, and only
+    /// when no other one runs in it.
     pub async fn claim_waiting(
         &self,
         bot: &BotId,
@@ -140,6 +145,7 @@ impl TurnStore {
                     "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id
                      JOIN bot_conversations c ON c.id = t.conversation_id
                      WHERE t.bot_id = ?1 AND b.status = 'active' AND c.ended = 0 AND t.status = 'queued' AND c.scope IS NOT 'main'
+                       AND {NEXT_THERE}
                      ORDER BY {BY_OWNER} DESC, t.rowid LIMIT ?2"))?;
                 stmt.query_map(params![bot.as_str(), slots], |row| row_id(row, 0))?.collect::<Result<_, _>>()?
             };
