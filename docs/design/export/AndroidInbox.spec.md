@@ -38,6 +38,8 @@ State screenshots (run `pnpm design:render AndroidInbox` into `docs/design/expor
 | state=calm, scroll=top | light | `AndroidInbox/state-calm__scroll-top.light.png` |
 | state=people, scroll=top | dark | `AndroidInbox/state-people__scroll-top.dark.png` |
 | state=people, scroll=top | light | `AndroidInbox/state-people__scroll-top.light.png` |
+| state=mentions, scroll=top | dark | `AndroidInbox/state-mentions__scroll-top.dark.png` |
+| state=mentions, scroll=top | light | `AndroidInbox/state-mentions__scroll-top.light.png` |
 | state=space, scroll=top | dark | `AndroidInbox/state-space__scroll-top.dark.png` |
 | state=space, scroll=top | light | `AndroidInbox/state-space__scroll-top.light.png` |
 | state=spaceMenu, scroll=top | dark | `AndroidInbox/state-spaceMenu__scroll-top.dark.png` |
