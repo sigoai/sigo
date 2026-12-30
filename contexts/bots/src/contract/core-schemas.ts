@@ -3,7 +3,7 @@ import { z } from "zod";
 import { BOT_PRESET_IDS, type BotAvatar, type BotAvatarTone, type BotPresetId } from "./presets.ts";
 
 /** Major version of the live and sealed Bot conversation formats. */
-export const BOT_CONVERSATION_PROTOCOL_VERSION = 8 as const;
+export const BOT_CONVERSATION_PROTOCOL_VERSION = 10 as const;
 export const requestedBotConversationVersion: z.ZodOptional<z.ZodNumber> = z
   .number()
   .int()
