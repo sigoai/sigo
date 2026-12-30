@@ -97,7 +97,7 @@ function open(props: Partial<BotHomeProps> = {}) {
         freshStart={freshStart}
         onFreshStarted={vi.fn()}
         onTogglePause={async () => undefined}
-        onDeleteBot={async () => undefined}
+        onDeleteBot={() => undefined}
         {...more}
       />
     );
@@ -387,8 +387,8 @@ describe("BotHome (IOSBotChat), what is done with the Bot itself", () => {
     expect(shows(root, "bot-home-problem")).toBe(false);
   });
 
-  it("deletes it only after the system asked, and says when that did not work", async () => {
-    const onDeleteBot = vi.fn(offline);
+  it("deletes it only after the system asked", async () => {
+    const onDeleteBot = vi.fn();
     const { root } = open({ onDeleteBot });
     await press(root, "Settings");
     await press(root, "Delete\u2026");
@@ -396,7 +396,6 @@ describe("BotHome (IOSBotChat), what is done with the Bot itself", () => {
     expect(onDeleteBot).not.toHaveBeenCalled();
     await act(async () => native.confirm());
     expect(onDeleteBot).toHaveBeenCalledOnce();
-    expect(textOf(byTestID(root, "bot-home-problem"))).toContain("Not deleted.");
   });
 });
 

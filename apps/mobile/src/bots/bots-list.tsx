@@ -4,7 +4,7 @@ import type { BotListStatus } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
-import { BotAvatar, EmptyArt, StateMark } from "../ui/index.ts";
+import { BotAvatar, EmptyArt, Spinner, StateMark } from "../ui/index.ts";
 import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
@@ -24,6 +24,8 @@ export interface BotsListProps {
   readonly stale?: string | undefined;
   /** The Bot that is open beside the list on a wide screen. */
   readonly selected?: SelectedBotRef | undefined;
+  /** The keys of the rows that are being deleted. */
+  readonly deleting?: ReadonlySet<string> | undefined;
   readonly onRetry: () => void;
   readonly onOpenBot: (ref: SelectedBotRef) => void;
   readonly onNewBot: () => void;
@@ -43,6 +45,7 @@ export function BotsList({
   status,
   stale,
   selected,
+  deleting,
   onRetry,
   onOpenBot,
   onNewBot,
@@ -101,7 +104,7 @@ export function BotsList({
         </Text>
       )}
       <CloudTime entries={entries} onSeePlans={onSeePlans} />
-      {botRows(entries, now).map((row) => (
+      {botRows(entries, now, deleting).map((row) => (
         <Row
           key={row.key}
           row={row}
@@ -120,7 +123,7 @@ export function BotsList({
 }
 
 function Row({
-  row: { entry, line, needs, off, runs, time },
+  row: { deleting, entry, line, needs, off, runs, time },
   still,
   open,
   onPress,
@@ -139,7 +142,8 @@ function Row({
     <Pressable
       testID={`bot-row-${id}`}
       accessibilityRole="button"
-      accessibilityState={{ selected: open }}
+      accessibilityState={{ selected: open, disabled: deleting, busy: deleting }}
+      disabled={deleting}
       accessibilityLabel={[
         name,
         needs ? "needs you" : works ? "working" : "",
@@ -169,6 +173,7 @@ function Row({
           >
             {name}
           </Text>
+          {deleting && <Spinner tone="neutral" />}
           {works && <StateMark state="working" />}
           {time !== "" && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>}
         </View>
@@ -256,6 +261,23 @@ function Blank({
       </Text>
       <Text className="mt-[4px] text-center text-body text-fg-muted">{text}</Text>
       {children && <View className="mt-[18px]">{children}</View>}
+    </View>
+  );
+}
+
+/** What has just happened to a Bot. It lies over the end of the list, above the tabs, and goes by itself. */
+export function BotsNotice({ text, bottom }: { readonly text: string; readonly bottom: number }) {
+  const { strong } = useChatLook();
+  return (
+    <View pointerEvents="none" style={{ bottom }} className="absolute inset-x-[20px] items-center">
+      <Text
+        testID="bots-notice"
+        accessibilityLiveRegion="polite"
+        numberOfLines={2}
+        className={`overflow-hidden rounded-[22px] border-[0.5px] border-line-hair bg-surface-card px-[20px] py-[12px] text-center text-body text-fg ${strong}`}
+      >
+        {text}
+      </Text>
     </View>
   );
 }

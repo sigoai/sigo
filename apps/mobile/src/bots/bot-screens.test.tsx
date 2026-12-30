@@ -18,6 +18,7 @@ vi.mock("react-native", async () => {
     Platform: { OS: "ios", Version: 18 },
     AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
     AccessibilityInfo: { announceForAccessibility: vi.fn() },
+    Alert: { alert: vi.fn() },
     Linking: { openURL: vi.fn(async () => undefined) },
     View: host("View"),
     Text: host("Text"),
@@ -83,6 +84,7 @@ vi.mock("../ui/index.ts", async () => {
     Chip: host("Chip"),
     GlassIconButton: host("GlassIconButton"),
     EmptyArt: host("EmptyArt"),
+    Spinner: host("Spinner"),
     StateMark: host("StateMark"),
     TitleSwitcher: host("TitleSwitcher"),
     Callout: host("Callout"),
@@ -206,6 +208,7 @@ vi.mock("./use-bot-conversation.ts", () => ({
   useBotConversation: () => ({ ...mockConvState.current, liveConversation: mockLiveConversation }),
 }));
 
+const { deleteBotFromList } = await import("./bot-deletions.ts");
 const { BotsListScreen } = await import("./bots-list-screen.tsx");
 
 afterEach(() => {
@@ -281,6 +284,45 @@ describe("BotsListScreen (IOSBotsList)", () => {
     show("ready");
     expect(has("bots-empty-state")).toBe(true);
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a Bot that is being deleted, and then that it is gone", async () => {
+    const answer = Promise.withResolvers<void>();
+    const entry = {
+      environmentId: "env-mac",
+      environmentName: "Mac",
+      online: true,
+      bot: sampleBot("iris", { needsYouCount: 1 }),
+    };
+    const root = createRoot();
+    act(() =>
+      root.render(
+        <BotsListScreen
+          entries={[entry]}
+          now={0}
+          status="ready"
+          onRetry={vi.fn()}
+          onOpenBot={vi.fn()}
+          onNewBot={vi.fn()}
+        />,
+      ),
+    );
+    const has = (id: string) => root.container.queryAll((n) => n.props.testID === id).length > 0;
+    let done: Promise<void> | undefined;
+    act(() => {
+      const iris = { environmentId: "env-mac", botId: "iris", name: "Iris" };
+      done = deleteBotFromList(iris, () => answer.promise);
+    });
+    const row = byTestId(root, "bot-row-iris");
+    expect(row.props.disabled).toBe(true);
+    expect(row.props.accessibilityLabel).toBe("Iris, Deleting\u2026");
+    expect(has("row-needs-you")).toBe(false);
+    await act(async () => {
+      answer.resolve();
+      await done;
+    });
+    expect(byTestId(root, "bots-notice").props.children).toBe("Iris deleted");
+    act(() => root.unmount());
   });
 
   it("renders Bot rows with the red dot, and one line of text as its bar", () => {

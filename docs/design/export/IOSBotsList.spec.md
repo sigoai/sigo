@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:72d430dc3a8b3fc8`
+- Source hash: `sha256:a87832a871b39372`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | populated / empty / localOffline / quotaExhausted / noConnection / loading / long | "populated" |
+| `state` | enum | populated / empty / localOffline / quotaExhausted / noConnection / loading / long / deleting / deleted | "populated" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 | `top` | data | — | — |
@@ -32,6 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | partial | 2 |
 | platform=android, state=populated / empty | android | partial | 1 |
 | platform=android, state=localOffline / quotaExhausted / noConnection / loading / long | android | partial | 1 |
+| platform=ios, state=deleting / deleted | ios | implemented | 0 |
+| platform=android, state=deleting / deleted | android | implemented | 0 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 
@@ -65,6 +67,14 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 | platform=android, state=loading | light | `IOSBotsList/platform-android__state-loading.light.png` |
 | platform=android, state=long | dark | `IOSBotsList/platform-android__state-long.dark.png` |
 | platform=android, state=long | light | `IOSBotsList/platform-android__state-long.light.png` |
+| platform=ios, state=deleting | dark | `IOSBotsList/platform-ios__state-deleting.dark.png` |
+| platform=ios, state=deleting | light | `IOSBotsList/platform-ios__state-deleting.light.png` |
+| platform=ios, state=deleted | dark | `IOSBotsList/platform-ios__state-deleted.dark.png` |
+| platform=ios, state=deleted | light | `IOSBotsList/platform-ios__state-deleted.light.png` |
+| platform=android, state=deleting | dark | `IOSBotsList/platform-android__state-deleting.dark.png` |
+| platform=android, state=deleting | light | `IOSBotsList/platform-android__state-deleting.light.png` |
+| platform=android, state=deleted | dark | `IOSBotsList/platform-android__state-deleted.dark.png` |
+| platform=android, state=deleted | light | `IOSBotsList/platform-android__state-deleted.light.png` |
 
 ## Shared components
 
@@ -75,7 +85,7 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--status-attention`, `--surface-canvas`, `--surface-card-plain`, `--surface-glass`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-card-plain`, `--surface-glass`
 
 ## Structure
 
@@ -95,6 +105,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{r.needs}}`
       - “{{r.name}}”
       - if `{{r.time}}` “{{r.time}}”
+      - if `{{r.busy}}`
+        - svg
       - if `{{r.runs}}`
         - component **StateMark**
       - “{{r.line}}”
@@ -120,6 +132,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{canAdd}}`
     - button aria-label=“New Bot” type=“button”
       - svg
+- if `{{notice}}`
+  - p role=“status” “{{notice}}”
 - if `{{tabs}}`
   - component **PhoneTabs**
 
@@ -151,6 +165,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Tracing checkout error 8F21”
 - “PR acceptance”
 - “Nothing to do”
+- “Nova”
+- “Deleting…”
 - “Nightly dependency updates for every package in the repository”
 - “Updated 14 packages, two wait for a new major version”
 - “Release notes”
@@ -164,4 +180,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 9h16M4 15.500h10”
 - “M4 7h16M4 12h16M4 17h16”
 - “No connection. This is from 2 minutes ago.”
+- “Nova deleted”
 - “px 0”

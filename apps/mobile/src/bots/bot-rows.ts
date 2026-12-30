@@ -19,10 +19,16 @@ export interface BotRow {
   readonly off: boolean;
   readonly needs: boolean;
   readonly runs: boolean;
+  /** Its owner deleted it, and its computer has not answered yet. */
+  readonly deleting: boolean;
   /** What it asks or does, in one line. */
   readonly line: string;
   /** Empty while it works, when it is off, and in its first minute. */
   readonly time: string;
+}
+
+export function botRowKey(environmentId: string, botId: string): string {
+  return `${environmentId}:${botId}`;
 }
 
 function botRow(entry: AccountBotEntry, now: number): BotRow {
@@ -41,20 +47,30 @@ function botRow(entry: AccountBotEntry, now: number): BotRow {
     line = `${environmentName} is offline${queuedEvents > 0 ? ` \u00b7 ${waits}` : ""}`;
   } else if (paused) line = "Paused";
   return {
-    key: `${entry.environmentId}:${bot.id}`,
+    key: botRowKey(entry.environmentId, bot.id),
     entry,
     off,
     needs,
     runs,
+    deleting: false,
     line,
     time: off || runs || said === "" ? "" : compactElapsed(bot.lastActivityAt, now),
   };
 }
 
 /** In the order in which the Bots were made, so each one stays where it was. */
-export function botRows(entries: readonly AccountBotEntry[], now: number): readonly BotRow[] {
+export function botRows(
+  entries: readonly AccountBotEntry[],
+  now: number,
+  deleting?: ReadonlySet<string>,
+): readonly BotRow[] {
   return entries
-    .map((entry) => botRow(entry, now))
+    .map((entry) => {
+      const row = botRow(entry, now);
+      if (!deleting?.has(row.key)) return row;
+      const line = "Deleting\u2026";
+      return { ...row, deleting: true, off: true, needs: false, runs: false, line, time: "" };
+    })
     .toSorted((a, b) => a.entry.bot.createdAt - b.entry.bot.createdAt || (a.key < b.key ? -1 : 1));
 }
 

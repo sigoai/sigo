@@ -69,7 +69,7 @@ describe("Start fresh in the Settings of a Bot (IOSBotChat fresh)", () => {
           freshStart={{ ...freshStart, reset, start }}
           onFreshStarted={onFreshStarted}
           onTogglePause={async () => undefined}
-          onDeleteBot={async () => undefined}
+          onDeleteBot={() => undefined}
           onOpen={vi.fn()}
         />
       </QueryClientProvider>,

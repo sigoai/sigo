@@ -7379,6 +7379,32 @@
       ]
     },
     {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "ios",
+        "state": "deleting|deleted"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:BotsList"
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "state": "deleting|deleted"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:BotsList"
+    },
+    {
       "board": "IOSBotNew",
       "state": {
         "platform": "ios",

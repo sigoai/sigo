@@ -22,6 +22,7 @@ import type { BotChatScreenProps } from "./bot-chat-props.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
 import { botPlace, useBotChatBar } from "./bot-chat-title.tsx";
 import type { BotBlock } from "./bot-chat-top.tsx";
+import { deleteBotFromList } from "./bot-deletions.ts";
 import { BotFirstPage } from "./bot-first-page.tsx";
 import { BotHome } from "./bot-home.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
@@ -372,10 +373,11 @@ export function BotChatScreen({
           onChangeLevel={(autonomyLevel) => conv.updatePolicy({ autonomyLevel })}
           onChangeGuardrails={(guardrails) => conv.updatePolicy({ guardrails })}
           onTogglePause={() => conv.updateBotAction(bot.status === "paused" ? "resume" : "pause")}
-          onDeleteBot={async () => {
-            await conv.removeBot();
-            forget();
+          onDeleteBot={() => {
             home.leave(onDeleted);
+            void deleteBotFromList({ environmentId, botId, name: bot.name }, () =>
+              conv.removeBot().then(forget),
+            );
           }}
           onOpenTerminal={(reference, title) => home.leave(() => onOpenTerminal(reference, title))}
         />
