@@ -359,6 +359,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         environment_id: ENV_ID.parse().unwrap(),
         bot_id: "b1".parse().unwrap(),
         bot_name: "Deploy Bot".to_owned(),
+        conversation_id: Some("side_1".parse().unwrap()),
         card_id: "c1".parse().unwrap(),
         card_version: 1,
         task_id: None,
@@ -407,7 +408,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         &reg_id,
         bot_json["data"]["sealed"].as_str().unwrap(),
     );
-    let expected_target = r#"{"environmentId":"env-1","botId":"b1","botName":"Deploy Bot","cardId":"c1","cardVersion":1,"category":"question","options":[{"key":"1","label":"Yes"}]}"#;
+    let expected_target = r#"{"environmentId":"env-1","botId":"b1","botName":"Deploy Bot","conversationId":"side_1","cardId":"c1","cardVersion":1,"category":"question","options":[{"key":"1","label":"Yes"}]}"#;
     assert_eq!(bot_plain["bot"].to_string(), expected_target);
     let (key, target) = stored_delivery(&state_dir, bot_plain["deliveryId"].as_str().unwrap());
     assert_eq!(key, "bot:env:b1:c1:v1");

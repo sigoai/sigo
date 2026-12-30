@@ -1,9 +1,10 @@
 //! Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use sigo_store::StoreError;
 use sigo_types::error::{DomainError, IntoDomainError};
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, ConversationId, EnvironmentId};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -201,6 +202,11 @@ impl BotsServiceState {
         &self,
     ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {
         self.core.turn_store.list_push_decision_cards().await
+    }
+
+    /// The Side conversations of every Bot, which a push about a card in one of them names.
+    pub async fn side_conversations(&self) -> Result<HashSet<ConversationId>, StoreError> {
+        self.core.turn_store.side_conversations().await
     }
 
     pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {

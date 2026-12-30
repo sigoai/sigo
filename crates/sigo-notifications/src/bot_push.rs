@@ -4,7 +4,9 @@ use std::fmt;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, IdError, RoutineId, TaskId};
+use sigo_types::id::{
+    BotId, ConversationId, DecisionCardId, EnvironmentId, IdError, RoutineId, TaskId,
+};
 use sigo_types::time::UnixMs;
 
 use crate::crypto::{BotPushCategory, BotPushOption};
@@ -76,6 +78,8 @@ pub struct BotPushAlert {
     pub environment_id: EnvironmentId,
     pub bot_id: BotId,
     pub bot_name: String,
+    /// The Side conversation that the card is in. Without one `card_id` leads to its conversation.
+    pub conversation_id: Option<ConversationId>,
     pub card_id: BotCardId,
     pub card_version: u64,
     pub task_id: Option<TaskId>,

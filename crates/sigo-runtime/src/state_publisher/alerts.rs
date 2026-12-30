@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 use sigo_bots::DecisionCardView;
 use sigo_routines::PushableRoutineReport;
-use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId};
+use sigo_types::id::{
+    BotId, ConversationId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId,
+};
 
 use super::Bot;
 
@@ -25,6 +27,8 @@ pub(super) struct Alert {
     pub(super) environment_id: EnvironmentId,
     pub(super) bot_id: BotId,
     pub(super) bot_name: String,
+    /// The Side conversation that the card is in. A card in any other conversation names none.
+    pub(super) conversation_id: Option<ConversationId>,
     pub(super) card_version: u64,
     pub(super) task_id: Option<TaskId>,
     pub(super) task_number: Option<u64>,
@@ -183,6 +187,7 @@ pub(super) fn pairing(
         environment_id: environment.clone(),
         bot_id: bot.id.clone(),
         bot_name: bot.name.clone(),
+        conversation_id: None,
         card_version: 1,
         task_id: None,
         task_number: None,
@@ -203,6 +208,7 @@ pub(super) fn build_alerts(
     environment_id: &EnvironmentId,
     bots: &HashMap<&BotId, &Bot>,
     cards: &[DecisionCardView],
+    side_conversations: &HashSet<ConversationId>,
     tasks: &[ShownTask],
     reports: &[PushableRoutineReport],
 ) -> Vec<Alert> {
@@ -228,6 +234,7 @@ pub(super) fn build_alerts(
             environment_id: environment_id.clone(),
             bot_id: card.bot_id.clone(),
             bot_name: bot.name.clone(),
+            conversation_id: side_conversations.get(&card.conversation_id).cloned(),
             source: AlertSource::Decision(card.id.clone()),
             card_version: u64::from(card.version.max(1)),
             task_id: card.task_id.clone(),
@@ -260,6 +267,7 @@ pub(super) fn build_alerts(
             environment_id: environment_id.clone(),
             bot_id: output.bot_id.clone(),
             bot_name: bot.name.clone(),
+            conversation_id: None,
             source,
             card_version: 1,
             task_id: None,
@@ -295,6 +303,7 @@ fn build_task_alerts(
                 environment_id: environment_id.clone(),
                 bot_id: task.bot_id.clone(),
                 bot_name: bot.name.clone(),
+                conversation_id: None,
                 card_version: 1,
                 task_id: Some(task.id.clone()),
                 task_number: None,

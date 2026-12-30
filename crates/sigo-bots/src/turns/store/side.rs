@@ -1,6 +1,8 @@
 //! Side conversations: the conversations that the owner opens for a topic (ADR-0116). The first
 //! message creates one, in the transaction that stores the message, so none is ever empty.
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use sigo_store::{StoreError, row_id};
 use sigo_types::id::{BotId, ConversationId, OperationId, TurnId};
@@ -121,6 +123,19 @@ pub(crate) fn list_conn(
 }
 
 impl super::TurnStore {
+    /// The Side conversations of every Bot.
+    pub(crate) async fn side_conversations(&self) -> Result<HashSet<ConversationId>, StoreError> {
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT id FROM bot_conversations WHERE kind = 'owner' AND scope = 'side'",
+                )?;
+                let rows = stmt.query_map([], |row| row_id(row, 0))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+    }
+
     /// The conversations of the Bot with its owner that a list shows.
     pub(crate) async fn owner_conversations(
         &self,

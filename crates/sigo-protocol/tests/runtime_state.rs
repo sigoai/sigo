@@ -58,6 +58,7 @@ fn sample_snapshot(revision: u64) -> RuntimeStateSnapshot {
             created_at: 42,
             resolved: false,
             expires_at_ms: None,
+            conversation_id: None,
         }],
         live_activity: Some(RuntimeLiveActivity {
             running: 1,
