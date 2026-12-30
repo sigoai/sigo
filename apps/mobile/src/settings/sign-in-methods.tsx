@@ -42,16 +42,18 @@ export function SignInMethods({ service, account }: { service: URL; account: str
     );
   const only = data.methods.length <= 1;
   const canEdit = data.fresh && !update.isPending && !query.isFetching;
+  const multipleLark = data.methods.filter((item) => item.provider === "lark").length > 1;
+  const confirmationLabel = (method: Method) =>
+    multipleLark && method.provider === "lark" && method.company?.trim()
+      ? "Lark for " + method.company.trim()
+      : label(method);
   function confirm(method: Method) {
-    const others = data?.methods
-      .filter((item) => item.id !== method.id)
-      .map(label)
-      .join(", ");
+    const others = data?.methods.filter((item) => item.id !== method.id).map(confirmationLabel);
     const impact = method.impacts.map(({ name }) => name).join(", ");
     Alert.alert(
-      "Remove " + label(method) + "?",
+      "Remove " + confirmationLabel(method) + "?",
       "You can still sign in with " +
-        others +
+        [...new Set(others)].join(", ") +
         ". " +
         (impact
           ? "Your access to " + impact + " pauses until you verify again."

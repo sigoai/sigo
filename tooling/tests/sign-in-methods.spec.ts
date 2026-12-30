@@ -79,11 +79,33 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
     await expect(page.getByText("GitHub added.")).toBeVisible();
     await capture("added");
     await page.getByRole("button", { name: "Remove GitHub…" }).click();
+    await expect(page.getByText(/You can still sign in with Lark\./)).toBeVisible();
     await capture("remove");
     await page.getByRole("button", { name: "Remove GitHub", exact: true }).click();
     await expect(page.getByText("GitHub removed.")).toBeVisible();
     await capture("removed");
     await expect(page.getByRole("button", { name: "Remove Lark…" })).toBeDisabled();
+
+    await page.route("**/v1/account/sign-in-methods", (route) =>
+      route.fulfill({
+        json: {
+          fresh: true,
+          available: [],
+          lark: [],
+          methods: [
+            { id: "a", provider: "lark", company: "Acme", impacts: [] },
+            { id: "b", provider: "lark", company: "Beta", impacts: [] },
+            { id: "c", provider: "lark", impacts: [] },
+          ],
+        },
+      }),
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "Remove Lark…" }).first().click();
+    await expect(page.getByText("Remove Lark for Acme?")).toBeVisible();
+    await expect(
+      page.getByText(/You can still sign in with Lark for Beta or Lark\./),
+    ).toBeVisible();
   } finally {
     await site.dispose();
   }

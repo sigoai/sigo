@@ -1,3 +1,5 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, type ComponentProps } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,6 +81,21 @@ vi.mock("../account/service-choice.ts", () => ({
   isOfficial: (service: URL) => service.host === "sigo.test",
 }));
 vi.mock("../account/lark-address.tsx", () => ({ LarkAddress: "LarkAddress" }));
+vi.mock("../account/sign-in-methods.ts", () => ({
+  useSignInMethods: () => ({
+    data: {
+      fresh: true,
+      available: [],
+      lark: [],
+      methods: [
+        { id: "a", provider: "lark", company: "Acme", impacts: [] },
+        { id: "b", provider: "lark", company: "Beta", impacts: [] },
+        { id: "c", provider: "lark", company: "Cedar", impacts: [] },
+      ],
+    },
+  }),
+}));
+vi.mock("../account/use-verify-with-lark.ts", () => ({ useVerifyWithLark: () => vi.fn() }));
 vi.mock("../account/accounts-sheet.tsx", () => ({ AccountsSheet: "AccountsSheet" }));
 vi.mock("../account/device-confirm.tsx", () => ({ DeviceConfirmScreen: "DeviceConfirmScreen" }));
 vi.mock("../account/account-deletion.tsx", () => ({ useAccountDeletion: () => system.deletion }));
@@ -221,6 +238,27 @@ function dispatchBack(): boolean {
   for (const entry of handlers.toReversed()) if (entry.active && entry.handler()) return true;
   return false;
 }
+
+it("names the selected and remaining Lark companies in the removal alert", async () => {
+  const renderer = createRoot({ textComponentTypes: ["Text", "Button", "Callout"] });
+  act(() =>
+    renderer.render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        {screen({ initialPage: "methods", accounts: { ...ACCOUNTS, user: OTHER } })}
+      </QueryClientProvider>,
+    ),
+  );
+  const [row] = renderer.container.queryAll(
+    (node) => node.props.accessibilityLabel === "Lark, Remove…, Acme",
+  );
+  expect.assert(row);
+  await act(async () => row.props.onPress());
+  expect(system.alert).toHaveBeenCalledWith(
+    "Remove Lark for Acme?",
+    "You can still sign in with Lark for Beta, Lark for Cedar. Your Bots and computers stay with you.",
+    expect.any(Array),
+  );
+});
 
 describe("on iPhone: one sheet (decision 0236)", () => {
   it("opens a page in place of the first one, goes back page by page and closes once", async () => {

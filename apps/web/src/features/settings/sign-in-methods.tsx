@@ -82,11 +82,14 @@ function MethodDialog({
   const [address, setAddress] = useState<string>();
   const parsed = workspaceAddressSchema.safeParse(address);
   const add = selection === "add";
-  const name = add ? "" : names[selection.provider];
+  const multipleLark = methods.methods.filter((item) => item.provider === "lark").length > 1;
+  const confirmationLabel = (method: Method) =>
+    multipleLark && method.provider === "lark" && method.company?.trim()
+      ? "Lark for " + method.company.trim()
+      : names[method.provider];
   const others = methods.methods
     .filter((item) => add || item.id !== selection.id)
-    .map((item) => names[item.provider])
-    .join(" or ");
+    .map(confirmationLabel);
   return (
     <Dialog
       open
@@ -95,12 +98,14 @@ function MethodDialog({
       }}
     >
       <DialogContent>
-        <DialogTitle>{add ? "Add a sign-in method" : "Remove " + name + "?"}</DialogTitle>
+        <DialogTitle>
+          {add ? "Add a sign-in method" : "Remove " + confirmationLabel(selection) + "?"}
+        </DialogTitle>
         <DialogDescription>
           {add
             ? "Sign in with the account you want to add."
             : "You can still sign in with " +
-              others +
+              [...new Set(others)].join(" or ") +
               ". " +
               (selection.impacts.length
                 ? "Your access to these Workspaces pauses until you verify again."
@@ -171,7 +176,7 @@ function MethodDialog({
           </Button>
           {!add && (
             <Button loading={pending} variant="destructive" onClick={() => onRemove(selection)}>
-              Remove {name}
+              Remove {names[selection.provider]}
             </Button>
           )}
         </DialogFooter>
