@@ -14,7 +14,15 @@ import { useStore } from "@sigo/state/react";
 //
 // No grabber: all sheets in this repo are single-detent (auto or full height).
 // TrueSheet imports are allowed only in this file (single base adapter).
-import { Component, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { Platform, View, type ColorValue } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -54,6 +62,29 @@ const HEADER_OPTIONS = { position: "absolute" } as const;
 const FOOTER_OPTIONS = { position: "absolute", avoidKeyboard: true } as const;
 const SCROLLABLE_OPTIONS = { topScrollEdgeEffect: "soft" } as const;
 
+const PRESENT_TRIES = 20;
+const PRESENT_RETRY_MS = 100;
+
+/**
+ * iOS refuses a sheet while a full page still covers the screen that the sheet belongs to. Once that page starts to
+ * close, the native sheet waits for the end by itself, so the tries only have to last until then.
+ * shortcut: gives up after 2 s, listen for the end of the page's transition if a page ever takes longer to start.
+ */
+async function presentNative(
+  ref: RefObject<TrueSheet | null>,
+  tries: number = PRESENT_TRIES,
+): Promise<void> {
+  const sheet = ref.current;
+  if (sheet === null) throw new Error("Sheet native view is not mounted");
+  try {
+    await sheet.present();
+  } catch (error) {
+    if (tries <= 1) throw error;
+    await new Promise((resolve) => setTimeout(resolve, PRESENT_RETRY_MS));
+    await presentNative(ref, tries - 1);
+  }
+}
+
 export function Sheet<T>({
   controller,
   children,
@@ -85,11 +116,7 @@ export function Sheet<T>({
         presence,
         host,
         driver: {
-          present: async () => {
-            const sheet = sheetRef.current;
-            if (sheet === null) throw new Error("Sheet native view is not mounted");
-            await sheet.present();
-          },
+          present: () => presentNative(sheetRef),
           dismiss: async () => {
             await sheetRef.current?.dismiss();
           },
