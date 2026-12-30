@@ -6,6 +6,8 @@ import {
 } from "@sigo/accounts/contract";
 import { z } from "zod";
 
+import { readAccountBearerToken } from "./account-api.ts";
+
 const decision = z.union([
   z.object({ handoff: z.string() }),
   z.object({ linked: z.literal(true) }),
@@ -87,6 +89,13 @@ export function startLark(service: URL, token: string, path: string) {
 
 export function startVerification(service: URL, workspaceId: string, path: string) {
   return launchLark(service, { workspaceId }, path, readAccountBearerToken(service));
+}
+
+export async function linkVerification(service: URL, pending: string) {
+  const saved = read(service);
+  const bearer = readAccountBearerToken(service);
+  if (!saved || !bearer) throw new Error("expired");
+  return submitDecision(service, saved.browser, pending, "link", bearer);
 }
 
 async function launchLark(
