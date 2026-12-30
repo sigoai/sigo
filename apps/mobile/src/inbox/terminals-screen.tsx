@@ -149,7 +149,6 @@ export function TerminalsScreen({
   const context: TerminalRowContext = {
     service,
     now,
-    live,
     busy: verification.verifying,
     reachOf,
     spaceOf: terminals.spaceOf,

@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:e5201d2d59999d36`
+- Source hash: `sha256:48ad3dc012efaeef`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -267,11 +267,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.space}}`
             - component **SpaceMark**
             - “{{r.space}}”
+          - if `{{r.line}}` “{{r.line}}”
           - if `{{r.right}}` “{{r.right}}”
           - if `{{r.runs}}`
             - component **StateMark**
-          - if `{{r.task}}` “{{r.task}}”
-          - “{{r.line}}”
   - if `{{notify}}`
     - “Know when an agent needs you”
     - button type=“button” “Turn on”
@@ -311,7 +310,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - article aria-label=“Audit terminal shortcuts”
     - component **MarkIcon**
     - “Audit terminal shortcuts”
-    - “Two wrong shortcuts are fixed”
   - div role=“menu” aria-label=“Actions for Audit terminal shortcuts”
     - each `{{rowMenu}}` as `m`
       - button role=“menuitem” type=“button”
@@ -346,7 +344,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Undo”
 - “More for {{place.name}}”
 - “Audit terminal shortcuts”
-- “Two wrong shortcuts are fixed”
 - “Actions for Audit terminal shortcuts”
 - “Close”
 - “Decline”
@@ -355,21 +352,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Not in a Space”
 - “SIGO-13 wrap-up”
-- “Mark the Android items as unverified and move on to done?”
 - “Computer slowdown check”
-- “Reading powermetrics needs sudo.”
 - “Audit terminal shortcuts”
-- “Two wrong shortcuts are fixed”
 - “Review MR 769”
-- “Thinking”
 - “Metrics API”
-- “Was running the tests of the API”
 - “Offline”
-- “The first tests pass”
 - “Claude Code”
-- “Ready”
 - “Check GitHub Runner”
-- “The runner is up to date”
 - “L”
 - “Leen”
 - “Join Payments?”
@@ -382,13 +371,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Apple Pay on web checkout”
 - “B”
 - “Bea in PAY-12”
-- “Pay suppliers”
 - “@You Can you check the bank details?”
 - “Ken in CRIT-4”
-- “Pick a color”
 - “@You Does the new palette work in dark mode?”
 - “Bea via Codex in PAY-15”
-- “Check invoice”
 - “@You The two totals differ by $20.”
 - “Leen · 2m”
 - “Leen invited you as a Member. You will see its Tasks, Projects and Documents.”
@@ -400,13 +386,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is private. Leen would be able to read it and add comments.”
 - “Allow”
 - “Translate every checkout error and check that no language wraps badly”
-- “Update the English text at the same time?”
 - “Rewrite how a phone is added without changing what people see”
-- “Keep the old code screen for one more release, or remove it now and tell everyone who still has the old app?”
 - “Remove unused icons”
 - “Move the pairing page to the new design system without changing the protocol”
-- “Writing the second half of the tests”
-- “Updating the ticket”
 - “Needs you”
 - “Done”
 - “Working”

@@ -1,6 +1,6 @@
-// The rows of the first page of the iPhone (board PhoneTerminals): who works, the name, the Space, one word or time at
-// the right, and the newest sentence under it.
-import { useChat } from "@sigo/conversations/headless";
+// The rows of the first page of the iPhone (board PhoneTerminals): one line with who works, the name, the Space, and one
+// word or time at the right (decision 0250).
+import { loanLabel } from "@sigo/commands/lending";
 import {
   sameTerminalReference,
   type InboxEntry,
@@ -12,16 +12,10 @@ import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View, type PressableProps } from "react-native";
 
 import { compactElapsed } from "../account/pane-geometry.ts";
-import { chatClientFor } from "../chat-client.ts";
-import { relayConnectionFor } from "../environment/relay.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { AgentMark, SpaceMark, StateMark, SwipeActions, type SwipeAction } from "../ui/index.ts";
 import { entryTestId } from "./inbox-view.ts";
-import { newestSentence } from "./newest-sentence.ts";
 import { rowSpeaker, type Reach, type SpaceOf, type TerminalSpace } from "./terminals-view.ts";
-
-/** Enough to reach the agent's last words behind the tool calls after them. */
-const NEWEST_ROWS = 4;
 
 /** A terminal without an agent. */
 export interface ShellItem {
@@ -35,8 +29,6 @@ export interface ShellItem {
 export interface TerminalRowContext {
   readonly service: URL;
   readonly now: number;
-  /** The list is on the screen: only then the chats of its agents are followed. */
-  readonly live: boolean;
   /** A tap on another row is being checked with its computer. */
   readonly busy: boolean;
   readonly reachOf: (environmentId: string) => Reach;
@@ -63,10 +55,11 @@ interface RowShapeProps extends Pick<
 > {
   readonly mark: ReactNode;
   readonly name: string;
-  readonly line: string;
+  /** Muted words after the name, where the name alone says too little. */
+  readonly line?: string | undefined;
   /** Lighter: an agent at rest, or a terminal without one. */
   readonly light?: boolean;
-  /** It waits for the person: a red dot on the mark, and its sentence is not muted. */
+  /** It waits for the person: a red dot on the mark. */
   readonly needs?: boolean;
   /** Its computer cannot be reached. */
   readonly away?: boolean;
@@ -91,13 +84,15 @@ export function RowShape({
   right,
   ...pressable
 }: RowShapeProps) {
-  // From the first accessibility size of iOS on, one line has no room for a name and a Space beside each other.
+  // From the first accessibility size of iOS on, one line has no room for a name and what follows it.
   const large = useWindowDimensions().fontScale > 1.5;
-  const where = space && (
-    <View className={`${large ? "" : "max-w-[118px] shrink-0"} flex-row items-center gap-[4px]`}>
-      <SpaceMark index={space.index} quiet={away} />
-      <Text numberOfLines={1} className="shrink text-body text-fg-muted">
-        {space.name}
+  const after = (space || line) && (
+    <View
+      className={`flex-row items-center gap-[4px] ${large ? "" : space ? "max-w-[118px] shrink-0" : "min-w-0 flex-1"}`}
+    >
+      {space && <SpaceMark index={space.index} quiet={away} />}
+      <Text numberOfLines={large ? 3 : 1} className="shrink text-body text-fg-muted">
+        {space ? space.name : line}
       </Text>
     </View>
   );
@@ -106,7 +101,7 @@ export function RowShape({
       accessibilityRole="button"
       accessibilityState={{ disabled, selected: open }}
       disabled={disabled}
-      className={`flex-row items-start gap-[14px] py-[10px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "bg-surface-canvas px-[20px] active:bg-fill-regular"}`}
+      className={`flex-row items-center gap-[14px] py-[11px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "bg-surface-canvas px-[20px] active:bg-fill-regular"}`}
       {...pressable}
     >
       <View className="h-[26px] w-[26px]">
@@ -119,32 +114,20 @@ export function RowShape({
           />
         )}
       </View>
-      <View className="min-w-0 flex-1">
-        <View className={`flex-row gap-[8px] ${large ? "items-start" : "items-center"}`}>
-          <Text
-            numberOfLines={large ? 2 : 1}
-            className={`shrink text-title ${light ? "font-medium" : "font-semibold"} ${away ? "text-fg-muted" : "text-fg"}`}
-          >
-            {name}
-          </Text>
-          {!large && where}
-          <View className="ml-auto shrink-0">
-            {typeof right === "string" ? (
-              <Text className="text-body tabular-nums text-fg-muted">{right}</Text>
-            ) : (
-              right
-            )}
-          </View>
-        </View>
-        {large && where}
+      <View className={`min-w-0 flex-1 ${large ? "gap-[2px]" : "flex-row items-center gap-[8px]"}`}>
         <Text
-          numberOfLines={large ? 5 : 1}
-          className={`mt-[2px] text-body ${needs ? "text-fg" : "text-fg-muted"}`}
+          numberOfLines={large ? 2 : 1}
+          className={`text-title ${!large && line && !space ? "max-w-[62%] shrink-0" : "shrink"} ${light ? "font-medium" : "font-semibold"} ${away ? "text-fg-muted" : "text-fg"}`}
         >
-          {/* Without words the line stays, so all rows are equally high. */}
-          {line || "\u00a0"}
+          {name}
         </Text>
+        {after}
       </View>
+      {typeof right === "string" ? (
+        <Text className="shrink-0 text-body tabular-nums text-fg-muted">{right}</Text>
+      ) : (
+        right
+      )}
     </Pressable>
   );
 }
@@ -196,18 +179,10 @@ export function AgentRow({
   const disabled = context.busy || reach !== "live";
   const waits = speaker.group === "attention";
   const works = entry.group === "active" && !waits;
-  // shortcut: one chat stream for each row on the page, and a connection carries 128 of them; let the Inbox send the
-  // newest sentence when people have more agents than that.
-  const follows = context.live && reach === "live" && !waits && !entry.loan;
-  const chat = follows
-    ? chatClientFor(relayConnectionFor(context.service, entry.reference.environmentId)).terminal(
-        entry.reference,
-      )
-    : undefined;
-  const { state } = useChat(chat, follows ? NEWEST_ROWS : undefined);
-  const line = newestSentence(speaker, state);
   const time = compactElapsed(speaker.since, context.now);
-  const space = context.inSpace ? undefined : context.spaceOf(entry);
+  // The Bot that looks after it says more than its Space.
+  const line = entry.loan ? loanLabel(entry.loan) : undefined;
+  const space = context.inSpace || line ? undefined : context.spaceOf(entry);
   const canReply = !disabled && speaker.state === "needs_you" && speaker.request !== null;
   const actions = disabled ? [] : swipeActions(speaker, context.onMark);
   const hold = canReply ? () => context.onQuickReply(speaker) : () => context.onMenu(entry);

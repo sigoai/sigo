@@ -254,18 +254,26 @@ afterEach(() => {
 });
 
 describe("TerminalsScreen", () => {
-  it("says for each agent where it is, for how long, and what is new", async () => {
+  it("says for each agent where it is and for how long, in one line", async () => {
     await open([computer([asks, entry("works"), rests])], {}, layout);
-    expect(row("asks").props.accessibilityLabel).toBe(
-      "asks, needs you, sigo, Move on to done?, 12m ago",
-    );
-    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web, Done before");
+    expect(row("asks").props.accessibilityLabel).toBe("asks, needs you, sigo, 12m ago");
+    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web");
     expect(drawn("StateMark")).toHaveLength(1);
-    // Idle is folded, and only the working agent has its chat followed: the question is in the Inbox.
+    // What an agent says or asks is read inside it, so the list follows no chat. Idle is folded.
+    expect(textOf(row("asks"))).not.toContain("Move on");
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(false);
-    expect(fake.computer?.watching()).toEqual([4]);
+    expect(fake.computer?.watching()).toEqual([]);
     await press(renderer, "Idle, 1");
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(true);
+  });
+
+  it("names the Bot that looks after an agent in the place of its Space", async () => {
+    const avatar = { seed: 1, tone: 1 as const };
+    const loan = { botId: "b", botName: "Iris", avatar, answering: false };
+    await open([computer([{ ...entry("works"), loan }])], {}, layout);
+    expect(row("works").props.accessibilityLabel).toBe("works, working, Lent to Iris");
+    expect(textOf(row("works"))).toContain("Lent to Iris");
+    expect(drawn("SpaceMark")).toEqual([]);
   });
 
   it("keeps an agent of an offline computer in its group, gray and without a dot", async () => {
@@ -275,7 +283,7 @@ describe("TerminalsScreen", () => {
       { ...computer([]), computer: { id: "b", name: "b", online: true, lastSeenAt: null } },
     ]);
     expect(shows(renderer, "terminals-group-attention")).toBe(true);
-    expect(row("asks").props.accessibilityLabel).toBe("asks, offline, Move on to done?");
+    expect(row("asks").props.accessibilityLabel).toBe("asks, offline");
     expect(row("asks").props.disabled).toBe(true);
     expect(shows(renderer, "row-needs-you")).toBe(false);
     expect(shows(renderer, "terminals-note")).toBe(false);

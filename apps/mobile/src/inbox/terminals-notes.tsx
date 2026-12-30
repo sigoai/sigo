@@ -7,12 +7,7 @@ import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 
 const SLOW_AFTER_MS = 10_000;
 
-const SHAPES = [
-  { name: 150, line: 230 },
-  { name: 190, line: 170 },
-  { name: 170, line: 210 },
-  { name: 120, line: 190 },
-] as const;
+const SHAPES = [190, 230, 170, 210] as const;
 
 export function Note({ children }: { readonly children: string }) {
   return (
@@ -51,18 +46,12 @@ export function Loading({ onRetry }: { readonly onRetry: () => void }) {
         count={SHAPES.length}
         accessibilityLabel="Loading terminals"
         renderItem={({ index }) => (
-          <View className="flex-row gap-[14px] px-[20px] py-[12px]">
+          <View className="flex-row items-center gap-[14px] px-[20px] py-[11px]">
             <View className="h-[26px] w-[26px] rounded-[8px] bg-fill-strong" />
-            <View className="flex-1 gap-[10px] pt-[5px]">
-              <View
-                className="h-[14px] rounded-full bg-fill-strong"
-                style={{ width: SHAPES[index]?.name }}
-              />
-              <View
-                className="h-[12px] rounded-full bg-fill-regular"
-                style={{ width: SHAPES[index]?.line }}
-              />
-            </View>
+            <View
+              className="h-[14px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index] }}
+            />
           </View>
         )}
       />

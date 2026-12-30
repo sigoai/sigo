@@ -23,7 +23,7 @@ body{margin:0}
     <sc-if value="{{retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.second}} margin: 10px 20px 14px">Try again</button></sc-if>
     <sc-if value="{{shapes}}" hint-placeholder-val="{{ false }}">
       <!-- The page's own shape, after 300 ms (rule M10) -->
-      <sc-for list="{{shapes}}" as="w" hint-placeholder-count="4"><div aria-hidden="true" style="display: flex; gap: 14px; padding: 12px 20px"><span style="width: 26px; height: 26px; flex: none; border-radius: 8px; background: var(--fill-strong)"></span><span style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding-top: 5px"><span style="{{w.name}}"></span><span style="{{w.line}}"></span></span></div></sc-for>
+      <sc-for list="{{shapes}}" as="w" hint-placeholder-count="4"><div aria-hidden="true" style="display: flex; align-items: center; gap: 14px; padding: 11px 20px"><span style="width: 26px; height: 26px; flex: none; border-radius: 8px; background: var(--fill-strong)"></span><span style="{{w}}"></span></div></sc-for>
     </sc-if>
     <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
       <section aria-label="{{g.name}}">
@@ -35,16 +35,13 @@ body{margin:0}
               <div style="position: absolute; top: 0; right: 0; bottom: 0; display: flex"><button type="button" style="{{s.swipe}} background: var(--fill-strong)">Mark as read</button><button type="button" style="{{s.swipe}} background: var(--fill-selected, var(--fill-regular))">Later</button></div>
             </sc-if>
             <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{r.style}}">
-              <span style="position: relative; flex: none; height: 26px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="26" hint-size="26px,26px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
-              <span style="flex: 1; min-width: 0">
-                <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
-                  <sc-if value="{{r.space}}" hint-placeholder-val="{{ true }}"><span style="{{s.space}}"><dc-import name="SpaceMark" theme="{{theme}}" platform="{{platform}}" space="{{r.space}}" quiet="{{r.off}}" size="13" hint-size="13px,13px"></dc-import><span style="{{s.one}}">{{r.space}}</span></span></sc-if>
-                  <sc-if value="{{r.right}}" hint-placeholder-val="{{ true }}"><span style="{{s.time}}">{{r.right}}</span></sc-if>
-                  <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px; margin-left: auto"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
-                </span>
-                <sc-if value="{{r.task}}" hint-placeholder-val="{{ false }}"><span style="{{s.task}}">{{r.task}}</span></sc-if>
-                <span style="{{r.lineStyle}}">{{r.line}}</span>
-              </span>
+              <span style="position: relative; flex: none; height: 26px; margin-right: 6px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="26" hint-size="26px,26px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
+              <!-- One line, as in the sidebar of the desktop (decision 0250). `line` stands only where the name alone says too little: what a person asks, the folder of a shell, the Bot that looks after an agent -->
+              <span style="{{r.nameStyle}}">{{r.name}}</span>
+              <sc-if value="{{r.space}}" hint-placeholder-val="{{ true }}"><span style="{{s.space}}"><dc-import name="SpaceMark" theme="{{theme}}" platform="{{platform}}" space="{{r.space}}" quiet="{{r.off}}" size="13" hint-size="13px,13px"></dc-import><span style="{{s.one}}">{{r.space}}</span></span></sc-if>
+              <sc-if value="{{r.line}}" hint-placeholder-val="{{ false }}"><span style="{{s.line}}">{{r.line}}</span></sc-if>
+              <sc-if value="{{r.right}}" hint-placeholder-val="{{ true }}"><span style="{{s.time}}">{{r.right}}</span></sc-if>
+              <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px; margin-left: auto"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
             </button>
           </div>
         </sc-for>
@@ -85,7 +82,7 @@ body{margin:0}
   <sc-if value="{{rowMenu}}" hint-placeholder-val="{{ false }}">
     <!-- Long press on a finished agent: the system context menu, with the row lifted above it. An agent that waits or works has the end of its terminal there (IOSQuickReply) -->
     <div style="{{s.over}} justify-content: center; gap: 10px; padding: 0 16px; backdrop-filter: blur(18px)">
-      <article aria-label="Audit terminal shortcuts" style="display: flex; gap: 14px; padding: 14px 16px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="claude" size="26" hint-size="26px,26px"></dc-import><span style="flex: 1; min-width: 0"><span style="{{s.strong}} display: block">Audit terminal shortcuts</span><span style="{{s.small}} color: var(--fg-muted)">Two wrong shortcuts are fixed</span></span></article>
+      <article aria-label="Audit terminal shortcuts" style="display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 26px; background: var(--surface-modal); box-shadow: var(--elevation-overlay)"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="claude" size="26" hint-size="26px,26px"></dc-import><span style="flex: 1; min-width: 0; {{s.strong}}">Audit terminal shortcuts</span></article>
       <div role="menu" aria-label="Actions for Audit terminal shortcuts" style="{{s.menu}}"><sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="4"><button type="button" role="menuitem" style="{{s.item}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.icon}}"></path></svg>{{m.label}}</button></sc-for></div>
     </div>
   </sc-if>
@@ -117,47 +114,45 @@ class Component extends DCLogic {
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const chosen = { space: 'edgex-web', spaceMenu: 'sigo', spaceEmpty: 'media', outside: 'Not in a Space', spaceOffline: 'service-api' }[state] ?? '';
 
-    const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', space: 'sigo', line: 'Mark the Android items as unverified and move on to done?', needs: true, right: '12m' };
-    const slow = { who: 'agy', name: 'Computer slowdown check', space: 'sigo', line: 'Reading powermetrics needs sudo.', needs: true, right: '4m' };
-    const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', line: 'Two wrong shortcuts are fixed', right: '1h', swiped: is('swiped') };
-    const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', line: 'Thinking', runs: true };
-    const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'Was running the tests of the API', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'The first tests pass', runs: true };
-    // A new session has said nothing yet, so its line says Ready
-    const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', line: 'Ready', right: '1m' };
-    const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', line: 'The runner is up to date', right: '1h' };
+    const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', space: 'sigo', needs: true, right: '12m' };
+    const slow = { who: 'agy', name: 'Computer slowdown check', space: 'sigo', needs: true, right: '4m' };
+    const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', right: '1h', swiped: is('swiped') };
+    const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', runs: true };
+    const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', runs: true };
+    const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', right: '1m' };
+    const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', right: '1h' };
     const people = [
       { who: 'person', letter: 'L', name: 'Leen', line: 'Join Payments?', needs: true, right: '2m' },
       { who: 'person', letter: 'K', name: 'Ken', line: 'Let Ken into Design Crit?', needs: true, right: '9m' },
       { who: 'person', letter: 'L', name: 'Leen', line: 'Let Leen read “How a terminal reaches your phone”?', needs: true, right: '6m' }];
     const mentions = [
       { who: 'person', letter: 'M', name: 'Mei gave you PAY-46', line: 'Apple Pay on web checkout', needs: true, right: '2h' },
-      { who: 'person', letter: 'B', name: 'Bea in PAY-12', task: 'Pay suppliers', line: '@You Can you check the bank details?', needs: true, right: '1h' },
-      { who: 'person', letter: 'K', name: 'Ken in CRIT-4', task: 'Pick a color', line: '@You Does the new palette work in dark mode?', needs: true, right: '22m' },
-      { who: 'person', letter: 'B', name: 'Bea via Codex in PAY-15', task: 'Check invoice', line: '@You The two totals differ by $20.', needs: true, right: '6m' }];
+      { who: 'person', letter: 'B', name: 'Bea in PAY-12', line: '@You Can you check the bank details?', needs: true, right: '1h' },
+      { who: 'person', letter: 'K', name: 'Ken in CRIT-4', line: '@You Does the new palette work in dark mode?', needs: true, right: '22m' },
+      { who: 'person', letter: 'B', name: 'Bea via Codex in PAY-15', line: '@You The two totals differ by $20.', needs: true, right: '6m' }];
     const asks = {
       invitation: { letter: 'L', from: 'Leen · 2m', title: 'Join Payments?', text: 'Leen invited you as a Member. You will see its Tasks, Projects and Documents.', yes: 'Join' },
       accessRequest: { letter: 'K', from: 'Ken · 9m', title: 'Let Ken into Design Crit?', text: 'Ken opened a link to a Task and asked to join as a Member.', yes: 'Approve' },
       explainerRequest: { letter: 'L', from: 'Leen · 6m', title: 'Let Leen read “How a terminal reaches your phone”?', text: 'It is private. Leen would be able to read it and add comments.', yes: 'Allow' }
     };
     const more = {
-      needs: [{ who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', space: 'edgex-web', line: 'Update the English text at the same time?', needs: true, right: '31m' }, { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', space: 'acme-app', line: 'Keep the old code screen for one more release, or remove it now and tell everyone who still has the old app?', needs: true, right: '2m' }],
-      done: [{ who: 'codex', name: 'Remove unused icons', space: 'acme-app', line: '41 icons removed, nothing looks different', right: '3h' }],
-      runs: [{ who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', space: 'sigo', line: 'Writing the second half of the tests', runs: true }]
+      needs: [{ who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', space: 'edgex-web', needs: true, right: '31m' }, { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', space: 'acme-app', needs: true, right: '2m' }],
+      done: [{ who: 'codex', name: 'Remove unused icons', space: 'acme-app', right: '3h' }],
+      runs: [{ who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', space: 'sigo', runs: true }]
     };
     const long = is('long'), calm = is('calm', 'offline'), who = is('mentions') ? [...mentions, people[0]] : is('people') || asks[state] ? people : [];
     // lent: what a Bot does with the first agent, whose terminal it looks after (decision 0209). It needs nobody meanwhile
-    const lent = this.props.lent ? { ...sigo, needs: false, right: '', line: this.props.lent, runs: true } : is('answered') ? { ...sigo, needs: false, right: '', line: 'Updating the ticket', runs: true } : null;
+    const lent = this.props.lent ? { ...sigo, needs: false, right: '', space: '', line: this.props.lent, runs: true } : is('answered') ? { ...sigo, needs: false, right: '', runs: true } : null;
     const waits = this.props.lent ? [] : is('mentions') ? who : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];
     const all = [
       ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [fresh, runner]]];
     const shell = (name, line) => ({ who: 'shell', name, line, right: '' });
     const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');
-    const row = (r) => ({ task: '', letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
-      current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.task, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
-      style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; gap: 14px; padding: 10px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
-      nameStyle: one + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : ''),
-      lineStyle: 'display: block; margin-top: 2px; font-size: ' + small + 'px; line-height: 20px; color: ' + (r.needs ? 'var(--fg)' : 'var(--fg-muted)') + '; ' + one });
+    const row = (r) => ({ line: '', letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
+      current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
+      style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 11px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 11px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
+      nameStyle: one + (r.line ? ' flex: none; max-width: 62%;' : '') + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner || r === fresh ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : '') });
     // An empty group is not drawn. Idle starts folded, and only a person opens it (decision 0231)
     const groups = none ? [] : (chosen ? inside[state] : all).filter(([, rows]) => rows.length).map(([name, rows]) => {
       const folds = name === 'Idle', open = !folds || is('idleOpen') || scrolled;
@@ -180,7 +175,7 @@ class Component extends DCLogic {
       place: { name: chosen || 'All Spaces', waits: elsewhere, dot: wide && elsewhere, label: (chosen || 'All Spaces') + (elsewhere ? ', something needs you in another Space' : '') + ', choose a Space' },
       tabs: this.props.tabs !== 'false', buttons: this.props.plus === 'false' ? [] : [...(ios ? [] : [find]), ...(chosen && !is('outside') ? [dots] : []), plus],
       note: still ? 'No connection. This is from 2 minutes ago.' : is('waitingLong') ? 'Your computers have not answered yet. Sigo keeps trying.' : is('spaceOffline') ? 'vps-tokyo is offline. Its agents keep running.' : '', retry: is('waitingLong'),
-      shapes: is('loading', 'waitingLong') ? [[150, 230], [190, 170], [170, 210], [120, 190]].map(([a, b]) => ({ name: barOf(a, 14), line: barOf(b, 12) })) : null,
+      shapes: is('loading', 'waitingLong') ? [190, 230, 170, 210].map((w) => barOf(w, 14)) : null,
       blank: is('empty') ? { art: true, title: 'Nothing is running', text: 'Say what to do, and an agent starts.' } : is('spaceEmpty') ? { art: false, title: 'Nothing runs in media', text: 'Say what to do, and an agent starts there.' } : null,
       placeMenu: is('spaceMenu') ? [{ label: 'Changes', note: '5 files' }, { label: 'Files' }, { label: 'Rename…' }, { label: 'Close Space…' }] : null,
       rowMenu: is('menu') ? [
@@ -202,7 +197,7 @@ class Component extends DCLogic {
         // The whole line folds the group: the button lies over it
         fold: 'position: absolute; inset: 0 0 -10px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 20px 0; border: 0; background: transparent; color: inherit;',
         space: 'flex: none; max-width: 118px; display: flex; align-items: center; gap: 4px; ' + text + ' color: var(--fg-muted);',
-        task: one + ' display: block; ' + text + ' color: var(--fg-muted);',
+        line: one + ' flex: 1; ' + text + ' color: var(--fg-muted);',
         time: 'flex: none; margin-left: auto; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
         dot: 'position: absolute; right: -4px; top: -3px; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
         notify: 'display: flex; align-items: center; gap: 12px; margin: 22px 20px 0; padding: 8px 8px 8px 18px; border-radius: 26px; background: var(--fill-faint); ' + text,
