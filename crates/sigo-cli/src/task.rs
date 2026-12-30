@@ -553,7 +553,7 @@ pub async fn run_list(
         WorkspaceOperation::TaskList {
             workspace_id: workspace.id,
             filters: TaskFilters {
-                status,
+                status: status.clone(),
                 priority,
                 assignee,
                 search,
@@ -568,6 +568,19 @@ pub async fn run_list(
             "sigo task list",
         ));
     };
+
+    // Validate against the status catalog returned with these rows. The replica
+    // returns no rows for both an unknown filter and a valid status with no Tasks.
+    if let Some(raw) = status.as_deref() {
+        let defaults;
+        let statuses = if result.statuses.is_empty() {
+            defaults = sigo_workspace_replica::default_task_statuses();
+            &defaults
+        } else {
+            &result.statuses
+        };
+        fields::resolve_status_argument(statuses, raw)?;
+    }
 
     let live_statuses: Vec<TaskStatusRow> = result
         .statuses
