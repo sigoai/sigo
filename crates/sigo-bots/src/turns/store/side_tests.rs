@@ -214,6 +214,18 @@ async fn one_operation_creates_one_conversation_whatever_id_a_repeat_names() {
     bench.close().await;
 }
 
+/// Every turn of the Bot reads the titles, and a turn that holds text from outside names nothing.
+#[tokio::test]
+async fn an_untrusted_first_message_gives_no_title() {
+    let bench = Bench::new().await;
+    let mut first = bench.message("side_1", "turn_1", true, 2_000);
+    first.tainted = true;
+    bench.send(first).await;
+    let listed = bench.store.owner_conversations(&bench.bot).await.unwrap();
+    assert_eq!(listed[1].title, "New conversation");
+    bench.close().await;
+}
+
 #[tokio::test]
 async fn side_conversations_share_three_slots_and_leave_main_its_own() {
     let bench = Bench::new().await;
