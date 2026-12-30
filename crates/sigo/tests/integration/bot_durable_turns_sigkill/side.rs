@@ -47,7 +47,7 @@ pub(super) async fn send(
 }
 
 /// The card of `kind` that waits in `conversation`.
-fn card_in(read: &BotRead, kind: &str, conversation: &str) -> Option<Value> {
+pub(super) fn card_in(read: &BotRead, kind: &str, conversation: &str) -> Option<Value> {
     parse_cards(read).into_iter().find(|card| {
         card["kind"] == kind
             && card["status"] == "pending"

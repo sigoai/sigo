@@ -228,3 +228,198 @@ async fn side_crash_boundaries_reconcile_each_conversation_alone() {
         assert!(again.interrupted_turns.is_empty() && again.uncertain_tools.is_empty());
     }
 }
+
+impl SimDriver {
+    /// How many rows of each table that hangs on a conversation still name `conversation`.
+    fn rows_naming(&self, conversation: &str) -> Vec<(&'static str, u32)> {
+        [
+            ("bot_conversations", "id"),
+            ("bot_conversation_items", "conversation_id"),
+            ("bot_turns", "conversation_id"),
+            ("bot_turn_messages", "conversation_id"),
+            ("bot_tool_idempotency", "conversation_id"),
+            ("bot_decision_cards", "conversation_id"),
+            ("bot_compaction_mirror", "conversation_id"),
+            ("bot_cli_cursors", "conversation_id"),
+        ]
+        .into_iter()
+        .map(|(table, column)| {
+            let count = self
+                .inspect
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE {column} = ?1"),
+                    [conversation],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            (table, count)
+        })
+        .filter(|(_, count)| *count > 0)
+        .collect()
+    }
+
+    fn needs_you(&self) -> u32 {
+        self.inspect
+            .query_row(
+                "SELECT needs_you_count FROM bot_bots WHERE id = ?1",
+                [BOT_ID],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+}
+
+/// The owner deletes a Side conversation at each boundary of its turn, up to the one where the
+/// turn waits at a card, while Main and a second Side conversation have turns of their own. The
+/// run of the deleted turn goes on writing what it had begun, and then the process dies.
+#[tokio::test]
+async fn deleting_a_conversation_whose_turn_runs_leaves_nothing_to_begin_again() {
+    let events_of = |turn: &str, conversation: &str| {
+        [
+            TurnEvent::ToolCall {
+                turn_id: turn.parse().unwrap(),
+                call_id: "call_0".parse().unwrap(),
+                tool_name: "bot_read_tasks".into(),
+                effect: ToolEffect::Read,
+                args: serde_json::json!({}),
+                approved_for_call: false,
+                expires_at: None,
+            },
+            TurnEvent::ToolCallCommitted {
+                turn_id: turn.parse().unwrap(),
+                call_id: "call_0".parse().unwrap(),
+                tool_name: "bot_read_tasks".into(),
+                result: ToolExecutionResultState {
+                    text: conversation.into(),
+                    is_error: false,
+                    details: None,
+                },
+                tainted_output: false,
+            },
+            // An external send waits for the owner: the turn parks at a card of its conversation.
+            TurnEvent::ToolCall {
+                turn_id: turn.parse().unwrap(),
+                call_id: "call_1".parse().unwrap(),
+                tool_name: "sim_external_send".into(),
+                effect: ToolEffect::ExternalSend,
+                args: serde_json::json!({ "to": conversation }),
+                approved_for_call: false,
+                expires_at: None,
+            },
+        ]
+    };
+    for boundary in 0..=3 {
+        let driver = SimDriver::new().await;
+        let bot: BotId = BOT_ID.parse().unwrap();
+        let main = driver.oracle.conversation_id.to_string();
+        let turns = [
+            (main.as_str(), "turn_main", false, 1),
+            ("side_gone", "turn_gone", true, boundary),
+            ("side_trip", "turn_trip", true, 3),
+        ];
+        let mut late = Vec::new();
+        for (conversation, turn, side, end) in turns {
+            driver.seed_running_turn(conversation, turn, side);
+            let mut state = driver
+                .turn_store
+                .load_conversation_state(&conversation.parse().unwrap())
+                .await
+                .unwrap()
+                .unwrap();
+            for (at, event) in events_of(turn, conversation).into_iter().enumerate() {
+                let (next, effects) = step(state.clone(), event, driver.clock.now()).unwrap();
+                state = next;
+                if at >= end {
+                    // What the run of the turn would still write after this boundary.
+                    if conversation == "side_gone" {
+                        late.extend(effects);
+                    }
+                    continue;
+                }
+                for effect in effects {
+                    driver.turn_store.apply_turn_effect(&effect).await.unwrap();
+                }
+            }
+        }
+        // Each conversation that reached its card counts for `Needs you`.
+        let waiting = 1 + u32::from(boundary == 3);
+        assert_eq!(
+            driver.needs_you(),
+            waiting,
+            "before the delete at {boundary}"
+        );
+        let kept_before = driver.rows_naming("side_trip");
+        let main_before = driver.rows_naming(&main);
+
+        let deleted = driver
+            .turn_store
+            .delete_side(&bot, &"side_gone".parse().unwrap(), BASE_NOW + 1)
+            .await
+            .unwrap();
+        let OwnerChange::Done(deleted) = deleted else {
+            panic!("the conversation was not deleted at {boundary}: {deleted:?}");
+        };
+        assert_eq!(deleted.unfinished, ["turn_gone".parse().unwrap()]);
+        assert_eq!(
+            deleted.bot.needs_you_count, 1,
+            "after the delete at {boundary}"
+        );
+        assert_eq!(driver.rows_naming("side_gone"), [], "at {boundary}");
+
+        // The run of the deleted turn had not heard of it yet. Whatever it writes is refused or
+        // changes nothing: no row names the conversation again, and nothing lands elsewhere.
+        for effect in &late {
+            let _refused = driver.turn_store.apply_turn_effect(effect).await;
+        }
+        assert_eq!(driver.rows_naming("side_gone"), [], "late at {boundary}");
+        assert_eq!(driver.rows_naming("side_trip"), kept_before);
+        assert_eq!(driver.rows_naming(&main), main_before);
+        assert_eq!(driver.needs_you(), 1, "late at {boundary}");
+
+        // The process dies and starts again: only the turns of the other conversations are found.
+        let report = driver
+            .turn_store
+            .reconcile_on_startup(BASE_NOW + 2, "Sim Mac")
+            .await
+            .unwrap();
+        let found: Vec<&str> = report
+            .interrupted_turns
+            .iter()
+            .map(TurnId::as_str)
+            .collect();
+        assert_eq!(found, ["turn_main"], "at {boundary}");
+        assert_eq!(driver.rows_naming("side_gone"), [], "restart at {boundary}");
+        // The turn that waits at its card in the other Side conversation still waits there.
+        let trip = driver
+            .turn_store
+            .load_conversation_state(&"side_trip".parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            trip.turn(&"turn_trip".parse().unwrap())
+                .unwrap()
+                .progress
+                .status,
+            TurnStatus::ParkedDecision
+        );
+        // Its card, and the card that asks to send the interrupted message of Main again.
+        assert_eq!(driver.needs_you(), 2, "restart at {boundary}");
+        driver.assert_one_running_turn_in_each_conversation();
+        driver.assert_one_conversation_for_each_operation();
+        let again = driver
+            .turn_store
+            .reconcile_on_startup(BASE_NOW + 3, "Sim Mac")
+            .await
+            .unwrap();
+        assert!(again.interrupted_turns.is_empty() && again.uncertain_tools.is_empty());
+        assert!(matches!(
+            driver
+                .turn_store
+                .delete_side(&bot, &"side_gone".parse().unwrap(), BASE_NOW + 4)
+                .await
+                .unwrap(),
+            OwnerChange::Missing
+        ));
+    }
+}
