@@ -224,7 +224,7 @@ export function useBotConversationSubscription(
           const response = asBotResponse(after.live);
           const cached = queryClient.getQueryData<BotConversationRead>(detailKey);
           if (response && cached?.source === "live") {
-            queryClient.setQueryData<BotConversationRead>(detailKey, {
+            const read: BotConversationRead = {
               source: "live",
               conversation: response,
               main: projectBotConversation(
@@ -232,7 +232,9 @@ export function useBotConversationSubscription(
                 cached.main,
                 true,
               ),
-            });
+              conversationList: after.live.conversationList,
+            };
+            queryClient.setQueryData(detailKey, read);
           } else if (response && cached) {
             // The computer answers again: read from it what its saved snapshot showed.
             void queryClient.refetchQueries(detail, { cancelRefetch: false });

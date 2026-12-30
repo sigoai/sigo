@@ -291,3 +291,19 @@ test("the list that the stream brought stays while the computer is away", () => 
     "side_b",
   ]);
 });
+
+test("a page that opens before its stream answers shows the list that another page of the Bot had", () => {
+  const read: BotConversationRead = {
+    source: "live",
+    conversation: {
+      bot,
+      outsideConversations: [],
+      documents: [],
+      decisionCards: [],
+    },
+    main: { items: [], activeTurn: null },
+    conversationList: [mainSummary, summary("side_new", 9)],
+  };
+  const page = createBotConversationStore(botId, () => read);
+  expect(page.getState().view.conversationList.map(({ id }) => id)).toEqual([mainId, "side_new"]);
+});

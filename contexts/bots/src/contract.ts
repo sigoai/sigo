@@ -367,6 +367,8 @@ export {
 export {
   NEW_BOT_CONVERSATION,
   botConversationListView,
+  conversationRowLabel,
+  conversationTime,
   openBotConversation,
   type BotConversationListView,
   type BotConversationMark,

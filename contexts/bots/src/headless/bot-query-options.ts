@@ -210,7 +210,11 @@ export function botDetailQueryOptions(
         const read = await readLiveBot(queries, client, botId, signal);
         settled = true;
         if (!signal.aborted) syncBotSnapshotKey(client);
-        return read;
+        // The stream gives the list of conversations. This read keeps what it said.
+        const last = queries.getQueryData<BotConversationRead>(queryKey);
+        return last?.source === "live"
+          ? { ...read, conversationList: last.conversationList }
+          : read;
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof BotConversationError) throw error;

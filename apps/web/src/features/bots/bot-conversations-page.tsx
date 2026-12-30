@@ -1,4 +1,9 @@
-import type { BotConversationListView, BotConversationRow } from "@sigo/bots/contract";
+import {
+  conversationRowLabel,
+  conversationTime,
+  type BotConversationListView,
+  type BotConversationRow,
+} from "@sigo/bots/contract";
 import { ChevronRight, Plus } from "lucide-react";
 import { use, useState } from "react";
 
@@ -8,27 +13,6 @@ import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
-
-const DAY = 86_400_000;
-const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
-
-/** `now`, `26m`, `2h`, `1d`, and from a week on the day: `Dec 18`. */
-export function conversationTime(at: number, now: number): string {
-  const ago = Math.max(0, now - at);
-  if (ago < 60_000) return "now";
-  if (ago < 3_600_000) return `${Math.floor(ago / 60_000)}m`;
-  if (ago < DAY) return `${Math.floor(ago / 3_600_000)}h`;
-  if (ago < 7 * DAY) return `${Math.floor(ago / DAY)}d`;
-  return DATE.format(at);
-}
-
-const MARK_NAMES = { needs: "Needs you", working: "Working", unread: "Not read" } as const;
-
-/** What a screen reader hears for a row: its name, how its newest message begins, and its one mark. */
-function rowLabel({ name, preview, mark }: BotConversationRow, archived: boolean): string {
-  const state = mark ? MARK_NAMES[mark] : archived ? "Archived" : undefined;
-  return [name, preview, state].filter(Boolean).join(". ");
-}
 
 const MARK_CLASS = "h-3.5 w-2";
 
@@ -49,7 +33,7 @@ function ConversationRow({
       data-slot="bot-conversation-row"
       data-mark={mark}
       aria-current={row.open ? "page" : undefined}
-      aria-label={rowLabel(row, archived)}
+      aria-label={conversationRowLabel(row, archived)}
       onClick={() => onOpen(row)}
       className={cn(
         "flex min-h-13 w-full flex-none cursor-pointer items-center gap-2.5 rounded-row border-0 px-2 py-1 text-left text-body text-fg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",

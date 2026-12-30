@@ -1,6 +1,7 @@
 import type {
   BotPresenceSnapshotPlaintext,
   BotReadArchivePagePlaintext,
+  BotConversationSummary,
   BotReadSnapshotPlaintext,
   GetBotResponse,
 } from "../contract.ts";
@@ -36,6 +37,8 @@ export type BotConversationRead =
       readonly source: "live";
       readonly conversation: GetBotResponse;
       readonly main: BotConversationContent;
+      /** What the stream last said of the conversations, for a page that opens before its own stream answers. */
+      readonly conversationList?: readonly BotConversationSummary[] | undefined;
     }
   | {
       readonly source: "snapshot";

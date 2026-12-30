@@ -1,8 +1,12 @@
-import { botConversationListView, type BotConversationSummary } from "@sigo/bots/contract";
+import {
+  botConversationListView,
+  conversationTime,
+  type BotConversationSummary,
+} from "@sigo/bots/contract";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { BotConversationsPage, conversationTime } from "./bot-conversations-page.tsx";
+import { BotConversationsPage } from "./bot-conversations-page.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 
 const NOW = Date.UTC(2026, 11, 30, 12);
