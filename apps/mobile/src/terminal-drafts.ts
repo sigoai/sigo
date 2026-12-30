@@ -1,3 +1,4 @@
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -40,6 +41,8 @@ export interface BotDraftTarget {
   readonly environmentId: string;
   /** Bot ID inside that Environment. */
   readonly botId: string;
+  /** A Side conversation of the Bot, or `NEW_BOT_CONVERSATION`. None is its Main conversation. */
+  readonly conversationId?: string | undefined;
 }
 
 export interface UseTerminalDraftOptions {
@@ -68,6 +71,10 @@ export interface BotDraftStore {
   get(target: BotDraftTarget): string;
   set(target: BotDraftTarget, next: SetStateAction<string>): void;
   clear(target: BotDraftTarget): void;
+  /** Words typed for a new conversation go with it when its first message gives it an ID. */
+  move(from: BotDraftTarget, to: BotDraftTarget): void;
+  /** Clears the drafts of the Bot's Side conversations that are not in `kept`. */
+  keepConversations(bot: BotDraftTarget, kept: readonly string[]): void;
   clearScope(scope: AccessScopeCleanup): void;
   clearAll(): void;
   bindAccess(access: TerminalDraftAccessPort): () => void;
@@ -109,9 +116,16 @@ function resolveTerminalDraft(
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
   const origin = normalizeServiceOrigin(target.serviceOrigin);
-  const { environmentId, botId } = target;
+  const { environmentId, botId, conversationId } = target;
   return {
-    key: JSON.stringify(["bot", origin, environmentId, botId]),
+    // The Main conversation keeps the key that the draft of a Bot always had.
+    key: JSON.stringify([
+      "bot",
+      origin,
+      environmentId,
+      botId,
+      ...(conversationId === undefined ? [] : [conversationId]),
+    ]),
     scope: { origin, environmentId },
   };
 }
@@ -221,6 +235,12 @@ function createScopedDraftBucket() {
     });
   }
 
+  function clearWhere(matches: (key: string) => boolean): void {
+    store.batch(() => {
+      for (const key of scopes.keys()) if (matches(key)) clearKey(key);
+    });
+  }
+
   /** Forget every in-memory draft; device copies are read again on next use (as after a restart). */
   function clearAll(): void {
     scopes.clear();
@@ -288,6 +308,7 @@ function createScopedDraftBucket() {
     get: peek,
     write,
     clearEntry,
+    clearWhere,
     batch: (fn: () => void) => store.batch(fn),
     clearScope,
     clearAll,
@@ -335,6 +356,22 @@ export function createBotDraftStore(): BotDraftStore {
     clearScope: bucket.clearScope,
     clearAll: bucket.clearAll,
     bindAccess: bucket.bindAccess,
+    move(from, to) {
+      const words = bucket.get(resolveBotDraft(from));
+      bucket.clearEntry(resolveBotDraft(from));
+      if (words) bucket.write(resolveBotDraft(to), words);
+    },
+    keepConversations(bot, kept) {
+      const { key } = resolveBotDraft(bot);
+      // The key of a Side conversation is the key of its Bot with one more segment.
+      const prefix = key.slice(0, -1) + ",";
+      const keep = new Set(
+        [NEW_BOT_CONVERSATION, ...kept].map(
+          (conversationId) => resolveBotDraft({ ...bot, conversationId }).key,
+        ),
+      );
+      bucket.clearWhere((name) => name.startsWith(prefix) && !keep.has(name));
+    },
     useDraft: (target, options) => bucket.useEntry(resolveBotDraft(target), options),
   };
 }
@@ -355,4 +392,20 @@ export function useBotDraft(
   options?: UseTerminalDraftOptions,
 ): readonly [string, Dispatch<SetStateAction<string>>] {
   return botDrafts.useDraft(target, options);
+}
+
+/**
+ * Forgets what was typed in the Side conversations that a Bot no longer has: one that was deleted,
+ * here or on another device, takes its unsent words with it. `kept` is the list as the computer
+ * itself gave it; without it nothing is forgotten.
+ */
+export function useForgetDeletedBotDrafts(
+  { serviceOrigin, environmentId, botId }: Omit<BotDraftTarget, "conversationId">,
+  kept: readonly string[] | undefined,
+): void {
+  const ids = kept?.join("\n");
+  useEffect(() => {
+    if (ids === undefined) return;
+    botDrafts.keepConversations({ serviceOrigin, environmentId, botId }, ids.split("\n"));
+  }, [serviceOrigin, environmentId, botId, ids]);
 }
