@@ -7,7 +7,7 @@ import { botAnsweringGalleryEntry } from "./feature-bots-answering.tsx";
 import { attachmentGalleryEntries } from "./feature-bots-attachments.tsx";
 import { botModelSectionGalleryEntry } from "./feature-bots-bot-model.tsx";
 import { chatAppsGalleryEntry } from "./feature-bots-chat-apps.tsx";
-import { botChatGalleryEntry } from "./feature-bots-chat.tsx";
+import { botChatGalleryEntry, botConversationGalleryEntry } from "./feature-bots-chat.tsx";
 import {
   botConnectorsGalleryEntry,
   connectorCardGalleryEntry,
@@ -24,6 +24,7 @@ import { lendingGalleryEntries } from "./lending.tsx";
 export const botFeatureEntries: readonly GalleryEntry[] = [
   botsListGalleryEntry,
   botChatGalleryEntry,
+  botConversationGalleryEntry,
   addProviderGalleryEntry,
   modelsScreenGalleryEntry,
   botModelSectionGalleryEntry,

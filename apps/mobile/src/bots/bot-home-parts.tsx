@@ -7,7 +7,7 @@ import { SheetScrollView } from "../ui/index.ts";
 /** Scrolls one page under the header. Beside a chat on an iPad it is a plain scroll view. */
 export function HomeScroll({ children }: { readonly children: ReactNode }) {
   return (
-    <SheetScrollView underHeader contentContainerClassName="px-4 pb-10 pt-3">
+    <SheetScrollView underHeader contentContainerClassName="px-[20px] pb-10 pt-3">
       {children}
     </SheetScrollView>
   );
@@ -20,7 +20,7 @@ export function HomeProblem({ children }: { readonly children: string }) {
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       testID="bot-home-problem"
-      className="px-1 text-body text-danger"
+      className="px-[8px] text-body text-danger"
     >
       {children}
     </Text>
@@ -28,7 +28,7 @@ export function HomeProblem({ children }: { readonly children: string }) {
 }
 
 export function HomeText({ children }: { readonly children: string }) {
-  return <Text className="px-1 text-body text-fg-muted">{children}</Text>;
+  return <Text className="px-[8px] text-body text-fg-muted">{children}</Text>;
 }
 
 export function HomeSection({
@@ -42,7 +42,7 @@ export function HomeSection({
 }) {
   return (
     <View accessibilityLabel={label} className="gap-2">
-      <View className="flex-row px-1">
+      <View className="flex-row px-[8px]">
         <Text accessibilityRole="header" className="flex-1 text-body font-semibold text-fg-muted">
           {label}
         </Text>

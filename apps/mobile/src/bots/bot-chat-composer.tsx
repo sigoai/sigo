@@ -247,7 +247,11 @@ function ChangesTo({ title, onClear }: { readonly title: string; readonly onClea
 
 function Line({ testID, children }: { readonly testID: string; readonly children: ReactNode }) {
   return (
-    <Text testID={testID} accessibilityLiveRegion="polite" className="px-1 text-body text-fg-muted">
+    <Text
+      testID={testID}
+      accessibilityLiveRegion="polite"
+      className="px-[16px] text-body text-fg-muted"
+    >
       {children}
     </Text>
   );

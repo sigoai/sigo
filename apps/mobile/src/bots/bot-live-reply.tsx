@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AppState, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
-import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
+import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 
 interface LiveReplyProps {
   readonly turnId: string;
@@ -34,7 +34,7 @@ export function BotLiveReply({ turnId, conversation, active }: LiveReplyProps) {
 
   if (partIds.length === 0) return null;
   return (
-    <View testID="bot-chat-streaming" className="gap-3">
+    <View testID="bot-chat-streaming" className="gap-[8px]">
       {partIds.map((id) => (
         <LiveTextPart
           key={id}
@@ -109,5 +109,5 @@ function LiveTextPart({
     immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text)
       ? text
       : visible.text;
-  return rendered ? <BotMarkdown text={rendered} streaming={!snapshot?.completed} /> : null;
+  return rendered ? <BotReplyBubble text={rendered} streaming={!snapshot?.completed} /> : null;
 }

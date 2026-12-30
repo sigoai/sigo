@@ -106,7 +106,7 @@ export function LendProposalCard({
 /** The line in the text that is left of a proposal. */
 export function LentLine({ title, note }: { readonly title: string; readonly note: string }) {
   return (
-    <Text testID="bot-lend-settled" className="text-body text-fg-muted">
+    <Text testID="bot-lend-settled" className="px-[16px] text-body text-fg-muted">
       <Text className="font-medium">Lent</Text>
       {` ${title} `}
       <Text className="text-label">{note}</Text>

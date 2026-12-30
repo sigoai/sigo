@@ -90,7 +90,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
       "Card on a plain (non-grouped) mobile page, e.g. the iOS Inbox handoff card (iOS secondarySystemBackground). Android falls back to card.",
     values: modes(
       [NOT_ON_WEB, NOT_ON_WEB],
-      [IOS.dark.card, IOS.light.groupedBackground],
+      [IOS.dark.card, ref("surface-card-dim")],
       [ref("surface-card"), ref("surface-card")],
     ),
   },

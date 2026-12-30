@@ -214,8 +214,8 @@ export const IOS: Schemes<
     glass: "rgba(250,250,252,0.78)",
     glassEdge: "rgba(0,0,0,0.08)",
     glassHighlight: "rgba(255,255,255,0.9)",
-    key: "rgba(0,0,0,0.06)",
-    keyActive: "rgba(0,0,0,0.1)",
+    key: "rgba(0,0,0,0.04)",
+    keyActive: "rgba(0,0,0,0.08)",
     switchTrackOff: "rgba(120,120,128,0.16)",
   },
 };
@@ -338,9 +338,9 @@ export const TILES: {
 /** Mobile control fills: Apple systemFill / secondary / tertiary raw values (shared with Android since M3 has no direct slot). */
 export const MOBILE_FILLS = {
   light: {
-    fill: "rgba(120,120,128,0.2)",
-    fill2: "rgba(120,120,128,0.16)",
-    fill3: "rgba(118,118,128,0.12)",
+    fill: "rgba(120,120,128,0.12)",
+    fill2: "rgba(120,120,128,0.08)",
+    fill3: "rgba(118,118,128,0.06)",
   },
   dark: {
     fill: "rgba(120,120,128,0.16)",

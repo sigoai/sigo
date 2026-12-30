@@ -78,7 +78,7 @@ export function ChatYouBubble({
         <Picture key={index} path={path} readPicture={readPicture} />
       ))}
       {text !== "" && (
-        <View className="max-w-[84%] self-end rounded-[22px] bg-fill-strong px-[16px] py-[10px]">
+        <View className="max-w-[80%] self-end rounded-[22px] bg-surface-card-plain px-[16px] py-[10px]">
           <Text selectable className={`text-fg ${reading}`}>
             {text}
           </Text>
@@ -112,7 +112,7 @@ function Picture({
       accessible
       accessibilityRole="image"
       accessibilityLabel="Picture you sent"
-      className="h-[96px] w-[132px] items-center justify-center self-end overflow-hidden rounded-[22px] bg-fill-regular"
+      className="h-[96px] w-[132px] items-center justify-center self-end overflow-hidden rounded-[22px] bg-surface-card-plain"
     >
       {uri ? (
         <Image source={{ uri }} className="h-full w-full" onError={() => setUri(null)} />

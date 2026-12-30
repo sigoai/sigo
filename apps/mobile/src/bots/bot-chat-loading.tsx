@@ -25,7 +25,7 @@ export function BotChatLoading({
   const slow = useAfter(SLOW_AFTER_MS, `loading:${attempt}`);
   if (slow)
     return (
-      <View testID="bot-chat-loading-slow" className="flex-1 justify-end gap-2 px-5 pb-6">
+      <View testID="bot-chat-loading-slow" className="flex-1 justify-end gap-2 px-[28px] pb-6">
         <Text accessibilityRole="header" className="text-display-sm font-bold text-fg">
           This is taking longer than usual
         </Text>

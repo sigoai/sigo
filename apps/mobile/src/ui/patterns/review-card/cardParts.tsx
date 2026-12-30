@@ -378,7 +378,7 @@ export function SettledLineButton({
       accessibilityState={{ expanded }}
       accessibilityLabel={words.join(", ")}
       onPress={onToggle}
-      className="min-h-[48px] flex-row items-center gap-2 active:opacity-70"
+      className="min-h-[48px] flex-row items-center gap-2 px-[16px] active:opacity-70"
     >
       {done && <VerdictMark verdict="met" size={16} />}
       <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2 py-1.5">

@@ -130,7 +130,7 @@
   --surface-pane: #FFFFFF;
   --surface-pane-dim: #F6F6F7;
   --surface-pane-solo: var(--surface-pane);
-  --surface-card-plain: #F2F2F7;
+  --surface-card-plain: var(--surface-card-dim);
   --fg-on-card: var(--fg);
   --surface-modal: #FFFFFF;
   --surface-sidebar: #F2F2F7;
@@ -168,8 +168,8 @@
   --surface-glass: rgba(250,250,252,0.78);
   --line-glass: rgba(0,0,0,0.08);
   --line-glass-highlight: rgba(255,255,255,0.9);
-  --fill-key: rgba(0,0,0,0.06);
-  --fill-key-active: rgba(0,0,0,0.1);
+  --fill-key: rgba(0,0,0,0.04);
+  --fill-key-active: rgba(0,0,0,0.08);
   --surface-terminal: #FCFCFD;
   --fg-terminal: #27272A;
   --fg-terminal-dim: #6B6B75;
@@ -209,9 +209,9 @@
   --line-card: var(--line);
   --line-overlay: color-mix(in oklch, transparent, var(--fg) 9%);
   --line-overlay-divider: color-mix(in oklch, transparent, var(--fg) 14%);
-  --fill-strong: rgba(120,120,128,0.2);
-  --fill-regular: rgba(120,120,128,0.16);
-  --fill-faint: rgba(118,118,128,0.12);
+  --fill-strong: rgba(120,120,128,0.12);
+  --fill-regular: rgba(120,120,128,0.08);
+  --fill-faint: rgba(118,118,128,0.06);
   --fill-segment: rgba(0,0,0,0.05);
   --fill-segment-on: #FFFFFF;
   --fill-chip: #FFFFFF;

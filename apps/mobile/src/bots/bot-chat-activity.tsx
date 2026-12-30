@@ -56,7 +56,7 @@ export function ActivitySummaryBlock({
   const expandable = live || entries.length > 0;
 
   return (
-    <View testID={`bot-activity-${id}`} className="gap-2">
+    <View testID={`bot-activity-${id}`} className="gap-2 px-[16px]">
       <Pressable
         testID={`bot-activity-toggle-${id}`}
         accessibilityRole={expandable ? "button" : undefined}

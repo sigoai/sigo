@@ -19,7 +19,6 @@ import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
 import { BotDecisionCard, Button, Skeleton, SkeletonList, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
-import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import {
   BotAttachments,
   BotAttachmentsProvider,
@@ -28,6 +27,7 @@ import {
 import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
+import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import { messageNotSent } from "./use-bot-chat-handlers.ts";
@@ -134,11 +134,11 @@ export function BotRoutineConversation({
       computerName={computer}
       items={items}
     >
-      <View className="flex-1 bg-surface-grouped">
+      <View className="flex-1 bg-surface-canvas">
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-4 p-4"
+          contentContainerClassName="gap-[20px] p-[20px]"
         >
           <Pressable
             accessibilityRole="button"
@@ -197,7 +197,7 @@ export function BotRoutineConversation({
                     conversationId={item.conversationId}
                     side="start"
                   />
-                  <BotMarkdown text={botReplyText(item.parts)} />
+                  <BotReplyBubble text={botReplyText(item.parts)} />
                   <BotSkippedAttachments
                     skipped={item.skippedAttachments}
                     botName={bot.name}

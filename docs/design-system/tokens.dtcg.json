@@ -5117,16 +5117,7 @@
         "$description": "Single-pane workbench card surface (decision 0138): follows surface-pane-dim on dark so a full-window pane stays calm without multi-pane highlight glare, and follows surface-pane (white) on light so a single pane stays clean above surface-ground."
       },
       "surface-card-plain": {
-        "$value": {
-          "colorSpace": "srgb",
-          "components": [
-            0.949,
-            0.949,
-            0.9686
-          ],
-          "alpha": 1,
-          "hex": "#f2f2f7"
-        },
+        "$value": "{ios-light.color.surface-card-dim}",
         "$description": "Card on a plain (non-grouped) mobile page, e.g. the iOS Inbox handoff card (iOS secondarySystemBackground). Android falls back to card."
       },
       "fg-on-card": {
@@ -5528,7 +5519,7 @@
             0,
             0
           ],
-          "alpha": 0.06,
+          "alpha": 0.04,
           "hex": "#000000"
         },
         "$description": "Quick-reply and accessory keycap fill."
@@ -5541,7 +5532,7 @@
             0,
             0
           ],
-          "alpha": 0.1,
+          "alpha": 0.08,
           "hex": "#000000"
         },
         "$description": "Keycap fill while pressed."
@@ -6034,7 +6025,7 @@
             0.4706,
             0.502
           ],
-          "alpha": 0.2,
+          "alpha": 0.12,
           "hex": "#787880"
         },
         "$description": "Strongest translucent fill, reads the same on any surface: active icon button, selected chip."
@@ -6047,7 +6038,7 @@
             0.4706,
             0.502
           ],
-          "alpha": 0.16,
+          "alpha": 0.08,
           "hex": "#787880"
         },
         "$description": "Regular translucent control fill: inputs, segmented tracks, secondary buttons."
@@ -6060,7 +6051,7 @@
             0.4627,
             0.502
           ],
-          "alpha": 0.12,
+          "alpha": 0.06,
           "hex": "#767680"
         },
         "$description": "Faintest translucent fill: skeletons and icon bases."
@@ -8306,7 +8297,7 @@
             0,
             0
           ],
-          "alpha": 0.06,
+          "alpha": 0.04,
           "hex": "#000000"
         },
         "$description": "Quick-reply and accessory keycap fill."
@@ -8319,7 +8310,7 @@
             0,
             0
           ],
-          "alpha": 0.1,
+          "alpha": 0.08,
           "hex": "#000000"
         },
         "$description": "Keycap fill while pressed."
@@ -8812,7 +8803,7 @@
             0.4706,
             0.502
           ],
-          "alpha": 0.2,
+          "alpha": 0.12,
           "hex": "#787880"
         },
         "$description": "Strongest translucent fill, reads the same on any surface: active icon button, selected chip."
@@ -8825,7 +8816,7 @@
             0.4706,
             0.502
           ],
-          "alpha": 0.16,
+          "alpha": 0.08,
           "hex": "#787880"
         },
         "$description": "Regular translucent control fill: inputs, segmented tracks, secondary buttons."
@@ -8838,7 +8829,7 @@
             0.4627,
             0.502
           ],
-          "alpha": 0.12,
+          "alpha": 0.06,
           "hex": "#767680"
         },
         "$description": "Faintest translucent fill: skeletons and icon bases."

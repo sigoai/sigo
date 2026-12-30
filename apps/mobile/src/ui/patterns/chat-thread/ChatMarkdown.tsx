@@ -88,7 +88,7 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
               style={{ paddingLeft: item.depth * 16 }}
             >
               <Text className={`min-w-[14px] text-fg-muted ${reading}`}>{item.marker}</Text>
-              <Text selectable={!bot} className={`flex-1 text-fg ${reading}`}>
+              <Text selectable={!bot} className={`${bot ? "shrink" : "flex-1"} text-fg ${reading}`}>
                 <Inlines inlines={item.inlines} bot={bot} />
               </Text>
             </View>
@@ -101,6 +101,8 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
         <View className="overflow-hidden rounded-[12px] border-[0.5px] border-line-hair bg-fill-faint">
           <ScrollView
             horizontal
+            // In a bubble as wide as its words, a scroll view that may grow takes all the height.
+            className="grow-0"
             accessibilityLabel="Code"
             contentContainerClassName="px-[12px] py-[8px]"
           >
@@ -160,7 +162,7 @@ function BotMarkdownTable({ block }: { readonly block: Extract<ChatBlock, { kind
     <ScrollView
       horizontal
       accessibilityLabel="Table"
-      className="rounded-[10px] border-[0.5px] border-line-hair"
+      className="grow-0 rounded-[10px] border-[0.5px] border-line-hair"
     >
       <View className="flex-row">
         {block.header.map((header, column) => (

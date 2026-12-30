@@ -120,11 +120,11 @@ export function BotLocalTaskCards({
 
   return (
     <View
-      className="gap-3.5 pt-3.5"
+      className="gap-[20px] pt-[20px]"
       onLayout={({ nativeEvent: { layout } }) => setHeight(layout.height)}
     >
       {failed && (
-        <View className="items-start gap-2">
+        <View className="items-start gap-2 px-[16px]">
           <Text className="text-body text-fg-muted">
             {`Could not read the Tasks of ${botName}.`}
           </Text>

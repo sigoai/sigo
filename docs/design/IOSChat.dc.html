@@ -91,7 +91,7 @@ body{margin:0}
 
   <!-- No conversation to show: one title, one sentence, and the way on (rule T10) -->
   <sc-if value="{{page}}" hint-placeholder-val="{{ false }}">
-    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 0 20px 24px">
+    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 0 28px 24px">
       <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: {{heavy}}; text-wrap: balance">{{page.title}}</h1>
       <p style="margin: 0; font-size: {{body}}px; line-height: 24px; color: var(--fg-muted); text-wrap: pretty">{{page.text}}</p>
       <sc-if value="{{page.ideas}}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Ideas" style="display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 12px"><sc-for list="{{page.ideas}}" as="i" hint-placeholder-count="3"><button type="button" style="min-height: 44px; padding: 10px 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px">{{i}}</button></sc-for></div></sc-if>
@@ -457,12 +457,12 @@ class Component extends DCLogic {
         sheet: 'position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 16px 34px; border-radius: ' + (ios ? '38px 38px' : '28px 28px') + ' 0 0; background: var(--surface-modal); color: var(--fg);',
         sheetButton: 'width: ' + (ios ? 44 : 48) + 'px; height: ' + (ios ? 44 : 48) + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg);',
         sheetGroup: 'overflow: hidden; margin-top: 8px; border-radius: ' + radius + 'px; background: var(--fill-regular);',
-        stream: (fold ? 'flex: none; height: ' + (fold - 20) + 'px;' : 'flex: 1; min-height: 0;') + ' overflow: hidden; box-sizing: border-box; padding: ' + (top + (ios ? 64 : 76)) + 'px ' + (side + 20) + 'px 14px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 14px; ' + typeSize,
+        stream: (fold ? 'flex: none; height: ' + (fold - 20) + 'px;' : 'flex: 1; min-height: 0;') + ' overflow: hidden; box-sizing: border-box; padding: ' + (top + (ios ? 64 : 76)) + 'px ' + (side + 28) + 'px 18px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 20px; ' + typeSize,
         text: 'margin: 0; text-wrap: pretty;', heading: 'margin: 4px 0 -4px; font-size: 20px; line-height: 26px; font-weight: ' + strong + ';',
         list: 'margin: -4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px;',
         code: "font-family: 'JetBrains Mono', monospace; font-size: 15px; padding: 1px 5px; border-radius: 6px; background: var(--fill-regular); overflow-wrap: anywhere;",
-        user: 'align-self: flex-end; max-width: 84%; box-sizing: border-box; padding: 10px 16px; border-radius: 22px; background: var(--fill-strong); text-wrap: pretty;',
-        picture: 'align-self: flex-end; width: 132px; height: 96px; margin-bottom: -6px; display: grid; place-items: center; border-radius: 22px; background: var(--fill-regular); color: var(--fg-subtle);',
+        user: 'align-self: flex-end; max-width: 80%; box-sizing: border-box; padding: 10px 16px; border-radius: 22px; background: var(--surface-card-plain); text-wrap: pretty;',
+        picture: 'align-self: flex-end; width: 132px; height: 96px; margin-bottom: -6px; display: grid; place-items: center; border-radius: 22px; background: var(--surface-card-plain); color: var(--fg-subtle);',
         calls: 'align-self: flex-start; min-height: 44px; margin: -10px 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 15px; line-height: 20px; text-align: left;',
         steps: 'display: flex; flex-direction: column; margin-top: -6px;',
         step: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; text-align: left;',
@@ -474,7 +474,7 @@ class Component extends DCLogic {
         changes: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 12px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair); color: var(--fg); font-size: 16px; line-height: 22px; text-decoration: none;',
         title: 'margin: 0; font-size: 18px; line-height: 24px; font-weight: ' + strong + '; text-wrap: pretty;', half: 'flex: 1; min-width: 0; height: 48px; padding: 0 10px; border: 0; border-radius: 999px; font: inherit; font-size: 16px; font-weight: ' + strong + '; white-space: nowrap;',
         shot: 'display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px 16px; border-radius: 16px; background: var(--fill-regular); font-size: 13px; line-height: 20px;',
-        bottom: 'position: relative; z-index: 2; ' + (fold ? 'flex: 1; margin-top: 40px; justify-content: center;' : 'flex: none;') + ' display: flex; flex-direction: column; gap: 10px; padding: 8px ' + (side + 16) + 'px ' + (ios ? 30 : 28) + 'px; background: var(--surface-canvas);',
+        bottom: 'position: relative; z-index: 2; ' + (fold ? 'flex: 1; margin-top: 40px; justify-content: center;' : 'flex: none;') + ' display: flex; flex-direction: column; gap: 10px; padding: 8px ' + (side + 20) + 'px ' + (ios ? 30 : 28) + 'px; background: var(--surface-canvas);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg); font: inherit; font-size: 15px; font-weight: ' + strong + '; white-space: nowrap;',
         folded: 'width: 100%; min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 14px 16px 14px 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + strong + '; text-align: left; text-wrap: pretty;',
         fall: 'width: 230px; height: 9px; margin: 0 auto -5px;', card: 'position: relative; border-radius: 28px; background: var(--surface-card);' + (ios ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : ''),
@@ -485,7 +485,7 @@ class Component extends DCLogic {
         cmdName: "flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 21px;",
         cmdStatus: 'box-sizing: border-box; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
         retry: 'flex: none; height: ' + (ios ? 44 : 48) + 'px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; font-weight: ' + strong + '; white-space: nowrap;',
-        keyboard: 'margin: 0 -16px ' + (ios ? -30 : -28) + 'px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
+        keyboard: 'margin: 0 -20px ' + (ios ? -30 : -28) + 'px; background: var(--surface-ground); display: flex; flex-direction: column; ' + (ios ? 'gap: 11px; padding: 12px 4px 34px; border-radius: ' + radius + 'px 26px 0 0; box-shadow: inset 0 .5px 0 var(--line-hair);' : 'gap: 8px; padding: 2px 5px 40px;'),
         line: 'flex: 1; min-width: 0; font-size: ' + body + 'px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (inputText ? 'var(--fg)' : 'var(--fg-muted)') + ';',
         caret: 'display: inline-block; width: 2px; height: 20px; margin-left: 1px; vertical-align: -4px; background: var(--accent);',
         target: 'width: 50px; height: 50px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',

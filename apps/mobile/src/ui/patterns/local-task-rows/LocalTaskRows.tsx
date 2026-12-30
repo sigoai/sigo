@@ -27,7 +27,7 @@ export function LocalTaskRows({
     <View
       accessibilityLabel="Tasks"
       testID="bot-task-rows"
-      className={`overflow-hidden bg-surface-card ${radius}`}
+      className={`overflow-hidden bg-surface-card-plain ${radius}`}
     >
       {shown.map(({ id, title, line, sign, agent }, index) => (
         <Pressable

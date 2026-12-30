@@ -62,7 +62,7 @@ export function BotChatOverlays({
 export function BotChatNotice({ text }: { readonly text: string | undefined }) {
   if (text === undefined) return null;
   return (
-    <Text accessibilityLiveRegion="polite" className="px-5 pb-1.5 text-body text-fg-muted">
+    <Text accessibilityLiveRegion="polite" className="px-[36px] pb-1.5 text-body text-fg-muted">
       {text}
     </Text>
   );

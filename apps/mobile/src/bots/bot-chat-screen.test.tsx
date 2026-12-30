@@ -225,6 +225,40 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
+  it("says Seen from when the Bot begins until its first word", () => {
+    const asked: BotConversationItem = {
+      kind: "user_message",
+      id: "ask",
+      seq: 9,
+      botId: "iris",
+      conversationId: "iris",
+      turnId: "t1",
+      text: "Look at the payout",
+      createdAt: 2000,
+      source: { kind: "trusted_device" },
+    };
+    const { root } = open({ state: { items: [history, asked], activeTurn: null } });
+    expect(shows(root, "bot-message-seen")).toBe(false);
+
+    const turn = { botId: "iris", conversationId: "iris", turnId: "t1", startedAt: 2000 } as const;
+    const part = (id: string, status: "thinking") => ({ kind: "status", id, status }) as const;
+    act(() =>
+      live.apply({ kind: "part_started", revision: 1, ...turn, part: part("s", "thinking") }),
+    );
+    expect(textOf(byTestID(root, "bot-message-seen"))).toBe("Seen");
+
+    act(() =>
+      live.apply({
+        kind: "part_started",
+        revision: 2,
+        ...turn,
+        part: { kind: "text", id: "reply", text: "On it" },
+      }),
+    );
+    expect(shows(root, "bot-message-seen")).toBe(false);
+    act(() => root.unmount());
+  });
+
   it("shows an answer while it is written, with what the Bot does", () => {
     startLiveTurn();
     const { root } = open({ state: { items: [history], activeTurn: answering } });

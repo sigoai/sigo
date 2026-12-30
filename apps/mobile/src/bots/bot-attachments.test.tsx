@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotAttachment, BotConversationItem, SkippedAttachment } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
@@ -418,7 +419,13 @@ test("a model that cannot see is said once, under the last picture, until the Bo
       <BotChatTimeline
         scroll={{ list: { current: null }, timeline: {}, scrollProps: {} } as never}
         // What the timeline reads of a conversation.
-        conversation={{ target, state: { bot: { id: "iris", name: "Iris" }, items } } as never}
+        conversation={
+          {
+            target,
+            state: { bot: { id: "iris", name: "Iris" }, items },
+            liveConversation: createBotConversationStore("iris"),
+          } as never
+        }
         computerName="Mac mini"
         items={items}
         cardsById={new Map()}

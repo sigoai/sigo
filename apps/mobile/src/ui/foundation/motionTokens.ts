@@ -23,8 +23,8 @@ export const motionDurations = {
   toggle: D.moderate,
   /** Skeleton pulse cycle (aligned with Tailwind `animate-pulse` 2s) */
   skeletonPulse: D.pulse,
-  /** The light of a working agent going one way; there and back is 1.6 s (decision 0179). */
-  stateMark: 800,
+  /** One turn of the working mark: ten frames of a third of a second, as on the desktop (decision 0008). */
+  stateMark: 3330,
   /** The light that goes once through the words of what an agent does now. */
   workingText: D.pulse,
   /** Sigo halftone loading wave. */

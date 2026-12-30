@@ -30,7 +30,7 @@ export function CardSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
 export function ChatBones({ children }: { readonly children?: ReactNode }) {
   return (
     <SkeletonBlocks
-      className={`${READING_COLUMN} flex-1 justify-end gap-[14px] px-[20px] pb-[14px]`}
+      className={`${READING_COLUMN} flex-1 justify-end gap-[14px] px-[28px] pb-[18px]`}
     >
       <Skeleton className="h-[62px] w-[66%] self-end rounded-[20px]" />
       {BONES.map((width) => (
@@ -74,7 +74,7 @@ export function ChatPage({
 }) {
   const { heavy } = useChatLook();
   return (
-    <View testID="chat-page" className={`${READING_COLUMN} flex-1 justify-end gap-[8px] px-[20px]`}>
+    <View testID="chat-page" className={`${READING_COLUMN} flex-1 justify-end gap-[8px] px-[28px]`}>
       {title !== undefined && (
         <Text accessibilityRole="header" className={`text-display-sm text-fg ${heavy}`}>
           {title}
@@ -88,7 +88,7 @@ export function ChatPage({
               key={idea}
               accessibilityRole="button"
               onPress={() => onIdea(idea)}
-              className="min-h-[44px] justify-center rounded-full bg-fill-strong px-[18px] py-[10px] active:opacity-70"
+              className="min-h-[44px] justify-center rounded-full bg-surface-card-plain px-[18px] py-[10px] active:opacity-70"
             >
               <Text className="text-callout text-fg">{idea}</Text>
             </Pressable>

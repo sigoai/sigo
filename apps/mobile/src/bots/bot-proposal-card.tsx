@@ -264,7 +264,7 @@ export function BotProposalLine({
   const { answer } = card;
   if (answer?.decision !== "created" || !onOpenBot)
     return (
-      <Text className="text-body text-fg-muted">
+      <Text className="px-[16px] text-body text-fg-muted">
         {line.result} {line.note}
       </Text>
     );
@@ -273,7 +273,7 @@ export function BotProposalLine({
       accessibilityRole="button"
       accessibilityLabel={`${line.result}, ${line.note}`}
       onPress={() => onOpenBot(answer.botId)}
-      className="min-h-12 flex-row items-center gap-2 active:opacity-70"
+      className="min-h-12 flex-row items-center gap-2 px-[16px] active:opacity-70"
     >
       <BotAvatar {...card.payload.avatar} size="sm" />
       <View className="min-w-0 flex-1 flex-row flex-wrap items-baseline gap-x-2 py-1.5">

@@ -217,7 +217,7 @@ export function ChatThread({
         <KeyboardChatScrollView
           {...follow.list}
           testID="chat-messages"
-          contentContainerClassName={`${READING_COLUMN} grow justify-end gap-[14px] px-[20px] py-[14px]`}
+          contentContainerClassName={`${READING_COLUMN} grow justify-end gap-[20px] px-[28px] py-[18px]`}
           // The card floats over the list's end: its height, frame by frame as it grows, is room the list keeps below
           // the last row.
           extraContentPadding={layout.footerOverlap}

@@ -1,19 +1,24 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
+import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotSummary } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
+import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
+import { BotOwnerMessage, BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
+import { BotSeen } from "../../../bots/bot-seen.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../../../dictation/voice-dictation.ts";
-import { AgentMark, BotAvatar, PageTitle } from "../../../ui/index.ts";
+import { AgentMark, BotAvatar, LocalTaskRows, PageTitle } from "../../../ui/index.ts";
 import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { GALLERY_BOT_GUARDRAIL } from "./chat-fixtures.tsx";
-import { TARGET } from "./feature-bots-attachments.tsx";
+import { GalleryAttachments, TARGET } from "./feature-bots-attachments.tsx";
 import { galleryBot } from "./feature-bots-fixtures.ts";
 
 const IRIS: BotSummary = galleryBot("Iris", 1, { runtime: "cloud" });
@@ -147,4 +152,98 @@ export const botChatGalleryEntry: GalleryEntry = {
       </View>
     ),
   })),
+};
+
+const SEEN = createBotConversationStore("iris");
+SEEN.apply({
+  kind: "part_started",
+  revision: 1,
+  botId: "iris",
+  conversationId: "iris",
+  turnId: "now",
+  startedAt: FIXED_NOW,
+  part: { kind: "status", id: "status", status: "thinking" },
+});
+
+function Mine({ id, text }: { readonly id: string; readonly text: string }) {
+  return (
+    <BotOwnerMessage
+      botName="Iris"
+      item={{
+        id,
+        kind: "user_message",
+        botId: "iris",
+        conversationId: "iris",
+        turnId: id,
+        seq: 1,
+        createdAt: FIXED_NOW,
+        text,
+        source: { kind: "trusted_device" },
+      }}
+    />
+  );
+}
+
+/** The two sides of a Bot's conversation (decision 0249). */
+export const botConversationGalleryEntry: GalleryEntry = {
+  component: "BotReplyBubble",
+  states: [
+    {
+      label: "state=seen",
+      render: () => (
+        <GalleryAttachments>
+          <View className="px-[20px]">
+            <Mine id="first" text={"People can\u2019t pay in Safari. Can you look?"} />
+            <BotTimelineGap />
+            <BotReplyBubble
+              text={"- Safari holds the click back\n- The payment window opens too late"}
+            />
+            <BotTimelineGap />
+            <View className="gap-[6px]">
+              <Mine id="now" text="Now make the checkout page open faster." />
+              <BotSeen conversation={SEEN} turnId="now" />
+            </View>
+          </View>
+        </GalleryAttachments>
+      ),
+    },
+    {
+      label: "state=working",
+      render: () => (
+        <GalleryAttachments>
+          <View className="px-[20px]">
+            <Mine id="now" text="Now make the checkout page open faster." />
+            <BotTimelineGap />
+            <BotReplyBubble
+              text={
+                "On it. It starts with `loadCart`:\n\n```ts\nawait Promise.all([loadCart(id), loadPrices(region), loadCoupons(id)]);\n```\n\n- Load the cart first\n- Then the prices"
+              }
+            />
+            <BotTimelineGap />
+            <LocalTaskRows
+              onOpen={noop}
+              tasks={[
+                {
+                  id: "faster",
+                  title: "Make the checkout page open faster",
+                  line: "Claude Code is finding what is slow",
+                  sign: "working",
+                  agent: "claude-code",
+                },
+                {
+                  id: "coupons",
+                  title: "Let two coupons work together",
+                  line: "Codex is writing the tests",
+                  sign: "working",
+                  agent: "codex",
+                },
+              ]}
+            />
+            <BotTimelineGap />
+            <ActivitySummaryBlock id="now" label="Planning the next step" entries={[]} live />
+          </View>
+        </GalleryAttachments>
+      ),
+    },
+  ],
 };

@@ -15,7 +15,7 @@ export function BotNewConversationPage({ bot }: { readonly bot: Pick<BotSummary,
   return (
     <View
       testID="bot-new-conversation-page"
-      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-[28px] pb-4"
     >
       <Text accessibilityRole="header" className={`text-display-sm text-fg ${heavy}`}>
         {title}
@@ -37,7 +37,7 @@ export function BotFirstPage({
   return (
     <View
       testID="bot-first-page"
-      className="w-full max-w-[680px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+      className="w-full max-w-[680px] flex-1 justify-end gap-2 self-center px-[28px] pb-4"
     >
       <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="lg" />
       <Text accessibilityRole="header" className={`mt-2 text-display-sm text-fg ${heavy}`}>
@@ -53,7 +53,7 @@ export function BotFirstPage({
             testID={`bot-idea-${index}`}
             accessibilityRole="button"
             onPress={() => onPick(idea)}
-            className="min-h-[44px] justify-center rounded-full bg-fill-strong px-[18px] py-2.5 active:opacity-70"
+            className="min-h-[44px] justify-center rounded-full bg-surface-card-plain px-[18px] py-2.5 active:opacity-70"
           >
             <Text className="text-callout text-fg">{idea}</Text>
           </Pressable>

@@ -102,7 +102,7 @@ export function BotLendCards({
   return (
     <>
       {lend.cards.length > 0 && (
-        <View className="gap-3 pt-3">
+        <View className="gap-[20px] pt-[20px]">
           {lend.cards.map((card) =>
             card.kind === "lent" ? (
               <LentLine key={card.key} title={card.view.title} note={card.view.note} />

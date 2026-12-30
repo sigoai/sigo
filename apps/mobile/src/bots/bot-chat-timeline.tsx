@@ -18,7 +18,6 @@ import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, Button, useColumnWidth } from "../ui/index.ts";
 import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
-import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import {
   BotAttachments,
@@ -29,8 +28,10 @@ import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
+import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
+import { BotSeen } from "./bot-seen.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
@@ -57,7 +58,7 @@ const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
 const NO_ANSWER = () => undefined;
 
 export function BotTimelineGap() {
-  return <View className="h-3.5" />;
+  return <View className="h-[20px]" />;
 }
 
 export function BotChatTimeline({
@@ -95,12 +96,14 @@ export function BotChatTimeline({
   readonly onChangeModel: () => void;
 }) {
   const colors = useThemeColors();
-  const side = 16 + Math.max(0, (useColumnWidth() - 680) / 2);
+  const side = 20 + Math.max(0, (useColumnWidth() - 680) / 2);
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
   const { waits } = conversation;
+  // The turns of later messages, and what the Bot said, are items after it.
+  const newest = state.items.at(-1);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   return (
@@ -182,7 +185,7 @@ export function BotChatTimeline({
           }
           if (item.kind === "user_message")
             return (
-              <View className="gap-3.5">
+              <View className="gap-[6px]">
                 <BotOwnerMessage
                   item={item}
                   botName={botName}
@@ -199,12 +202,15 @@ export function BotChatTimeline({
                     )
                   }
                 />
+                {item === newest && (
+                  <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
+                )}
                 {waits && item.id === waitsUnder && (
                   // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
                   <Text
                     testID="bot-turn-waits"
                     accessibilityLiveRegion="polite"
-                    className="px-1 text-body text-fg-muted"
+                    className="mt-[8px] px-[16px] text-body text-fg-muted"
                   >
                     {botTurnWaitLine(botName, waits)}
                   </Text>
@@ -220,11 +226,11 @@ export function BotChatTimeline({
                   conversationId={item.conversationId}
                   side="start"
                 />
-                <View className="gap-1 px-1">
+                <View className="gap-[8px]">
                   {item.parts.map(
                     (part) =>
                       part.kind === "text" &&
-                      part.text && <BotMarkdown key={part.id} text={part.text} />,
+                      part.text && <BotReplyBubble key={part.id} text={part.text} />,
                   )}
                 </View>
                 <BotSkippedAttachments
@@ -267,7 +273,7 @@ export function BotChatTimeline({
           }
           if (item.code === "stopped")
             return (
-              <Text testID="bot-turn-stopped" className="px-1 text-body text-fg-muted">
+              <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
                 {item.text}
               </Text>
             );
@@ -311,9 +317,9 @@ export function BotOwnerMessage({
       {text !== "" && (
         <View
           testID={`bot-msg-user-${seq}`}
-          className="max-w-[82%] rounded-[22px] bg-fill-strong px-4 py-2.5"
+          className="max-w-[80%] rounded-[22px] bg-fill-primary px-[16px] py-[10px]"
         >
-          <Text selectable className={`text-fg ${reading}`}>
+          <Text selectable className={`text-fg-on-primary ${reading}`}>
             {text}
           </Text>
         </View>

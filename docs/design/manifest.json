@@ -7460,6 +7460,29 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
+        "state": "seen"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "seen"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
         "state": "guardrail|answered|answeredElsewhere|tasks|taskDetails"
       },
       "platform": "ios",
@@ -15934,15 +15957,6 @@
       "target": {
         "component": "apps/desktop/src/ui/StateMark.tsx#StateMark"
       },
-      "exceptions": [
-        {
-          "state": {
-            "state": "working"
-          },
-          "what": "Working turns through ten braille frames and becomes a solid dot with reduced motion.",
-          "reason": "Decision 0008 gives all macOS agent marks the same three frames per second on a shared clock, independent of terminal output."
-        }
-      ],
       "status": "partial",
       "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
     },

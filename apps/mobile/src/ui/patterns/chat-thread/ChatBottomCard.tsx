@@ -68,7 +68,7 @@ export function ChatBottomCard({
     <View className="bg-surface-canvas">
       {jump}
       <View
-        className={`${READING_COLUMN} gap-[10px] px-[16px] ${light ? "pt-[22px]" : "pt-[8px]"}`}
+        className={`${READING_COLUMN} gap-[10px] px-[20px] ${light ? "pt-[22px]" : "pt-[8px]"}`}
         style={{ paddingBottom: given ?? inset.padding }}
       >
         {over}

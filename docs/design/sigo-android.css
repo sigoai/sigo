@@ -155,8 +155,8 @@
   --fg-diff-removed: var(--danger);
   --fill-diff-removed: color-mix(in oklch, transparent, var(--danger) 14%);
   --fill-scrim: rgba(0,0,0,0.32);
-  --fill-key: rgba(0,0,0,0.06);
-  --fill-key-active: rgba(0,0,0,0.1);
+  --fill-key: rgba(0,0,0,0.04);
+  --fill-key-active: rgba(0,0,0,0.08);
   --surface-terminal: #FCFCFD;
   --fg-terminal: #27272A;
   --fg-terminal-dim: #6B6B75;
@@ -196,9 +196,9 @@
   --line-card: var(--line);
   --line-overlay: color-mix(in oklch, transparent, var(--fg) 9%);
   --line-overlay-divider: color-mix(in oklch, transparent, var(--fg) 14%);
-  --fill-strong: rgba(120,120,128,0.2);
-  --fill-regular: rgba(120,120,128,0.16);
-  --fill-faint: rgba(118,118,128,0.12);
+  --fill-strong: rgba(120,120,128,0.12);
+  --fill-regular: rgba(120,120,128,0.08);
+  --fill-faint: rgba(118,118,128,0.06);
   --fill-segment: rgba(0,0,0,0.05);
   --fill-segment-on: #FFFFFF;
   --fill-chip: var(--surface-modal);
