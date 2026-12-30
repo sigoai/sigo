@@ -114,6 +114,8 @@ export async function uiMock() {
   return {
     ...Object.assign({}, ...parts),
     LoadingPanel: "LoadingPanel",
+    Skeleton: "Skeleton",
+    SkeletonList: "SkeletonList",
     ChoiceSheet: "ChoiceSheet",
     Sheet: "Sheet",
     SheetHeader: ({ titleView, ...props }: { readonly titleView?: ReactNode }) =>

@@ -3,7 +3,7 @@
 # iOS · Workspace Task (IOSTaskDetail)
 
 - Source: [IOSTaskDetail.dc.html](../IOSTaskDetail.dc.html)
-- Source hash: `sha256:b42efc2064ae3888`
+- Source hash: `sha256:10c1fab21dd8f6c8`
 - Page title: iOS · Workspace Task
 - Group: iOS
 - Preview size: 390 × 844
@@ -105,7 +105,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fill-strong`, `--line`, `--surface-ground`
+`--accent`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-strong`, `--line`, `--surface-ground`
 
 ## Structure
 
@@ -148,7 +148,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “It works there too.”
     - button “Copy text”
   - if `{{loading}}`
-    - p “Loading Task...”
+    - div role=“status” aria-label=“Loading Task”
+      - each `{{bones}}` as `b`
   - if `{{update}}`
     - p “Update Sigo to open this Task”
     - button “Update Sigo”
@@ -174,7 +175,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei”
 - “It works there too.”
 - “Copy text”
-- “Loading Task...”
+- “Loading Task”
 - “Update Sigo to open this Task”
 - “Update Sigo”
 - “Could not open this Task. Check your connection and try again.”

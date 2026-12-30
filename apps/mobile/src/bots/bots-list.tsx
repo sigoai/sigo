@@ -4,9 +4,8 @@ import type { BotListStatus } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
-import { BotAvatar, EmptyArt, StateMark } from "../ui/index.ts";
+import { BotAvatar, EmptyArt, SkeletonList, StateMark } from "../ui/index.ts";
 import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
-import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { botRows, spentBots, type AccountBotEntry, type BotRow } from "./bot-rows.ts";
 
@@ -30,7 +29,6 @@ export interface BotsListProps {
   readonly onSeePlans?: (() => void) | undefined;
 }
 
-const SHAPES_AFTER_MS = 300;
 const SHAPES = [
   { name: 96, line: 210 },
   { name: 132, line: 180 },
@@ -209,24 +207,27 @@ function CloudTime({ entries, onSeePlans }: Pick<BotsListProps, "entries" | "onS
 }
 
 function Loading() {
-  const visible = useAfter(SHAPES_AFTER_MS, "loading");
   return (
-    <View accessibilityLabel="Loading Bots" testID="bots-loading">
-      {visible &&
-        SHAPES.map(({ name, line }) => (
-          <View
-            key={name}
-            accessible={false}
-            className="h-[68px] flex-row items-center gap-[14px] px-[20px]"
-          >
-            <View className="h-[44px] w-[44px] rounded-full bg-fill-strong" />
-            <View className="gap-[10px]">
-              <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: name }} />
-              <View className="h-[12px] rounded-full bg-fill-strong" style={{ width: line }} />
-            </View>
+    <SkeletonList
+      count={SHAPES.length}
+      accessibilityLabel="Loading Bots"
+      testID="bots-loading"
+      renderItem={({ index }) => (
+        <View className="h-[68px] flex-row items-center gap-[14px] px-[20px]">
+          <View className="h-[44px] w-[44px] rounded-full bg-fill-strong" />
+          <View className="gap-[10px]">
+            <View
+              className="h-[14px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index]?.name }}
+            />
+            <View
+              className="h-[12px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index]?.line }}
+            />
           </View>
-        ))}
-    </View>
+        </View>
+      )}
+    />
   );
 }
 

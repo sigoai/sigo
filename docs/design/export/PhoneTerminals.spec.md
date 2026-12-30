@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:789036da36c0e0ec`
+- Source hash: `sha256:e5201d2d59999d36`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -366,6 +366,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Was running the tests of the API”
 - “Offline”
 - “The first tests pass”
+- “Claude Code”
+- “Ready”
 - “Check GitHub Runner”
 - “The runner is up to date”
 - “L”

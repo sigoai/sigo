@@ -1,10 +1,12 @@
-// Skeleton list: progressbar semantic wrapper + unified pulse + N slots.
+// Skeleton list: progressbar semantic wrapper + unified pulse + N slots. It keeps its room from the start and shows after
+// 300 ms (rule M10), so what loads at once neither flashes nor jumps.
 // Each slot is either a uniform placeholder block or a custom row skeleton matching the ready state.
 import { Fragment, type ReactNode } from "react";
 import { View } from "react-native";
 
 import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
 import { skeletonSlotKeys } from "../../primitives/skeleton/skeletonSlotKeys.ts";
+import { SKELETON_AFTER_MS, useAfter } from "../chat-thread/useAfter.ts";
 
 const SLOT_KEYS_BY_COUNT = new Map<number, readonly string[]>();
 
@@ -50,12 +52,16 @@ export function SkeletonList({
   header,
   ...item
 }: SkeletonListProps) {
+  const visible = useAfter(SKELETON_AFTER_MS, "loading");
   return (
     <View
       testID={testID}
+      className={visible ? "" : "opacity-0"}
+      accessible
       accessibilityRole="progressbar"
       accessibilityLabel={accessibilityLabel}
       accessibilityLiveRegion="polite"
+      accessibilityState={{ busy: true }}
     >
       <SkeletonBlocks className={className ?? ""}>
         {header}

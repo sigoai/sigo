@@ -6,8 +6,8 @@ import Animated, { FadeOut } from "react-native-reanimated";
 
 import { motionDurations } from "../ui/foundation/motionTokens.ts";
 import { Button } from "../ui/index.ts";
-import { ChatBones, SKELETON_AFTER_MS } from "../ui/patterns/chat-thread/ChatEmpty.tsx";
-import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
+import { ChatBones } from "../ui/patterns/chat-thread/ChatEmpty.tsx";
+import { SKELETON_AFTER_MS, useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 
 /** After this long, the shape alone no longer explains the wait. */
 const SLOW_AFTER_MS = 8_000;

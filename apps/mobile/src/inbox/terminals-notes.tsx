@@ -2,10 +2,9 @@
 // that nothing is there.
 import { Text, View } from "react-native";
 
-import { Button, EmptyArt } from "../ui/index.ts";
+import { Button, EmptyArt, SkeletonList } from "../ui/index.ts";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 
-const SHAPES_AFTER_MS = 300;
 const SLOW_AFTER_MS = 10_000;
 
 const SHAPES = [
@@ -37,10 +36,9 @@ function TryAgain({ onPress }: { readonly onPress: () => void }) {
 
 /** The shape of the page after 300 ms (rule M10), and a word about it after 10 s. */
 export function Loading({ onRetry }: { readonly onRetry: () => void }) {
-  const visible = useAfter(SHAPES_AFTER_MS, "loading");
   const slow = useAfter(SLOW_AFTER_MS, "loading");
   return (
-    <View accessibilityLabel="Loading terminals" testID="terminals-loading">
+    <View testID="terminals-loading">
       {slow && (
         <>
           <Note>Your computers have not answered yet. Sigo keeps trying.</Note>
@@ -49,16 +47,25 @@ export function Loading({ onRetry }: { readonly onRetry: () => void }) {
           </View>
         </>
       )}
-      {visible &&
-        SHAPES.map(({ name, line }) => (
-          <View key={name} accessible={false} className="flex-row gap-[14px] px-[20px] py-[12px]">
+      <SkeletonList
+        count={SHAPES.length}
+        accessibilityLabel="Loading terminals"
+        renderItem={({ index }) => (
+          <View className="flex-row gap-[14px] px-[20px] py-[12px]">
             <View className="h-[26px] w-[26px] rounded-[8px] bg-fill-strong" />
             <View className="flex-1 gap-[10px] pt-[5px]">
-              <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: name }} />
-              <View className="h-[12px] rounded-full bg-fill-regular" style={{ width: line }} />
+              <View
+                className="h-[14px] rounded-full bg-fill-strong"
+                style={{ width: SHAPES[index]?.name }}
+              />
+              <View
+                className="h-[12px] rounded-full bg-fill-regular"
+                style={{ width: SHAPES[index]?.line }}
+              />
             </View>
           </View>
-        ))}
+        )}
+      />
     </View>
   );
 }

@@ -94,6 +94,8 @@ vi.mock("../ui/index.ts", async () => ({
   Input: (props: object) => createElement("Input", props),
   Button: (props: object) => createElement("Button", props),
   IconButton: (props: object) => createElement("IconButton", props),
+  Skeleton: "Skeleton",
+  SkeletonList: "SkeletonList",
 }));
 vi.mock("../account/account-client.ts", () => ({
   readBearer: () => Promise.resolve("bearer"),

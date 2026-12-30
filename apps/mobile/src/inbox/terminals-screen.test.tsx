@@ -98,6 +98,7 @@ vi.mock("../ui/index.ts", async () => ({
   IconButton: "IconButton",
   PersonMark: "PersonMark",
   Sheet: "Sheet",
+  SkeletonList: "SkeletonList",
   SpaceMark: "SpaceMark",
   StateMark: "StateMark",
   SwipeActions: "SwipeActions",

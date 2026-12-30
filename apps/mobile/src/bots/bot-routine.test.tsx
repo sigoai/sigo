@@ -95,6 +95,16 @@ it.each([
   await vi.waitFor(() => expect(textOf(root.container)).toContain(label));
   expect(Boolean(byTestID(root, "routine-start").props.disabled)).toBe(disabled);
 });
+it("shows what the list knows of a Routine while its history loads, and starts nothing yet", async () => {
+  const { root } = show(
+    createFakeRpcClient(({ method }) =>
+      method === "GetRoutine" ? new Promise(() => {}) : { routines: [routine] },
+    ),
+  );
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("Report on changes"));
+  expect(textOf(root.container)).not.toContain("Nothing yet");
+  expect(byTestID(root, "routine-start").props.disabled).toBe(true);
+});
 it("starts once and opens the new conversation, then refuses new starts offline", async () => {
   let started = false;
   const call = vi.fn(({ method }: { method: string }) => {

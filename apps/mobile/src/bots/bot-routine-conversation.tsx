@@ -16,7 +16,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
-import { BotDecisionCard, Button, WorkingText } from "../ui/index.ts";
+import { BotDecisionCard, Button, Skeleton, SkeletonList, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
@@ -151,7 +151,18 @@ export function BotRoutineConversation({
               {reason}
             </Text>
           </Pressable>
-          {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
+          {online && transcript.isPending && (
+            <SkeletonList
+              count={3}
+              accessibilityLabel="Loading the conversation"
+              className="gap-[14px]"
+              renderItem={({ index }) => (
+                <Skeleton
+                  className={`h-[14px] rounded-[7px] ${["w-[92%]", "w-[84%]", "w-[48%]"][index]}`}
+                />
+              )}
+            />
+          )}
           {online && transcript.isError && (
             <Button onPress={() => void transcript.refetch()}>
               Try loading the conversation again

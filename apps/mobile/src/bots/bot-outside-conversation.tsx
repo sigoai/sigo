@@ -16,7 +16,7 @@ import { Text, View } from "react-native";
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
-import { BotAvatar, Button, WorkingText, useSheet } from "../ui/index.ts";
+import { BotAvatar, Button, Skeleton, SkeletonList, WorkingText, useSheet } from "../ui/index.ts";
 import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
 import {
   BotAttachments,
@@ -24,6 +24,8 @@ import {
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
+
+const BONES = ["w-[92%]", "w-[78%]", "w-[64%]"] as const;
 
 interface OutsidePageProps {
   readonly bot: BotSummary;
@@ -86,9 +88,20 @@ function LiveOutside({
   const { transcript, loading, retry, freshStart } = view;
   if (loading)
     return (
-      <View className="p-4">
-        <WorkingText>Loading the conversation</WorkingText>
-      </View>
+      <SkeletonList
+        count={BONES.length}
+        accessibilityLabel="Loading the conversation"
+        className="gap-5 p-4"
+        renderItem={({ index }) => (
+          <View className="flex-row gap-[10px]">
+            <Skeleton className="size-[24px] rounded-full" />
+            <View className="flex-1 gap-[10px] pt-[5px]">
+              <Skeleton className="h-[12px] w-[26%] rounded-full" />
+              <Skeleton className={`h-[12px] rounded-full ${BONES[index]}`} />
+            </View>
+          </View>
+        )}
+      />
     );
   if (!transcript)
     return (
