@@ -113,6 +113,7 @@
       "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
       "vars": {
         "WORKSPACE_FILE_ENVIRONMENT": "staging",
+        "SIGO_LARK_ENABLED": "true",
         "SIGO_WORKSPACE_ISOLATION": "1",
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
