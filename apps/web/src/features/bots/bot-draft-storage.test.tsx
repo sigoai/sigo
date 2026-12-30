@@ -3,7 +3,12 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import type { PaletteAccount } from "../preferences/palette-account.ts";
-import { forgetBotDrafts, useBotDraft, useForgetDeletedBotDrafts } from "./bot-draft-storage.ts";
+import {
+  forgetBotDrafts,
+  useBotDraft,
+  useBotDrafts,
+  useForgetDeletedBotDrafts,
+} from "./bot-draft-storage.ts";
 
 const signIn = vi.hoisted(() => ({ account: undefined as PaletteAccount | undefined }));
 vi.mock("../preferences/palette-account.ts", async (original) => ({
@@ -13,7 +18,7 @@ vi.mock("../preferences/palette-account.ts", async (original) => ({
 
 const origin = "https://api.example.com";
 const draft = (environmentId = "env-1", botId = "bot-1", conversation?: string) =>
-  renderHook(() => useBotDraft(environmentId, botId, conversation));
+  renderHook(() => useBotDraft(useBotDrafts(environmentId, botId), conversation));
 
 function type(view: ReturnType<typeof draft>, text: string) {
   act(() => view.result.current[1](text));
@@ -79,7 +84,7 @@ test("each conversation of a Bot keeps a draft of its own, and Main keeps the ke
 
 test("going to another conversation shows its draft, not the words typed in the first", () => {
   let conversation: string | undefined;
-  const view = renderHook(() => useBotDraft("env-1", "bot-1", conversation));
+  const view = renderHook(() => useBotDraft(useBotDrafts("env-1", "bot-1"), conversation));
   act(() => view.result.current[1]("half a thought"));
   conversation = "side_a";
   view.rerender();
@@ -129,4 +134,27 @@ test("the words typed in a conversation that the Bot no longer has are forgotten
   expect(draft("env-1", "bot-1", "side_kept").result.current[0]).toBe("kept");
   expect(draft("env-1", "bot-2", "side_gone").result.current[0]).toBe("another Bot");
   expect(draft("env-2", "bot-1", "side_gone").result.current[0]).toBe("another computer");
+});
+
+test("words that come back after the owner went on stay where they were written", () => {
+  let conversation: string | undefined = "side_a";
+  const view = renderHook(() => useBotDraft(useBotDrafts("env-1", "bot-1"), conversation));
+  const giveBack = view.result.current[1];
+  conversation = "side_b";
+  view.rerender();
+  act(() => view.result.current[1]("about B"));
+  act(() => giveBack((current) => current || "about A"));
+  expect(view.result.current[0]).toBe("about B");
+  expect(draft("env-1", "bot-1", "side_a").result.current[0]).toBe("about A");
+  // Something else was written there since.
+  act(() => giveBack((current) => current || "again"));
+  expect(draft("env-1", "bot-1", "side_a").result.current[0]).toBe("about A");
+});
+
+test("words that come back after the sign-out are not stored", () => {
+  const view = draft("env-1", "bot-1", "side_a");
+  view.unmount();
+  forgetBotDrafts({ kind: "service", origin });
+  act(() => view.result.current[1]("late"));
+  expect(localStorage).toHaveLength(0);
 });

@@ -134,12 +134,14 @@ function Phone({
           {...page}
           conversation={entry.kind === "bot" ? undefined : entry.conversation}
           conversationGone={entry.kind === "bot" ? entry.conversationGone : undefined}
+          task={entry.kind === "bot" ? entry.task : undefined}
           decision={entry.decision}
           routes={{
             openList: botPages.openList,
             opened: (id) => botPages.opened(key, id),
             moveTo: (id) => botPages.moveTo(key, id),
             gone: () => botPages.gone(key),
+            showTask: (id) => botPages.showTask(key, id),
             leave: () => botPages.leave(key),
           }}
           onOpenTerminal={vi.fn()}
@@ -520,4 +522,52 @@ it("says under a message what it waits for, until its turn runs", async () => {
   act(() => void computer.update("side_refunds", { waitingTurn: undefined }));
   await settle();
   expect(shows(app.top(), "bot-turn-waits")).toBe(false);
+});
+
+it("shows nothing of Main and takes no message while a pushed conversation is not known yet", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  computer.wrote(bot.ownerConversationId, "Only for Main");
+  // The Bot is read before the stream says which conversations it has.
+  const connect = computer.hold("StreamBots");
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds", name: "Iris" }),
+  );
+  expect(computer.asked("GetBot")).not.toEqual([]);
+  expect(textOf(app.top().container)).not.toContain("Only for Main");
+  expect(shows(app.top(), "chat-field-input")).toBe(false);
+  connect();
+  await settle();
+  expect(app.title()).toBe("Refunds after a partial capture");
+  await app.write("Any news?");
+  await app.pressLabel("Send");
+  expect(computer.asked("SendBotMessage")).toMatchObject([{ conversationId: "side_refunds" }]);
+});
+
+it("leads to Main when the conversation was deleted while the phone was away", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  act(() => void computer.says("side_refunds", "The second capture fails."));
+  await settle();
+  computer.remove("side_refunds", "unseen");
+  act(() => computer.disconnect());
+  await act(() => vi.advanceTimersByTimeAsync(5000));
+  await settle();
+  expect(app.kinds()).toEqual(["bot"]);
+  expect(textOf(app.top().container)).toContain("The conversation in this link no longer exists.");
+});
+
+it("does not ask the card of a Routine conversation in Main", async () => {
+  const computer = createBotComputer(
+    bot,
+    [refunds],
+    [questionCard("card-routine", { conversationId: "routine_morning" })],
+  );
+  const app = await phone(computer);
+  expect(textOf(app.top().container)).not.toContain("Also fix Chrome?");
+  await app.pressBar(app.item("Conversations"));
+  expect(app.rows()[0]).not.toContain("Needs you");
 });

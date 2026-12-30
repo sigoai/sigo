@@ -184,6 +184,7 @@ export function createBotComputer(
       }
     },
     async function* ({ signal }) {
+      await held.get("StreamBots");
       const waiting: object[] = [];
       let wake: (() => void) | undefined;
       const push = (event: object) => {

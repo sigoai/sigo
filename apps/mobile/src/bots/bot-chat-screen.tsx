@@ -1,6 +1,10 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks and Settings behind `⋯`.
-import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
+import {
+  GONE_CONVERSATION_NOTICE,
+  isBotFirstMessageState,
+  localTaskHome,
+} from "@sigo/bots/contract";
 import {
   decisionTarget,
   isTaskAsk,
@@ -31,7 +35,7 @@ import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
-import { useBotConversationPage } from "./use-bot-conversation-page.tsx";
+import { useBotConversationPage, useShownTask } from "./use-bot-conversation-page.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
@@ -47,6 +51,7 @@ export function BotChatScreen({
   botName,
   conversation,
   conversationGone = false,
+  task: shownTask,
   routes,
   decision,
   initialOutside,
@@ -68,15 +73,10 @@ export function BotChatScreen({
 }: BotChatScreenProps) {
   const aside = conversation !== undefined;
   const home = useBotHome();
-  const draftOf = {
-    serviceOrigin: service.origin,
-    environmentId,
-    botId,
-    conversationId: conversation,
-  };
-  const [draft, setDraft] = useBotDraft(draftOf);
+  const draftOf = { serviceOrigin: service.origin, environmentId, botId };
+  const [draft, setDraft] = useBotDraft({ ...draftOf, conversationId: conversation });
   /** The Task that the person went to, so what it asks comes first. */
-  const [taskId, setTaskId] = useState<string>();
+  const [taskId, setTaskId] = useShownTask(shownTask);
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [outsideId, setOutsideId] = useState(initialOutside);
@@ -96,11 +96,9 @@ export function BotChatScreen({
     requested: conversation,
     decision,
     reading: !view.page && (!decision?.startsWith("routine:") || view.taken === decision),
-    onOpened(id) {
-      // What was typed since the first message left belongs to the conversation that it opened.
-      botDrafts.move(draftOf, { ...draftOf, conversationId: id });
-      routes.opened(id);
-    },
+    moveDraft: (from, to) =>
+      botDrafts.move({ ...draftOf, conversationId: from }, { ...draftOf, conversationId: to }),
+    onOpened: routes.opened,
     avoidWake: !online || quotaExhaustedProp,
     environmentName,
     now,
@@ -225,9 +223,7 @@ export function BotChatScreen({
   });
   const problemOfAsk = asks[0]?.from === "bot" && problem?.cardId === asks[0].card.id;
 
-  const notice = conversationGone
-    ? "The conversation in this link no longer exists. This is the Main conversation."
-    : linked?.notice;
+  const notice = conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice;
 
   function write(words?: string) {
     if (words !== undefined) setDraft((current) => (current.trim() === "" ? words : current));
@@ -240,6 +236,7 @@ export function BotChatScreen({
   }
 
   function showTask(id: string) {
+    if (aside) return routes.showTask(id);
     setTaskId(id);
     if (!localTasks.cards.some((card) => card.task.id === id && isTaskAsk(card)))
       results.current?.showTask(id);
@@ -279,6 +276,7 @@ export function BotChatScreen({
                     ref={results}
                     botName={bot.name}
                     linked={linked?.key}
+                    show={shownTask}
                     rows={[...taskHome.now, ...taskHome.notStarted].filter(
                       ({ id }) => !lent.has(id),
                     )}
@@ -303,78 +301,82 @@ export function BotChatScreen({
             {notice}
           </Text>
         )}
-        <BotChatComposer
-          botName={name}
-          top={
-            bot && {
-              bot,
-              target: conv.outsideTarget,
-              proposal: aside ? undefined : lend.proposal,
-              askProblem: problemOfAsk ? problem.text : undefined,
-              busy: conv.answeringCardId !== null,
-              block,
-              live,
-              offline: !online,
-              environmentName,
-              queuedEvents: conv.queuedEvents ?? 0,
-              resetTimeLabel,
-              // It applies once the Bot can run.
-              modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
-              signingIn: codingPlanSignIn.pending,
-              connectorCards,
-              now,
-              hasTerminal: localTasks.hasTerminal,
-              onAnswer: (card, answer) => {
-                setAnswered(true);
-                void answerCard(card, answer);
-              },
-              onOpenTerminal: (terminal, title) =>
-                onOpenTerminal({ environmentId, ...terminal }, title),
-              onOpenSettings: () => home.open({ page: "settings" }),
-              onOpenModel: () => home.open({ page: "model" }),
-              onOpenOutside: setOutsideId,
-              onSignIn: codingPlanSignIn.start,
-              onResume: () =>
-                void conv
-                  .updateBotAction("resume")
-                  .catch(() => say("Not resumed. Check your connection and try again.")),
-              onViewPlans,
-              onMoveBackToLocal,
-              onMoveToCloud,
+        {!page.unknown && (
+          <BotChatComposer
+            botName={name}
+            top={
+              bot && {
+                bot,
+                target: conv.outsideTarget,
+                proposal: aside ? undefined : lend.proposal,
+                askProblem: problemOfAsk ? problem.text : undefined,
+                busy: conv.answeringCardId !== null,
+                block,
+                live,
+                offline: !online,
+                environmentName,
+                queuedEvents: conv.queuedEvents ?? 0,
+                resetTimeLabel,
+                // It applies once the Bot can run.
+                modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
+                signingIn: codingPlanSignIn.pending,
+                connectorCards,
+                now,
+                hasTerminal: localTasks.hasTerminal,
+                onAnswer: (card, answer) => {
+                  setAnswered(true);
+                  void answerCard(card, answer);
+                },
+                onOpenTerminal: (terminal, title) =>
+                  onOpenTerminal({ environmentId, ...terminal }, title),
+                onOpenSettings: () => home.open({ page: "settings" }),
+                onOpenModel: () => home.open({ page: "model" }),
+                onOpenOutside: setOutsideId,
+                onSignIn: codingPlanSignIn.start,
+                onResume: () =>
+                  void conv
+                    .updateBotAction("resume")
+                    .catch(() => say("Not resumed. Check your connection and try again.")),
+                onViewPlans,
+                onMoveBackToLocal,
+                onMoveToCloud,
+              }
             }
-          }
-          asks={asks}
-          tasks={tasks}
-          inputRef={input}
-          draft={draft}
-          onDraftChange={setDraft}
-          changesTo={changesTo}
-          onChangesTo={setChangesTo}
-          onSend={(words) => {
-            setAnswered(false);
-            void send(words);
-          }}
-          onReplyCard={(cardId, words) => {
-            setAnswered(true);
-            void replyCard(cardId, words);
-          }}
-          sending={conv.sending}
-          onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
-          stopping={conv.stopping}
-          voice={voice}
-          connecting={!quotaExhausted && online && !live}
-          problem={problemOfAsk ? undefined : problem?.text}
-          archived={page.archived}
-          freshNotice={aside ? null : freshNotice.notice}
-          after={
-            answered && asks.length === 0 ? <AfterAnswer next={next} onHome={onHome} /> : undefined
-          }
-          onJump={
-            timeline.atLatest || nobodyWroteYet || conv.open?.kind === "new"
-              ? undefined
-              : timeline.jumpToLatest
-          }
-        />
+            asks={asks}
+            tasks={tasks}
+            inputRef={input}
+            draft={draft}
+            onDraftChange={setDraft}
+            changesTo={changesTo}
+            onChangesTo={setChangesTo}
+            onSend={(words) => {
+              setAnswered(false);
+              void send(words);
+            }}
+            onReplyCard={(cardId, words) => {
+              setAnswered(true);
+              void replyCard(cardId, words);
+            }}
+            sending={conv.sending}
+            onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
+            stopping={conv.stopping}
+            voice={voice}
+            connecting={!quotaExhausted && online && !live}
+            problem={problemOfAsk ? undefined : problem?.text}
+            archived={page.archived}
+            freshNotice={aside ? null : freshNotice.notice}
+            after={
+              answered && asks.length === 0 ? (
+                <AfterAnswer next={next} onHome={onHome} />
+              ) : undefined
+            }
+            onJump={
+              timeline.atLatest || nobodyWroteYet || conv.open?.kind === "new"
+                ? undefined
+                : timeline.jumpToLatest
+            }
+          />
+        )}
       </View>
 
       {bot && (
