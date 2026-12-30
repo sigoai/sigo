@@ -3,10 +3,11 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
+import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { fakeLark } from "../../apps/server/test/fake-lark.ts";
 import { startService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
-import { signInAs } from "./account-fixture.ts";
+import { routeGitHub, signInAs } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { relayPort } from "./relay-port.ts";
@@ -20,6 +21,7 @@ test("Sign in with a Workspace address and remember it on this Service", async (
   test.setTimeout(90000);
   const web = startAccountWebHost();
   const lark = fakeLark();
+  const github = fakeGitHub();
   const port = await relayPort();
   const webOrigin = await web.ready;
   const service = await startService({
@@ -27,7 +29,8 @@ test("Sign in with a Workspace address and remember it on this Service", async (
     webOrigin,
     port,
     relayPort: await relayPort(),
-    outbound: lark.outbound,
+    outbound: (request) =>
+      request.url.includes("larksuite.com") ? lark.outbound(request) : github.outbound(request),
     bindings: { SIGO_LARK_ENABLED: "true" },
   });
   try {
@@ -98,6 +101,38 @@ test("Sign in with a Workspace address and remember it on this Service", async (
     await expect(desktop.getByText("Sigo Desktop is signed in", { exact: false })).toBeVisible();
     await desktop.evaluate(() => localStorage.clear());
     await desktop.close();
+    const existing = await context.newPage();
+    await routeGitHub(existing, github);
+    await existing.goto(home);
+    await existing.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(existing.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await existing.evaluate(() => localStorage.clear());
+    const existingProof = createDesktopPkce();
+    const existingRequest = z
+      .object({ browserUrl: z.url(), requestId: z.string() })
+      .parse(await (await post("", { version: 1, challenge: existingProof.challenge })).json());
+    lark.setUser("ou_existing");
+    await existing.goto(existingRequest.browserUrl);
+    const existingLark = existing.getByRole("button", { name: "Continue with Lark" });
+    await existingLark.click();
+    await existing.getByLabel("Workspace address").fill("acme");
+    await existingLark.click();
+    await existing.getByRole("button", { name: "I already use Sigo" }).click();
+    await existing.getByRole("button", { name: "Continue with GitHub" }).click();
+    await existing.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+    const existingClaim = await post(`/${existingRequest.requestId}/claim`, {
+      verifier: existingProof.verifier,
+    });
+    expect(await existingClaim.json()).toMatchObject({
+      state: "claimed",
+      account: { name: "Ada Lovelace" },
+    });
+    expect(
+      (await post(`/${existingRequest.requestId}/confirm`, { verifier: existingProof.verifier }))
+        .status,
+    ).toBe(200);
+    await existing.evaluate(() => localStorage.clear());
+    await existing.close();
     const cli = await context.newPage();
     const cliPath = "/v1/cli/sign-in-requests";
     const cliProof = createDesktopPkce();

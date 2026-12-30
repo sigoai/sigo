@@ -102,7 +102,7 @@ pub use workspaces::{
     WORKSPACE_SYNC_MISMATCH_CLOSE_CODE, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
     Workspace, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceMember, WorkspaceMutateInput,
     WorkspacePullOutput, WorkspaceQueryInput, WorkspaceRecoveryStatus, WorkspaceRole,
-    WorkspaceSnapshotCollection, WorkspaceSyncEvent,
+    WorkspaceSnapshotCollection, WorkspaceSyncEvent, WorkspaceVerification,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);

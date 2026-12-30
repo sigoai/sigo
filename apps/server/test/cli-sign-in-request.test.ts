@@ -128,7 +128,7 @@ test("CLI browser approval on a Lark-enabled Service requires the displayed Acco
       await (await post(service, "", { version: 1, challenge })).json(),
     );
     const browser = new URL(browserUrl);
-    const redirect = await service.fetch(browser.pathname + browser.search, { redirect: "manual" });
+    const redirect = await service.fetch(browser.pathname + browser.search);
     const target = new URL(z.url().parse(redirect.headers.get("location")));
     expect(target.origin).toBe(service.webOrigin);
     expect(target.searchParams.get("cli_request")).toBe(requestId);
