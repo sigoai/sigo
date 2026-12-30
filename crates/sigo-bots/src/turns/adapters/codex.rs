@@ -207,6 +207,8 @@ pub(super) fn build_codex_args(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
     use super::*;
 
     fn without_restrictions(mut args: Vec<String>) -> Vec<String> {
@@ -412,7 +414,10 @@ mod tests {
         let few = Prompt::from("Costs $five, [$x](/s/SKILL.md)");
         assert_eq!(prompt_text(&few), "Costs $five, [$x](/s/SKILL.md)\n");
 
-        let many: String = (0..6_500).map(|n| format!("$a{n} ")).collect();
+        let mut many = String::new();
+        for n in 0..6_500 {
+            write!(many, "$a{n} ").unwrap();
+        }
         for named in [many, format!("[$x](/{})", "x".repeat(200_000))] {
             let prompt = Prompt::from(named.as_str());
             let model = "default".parse().unwrap();
