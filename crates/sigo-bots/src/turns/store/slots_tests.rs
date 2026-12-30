@@ -227,3 +227,44 @@ async fn a_routine_hit_takes_no_slot_while_a_turn_waits() {
     assert!(bench.hit_gets_a_turn().await);
     bench.close().await;
 }
+
+impl Bench {
+    /// The owner presses `Retry` on the card of a turn that failed in `side`. The status of the
+    /// turn that repeats it.
+    async fn retries(&self, side: &str, turn: &str) -> String {
+        let input = InsertQuietTurnInput {
+            bot_id: self.bot.clone(),
+            side: Some(side.parse().unwrap()),
+            turn_id: turn.parse().unwrap(),
+            operation_id: format!("op_{turn}").parse().unwrap(),
+            kind: "user".to_owned(),
+            prompt_text: "Again".to_owned(),
+            tainted: false,
+            only_when_idle: false,
+            now_ms: 2_005,
+        };
+        match self.store.insert_quiet_turn(input).await.unwrap() {
+            QuietTurnOutcome::Inserted(turn) => turn.status,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_retry_waits_for_the_running_turn_of_its_conversation_and_holds_up_no_other() {
+    let bench = Bench::new().await;
+    assert_eq!(bench.says("side_1", "turn_1", true).await, "running");
+    assert_eq!(bench.retries("side_1", "turn_retry").await, "queued");
+    assert_eq!(bench.retries("side_1", "turn_more").await, "queued");
+    // Two slots are free, and none of them is for a second turn of this conversation.
+    assert_eq!(bench.starts().await, Vec::<String>::new());
+    // Another conversation takes one of them at once: nothing that could start goes before it.
+    assert_eq!(bench.says("side_2", "turn_2", true).await, "running");
+    // The turns of the conversation start one after the other, in the order they arrived.
+    bench.ends("turn_1").await;
+    assert_eq!(bench.starts().await, ["turn_retry"]);
+    assert_eq!(bench.starts().await, Vec::<String>::new());
+    bench.ends("turn_retry").await;
+    assert_eq!(bench.starts().await, ["turn_more"]);
+    bench.close().await;
+}

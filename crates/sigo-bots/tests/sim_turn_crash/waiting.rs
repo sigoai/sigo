@@ -122,3 +122,41 @@ async fn waiting_turns_keep_their_place_across_a_crash() {
     driver.assert_one_running_turn_in_each_conversation();
     driver.assert_one_conversation_for_each_operation();
 }
+
+/// Invariant 9 across a crash. A conversation has a turn that runs and a second one behind it when
+/// the process dies: a retry of the owner in a Side conversation, and a later message in an
+/// Outside one, whose turn goes back into the line.
+#[tokio::test]
+async fn two_waiting_turns_of_one_conversation_never_start_together() {
+    let driver = SimDriver::new().await;
+    driver.seed_running_turn("side_a", "turn_first", true);
+    driver.seed_running_turn("side_a", "turn_retry", false);
+    driver.seed_outside_turn("room_b", "turn_room");
+    driver
+        .inspect
+        .execute(
+            "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status,
+                tainted, started_at)
+             VALUES ('turn_later', ?1, 'room_b', 'op_turn_later', 'user', 'queued', 1, ?2)",
+            rusqlite::params![BOT_ID, BASE_NOW],
+        )
+        .unwrap();
+    driver.waits("turn_retry");
+    // A slot is free, and both turns that wait have a running one before them.
+    assert_eq!(driver.start_waiting().await, NONE);
+    driver.assert_one_running_turn_in_each_conversation();
+
+    driver
+        .turn_store
+        .reconcile_on_startup(BASE_NOW + 1, "Sim Mac")
+        .await
+        .unwrap();
+    assert_eq!(
+        driver.turns_with("queued"),
+        ["turn_retry", "turn_room", "turn_later"]
+    );
+    assert_eq!(driver.start_waiting().await, ["turn_retry", "turn_room"]);
+    driver.assert_one_running_turn_in_each_conversation();
+    assert_eq!(driver.start_waiting().await, NONE);
+    assert_eq!(driver.turns_with("queued"), ["turn_later"]);
+}
