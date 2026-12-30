@@ -19457,7 +19457,21 @@
         "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with I already use Sigo"
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with I already use Sigo",
+      "exceptions": [
+        {
+          "state": { "state": "link|cancelled|failed|expired" },
+          "what": "Reusable Invite links show Sign in to continue without an inviter name",
+          "reason": "The public Invite link preview does not identify an inviter",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": { "state": "link|cancelled|failed|expired|mismatch|choice|existing|conflict" },
+          "what": "The heading uses the shared Web sign-in brand mark",
+          "reason": "The account pages share the Sigo mark used on WebPair",
+          "ticket": "SIGO-1560"
+        }
+      ]
     },
     {
       "board": "WebLarkNarrow",
@@ -19469,7 +19483,21 @@
         "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with Create account"
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with Create account",
+      "exceptions": [
+        {
+          "state": { "state": "link|cancelled|failed|expired" },
+          "what": "Reusable Invite links show Sign in to continue without an inviter name",
+          "reason": "The public Invite link preview does not identify an inviter",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": { "state": "link|cancelled|failed|expired|mismatch|choice|existing|conflict" },
+          "what": "The heading uses the shared Web sign-in brand mark",
+          "reason": "The account pages share the Sigo mark used on WebPair",
+          "ticket": "SIGO-1560"
+        }
+      ]
     },
     {
       "board": "IOSLarkLogin",

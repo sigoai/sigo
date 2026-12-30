@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=login / link / cancelled / address / remembered / checking / unknown / unavailable / limited / offline / mismatch / failed / expired / choice / suggest / existing / conflict / desktop / approve / cli | web | partial | 0 |
+| state=login / link / cancelled / address / remembered / checking / unknown / unavailable / limited / offline / mismatch / failed / expired / choice / suggest / existing / conflict / desktop / approve / cli | web | partial | 2 |
 
 State screenshots (run `pnpm design:render WebLarkNarrow` into `docs/design/export/WebLarkNarrow/`, 2×, not committed):
 
