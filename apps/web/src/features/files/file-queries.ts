@@ -8,7 +8,7 @@ import {
   type FilesOpenFileRootReply,
 } from "@sigo/files/client";
 import { isSensitiveFilePath, type FilesWatchEvent } from "@sigo/files/contract";
-import { useFilesChannelState } from "@sigo/files/headless";
+import { invalidateFileReads, useFilesChannelState } from "@sigo/files/headless";
 import { useStore } from "@sigo/state/react";
 import { queryOptions, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -104,8 +104,7 @@ export function refreshChanged(
   root: string,
   event: Pick<FilesWatchEvent, "files" | "overflow" | "gitMetaChanged">,
 ): void {
-  const refresh = (queryKey: readonly unknown[]) =>
-    void queryClient.invalidateQueries({ queryKey });
+  const refresh = (queryKey: readonly unknown[]) => invalidateFileReads(queryClient, queryKey);
   // A commit changes no file, but every diff, and whether a file has one.
   if (event.overflow || event.gitMetaChanged) {
     refresh(filesReadRootPrefixKey(files.key, root));
@@ -152,10 +151,7 @@ export function useLiveRoot(
           filesReadRootPrefixKey(files.key, root),
           filesDiffRootPrefixKey(files.key, root),
         ])
-          void queryClient.invalidateQueries({
-            queryKey,
-            predicate: ({ state }) => state.dataUpdatedAt > 0 && state.dataUpdatedAt < began,
-          });
+          invalidateFileReads(queryClient, queryKey, began);
       })
       .catch((error: unknown) => {
         // A folder that cannot be watched still shows what was read.
