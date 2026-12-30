@@ -589,7 +589,12 @@ test.describe("Bot conversations", () => {
       );
 
     // The Main conversation can be neither renamed, archived nor deleted, so it has no menu.
-    await row(page, "Main conversation").click({ button: "right" });
+    // Its row leaves the right click to the browser, so no menu can still be on its way.
+    expect(
+      await row(page, "Main conversation").evaluate((node) =>
+        node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      ),
+    ).toBe(true);
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     // In the list the menu opens with a right click, and the row is the field.

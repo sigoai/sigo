@@ -177,13 +177,15 @@ test.describe("A Bot conversation that waits for its turn", () => {
     expect(
       await line(page).evaluate(
         (node) =>
-          node.previousElementSibling?.querySelector('[data-slot="bot-user-message"]') !== null,
+          node.previousElementSibling?.querySelector('[data-slot="bot-user-message"]') != null,
       ),
     ).toBe(true);
     await expect(field(page)).toBeEditable();
     await expect(field(page)).toHaveValue("");
     // The computer says so, and counts what holds the slots. The turn was neither refused nor started.
-    const waits = async () => (await bot.list()).find(({ id }) => id === sideId)?.waitingTurn;
+    const waitOf = async (conversationId: string) =>
+      (await bot.list()).find(({ id }) => id === conversationId)?.waitingTurn;
+    const waits = () => waitOf(sideId);
     expect(await waits()).toMatchObject({ busyOwnerConversations: 3, busyOutsideConversations: 0 });
     expect(started(["rule for refunds"])).toEqual([]);
     await recordDesignShot(page, {
@@ -223,7 +225,9 @@ test.describe("A Bot conversation that waits for its turn", () => {
     await answer("Main question", "Main answer.");
     await expect.poll(() => bot.transcript(bot.main)).toContain("Main answer.");
     // A conversation that came later waits behind this one.
-    await bot.open("Delta topic");
+    const { conversationId: deltaId } = await bot.open("Delta topic");
+    // The computer said that it waits, so its turn did not start and will not before a slot is free.
+    await expect.poll(() => waitOf(deltaId)).toMatchObject({ busyOwnerConversations: 3 });
     expect(started(["rule for refunds", "Delta topic"])).toEqual([]);
 
     // A slot is free: the turn that waited longest starts, and its line is gone without a reload.
@@ -231,6 +235,7 @@ test.describe("A Bot conversation that waits for its turn", () => {
     await expect.poll(() => started(["rule for refunds"])).toEqual(["rule for refunds"]);
     await expect(line(page)).toHaveCount(0);
     expect(await waits()).toBeUndefined();
+    expect(await waitOf(deltaId)).toBeDefined();
     expect(started(["Delta topic"])).toEqual([]);
     await answer("rule for refunds", "The rule is written down.");
     await expect(said(page)).toHaveText("The rule is written down.");
