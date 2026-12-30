@@ -153,7 +153,11 @@ export async function deploy(
     env === "production" ? production.deployments : await readDeployments(env, token);
   if (!deployments && targets.length < TARGETS.length)
     throw new Error(`The first ${env} release has to include the Service and Web`);
-  await requireWorkspaceDrills(sha, token);
+  if (authorization.plan.skipWorkspaceDrillsFor === sha) {
+    summary(`- Manual release exception for ${sha} in ${env}: Workspace recovery drills skipped.`);
+  } else {
+    await requireWorkspaceDrills(sha, token);
+  }
   const record = await prepareRollbackRecord(env, deployments, token);
   if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
     await recordProduction(env, { schema: 3, shas: production.snapshot.shas, deployments });
