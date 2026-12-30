@@ -59,7 +59,7 @@ const WORKSPACE_HOME = [
   /^apps\/server\/src\/workspace-file(?:s|-archive|-archive-worker)\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
   /^apps\/server\/src\/workspace-(?:admission|barrier|ledger|recovery|recovery-notice|route-schema)\.ts$/,
-  /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair|-pause)\.ts$/,
+  /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair|-pause|-lark)\.ts$/,
   /^apps\/server\/src\/lark-verification\.ts$/,
   /^apps\/server\/src\/workspace-operator(?:-workflow|-schema)?\.ts$/,
   /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,

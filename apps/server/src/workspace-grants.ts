@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
-import { changeVerification, reconcileLark } from "./lark-verification.ts";
+import { changeVerification, reconcileLark } from "./workspace-grant-lark.ts";
 import { accounts } from "./schema.ts";
 import { WorkspaceBarrier } from "./workspace-barrier.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";

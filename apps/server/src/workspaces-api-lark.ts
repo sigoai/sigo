@@ -1,28 +1,19 @@
 import {
-  DESKTOP_WEB_SURFACE_ORIGIN,
   LARK_AUTHORIZE_PATH,
   LARK_CALLBACK_PATH,
   LARK_LOGIN_PATH,
   LARK_DECISION_PATH,
   larkProofSchema,
-  larkConfirmSchema,
-  larkCredentialsSchema,
 } from "@sigo/accounts/contract";
 import {
   authenticateForPolicy,
-  cancelLarkSetup,
-  confirmLarkSetup,
+  configuredProviders,
   finishLark,
   decideLark,
-  larkApp,
-  larkSetupStatus,
   launchLark,
   readJsonBody,
-  replaceLarkSecret,
-  restartLarkSetup,
   ANY_ACCOUNT_CREDENTIAL,
   SESSION_OR_JWT_CREDENTIAL,
-  startLarkSetup,
   startLarkLogin,
   WebCors,
   type AccountService,
@@ -30,19 +21,20 @@ import {
 } from "@sigo/accounts/server";
 import {
   invitationTokenSchema,
+  larkChangesSchema,
+  larkChangeSchema,
   workspaceAddressSchema,
   workspaceIdSchema,
 } from "@sigo/workspaces/contract";
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
 import {
   claimWorkspaceAddress,
-  workspaceAddress,
   larkAddressTarget,
   larkTarget,
   findWorkspace,
   liveOwnedWorkspaceExists,
 } from "@sigo/workspaces/server";
-import { and, eq, isNull, notExists, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import type { ApiEnv } from "./api.ts";
@@ -51,17 +43,20 @@ import {
   enableVerification,
   verificationReview,
   verificationAccess,
-  verificationTarget,
+  memberVerificationTarget,
   reconcileMember,
 } from "./lark-verification.ts";
-import { larkSignInTargets } from "./workspaces-api-lark-methods.ts";
+import { joinCompany, verificationTarget } from "./workspaces-api-lark-admission.ts";
+import { larkRisk, larkSignInTargets } from "./workspaces-api-lark-methods.ts";
+import { settings } from "./workspaces-api-lark-settings.ts";
 import { PREFLIGHT, rateLimitedResponse } from "./workspaces-api-shared.ts";
 
-interface Context {
+export interface Context {
   request: Request;
   url: URL;
   env: ApiEnv;
   accounts: AccountService;
+  workspaceEntitlement: import("@sigo/workspaces/server").WorkspaceEntitlement;
   config: AccountServiceConfig;
   db: Database;
 }
@@ -72,7 +67,9 @@ const unavailable = () => new Response(null, { status: 404 });
 
 export async function handleLark(context: Context): Promise<Response | undefined> {
   const { request, url, env, accounts, config, db } = context;
-  const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification|\/address)?$/.exec(url.pathname);
+  const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification|\/changes|\/address)?$/.exec(
+    url.pathname,
+  );
   const access = url.pathname === "/v1/lark/access";
   const verify = url.pathname === "/v1/lark/verify";
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
@@ -129,8 +126,11 @@ export async function handleLark(context: Context): Promise<Response | undefined
     return !!row;
   };
   const verified = async (target: string, accountId: string) => {
-    if (await verificationTarget(db, target, accountId))
+    if (await memberVerificationTarget(db, target, accountId)) {
       await reconcileMember(env, target, accountId, Date.now());
+    } else {
+      await joinCompany(env, db, target, accountId, context.workspaceEntitlement);
+    }
   };
   if (login) {
     if (request.method !== "POST") return unavailable();
@@ -205,7 +205,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       const account = await accounts.authenticateAppSession(request);
       if (!account) return cors.apply(request, unavailable());
       const { workspaceId, browser } = verification.data;
-      const connection = await verificationTarget(db, workspaceId, account);
+      const connection = await verificationTarget(db, workspaceId);
       const result =
         connection && (await startLarkLogin(db, config, workspaceId, connection, browser, account));
       return cors.apply(request, result ? json(result) : unavailable());
@@ -265,6 +265,61 @@ export async function handleLark(context: Context): Promise<Response | undefined
   if (!result.ok || !id.success) return unavailable();
   const owner = result.account.accountId;
   if (!(await stillOwner(owner, id.data))) return cors.apply(request, unavailable());
+  if (match?.[2] === "/changes") {
+    if (request.method === "GET") {
+      const [row] = await db.select().from(bindings).where(eq(bindings.workspaceId, id.data));
+      return cors.apply(
+        request,
+        row
+          ? json(
+              larkChangesSchema.parse({
+                connection: row.connectionId,
+                enabled: row.enabledAt !== null,
+                atRisk: (await db.all(larkRisk(row.connectionId, configuredProviders(config))))
+                  .length,
+                removeAt: row.removeAt,
+              }),
+            )
+          : unavailable(),
+      );
+    }
+    if (request.method !== "POST") return unavailable();
+    const input = larkChangeSchema.safeParse(await readJsonBody(request, 1024));
+    if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
+    const change = input.data;
+    if (change.action !== "disable") {
+      const now = Date.now();
+      const removeAt = change.action === "remove" ? now + 7 * 86400000 : null;
+      const guard =
+        change.action === "remove"
+          ? and(
+              isNull(bindings.removeAt),
+              sql`(select count(*) from (${larkRisk(change.connection, configuredProviders(config))}))=${change.atRisk}`,
+            )
+          : and(eq(bindings.removeAt, change.removeAt), sql`${bindings.removeAt}>${now}`);
+      const [saved] = await db
+        .update(bindings)
+        .set({ removeAt })
+        .where(
+          and(
+            eq(bindings.workspaceId, id.data),
+            eq(bindings.connectionId, change.connection),
+            liveOwnedWorkspaceExists(db, id.data, owner),
+            guard,
+          ),
+        )
+        .returning({ removeAt: bindings.removeAt });
+      return cors.apply(request, saved ? json(saved) : json({ error: "review_changed" }, 409));
+    }
+    const saved = await env.WORKSPACE_GRANTS.getByName(id.data).verifyLark(id.data, {
+      owner,
+      ...change,
+    });
+    return cors.apply(
+      request,
+      saved ? json({ saved: true }) : json({ error: "review_changed" }, 409),
+    );
+  }
   if (match?.[2] === "/address") {
     if (request.method !== "PUT") return unavailable();
     const input = z
@@ -280,6 +335,18 @@ export async function handleLark(context: Context): Promise<Response | undefined
       const review = await verificationReview(db, id.data);
       return cors.apply(request, review ? json(review) : unavailable());
     }
+    if (request.method === "PATCH") {
+      const input = z
+        .strictObject({ autoJoin: z.boolean() })
+        .safeParse(await readJsonBody(request, 1024));
+      if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
+      const saved = await env.WORKSPACE_GRANTS.getByName(id.data).verifyLark(id.data, {
+        owner,
+        autoJoin: input.data.autoJoin,
+      });
+      const review = saved && (await verificationReview(db, id.data));
+      return cors.apply(request, review ? json(review) : json({ error: "review_changed" }, 409));
+    }
     if (request.method !== "PUT") return unavailable();
     const input = z
       .strictObject({ pending: z.array(z.string().min(1)) })
@@ -289,87 +356,4 @@ export async function handleLark(context: Context): Promise<Response | undefined
     return cors.apply(request, saved ? json(saved) : json({ error: "review_changed" }, 409));
   }
   return cors.apply(request, await settings(context, owner, id.data));
-}
-
-async function settings(
-  { request, url, db, config, accounts }: Context,
-  owner: string,
-  target: string,
-) {
-  const attempt = z.uuid().safeParse(url.searchParams.get("attempt"));
-  if (
-    url.searchParams.has("attempt") &&
-    (!attempt.success || url.searchParams.getAll("attempt").length !== 1)
-  )
-    return json({ error: "invalid_request" }, 400);
-  if (request.method === "DELETE" && attempt.success) {
-    await cancelLarkSetup(db, owner, target, attempt.data);
-    return json({ cancelled: true });
-  }
-  if (request.method === "GET" && attempt.success)
-    return json(await larkSetupStatus(db, owner, target, attempt.data));
-  const binding = db
-    .select({ id: bindings.connectionId })
-    .from(bindings)
-    .where(eq(bindings.workspaceId, target));
-  const [row] = await binding;
-  if (request.method === "GET") {
-    const callback = new URL(LARK_CALLBACK_PATH, config.serviceOrigin).href;
-    const address = await workspaceAddress(db, target);
-    return json({
-      callback,
-      app: row ? await larkApp(db, row.id) : null,
-      ...(address && { address }),
-    });
-  }
-  const data = await readJsonBody(request, 2048);
-  const owned = liveOwnedWorkspaceExists(db, target, owner);
-  if (request.method === "PATCH" && row) {
-    const parsed = larkCredentialsSchema.pick({ secret: true }).safeParse(data);
-    if (!parsed.success) return json({ error: "invalid_request" }, 400);
-    const error = await replaceLarkSecret(db, config.secret, row.id, parsed.data.secret, owned);
-    return error ? json({ error }, 400) : json({ saved: true });
-  }
-  if (row) return json({ error: "already_connected" }, 409);
-  if (request.method !== "POST" && request.method !== "PUT") return unavailable();
-  const recent = await accounts.authenticateRecentAppSession(request);
-  if (recent?.accountId !== owner) return json({ error: "sign_in_again" }, 403);
-  if (request.method === "POST") {
-    const previous = z.strictObject({ attempt: z.uuid() }).safeParse(data);
-    if (previous.success) {
-      const result = await restartLarkSetup(db, config, owner, target, previous.data.attempt);
-      return typeof result === "string" ? json({ error: result }, 409) : json(result);
-    }
-    const parsed = larkCredentialsSchema.safeParse(data);
-    if (!parsed.success) return json({ error: "invalid_request" }, 400);
-    const client = request.headers.get("origin") === DESKTOP_WEB_SURFACE_ORIGIN ? "desktop" : "web";
-    const result = await startLarkSetup(db, config, owner, target, client, parsed.data);
-    return typeof result === "string" ? json({ error: result }, 400) : json(result);
-  }
-  if (request.method === "PUT") {
-    const parsed = larkConfirmSchema.safeParse(data);
-    if (!parsed.success) return json({ error: "invalid_request" }, 400);
-    const { attempt, company } = parsed.data;
-    const error = await confirmLarkSetup(
-      db,
-      owner,
-      target,
-      attempt,
-      company,
-      sql`(${owned} and ${notExists(binding)} and ${recent.guard})`,
-      (guard) =>
-        db.insert(bindings).select(
-          db
-            .select({
-              workspaceId: workspaces.id,
-              enabledAt: sql<null>`NULL`.as("enabled_at"),
-              connectionId: sql<string>`${attempt}`.as("connection_id"),
-            })
-            .from(workspaces)
-            .where(sql`${workspaces.id} = ${target} and ${guard}`),
-        ),
-    );
-    return error ? json({ error }, 409) : json({ saved: true });
-  }
-  return unavailable();
 }

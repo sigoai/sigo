@@ -24,6 +24,7 @@ const VIA_LABEL: Record<WorkspaceMemberVia, string> = {
   link: "via invite link",
   request: "via request",
   transfer: "via ownership transfer",
+  lark: "automatically with Lark",
 };
 
 function rank(member: WorkspaceMember): number {
@@ -169,6 +170,7 @@ function formatJoinedEvent(
   subject: string,
   actor: string | null,
 ): string {
+  if (event.via === "lark") return `${subject} joined automatically with Lark`;
   if (event.via === "created") return `${subject} created the Workspace`;
   const asGuest = event.role === "guest" ? " as a Guest" : "";
   if (event.via === "link") return `${subject} joined${asGuest} via invite link`;

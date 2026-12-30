@@ -18,17 +18,23 @@ const method: z.ZodObject<{
   company: z.string().optional(),
   impacts: z.array(target),
 });
+const ending: z.ZodObject<{ name: z.ZodString; removeAt: z.ZodNumber }> = z.object({
+  name: z.string(),
+  removeAt: z.int(),
+});
 export const signInMethodsSchema: z.ZodObject<{
   methods: z.ZodArray<typeof method>;
   available: z.ZodArray<typeof accountProviderSchema>;
   lark: z.ZodArray<typeof target>;
   fresh: z.ZodBoolean;
+  ending: z.ZodOptional<z.ZodArray<typeof ending>>;
   larkAddress: z.ZodOptional<z.ZodBoolean>;
 }> = z.object({
   methods: z.array(method),
   available: z.array(accountProviderSchema),
   lark: z.array(target),
   fresh: z.boolean(),
+  ending: z.array(ending).optional(),
   larkAddress: z.boolean().optional(),
 });
 export type SignInMethodsList = z.infer<typeof signInMethodsSchema>;

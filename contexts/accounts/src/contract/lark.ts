@@ -37,6 +37,7 @@ export const larkFailureSchema: z.ZodEnum<{
   cancelled: "cancelled";
   expired: "expired";
   failed: "failed";
+  wrong_company: "wrong_company";
   identity_taken: "identity_taken";
   sign_in_again: "sign_in_again";
 }> = z.enum([
@@ -48,6 +49,7 @@ export const larkFailureSchema: z.ZodEnum<{
   "cancelled",
   "expired",
   "failed",
+  "wrong_company",
   "identity_taken",
   "sign_in_again",
 ]);
@@ -65,3 +67,10 @@ export const larkStatusSchema: z.ZodObject<{
 export const LARK_LOGIN_PATH = "/v1/lark/login";
 export const LARK_DECISION_PATH = "/v1/lark/decision";
 export const larkProofSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+export const larkReplacementSchema: z.ZodObject<
+  typeof larkCredentialsSchema.shape & { replace: z.ZodUUID }
+> = larkCredentialsSchema.extend({ replace: z.uuid() });
+export const larkReplacementConfirmSchema: z.ZodObject<
+  typeof larkConfirmSchema.shape & { replace: z.ZodUUID }
+> = larkConfirmSchema.extend({ replace: z.uuid() });

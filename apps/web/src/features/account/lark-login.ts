@@ -32,6 +32,7 @@ const flow = z.object({
     ])
     .optional(),
   linkAttempt: larkProofSchema.optional(),
+  existingLark: z.boolean().optional(),
 });
 export type LarkResult =
   | z.infer<typeof result>
@@ -130,7 +131,15 @@ export async function launchLark(
 export function saveLarkResult(service: URL, hash: string) {
   const saved = read(service);
   const params = new URLSearchParams(hash);
-  if (!saved || !params.has("lark") || saved.result) return;
+  if (!saved || !params.has("lark")) return;
+  if (saved.existingLark) {
+    sessionStorage.setItem(
+      key(service),
+      JSON.stringify({ ...saved, existingLark: false, result: { lark: "failed" } }),
+    );
+    return saved.path;
+  }
+  if (saved.result) return;
   const parsed = result.safeParse(Object.fromEntries(params));
   sessionStorage.setItem(
     key(service),
@@ -150,6 +159,16 @@ export function larkAddressFlow(service: URL, path?: string) {
   return saved?.address && saved.result ? { ...saved.address, result: saved.result } : undefined;
 }
 
+export async function linkWithExistingLark(service: URL, address: string) {
+  const saved = read(service);
+  if (saved?.result?.lark !== "choice") throw new Error("expired");
+  const response = await post(service, LARK_LOGIN_PATH, { address, browser: randomProof() });
+  const url = new URL(larkLaunchSchema.parse(response).launch);
+  if (url.origin !== service.origin) throw new Error("failed");
+  sessionStorage.setItem(key(service), JSON.stringify({ ...saved, existingLark: true }));
+  return url.href;
+}
+
 export function linkLark(service: URL, url: URL) {
   const saved = read(service);
   if (saved?.result?.lark !== "choice") throw new Error("expired");
@@ -163,14 +182,20 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
   const saved = read(service);
   const params = new URLSearchParams(hash);
   const attempt = params.get("linkAttempt");
-  if (saved?.address && !attempt && !saved.linkAttempt) {
+  const existingLark =
+    saved?.existingLark && workspaceIdSchema.safeParse(params.get("workspace")).success;
+  if (saved?.address && !attempt && !saved.linkAttempt && !existingLark) {
     clearLark(service);
     const workspace = workspaceIdSchema.safeParse(params.get("workspace"));
     if (!workspace.success) return;
     rememberLarkAddress(service, saved.address);
     return workspace.data;
   }
-  if (!attempt || saved?.linkAttempt !== attempt || saved.result?.lark !== "choice") {
+  if (
+    !saved ||
+    (!existingLark && (!attempt || saved.linkAttempt !== attempt)) ||
+    saved.result?.lark !== "choice"
+  ) {
     clearLark(service);
     return;
   }

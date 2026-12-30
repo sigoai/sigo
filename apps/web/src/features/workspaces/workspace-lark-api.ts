@@ -88,6 +88,8 @@ export async function cancelLark(transport: AccountTransport, id: string, attemp
 }
 
 export const larkMessages: Record<LarkFailure | "offline", string> = {
+  wrong_company:
+    "This app belongs to another company. Use an app from the same company and try again.",
   bad_id: "Lark could not find this app. Check the App ID in Lark.",
   bad_secret: "Lark rejected this App Secret. Copy the current one from Lark and try again.",
   callback: "Lark needs the redirect URL. Add it in Lark, wait a minute and try again.",

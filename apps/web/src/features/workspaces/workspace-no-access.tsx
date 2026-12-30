@@ -25,6 +25,7 @@ import {
 import { useAccountScope } from "../account/account-transport.ts";
 import { useSignOut } from "../account/sign-out.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { useLarkVerification } from "./workspace-lark-verification.tsx";
 
 // DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
 // - `request`: non-member opens a link to a Workspace / Task / Document / Design without disclosing Workspace or item names.
@@ -33,6 +34,8 @@ import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 
 function requestAccessErrorMessage(error: unknown): string {
   switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.larkVerificationRequired:
+      return "Verify your company in Lark before requesting access.";
     case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
       return "You can only request access to this Workspace once every 24 hours.";
     case WORKSPACE_ERROR_CODES.notFound:
@@ -93,6 +96,7 @@ export interface WorkspaceNoAccessRequestCardProps {
   readonly viewerEmail: string | undefined;
   readonly message: string;
   readonly submitting: boolean;
+  readonly verification?: string;
   readonly withdrawing: boolean;
   readonly switching: boolean;
   readonly error: string | undefined;
@@ -108,6 +112,7 @@ export function WorkspaceNoAccessRequestCard({
   viewerEmail,
   message,
   submitting,
+  verification,
   withdrawing,
   switching,
   error,
@@ -200,7 +205,7 @@ export function WorkspaceNoAccessRequestCard({
                   loading={submitting}
                   className="h-8.5 rounded-capsule px-4.5 font-semibold"
                 >
-                  Request access
+                  {verification ?? "Request access"}
                 </Button>
               </form>
               {viewerEmail && (
@@ -243,6 +248,12 @@ export function WorkspaceNoAccessRequest({
 
   const status = useAccessRequestStatus(api, target);
   const createRequest = useCreateAccessRequest(api);
+  const verification = useLarkVerification("workspaceId" in target ? target.workspaceId : "");
+  const verify =
+    "workspaceId" in target &&
+    (workspaceErrorCode(createRequest.error) === WORKSPACE_ERROR_CODES.larkVerificationRequired ||
+      verification.choice ||
+      (verification.result && verification.result.lark !== "verified"));
   const withdrawRequest = useWithdrawAccessRequest(api);
 
   const [message, setMessage] = useState("");
@@ -284,6 +295,10 @@ export function WorkspaceNoAccessRequest({
 
   function handleSubmit() {
     setError(undefined);
+    if (verify) {
+      verification.action.mutate();
+      return;
+    }
     const trimmed = message.trim();
     createRequest.mutate(
       { target, ...(trimmed.length > 0 && { message: trimmed }) },
@@ -348,10 +363,17 @@ export function WorkspaceNoAccessRequest({
       state={pendingRequestId ? "pending" : "request"}
       viewerEmail={viewerEmail}
       message={message}
-      submitting={createRequest.isPending}
+      submitting={createRequest.isPending || verification.action.isPending}
+      {...(verify && {
+        verification: verification.choice ? "Link Lark and verify" : "Continue with Lark",
+      })}
       withdrawing={withdrawRequest.isPending}
       switching={switchAccount.isPending}
-      error={error}
+      error={
+        verification.action.isError
+          ? "Could not verify with Lark. Try again or ask the Owner to check the app."
+          : error
+      }
       onMessageChange={setMessage}
       onSubmit={handleSubmit}
       onWithdraw={handleWithdraw}

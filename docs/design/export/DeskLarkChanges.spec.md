@@ -23,12 +23,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=turnOff / turnedOff | desktop | not-started | 0 |
-| platform=desktop, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | desktop | not-started | 0 |
-| platform=desktop, state=remove / noneAtRisk / scheduled / removed / failed | desktop | not-started | 0 |
-| platform=web, state=turnOff / turnedOff | web | not-started | 0 |
-| platform=web, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | web | not-started | 0 |
-| platform=web, state=remove / noneAtRisk / scheduled / removed / failed | web | not-started | 0 |
+| platform=desktop, state=turnOff / turnedOff | desktop | partial | 1 |
+| platform=desktop, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | desktop | partial | 1 |
+| platform=desktop, state=remove / noneAtRisk / scheduled / removed / failed | desktop | partial | 1 |
+| platform=web, state=turnOff / turnedOff | web | partial | 1 |
+| platform=web, state=replace / testing / wrongCompany / replaceFailed / confirm / replaced | web | partial | 1 |
+| platform=web, state=remove / noneAtRisk / scheduled / removed / failed | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskLarkChanges` into `docs/design/export/DeskLarkChanges/`, 2×, not committed):
 

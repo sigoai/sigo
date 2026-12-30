@@ -71,6 +71,7 @@ export const workspaceMemberships: Table<
     role: NotNull<Text<"role">>;
     paused: HasDefault<NotNull<Int<"paused">>>;
     verifiedAt: Int<"verified_at">;
+    verificationDeadline: Int<"verification_deadline">;
     joinedAt: NotNull<Int<"joined_at">>;
     invitedBy: Text<"invited_by">;
     via: NotNull<Text<"via">>;
@@ -82,6 +83,7 @@ export const workspaceMemberships: Table<
     accountId: text("account_id").notNull(),
     role: text("role").notNull(),
     verifiedAt: integer("verified_at"),
+    verificationDeadline: integer("verification_deadline"),
     paused: integer("paused").notNull().default(0),
     joinedAt: integer("joined_at").notNull(),
     invitedBy: text("invited_by"),
@@ -96,7 +98,7 @@ export const workspaceMemberships: Table<
     check("workspace_memberships_role_check", sql`role in ('owner', 'member', 'guest')`),
     check(
       "workspace_memberships_via_check",
-      sql`via in ('created', 'invitation', 'link', 'request', 'transfer')`,
+      sql`via in ('created', 'invitation', 'link', 'request', 'transfer', 'lark')`,
     ),
   ],
 );

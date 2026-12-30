@@ -8,7 +8,7 @@ import {
   returnPathFor,
   saveReturnPath,
 } from "./account-session.ts";
-import { launchLark, linkLark } from "./lark-login.ts";
+import { launchLark, linkLark, linkWithExistingLark } from "./lark-login.ts";
 
 // Account session cache (SIGO-118 A1): the workbench has no active session subscriber, so the cache must not be garbage-collected while idle;
 // otherwise every navigation after a few minutes idle would block on re-fetching the session, and a single fetch failure would replace the whole page with a route error state, unmounting the sidebar and terminal streams.
@@ -155,5 +155,45 @@ test("an address link conflict preserves the destination for switching accounts"
     }),
   ).rejects.toMatchObject({
     options: { to: "/login", search: { service: SERVICE.origin, redirect: protectedPath } },
+  });
+});
+
+test("A second Workspace can authenticate the existing Account before linking the new app", async () => {
+  await expect(addressCallback(protectedPath, choice)).rejects.toMatchObject({
+    options: { to: "/login" },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        attempt: crypto.randomUUID(),
+        launch: SERVICE.origin + "/v1/lark/authorize",
+        name: "Books",
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({}, { headers: { "set-auth-token": "existing" } }))
+    .mockResolvedValueOnce(Response.json({ linked: true, workspace: crypto.randomUUID() }));
+  vi.stubGlobal("fetch", fetch);
+  saveReturnPath(SERVICE, protectedPath);
+  await linkWithExistingLark(SERVICE, "books");
+  await expect(
+    requireAccount({
+      queryClient: createTestQueryClient(),
+      service: SERVICE,
+      location: {
+        ...locationAt("/"),
+        hash: "handoff=qrstuvwxyzabcdef&workspace=" + crypto.randomUUID(),
+      },
+    }),
+  ).rejects.toMatchObject({ options: { href: protectedPath } });
+  expect(fetch).toHaveBeenLastCalledWith(
+    new URL("/v1/lark/decision", SERVICE),
+    expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer existing" }),
+    }),
+  );
+  expect(JSON.parse(fetch.mock.calls.at(-1)?.[1].body)).toMatchObject({
+    pending: "a".repeat(43),
+    action: "link",
   });
 });

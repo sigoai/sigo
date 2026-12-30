@@ -166,7 +166,10 @@ export function MemberList({
                   ? review.members.find((m) => m.accountId === member.accountId)?.status
                   : undefined
               }
-              deadline={review?.deadline}
+              deadline={
+                review?.members.find((m) => m.accountId === member.accountId)?.deadline ??
+                review?.deadline
+              }
               now={now}
               rolePending={setRole.isPending}
               onPromoteToMember={() =>
