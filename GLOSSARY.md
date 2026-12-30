@@ -620,7 +620,7 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** and a **Routine conversation** for each started hit. **Task conversations** and **Side conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation**, any number of **Side conversations** and a **Routine conversation** for each started hit. **Task conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
@@ -628,7 +628,7 @@ A conversation between a bot and its owner. A Bot has one **Main conversation** 
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
-The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's **Direct chat** outside of its topics. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:
