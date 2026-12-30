@@ -348,11 +348,11 @@ _Avoid_: History, frecency (in user-facing copy)
 ### Workspaces and Tasks
 
 **Account**:
-A person's individual identity on a service. Signing up creates only the account: no Workspace, team, or organization. The account owns its environments, Spaces, terminals, bots, bot conversations, connections, plan, and usage ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A person's individual identity on a service. Signing up creates only the account: no Workspace, team, or organization. The account owns its environments, Spaces, terminals, bots, bot conversations, connections, and usage, and has no plan ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: organization, org, team (none exist in Sigo)
 
 **Workspace**:
-The only shared container in Sigo, with Tasks, Documents, Designs, **Explainers** shared by their owners, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots, connections, or billing. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
+The only shared container in Sigo, with Tasks, Documents, Designs, **Explainers** shared by their owners, one Owner, and optional invited Members and Guests. A Workspace has a name, its own labels and statuses, and a 2-5 letter **Workspace key** (for example `PAY`) that prefixes its Task numbers. A Workspace key is unique among one Owner's Workspaces, and a Task's former numbers under an earlier key keep resolving to the same Task. Solo use is a private Workspace whose only member is its Owner. A Workspace is not an organization: it owns no Bots or connections. It has its own **Plan**. It groups Tasks into **Projects** and has no cycles, estimates, or integrations, and is unrelated to Herdr App's workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md), [ADR-0036](./docs/adr/0036-personal-workspace-entitlement-and-service-split.md), [Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md)).
 _Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design board (which means a `.dc.html` file and never appears in product copy)
 
 **Deleted Workspace**:
@@ -360,15 +360,15 @@ A Workspace its Owner deleted: hidden from every member at once and listed under
 _Avoid_: Archived Workspace, trashed Workspace
 
 **Plan**:
-The tier an Account pays for: `Free`, `Pro`, or `Max`. Sigo charges people, never Workspaces. A plan unlocks features and sets limits: Workspaces owned, Workspaces joined as a Member, active Tasks, version history, storage, Bots, Routines, custom MCP servers, and cloud computer time. Each person's own plan alone decides how many Workspaces they may own and join; joining as a Guest is never limited. A Workspace has no member limit, and its Tasks, storage, and history run on its Owner's plan. Going over a limit freezes items (read-only, paused, or off) and never deletes them. Members are never shown the Owner's plan. An Account pays through exactly one billing channel, Stripe or the App Store ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
-_Avoid_: Workspace entitlement, seat, subscription tier (in UI), credits
+The tier of a Workspace: `Free` or `Business`. It sets that Workspace's active Tasks, version history, and storage, and Business adds **Lark verification**. Business is billed for the Owner and each Member; Guests, Bots, coding agents, and Members whose access is paused are not billed. An Account has no plan, and personal features such as Bots and Routines are free within operational limits that are equal for everyone. Going over a limit never deletes anything or removes anyone. The Owner pays through Stripe on the web ([ADR-0127](./docs/adr/0127-workspaces-are-billed-and-personal-features-are-free.md), not implemented yet).
+_Avoid_: Account plan, Pro, Max, subscription tier (in UI), credits
 
 **Free model**:
-Sigo's hosted model, with a small daily allowance that is the same on every plan and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+Sigo's hosted model, with a small daily allowance that is the same for everyone and is never sold or enlarged. When it runs out, Bots pause until the daily reset or until the person connects their own model (an API key or a coding plan) in `Models`. Routines always need the person's own model ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
 _Avoid_: Credits, AI usage, model allowance (as something a plan grants)
 
 **Cloud computer time**:
-The daily cloud environment runtime a paid plan includes (Pro 1 hour, Max 4 hours), resetting each day. It is fair use, never sold separately, and not available on Free ([ADR-0046](./docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)).
+The daily cloud environment runtime of an Account, resetting each day and never sold. The Cloud computer is not offered for now, and no plan includes it ([ADR-0127](./docs/adr/0127-workspaces-are-billed-and-personal-features-are-free.md), not implemented yet).
 _Avoid_: Cloud hours (monthly), quota top-up
 
 **Workspace member**:
@@ -376,7 +376,7 @@ An Account with active membership in a Workspace and one **Workspace role**: `Ow
 _Avoid_: Seat, collaborator (as a role), Admin (no such role)
 
 **Guest**:
-A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and never count toward any limit.
+A Workspace member with the `Guest` role who sees the whole Workspace, comments, and decides on review requests naming them, but never creates or edits Tasks, Documents, or Designs, delegates to bots, or adds bots. Guests are available on every plan and are never billed.
 _Avoid_: Viewer, external member, per-item share (Tasks, Documents, and Designs have no per-item sharing)
 
 **Invitation**:
@@ -391,8 +391,16 @@ _Avoid_: Invitation (which is single-use and addressed to one email), share link
 A non-member's request to join a Workspace, made from a link to something on it. It goes to every person who may invite, and approving it makes the requester a member.
 _Avoid_: Join request, permission request
 
+**Lark verification**:
+A Workspace's rule that its Members prove, through a Lark app its Owner set up, that they work at one Lark company. It holds per person and Workspace, on all of that person's devices. It is proven once: Sigo does not notice that someone has left the company. The Owner is never locked out, and Guests are exempt. A Member who does not verify in time has their access paused, not their membership removed, and their Account, Bots, and Computers are untouched ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
+_Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
+
+**Workspace address**:
+The name that finds one Workspace on a service, such as `acme`, unique across that service and changeable by its Owner. A person types it to reach a Workspace they have no link to. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
+_Avoid_: Workspace key, slug (in UI), domain
+
 **Ownership transfer**:
-The Owner's offer to make one existing Member the Owner. The recipient accepts only when their plan fits the Workspace; the previous Owner then stays as a Member.
+The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
