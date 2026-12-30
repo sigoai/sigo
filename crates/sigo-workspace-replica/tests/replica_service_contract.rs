@@ -274,24 +274,6 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
     .expect("local catalog reads offline");
     assert_eq!(catalog.workspaces.len(), 1);
     assert_eq!(catalog.workspaces[0].key, "SIM");
-    assert_eq!(catalog.generations[0].recovery_generation, 1);
-    let legacy = WorkspaceReplicaService::<TestAuthorizer>::mutate(
-        &rpc,
-        DummyCtx,
-        MutateRequest {
-            credential: Some(credential.clone()),
-            workspace_id: "ws-sim".into(),
-            mutation_id: Uuid::new_v4().to_string(),
-            mutation_type: "tasks.create".into(),
-            payload_json: serde_json::json!({"id":Uuid::new_v4().to_string(),"title":"Legacy"})
-                .to_string(),
-            wait: false,
-            recovery_generation: 0,
-        },
-    )
-    .await
-    .expect_err("a legacy request must not be restamped");
-    assert_eq!(legacy.domain_code, "sync_contract_mismatch");
     let cache = catalog.cache.expect("cache info");
     assert_eq!(cache.synced_at_ms, clock.now().0);
 
@@ -313,7 +295,6 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
         &rpc,
         DummyCtx,
         MutateRequest {
-            recovery_generation: 1,
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             mutation_id: Uuid::new_v4().to_string(),
@@ -330,7 +311,6 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
         &rpc,
         DummyCtx,
         MutateRequest {
-            recovery_generation: 1,
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             mutation_id: Uuid::new_v4().to_string(),
@@ -485,7 +465,6 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
             &rpc,
             DummyCtx,
             MutateRequest {
-            recovery_generation:1,
                 credential: Some(credential.clone()),
                 workspace_id: "ws-sim".to_owned(),
                 mutation_id: Uuid::new_v4().to_string(),

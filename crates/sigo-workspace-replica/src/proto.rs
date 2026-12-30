@@ -721,7 +721,5 @@ pub(crate) fn unsent_change_to_proto(change: &UnsentChange) -> UnsentChangeEntry
         mutation_type: change.mutation.mutation_type.clone(),
         payload_json: change.mutation.payload.to_string(),
         queued_at: change.queued_at,
-        state: change.state.into(),
-        recovery_generation: change.recovery_generation,
     }
 }

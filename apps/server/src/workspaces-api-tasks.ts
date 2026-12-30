@@ -16,7 +16,6 @@ import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/wo
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { activeStore, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 
@@ -27,7 +26,6 @@ export async function handleResolveTaskApi(
   request: Request,
   deps: {
     db: Database;
-    grants: GrantNamespace;
     accounts: AccountService;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
   },
@@ -36,7 +34,7 @@ export async function handleResolveTaskApi(
   if (request.method !== "GET") {
     return cors.apply(request, new Response(null, { status: 405 }));
   }
-  const { db, accounts, workspaceStore, grants } = deps;
+  const { db, accounts, workspaceStore } = deps;
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
   }
@@ -80,9 +78,7 @@ export async function handleResolveTaskApi(
 
   for (const candidate of candidates) {
     try {
-      const rawJson = await (
-        await activeStore(workspaceStore, grants, candidate.id)
-      ).queryJson({
+      const rawJson = await workspaceStore.getByName(candidate.id).queryJson({
         workspaceId: candidate.id,
         accountId,
         type: RESOLVE_TASK_BY_NUMBER_QUERY,
@@ -138,7 +134,7 @@ async function withTaskSearchAccess(
  */
 export function handleSearchTasksApi(
   request: Request,
-  { db, accounts, workspaceStore, grants }: TaskSearchDependencies,
+  { db, accounts, workspaceStore }: TaskSearchDependencies,
   cors: WebCors,
 ): Promise<Response> {
   return withTaskSearchAccess(request, accounts, cors, async (accountId, respond) => {
@@ -152,9 +148,7 @@ export function handleSearchTasksApi(
       query,
       searchWorkspace: async (workspace, input) =>
         JSON.parse(
-          await (
-            await activeStore(workspaceStore, grants, workspace.id)
-          ).queryJson({
+          await workspaceStore.getByName(workspace.id).queryJson({
             workspaceId: workspace.id,
             accountId,
             type: SEARCH_TASKS_QUERY,
@@ -172,7 +166,7 @@ export function handleSearchTasksApi(
 /** Search active label names across the caller's current Workspaces through their individual roster gates. */
 export function handleSearchTaskLabelsApi(
   request: Request,
-  { db, accounts, workspaceStore, grants }: TaskSearchDependencies,
+  { db, accounts, workspaceStore }: TaskSearchDependencies,
   cors: WebCors,
 ): Promise<Response> {
   return withTaskSearchAccess(request, accounts, cors, async (accountId, respond) => {
@@ -183,9 +177,7 @@ export function handleSearchTaskLabelsApi(
     for (let start = 0; start < workspaces.length; start += TASK_SEARCH_WORKSPACE_LIMIT) {
       const settled = await Promise.allSettled(
         workspaces.slice(start, start + TASK_SEARCH_WORKSPACE_LIMIT).map(async (workspace) => {
-          const raw = await (
-            await activeStore(workspaceStore, grants, workspace.id)
-          ).queryJson({
+          const raw = await workspaceStore.getByName(workspace.id).queryJson({
             workspaceId: workspace.id,
             accountId,
             type: SEARCH_TASK_LABELS_QUERY,

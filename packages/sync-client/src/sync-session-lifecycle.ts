@@ -42,26 +42,12 @@ async function rejectOutdatedMutations(
   if (contractVersion === undefined || !outdatedMutation) return entries;
   const current: PersistedOutboxEntry[] = [];
   for (const entry of entries) {
-    const generation = runtime.options.transport.recovery?.generation;
-    const changed =
-      generation !== undefined &&
-      entry.contractVersion === contractVersion &&
-      entry.recoveryGeneration !== generation;
-    if (entry.contractVersion === contractVersion && !changed) {
+    if (entry.contractVersion === contractVersion) {
       current.push(entry);
       continue;
     }
     const { mutationId, type, payload } = entry;
-    const rejection = {
-      mutationId,
-      type,
-      payload,
-      ...outdatedMutation,
-      ...(changed && {
-        reason: "Workspace restored. Review this saved change before applying it again.",
-        data: { reason: "workspace_restored", recoveryGeneration: entry.recoveryGeneration },
-      }),
-    };
+    const rejection = { mutationId, type, payload, ...outdatedMutation };
     await runtime.outboxStore.archive(rejection);
     if (!runtime.closed && !runtime.revoked) runtime.emitRejection(rejection);
   }
@@ -75,10 +61,8 @@ export async function hydrateFromStorage(
   const { storage, options } = runtime;
   if (storage) {
     try {
-      const generation = options.transport.recovery?.generation;
       const cached = await storage.loadInitialState();
-      if (generation !== options.transport.recovery?.generation) return;
-      if (cached && cached.seq >= runtime.seq && !runtime.closed && !runtime.revoked) {
+      if (cached && !runtime.closed && !runtime.revoked) {
         const invalidRows = [...(cached.invalidRows ?? [])];
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
@@ -189,7 +173,6 @@ export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promis
   if (runtime.closed || runtime.revoked) return false;
   try {
     const reason = await runtime.options.transport.probeRevocation?.(runtime.seq);
-    if (reason === undefined) await refreshGeneration(runtime);
     if (reason === undefined) return false;
     await runtime.handleRevoked(reason);
     return true;
@@ -200,70 +183,5 @@ export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promis
     }
     // Offline and other transient probe failures are retried by reconnect.
     return false;
-  }
-}
-
-/** A peer is only a hint. Authenticate independently before following a different branch. */
-export async function refreshGeneration(runtime: SyncSessionRuntime): Promise<void> {
-  const recovery = runtime.options.transport.recovery;
-  if (!recovery || recovery.resetting || runtime.closed || runtime.revoked) return;
-  const generation = await recovery.authorize();
-  if (runtime.closed || runtime.revoked || recovery.resetting) return;
-  if (generation === "revoked") {
-    await runtime.handleRevoked("member_removed");
-    return;
-  }
-  if (generation <= recovery.generation) return;
-  recovery.resetting = true;
-  try {
-    runtime.setStatus("disconnected");
-    const socket = runtime.activeSocket;
-    runtime.activeSocket = null;
-    runtime.activeRpcClient = null;
-    runtime.networkLoss.abort();
-    runtime.networkLoss = new AbortController();
-    socket?.close(1000, "workspace_restored");
-    await runtime.storageQueue;
-    if (runtime.closed || runtime.revoked) return;
-    if (runtime.idbStore) await runtime.idbStore.advanceGeneration(generation);
-    else await runtime.storage?.clear();
-    if (runtime.closed || runtime.revoked) return;
-    recovery.generation = generation;
-    recovery.changed?.(generation);
-    runtime.seq = 0;
-    runtime.role = null;
-    runtime.scopeKey = "";
-    runtime.needsCollectionSnapshot = true;
-    runtime.snapshotBuffer = null;
-    runtime.snapshotSeenIds = null;
-    runtime.memoryPartitions?.clear();
-    for (const held of runtime.partitions.values()) held.isLoaded = false;
-    runtime.batchCollectionChanges(() => {
-      for (const col of runtime.collectionsByName.values()) col.clearAll();
-    });
-    const reason = new Error("Workspace restored. Review your saved changes.");
-    for (const waiter of runtime.mutationWaiters.values()) waiter.reject(reason);
-    runtime.mutationWaiters.clear();
-    await runtime.hydrateFromStorage();
-    if (!runtime.leader && runtime.tabCoordinator) {
-      runtime.tabCoordinator.broadcast({ type: "hello", senderId: runtime.tabCoordinator.tabId });
-    }
-  } finally {
-    recovery.resetting = false;
-  }
-}
-
-export async function initializeGeneration(runtime: SyncSessionRuntime): Promise<void> {
-  const { idbStore } = runtime;
-  const { recovery } = runtime.options.transport;
-  if (idbStore && recovery) {
-    try {
-      const generation = await idbStore.readGeneration();
-      await idbStore.advanceGeneration(generation);
-      recovery.generation = generation;
-      if (generation > 1) recovery.changed?.(generation);
-    } catch {
-      // The next handshake must still prove that the observed generation matches.
-    }
   }
 }

@@ -3,12 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import * as Y from "yjs";
 
-import {
-  COLLAB_SCHEMA_VERSION,
-  ensureJsonBlockIds,
-  ensureYDocBlockIds,
-  snapshotYDocBlockIdOwners,
-} from "./block-ids.ts";
+import { ensureJsonBlockIds, ensureYDocBlockIds, snapshotYDocBlockIdOwners } from "./block-ids.ts";
 import { hasUnsafeExplainerMentionHistory } from "./explainer-mention-updates.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
@@ -17,7 +12,6 @@ import {
   markdownToProseMirrorJson,
   proseMirrorJsonToMarkdown,
 } from "./schema.ts";
-import type { CollabRoomStorage } from "./server.ts";
 
 /** Renders the shared XmlFragment of a live `Y.Doc` to canonical markdown. */
 export function yDocToMarkdown(doc: Y.Doc, field: string = COLLAB_XML_FRAGMENT_NAME): string {
@@ -155,28 +149,4 @@ export function buildReplaceDocumentUpdate(
   } finally {
     scratch.destroy();
   }
-}
-
-/** Replay a recovery point without running live admission, seeding or socket callbacks. */
-export function recoverDocument(
-  engine: CollabRoomStorage,
-  expected: { tailSeq: number; generation: number; schemaVersion: number },
-): Y.Doc {
-  const doc = new Y.Doc();
-  const state = engine.loadIntoDoc(doc);
-  if (
-    !state.hasPersistedState ||
-    state.latestSeq !== expected.tailSeq ||
-    state.generation !== expected.generation ||
-    state.schemaVersion !== expected.schemaVersion ||
-    state.schemaVersion > COLLAB_SCHEMA_VERSION ||
-    doc.store.pendingStructs ||
-    doc.store.pendingDs ||
-    Y.encodeStateAsUpdate(doc).byteLength > COLLAB_MAX_STATE_BYTES
-  ) {
-    doc.destroy();
-    throw new Error("Incomplete recovery body");
-  }
-  engine.migrateSchemaIfNeeded(doc, Date.now());
-  return doc;
 }

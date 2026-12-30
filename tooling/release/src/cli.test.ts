@@ -6,8 +6,6 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
-import { drillFixture } from "./drill-fixture.ts";
-
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("../fixtures/cloudflare.mjs", import.meta.url));
 const PRIOR_SHA = "3333333333333333333333333333333333333333";
@@ -97,11 +95,6 @@ afterAll(() => {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "sigo-release-"));
-  for (const profile of ["small", "full", "capacity", "release"]) {
-    const report = drillFixture(profile);
-    writeFileSync(join(directory, profile + ".json"), JSON.stringify({ run: report.run }));
-    writeFileSync(join(directory, "archive-" + report.run), JSON.stringify(report));
-  }
   const pnpm = join(directory, "pnpm");
   writeFileSync(pnpm, `#!/bin/sh\nexec "${process.execPath}" "${FIXTURE}" "$@"\n`);
   chmodSync(pnpm, 0o700);
@@ -767,54 +760,4 @@ it("refuses an observation with deployments changing during version probes", () 
   const baseline = runRelease("baseline");
   expect(baseline.status).toBe(1);
   expect(baseline.stderr).toContain("Production changed while its baseline was being observed");
-});
-
-it("refuses manual and automatic rollback to an API version without Workspace isolation", () => {
-  const options = stage();
-  writeFileSync(join(directory, "unfenced-old-server"), "");
-  writeFileSync(join(directory, "unhealthy-production-new-web"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stdout + deploy.stderr).toContain("Workspace isolation");
-  expect(readEvents()).not.toMatch(/rollback production/u);
-  const retry = runRelease("rollback");
-  expect(retry.status).toBe(1);
-  expect(retry.stderr).toContain("Workspace isolation");
-  expect(readEvents()).not.toMatch(/rollback production/u);
-});
-
-it("blocks a Service promotion before D1 migration when independent coverage is stale", () => {
-  const options = stage();
-  writeFileSync(join(directory, "stale-coverage"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace backup");
-  expect(readEvents()).not.toContain("migrations production");
-});
-
-it("blocks production before any mutation when independent recovery drills are missing", () => {
-  const options = stage();
-  writeFileSync(join(directory, "missing-drills"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
-});
-
-it("rejects a capacity run measured against a lower limit than the approved deployment", () => {
-  const options = stage();
-  writeFileSync(join(directory, "new-capacity"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("capacity");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
-});
-
-it("rejects a missing independent archive before promotion", () => {
-  const options = stage();
-  writeFileSync(join(directory, "missing-archive"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
 });

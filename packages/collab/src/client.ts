@@ -4,11 +4,7 @@ import { createCollabConnectionManager } from "./client-connection.ts";
 import { createCollabDocBundle } from "./client-doc-state.ts";
 import { createCollabDocumentSync } from "./client-document-sync.ts";
 import { createCollabEditingApi } from "./client-edits.ts";
-import {
-  collabBinding,
-  getDefaultCollabPersistence,
-  type CollabPersistencePort,
-} from "./client-persistence.ts";
+import { getDefaultCollabPersistence, type CollabPersistencePort } from "./client-persistence.ts";
 import {
   buildResetBundleFromBase,
   dispatchServerWireMessage,
@@ -34,19 +30,50 @@ import {
   type CollabReadOnlyReason,
 } from "./schema.ts";
 
-export * from "./client-exports.ts";
+export type {
+  CollabAwarenessUser,
+  CollabCaretProvider,
+  CollabConnectWebSocket,
+  CollabConnectionStatus,
+  CollabCursorSelection,
+  CollabDocumentSession,
+  CollabPersistenceError,
+  CollabRemotePresence,
+  CollabSessionError,
+  CollabSizeState,
+  CollabSyncError,
+  CollabSyncState,
+  CollabWebSocket,
+  OpenCollabDocumentOptions,
+} from "./client-support.ts";
+
+// React-free client collaboration engine (ADR-0060/0069):
+// The sole client module allowed to touch Yjs directly. Opens a rich-text body against `CollabRoom`
+// on the API origin (`/v1/workspaces/:id/rooms/:roomId`), persists Yjs state + room generation +
+// last-synced base in IndexedDB for offline editing and safe 3-way replay after room compaction,
+// manages awareness presence, and isolates local-only undo.
+
+export {
+  COLLAB_IDB_NAME,
+  COLLAB_IDB_VERSION,
+  clearAllCollabStorage,
+  clearWorkspaceCollabStorage,
+  createIndexedDbCollabPersistence,
+  deleteCollabDocumentStorage,
+  hasLocalCollabDocument,
+  type CollabPersistedDocument,
+  type CollabPersistencePort,
+} from "./client-persistence.ts";
+
 /**
  * Opens a collaborative rich-text body (`CollabRoom`) with IndexedDB offline persistence,
  * room generation tracking + 3-way block replay on `stale_generation`, live Yjs sync + awareness,
  * and a local-only UndoManager (ADR-0060/0069).
  */
 export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDocumentSession {
-  const binding = collabBinding(options.workspaceId, options.serviceOrigin);
   const field = options.field ?? COLLAB_XML_FRAGMENT_NAME;
   const persistence: CollabPersistencePort | null =
-    options.persistence === false
-      ? null
-      : (options.persistence ?? getDefaultCollabPersistence(options.workspaceId));
+    options.persistence === false ? null : (options.persistence ?? getDefaultCollabPersistence());
   const connectWebSocket = options.connectWebSocket ?? defaultConnectWebSocket;
   const reconnectConfig =
     options.reconnect === false
@@ -239,8 +266,6 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     roomId: options.roomId,
     serviceOrigin: options.serviceOrigin,
     clientSessionId,
-    recoveryGeneration: binding?.scope.recoveryGeneration ?? 1,
-    ...(binding && { accountId: binding.scope.accountId }),
     getToken: options.getToken,
     connectWebSocket,
     persistence,
@@ -287,20 +312,6 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       void connectionManager.openSocket();
     }
   })();
-
-  const invalidate = () => {
-    if (destroyed) return;
-    const revoked = binding?.controller.signal.reason === "revoked";
-    desiredOnline = false;
-    destroyed = true;
-    connectionManager?.disconnectSocket();
-    disposeCollabResources(bundle, syncedBaseDoc, sync);
-    bundle = createCollabDocBundle(new Y.Doc(), field);
-    bundle.awareness.destroy();
-    failSynced("Workspace access changed. Reopen the editor.");
-    setStatus(revoked ? "revoked" : "closed");
-  };
-  binding?.controller.signal.addEventListener("abort", invalidate, { once: true });
 
   const goOffline = () => {
     desiredOnline = false;
@@ -380,8 +391,6 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     async destroy() {
       if (destroyed) return;
       await sync.flush();
-      binding?.controller.signal.removeEventListener("abort", invalidate);
-      if (destroyed) return;
       destroyed = true;
       desiredOnline = false;
       connectionManager.disconnectSocket();
@@ -394,3 +403,21 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     },
   };
 }
+
+export {
+  listLocalCollabDocumentBodies,
+  type LocalCollabDocumentBody,
+} from "./client-local-bodies.ts";
+export {
+  CollabOfflineSyncError,
+  syncOfflineCollabDocument,
+  type CollabOfflineSyncResult,
+  type SyncOfflineCollabDocumentOptions,
+} from "./client-offline-sync.ts";
+export * from "./client-revisions.ts";
+export {
+  createCollabBindingExtensions,
+  persistLocalCollabMarkdown,
+  sanitizeCollabCaretColor,
+  type CollabBindingExtensionsOptions,
+} from "./client-bindings.ts";

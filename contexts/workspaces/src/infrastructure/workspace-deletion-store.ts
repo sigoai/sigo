@@ -1,9 +1,23 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import {
   alwaysAllowWorkspaceEntitlement,
   type WorkspaceEntitlement,
 } from "../application/workspace-entitlement.ts";
+import type { WorkspaceStorePort } from "../application/workspace-store-port.ts";
 import {
   deletedWorkspaceSchema,
   MAX_WORKSPACES_PER_OWNER,
@@ -17,7 +31,19 @@ import { roleRefusal } from "../domain/workspace-roles.ts";
 import { checkCanOwnWorkspace } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
 import { forgetMentionsOfDeleted } from "./mention-summary-store.ts";
-import { workspaceMemberships, workspaceOwnershipTransfers, workspaces } from "./schema.ts";
+import { readWorkspaceRosterSnapshot } from "./roster-store.ts";
+import {
+  accountNotifications,
+  workspaceAccessRequests,
+  workspaceInvitations,
+  workspaceInviteLinks,
+  workspaceKeyAliases,
+  workspaceMemberEvents,
+  workspaceMemberships,
+  workspaceMentionSummaries,
+  workspaceOwnershipTransfers,
+  workspaces,
+} from "./schema.ts";
 import {
   findWorkspace,
   liveOwnedCount,
@@ -28,7 +54,8 @@ import {
   type WriteContext,
 } from "./workspace-queries.ts";
 
-// Reversible Workspace deletion and restoration. Permanent decisions live in workspace-purge-store.ts.
+// D1 writes for the end of a Workspace's life: soft delete, Recently deleted, restore inside the restore window, and the
+// purge (cron and Account deletion) that removes a Workspace with its memberships and former keys for good.
 
 /** Deleted Workspaces `ownerAccountId` owns that also match `where`, as the Owner sees them in Recently deleted. */
 function deletedView(db: WorkspacesDatabase, ownerAccountId: string, where: SQL | undefined) {
@@ -210,6 +237,57 @@ export async function restoreWorkspace(
     : { ok: false, reason: "account_deleting" };
 }
 
+/**
+ * Removes every row of the Workspaces `doomed` selects. Nothing cascades, so memberships, key aliases, and membership events
+ * go first, all in one batch so a Workspace never survives without its Owner membership or loses its rows halfway.
+ */
+async function purgeWorkspaces(
+  db: WorkspacesDatabase,
+  doomed: SQL,
+  extra?: SQL,
+  extraAccessRequests?: SQL,
+  transferExtra?: SQL,
+) {
+  const ids = db.select({ id: workspaces.id }).from(workspaces).where(doomed);
+  await db.batch([
+    db
+      .delete(workspaceMemberships)
+      .where(or(inArray(workspaceMemberships.workspaceId, ids), extra)),
+    db.delete(workspaceInvitations).where(inArray(workspaceInvitations.workspaceId, ids)),
+    db.delete(workspaceInviteLinks).where(inArray(workspaceInviteLinks.workspaceId, ids)),
+    db
+      .delete(workspaceAccessRequests)
+      .where(or(inArray(workspaceAccessRequests.workspaceId, ids), extraAccessRequests)),
+    db
+      .delete(workspaceOwnershipTransfers)
+      .where(or(inArray(workspaceOwnershipTransfers.workspaceId, ids), transferExtra)),
+    db.delete(workspaceMentionSummaries).where(inArray(workspaceMentionSummaries.workspaceId, ids)),
+    db.delete(workspaceKeyAliases).where(inArray(workspaceKeyAliases.workspaceId, ids)),
+    db.delete(workspaceMemberEvents).where(inArray(workspaceMemberEvents.workspaceId, ids)),
+    db.delete(workspaces).where(doomed),
+  ]);
+}
+
+/**
+ * Cron sweep: permanently deletes Workspaces whose restore window ended at `now`, with their memberships and former keys,
+ * which releases those keys for the Owner. Idempotent.
+ */
+export async function purgeExpiredWorkspaces(
+  db: WorkspacesDatabase,
+  now: number,
+  workspaceStore?: WorkspaceStorePort,
+): Promise<void> {
+  // A live Workspace has a NULL `deleted_at`, which never compares true.
+  const doomed = lte(workspaces.deletedAt, restorableSince(now));
+  const doomedRows = workspaceStore
+    ? await db.select({ id: workspaces.id }).from(workspaces).where(doomed)
+    : [];
+  await purgeWorkspaces(db, doomed);
+  if (workspaceStore && doomedRows.length > 0) {
+    await Promise.all(doomedRows.map((row) => workspaceStore.notifyWorkspacePurged(row.id)));
+  }
+}
+
 export interface AccountDeletionPendingTransfer {
   readonly id: string;
   readonly toAccountId: string;
@@ -302,4 +380,76 @@ export async function listAccountDeletionBlockingWorkspaces(
         : null,
     };
   });
+}
+
+/**
+ * Account deletion: permanently deletes every remaining Workspace the Account owns (solo live Workspaces and any already
+ * soft-deleted Workspaces) with all their memberships and former keys, removes the Account's memberships in other Workspaces,
+ * revokes pending invitations it issued in other Workspaces, and clears its access requests, transfers, and notifications.
+ */
+export async function purgeAccountWorkspaces(
+  db: WorkspacesDatabase,
+  accountId: string,
+  workspaceStore?: WorkspaceStorePort,
+): Promise<void> {
+  const ownedRows = workspaceStore
+    ? await db
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.ownerAccountId, accountId))
+    : [];
+  const joinedRows = await db
+    .select({ workspaceId: workspaceMemberships.workspaceId })
+    .from(workspaceMemberships)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
+    .where(
+      and(
+        eq(workspaceMemberships.accountId, accountId),
+        sql`${workspaces.ownerAccountId} <> ${accountId}`,
+      ),
+    );
+  const joinedIds = joinedRows.map((row) => row.workspaceId);
+
+  await purgeWorkspaces(
+    db,
+    eq(workspaces.ownerAccountId, accountId),
+    eq(workspaceMemberships.accountId, accountId),
+    eq(workspaceAccessRequests.accountId, accountId),
+    or(
+      eq(workspaceOwnershipTransfers.toAccountId, accountId),
+      eq(workspaceOwnershipTransfers.fromAccountId, accountId),
+    ),
+  );
+  const cleanupStatements = [
+    ...(joinedIds.length > 0
+      ? [
+          db
+            .update(workspaces)
+            .set({ rosterVersion: sql`${workspaces.rosterVersion} + 1` })
+            .where(inArray(workspaces.id, joinedIds)),
+        ]
+      : []),
+    db
+      .update(workspaceInvitations)
+      .set({ status: "revoked", respondedAt: Date.now() })
+      .where(
+        and(
+          eq(workspaceInvitations.invitedBy, accountId),
+          eq(workspaceInvitations.status, "pending"),
+        ),
+      ),
+    db.delete(accountNotifications).where(eq(accountNotifications.accountId, accountId)),
+    db.delete(workspaceMentionSummaries).where(eq(workspaceMentionSummaries.accountId, accountId)),
+  ] as const;
+  await db.batch([cleanupStatements[0], ...cleanupStatements.slice(1)]);
+
+  if (workspaceStore) {
+    await Promise.all([
+      ...ownedRows.map((row) => workspaceStore.notifyWorkspacePurged(row.id)),
+      ...joinedIds.map(async (workspaceId) => {
+        const snapshot = await readWorkspaceRosterSnapshot(db, workspaceId);
+        if (snapshot) await workspaceStore.pushRoster(snapshot);
+      }),
+    ]);
+  }
 }

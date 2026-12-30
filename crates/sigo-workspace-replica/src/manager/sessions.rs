@@ -132,9 +132,7 @@ impl WorkspaceReplicaManager {
         credential: &ReplicaCredential,
         workspace_id: &WorkspaceId,
     ) {
-        if self.contract_mismatch(&credential.scope.service).is_some()
-            || !self.ensure_live(store, credential).await
-        {
+        if !self.ensure_live(store, credential).await {
             return;
         }
         let key = credential.scope.scope_key();

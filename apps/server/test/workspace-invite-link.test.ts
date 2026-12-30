@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -296,12 +295,10 @@ describe("Workspace Invite link API", () => {
     assert.equal(newJoin.status, 200);
 
     // Backdate expiry into the past -> link is expired: preview returns linkOff, join returns 410, get returns enabled=false.
-    await certifyGrantChange(d1, workspaceId, () =>
-      d1
-        .prepare("UPDATE workspace_invite_links SET expires_at = ? WHERE workspace_id = ?")
-        .bind(Date.now() - DAY_MS, workspaceId)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspace_invite_links SET expires_at = ? WHERE workspace_id = ?")
+      .bind(Date.now() - DAY_MS, workspaceId)
+      .run();
 
     const expiredPreview = await json(
       await svc.fetch("/v1/workspaces/invite-link/preview", {

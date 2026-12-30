@@ -2,8 +2,6 @@
 import type { NamespaceMigrationSet, SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
-import type { DescriptionConversionReceipt } from "./room-description-conversion-storage.ts";
-
 /** Forward-only SQLite migrations owned by each `CollabRoom` Durable Object (`collab_` prefix). */
 export const COLLAB_ROOM_DO_MIGRATIONS: NamespaceMigrationSet = {
   namespace: "collab-room",
@@ -334,20 +332,5 @@ export function readPendingRevision(tx: SqliteExecutor): CollabRevisionPendingSt
     lastActivityAt:
       parseOptionalInt(readMeta(tx, "last_activity_at")) ??
       parseOptionalInt(readMeta(tx, "revision_last_edit_at")),
-  };
-}
-
-export interface CollabUpdateInput {
-  readonly update: Uint8Array;
-  readonly actorAccountId: string | null;
-  readonly actorName?: string | null | undefined;
-  readonly now: number;
-  readonly schemaVersion?: number | undefined;
-  readonly reapply?: { requestId: string; draftDigest: string };
-  readonly finishTaskEdit?: boolean;
-  readonly restore?: { readonly id: string; readonly createdAt: number };
-  readonly descriptionConversion?: {
-    readonly operationId: string;
-    readonly receipt: DescriptionConversionReceipt;
   };
 }

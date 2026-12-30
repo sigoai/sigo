@@ -320,17 +320,10 @@ fn working_routes() -> Routes {
             ),
         ),
         (
-            format!("GET /v1/workspaces/{WORKSPACE}/recovery"),
-            (
-                200,
-                json!({ "version": 1, "phase": "open", "recoveryGeneration": 1 }),
-            ),
-        ),
-        (
             workspace_rpc("query"),
             (
                 200,
-                json!({ "json": { "recoveryGeneration": 1, "result": [{
+                json!({ "json": { "result": [{
                     "id": DOCUMENT, "shortId": "222222222222", "parentId": null, "sortKey": "aV",
                     "projectId": null, "title": "Guide", "icon": null, "createdBy": null,
                     "lastEditedBy": null, "lastEditedAt": 1, "deletedAt": null, "deletedBy": null,
@@ -343,8 +336,7 @@ fn working_routes() -> Routes {
             (
                 200,
                 json!({ "json": {
-                    "recoveryGeneration": 1, "mode": "snapshot", "seq": 1,
-                    "workspaceKey": "PAY", "role": "owner",
+                    "mode": "snapshot", "seq": 1, "workspaceKey": "PAY", "role": "owner",
                     "collections": [],
                 } }),
             ),

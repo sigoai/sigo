@@ -34,17 +34,17 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments, primary=true / false, platform=desktop, offline=false, pending=false, guest=false | desktop | partial | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces / recentlyDeleted / members, workspace=payments, primary=true / false, platform=web, offline=false, pending=false, guest=false | web | partial | 0 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=desktop | desktop | partial | 2 |
-| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=web | web | partial | 2 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=desktop | desktop | partial | 1 |
+| tab=tasks, menu=closed, workspace=payments, primary=true / false, offline=true / false, pending=false, guest=true / false, platform=web | web | partial | 1 |
 | tab=projects, menu=closed, workspace=payments, primary=true / false, platform=desktop, offline=true / false, pending=false, guest=true / false | desktop | partial | 1 |
 | tab=projects, menu=closed, workspace=payments, primary=true / false, platform=web, offline=true / false, pending=false, guest=true / false | web | partial | 1 |
-| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=desktop | desktop | partial | 2 |
-| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=web | web | partial | 2 |
+| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=desktop | desktop | partial | 1 |
+| tab=tasks / projects / documents / designs, menu=closed, workspace=payments, primary=true / false, offline=false, pending=true, guest=true / false, platform=web | web | partial | 1 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=desktop, offline=false, pending=false, guest=false, width=wide | desktop | not-started | 0 |
 | tab=tasks / projects / documents / designs, menu=closed / workspaces, workspace=design-crit, primary=true / false, platform=web, offline=false, pending=false, guest=false | web | not-started | 0 |
 | tab=documents, menu=closed, workspace=payments, primary=false, offline=false, pending=false, guest=false, width=narrow, platform=desktop | desktop | not-started | 0 |
-| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 1 |
-| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / server-behind, platform=web | web | implemented | 1 |
+| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
+| tab=tasks, menu=closed, workspace=payments, sync=fine / update-required / server-behind, platform=web | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceBar` into `docs/design/export/DeskWorkspaceBar/`, 2×, not committed):
 

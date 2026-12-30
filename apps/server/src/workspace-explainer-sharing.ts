@@ -117,17 +117,6 @@ export function createWorkspaceExplainersModule(
           name: "add_comment_addressed_version_and_answer_attribution",
           sql: workspaceExplainerCommentV4Migration,
         },
-        {
-          version: 5,
-          name: "pin_workspace_copy_keys",
-          sql: `
-            ALTER TABLE wsx_explainer_copies ADD COLUMN legacy_version INTEGER;
-            UPDATE wsx_explainer_copies SET legacy_version=(
-              SELECT json_extract(payload,'$.version') FROM wsx_explainer_entries
-              WHERE entry_id=wsx_explainer_copies.entry_id
-            );
-          `,
-        },
       ],
     },
     queries: {

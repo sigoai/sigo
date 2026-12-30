@@ -1,7 +1,6 @@
 import { implement, type Router } from "@orpc/server";
 
 import { workspacesContract, type WorkspacesContract } from "../contract.ts";
-import { resolveTargetWorkspaceId } from "../infrastructure/access-request-shared.ts";
 import {
   approveAccessRequest,
   createAccessRequest,
@@ -17,7 +16,6 @@ import {
   resetWorkspaceInviteLink,
   setWorkspaceInviteLink,
 } from "../infrastructure/invite-link-store.ts";
-import { grantChange, linkWorkspace, requestWorkspace, requireGrants } from "./grant-control.ts";
 import {
   refusalError,
   requireAccount,
@@ -39,7 +37,6 @@ export const inviteLinkRoutes: Pick<
 > = {
   inviteLink: {
     get: authed.inviteLink.get.handler(async ({ input, context, errors }) => {
-      await requireGrants(context, input.id);
       const result = await getWorkspaceInviteLink(
         context.db,
         context.accountId,
@@ -50,46 +47,41 @@ export const inviteLinkRoutes: Pick<
       return result.link;
     }),
     set: writer.inviteLink.set.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        input.id,
-        "setWorkspaceInviteLink",
-        () => setWorkspaceInviteLink(context.db, context.write, input, context.buildJoinUrl),
-        JSON.stringify([input.enabled, input.role ?? null]),
+      const result = await setWorkspaceInviteLink(
+        context.db,
+        context.write,
+        input,
+        context.buildJoinUrl,
       );
       if (!result.ok) throw refusalError(result, errors);
       return result.link;
     }),
     reset: writer.inviteLink.reset.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(context, input.id, "resetWorkspaceInviteLink", () =>
-        resetWorkspaceInviteLink(context.db, context.write, input.id, context.buildJoinUrl),
+      const result = await resetWorkspaceInviteLink(
+        context.db,
+        context.write,
+        input.id,
+        context.buildJoinUrl,
       );
       if (!result.ok) throw refusalError(result, errors);
       return result.link;
     }),
     // Public by secret token (no sign-in required, ADR-0052).
-    preview: os.inviteLink.preview.handler(async ({ input, context }) => {
-      await requireGrants(context, await linkWorkspace(context, input.token));
-      return previewInviteLink(
+    preview: os.inviteLink.preview.handler(({ input, context }) =>
+      previewInviteLink(
         context.db,
         { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
         input.token,
         context.accountId,
         context.now(),
-      );
-    }),
+      ),
+    ),
     join: writer.inviteLink.join.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        await linkWorkspace(context, input.token),
-        "joinByInviteLink",
-        () =>
-          joinByInviteLink(
-            context.db,
-            { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
-            context.write,
-            input.token,
-          ),
+      const result = await joinByInviteLink(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input.token,
       );
       if (!result.ok) throw refusalError(result, errors);
       await syncStoreSnapshot(context, result.output.workspace.id, "roster");
@@ -98,41 +90,27 @@ export const inviteLinkRoutes: Pick<
   },
   accessRequests: {
     create: writer.accessRequests.create.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        await resolveTargetWorkspaceId(context.db, input.target),
-        "createAccessRequest",
-        () => createAccessRequest(context.db, context.write, input),
-      );
+      const result = await createAccessRequest(context.db, context.write, input);
       if (!result.ok) throw refusalError(result, errors);
       return result.output;
     }),
-    status: authed.accessRequests.status.handler(async ({ input, context }) => {
-      const id = await resolveTargetWorkspaceId(context.db, input.target);
-      if (id && !(await context.grants(id).current(id))) return { status: "none" as const };
-      return readAccessRequestStatus(context.db, context.accountId, input.target);
-    }),
+    status: authed.accessRequests.status.handler(({ input, context }) =>
+      readAccessRequestStatus(context.db, context.accountId, input.target),
+    ),
     withdraw: authed.accessRequests.withdraw.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        await requestWorkspace(context, input.requestId),
-        "withdrawAccessRequest",
-        () =>
-          withdrawAccessRequest(
-            context.db,
-            {
-              accountId: context.accountId,
-              now: context.now(),
-              accountNotDeleting: context.accountNotDeleting(context.accountId),
-            },
-            input.requestId,
-          ),
+      const result = await withdrawAccessRequest(
+        context.db,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input.requestId,
       );
       if (!result.ok) throw refusalError(result, errors);
       return { withdrawn: result.withdrawn };
     }),
     list: authed.accessRequests.list.handler(async ({ input, context, errors }) => {
-      await requireGrants(context, input.id);
       const result = await listPendingAccessRequests(
         context.db,
         context.memberProfiles,
@@ -143,30 +121,26 @@ export const inviteLinkRoutes: Pick<
       return result.requests;
     }),
     approve: writer.accessRequests.approve.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        input.id,
-        "approveAccessRequest",
-        () =>
-          approveAccessRequest(
-            context.db,
-            {
-              memberProfiles: context.memberProfiles,
-              entitlement: context.entitlement,
-              accountNotDeleting: context.accountNotDeleting,
-            },
-            context.write,
-            input,
-          ),
-        JSON.stringify([input.requestId, input.role ?? "member"]),
+      const result = await approveAccessRequest(
+        context.db,
+        {
+          memberProfiles: context.memberProfiles,
+          entitlement: context.entitlement,
+          accountNotDeleting: context.accountNotDeleting,
+        },
+        context.write,
+        input,
       );
       if (!result.ok) throw refusalError(result, errors);
       await syncStoreSnapshot(context, input.id, "roster");
       return result.output;
     }),
     decline: writer.accessRequests.decline.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(context, input.id, "declineAccessRequest", () =>
-        declineAccessRequest(context.db, context.memberProfiles, context.write, input),
+      const result = await declineAccessRequest(
+        context.db,
+        context.memberProfiles,
+        context.write,
+        input,
       );
       if (!result.ok) throw refusalError(result, errors);
       return result.output;

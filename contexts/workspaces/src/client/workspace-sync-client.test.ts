@@ -177,11 +177,7 @@ describe("WorkspaceSyncClient", () => {
             for (const stored of changes) {
               const change = syncChangeFor(stored, entry.accountId);
               entry.ws.send(
-                encodeHibernationRPCEvent(entry.syncStreamId, {
-                  type: "delta",
-                  recoveryGeneration: 1,
-                  change,
-                }),
+                encodeHibernationRPCEvent(entry.syncStreamId, { type: "delta", change }),
               );
             }
           }
@@ -216,7 +212,6 @@ describe("WorkspaceSyncClient", () => {
           const data = (event as { data: string }).data;
           void wsHandler.message(server, data, {
             context: {
-              recoveryGeneration: 1,
               kernel,
               accountId,
               socketId,

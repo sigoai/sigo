@@ -12,28 +12,12 @@ use crate::mutations::{MutationOutcome, OutboxEntry, ReplicaMutation};
 use crate::store::{WorkspaceReplicaStore, invalid_data};
 use crate::types::WorkspaceReplicaScope;
 
-fn retry_cutoff(now: i64) -> i64 {
-    now.saturating_sub(crate::types::WORKSPACE_MUTATION_RETENTION_MS - 60_000)
-}
-
 impl WorkspaceReplicaStore {
     pub async fn enqueue(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
         mutation: ReplicaMutation,
-    ) -> Result<EnqueueResult, StoreError> {
-        self.enqueue_with_origin(scope, workspace_id, mutation, self.generation, None)
-            .await
-    }
-
-    pub(crate) async fn enqueue_with_origin(
-        &self,
-        scope: &WorkspaceReplicaScope,
-        workspace_id: &WorkspaceId,
-        mutation: ReplicaMutation,
-        generation: i64,
-        first_attempt: Option<i64>,
     ) -> Result<EnqueueResult, StoreError> {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
@@ -77,48 +61,19 @@ impl WorkspaceReplicaStore {
                     tx.commit()?;
                     return Ok(EnqueueResult::Ok);
                 }
-                // A lost Host reply can outlive the result itself. Acknowledge that handoff
-                // without putting the same ID back into the sender.
-                let retired: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM replica_retired_writes
-                     WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3)",
-                    params![scope_id, workspace_id.as_str(), mutation.mutation_id.as_str()],
-                    |row| row.get(0),
-                )?;
-                if retired {
-                    tx.commit()?;
-                    return Ok(if first_attempt.is_some() {
-                        EnqueueResult::Ok
-                    } else {
-                        EnqueueResult::Conflict
-                    });
-                }
-                let current = super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?;
-                let paused = !current || first_attempt.is_some_and(|first| {
-                    first <= 0 || first > now_ms || first <= retry_cutoff(now_ms)
-                });
-                let added = tx.execute(
+                tx.execute(
                     "INSERT INTO replica_outbox
-                   (scope_id, workspace_id, mutation_id, mutation, queued_at, contract_version, recovery_generation,
-                    first_attempt_at, archived, finished_at, error_code)
-                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, CASE WHEN ?9 THEN ?5 END,
-                    CASE WHEN ?9 THEN CASE WHEN ?8 IS NULL THEN 'paused' ELSE 'unconfirmed' END END
-                 FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2 AND (resetting = 0 OR ?9)",
+                   (scope_id, workspace_id, mutation_id, mutation, queued_at, contract_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                     params![
                         scope_id,
                         workspace_id.as_str(),
                         mutation.mutation_id.as_str(),
                         serialized,
                         now_ms,
-                        WORKSPACE_SYNC_CONTRACT_VERSION,
-                        generation,
-                        first_attempt,
-                        paused
+                        WORKSPACE_SYNC_CONTRACT_VERSION
                     ],
                 )?;
-                if added == 0 {
-                    return Ok(EnqueueResult::Unavailable);
-                }
                 tx.commit()?;
                 Ok(EnqueueResult::Ok)
             })
@@ -144,7 +99,7 @@ impl WorkspaceReplicaStore {
                 return Ok(Vec::new());
             }
             let mut stmt = conn.prepare(
-                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at, recovery_generation
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
                  FROM replica_outbox
                  WHERE position IN (
                     SELECT MIN(position) FROM replica_outbox
@@ -159,8 +114,8 @@ impl WorkspaceReplicaStore {
             Ok(entries)
         }).await
     }
-    /// Keep a refused write for inspection after an upgrade.
-    pub(crate) async fn pause_pending(
+    /// Withdraws a queued mutation that the Service has not accepted.
+    pub(crate) async fn discard_pending(
         &self,
         scope: &WorkspaceReplicaScope,
         workspace_id: &WorkspaceId,
@@ -169,15 +124,13 @@ impl WorkspaceReplicaStore {
         let scope_id = scope.scope_key();
         let workspace_id = workspace_id.to_owned();
         let mutation_id = mutation_id.to_owned();
-        let now_ms = self.now_ms();
         self.backend
             .write(move |conn| {
                 conn.execute(
-                    "UPDATE replica_outbox SET archived = 1, finished_at = ?4,
-                       error_code = CASE WHEN first_attempt_at IS NULL THEN 'paused' ELSE 'unconfirmed' END
-                     WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3
-                       AND finished_at IS NULL",
-                    params![scope_id, workspace_id.as_str(), mutation_id.as_str(),now_ms],
+                    "DELETE FROM replica_outbox
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3
+                   AND finished_at IS NULL",
+                    params![scope_id, workspace_id.as_str(), mutation_id.as_str()],
                 )?;
                 Ok(())
             })
@@ -191,30 +144,17 @@ impl WorkspaceReplicaStore {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = entry.workspace_id.clone();
-        let generation = entry.recovery_generation;
         let mutation_id = entry.mutation.mutation_id.clone();
         let mutation_type = entry.mutation.mutation_type.clone();
         let now_ms = self.now_ms();
         self.backend.write(move |conn| {
             let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
-                || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
+            if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                 return Ok(false);
             }
             let Some(workspace) = read_workspace_tx(&tx, &scope_id, &workspace_id)? else {
                 return Ok(false);
             };
-            // Read the durable first attempt, even if the sender holds an older entry.
-            let cutoff = retry_cutoff(now_ms);
-            if tx.execute(
-                "UPDATE replica_outbox SET finished_at = ?1, error_code = 'unconfirmed', archived = 1
-                 WHERE scope_id = ?2 AND workspace_id = ?3 AND mutation_id = ?4 AND finished_at IS NULL
-                   AND (?1 <= 0 OR first_attempt_at <= 0 OR first_attempt_at > ?1 OR first_attempt_at <= ?5)",
-                params![now_ms,scope_id,workspace_id.as_str(),mutation_id.as_str(),cutoff],
-            )? != 0 {
-                tx.commit()?;
-                return Ok(false);
-            }
             if !workspace.role.may_send(&mutation_type) {
                 finish_mutation_tx(
                     &tx,
@@ -248,15 +188,12 @@ impl WorkspaceReplicaStore {
         let scope_id = scope.scope_key();
         let receipt_id = scope.receipt_id.clone();
         let workspace_id = entry.workspace_id.clone();
-        let generation = entry.recovery_generation;
         let mutation_id = entry.mutation.mutation_id.clone();
         let now_ms = self.now_ms();
         self.backend
             .write(move |conn| {
                 let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                if !super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?
-                    || is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())?
-                {
+                if is_receipt_revoked(&tx, &scope_id, receipt_id.as_ref())? {
                     return Ok(());
                 }
                 if read_workspace_tx(&tx, &scope_id, &workspace_id)?.is_none() {
@@ -349,7 +286,7 @@ pub(super) fn read_outcome(
     mutation_id: &WorkspaceMutationId,
 ) -> Result<Option<MutationOutcome>, StoreError> {
     let mut stmt = conn.prepare(
-                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at, recovery_generation
+                "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
                  FROM replica_outbox
                  WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3",
             )?;
@@ -402,7 +339,6 @@ pub(super) fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, S
         mutation,
         queued_at,
         first_attempt_at,
-        recovery_generation: row.get(8)?,
         ack_seq,
         result,
         error_code,
@@ -418,10 +354,10 @@ pub(super) fn read_mutation_overlay(
     seq: i64,
 ) -> Result<Vec<OutboxEntry>, StoreError> {
     let mut stmt = conn.prepare(
-        "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at, recovery_generation
+        "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at
          FROM replica_outbox
          WHERE scope_id = ?1 AND workspace_id = ?2
-           AND archived = 0 AND (finished_at IS NULL OR ack_seq > ?3)
+           AND (finished_at IS NULL OR ack_seq > ?3)
          ORDER BY position",
     )?;
     let mut rows = stmt.query(params![scope_id, workspace.id.as_str(), seq])?;
@@ -527,7 +463,7 @@ pub(super) fn forget_replaced_comments_tx(
                   AND comment.collection = ?3 AND comment.id = json_extract(item.mutation, '$.payload.id')),
                json_set(result, '$.comment.body', NULL, '$.comment.deletedAt', ?5))
          WHERE scope_id = ?1 AND workspace_id = ?2
-           AND archived = 0 AND error_code IS NULL
+           AND error_code IS NULL
            AND ack_seq <= (
              SELECT seq FROM replica_sync
              WHERE scope_id = item.scope_id AND workspace_id = item.workspace_id

@@ -224,7 +224,7 @@ describe("@sigo/collab/client", () => {
     const persistence = createIndexedDbCollabPersistence();
     const workspaceId = "ws-corrupt-1";
     const roomId = formatTaskDescriptionRoomId("task-corrupt-1");
-    const key = JSON.stringify([null, null, workspaceId, null, roomId]);
+    const key = `${workspaceId}/${roomId}`;
 
     // Initialize DB via normal save first, then overwrite with corrupt records directly.
     await persistence.save(workspaceId, roomId, new Uint8Array([1, 2, 3]));

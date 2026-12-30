@@ -15,7 +15,6 @@ const phaseSchema = z.enum([
 const intentSchema = z.object({
   id: z.string(),
   taskId: z.string(),
-  recoveryGeneration: z.int().positive().optional(),
   at: z.number(),
   phase: phaseSchema,
   create: z

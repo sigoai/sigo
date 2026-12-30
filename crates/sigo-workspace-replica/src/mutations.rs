@@ -45,7 +45,6 @@ pub struct OutboxEntry {
     pub mutation: ReplicaMutation,
     pub queued_at: i64,
     pub first_attempt_at: Option<i64>,
-    pub recovery_generation: i64,
     pub ack_seq: Option<i64>,
     pub result: Option<Value>,
     pub error_code: Option<String>,

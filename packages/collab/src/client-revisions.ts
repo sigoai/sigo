@@ -15,7 +15,6 @@ import {
 export interface CollabRevisionApiOptions {
   readonly serviceOrigin: string;
   readonly workspaceId: string;
-  readonly recoveryGeneration?: number;
   readonly roomId: string;
   readonly getToken: () => string | null | Promise<string | null>;
   readonly fetch?: typeof globalThis.fetch | undefined;
@@ -66,7 +65,6 @@ async function requestRevision(
       ...(body && { body: JSON.stringify(body) }),
       headers: {
         ...(body && { "Content-Type": "application/json" }),
-        "x-sigo-recovery-generation": String(options.recoveryGeneration ?? 1),
         [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
         ...(token && { Authorization: `Bearer ${token}` }),
       },

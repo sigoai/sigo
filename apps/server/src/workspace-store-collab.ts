@@ -1,4 +1,3 @@
-import { fenced } from "@sigo/collab/room";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import {
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
@@ -29,7 +28,6 @@ import {
   WorkspaceStoreError,
   type WorkspaceEntityBodySnapshotInput,
   type WorkspaceStoreKernel,
-  type WorkspaceRoomRecord,
 } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
@@ -38,164 +36,16 @@ import {
   REVISION_SWEEP,
   REVISION_SWEEP_INTERVAL_MS,
 } from "./collab-rooms-module.ts";
-import { hasWriter } from "./workspace-admission.ts";
-import { eraseRetired } from "./workspace-branch-erasure.ts";
-import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
-import { rebuildStore } from "./workspace-rebuild.ts";
-import type { WorkspaceRoute } from "./workspace-recovery.ts";
-import { scrubStore } from "./workspace-redaction.ts";
-import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
-import { applyVerifiedRoster } from "./workspace-store-roster.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
 
 export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplainers {
-  hasWriter(ticket: string) {
-    return hasWriter(this.ctx, ticket);
-  }
-
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
-  protected abstract ensureMigrated(): Promise<void>;
-
-  protected migratedInInstance = false;
-  protected rebuilding = false;
-  async scrubAccounts(id: string) {
-    const binding = this.ctx.id.name;
-    if (!binding || this.rebuilding) throw new Error("Workspace cleanup pending");
-    const cut = await this.env.WORKSPACE_GRANTS.getByName(id).backupCut(id);
-    if (!cut?.bindings.includes(binding)) throw new Error("Unknown Workspace branch");
-    scrubStore(this.ctx.storage, cut.actors);
-  }
-  async disposeRetired() {
-    if (this.rebuilding) throw new Error("Import pending");
-    await eraseRetired(this.ctx, this.env.WORKSPACE_GRANTS);
-    this.kernel.resetAfterErasure();
-    this.migratedInInstance = false;
-  }
-  async rebuildCandidate(frozen: WorkspaceRoute, point: RebuildPoint, read: ReadPage) {
-    if (this.rebuilding) throw new Error("Candidate import busy");
-    this.rebuilding = true;
-    try {
-      this.kernel.ensureMigrated();
-      return await rebuildStore(this.ctx, this.env, this.store, frozen, point, read);
-    } finally {
-      this.rebuilding = false;
-    }
-  }
-
-  // A new Workspace has no store roster before its first fenced push. An
-  // existing or damaged store must never be initialized through this path.
-  async prepareInitialBaseline(id: string) {
-    if (this.ctx.id.name !== id || (await this.ctx.storage.get("sealed-operation")))
-      throw new Error("Wrong baseline binding");
-    const evidence = await this.env.WORKSPACE_GRANTS.getByName(id).evidence(id);
-    if (evidence?.sequence !== 2 || evidence.phase !== "commit" || evidence.operation !== "create")
-      return;
-    const current = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
-    if (!current) throw new Error("Unverified baseline roster");
-    await this.ensureMigrated();
-    if (this.kernel.getRosterVersion() === 0)
-      await applyVerifiedRoster(this.kernel, this.env.DB, current);
-  }
-
-  async pinRecoverySlice(request: CaptureRequest, workspaceId: string, rosterVersion: number) {
-    await this.ensureMigrated();
-    if (
-      this.kernel.getWorkspaceId() !== workspaceId ||
-      this.kernel.getRosterVersion() !== rosterVersion
-    )
-      throw new Error("Workspace capture identity changed");
-    return pinStore(this.ctx.storage, request, this.kernel.listRooms());
-  }
-
-  readRecoverySlice(pointId: string, name: string, offset: number) {
-    return readSlice(this.ctx.storage, "ws", pointId, name, offset);
-  }
-
-  @fenced
-  async registerRoom(input: {
-    readonly roomId: string;
-    readonly entityType: string;
-    readonly entityId: string;
-    readonly isOpen?: boolean | undefined;
-    readonly generation?: number | undefined;
-  }): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.registerRoom(input);
-  }
-
-  @fenced
-  async setRoomOpen(roomId: string, open: boolean): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.setRoomOpen(roomId, open);
-  }
-
-  @fenced
-  async setRoomGeneration(roomId: string, generation: number): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.setRoomGeneration(roomId, generation);
-  }
-
-  @fenced
-  async unregisterRoom(roomId: string): Promise<void> {
-    await this.ensureMigrated();
-    this.kernel.unregisterRoom(roomId);
-  }
-
-  @fenced
-  async listRooms(filter?: {
-    readonly entityType?: string;
-    readonly entityId?: string;
-    readonly openOnly?: boolean;
-  }): Promise<WorkspaceRoomRecord[]> {
-    await this.ensureMigrated();
-    return this.kernel.listRooms(filter);
-  }
-
-  @fenced
-  async getTaskDescriptionConversion(workspaceId: string, taskId: string, operationId: string) {
-    await this.ensureReady(workspaceId);
-    return readTaskDescriptionConversion(this.store, taskId, operationId);
-  }
-
-  @fenced
-  async undoTaskDescriptionConversion(
-    workspaceId: string,
-    taskId: string,
-    input: { readonly operationId: string; readonly actorId: string },
-  ) {
-    await this.ensureReady(workspaceId);
-    return undoCollabDescriptionConversion(this.store, this.kernel, taskId, input);
-  }
-
-  @fenced
-  async reserveTaskDescriptionWrite(workspaceId: string, input: TaskDescriptionWrite) {
-    await this.ensureReady(workspaceId);
-    return reserveCollabTaskDescriptionWrite(this.store, this.kernel, input);
-  }
-
-  /** Registers a newly uploaded Workspace attachment in `collab_attachment_refs` and ensures the weekly sweep alarm is armed. */
-  @fenced
-  async registerCollabAttachment(
-    _workspaceId: string,
-    input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt?: number },
-    put: () => Promise<void>,
-  ): Promise<void> {
-    await this.ensureMigrated();
-    const uploadedAt = input.uploadedAt ?? this.now();
-    this.attachmentRefs.registerUpload({ ...input, uploadedAt });
-    await this.kernel.ensureAlarmScheduled(
-      COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
-      uploadedAt + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
-    );
-    await put();
-  }
 
   /** Evaluates member role and entity body state for `CollabRoom` self-admission (ADR-0060). */
-  @fenced
   async getCollabAdmission(
     workspaceId: string,
     accountId: string,
@@ -220,7 +70,6 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   }
 
   /** Reads the optional seed for a cold CollabRoom wake. */
-  @fenced
   async getCollabSeed(identity: CollabRoomIdentity) {
     await this.ensureReady(identity.workspaceId);
     const state = this.kernel.getEntityBodyState(
@@ -232,7 +81,6 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   }
 
   /** Writes a derived markdown snapshot from `CollabRoom` back to the owning content module and broadcasts it. */
-  @fenced
   async applyBodyMarkdownSnapshot(
     workspaceId: string,
     input: WorkspaceEntityBodySnapshotInput & { readonly entityType: string },
@@ -254,13 +102,11 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     return { applied, anchors };
   }
 
-  @fenced
   async getDocumentCommentAnchors(workspaceId: string, documentId: string) {
     await this.ensureReady(workspaceId);
     return readDocumentCommentAnchors(this.store, documentId).items;
   }
 
-  @fenced
   async writeDocumentCommentAnchors(
     workspaceId: string,
     documentId: string,
@@ -271,6 +117,18 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
       updateDocumentCommentAnchors(ctx, documentId, changes),
     );
   }
+}
+
+export async function registerCollabAttachmentUpload(
+  kernel: WorkspaceStoreKernel,
+  attachmentRefs: CollabAttachmentRefStore,
+  input: { readonly attachmentId: string; readonly r2Key: string; readonly uploadedAt: number },
+): Promise<void> {
+  attachmentRefs.registerUpload(input);
+  await kernel.ensureAlarmScheduled(
+    COLLAB_ATTACHMENT_SWEEP_ALARM_OWNER,
+    input.uploadedAt + COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
+  );
 }
 
 export interface NameRevisionInput {
@@ -373,7 +231,6 @@ export async function executeCollabTaskMutation(
   kernel: WorkspaceStoreKernel,
   rooms: DurableObjectNamespace<CollabRoom> | undefined,
   input: Parameters<WorkspaceStoreKernel["executeMutation"]>[0],
-  bindingId?: string,
 ): Promise<WorkspaceMutateOutput> {
   if (input.type !== UPDATE_TASK_MUTATION) return kernel.executeMutation(input);
   const parsed = updateTaskInputSchema
@@ -395,10 +252,7 @@ export async function executeCollabTaskMutation(
   if (!workspaceId || !rooms)
     throw new WorkspaceStoreError("STORE_UNAVAILABLE", "Task descriptions cannot sync yet.");
   const room = rooms.getByName(
-    formatCollabRoomObjectName(
-      bindingId ?? workspaceId,
-      formatTaskDescriptionRoomId(parsed.data.id),
-    ),
+    formatCollabRoomObjectName(workspaceId, formatTaskDescriptionRoomId(parsed.data.id)),
   );
   const edit = await room.editTaskDescription(input, {
     mutationId: input.mutationId,

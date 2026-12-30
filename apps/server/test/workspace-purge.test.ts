@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
-import { queueLateWorkspacePurge } from "@sigo/workspaces/server";
 import { afterEach, describe, test } from "vitest";
 import { z } from "zod";
 
-import { openDatabase } from "../src/database.ts";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -81,13 +75,12 @@ async function addMember(svc: TestService, workspaceId: unknown, account: TestAc
 }
 
 async function backdate(svc: TestService, workspaceId: unknown, ago: number) {
-  const d1 = await svc.d1();
-  await certifyGrantChange(d1, workspaceId, () =>
-    d1
-      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-      .bind(Date.now() - ago, workspaceId)
-      .run(),
-  );
+  await (
+    await svc.d1()
+  )
+    .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+    .bind(Date.now() - ago, workspaceId)
+    .run();
 }
 
 async function scheduled(svc: TestService) {
@@ -124,65 +117,6 @@ describe("Workspace purge: cron sweep and Account deletion", () => {
   afterEach(async () => {
     await service?.dispose();
     service = undefined;
-  });
-
-  test("a failed deletion batch retains the same cleanup intent for the next sweep", async () => {
-    service = await startService();
-    const svc = service;
-    const d1 = await svc.d1();
-    const owner = await createTestAccount(d1);
-    const expired = await create(svc, owner, "PAY");
-    await remove(svc, owner, expired);
-    await backdate(svc, expired.id, 8 * DAY);
-    await d1
-      .prepare(
-        "CREATE TRIGGER reject_purge BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT, 'planned failure'); END",
-      )
-      .run();
-    assert.equal((await scheduled(svc)).outcome, "exception");
-    assert.deepEqual(await memberships(svc, owner.accountId), [expired.id]);
-    await d1.prepare("DROP TRIGGER reject_purge").run();
-    assert.equal((await scheduled(svc)).outcome, "ok");
-    assert.deepEqual(await storedWorkspaceIds(svc), []);
-  });
-
-  test("a storage outage leaves a retryable purge after D1 removal and cold restart", async () => {
-    const persistRoot = await mkdtemp(join(tmpdir(), "sigo-purge-"));
-    try {
-      const svc = await startService({ persistRoot });
-      service = svc;
-      const owner = await createTestAccount(await svc.d1());
-      const expired = await create(svc, owner, "PAY");
-      const id = String(expired.id);
-      const file = `workspaces/${id}/attachments/file`;
-      const copy = `workspace-copies/${id}/entry/body.html`;
-      await (await svc.r2()).put(file, "attachment");
-      await (await svc.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server")).put(copy, "copy");
-      await remove(svc, owner, expired);
-      await backdate(svc, id, 8 * DAY);
-      await svc.reconfigure({ cloudStorageUnavailable: true });
-      assert.equal((await scheduled(svc)).outcome, "exception");
-      assert.deepEqual(await storedWorkspaceIds(svc), []);
-      await svc.reconfigure({});
-      assert.ok(await (await svc.r2()).head(file));
-      assert.equal((await scheduled(svc)).outcome, "ok");
-      assert.equal(await (await svc.r2()).head(file), null);
-      assert.equal(
-        await (await svc.miniflare.getR2Bucket("EXPLAINER_CONTENT", "sigo-server")).head(copy),
-        null,
-      );
-      assert.equal((await restore(svc, owner, id)).status, 404);
-
-      // A previously admitted upload completes after the store has been erased.
-      await (await svc.r2()).put(file, "late upload");
-      assert.equal(await queueLateWorkspacePurge(openDatabase(await svc.d1()), id), true);
-      assert.equal((await scheduled(svc)).outcome, "ok");
-      assert.equal(await (await svc.r2()).head(file), null);
-    } finally {
-      await service?.dispose();
-      service = undefined;
-      await rm(persistRoot, { recursive: true, force: true });
-    }
   });
 
   test("the sweep purges Workspaces deleted over 7 days ago with memberships and aliases, and releases their keys", async () => {

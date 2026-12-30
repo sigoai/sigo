@@ -114,7 +114,6 @@ fn work_mutations_keep_only_the_public_contract_and_confirmed_task() {
         .unwrap(),
     );
     let entry = OutboxEntry {
-        recovery_generation: 1,
         workspace_id: "pay".parse().unwrap(),
         mutation: mutation.clone(),
         queued_at: 100,

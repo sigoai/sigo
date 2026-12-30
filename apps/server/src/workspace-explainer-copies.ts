@@ -15,7 +15,7 @@ import {
   readWorkspaceExplainerEntries,
   stageWorkspaceExplainerCopy,
 } from "./workspace-explainer-sharing.ts";
-import { protectWorkspaceFile, putImmutableFile, type FileArchive } from "./workspace-files.ts";
+
 const COPY_CLEANUP_ALARM = "explainer-copy-cleanup";
 const retryDelay = 30_000;
 const copyPrefix = (workspaceId: string) => `workspace-copies/${workspaceId}/`;
@@ -32,29 +32,21 @@ async function purgePrefix(bucket: R2Bucket, prefix: string): Promise<void> {
 
 export function workspaceCopyLifecycle(
   bucket: R2Bucket | undefined,
-  archive?: FileArchive,
 ): Pick<WorkspaceContentModule, "onAlarm" | "hooks"> {
   if (!bucket) return {};
   return {
     onAlarm: async (ctx) => {
       const entries = z
-        .array(z.object({ id: z.uuid(), legacy: z.int().positive().nullable() }))
+        .array(z.object({ id: z.uuid() }))
         .parse(
           ctx.store.all(
-            "SELECT entry_id AS id,legacy_version AS legacy FROM wsx_explainer_copies WHERE removed = 1 LIMIT 32",
+            "SELECT entry_id AS id FROM wsx_explainer_copies WHERE removed = 1 LIMIT 32",
           ),
         );
       if (!entries.length) return;
       await ctx.scheduleAlarm(COPY_CLEANUP_ALARM, ctx.now + retryDelay);
-      if (!archive) throw new Error("Workspace file protection unverified");
-      for (const { id, legacy } of entries) {
-        const prefix = entryPrefix(ctx.workspaceId, id);
-        const page = await bucket.list({ prefix });
-        if (page.truncated) throw new Error("Unexpected Workspace copy size");
-        for (const { key } of page.objects) {
-          await protectWorkspaceFile(bucket, key, archive, legacy ?? undefined);
-          await bucket.delete(key);
-        }
+      for (const { id } of entries) {
+        await purgePrefix(bucket, entryPrefix(ctx.workspaceId, id));
         ctx.store.run("DELETE FROM wsx_explainer_copies WHERE entry_id = ? AND removed = 1", id);
       }
     },
@@ -69,7 +61,6 @@ export async function retainWorkspaceExplainer(
   bucket: R2Bucket | undefined,
   authorId: string,
   copy: ExplainerWorkspaceCopy,
-  archive?: FileArchive,
 ): Promise<void> {
   if (!bucket) throw new Error("Explainer content storage is unavailable");
   let staged = false;
@@ -81,20 +72,15 @@ export async function retainWorkspaceExplainer(
     { allowDeleted: true },
   );
   if (!staged) return;
-  const prefix = entryPrefix(workspaceId, entryId) + `v${version}/`;
+  const prefix = entryPrefix(workspaceId, entryId);
   const source = await bucket.get(objectKey);
   if (!source) throw new Error("Could not read the selected Explainer version");
   const html = await source.text();
   const body = extractExplainerText(html);
   const [storedHtml, desktop, phone] = await Promise.allSettled([
-    putImmutableFile(
-      bucket,
-      `${prefix}body.html`,
-      new TextEncoder().encode(html).slice().buffer,
-      archive,
-    ),
-    copyThumbnail(bucket, desktopKey, `${prefix}desktop.png`, archive),
-    copyThumbnail(bucket, phoneKey, `${prefix}phone.png`, archive),
+    bucket.put(`${prefix}body.html`, html),
+    copyThumbnail(bucket, desktopKey, `${prefix}desktop.png`),
+    copyThumbnail(bucket, phoneKey, `${prefix}phone.png`),
   ]);
   if (
     storedHtml.status === "rejected" ||
@@ -103,7 +89,7 @@ export async function retainWorkspaceExplainer(
     phone.status === "rejected"
   )
     throw new Error("Could not store the Explainer copy");
-  const bytes = storedHtml.value + desktop.value + phone.value;
+  const bytes = storedHtml.value.size + desktop.value + phone.value;
   let finalized = false;
   await kernel.writeSystemContent(
     (ctx) => {
@@ -123,12 +109,13 @@ async function copyThumbnail(
   bucket: R2Bucket,
   source: string | undefined,
   destination: string,
-  archive: FileArchive | undefined,
 ): Promise<number> {
   if (!source) return 0;
   const thumbnail = await bucket.get(source);
   if (!thumbnail) throw new Error("Could not read the selected Explainer preview");
-  return putImmutableFile(bucket, destination, await thumbnail.arrayBuffer(), archive);
+  const stored = await bucket.put(destination, thumbnail.body);
+  if (!stored) throw new Error("Could not store the Explainer preview");
+  return stored.size;
 }
 
 export async function changeRetainedExplainer(
@@ -165,14 +152,7 @@ export async function readRetainedExplainerObject(
     );
   };
   if (!authorized()) return null;
-  const pinned = store.get(
-    "SELECT legacy_version AS legacy FROM wsx_explainer_copies WHERE entry_id=? AND removed=0",
-    entryId,
-  );
-  if (!pinned) return null;
-  const { legacy } = z.object({ legacy: z.int().positive().nullable() }).parse(pinned);
-  if (legacy !== null && legacy !== version) return null;
-  const prefix = entryPrefix(workspaceId, entryId) + (legacy === null ? `v${version}/` : "");
+  const prefix = entryPrefix(workspaceId, entryId);
   try {
     const object = await bucket?.get(`${prefix}${width ? `${width}.png` : "body.html"}`);
     if (!object) return width ? null : "unavailable";

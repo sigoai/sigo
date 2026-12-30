@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, beforeAll, describe, test } from "vitest";
@@ -51,14 +50,13 @@ describe("自建一体包", () => {
         { name: "ENVIRONMENT_RELAY", class_name: "EnvironmentRelay" },
         { name: "CLOUD_ENVIRONMENT", class_name: "CloudEnvironmentDO" },
         { name: "WORKSPACE_STORE", class_name: "WorkspaceStore" },
-        { name: "WORKSPACE_GRANTS", class_name: "WorkspaceGrants" },
         { name: "COLLAB_ROOM", class_name: "CollabRoom" },
         { name: "EXPLAINER_STORE", class_name: "ExplainerStore" },
       ],
     });
     assert.deepEqual(
       (config["migrations"] as { tag: string }[]).map(({ tag }) => tag),
-      ["v1", "v2", "v3", "v4", "v5", "v6", "v7"],
+      ["v1", "v2", "v3", "v4", "v5", "v6"],
     );
     // Empty strings mean fail-closed: the button prompts for each field, and account routes stay disabled until filled.
     assert.deepEqual(config["vars"], { SIGO_WEB_ORIGIN: "", SIGO_SERVICE_ORIGIN: "" });
@@ -74,26 +72,6 @@ describe("自建一体包", () => {
       manifest.scripts["deploy"],
       "wrangler d1 migrations apply DB --remote && wrangler deploy",
     );
-  });
-
-  test("checks for a pre-routing installation before applying remote migrations", () => {
-    const manifest = json("package.json") as { scripts: Record<string, string> };
-    assert.ok(
-      manifest.scripts["predeploy"]?.startsWith(
-        "wrangler d1 execute DB --remote --file=check-upgrade.sql ||",
-      ),
-    );
-    const gate = readFileSync(join(out, "check-upgrade.sql"), "utf8");
-    const db = new DatabaseSync(":memory:");
-    try {
-      db.exec(gate);
-      db.exec("CREATE TABLE workspaces(id TEXT); INSERT INTO workspaces VALUES('old')");
-      assert.throws(() => db.exec(gate), /malformed JSON/u);
-      db.exec("CREATE TABLE workspace_routes(workspace_id TEXT)");
-      db.exec(gate);
-    } finally {
-      db.close();
-    }
   });
 
   test("the one-click bundle composes both official Workers without bindings to other Workers or domains", () => {
@@ -159,10 +137,4 @@ describe("自建一体包", () => {
     ]);
     assert.match(readFileSync(join(out, "README.md"), "utf8"), /\/api\/auth\/callback\/github/);
   });
-});
-
-test("the default bundle discloses unverified Workspace protection and the verification checklist", () => {
-  const readme = readFileSync(join(out, "README.md"), "utf8");
-  assert.match(readme, /Protection unverified/u);
-  assert.match(readme, /docs\/self-host.md#workspace-recovery/u);
 });

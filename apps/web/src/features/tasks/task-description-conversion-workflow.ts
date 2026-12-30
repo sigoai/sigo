@@ -1,7 +1,5 @@
 import { CollabOfflineSyncError, syncOfflineCollabDocument } from "@sigo/collab/client";
 import {
-  COLLAB_CONTRACT_HEADER,
-  COLLAB_CONTRACT_VERSION,
   collabDescriptionConversionPath,
   type SelectedDescriptionEntry,
   descriptionConversionResponseSchema,
@@ -113,12 +111,7 @@ export async function advanceDescriptionConversion(
   const path = collabDescriptionConversionPath(options.workspaceId, roomId);
   const response = await fetch(options.serviceOrigin + path, {
     method: "POST",
-    headers: {
-      [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION),
-      "x-sigo-recovery-generation": String(intent.recoveryGeneration ?? 1),
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify({ operationId: intent.winner, action: intent.phase }),
     signal,
   });

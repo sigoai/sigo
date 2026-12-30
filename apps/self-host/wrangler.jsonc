@@ -29,7 +29,6 @@
       { "name": "ENVIRONMENT_RELAY", "class_name": "EnvironmentRelay" },
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
       { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
-      { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
       { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
     ],
@@ -50,6 +49,5 @@
     { "tag": "v4", "new_sqlite_classes": ["WorkspaceStore"] },
     { "tag": "v5", "new_sqlite_classes": ["CollabRoom"] },
     { "tag": "v6", "new_sqlite_classes": ["ExplainerStore"] },
-    { "tag": "v7", "new_sqlite_classes": ["WorkspaceGrants"] },
   ],
 }

@@ -134,17 +134,11 @@ const wranglerEnvironmentSchema = z.strictObject({
     .optional(),
   services: z
     .array(
-      z.union([
-        z.strictObject({ binding: z.string(), service: z.string(), entrypoint: z.string() }),
-        z.strictObject({
-          binding: z.literal("WORKSPACE_BACKUPS"),
-          service: z.enum(["sigo-workspace-backups", "sigo-workspace-backups-staging"]),
-        }),
-        z.strictObject({
-          binding: z.literal("WORKSPACE_FILE_ARCHIVE"),
-          service: z.enum(["sigo-workspace-files", "sigo-workspace-files-staging"]),
-        }),
-      ]),
+      z.strictObject({
+        binding: z.string(),
+        service: z.string(),
+        entrypoint: z.string(),
+      }),
     )
     .optional(),
 });
@@ -158,39 +152,12 @@ const wranglerConfigSchema = wranglerEnvironmentSchema.extend({
 
 function validateConfig(input: unknown, target: (typeof TARGETS)[number]) {
   const config = wranglerConfigSchema.parse(input);
-  for (const env of ["staging", "production"] as const) {
-    const backup = config.env[env].services?.filter((s) => s.binding === "WORKSPACE_BACKUPS") ?? [];
-    const worker = env === "staging" ? "sigo-workspace-backups-staging" : "sigo-workspace-backups";
-    if (
-      target.name === "server"
-        ? backup.length !== 1 || backup[0]?.service !== worker || "entrypoint" in backup[0]
-        : backup.length > 0
-    )
-      throw new Error("Invalid Workspace backup binding");
-    const archive =
-      config.env[env].services?.filter((service) => service.binding === "WORKSPACE_FILE_ARCHIVE") ??
-      [];
-    const expected = env === "staging" ? "sigo-workspace-files-staging" : "sigo-workspace-files";
-    if (
-      target.name === "server"
-        ? archive.length !== 1 || archive[0]?.service !== expected || "entrypoint" in archive[0]
-        : archive.length > 0
-    )
-      throw new Error("Invalid Workspace file archive binding");
-  }
   if (
     config.browser ||
     (target.name !== "server" && (config.env.staging.browser || config.env.production.browser))
   ) {
     throw new Error("Browser Run is supported only for Official Service API environments");
   }
-  if (
-    target.name === "server" &&
-    [config.env.staging, config.env.production].some(
-      (settings) => settings.vars?.["SIGO_WORKSPACE_ISOLATION"] !== "1",
-    )
-  )
-    throw new Error("API artifact lacks Workspace isolation support");
   for (const settings of [config, config.env.staging, config.env.production]) {
     if (target.runtimeVars && settings.assets)
       throw new Error("Unexpected Worker assets configuration");

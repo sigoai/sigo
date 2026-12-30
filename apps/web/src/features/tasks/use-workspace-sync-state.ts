@@ -1,4 +1,3 @@
-import { bindCollabWorkspace, collabScopeKey } from "@sigo/collab/client";
 import { documentsCollectionDescriptor } from "@sigo/documents/client";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
@@ -27,12 +26,8 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { ensureDocumentOfflineReasonsHydrated } from "../documents/document-offline-manager.ts";
 import {
-  resetWorkspaceDocumentDownloads,
-  ensureDocumentOfflineReasonsHydrated,
-} from "../documents/document-offline-manager.ts";
-import {
-  resetWorkspaceDocumentSearch,
   ensureDocumentSearchIndexHydrated,
   syncWorkspaceDocumentSearchMetadata,
 } from "../documents/document-search-registry.ts";
@@ -46,7 +41,6 @@ import {
   isTaskStatusMoveMutationType,
   taskStatusMoveReplayNotice,
 } from "./task-status-move-notice.ts";
-import { observeRecovery } from "./workspace-recovery-floor.ts";
 import { WORKSPACE_SYNC_COLLECTIONS } from "./workspace-sync-collections.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
@@ -288,22 +282,7 @@ export function useWorkspaceSyncState({
     if (!canUseWebLease(lease)) return;
     let cancelled = false;
     rememberSyncedWorkspaceId(serviceOrigin, workspaceId);
-    const bindRooms = (recoveryGeneration: number) => {
-      if (cancelled) return;
-      const before = collabScopeKey(workspaceId);
-      bindCollabWorkspace({ workspaceId, accountId, serviceOrigin, recoveryGeneration });
-      if (before === collabScopeKey(workspaceId)) return;
-      undoStackRef.current.clear();
-      resetWorkspaceDocumentDownloads(workspaceId);
-      resetWorkspaceDocumentSearch(workspaceId);
-      void ensureDocumentSearchIndexHydrated(workspaceId);
-      void ensureDocumentOfflineReasonsHydrated(workspaceId);
-    };
     const nextSession = openWorkspaceSyncSession({
-      onRecoveryStatus: (status) => {
-        if (!cancelled) observeRecovery(serviceOrigin, workspaceId, status);
-      },
-      onRecoveryGenerationChanged: bindRooms,
       workspaceId,
       serviceOrigin,
       accountId,
@@ -360,13 +339,12 @@ export function useWorkspaceSyncState({
     const syncDocIndex = () => {
       if (!cancelled) syncWorkspaceDocumentSearchMetadata(workspaceId, docsCollection.list());
     };
+    void ensureDocumentSearchIndexHydrated(workspaceId).then(syncDocIndex);
+    void ensureDocumentOfflineReasonsHydrated(workspaceId);
     const unsubDocs = docsCollection.subscribe(syncDocIndex);
 
     void nextSession.localReady.then(() => {
       if (cancelled) return;
-      bindRooms(nextSession.getRecoveryGeneration?.() ?? 1);
-      void ensureDocumentSearchIndexHydrated(workspaceId).then(syncDocIndex);
-      void ensureDocumentOfflineReasonsHydrated(workspaceId);
       syncDocIndex();
       // Cached open (seq > 0) or already synced paints immediately with zero skeleton (Decision 0124).
       if (nextSession.getSeq() > 0 || nextSession.getStatus() === "synced") {

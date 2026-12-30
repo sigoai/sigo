@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
 import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
 
@@ -96,13 +95,12 @@ describe("Workspace API: delete, listDeleted, restore", () => {
   }
 
   async function backdate(svc: TestService, workspaceId: unknown, ago: number) {
-    const d1 = await svc.d1();
-    await certifyGrantChange(d1, workspaceId, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now() - ago, workspaceId)
-        .run(),
-    );
+    await (
+      await svc.d1()
+    )
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now() - ago, workspaceId)
+      .run();
   }
 
   test("the Owner deletes a Workspace; every member stops seeing it and only the Owner lists it as deleted", async () => {

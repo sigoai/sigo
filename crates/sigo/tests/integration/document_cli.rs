@@ -237,12 +237,6 @@ fn handle_mock_request(
         );
     }
 
-    if method == "GET" && path == format!("/v1/workspaces/{}/recovery", guard.workspace_id) {
-        return (
-            200,
-            json!({"version":1,"phase":"open","recoveryGeneration":1}),
-        );
-    }
     let query_path = format!("/v1/workspaces/{ws_id}/sync/rpc/query");
     if path == query_path && method == "POST" {
         let query_type = body
@@ -255,10 +249,7 @@ fn handle_mock_request(
                 .values()
                 .map(MockDoc::to_list_json)
                 .collect();
-            return (
-                200,
-                json!({ "json": { "recoveryGeneration":1, "result": items } }),
-            );
+            return (200, json!({ "json": { "result": items } }));
         }
         if query_type == "documents.get" {
             let doc_id = body
@@ -269,10 +260,7 @@ fn handle_mock_request(
                 .documents
                 .get(doc_id)
                 .map_or(Value::Null, MockDoc::to_full_json);
-            return (
-                200,
-                json!({ "json": { "recoveryGeneration":1, "result": res } }),
-            );
+            return (200, json!({ "json": { "result": res } }));
         }
     }
 
@@ -326,7 +314,6 @@ fn handle_mock_request(
                 200,
                 json!({
                     "json": {
-                        "recoveryGeneration": 1,
                         "mutationId": mutation_id,
                         "seq": 10,
                         "result": { "document": doc_json },

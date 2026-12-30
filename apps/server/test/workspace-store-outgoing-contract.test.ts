@@ -31,16 +31,15 @@ async function openWorkspace(bindings: Record<string, string> = {}) {
     name: "Payments",
     key: "PAY",
   });
-  const call = (procedure: string, input: object) =>
+  const call = (procedure: string, input: unknown) =>
     started.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/${procedure}`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
-        "x-sigo-recovery-generation": "1",
         [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
       },
-      body: JSON.stringify({ json: { ...input, recoveryGeneration: 1 } }),
+      body: JSON.stringify({ json: input }),
     });
   const mutate = (mutationId: string, type: string, payload: unknown) =>
     call("mutate", { mutationId, type, payload });

@@ -429,5 +429,3 @@ export const workspaceOwnershipTransfers: Table<
     ),
   ],
 );
-
-export type { Int, Text, Table };

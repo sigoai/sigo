@@ -102,14 +102,12 @@ const changeRowSchema = z.object({
   created_at: z.number().int(),
 });
 const mutationRowSchema = z.object({
-  actor_account_id: z.string(),
-  mutation_type: z.string(),
   seq: z.number().int(),
   result_json: z.string(),
   changes_json: z.string(),
 });
 const recordedTextRowSchema = z.object({
-  receipt_row: z.number(),
+  mutation_id: z.string(),
   result_json: z.string(),
   changes_json: z.string(),
 });
@@ -207,26 +205,16 @@ export function readRecordedMutation(
   tx: SqliteExecutor,
   table: string,
   mutationId: string,
-  generation?: number,
-):
-  | (Omit<SyncMutationResult, "changes"> & {
-      readonly changes: SyncStoredChange[];
-      actorAccountId: string;
-      type: string;
-    })
-  | null {
+): (Omit<SyncMutationResult, "changes"> & { readonly changes: SyncStoredChange[] }) | null {
   const raw = tx.get(
-    `SELECT seq, actor_account_id,mutation_type,result_json, changes_json FROM ${table} WHERE mutation_id = ? ${generation === undefined ? "" : "AND recovery_generation=?"}`,
+    `SELECT seq, result_json, changes_json FROM ${table} WHERE mutation_id = ?`,
     mutationId,
-    ...(generation === undefined ? [] : [generation]),
   );
   if (!raw) return null;
   const row = mutationRowSchema.parse(raw);
   const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
   return {
     mutationId,
-    actorAccountId: row.actor_account_id,
-    type: row.mutation_type,
     seq: row.seq,
     result: JSON.parse(row.result_json) as unknown,
     changes: changes.success ? changes.data : [],
@@ -272,7 +260,7 @@ export function redactEntityHistory(
     );
   }
   const rows = tx.all(
-    `SELECT rowid AS receipt_row, result_json, changes_json FROM ${tables.mutations}
+    `SELECT mutation_id, result_json, changes_json FROM ${tables.mutations}
      WHERE instr(result_json, ?) > 0 OR instr(changes_json, ?) > 0`,
     needle,
     needle,
@@ -288,10 +276,10 @@ export function redactEntityHistory(
       )
         Object.assign(change, { op: "delete", payload: null });
     tx.run(
-      `UPDATE ${tables.mutations} SET result_json = ?, changes_json = ? WHERE rowid = ?`,
+      `UPDATE ${tables.mutations} SET result_json = ?, changes_json = ? WHERE mutation_id = ?`,
       JSON.stringify(redactResult(JSON.parse(row.result_json) as unknown) ?? null),
       JSON.stringify(kept),
-      row.receipt_row,
+      row.mutation_id,
     );
   }
 }

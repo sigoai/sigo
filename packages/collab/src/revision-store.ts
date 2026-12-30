@@ -18,7 +18,7 @@ import { COLLAB_REVISIONS_MIGRATIONS } from "./server-schema.ts";
 export interface CollabBlobStoragePort {
   put(key: string, value: string): Promise<void>;
   get(key: string): Promise<string | null>;
-  delete(key: string, eligible?: () => boolean): Promise<void>;
+  delete(key: string): Promise<void>;
 }
 
 export interface CollabRevisionStoreOptions {

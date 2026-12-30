@@ -19,10 +19,8 @@ import { createCollabRoomsWorkspaceModule } from "./collab-rooms-module.ts";
 import { openDatabase } from "./database.ts";
 import type { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
-import { activeStore } from "./workspace-admission.ts";
 import { workspaceCopyLifecycle } from "./workspace-explainer-copies.ts";
 import { createWorkspaceExplainersModule } from "./workspace-explainer-sharing.ts";
-import { type WorkspaceFileBindings, workspaceFileArchive } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { workspaceSyncAdapter } from "./workspace-sync-steps.ts";
 
@@ -54,8 +52,7 @@ export function readStoreRequest(headers: Headers) {
   };
 }
 
-export interface WorkspaceStoreBindings extends WorkspaceFileBindings {
-  WORKSPACE_GRANTS: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
+export interface WorkspaceStoreBindings {
   DB: D1Database;
   CLOUD_STORAGE?: R2Bucket;
   EXPLAINER_CONTENT?: R2Bucket;
@@ -65,7 +62,6 @@ export interface WorkspaceStoreBindings extends WorkspaceFileBindings {
 }
 
 const socketAttachmentSchema = z.object({
-  recoveryGeneration: z.int().positive().optional(),
   socketId: z.string().min(1),
   workspaceId: z.string().min(1),
   accountId: z.string().min(1),
@@ -87,8 +83,7 @@ export function parseAttachment(ws: WebSocket): SocketAttachment | null {
  * through `WorkspaceContentModule` without calling one another directly.
  */
 export function defaultWorkspaceContentModules(
-  env: Omit<WorkspaceStoreBindings, "WORKSPACE_GRANTS">,
-  bindingId?: string,
+  env: WorkspaceStoreBindings,
 ): readonly WorkspaceContentModule[] {
   return [
     createTasksWorkspaceModule({
@@ -102,16 +97,12 @@ export function defaultWorkspaceContentModules(
     }),
     createWorkspaceDocumentsModule(),
     createProjectsWorkspaceModule(),
-    createWorkspaceExplainersModule(
-      workspaceCopyLifecycle(env.EXPLAINER_CONTENT, workspaceFileArchive(env)),
-    ),
+    createWorkspaceExplainersModule(workspaceCopyLifecycle(env.EXPLAINER_CONTENT)),
     ...(env.COLLAB_ROOM
       ? [
           createCollabRoomsWorkspaceModule({
-            bindingId,
             collabRooms: env.COLLAB_ROOM,
             cloudStorage: env.CLOUD_STORAGE,
-            archive: workspaceFileArchive(env),
           }),
         ]
       : []),
@@ -120,7 +111,6 @@ export function defaultWorkspaceContentModules(
 
 /** Creates the SQLite kernel with the DO's hibernating broadcast and lifecycle hooks. */
 export function createWorkspaceStoreKernel(input: {
-  readonly recoveryGeneration: () => number;
   readonly ctx: DurableObjectState;
   readonly store: SqliteStore;
   readonly sockets: SyncSocketTransport<SocketAttachment>;
@@ -131,7 +121,6 @@ export function createWorkspaceStoreKernel(input: {
 }): WorkspaceStoreKernel {
   const { ctx, store, sockets, modules, verifyOutgoing, now, resetPurgedState } = input;
   return new WorkspaceStoreKernel({
-    recoveryGeneration: input.recoveryGeneration,
     store,
     modules,
     verifyOutgoing,
@@ -142,7 +131,6 @@ export function createWorkspaceStoreKernel(input: {
         const adapter = workspaceSyncAdapter(contractVersion);
         return changes.map((change) => ({
           type: "delta",
-          ...(contractVersion >= 6 && { recoveryGeneration: input.recoveryGeneration() }),
           change: adapter.change(syncChangeFor(change, accountId)),
         }));
       }, excludeSocketId);
@@ -157,9 +145,6 @@ export function createWorkspaceStoreKernel(input: {
           ws.send(
             encodeHibernationRPCEvent(attachment.syncStreamId, {
               type: "roster_updated",
-              ...(attachment.contractVersion >= 6 && {
-                recoveryGeneration: input.recoveryGeneration(),
-              }),
               workspaceKey: event.workspaceKey,
               role: event.role,
             }),
@@ -190,9 +175,8 @@ export function createWorkspaceStoreKernel(input: {
       }
     },
     onPurgeStorage: async () => {
-      await ctx.storage.deleteAlarm();
-      await ctx.storage.deleteAll();
       resetPurgedState();
+      await ctx.storage.deleteAll();
     },
   });
 }
@@ -200,23 +184,15 @@ export function createWorkspaceStoreKernel(input: {
 /** Creates the in-process `WorkspaceStorePort` bridging D1 control-plane commits into each Workspace's DO. */
 export function createWorkspaceStorePort(
   namespace: DurableObjectNamespace<WorkspaceStore>,
-  grants: WorkspaceStoreBindings["WORKSPACE_GRANTS"],
 ): WorkspaceStorePort {
   return {
-    beginPurge: (id, accountId, operationId) =>
-      grants.getByName(id).begin(id, "purge", accountId ?? null, operationId),
-    finishPurge: (id, token) => grants.getByName(id).finish(id, token),
-    initWorkspace: async (snapshot) =>
-      (await activeStore(namespace, grants, snapshot.workspaceId)).initWorkspace(snapshot),
-    pushRoster: async (snapshot) =>
-      (await activeStore(namespace, grants, snapshot.workspaceId)).pushRoster(snapshot),
-    notifyWorkspaceDeleted: async (snapshot) =>
-      (await activeStore(namespace, grants, snapshot.workspaceId)).notifyWorkspaceDeleted(snapshot),
-    notifyWorkspaceRestored: async (snapshot) =>
-      (await activeStore(namespace, grants, snapshot.workspaceId)).notifyWorkspaceRestored(
-        snapshot,
-      ),
+    initWorkspace: (snapshot) => namespace.getByName(snapshot.workspaceId).initWorkspace(snapshot),
+    pushRoster: (snapshot) => namespace.getByName(snapshot.workspaceId).pushRoster(snapshot),
+    notifyWorkspaceDeleted: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceDeleted(snapshot),
+    notifyWorkspaceRestored: (snapshot) =>
+      namespace.getByName(snapshot.workspaceId).notifyWorkspaceRestored(snapshot),
     notifyWorkspacePurged: (workspaceId) =>
-      grants.getByName(workspaceId).purgeBindings(workspaceId),
+      namespace.getByName(workspaceId).notifyWorkspacePurged(),
   };
 }

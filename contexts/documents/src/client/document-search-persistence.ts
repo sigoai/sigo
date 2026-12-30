@@ -38,7 +38,6 @@ export function defaultCancelIdle(handle: number): void {
 }
 
 export interface PersistedDocumentSearchIndex {
-  readonly cacheScope?: string | undefined;
   readonly workspaceId: string;
   readonly schemaVersion: number;
   readonly serializedIndex: string;
@@ -46,7 +45,6 @@ export interface PersistedDocumentSearchIndex {
 }
 
 const persistedIndexRecordSchema = z.object({
-  cacheScope: z.string().optional(),
   workspaceId: z.string().min(1),
   schemaVersion: z.number().int().positive(),
   serializedIndex: z.string().min(1),

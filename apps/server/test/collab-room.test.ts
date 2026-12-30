@@ -755,47 +755,12 @@ describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
       c2.appendParagraph("Will be purged with workspace");
       await expect.poll(() => roomHasStoredState(service, workspace.id, room2)).toBe(true);
 
-      const headers = {
-        Authorization: `Bearer ${owner.sessionToken}`,
-        Origin: service.webOrigin,
-        "Content-Type": "application/json",
-      };
-      const path = `/v1/workspaces/${workspace.id}`;
-      const remove = async () => {
-        const current = await service.fetch(path, { headers });
-        const { version } = z.object({ version: z.number() }).parse(await current.json());
-        expect(
-          (
-            await service.fetch(path, {
-              method: "DELETE",
-              headers,
-              body: JSON.stringify({ version }),
-            })
-          ).status,
-        ).toBe(200);
-      };
-      const probe = (name: string, extra = "") =>
-        service.fetch(`/__test/${name}?workspaceId=${workspace.id}${extra}`, { method: "POST" });
-      await remove();
-      expect((await probe("lose-restore")).status).toBe(200);
-      expect((await service.fetch(`${path}/restore`, { method: "POST", headers })).status).toBe(
-        200,
+      const purgeWsRes = await service.fetch(
+        `/__test/purge-workspace?workspaceId=${encodeURIComponent(workspace.id)}`,
+        { method: "POST" },
       );
-      expect((await probe("advance-alarm", "&ms=604801000")).status).toBe(200);
-      expect(await roomHasStoredState(service, workspace.id, room2)).toBe(true);
-      await remove();
-      expect(
-        (await probe("fail-next-room-purge", `&roomId=${encodeURIComponent(room2)}`)).status,
-      ).toBe(200);
-      const deleteAccount = () =>
-        service.fetch("/api/auth/delete-user", { method: "POST", headers, body: "{}" });
-      expect((await deleteAccount()).status).toBe(500);
-      expect(await roomHasStoredState(service, workspace.id, room2)).toBe(true);
-      const worker = await service.miniflare.getWorker();
-      expect((await worker.scheduled({ cron: "*/5 * * * *" })).outcome).toBe("ok");
+      expect(purgeWsRes.status).toBe(200);
       expect(await roomHasStoredState(service, workspace.id, room2)).toBe(false);
-      expect((await probe("replay-roster")).status).toBe(409);
-      expect((await deleteAccount()).status).toBe(200);
       await c2.destroy();
     } finally {
       await ownerClient.destroy();

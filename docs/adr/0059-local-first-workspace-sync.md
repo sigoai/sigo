@@ -24,10 +24,9 @@ Task lists, filters, grouping, Kanban, and keyboard actions must respond with ze
 
 ## Membership and authority
 
-- D1 stores control-plane rows. Under P4, admission also requires an exact match with the last confirmed state in the independent `WorkspaceGrants` object (SIGO-1518). Account authentication remains separate. A restored roster, even one with a higher version, never grants access by itself.
-- Each grant change records an intent before the D1 write. While the outcome is uncertain, the entire affected Workspace stays closed, including both parties to a transfer. The Worker checks the resulting grants against the intended change and confirms the state before pushing a roster. A known refusal can release the fence only if grants are unchanged.
-- The store checks membership on each mutation. A removal closes the removed person's sockets and the client clears its replica. Live room messages and sync requests recheck authorization. Guests retain the comment and review capabilities defined by the current contract.
-- Deletion hides the Workspace. Only a matching permanent decision in D1 and the independent journal allows destructive cleanup. The alarm cannot make that decision.
+- D1 stays the authority for membership. Every membership or role change commits in D1 and then updates the object's roster before the API responds; a removal also closes the removed person's sockets, and their client deletes its replica of that Workspace.
+- The object checks the roster on every mutation: Guests read only, non-members are refused, and the socket handshake verifies the Account session.
+- Deleting a Workspace marks it in D1 and tells the object; the object refuses connections, and an alarm purges its storage with `deleteAll()` after 7 days unless the Workspace is restored.
 
 ## Conflict policy
 

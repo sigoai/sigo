@@ -246,16 +246,7 @@ export class CollabAttachmentRefStore {
       );
       if (!eligibleBeforeDelete) continue;
       if (this.blobStorage) {
-        await this.blobStorage.delete(item.r2Key, () =>
-          this.isEligibleForPurge(
-            this.store,
-            item.attachmentId,
-            input.workspaceId,
-            input.now,
-            retentionMs,
-            r2ReferencedIds,
-          ),
-        );
+        await this.blobStorage.delete(item.r2Key);
       }
       const removed = this.store.transaction((tx) => {
         if (

@@ -27,11 +27,6 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
   let now = 1_765_700_000_000;
   const files = new Set<string>();
   const bucket = {
-    head: async (key: string) => (files.has(key) ? { version: "1" } : null),
-    get: async (key: string) =>
-      files.has(key)
-        ? { size: 1, version: "1", arrayBuffer: async () => new ArrayBuffer(1) }
-        : null,
     delete: (key: string) => Promise.resolve(void files.delete(key)),
   } as unknown as R2Bucket;
   const kernel = new WorkspaceStoreKernel({
@@ -48,11 +43,6 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
       createCollabRoomsWorkspaceModule({
         collabRooms: {} as DurableObjectNamespace<never>,
         cloudStorage: bucket,
-        archive: {
-          environment: "local",
-          fetch: async (request) =>
-            new Response(decodeURIComponent(request.headers.get("x-file") ?? "")),
-        },
       }),
     ],
   });
@@ -73,7 +63,7 @@ async function openStore(store = openNodeSqliteStore(":memory:")) {
       type,
       payload,
     });
-  const refs = createCollabAttachmentRefStore(store, bucket, undefined, () => WORKSPACE);
+  const refs = createCollabAttachmentRefStore(store, bucket);
   return {
     store,
     kernel,

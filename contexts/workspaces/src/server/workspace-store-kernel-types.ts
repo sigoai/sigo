@@ -322,7 +322,6 @@ export interface WorkspaceContentModule {
 }
 
 export interface WorkspaceStoreKernelOptions {
-  readonly recoveryGeneration?: (() => number) | undefined;
   readonly store: SqliteStore;
   readonly modules?: readonly WorkspaceContentModule[] | undefined;
   readonly now?: (() => number) | undefined;

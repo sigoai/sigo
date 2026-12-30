@@ -187,13 +187,6 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
                 workspace::run_view(workspace_arg.as_deref(), workspace.as_deref(), web, output)
                     .await
             }
-            WorkspaceCommand::Recovery {
-                workspace_arg,
-                workspace,
-            } => {
-                workspace::run_recovery(workspace_arg.as_deref().or(workspace.as_deref()), output)
-                    .await
-            }
             WorkspaceCommand::Unsent { discard, yes } => {
                 workspace::run_unsent(discard, yes, output).await
             }

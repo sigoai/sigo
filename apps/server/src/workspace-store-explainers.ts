@@ -1,4 +1,3 @@
-import { fenced } from "@sigo/collab/room";
 import type { ExplainerThumbnailWidth } from "@sigo/explainers/contract";
 import type { ExplainerShareProjection, ExplainerWorkspaceCopy } from "@sigo/explainers/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
@@ -22,11 +21,9 @@ import {
   projectWorkspaceExplainerShare,
   readWorkspaceExplainerEntries,
 } from "./workspace-explainer-sharing.ts";
-import { workspaceFileArchive } from "./workspace-files.ts";
 import type { WorkspaceStoreBindings } from "./workspace-store-wiring.ts";
 
 export abstract class WorkspaceStoreWithExplainers extends DurableObject<WorkspaceStoreBindings> {
-  abstract readonly admitWork: <T>(run: () => Promise<T>, method: string) => Promise<T>;
   protected abstract readonly kernel: WorkspaceStoreKernel;
   protected abstract readonly store: SqliteStore;
   protected abstract ensureReady(
@@ -41,7 +38,6 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     return next;
   }
 
-  @fenced
   async projectExplainerShare(
     authorId: string,
     projection: ExplainerShareProjection,
@@ -50,7 +46,6 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     await projectWorkspaceExplainerShare(this.kernel, authorId, projection);
   }
 
-  @fenced
   async retainExplainer(authorId: string, copy: ExplainerWorkspaceCopy): Promise<void> {
     await this.exclusiveExplainerStorage(async () => {
       const exists = await this.env.DB.prepare("SELECT id FROM workspaces WHERE id = ?")
@@ -58,17 +53,10 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
         .first();
       if (!exists) return;
       await this.ensureReady(copy.workspaceId);
-      await retainWorkspaceExplainer(
-        this.kernel,
-        this.env.EXPLAINER_CONTENT,
-        authorId,
-        copy,
-        workspaceFileArchive(this.env),
-      );
+      await retainWorkspaceExplainer(this.kernel, this.env.EXPLAINER_CONTENT, authorId, copy);
     });
   }
 
-  @fenced
   async changeExplainerCopy(input: {
     workspaceId: string;
     accountId: string;
@@ -81,7 +69,6 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     return changeRetainedExplainer(this.kernel, accountId, entryId, change);
   }
 
-  @fenced
   async explainerCopyObject(input: {
     workspaceId: string;
     accountId: string;
@@ -104,7 +91,6 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     );
   }
 
-  @fenced
   async searchExplainerCopies(
     workspaceId: string,
     accountId: string,
@@ -117,7 +103,6 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
       : [];
   }
 
-  @fenced
   async explainerCopyBytes(workspaceId: string, accountId: string, rosterVersion: number) {
     await this.ensureReady(workspaceId, rosterVersion);
     const owner = await this.env.DB.prepare(
@@ -128,13 +113,11 @@ export abstract class WorkspaceStoreWithExplainers extends DurableObject<Workspa
     return owner ? retainedExplainerBytes(this.store) : 0;
   }
 
-  @fenced
   async explainerComments(input: WorkspaceExplainerCommentAccess) {
     await this.ensureReady(input.workspaceId, input.rosterVersion);
     return accessWorkspaceExplainerComments(this.kernel, this.store, input);
   }
 
-  @fenced
   async markExplainerCommentsAddressed(input: {
     workspaceId: string;
     entryId: string;

@@ -24,7 +24,6 @@ import {
 } from "./account-sync-auth.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import type { Database } from "./database.ts";
-import { withWorkspaceRequest, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
   rateLimitedResponse,
@@ -69,28 +68,10 @@ async function readBoundedJsonBody(request: Request, maxBytes: number): Promise<
   }
 }
 
-// Legacy collaboration is admitted only on the proven original binding by withWorkspaceRequest.
-function checkContract(request: Request, socket: boolean, revision = false): Response | null {
-  const params = new URL(request.url).searchParams;
-  const versions = socket
-    ? params.getAll("collabContract")
-    : [request.headers.get(COLLAB_CONTRACT_HEADER)];
-  const current = versions.length === 1 && versions[0] === String(COLLAB_CONTRACT_VERSION);
-  const stamped =
-    params.has("recoveryGeneration") || request.headers.has("x-sigo-recovery-generation");
-  const legacy = !stamped && versions.length <= 1 && (versions[0] == null || versions[0] === "1");
-  if ((current && stamped) || (legacy && (!revision || versions[0] === "1"))) return null;
-  return Response.json(
-    { type: "upgrade_required", requiredVersion: COLLAB_CONTRACT_VERSION },
-    { status: 426, headers: { "Cache-Control": "no-store" } },
-  );
-}
-
 export async function handleCollabRoomApi(
   request: Request,
   route: CollabRoomRouteMatch,
   deps: {
-    grants: GrantNamespace;
     db: Database;
     accounts: AccountService;
     config: AccountServiceConfig;
@@ -106,6 +87,8 @@ export async function handleCollabRoomApi(
       ? new Response(null, { status: 404 })
       : cors.apply(request, new Response(null, { status: 404 }));
   }
+
+  const objectName = formatCollabRoomObjectName(route.workspaceId, route.roomId);
 
   if (route.mode === "ws") {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
@@ -130,15 +113,8 @@ export async function handleCollabRoomApi(
       return new Response(null, { status: 404 });
     }
 
-    const claimed = new URL(request.url).searchParams.getAll("accountId");
-    if (claimed.length > 1 || (claimed.length === 1 && claimed[0] !== accountId))
-      return new Response(null, { status: 403 });
-    const incompatible = checkContract(request, true);
-    if (incompatible) return incompatible;
     // ADR-0060: CollabRoom still verifies the Account session itself and asks WorkspaceStore for role & body state.
-    return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) =>
-      collabRooms.getByName(formatCollabRoomObjectName(bindingId, route.roomId)).fetch(request),
-    );
+    return collabRooms.getByName(objectName).fetch(request);
   }
 
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
@@ -163,226 +139,229 @@ export async function handleCollabRoomApi(
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
   }
 
-  const incompatible = checkContract(request, false, route.mode.includes("revision"));
-  if (incompatible) return cors.apply(request, incompatible);
-  return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) => {
-    const objectName = formatCollabRoomObjectName(bindingId, route.roomId);
-    const store = workspaceStore.getByName(bindingId);
-    const admission = await store.getCollabAdmission(
-      route.workspaceId,
-      accountId,
-      parsedRoom.entityType,
-      parsedRoom.entityId,
-      parsedRoom.bodyKind,
-    );
-    if (!admission.allowed) {
-      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
-    }
+  const store = workspaceStore.getByName(route.workspaceId);
+  const admission = await store.getCollabAdmission(
+    route.workspaceId,
+    accountId,
+    parsedRoom.entityType,
+    parsedRoom.entityId,
+    parsedRoom.bodyKind,
+  );
+  if (!admission.allowed) {
+    return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Room not found."));
+  }
 
-    if (route.mode === "document" && parsedRoom.entityType === "document") {
-      const room = collabRooms.getByName(objectName);
-      const respond = (value: unknown, status: number) =>
-        cors.apply(
-          request,
-          Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
-        );
-      if (request.method === "GET") {
-        const snapshot = await room.readDocumentEdit(accountId);
-        return snapshot ? respond(snapshot, 200) : respond({ error: "not_found" }, 404);
-      }
-      if (request.method === "POST") {
-        if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
-        const parsed = saveDocumentEditInputSchema.safeParse(
-          await readBoundedJsonBody(request, DOCUMENT_EDIT_REQUEST_MAX_BYTES),
-        );
-        if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
-        const result = await room.saveDocumentEdit(accountId, parsed.data);
-        if (result.kind === "saved") return respond(result, 200);
-        if (result.kind === "conflict") return respond(result, 409);
-        const statuses = {
-          not_found: 404,
-          read_only: 403,
-          invalid_edit: 400,
-          size_limit_exceeded: 413,
-        };
-        return respond(result, statuses[result.code]);
-      }
-    }
-
-    if (
-      route.mode === "description-conversion" &&
-      parsedRoom.entityType === "task" &&
-      request.method === "POST"
-    ) {
-      const respond = (value: unknown, status: number) =>
-        cors.apply(
-          request,
-          Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
-        );
-      if (admission.role === "guest") {
-        return respond(
-          {
-            kind: "rejected",
-            code: "guest_read_only",
-            message: "Guests have read-only access.",
-          },
-          403,
-        );
-      }
-      const parsed = descriptionConversionRequestSchema.safeParse(
-        await readBoundedJsonBody(request, 2048),
+  if (route.mode === "document" && parsedRoom.entityType === "document") {
+    const room = collabRooms.getByName(objectName);
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
       );
-      if (!parsed.success)
-        return respond(
-          {
-            kind: "rejected",
-            code: "invalid_request",
-            message: "Invalid description conversion.",
-          },
-          400,
-        );
-      const result = await collabRooms
-        .getByName(objectName)
-        .changeTaskDescriptionConversion(accountId, parsed.data);
-      return respond(result, 200);
+    if (request.method === "GET") {
+      const snapshot = await room.readDocumentEdit(accountId);
+      return snapshot ? respond(snapshot, 200) : respond({ error: "not_found" }, 404);
     }
-
-    if (route.mode === "sync" && request.method === "POST") {
-      const respond = (value: unknown, status: number) =>
-        cors.apply(
-          request,
-          Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
-        );
-      const parsed = collabRoomSyncRequestSchema.safeParse(
-        await readBoundedJsonBody(request, COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES),
+    if (request.method === "POST") {
+      if (admission.role === "guest") return respond({ error: "guest_read_only" }, 403);
+      const parsed = saveDocumentEditInputSchema.safeParse(
+        await readBoundedJsonBody(request, DOCUMENT_EDIT_REQUEST_MAX_BYTES),
       );
-      if (!parsed.success) {
-        return respond({ error: "invalid_request", message: "Invalid offline sync request." }, 400);
-      }
-      const result = await collabRooms
-        .getByName(objectName)
-        .syncOfflineState(accountId, parsed.data);
-      if (result.ok) {
-        return respond(result.response, 200);
-      }
+      if (!parsed.success) return respond({ error: "invalid_edit" }, 400);
+      const result = await room.saveDocumentEdit(accountId, parsed.data);
+      if (result.kind === "saved") return respond(result, 200);
+      if (result.kind === "conflict") return respond(result, 409);
       const statuses = {
         not_found: 404,
         read_only: 403,
-        invalid_request: 400,
+        invalid_edit: 400,
         size_limit_exceeded: 413,
-        write_unavailable: 503,
       };
-      return respond({ error: result.code, message: result.message }, statuses[result.code]);
+      return respond(result, statuses[result.code]);
     }
+  }
 
-    if (
-      route.mode !== "list_revisions" &&
-      route.mode !== "get_revision" &&
-      route.mode !== "name_revision" &&
-      route.mode !== "restore_revision"
-    ) {
-      return cors.apply(request, new Response(null, { status: 405 }));
-    }
-
-    if (route.mode === "list_revisions" && request.method === "GET") {
-      const before = revisionCursor.safeParse(
-        new URL(request.url).searchParams.get("before") ?? undefined,
+  if (
+    route.mode === "description-conversion" &&
+    parsedRoom.entityType === "task" &&
+    request.method === "POST"
+  ) {
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
       );
-      if (!before.success) {
+    if (admission.role === "guest") {
+      return respond(
+        {
+          kind: "rejected",
+          code: "guest_read_only",
+          message: "Guests have read-only access.",
+        },
+        403,
+      );
+    }
+    const parsed = descriptionConversionRequestSchema.safeParse(
+      await readBoundedJsonBody(request, 2048),
+    );
+    if (!parsed.success)
+      return respond(
+        {
+          kind: "rejected",
+          code: "invalid_request",
+          message: "Invalid description conversion.",
+        },
+        400,
+      );
+    const result = await collabRooms
+      .getByName(objectName)
+      .changeTaskDescriptionConversion(accountId, parsed.data);
+    return respond(result, 200);
+  }
+
+  if (route.mode === "sync" && request.method === "POST") {
+    const respond = (value: unknown, status: number) =>
+      cors.apply(
+        request,
+        Response.json(value, { status, headers: { "Cache-Control": "no-store" } }),
+      );
+    const parsed = collabRoomSyncRequestSchema.safeParse(
+      await readBoundedJsonBody(request, COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES),
+    );
+    if (!parsed.success) {
+      return respond({ error: "invalid_request", message: "Invalid offline sync request." }, 400);
+    }
+    const result = await collabRooms.getByName(objectName).syncOfflineState(accountId, parsed.data);
+    if (result.ok) {
+      return respond(result.response, 200);
+    }
+    const statuses = {
+      not_found: 404,
+      read_only: 403,
+      invalid_request: 400,
+      size_limit_exceeded: 413,
+      write_unavailable: 503,
+    };
+    return respond({ error: result.code, message: result.message }, statuses[result.code]);
+  }
+
+  if (
+    route.mode !== "list_revisions" &&
+    route.mode !== "get_revision" &&
+    route.mode !== "name_revision" &&
+    route.mode !== "restore_revision"
+  ) {
+    return cors.apply(request, new Response(null, { status: 405 }));
+  }
+
+  if (request.headers.get(COLLAB_CONTRACT_HEADER) !== String(COLLAB_CONTRACT_VERSION)) {
+    return cors.apply(
+      request,
+      Response.json(
+        { type: "upgrade_required", requiredVersion: COLLAB_CONTRACT_VERSION },
+        { status: 426, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
+
+  if (route.mode === "list_revisions" && request.method === "GET") {
+    const before = revisionCursor.safeParse(
+      new URL(request.url).searchParams.get("before") ?? undefined,
+    );
+    if (!before.success) {
+      return cors.apply(
+        request,
+        Response.json(
+          { error: "invalid_cursor", message: "Use a positive revision number." },
+          { status: 400 },
+        ),
+      );
+    }
+    const page = await store.listCollabRevisions(route.workspaceId, route.roomId, before.data);
+    return cors.apply(request, Response.json(page, { headers: { "Cache-Control": "no-store" } }));
+  }
+
+  if (route.mode === "get_revision" && request.method === "GET") {
+    const revision = await store.getCollabRevision(
+      route.workspaceId,
+      route.revisionId,
+      route.roomId,
+    );
+    if (!revision) {
+      return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
+    }
+    return cors.apply(
+      request,
+      Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
+    );
+  }
+
+  if (
+    (route.mode === "name_revision" || route.mode === "restore_revision") &&
+    request.method === "POST"
+  ) {
+    if (admission.role === "guest") {
+      return cors.apply(
+        request,
+        Response.json(
+          { error: "guest_read_only", message: "Guests have read-only access." },
+          { status: 403, headers: { "Cache-Control": "no-store" } },
+        ),
+      );
+    }
+    if (route.mode === "name_revision") {
+      const parsed = z
+        .object({ name: collabRevisionNameSchema })
+        .safeParse(await readBoundedJsonBody(request, 4096));
+      if (!parsed.success)
         return cors.apply(
           request,
           Response.json(
-            { error: "invalid_cursor", message: "Use a positive revision number." },
+            { error: "invalid_request", message: "Use up to 80 characters." },
             { status: 400 },
           ),
         );
-      }
-      const page = await store.listCollabRevisions(route.workspaceId, route.roomId, before.data);
-      return cors.apply(request, Response.json(page, { headers: { "Cache-Control": "no-store" } }));
-    }
-
-    if (route.mode === "get_revision" && request.method === "GET") {
-      const revision = await store.getCollabRevision(
-        route.workspaceId,
-        route.revisionId,
-        route.roomId,
-      );
-      if (!revision) {
+      const revision = await collabRooms
+        .getByName(objectName)
+        .nameRevision(
+          route.revisionId === "now" ? null : route.revisionId,
+          parsed.data.name || null,
+        );
+      if (!revision)
         return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
-      }
       return cors.apply(
         request,
         Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
       );
     }
-
-    if (
-      (route.mode === "name_revision" || route.mode === "restore_revision") &&
-      request.method === "POST"
-    ) {
-      if (admission.role === "guest") {
-        return cors.apply(
-          request,
-          Response.json(
-            { error: "guest_read_only", message: "Guests have read-only access." },
-            { status: 403, headers: { "Cache-Control": "no-store" } },
-          ),
-        );
-      }
-      if (route.mode === "name_revision") {
-        const parsed = z
-          .object({ name: collabRevisionNameSchema })
-          .safeParse(await readBoundedJsonBody(request, 4096));
-        if (!parsed.success)
-          return cors.apply(
-            request,
-            Response.json(
-              { error: "invalid_request", message: "Use up to 80 characters." },
-              { status: 400 },
-            ),
-          );
-        const revision = await collabRooms
-          .getByName(objectName)
-          .nameRevision(
-            route.revisionId === "now" ? null : route.revisionId,
-            parsed.data.name || null,
-          );
-        if (!revision)
-          return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Revision not found."));
-        return cors.apply(
-          request,
-          Response.json({ revision }, { headers: { "Cache-Control": "no-store" } }),
-        );
-      }
-      const restored = await collabRooms.getByName(objectName).restoreRevision({
-        revisionId: route.revisionId,
-        actorAccountId: accountId,
-        ...(admission.displayName !== undefined && { actorName: admission.displayName }),
-      });
-      if (!restored.ok) {
-        const status = {
-          not_found: 404,
-          size_limit_exceeded: 413,
-          invalid_room: 400,
-          write_unavailable: 503,
-        }[restored.code];
-        return cors.apply(
-          request,
-          Response.json(
-            { error: restored.code, message: restored.message },
-            { status, headers: { "Cache-Control": "no-store" } },
-          ),
-        );
-      }
+    const restored = await collabRooms.getByName(objectName).restoreRevision({
+      revisionId: route.revisionId,
+      actorAccountId: accountId,
+      ...(admission.displayName !== undefined && { actorName: admission.displayName }),
+    });
+    if (!restored.ok) {
+      const status = {
+        not_found: 404,
+        size_limit_exceeded: 413,
+        invalid_room: 400,
+        write_unavailable: 503,
+      }[restored.code];
       return cors.apply(
         request,
         Response.json(
-          { revision: restored.revision, undoRevisionId: restored.undoRevisionId },
-          { headers: { "Cache-Control": "no-store" } },
+          { error: restored.code, message: restored.message },
+          { status, headers: { "Cache-Control": "no-store" } },
         ),
       );
     }
+    return cors.apply(
+      request,
+      Response.json(
+        { revision: restored.revision, undoRevisionId: restored.undoRevisionId },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+  }
 
-    return cors.apply(request, new Response(null, { status: 405 }));
-  });
+  return cors.apply(request, new Response(null, { status: 405 }));
 }

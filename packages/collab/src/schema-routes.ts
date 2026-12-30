@@ -54,9 +54,7 @@ export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
 export function parseCollabRoomObjectName(name: string): ParsedCollabRoomObjectName | null {
   const slashIndex = name.indexOf("/");
   if (slashIndex <= 0) return null;
-  const bindingId = name.slice(0, slashIndex);
-  const [workspaceId, suffix, ...extra] = bindingId.split("~");
-  if (extra.length || (suffix !== undefined && !z.uuid().safeParse(suffix).success)) return null;
+  const workspaceId = name.slice(0, slashIndex);
   const roomId = name.slice(slashIndex + 1);
   if (!workspaceId || !roomId || parseCollabRoomId(roomId) === null) return null;
   return { workspaceId, roomId };

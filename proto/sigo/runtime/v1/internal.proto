@@ -57,7 +57,6 @@ message StartWorkspaceTaskRequest {
   string terminal_id = 10;
   string conversation_id = 11;
   optional string active_work_id = 12;
-  int64 recovery_generation = 13 [jstype = JS_NUMBER];
 }
 
 message StartWorkspaceTaskResponse {
@@ -74,8 +73,6 @@ message QueueWorkspaceWorkRequest {
   string mutation_id = 4;
   string mutation_type = 5;
   string payload_json = 6;
-  int64 recovery_generation = 7 [jstype = JS_NUMBER];
-  int64 first_attempt_at = 8 [jstype = JS_NUMBER];
 }
 
 message QueueWorkspaceWorkResponse {}

@@ -1,8 +1,4 @@
-import {
-  isOutdatedWorkspaceChange,
-  type WorkspaceMutationRejection,
-  type WorkspaceSyncSession,
-} from "@sigo/workspaces/client";
+import type { WorkspaceMutationRejection, WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { useEffect, useState } from "react";
 
 import { refusedTaskComment } from "./refused-task-comments.ts";
@@ -43,9 +39,7 @@ export function useOutdatedChangeRecovery(session: WorkspaceSyncSession | null) 
         .then((entries) => {
           if (!cancelled && session && current === request) {
             // The text of a comment goes back to its field instead.
-            const edits = entries.filter(
-              (entry) => isOutdatedWorkspaceChange(entry) && !refusedTaskComment(entry),
-            );
+            const edits = entries.filter((entry) => !refusedTaskComment(entry));
             setArchive({ session, edits });
           }
         })

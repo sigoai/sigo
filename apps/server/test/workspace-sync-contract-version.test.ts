@@ -60,7 +60,6 @@ function upgrade(target: TestService, workspaceId: string, protocols: string, be
   return target.dispatchApi(workspaceSyncPath(workspaceId), {
     headers: {
       Upgrade: "websocket",
-      "x-sigo-recovery-generation": "1",
       ...(protocols && { "Sec-WebSocket-Protocol": protocols }),
       ...(bearer && { Authorization: `Bearer ${bearer}` }),
     },
@@ -73,10 +72,9 @@ function pull(target: TestService, workspaceId: string, token: string, version?:
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
-      "x-sigo-recovery-generation": "1",
       ...(version !== undefined && { [WORKSPACE_SYNC_CONTRACT_HEADER]: version }),
     },
-    body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 1 } }),
+    body: JSON.stringify({ json: { sinceSeq: 0 } }),
   });
 }
 

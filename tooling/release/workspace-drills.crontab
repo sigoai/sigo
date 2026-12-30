@@ -1,8 +1,0 @@
-# Install only on the protected drill scheduler. The administrator maintains
-# the reviewed checkout and injects the evidence writer credentials at launch.
-SHELL=/bin/sh
-PATH=/usr/local/bin:/usr/bin:/bin
-SIGO_DRILL_DRIVER=/opt/sigo/private/staging-driver
-15 1 * * 1 cd /opt/sigo/reviewed && node tooling/release/src/run-workspace-drill.ts small "$(git rev-parse HEAD)"
-15 3 1 * * cd /opt/sigo/reviewed && node tooling/release/src/run-workspace-drill.ts full "$(git rev-parse HEAD)"
-15 5 2 1,4,7,10 * cd /opt/sigo/reviewed && node tooling/release/src/run-workspace-drill.ts capacity "$(git rev-parse HEAD)"

@@ -158,7 +158,6 @@ test.each([
   const before = top(comment);
   show({ height, history: events(6) });
   expect(activity().getAllByText("set priority to High")).toHaveLength(6);
-  expect(comment).toHaveAccessibleName("Comment by Mei");
   await new Promise(requestAnimationFrame);
   expect(top(comment)).toBe(before);
   // Scrolling back shows them: nothing is out of reach.

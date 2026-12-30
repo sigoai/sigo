@@ -528,7 +528,7 @@ describe("WorkspaceStoreKernel", () => {
       ).toBeUndefined();
       expect(scheduledAlarm).toBe(deletedAt + WORKSPACE_MUTATION_RETENTION_MS);
 
-      // 9. A local deadline alone cannot authorize a purge after a lost restore push.
+      // 9. Workspace deleted again and alarm expires -> onWorkspacePurged + onPurgeStorage.
       const deletedAt2 = currentTime + 1_000;
       await kernel.applyRosterSnapshot({
         workspaceId: "ws-1",
@@ -539,9 +539,6 @@ describe("WorkspaceStoreKernel", () => {
       });
       currentTime = deletedAt2 + WORKSPACE_RESTORE_WINDOW_MS;
       await kernel.onAlarm();
-      expect(purgedStorage).toBe(false);
-      expect(hookLog).not.toContain("workspace_purged:rooms=1");
-      await kernel.purgeWorkspace("ws-1");
       expect(hookLog).toContain("workspace_purged:rooms=1");
       expect(purgedStorage).toBe(true);
     } finally {

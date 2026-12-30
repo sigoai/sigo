@@ -33,7 +33,6 @@ import { WORKSPACE_SYNC_PROTOCOL, workspaceSyncPath } from "@sigo/workspaces/con
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import {
   createMiniflareConnector,
@@ -760,12 +759,10 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     expect(delRes2.status).toBe(200);
 
     const eightDaysMs = 8 * 24 * 60 * 60 * 1000;
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now() - eightDaysMs, workspace.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now() - eightDaysMs, workspace.id)
+      .run();
 
     const worker = await service.miniflare.getWorker();
     await worker.scheduled({ cron: "*/5 * * * *" });

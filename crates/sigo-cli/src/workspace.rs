@@ -285,17 +285,6 @@ pub async fn workspace_request(
             client.close();
             match result {
                 Ok(reply) => Ok(reply),
-                // A lost daemon response can follow a committed enqueue. Never send it again over HTTP.
-                Err(err)
-                    if is_replica_offline(&err)
-                        && matches!(&action, WorkspaceOperation::Mutate { .. }) =>
-                {
-                    Err(CliError::new(
-                        ErrorCode::Failed,
-                        "The write outcome is unknown. Check the Workspace before retrying.",
-                        "sigo workspace unsent",
-                    ))
-                }
                 Err(err) if is_replica_offline(&err) => {
                     handle_offline_fallback(state_dir, action).await
                 }
@@ -492,73 +481,6 @@ pub async fn run_view(
             cache: &catalog.cache,
         },
         &text,
-    );
-    Ok(())
-}
-
-fn recovery_time(ms: i64) -> String {
-    #[cfg(unix)]
-    if let Some(time) = sigo_platform::local_time::local_timestamp(sigo_types::time::UnixMs(ms)) {
-        return time;
-    }
-    format_iso_utc_ms(ms)
-}
-
-pub(crate) async fn run_recovery(
-    selector: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> Result<(), CliError> {
-    let state_dir = cli_state_dir();
-    let catalog = read_catalog(&state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let workspace = select_workspace(
-        &catalog.workspaces,
-        preferred_workspace_selector(&catalog, selector, env_ws.as_deref()),
-        output.is_json(),
-    )?;
-    let account = resolve_account(&state_dir, true).await?;
-    let client =
-        ServiceClient::with_timeout(account.service.clone(), LIVE_HTTP_TIMEOUT).map_err(|_| {
-            CliError::new(
-                ErrorCode::Failed,
-                "Could not connect. Check your Service and retry.",
-                "sigo workspace recovery",
-            )
-        })?;
-    let status = client
-        .workspace_recovery(account.credential.bearer.expose_secret(), &workspace.id)
-        .await
-        .map_err(|err| {
-            CliError::from_domain(service_failure(err), FailureContext::WorkspaceRead)
-        })?;
-    let progress = match status.phase.as_str() {
-        "open" if status.recovery_generation == 1 => "Open",
-        "open" => "Restored",
-        "freezing" => "Pausing changes",
-        "frozen" => "Frozen",
-        _ => "Checking restored content",
-    };
-    let mut lines = vec![format!(
-        "{} - {progress}",
-        sanitize_display(&workspace.name)
-    )];
-    if let Some(t) = &status.timeline {
-        lines.push(format!("Changes may be missing throughout this period.\nRecovery point: {}\nFreeze: {}\nLast update: {}",recovery_time(t.point_at),recovery_time(t.frozen_at),recovery_time(t.updated_at)));
-    } else if status.recovery_generation > 1 || status.phase != "open" {
-        lines.push("Affected time range unknown.".to_owned());
-    }
-    if status.phase != "open" {
-        lines.push(
-            "Changes are paused. Retry sigo workspace recovery before continuing.".to_owned(),
-        );
-    }
-    lines.push(
-        "Review paused changes with sigo workspace unsent. Check unknown outcomes before retrying."
-            .to_owned(),
-    );
-    output.result(
-        &json!({"type":"workspace_recovery","workspaceId":workspace.id,"status":status}),
-        &lines.join("\n"),
     );
     Ok(())
 }

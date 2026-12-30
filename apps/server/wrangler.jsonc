@@ -27,7 +27,6 @@
     "bindings": [
       { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
       { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
-      { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
       { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
       { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
     ],
@@ -40,7 +39,6 @@
     { "tag": "v2", "new_sqlite_classes": ["WorkspaceStore"] },
     { "tag": "v3", "new_sqlite_classes": ["CollabRoom"] },
     { "tag": "v4", "new_sqlite_classes": ["ExplainerStore"] },
-    { "tag": "v5", "new_sqlite_classes": ["WorkspaceGrants"] },
   ],
   // Private RPC into live Relay state (statuses, link disconnects, webhook mailbox). Relay deploys first.
   "services": [
@@ -61,8 +59,6 @@
       "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.sigo.sh", "custom_domain": true }],
       "vars": {
-        "WORKSPACE_FILE_ENVIRONMENT": "production",
-        "SIGO_WORKSPACE_ISOLATION": "1",
         "SIGO_WEB_ORIGIN": "https://sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.sigo.sh",
@@ -96,14 +92,11 @@
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
-          { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
           { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],
       },
       "services": [
-        { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files" },
-        { "binding": "WORKSPACE_BACKUPS", "service": "sigo-workspace-backups" },
         { "binding": "RELAY_CONTROL", "service": "sigo-relay", "entrypoint": "RelayControl" },
       ],
     },
@@ -112,8 +105,6 @@
       "browser": { "binding": "EXPLAINER_BROWSER" },
       "routes": [{ "pattern": "api.staging.sigo.sh", "custom_domain": true }],
       "vars": {
-        "WORKSPACE_FILE_ENVIRONMENT": "staging",
-        "SIGO_WORKSPACE_ISOLATION": "1",
         "SIGO_WEB_ORIGIN": "https://staging.sigo.sh",
         "SIGO_SERVICE_ORIGIN": "https://api.staging.sigo.sh",
         "SIGO_RELAY_ORIGIN": "https://relay.staging.sigo.sh",
@@ -144,14 +135,11 @@
         "bindings": [
           { "name": "CLOUD_ENVIRONMENT", "class_name": "CloudEnvironmentDO" },
           { "name": "WORKSPACE_STORE", "class_name": "WorkspaceStore" },
-          { "name": "WORKSPACE_GRANTS", "class_name": "WorkspaceGrants" },
           { "name": "COLLAB_ROOM", "class_name": "CollabRoom" },
           { "name": "EXPLAINER_STORE", "class_name": "ExplainerStore" },
         ],
       },
       "services": [
-        { "binding": "WORKSPACE_FILE_ARCHIVE", "service": "sigo-workspace-files-staging" },
-        { "binding": "WORKSPACE_BACKUPS", "service": "sigo-workspace-backups-staging" },
         {
           "binding": "RELAY_CONTROL",
           "service": "sigo-relay-staging",

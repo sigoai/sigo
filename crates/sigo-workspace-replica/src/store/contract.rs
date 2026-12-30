@@ -23,19 +23,14 @@ pub(super) fn rebuild_for_contract(conn: &mut Connection, now_ms: i64) -> Result
         return Ok(());
     }
     tx.execute_batch(
-        "UPDATE replica_outbox AS item SET archived = 1, error_code = 'unconfirmed'
-         WHERE error_code = 'unconfirmed' OR ack_seq > coalesce((
-           SELECT seq FROM replica_sync WHERE scope_id = item.scope_id
-             AND workspace_id = item.workspace_id AND needs_content_snapshot = 0), -1);
-         DELETE FROM replica_snapshot_staging;
+        "DELETE FROM replica_snapshot_staging;
          DELETE FROM replica_entities;
          DELETE FROM replica_sync;
-         DELETE FROM replica_outbox WHERE ack_seq IS NOT NULL AND archived = 0;",
+         DELETE FROM replica_outbox WHERE ack_seq IS NOT NULL;",
     )?;
     let rejected = tx.execute(
         "UPDATE replica_outbox
-         SET error_code = CASE WHEN first_attempt_at IS NULL THEN ?1 ELSE 'unconfirmed' END,
-             result = CASE WHEN first_attempt_at IS NULL THEN ?2 END, finished_at = ?3, archived = 1
+         SET error_code = ?1, result = ?2, finished_at = ?3, archived = 1
          WHERE finished_at IS NULL AND contract_version <> ?4",
         params![
             codes::SYNC_CONTRACT_MISMATCH,

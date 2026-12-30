@@ -131,25 +131,7 @@ it.each([
       join(app, "wrangler.json"),
       JSON.stringify({
         ...config,
-        env:
-          target === "server"
-            ? {
-                staging: {
-                  vars: { SIGO_WORKSPACE_ISOLATION: "1" },
-                  services: [
-                    { binding: "WORKSPACE_FILE_ARCHIVE", service: "sigo-workspace-files-staging" },
-                    { binding: "WORKSPACE_BACKUPS", service: "sigo-workspace-backups-staging" },
-                  ],
-                },
-                production: {
-                  vars: { SIGO_WORKSPACE_ISOLATION: "1" },
-                  services: [
-                    { binding: "WORKSPACE_FILE_ARCHIVE", service: "sigo-workspace-files" },
-                    { binding: "WORKSPACE_BACKUPS", service: "sigo-workspace-backups" },
-                  ],
-                },
-              }
-            : { staging: {}, production: {} },
+        env: { staging: {}, production: {} },
       }),
     );
     if (target === "web") {

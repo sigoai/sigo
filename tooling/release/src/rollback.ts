@@ -6,7 +6,6 @@ import {
   writeRollbackRecord,
   type Baseline,
 } from "./baseline.ts";
-import { requireWorkspaceIsolation } from "./cloudflare.ts";
 import { activateVersion, restoreWorkers } from "./deploy.ts";
 import { requireDeployments } from "./deployments.ts";
 import { summary } from "./output.ts";
@@ -23,8 +22,6 @@ export async function rollback(env: ReleaseEnvironment) {
   const targetSet = record[destination];
   if (!targetSet) throw new Error(`No prior verified ${env} Worker set is recorded`);
 
-  if (initial.server !== targetSet.versions.server)
-    await requireWorkspaceIsolation(env, targetSet.versions.server);
   if (!record.restoring) {
     // Save the exact intent before changing traffic. A retry after interruption follows
     // the same target even when some or all of its Worker versions are already active.

@@ -6,7 +6,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import {
   array,
@@ -160,12 +159,10 @@ describe("Workspace membership foundations", () => {
     assert.equal(await canInvite(member), true);
     assert.equal(await canInvite(guest), false);
 
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET members_can_invite = 0 WHERE id = ?")
-        .bind(workspace.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET members_can_invite = 0 WHERE id = ?")
+      .bind(workspace.id)
+      .run();
     assert.equal(await canInvite(owner), true);
     assert.equal(await canInvite(member), false);
     assert.equal(await canInvite(guest), false);
@@ -203,12 +200,10 @@ describe("Workspace membership foundations", () => {
       { ...workspace, memberCount: 2 },
     );
 
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now(), workspace.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), workspace.id)
+      .run();
     const restore = await svc.fetch(`/v1/workspaces/${String(workspace.id)}/restore`, {
       method: "POST",
       headers: guestHeaders,

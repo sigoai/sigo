@@ -31,10 +31,6 @@ import {
 // `db.batch([...])` (an implicit transaction) whose guarded `INSERT ... SELECT ... WHERE` makes checks and writes atomic.
 // Delete, restore, and purge live in `workspace-deletion-store.ts`.
 
-type CreateContext = WriteContext & {
-  grants: (id: string) => import("../application/grant-control.ts").WorkspaceGrantPort;
-};
-
 export type CreateWorkspaceResult =
   | { readonly ok: true; readonly workspace: Workspace }
   | { readonly ok: false; readonly reason: "key_taken" | "limit_reached" | "account_deleting" };
@@ -64,7 +60,7 @@ const NEVER = sql<boolean>`0`;
  */
 export function createWorkspace(
   db: WorkspacesDatabase,
-  write: CreateContext,
+  write: WriteContext,
   workspace: CreateWorkspaceInput,
   entitlement: WorkspaceEntitlement = alwaysAllowWorkspaceEntitlement,
 ): Promise<CreateWorkspaceResult> {
@@ -73,7 +69,7 @@ export function createWorkspace(
 
 async function createWorkspaceOnce(
   db: WorkspacesDatabase,
-  context: CreateContext,
+  context: WriteContext,
   workspace: CreateWorkspaceInput,
   entitlement: WorkspaceEntitlement,
   retried: boolean,
@@ -146,9 +142,6 @@ async function createWorkspaceOnce(
       allowed: sql<number>`${accountNotDeleting}`,
     })
     .from(sql`(select 1)`);
-  const journal = context.grants(id);
-  const token = await journal.begin(id, "create", accountId);
-  if (!token || token === "busy") throw new Error("Workspace grant identity already used");
   let created;
   try {
     [, , , created] = await db.batch([insertWorkspace, insertOwner, insertJoined, diagnose]);
@@ -160,7 +153,6 @@ async function createWorkspaceOnce(
     return createWorkspaceOnce(db, context, workspace, entitlement, true);
   }
   const row = await findWorkspace(db, accountId, id);
-  await journal.finish(id, token, Boolean(row));
   if (row) return { ok: true, workspace: row };
   const [state] = created;
   if (!state?.allowed) return { ok: false, reason: "account_deleting" };

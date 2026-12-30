@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type ServiceOptions, type TestService } from "./service.ts";
 import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
 
@@ -131,12 +130,10 @@ describe("Workspace API: create, list, get", () => {
     const created = await json(
       await createWorkspace(svc, owner, { name: "Old", key: "OLD", color: "tile-1" }),
     );
-    await certifyGrantChange(d1, created.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now(), created.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), created.id)
+      .run();
     await d1
       .prepare(
         "INSERT INTO workspace_key_aliases (workspace_id, owner_account_id, key, retired_at) VALUES (?, ?, 'FMR', ?)",
@@ -186,12 +183,10 @@ describe("Workspace API: create, list, get", () => {
       await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-2" }),
     );
     await addWorkspaceMember(d1, shared.id, member);
-    await certifyGrantChange(d1, gone.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now(), gone.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), gone.id)
+      .run();
 
     const memberView = await list(svc, member);
     assert.equal(memberView.length, 1);
@@ -484,12 +479,10 @@ describe("Workspace API: update", () => {
       await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-1" }),
     );
     await addWorkspaceMember(d1, workspace.id, member);
-    await certifyGrantChange(d1, gone.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now(), gone.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), gone.id)
+      .run();
     const body = { name: "Hijacked", key: "PAY", color: "tile-2", version: 1 };
 
     const asMember = await update(svc, member, workspace.id, body);
@@ -596,12 +589,10 @@ describe("Workspace API: update", () => {
     const gone = await json(
       await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-3" }),
     );
-    await certifyGrantChange(d1, gone.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-        .bind(Date.now(), gone.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+      .bind(Date.now(), gone.id)
+      .run();
     await d1
       .prepare(
         "INSERT INTO workspace_key_aliases (workspace_id, owner_account_id, key, retired_at) VALUES (?, ?, 'FMR', ?)",

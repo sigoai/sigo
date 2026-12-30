@@ -93,32 +93,5 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
       name: "move_comment_alarm",
       sql: "UPDATE ws_alarms SET owner='comments:forget' WHERE owner='task-comments:forget';",
     },
-    {
-      version: 13,
-      name: "scope_workspace_receipts",
-      sql: `
-        ALTER TABLE ws_mutations RENAME TO ws_original_mutations;
-        CREATE TABLE ws_mutations (
-          recovery_generation INTEGER NOT NULL DEFAULT 1 CHECK (recovery_generation > 0),
-          mutation_id TEXT NOT NULL,
-          mutation_type TEXT NOT NULL,
-          actor_account_id TEXT NOT NULL,
-          seq INTEGER NOT NULL,
-          result_json TEXT NOT NULL,
-          created_at INTEGER NOT NULL,
-          changes_json TEXT NOT NULL DEFAULT '[]',
-          PRIMARY KEY(recovery_generation, mutation_id)
-        );
-        INSERT INTO ws_mutations SELECT 1,mutation_id,mutation_type,actor_account_id,seq,result_json,created_at,changes_json FROM ws_original_mutations;
-        DROP TABLE ws_original_mutations;
-        CREATE INDEX ws_mutations_created_at_idx ON ws_mutations (created_at);
-      `,
-    },
-    {
-      version: 14,
-      name: "pin_workspace_capture",
-      sql: "CREATE TABLE ws_capture_index(point_id TEXT NOT NULL,name TEXT PRIMARY KEY,rows INTEGER NOT NULL);",
-    },
-    { version: 15, ...dropHistoryBeforeContract(6) },
   ],
 };

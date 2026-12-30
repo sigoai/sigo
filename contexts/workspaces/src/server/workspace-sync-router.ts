@@ -17,7 +17,6 @@ import type { WorkspaceSyncAdapter } from "./workspace-sync-adapter.ts";
 // and over HTTP (`@orpc/server/fetch`).
 
 export interface WorkspaceSyncRpcContext {
-  readonly recoveryGeneration?: number | undefined;
   readonly kernel: WorkspaceStoreKernel;
   readonly executeMutation?: WorkspaceStoreKernel["executeMutation"];
   readonly accountId: string | undefined;
@@ -133,40 +132,18 @@ export function buildInitialSyncEvents(
     workspaceKey: initial.workspaceKey,
     role: initial.role,
   });
-  return initial.recoveryGeneration === undefined
-    ? events
-    : events.map((event) =>
-        Object.assign(event, { recoveryGeneration: initial.recoveryGeneration }),
-      );
+  return events;
 }
 
-/** Only v4/v5 on an original binding have no generation in the RPC envelope. */
-function verifyGeneration(
-  input: { readonly recoveryGeneration?: number | undefined },
-  context: WorkspaceSyncRpcContext,
-  errors: ORPCErrorConstructorMap<WorkspaceSyncErrorMap>,
-) {
-  if (input.recoveryGeneration !== context.recoveryGeneration)
-    throw errors.CONFLICT({
-      message: "Recovery generation changed. Reconnect to refresh this Workspace.",
-    });
-  return context.recoveryGeneration === undefined
-    ? {}
-    : { recoveryGeneration: context.recoveryGeneration };
-}
 export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpcContext> =
   syncOs.router({
     sync: syncOs.sync.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
-      const stamp = verifyGeneration(input, context, errors);
       let initial: WorkspacePullOutput;
       try {
-        initial = {
-          ...stamp,
-          ...context.adapter.pullOutput(
-            await context.kernel.pull({ accountId: context.accountId, sinceSeq: input.sinceSeq }),
-          ),
-        };
+        initial = context.adapter.pullOutput(
+          await context.kernel.pull({ accountId: context.accountId, sinceSeq: input.sinceSeq }),
+        );
       } catch (error) {
         mapStoreError(error, errors);
       }
@@ -188,7 +165,6 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
     }),
     mutate: syncOs.mutate.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
-      const stamp = verifyGeneration(input, context, errors);
       try {
         const execute =
           context.executeMutation ?? context.kernel.executeMutation.bind(context.kernel);
@@ -197,35 +173,30 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
           ...context.adapter.mutation(input),
           ...(context.socketId !== undefined && { excludeSocketId: context.socketId }),
         });
-        return { ...context.adapter.mutationOutput(input.type, output), ...stamp };
+        return context.adapter.mutationOutput(input.type, output);
       } catch (error) {
         mapStoreError(error, errors);
       }
     }),
     pull: syncOs.pull.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
-      const stamp = verifyGeneration(input, context, errors);
       try {
-        return {
-          ...stamp,
-          ...context.adapter.pullOutput(
-            await context.kernel.pull({ accountId: context.accountId, ...input }),
-          ),
-        };
+        return context.adapter.pullOutput(
+          await context.kernel.pull({ accountId: context.accountId, ...input }),
+        );
       } catch (error) {
         mapStoreError(error, errors);
       }
     }),
     query: syncOs.query.handler(async ({ input, context, errors }) => {
       if (!context.accountId) throw errors.UNAUTHORIZED();
-      const stamp = verifyGeneration(input, context, errors);
       try {
         const result = await context.kernel.query({
           accountId: context.accountId,
           type: input.type,
           payload: input.payload,
         });
-        return { ...stamp, result: context.adapter.queryResult(input.type, result) };
+        return { result: context.adapter.queryResult(input.type, result) };
       } catch (error) {
         mapStoreError(error, errors);
       }

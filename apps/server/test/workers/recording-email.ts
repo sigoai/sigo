@@ -1,4 +1,3 @@
-export { WorkspaceGrants } from "../../src/api.ts";
 import {
   RecordingEmailSender,
   type EmailDelivery,

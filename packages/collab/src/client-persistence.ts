@@ -2,11 +2,11 @@ import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
 // IndexedDB persistence for client-side Yjs document state (ADR-0060).
-// Database `sigo-collab-docs` v2, store `documents`, keyed by principal, generation and room with a `by_workspace` index
+// Database `sigo-collab-docs` v1, store `documents`, keyed by `<workspaceId>/<roomId>` with a `by_workspace` index
 // so revoking Workspace access or signing out can wipe all local Yjs state cleanly.
 
 export const COLLAB_IDB_NAME: string = "sigo-collab-docs";
-export const COLLAB_IDB_VERSION: number = 2;
+export const COLLAB_IDB_VERSION: number = 1;
 
 export interface CollabPersistedDocument {
   readonly state: Uint8Array;
@@ -15,7 +15,6 @@ export interface CollabPersistedDocument {
 }
 
 interface CollabDocumentRecord {
-  readonly scope?: CollabScope;
   readonly key: string;
   readonly workspaceId: string;
   readonly roomId: string;
@@ -38,14 +37,6 @@ const collabStateBytesSchema = z
   });
 
 const collabDocumentRecordSchema = z.object({
-  scope: z
-    .object({
-      serviceOrigin: z.string(),
-      workspaceId: z.string(),
-      accountId: z.string(),
-      recoveryGeneration: z.int().positive(),
-    })
-    .optional(),
   key: z.string().min(1),
   workspaceId: z.string().min(1),
   roomId: z.string().min(1),
@@ -78,80 +69,8 @@ export interface CollabPersistencePort {
   clearAll(): Promise<void>;
 }
 
-export interface CollabScope {
-  readonly workspaceId: string;
-  readonly serviceOrigin: string;
-  readonly accountId: string;
-  readonly recoveryGeneration: number;
-}
-
-function docKey(workspaceId: string, roomId: string, scope?: CollabScope) {
-  return JSON.stringify([
-    scope?.serviceOrigin,
-    scope?.accountId,
-    workspaceId,
-    scope?.recoveryGeneration,
-    roomId,
-  ]);
-}
-
-interface CollabBinding {
-  scope: CollabScope;
-  controller: AbortController;
-  access: AbortController;
-  persistence: CollabPersistencePort;
-}
-const bindings = new Map<string, CollabBinding>();
-
-const listeners = new Set<() => void>();
-export function subscribeCollabScopes(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
-export function collabScopeKey(workspaceId: string): string {
-  const scope = bindings.get(workspaceId)?.scope;
-  return scope
-    ? JSON.stringify([scope.serviceOrigin, scope.accountId, scope.recoveryGeneration])
-    : "unbound";
-}
-
-export function bindCollabWorkspace(input: CollabScope): void {
-  const { workspaceId, accountId, recoveryGeneration } = input;
-  const serviceOrigin = new URL(input.serviceOrigin).origin;
-  if (
-    !workspaceId ||
-    !accountId ||
-    !Number.isSafeInteger(recoveryGeneration) ||
-    recoveryGeneration < 1
-  )
-    throw new Error("Invalid collaboration scope.");
-  const previous = bindings.get(workspaceId);
-  const sameOwner =
-    previous?.scope.accountId === accountId && previous.scope.serviceOrigin === serviceOrigin;
-  if (sameOwner && previous.scope.recoveryGeneration >= recoveryGeneration) return;
-  const scope = { workspaceId, accountId, serviceOrigin, recoveryGeneration };
-  const controller = new AbortController();
-  const access = sameOwner ? previous.access : new AbortController();
-  if (!sameOwner) previous?.access.abort();
-  bindings.set(workspaceId, {
-    access,
-    scope,
-    controller,
-    persistence: createIndexedDbCollabPersistence(COLLAB_IDB_NAME, scope, access.signal),
-  });
-  previous?.controller.abort(sameOwner ? "restored" : "revoked");
-  for (const listener of listeners) listener();
-}
-
-export function collabBinding(
-  workspaceId: string,
-  serviceOrigin?: string,
-): CollabBinding | undefined {
-  const binding = bindings.get(workspaceId);
-  if (binding && serviceOrigin && binding.scope.serviceOrigin !== new URL(serviceOrigin).origin)
-    throw new Error("Workspace service changed. Reopen the Workspace.");
-  return binding;
+function docKey(workspaceId: string, roomId: string): string {
+  return `${workspaceId}/${roomId}`;
 }
 
 async function openCollabDb(dbName: string): Promise<IDBPDatabase<CollabIdbSchema> | null> {
@@ -169,8 +88,6 @@ async function openCollabDb(dbName: string): Promise<IDBPDatabase<CollabIdbSchem
 /** Creates an IndexedDB-backed `CollabPersistencePort` (works in browsers and Node with `fake-indexeddb`). */
 export function createIndexedDbCollabPersistence(
   dbName: string = COLLAB_IDB_NAME,
-  scope?: CollabScope,
-  signal?: AbortSignal,
 ): CollabPersistencePort {
   const loadRecord = async (
     workspaceId: string,
@@ -178,7 +95,7 @@ export function createIndexedDbCollabPersistence(
   ): Promise<CollabPersistedDocument | null> => {
     const db = await openCollabDb(dbName);
     if (!db) return null;
-    const key = docKey(workspaceId, roomId, scope);
+    const key = docKey(workspaceId, roomId);
     try {
       const raw: unknown = await db.get("documents", key);
       if (raw === undefined) return null;
@@ -214,10 +131,8 @@ export function createIndexedDbCollabPersistence(
     const db = await openCollabDb(dbName);
     if (!db) return;
     try {
-      if (signal?.aborted) return;
       await db.put("documents", {
-        ...(scope && { scope }),
-        key: docKey(workspaceId, roomId, scope),
+        key: docKey(workspaceId, roomId),
         workspaceId,
         roomId,
         state: new Uint8Array(record.state),
@@ -251,12 +166,7 @@ export function createIndexedDbCollabPersistence(
         const result: Array<{ readonly roomId: string; readonly state: Uint8Array }> = [];
         for (const raw of rows) {
           const parsed = collabDocumentRecordSchema.safeParse(raw);
-          if (
-            !parsed.success ||
-            parsed.data.workspaceId !== workspaceId ||
-            parsed.data.key !== docKey(workspaceId, parsed.data.roomId, scope)
-          )
-            continue;
+          if (!parsed.success || parsed.data.workspaceId !== workspaceId) continue;
           result.push({ roomId: parsed.data.roomId, state: parsed.data.state });
         }
         return result;
@@ -269,7 +179,7 @@ export function createIndexedDbCollabPersistence(
       const db = await openCollabDb(dbName);
       if (!db) return;
       try {
-        await db.delete("documents", docKey(workspaceId, roomId, scope));
+        await db.delete("documents", docKey(workspaceId, roomId));
       } finally {
         db.close();
       }
@@ -309,9 +219,6 @@ export async function clearWorkspaceCollabStorage(
   workspaceId: string,
   persistence: CollabPersistencePort = defaultPersistence,
 ): Promise<void> {
-  bindings.get(workspaceId)?.access.abort();
-  bindings.get(workspaceId)?.controller.abort("revoked");
-  bindings.delete(workspaceId);
   await persistence.clearWorkspace(workspaceId);
 }
 
@@ -319,11 +226,6 @@ export async function clearWorkspaceCollabStorage(
 export async function clearAllCollabStorage(
   persistence: CollabPersistencePort = defaultPersistence,
 ): Promise<void> {
-  for (const binding of bindings.values()) {
-    binding.access.abort();
-    binding.controller.abort("revoked");
-  }
-  bindings.clear();
   await persistence.clearAll();
 }
 
@@ -331,7 +233,7 @@ export async function clearAllCollabStorage(
 export async function deleteCollabDocumentStorage(
   workspaceId: string,
   roomId: string,
-  persistence: CollabPersistencePort = getDefaultCollabPersistence(workspaceId),
+  persistence: CollabPersistencePort = defaultPersistence,
 ): Promise<void> {
   await persistence.deleteDocument(workspaceId, roomId);
 }
@@ -340,52 +242,12 @@ export async function deleteCollabDocumentStorage(
 export async function hasLocalCollabDocument(
   workspaceId: string,
   roomId: string,
-  persistence: CollabPersistencePort = getDefaultCollabPersistence(workspaceId),
+  persistence: CollabPersistencePort = defaultPersistence,
 ): Promise<boolean> {
   const saved = await persistence.load(workspaceId, roomId);
   return saved !== null && saved.byteLength > 0;
 }
 
-export function getDefaultCollabPersistence(workspaceId: string): CollabPersistencePort {
-  return bindings.get(workspaceId)?.persistence ?? defaultPersistence;
-}
-
-export interface CollabDraftRef {
-  readonly sourceGeneration: number;
-  readonly roomId: string;
-}
-export async function listCollabDrafts(workspaceId: string): Promise<CollabDraftRef[]> {
-  const binding = bindings.get(workspaceId);
-  if (!binding) return [];
-  const db = await openCollabDb(COLLAB_IDB_NAME);
-  if (!db) return [];
-  try {
-    const refs: CollabDraftRef[] = [];
-    let cursor = await db
-      .transaction("documents")
-      .store.index("by_workspace")
-      .openCursor(workspaceId);
-    while (cursor) {
-      const entry = collabDocumentRecordSchema.safeParse(cursor.value).data;
-      const source = entry?.scope;
-      if (
-        entry &&
-        source &&
-        source.workspaceId === workspaceId &&
-        source.serviceOrigin === binding.scope.serviceOrigin &&
-        source.accountId === binding.scope.accountId &&
-        source.recoveryGeneration < binding.scope.recoveryGeneration &&
-        entry.key === docKey(workspaceId, entry.roomId, source) &&
-        (!entry.syncedBase ||
-          entry.state.length !== entry.syncedBase.length ||
-          entry.state.some((value, i) => value !== entry.syncedBase?.[i]))
-      ) {
-        refs.push({ roomId: entry.roomId, sourceGeneration: source.recoveryGeneration });
-      }
-      cursor = await cursor.continue();
-    }
-    return binding.controller.signal.aborted ? [] : refs;
-  } finally {
-    db.close();
-  }
+export function getDefaultCollabPersistence(): CollabPersistencePort {
+  return defaultPersistence;
 }

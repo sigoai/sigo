@@ -5,7 +5,6 @@ import { listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { activeStore, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 
@@ -17,7 +16,6 @@ export async function handleSearchDocumentsApi(
   request: Request,
   deps: {
     db: Database;
-    grants: GrantNamespace;
     accounts: AccountService;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
   },
@@ -28,7 +26,7 @@ export async function handleSearchDocumentsApi(
   if (request.method !== "GET") {
     return cors.apply(request, new Response(null, { status: 405 }));
   }
-  const { db, accounts, workspaceStore, grants } = deps;
+  const { db, accounts, workspaceStore } = deps;
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
   }
@@ -48,9 +46,7 @@ export async function handleSearchDocumentsApi(
     query,
     searchWorkspace: async (workspace, input) =>
       JSON.parse(
-        await (
-          await activeStore(workspaceStore, grants, workspace.id)
-        ).queryJson({
+        await workspaceStore.getByName(workspace.id).queryJson({
           workspaceId: workspace.id,
           accountId,
           type: SEARCH_DOCUMENTS_QUERY,

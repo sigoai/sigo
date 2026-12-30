@@ -3,7 +3,6 @@ import type { Connection, ConnectionContext, WSMessage } from "partyserver";
 import type { CallbackOptions } from "y-partyserver";
 import * as Y from "yjs";
 
-import { fenced } from "./room-admission.ts";
 import {
   bindSharedDocListeners,
   compactRoomGeneration,
@@ -22,6 +21,7 @@ import {
   type SyncOfflineRoomStateResult,
   type OfflineSyncRoomHost,
 } from "./room-offline-sync.ts";
+import { restoreCollabRevision, type RestoreRevisionInput } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import {
   adaptStorage,
@@ -29,6 +29,7 @@ import {
   readConnectionState,
   type CollabConnectionState,
   type CollabRoomIdentity,
+  type RestoreCollabRevisionResult,
 } from "./room-support.ts";
 import { finishTaskEdit } from "./room-task-edit.ts";
 import {
@@ -129,7 +130,6 @@ export abstract class BaseCollabRoom<
     this.sendCustomMessage(connection, JSON.stringify(message));
   }
 
-  @fenced
   override async fetch(request: Request): Promise<Response> {
     return handleRoomFetch(
       {
@@ -156,7 +156,6 @@ export abstract class BaseCollabRoom<
     );
   }
 
-  @fenced
   override async onLoad(): Promise<void> {
     this.purged = false;
     this.roomGeneration = await loadCollabRoomState({
@@ -195,27 +194,14 @@ export abstract class BaseCollabRoom<
 
   override isReadOnly(connection: Connection): boolean {
     const state = readConnectionState(connection);
-    return !state || state.role === "guest" || state.entityDeleted === true;
+    if (!state) return true;
+    return state.role === "guest" || state.entityDeleted === true;
   }
 
   override handleMessage(connection: Connection, message: WSMessage): void {
     const reserveWrite = this.taskRoomWriteReservation();
-    const handle = async () => {
-      const state = readConnectionState(connection);
-      const identity = this.resolveIdentity();
-      if (!state || !identity) return connection.close(1008, "invalid_session");
-      const admission = await this.admitMember(identity, state.accountId);
-      if (!admission.allowed && admission.reason === "entity_deleted" && state.entityDeleted) {
-        this.sendWireMessage(connection, {
-          type: "error",
-          code: "read_only",
-          message: "This Document was deleted.",
-        });
-        return;
-      }
-      if (!admission.allowed || admission.role !== state.role)
-        return connection.close(1013, "membership_changed");
-      return handleRoomMessage(
+    const handle = () =>
+      handleRoomMessage(
         {
           getDocument: () => this.document,
           collabStorage: this.collabStorage,
@@ -233,21 +219,20 @@ export abstract class BaseCollabRoom<
         message,
         (conn, raw) => super.handleMessage(conn, raw),
       );
-    };
+    if (!reserveWrite) {
+      void handle();
+      return;
+    }
     this.ctx.waitUntil(
-      this.taskWrites
-        .enqueue(() => this.admitWork(handle, "handleMessage"))
-        .catch(() => connection.close(1013, "room_write_unavailable")),
+      this.taskWrites.enqueue(handle).catch(() => connection.close(1013, "room_write_unavailable")),
     );
   }
 
-  @fenced
   override async onSave(): Promise<void> {
     if (this.purged) return;
     await this.snapshots.save();
   }
 
-  @fenced
   override async onClose(
     connection: Connection,
     code: number,
@@ -259,7 +244,6 @@ export abstract class BaseCollabRoom<
     await this.snapshots.flushIfRoomEmpty(connection.id);
   }
 
-  @fenced
   override async onAlarm(): Promise<void> {
     if (this.purged) return;
     const identity = this.resolveIdentity();
@@ -327,15 +311,39 @@ export abstract class BaseCollabRoom<
     this.pendingSeedTitle = undefined;
   }
 
+  /** Restores a revision with a forward update that preserves stationary blocks. */
+  async restoreRevision(input: RestoreRevisionInput): Promise<RestoreCollabRevisionResult> {
+    await this.__unsafe_ensureInitialized();
+    const reserveWrite = this.taskRoomWriteReservation();
+    const restore = () =>
+      this.snapshots.revisionWrites.enqueue(() =>
+        restoreCollabRevision(
+          {
+            document: this.document,
+            collabStorage: this.collabStorage,
+            resolveIdentity: () => this.resolveIdentity(),
+            readRevision: (identity, revisionId) => this.readRevision(identity, revisionId),
+            reserveWrite,
+            isPurged: () => this.purged,
+            maxStateBytes: () => this.maxStateBytes(),
+            now: () => this.now(),
+            scheduleAlarm: (now) => this.snapshots.scheduleAlarmForPendingWork(now),
+            flushMarkdownSnapshotIfDirty: (now) => this.snapshots.flushIfDirty(now),
+            recordRevision: (identity, record) => this.recordRevision(identity, record),
+          },
+          input,
+        ),
+      );
+    return reserveWrite ? this.taskWrites.enqueue(restore) : restore();
+  }
+
   /** Returns the live detached editor base, including the opaque Yjs block anchors. */
-  @fenced
   async readDocumentEdit(accountId: string): Promise<{ base: string; markdown: string } | null> {
     await this.__unsafe_ensureInitialized();
     return readDocumentEdit(this.rpcHost(), accountId);
   }
 
   /** Checks and applies the detached edit without yielding between live comparison and append. */
-  @fenced
   async saveDocumentEdit(
     accountId: string,
     input: SaveDocumentEditInput,
@@ -345,7 +353,6 @@ export abstract class BaseCollabRoom<
   }
 
   /** Performs an incremental state-vector offline sync against the room's live Yjs state. */
-  @fenced
   async syncOfflineState(
     accountId: string,
     input: CollabRoomSyncRequest,
@@ -375,7 +382,6 @@ export abstract class BaseCollabRoom<
     };
   }
 
-  @fenced
   async changeTaskDescriptionConversion(
     accountId: string,
     request: DescriptionConversionRequest,
@@ -422,5 +428,3 @@ export type {
   CollabRoomIdentity,
   RestoreCollabRevisionResult,
 } from "./room-support.ts";
-
-export { fenced } from "./room-admission.ts";

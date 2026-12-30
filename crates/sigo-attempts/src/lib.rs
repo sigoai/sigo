@@ -20,8 +20,7 @@ pub const SCHEMA: &str = concat!(
     include_str!("terminal_records.sql"),
     include_str!("workspace.sql"),
     include_str!("workspace_cancellation.sql"),
-    include_str!("workspace_start_receipt.sql"),
-    include_str!("workspace_recovery.sql")
+    include_str!("workspace_start_receipt.sql")
 );
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Attempt work.

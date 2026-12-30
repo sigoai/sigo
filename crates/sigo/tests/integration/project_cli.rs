@@ -179,21 +179,6 @@ fn handle_mock_request(
         );
     }
 
-    if method == "GET" && path == format!("/v1/workspaces/{}/recovery", guard.workspace_id) {
-        return (
-            200,
-            json!({
-                "version": 1,
-                "phase": "open",
-                "recoveryGeneration": 1,
-                "timeline": {
-                    "pointAt": 1_797_850_800_000_i64,
-                    "frozenAt": 1_798_110_000_000_i64,
-                    "updatedAt": 1_798_110_000_000_i64,
-                },
-            }),
-        );
-    }
     let pull_path = format!("/v1/workspaces/{}/sync/rpc/pull", guard.workspace_id);
     if method == "POST" && path == pull_path {
         let projects: Vec<Value> = guard
@@ -205,7 +190,6 @@ fn handle_mock_request(
             200,
             json!({
                 "json": {
-                    "recoveryGeneration": 1,
                     "mode": "snapshot",
                     "seq": guard.seq,
                     "workspaceKey": "PAY",
@@ -265,7 +249,6 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
-                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": proj },
@@ -320,7 +303,6 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
-                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": updated },
@@ -359,7 +341,6 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
-                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": deleted },
@@ -402,7 +383,6 @@ fn handle_mock_request(
                     200,
                     json!({
                         "json": {
-                            "recoveryGeneration": 1,
                             "mutationId": mutation_id,
                             "seq": guard.seq,
                             "result": { "project": restored },
@@ -412,9 +392,7 @@ fn handle_mock_request(
                     }),
                 );
             }
-            _ => {
-                return (400, json!({ "json": { "code": "INVALID_MUTATION" } }));
-            }
+            _ => return (400, json!({ "json": { "code": "INVALID_MUTATION" } })),
         }
     }
 
@@ -474,20 +452,6 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
     let root = PathBuf::from("/tmp").join(format!("sigo-project-cli-test-{}", Uuid::new_v4()));
     let state_dir = root.join("state");
     fs::create_dir_all(&root).unwrap();
-
-    let (code, stdout, stderr) = run_sigo(
-        &state_dir,
-        &origin,
-        &pat,
-        &[("TZ", "Asia/Shanghai")],
-        &["workspace", "recovery"],
-    );
-    assert_eq!(code, 0, "{stderr}");
-    assert!(
-        stdout.contains("2026-12-21 19:00") && stdout.contains("2026-12-24 19:00"),
-        "{stdout}"
-    );
-    assert!(stdout.contains("sigo workspace unsent"));
 
     // 1. Create with metadata & SCP repo normalization
     let (code, stdout, stderr) = run_sigo(

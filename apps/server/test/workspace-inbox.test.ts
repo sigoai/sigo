@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -249,12 +248,10 @@ describe("Account-level Workspace Inbox and notifications API", () => {
     assert.deepEqual(ownerInbox.notifications, []);
 
     // Expire Alex's invitation -> no longer returned.
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE email = ?")
-        .bind(Date.now() - 1_000, "alex@example.com")
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE email = ?")
+      .bind(Date.now() - 1_000, "alex@example.com")
+      .run();
     const alexInbox = await json(
       await svc.fetch("/v1/workspaces/inbox", { headers: headers(other.sessionToken) }),
     );

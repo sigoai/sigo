@@ -9,7 +9,6 @@ import { findWorkspacesByKeyOrAlias } from "@sigo/workspaces/server";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
-import { activeStore, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 // `GET /v1/workspaces/projects/resolve`: resolves a Project link reference to its owning Workspace,
@@ -19,7 +18,6 @@ export async function handleResolveProjectApi(
   request: Request,
   deps: {
     db: Database;
-    grants: GrantNamespace;
     accounts: AccountService;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
   },
@@ -31,7 +29,7 @@ export async function handleResolveProjectApi(
       Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } }),
     );
   if (request.method !== "GET") return respond({ error: "method_not_allowed" }, 405);
-  const { db, accounts, workspaceStore, grants } = deps;
+  const { db, accounts, workspaceStore } = deps;
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return respond({ error: "rate_limited" }, 429, { "Retry-After": "60" });
   }
@@ -49,9 +47,7 @@ export async function handleResolveProjectApi(
   const candidates = await findWorkspacesByKeyOrAlias(db, accountId, key.data);
   for (const candidate of candidates) {
     try {
-      const rawJson = await (
-        await activeStore(workspaceStore, grants, candidate.id)
-      ).queryJson({
+      const rawJson = await workspaceStore.getByName(candidate.id).queryJson({
         workspaceId: candidate.id,
         accountId,
         type: RESOLVE_PROJECT_LINK_QUERY,

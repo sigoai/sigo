@@ -12,7 +12,6 @@ import {
   declineWorkspaceTransfer,
   getPendingWorkspaceTransfer,
 } from "../infrastructure/transfer-store.ts";
-import { grantChange, requireGrants, verifiedRows } from "./grant-control.ts";
 import {
   refusalError,
   requireAccount,
@@ -33,25 +32,9 @@ export const inboxAndTransferRoutes: Pick<
   "inbox" | "transfer"
 > = {
   inbox: {
-    list: authed.inbox.list.handler(async ({ context }) => {
-      const inbox = await listAccountWorkspaceInbox(
-        context.db,
-        context,
-        context.accountId,
-        context.now(),
-      );
-      return {
-        ...inbox,
-        items: await verifiedRows(context, inbox.items, (r) => r.workspace.id),
-        ...(inbox.waitingMentions && {
-          waitingMentions: await verifiedRows(
-            context,
-            inbox.waitingMentions,
-            (r) => r.workspace.id,
-          ),
-        }),
-      };
-    }),
+    list: authed.inbox.list.handler(({ context }) =>
+      listAccountWorkspaceInbox(context.db, context, context.accountId, context.now()),
+    ),
     markNotificationRead: authed.inbox.markNotificationRead.handler(
       async ({ input, context, errors }) => {
         const result = await markAccountNotificationRead(
@@ -67,7 +50,6 @@ export const inboxAndTransferRoutes: Pick<
   },
   transfer: {
     get: authed.transfer.get.handler(async ({ input, context, errors }) => {
-      await requireGrants(context, input.id);
       const result = await getPendingWorkspaceTransfer(
         context.db,
         context.memberProfiles,
@@ -78,38 +60,27 @@ export const inboxAndTransferRoutes: Pick<
       throw refusalError(result, errors);
     }),
     create: writer.transfer.create.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(
-        context,
-        input.id,
-        "createWorkspaceTransfer",
-        () =>
-          createWorkspaceTransfer(
-            context.db,
-            context.memberProfiles,
-            context.write,
-            input,
-            context.notifyTransferPush,
-          ),
-        input.toAccountId,
+      const result = await createWorkspaceTransfer(
+        context.db,
+        context.memberProfiles,
+        context.write,
+        input,
+        context.notifyTransferPush,
       );
       if (result.ok) return result.transfer;
       throw refusalError(result, errors);
     }),
     cancel: writer.transfer.cancel.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(context, input.id, "cancelWorkspaceTransfer", () =>
-        cancelWorkspaceTransfer(context.db, context.write, input.id),
-      );
+      const result = await cancelWorkspaceTransfer(context.db, context.write, input.id);
       if (result.ok) return { canceled: result.canceled };
       throw refusalError(result, errors);
     }),
     accept: writer.transfer.accept.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(context, input.id, "acceptWorkspaceTransfer", () =>
-        acceptWorkspaceTransfer(
-          context.db,
-          { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
-          context.write,
-          input,
-        ),
+      const result = await acceptWorkspaceTransfer(
+        context.db,
+        { memberProfiles: context.memberProfiles, entitlement: context.entitlement },
+        context.write,
+        input,
       );
       if (result.ok) {
         await syncStoreSnapshot(context, result.workspace.id, "roster");
@@ -119,17 +90,15 @@ export const inboxAndTransferRoutes: Pick<
     }),
     // Declining a transfer is always available to the designated recipient regardless of write entitlement.
     decline: authed.transfer.decline.handler(async ({ input, context, errors }) => {
-      const result = await grantChange(context, input.id, "declineWorkspaceTransfer", () =>
-        declineWorkspaceTransfer(
-          context.db,
-          context.memberProfiles,
-          {
-            accountId: context.accountId,
-            now: context.now(),
-            accountNotDeleting: context.accountNotDeleting(context.accountId),
-          },
-          input,
-        ),
+      const result = await declineWorkspaceTransfer(
+        context.db,
+        context.memberProfiles,
+        {
+          accountId: context.accountId,
+          now: context.now(),
+          accountNotDeleting: context.accountNotDeleting(context.accountId),
+        },
+        input,
       );
       if (result.ok) return { declined: true as const };
       throw refusalError(result, errors);

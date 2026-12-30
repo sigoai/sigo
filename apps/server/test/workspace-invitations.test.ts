@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { afterEach, describe, test } from "vitest";
 
-import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import {
   array,
@@ -277,12 +276,10 @@ describe("Workspace email invitations API", () => {
     assert.equal(oldPreview.status, "revoked");
 
     // Backdating expires_at past now makes it expired (derived, not stored as status).
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE id = ?")
-        .bind(Date.now() - 1_000, firstId)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE id = ?")
+      .bind(Date.now() - 1_000, firstId)
+      .run();
 
     // Expired invitations are excluded from pending list.
     const listedWhileExpired = await array(
@@ -507,12 +504,10 @@ describe("Workspace email invitations API", () => {
     assert.equal(memberRevokeOwn.status, 200);
 
     // Turning off members_can_invite blocks Member from creating, listing, resending, or revoking.
-    await certifyGrantChange(d1, workspace.id, () =>
-      d1
-        .prepare("UPDATE workspaces SET members_can_invite = 0 WHERE id = ?")
-        .bind(workspace.id)
-        .run(),
-    );
+    await d1
+      .prepare("UPDATE workspaces SET members_can_invite = 0 WHERE id = ?")
+      .bind(workspace.id)
+      .run();
     for (const req of [
       svc.fetch(`/v1/workspaces/${String(workspace.id)}/invitations`, {
         method: "POST",
@@ -622,24 +617,20 @@ describe("Workspace email invitations API", () => {
     const token50 = tokenFromEmailLink(emails[0]?.links[0] ?? "");
 
     // Fill the Workspace to 200 total members (Owner + 199 synthetic members).
-    await certifyGrantChange(d1, workspace.id, async () => {
-      const chunkSize = 50;
-      for (let offset = 0; offset < 199; offset += chunkSize) {
-        const slice = Array.from(
-          { length: Math.min(chunkSize, 199 - offset) },
-          (_, i) => offset + i,
-        );
-        await d1.batch(
-          slice.map((i) =>
-            d1
-              .prepare(
-                "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, via) VALUES (?, ?, 'member', ?, 'invitation')",
-              )
-              .bind(workspace.id, `synthetic-member-${i}`, now),
-          ),
-        );
-      }
-    });
+    const chunkSize = 50;
+    for (let offset = 0; offset < 199; offset += chunkSize) {
+      const slice = Array.from({ length: Math.min(chunkSize, 199 - offset) }, (_, i) => offset + i);
+      await d1.batch(
+        slice.map((i) =>
+          d1
+            .prepare(
+              "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, via) VALUES (?, ?, 'member', ?, 'invitation')",
+            )
+            .bind(workspace.id, `synthetic-member-${i}`, now),
+        ),
+      );
+    }
+
     // Accepting the pending invitation fails with WORKSPACE_MEMBER_LIMIT_REACHED and does NOT consume the invitation.
     const acceptFull = await svc.fetch("/v1/workspaces/invitations/accept", {
       method: "POST",

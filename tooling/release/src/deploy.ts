@@ -12,13 +12,7 @@ import {
   type VerifiedVersions,
   type Versions,
 } from "./baseline.ts";
-import {
-  requireWorkspaceIsolation,
-  requireWorkspaceCoverage,
-  readDeployments,
-  workerName,
-  type Deployments,
-} from "./cloudflare.ts";
+import { readDeployments, workerName, type Deployments } from "./cloudflare.ts";
 import { observeShas } from "./deployments.ts";
 import { summary, setOutput } from "./output.ts";
 import {
@@ -33,7 +27,6 @@ import {
 import { confirmEmpty, waitForSha } from "./probes.ts";
 import { recordProduction, verifyPromotion, verifyRelease } from "./production.ts";
 import { smoke } from "./smoke.ts";
-import { requireWorkspaceDrills } from "./workspace-drills.ts";
 import { deployWorker, wrangler } from "./wrangler.ts";
 
 export function activateVersion(
@@ -65,8 +58,6 @@ export async function restoreWorkers(
     summary(`- No verified ${env} Worker versions to restore`);
     return false;
   }
-  if (attempted.some((target) => target.name === "server"))
-    await requireWorkspaceIsolation(env, previous.versions.server);
   for (const target of attempted.toReversed()) {
     try {
       activateVersion(env, target, previous.versions[target.name], message);
@@ -153,7 +144,6 @@ export async function deploy(
     env === "production" ? production.deployments : await readDeployments(env, token);
   if (!deployments && targets.length < TARGETS.length)
     throw new Error(`The first ${env} release has to include the Service and Web`);
-  await requireWorkspaceDrills(sha, token);
   const record = await prepareRollbackRecord(env, deployments, token);
   if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
     await recordProduction(env, { schema: 3, shas: production.snapshot.shas, deployments });
@@ -169,7 +159,6 @@ export async function deploy(
   }
 
   if (units.includes("service")) {
-    await requireWorkspaceCoverage(env, token);
     wrangler(
       MIGRATIONS_DIRECTORY,
       ["d1", "migrations", "apply", "DB", "--remote", "--env", env],

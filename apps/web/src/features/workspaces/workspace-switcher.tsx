@@ -210,12 +210,3 @@ function RecentlyDeleted({
     </DropdownMenuGroup>
   );
 }
-
-export function OnlyYou() {
-  return (
-    <span className="inline-flex flex-none items-center gap-1 pr-1.5 text-label text-fg-subtle">
-      <Lock aria-hidden="true" className="size-3" />
-      Only you
-    </span>
-  );
-}

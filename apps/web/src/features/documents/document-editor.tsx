@@ -16,7 +16,6 @@ import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "rea
 
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
 import { UnsentTaskComments } from "../tasks/unsent-task-comments.tsx";
-import { useCollabScope } from "../tasks/use-collab-scope.ts";
 import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";
@@ -104,8 +103,7 @@ export function DocumentEditor({
   afterBodySlot,
 }: DocumentEditorProps) {
   const roomId = formatDocumentBodyRoomId(document.id);
-  const scope = useCollabScope(workspaceId);
-  const scopeKey = `${scope}:${workspaceId}:${roomId}:${serviceOrigin}`;
+  const scopeKey = `${workspaceId}:${roomId}:${serviceOrigin}`;
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
   const [active, setActive] = useState<ActiveDocSession | null>(null);
   const [sessionReadOnly, setSessionReadOnly] = useState(false);
@@ -247,7 +245,7 @@ export function DocumentEditor({
         );
       }
     };
-  }, [document.id, roomId, serviceOrigin, syncSession, workspaceId, scope]);
+  }, [document.id, roomId, serviceOrigin, syncSession, workspaceId]);
 
   // Synchronize online/offline state with the open Document session.
   useEffect(() => {
@@ -339,6 +337,14 @@ export function DocumentEditor({
     });
   }
 
+  function handleRetrySync(): void {
+    runSessionRetry((session) => session.retrySync());
+  }
+
+  function handleRetrySave(): void {
+    runSessionRetry((session) => session.retrySave());
+  }
+
   const deletedBanner = isDeleted ? (
     <DocumentDeletedBanner
       document={document}
@@ -419,8 +425,8 @@ export function DocumentEditor({
                 size={syncState.size}
                 sizeRejected={sizeRejected}
                 retrying={retrying}
-                onRetrySync={() => runSessionRetry((session) => session.retrySync())}
-                onRetrySave={() => runSessionRetry((session) => session.retrySave())}
+                onRetrySync={handleRetrySync}
+                onRetrySave={handleRetrySave}
               />
               {bannerSlot}
             </>

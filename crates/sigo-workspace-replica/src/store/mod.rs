@@ -7,7 +7,6 @@ mod documents;
 mod helpers;
 mod outbox;
 mod projects;
-mod recovery;
 mod snapshots;
 mod tasks;
 mod unsent;
@@ -72,7 +71,6 @@ pub async fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
 /// in-memory SQLite connection for deterministic simulations).
 #[derive(Clone)]
 pub struct WorkspaceReplicaStore {
-    generation: i64,
     backend: StoreBackend,
     clock: Arc<dyn Clock>,
 }
@@ -108,7 +106,6 @@ impl WorkspaceReplicaStore {
             })
             .await?;
         Ok(Self {
-            generation: 1,
             backend: StoreBackend::File(store),
             clock,
         })
@@ -117,11 +114,7 @@ impl WorkspaceReplicaStore {
     /// Opens a private in-memory SQLite replica with the identical schema and SQL statements.
     pub fn open_in_memory(clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
         let backend = StoreBackend::open_in_memory(clock.now().0)?;
-        Ok(Self {
-            generation: 1,
-            backend,
-            clock,
-        })
+        Ok(Self { backend, clock })
     }
 
     pub(crate) fn now_ms(&self) -> i64 {

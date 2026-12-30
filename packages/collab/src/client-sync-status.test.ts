@@ -7,7 +7,6 @@ import * as Y from "yjs";
 
 import { MESSAGE_SYNC, YPS_CUSTOM_PREFIX } from "./client-support.ts";
 import {
-  bindCollabWorkspace,
   clearAllCollabStorage,
   openCollabDocument,
   type CollabConnectWebSocket,
@@ -339,32 +338,4 @@ describe("@sigo/collab/client sync and persistence status", () => {
       serverDoc.destroy();
     }
   });
-});
-
-it("discards delayed binary updates and revocation frames from a replaced room socket", async () => {
-  const scope = { workspaceId: "late-room", serviceOrigin: "https://api.test", accountId: "alice" };
-  const options = { ...scope, roomId: formatDocumentBodyRoomId("doc"), getToken: () => "token" };
-  const oldRoom = new Y.Doc();
-  const newRoom = new Y.Doc();
-  const oldSocket = createInMemoryYjsServerSocket(oldRoom);
-  const newSocket = createInMemoryYjsServerSocket(newRoom);
-  bindCollabWorkspace({ ...scope, recoveryGeneration: 1 });
-  const first = openCollabDocument({ ...options, connectWebSocket: async () => oldSocket.socket });
-  await first.synced;
-  first.appendParagraph("Delayed change");
-  const message = encoding.createEncoder();
-  encoding.writeVarUint(message, MESSAGE_SYNC);
-  syncProtocol.writeUpdate(message, Y.encodeStateAsUpdate(oldRoom));
-  bindCollabWorkspace({ ...scope, recoveryGeneration: 2 });
-  const second = openCollabDocument({ ...options, connectWebSocket: async () => newSocket.socket });
-  await second.synced;
-  oldSocket.emitMessage(encoding.toUint8Array(message));
-  oldSocket.emitClose(4403, "member_removed");
-  expect(second.getStatus()).toBe("synced");
-  expect(second.getMarkdown()).toBe("");
-  expect(first.getMarkdown()).toBe("");
-  await second.destroy();
-  await first.destroy();
-  oldRoom.destroy();
-  newRoom.destroy();
 });

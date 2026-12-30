@@ -342,7 +342,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
 
     const path = `${collabRoomPath(workspace.id, roomId)}/revisions`;
     for (const suffix of ["", "/rev-1", "/rev-1/restore"]) {
-      for (const version of [undefined, "3"]) {
+      for (const version of [undefined, "2"]) {
         const refusal = await service.fetch(path + suffix, {
           method: suffix.endsWith("/restore") ? "POST" : "GET",
           headers: {
@@ -351,7 +351,7 @@ describe("CollabRoom lifecycle, seeding, revisions, and deployment (Seam 1)", ()
           },
         });
         expect(refusal.status).toBe(426);
-        expect(await refusal.json()).toEqual({ type: "upgrade_required", requiredVersion: 2 });
+        expect(await refusal.json()).toEqual({ type: "upgrade_required", requiredVersion: 1 });
       }
     }
     const preflight = await service.fetch(path, {

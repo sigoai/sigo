@@ -38,21 +38,18 @@ impl WorkspaceReplicaStore {
                     return Ok(None);
                 };
                 let mut stmt = conn.prepare(
-                    "SELECT data,recovery_generation FROM replica_workspaces WHERE scope_id = ?1 ORDER BY id",
+                    "SELECT data FROM replica_workspaces WHERE scope_id = ?1 ORDER BY id",
                 )?;
-                let rows = stmt.query_map(params![scope_id], |r| Ok((r.get::<_, String>(0)?,r.get(1)?)))?;
+                let rows = stmt.query_map(params![scope_id], |r| r.get::<_, String>(0))?;
                 let mut workspaces = Vec::new();
-                let mut generations=Vec::new();
                 for raw in rows {
-                    let (text,generation) = raw?;
+                    let text = raw?;
                     let ws: Workspace = serde_json::from_str(&text)
                         .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
-                    generations.push((ws.id.clone(),generation));
                     workspaces.push(ws);
                 }
                 let age_ms = (now_ms - synced_at).max(0);
                 Ok(Some(CatalogSnapshot {
-                    generations,
                     workspaces,
                     default_id,
                     cache: CacheInfo {

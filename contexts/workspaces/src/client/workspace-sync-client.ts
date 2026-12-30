@@ -74,12 +74,11 @@ export function openWorkspaceSyncSession(
 ): WorkspaceSyncSession {
   const { workspaceId, serviceOrigin, accountId, storage, onAccessRevoked, onMutationRejected } =
     options;
-  const transport = createWorkspaceSyncTransport(options);
   const session = openSyncSession({
     ...options,
     scope: { serviceOrigin, id: workspaceId, kind: "workspace", accountId: accountId ?? "" },
     contractVersion: WORKSPACE_SYNC_CONTRACT_VERSION,
-    transport,
+    transport: createWorkspaceSyncTransport(options),
     replica: {
       dbName: options.dbName ?? workspaceSyncDbName(serviceOrigin, workspaceId, accountId),
       metadataFields: workspaceSyncMetadataFields,
@@ -134,7 +133,6 @@ export function openWorkspaceSyncSession(
         return parsed.success ? [parsed.data] : [];
       });
     },
-    getRecoveryGeneration: () => transport.recovery?.generation ?? 1,
     getWorkspaceKey: () => session.getScopeKey(),
     getRole: () => normalizeRole(session.getRole()),
     onMutationRejected: (listener) =>

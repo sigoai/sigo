@@ -178,7 +178,7 @@ export async function persistLocalCollabMarkdown(
   workspaceId: string,
   roomId: string,
   markdown: string,
-  persistence: CollabPersistencePort = getDefaultCollabPersistence(workspaceId),
+  persistence: CollabPersistencePort = getDefaultCollabPersistence(),
 ): Promise<boolean> {
   if (markdown.trim().length === 0) return false;
   const existing = await hasLocalCollabDocument(workspaceId, roomId, persistence);

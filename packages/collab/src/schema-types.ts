@@ -88,7 +88,7 @@ export const collabRevisionNameSchema: z.ZodType<string> = z
   .refine((value) => Array.from(value).length <= 80);
 
 export const COLLAB_CONTRACT_HEADER = "Sigo-Collab-Contract";
-export const COLLAB_CONTRACT_VERSION = 2;
+export const COLLAB_CONTRACT_VERSION = 1;
 
 export interface CollabRevisionSummary {
   id: string;
@@ -188,22 +188,12 @@ export interface CollabRevisionInput {
 
 export const COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES: number = 1024 * 1024;
 
-const reapplySchema: z.ZodType<{ requestId: string; draftDigest: string; expectedDigest: string }> =
-  z.strictObject({
-    requestId: z.uuid(),
-    draftDigest: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    expectedDigest: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-  });
 export const collabRoomSyncRequestSchema: z.ZodObject<{
-  reapply: z.ZodOptional<typeof reapplySchema>;
-  accountId: z.ZodOptional<z.ZodString>;
   stateVector: z.ZodOptional<z.ZodString>;
   deleteSetHash: z.ZodOptional<z.ZodString>;
   generation: z.ZodOptional<z.ZodNumber>;
   update: z.ZodOptional<z.ZodString>;
 }> = z.object({
-  reapply: reapplySchema.optional(),
-  accountId: z.string().min(1).optional(),
   stateVector: z
     .string()
     .min(1)

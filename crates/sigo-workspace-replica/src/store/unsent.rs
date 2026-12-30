@@ -1,4 +1,5 @@
-//! Paused edits stay in the outbox for the originating Account to review (ADR-0090).
+//! Changes that an older version of Sigo queued and that were never sent (ADR-0090). They stay in the
+//! outbox with their content until the person discards them.
 
 use rusqlite::params;
 use sigo_service_client::Workspace;
@@ -17,15 +18,10 @@ impl WorkspaceReplicaStore {
         scope: &WorkspaceReplicaScope,
     ) -> Result<Vec<UnsentChange>, StoreError> {
         let scope_id = scope.scope_key();
-        let receipt = scope.receipt_id.clone();
         self.backend
             .read(move |conn| {
-                if super::outbox::is_receipt_revoked(conn, &scope_id, receipt.as_ref())? {
-                    return Ok(Vec::new());
-                }
                 let mut stmt = conn.prepare(
-                    "SELECT workspace.data, item.mutation, item.queued_at, item.recovery_generation,
-                     item.ack_seq IS NOT NULL, item.first_attempt_at IS NOT NULL OR item.error_code = 'unconfirmed'
+                    "SELECT workspace.data, item.mutation, item.queued_at
                      FROM replica_outbox AS item
                      JOIN replica_workspaces AS workspace
                        ON workspace.scope_id = item.scope_id AND workspace.id = item.workspace_id
@@ -43,14 +39,6 @@ impl WorkspaceReplicaStore {
                         workspace,
                         mutation,
                         queued_at: row.get(2)?,
-                        recovery_generation: row.get(3)?,
-                        state: if row.get(4)? {
-                            "confirmed_unobserved"
-                        } else if row.get::<_, Option<bool>>(5)?.unwrap_or(false) {
-                            "unknown"
-                        } else {
-                            "unsent"
-                        },
                     });
                 }
                 Ok(changes)
