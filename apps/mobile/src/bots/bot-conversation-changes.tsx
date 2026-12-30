@@ -3,6 +3,11 @@
 // conversation has none of it.
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  BOT_CONVERSATION_NAME_LENGTH,
+  changedConversationName,
+  deleteConversationCopy,
+} from "@sigo/bots/contract";
+import {
   botConversationChangeProblem,
   useBotConversationChanges,
   type BotActionTarget,
@@ -20,9 +25,6 @@ import {
   type ContextMenuAction,
 } from "../ui/index.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
-
-/** The longest name that the list keeps. */
-const NAME_LENGTH = 200;
 
 type Change = "rename" | "archive" | "delete";
 
@@ -91,9 +93,8 @@ export function useBotConversationMenu({
 
   function save(subject: NamedConversation, typed: string) {
     renameSheet.controller.confirm();
-    const title = typed.trim();
-    // An empty field keeps the old name.
-    if (title && title !== subject.name)
+    const title = changedConversationName(typed, subject.name);
+    if (title !== undefined)
       rename.mutate({ conversationId: subject.id, title }, { onError: failed });
   }
 
@@ -188,7 +189,7 @@ function RenameContent({
           // Not controlled, so that an input method keeps the text that it composes.
           defaultValue={name}
           onChangeText={setTyped}
-          maxLength={NAME_LENGTH}
+          maxLength={BOT_CONVERSATION_NAME_LENGTH}
           autoFocus
           selectTextOnFocus
           returnKeyType="done"
@@ -221,6 +222,7 @@ function DeleteContent({
   readonly onDelete: () => void;
 }) {
   const { heavy } = useChatLook();
+  const { title, text } = deleteConversationCopy(name, botName, answering);
   return (
     <>
       <SheetHeader
@@ -229,12 +231,10 @@ function DeleteContent({
       />
       <View className="gap-1 px-5 pb-2">
         <Text accessibilityRole="header" className={`text-title-lg text-fg ${heavy}`}>
-          {`Delete \u201c${name}\u201d?`}
+          {title}
         </Text>
         <Text testID="bot-conversation-delete-text" className="text-callout text-fg-muted">
-          Its messages and the cards in it that you have not answered are deleted for good, but its
-          Tasks stay.
-          {answering && ` ${botName} is answering in it now, and that stops.`}
+          {text}
         </Text>
         {problem !== undefined && !pending && (
           <Text accessibilityLiveRegion="polite" className="pt-2 text-body text-danger">

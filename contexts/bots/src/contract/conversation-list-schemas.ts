@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { BotSummary } from "./bot-summary-schemas.ts";
+import { BOT_CONVERSATION_NAME_LENGTH } from "./conversation-copy.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 
 /** Where the title of a Side conversation came from. Only `first_words` gives way to a name by the Bot. */
@@ -52,7 +53,7 @@ export const botConversationSummarySchema: z.ZodType<BotConversationSummary> = z
   .object({
     id: conversationIdSchema,
     scope: z.enum(["main", "side"]),
-    title: z.string().max(200),
+    title: z.string().max(BOT_CONVERSATION_NAME_LENGTH),
     titleSource: z.enum(BOT_CONVERSATION_TITLE_SOURCES).nullable(),
     lastMessagePreview: z.string(),
     lastMessageSeq: z.number().int().nonnegative(),

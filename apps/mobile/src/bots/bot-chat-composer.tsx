@@ -1,6 +1,7 @@
 // The bottom of a Bot's chat (IOSBotChat board, decision 0225): one card with what waits and the message field, as in
 // the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
 // field and never sends (decision 0053).
+import { ARCHIVED_CONVERSATION_LINE } from "@sigo/bots/contract";
 import {
   useBotReply,
   type BotAsk,
@@ -152,7 +153,7 @@ export function BotChatComposer({
       {/* There is no button that brings it back first (decision 0238). */}
       {archived && (
         <Text testID="bot-chat-archived" className="px-[18px] pt-[14px] text-body text-fg-muted">
-          Archived. Your next message brings it back.
+          {ARCHIVED_CONVERSATION_LINE}
         </Text>
       )}
       <ChatField

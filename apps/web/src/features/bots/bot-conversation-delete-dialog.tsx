@@ -1,3 +1,5 @@
+import { deleteConversationCopy } from "@sigo/bots/contract";
+
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -25,6 +27,7 @@ export function BotConversationDeleteDialog({
   const asked = changes?.asked;
   if (!changes || !asked) return null;
   const { deleting, problem } = changes;
+  const { title, text } = deleteConversationCopy(asked.name, botName, asked.answering);
   return (
     <AlertDialog open onOpenChange={(open) => !open && !deleting && changes.answer(false)}>
       <AlertDialogContent
@@ -32,13 +35,9 @@ export function BotConversationDeleteDialog({
         className={COMPACT_CONFIRM_CLASS.content}
       >
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
-          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
-            Delete “{asked.name}”?
-          </AlertDialogTitle>
+          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>{title}</AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
-            Its messages and the cards in it that you have not answered are deleted for good, but
-            its Tasks stay.
-            {asked.answering && ` ${botName} is answering in it now, and that stops.`}
+            {text}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {problem !== undefined && !deleting && (

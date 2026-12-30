@@ -1,3 +1,4 @@
+import { ARCHIVED_CONVERSATION_LINE } from "@sigo/bots/contract";
 import { useBotReply, type BotAsk, type LocalTaskCard } from "@sigo/bots/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import {
@@ -112,7 +113,7 @@ export function BotChatComposer({
           }
         }
         // There is no button that brings it back first (decision 0238).
-        note={archived ? "Archived. Your next message brings it back." : undefined}
+        note={archived ? ARCHIVED_CONVERSATION_LINE : undefined}
         ticked={ticked}
         actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={onDraftChange} />}
         // What was written stays while it cannot be sent.

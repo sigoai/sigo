@@ -1,6 +1,7 @@
 import {
   conversationRowLabel,
   conversationTime,
+  oneConversationLine,
   type BotConversationListView,
   type BotConversationRow,
 } from "@sigo/bots/contract";
@@ -217,8 +218,7 @@ export function BotConversationsPage({
           ))}
         {view.rows.length === 1 && view.archived.length === 0 && (
           <p className="m-0 px-2 pt-2 text-label text-pretty text-fg-muted">
-            A new conversation keeps a subject apart. {botName} still knows its rules and what it
-            remembers.
+            {oneConversationLine(botName)}
           </p>
         )}
       </BotHomeCardBody>
