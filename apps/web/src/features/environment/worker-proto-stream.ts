@@ -1,10 +1,16 @@
+import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
 import type { Stream, StreamOptions } from "@sigo/secure-channel";
 
 type HostMessage =
   | { readonly type: "sent" }
   | { readonly type: "data"; readonly bytes: Uint8Array }
   | { readonly type: "finished" }
-  | { readonly type: "error"; readonly message?: string; readonly code?: string };
+  | {
+      readonly type: "error";
+      readonly message?: string;
+      readonly code?: string;
+      readonly unsent?: boolean;
+    };
 
 interface Waiter {
   resolve(result: IteratorResult<Uint8Array<ArrayBuffer>>): void;
@@ -32,6 +38,7 @@ export class WorkerProtoStream implements Stream {
     port: MessagePort,
     options: StreamOptions,
     readFailure: (code: string | undefined, message: string) => Error,
+    isGateError: (error: unknown) => boolean,
   ) {
     this.#port = port;
     this.id = 0;
@@ -62,8 +69,14 @@ export class WorkerProtoStream implements Stream {
       else if (data.type === "data" && data.bytes instanceof Uint8Array)
         this.#push(new Uint8Array(data.bytes));
       else if (data.type === "finished") this.#end();
-      else if (data.type === "error")
-        this.#fail(readFailure(data.code, data.message ?? "Environment stream failed."));
+      else if (data.type === "error") {
+        const failure = readFailure(data.code, data.message ?? "Environment stream failed.");
+        this.#fail(
+          data.unsent === true && !isGateError(failure)
+            ? new EnvironmentRequestUnsent(failure)
+            : failure,
+        );
+      }
     });
     port.addEventListener("close", () =>
       this.#fail(readFailure(undefined, "The Environment channel closed.")),

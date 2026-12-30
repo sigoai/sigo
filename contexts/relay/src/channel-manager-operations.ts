@@ -12,26 +12,29 @@ interface ChannelOperations {
   ) => Promise<Stream>;
 }
 
+/** A caller can leave a shared attempt, and retiring the attempt releases every caller. */
+export async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  let abort: (() => void) | undefined;
+  const canceled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([work, canceled]);
+  } finally {
+    if (abort) signal.removeEventListener("abort", abort);
+  }
+}
+
 export function createChannelOperations(
   entry: (environmentId: string) => Entry,
   start: (target: Entry) => Promise<Session>,
   retainOperation: (target: Entry) => () => void,
 ): ChannelOperations {
-  async function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
-    signal?.throwIfAborted();
+  function activeSession(target: Entry, signal?: AbortSignal): Promise<Session> {
     const ready = start(target);
-    if (!signal) return ready;
-    let abort: (() => void) | undefined;
-    const canceled = new Promise<never>((_, reject) => {
-      abort = () => reject(signal.reason);
-      if (signal.aborted) abort();
-      else signal.addEventListener("abort", abort, { once: true });
-    });
-    try {
-      return await Promise.race([ready, canceled]);
-    } finally {
-      if (abort) signal.removeEventListener("abort", abort);
-    }
+    return signal ? untilAborted(ready, signal) : ready;
   }
 
   async function ping(environmentId: string, signal?: AbortSignal): Promise<void> {

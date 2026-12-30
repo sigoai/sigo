@@ -305,7 +305,12 @@ export function attachWebChannel(
     protoSession: () =>
       createDaemonRpcSession({
         open: (options) =>
-          new WorkerProtoStream(protoStreamPort(options), options, operationFailure),
+          new WorkerProtoStream(
+            protoStreamPort(options),
+            options,
+            operationFailure,
+            isWebGateError,
+          ),
         gate: {
           current: gate,
           observe(listener) {
