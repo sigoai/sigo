@@ -1,19 +1,31 @@
 use serde_json::Value;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, CompactBotContextRequest,
-    CompactBotContextResponse, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
-    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse,
+    AnswerDecisionCardRequest, AnswerDecisionCardResponse, ArchiveBotConversationRequest,
+    ArchiveBotConversationResponse, CompactBotContextRequest, CompactBotContextResponse,
+    DeleteBotConversationRequest, DeleteBotConversationResponse, MarkBotReadRequest,
+    MarkBotReadResponse, RenameBotConversationRequest, RenameBotConversationResponse,
+    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SendBotMessageRequest,
+    SendBotMessageResponse, StartCleanBotContextRequest, StartCleanBotContextResponse,
+    StopBotTurnRequest, StopBotTurnResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
 
 use super::{TurnEngine, decisions::CardAnswer, messaging::StopOutcome};
 
 pub(super) fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
+}
+
+/// The Side conversation that a request names, with its Bot.
+fn conversation_of(bot: &str, conversation: &str) -> Result<(BotId, ConversationId), Trailer> {
+    let bot = bot.trim().parse();
+    let conversation = conversation.trim().parse();
+    Ok((
+        bot.map_err(|_| invalid_request("Invalid botId."))?,
+        conversation.map_err(|_| invalid_request("Invalid conversationId."))?,
+    ))
 }
 
 impl TurnEngine {
@@ -270,6 +282,50 @@ impl TurnEngine {
             tainted: mirror.tainted,
             constraint_count: u32::try_from(mirror.constraints.len()).unwrap_or(u32::MAX),
             summary: mirror.summary,
+        })
+    }
+
+    pub async fn rename_conversation(
+        &self,
+        req: &RenameBotConversationRequest,
+    ) -> Result<RenameBotConversationResponse, Trailer> {
+        let (bot, conversation) = conversation_of(&req.bot_id, &req.conversation_id)?;
+        let summary = self
+            .rename_side(&bot, &conversation, &req.title)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        Ok(RenameBotConversationResponse {
+            conversation: Some(summary.into()),
+        })
+    }
+
+    pub async fn archive_conversation(
+        &self,
+        req: &ArchiveBotConversationRequest,
+    ) -> Result<ArchiveBotConversationResponse, Trailer> {
+        let (bot, conversation) = conversation_of(&req.bot_id, &req.conversation_id)?;
+        let (summary, bot) = self
+            .archive_side(&bot, &conversation)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        Ok(ArchiveBotConversationResponse {
+            conversation: Some(summary.into()),
+            bot: Some(bot.into()),
+        })
+    }
+
+    pub async fn delete_conversation(
+        &self,
+        req: &DeleteBotConversationRequest,
+    ) -> Result<DeleteBotConversationResponse, Trailer> {
+        let (bot, conversation) = conversation_of(&req.bot_id, &req.conversation_id)?;
+        let (deleted, bot) = self
+            .delete_side(&bot, &conversation)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        Ok(DeleteBotConversationResponse {
+            deleted,
+            bot: Some(bot.into()),
         })
     }
 }
