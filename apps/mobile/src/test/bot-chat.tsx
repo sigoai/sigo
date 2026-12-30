@@ -259,7 +259,14 @@ export type FakeConversation = Omit<BotConversationActions, "liveConversation">;
 
 /** The ways to the other pages of the Bot, none of which is taken here. */
 export function botRoutes(): BotConversationRoutes {
-  return { openList: vi.fn(), opened: vi.fn(), moveTo: vi.fn(), gone: vi.fn(), leave: vi.fn() };
+  return {
+    openList: vi.fn(),
+    opened: vi.fn(),
+    moveTo: vi.fn(),
+    gone: vi.fn(),
+    showTask: vi.fn(),
+    leave: vi.fn(),
+  };
 }
 
 /** A conversation whose computer takes everything. */

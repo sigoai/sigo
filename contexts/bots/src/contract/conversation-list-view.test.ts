@@ -110,4 +110,10 @@ test("an address names Main, a new conversation, or a Side conversation that the
     kind: "main",
     id: "bot_iris",
   });
+  // Without the Bot, a named conversation is not taken for its Main conversation.
+  const nothing = { mainId: undefined, list: [], held: false };
+  expect(openBotConversation("apple", nothing)).toEqual({ kind: "unknown", id: "apple" });
+  expect(openBotConversation(undefined, nothing)).toBeUndefined();
+  // The page has to find the conversation that waits first.
+  expect(open("waiting")).toEqual({ kind: "unknown", id: "waiting" });
 });

@@ -119,3 +119,32 @@ export function leaveGoneBotConversation(
     ],
   };
 }
+
+/**
+ * A Task is told in the Main conversation of its Bot. The one below this page is on top again, or a
+ * new one stands above it, from which Back leads here.
+ */
+export function showLocalTask(
+  state: MobileNavigationState,
+  key: string,
+  taskId: string,
+): MobileNavigationState {
+  const index = state.stack.findIndex((entry) => entry.key === key);
+  const from = state.stack[index];
+  if (from?.kind !== "bot-conversation") return state;
+  const main = state.stack.findLastIndex(
+    (entry, at) => at < index && entry.kind === "bot" && sameBotRef(entry.ref, from.ref),
+  );
+  const below = state.stack[main];
+  const bot = botEntry(below?.kind === "bot" ? below : undefined, {
+    ref: below?.kind === "bot" ? below.ref : from.ref,
+    name: from.name,
+  });
+  return {
+    ...state,
+    stack: [
+      ...state.stack.slice(0, main === -1 ? index + 1 : main),
+      { ...bot, task: { id: taskId } },
+    ],
+  };
+}

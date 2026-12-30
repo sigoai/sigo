@@ -7310,6 +7310,14 @@
           },
           "what": "The row counts events that wait, not errors",
           "reason": "The service knows how many events wait for a computer, not what they are"
+        },
+        {
+          "state": {
+            "state": "populated|long"
+          },
+          "what": "The name of a Bot with a conversation that is not read is heavier than the others",
+          "reason": "The board draws all names alike and has no Bot that is not read. Decision 0238 leaves the mark of a Bot's row to be drawn, and not read is a weight in every list of the phone.",
+          "ticket": "SIGO-1474"
         }
       ],
       "fixture": "mobile-gallery:BotsList"
@@ -7332,6 +7340,14 @@
           },
           "what": "Without known Bots, the page can also say Could not load your Bots with Try again when a computer did not answer, and Open a computer to see its Bots when this phone cannot open what the computer saved",
           "reason": "The board has no failed state. An empty list must mean that there are no Bots, not that they did not load."
+        },
+        {
+          "state": {
+            "state": "populated"
+          },
+          "what": "The name of a Bot with a conversation that is not read is heavier than the others",
+          "reason": "The board draws all names alike and has no Bot that is not read. Decision 0238 leaves the mark of a Bot's row to be drawn, and not read is a weight in every list of the phone.",
+          "ticket": "SIGO-1474"
         }
       ],
       "fixture": "mobile-gallery:BotsList"
@@ -7355,6 +7371,14 @@
           },
           "what": "The row counts events that wait, not errors",
           "reason": "The service knows how many events wait for a computer, not what they are"
+        },
+        {
+          "state": {
+            "state": "long"
+          },
+          "what": "The name of a Bot with a conversation that is not read is heavier than the others",
+          "reason": "The board draws all names alike and has no Bot that is not read. Decision 0238 leaves the mark of a Bot's row to be drawn, and not read is a weight in every list of the phone.",
+          "ticket": "SIGO-1474"
         }
       ]
     },

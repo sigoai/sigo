@@ -114,13 +114,18 @@ export function DetailContent(props: DetailContentProps) {
       <BotDetailScreenHost
         {...page}
         {...(entry.kind === "bot"
-          ? { initialOutside: ref.outsideId, conversationGone: entry.conversationGone }
+          ? {
+              initialOutside: ref.outsideId,
+              conversationGone: entry.conversationGone,
+              task: entry.task,
+            }
           : { conversation: entry.conversation })}
         routes={{
           openList: botPages.openList,
           opened: (conversation) => botPages.opened(key, conversation),
           moveTo: (conversation) => botPages.moveTo(key, conversation),
           gone: () => botPages.gone(key),
+          showTask: (taskId) => botPages.showTask(key, taskId),
           leave: () => botPages.leave(key),
         }}
         decision={entry.decision}

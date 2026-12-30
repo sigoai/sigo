@@ -15,6 +15,8 @@ export interface BotChatScreenProps {
   readonly conversation?: string | undefined;
   /** Main took the place of a conversation that no longer exists. */
   readonly conversationGone?: boolean | undefined;
+  /** The Task to show in this chat, after `Show in chat` on another page of the Bot. */
+  readonly task?: { readonly id: string } | undefined;
   readonly routes: BotConversationRoutes;
   /** What a link, such as the one in a chat app, asks the person to decide. */
   readonly decision?: string | undefined;

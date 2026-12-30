@@ -306,9 +306,9 @@ describe("BotsListScreen (IOSBotsList)", () => {
       ),
     );
     expect(byTestId(root, "bot-row-name-iris").props.className).toContain("font-bold");
-    expect(byTestId(root, "bot-row-iris").props.accessibilityLabel).toContain("Unread");
+    expect(byTestId(root, "bot-row-iris").props.accessibilityLabel).toContain("Not read");
     expect(byTestId(root, "bot-row-name-pr").props.className).not.toContain("font-bold");
-    expect(byTestId(root, "bot-row-pr").props.accessibilityLabel).not.toContain("Unread");
+    expect(byTestId(root, "bot-row-pr").props.accessibilityLabel).not.toContain("Not read");
     expect(
       root.container.queryAll((node) => String(node.props.className).includes("bg-status-done")),
     ).toEqual([]);

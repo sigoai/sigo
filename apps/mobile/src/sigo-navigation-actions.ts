@@ -9,6 +9,7 @@ import {
   nameBotConversation,
   openBotConversation,
   openBotConversations,
+  showLocalTask,
 } from "./mobile-navigation-bots.ts";
 import {
   dismissMobileDetail,
@@ -58,6 +59,8 @@ export function useMobileNavigationActions({
     moveTo: (key: string, conversation: string) =>
       setNav((current) => moveBotToConversation(current, key, conversation)),
     gone: (key: string) => setNav((current) => leaveGoneBotConversation(current, key)),
+    showTask: (key: string, taskId: string) =>
+      setNav((current) => showLocalTask(current, key, taskId)),
     leave: dismissDetail,
   };
 

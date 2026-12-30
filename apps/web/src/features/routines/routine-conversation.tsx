@@ -18,6 +18,7 @@ import { BotChatFailed, BotChatLoading } from "../bots/bot-chat-gate.tsx";
 import type { BotBlock } from "../bots/bot-chat-top.tsx";
 import type { BotHomeLocalTasks } from "../bots/bot-home-panel.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
+import { newOperationId } from "../bots/bots-api.ts";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
 export function RoutineConversation({
@@ -56,7 +57,7 @@ export function RoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, newOperationId: () => "web_" + crypto.randomUUID() },
+    { online, newOperationId },
   );
   const blocked =
     block === "quota"

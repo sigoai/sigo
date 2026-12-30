@@ -52,6 +52,7 @@ export interface OwnerConversation {
   /** What to show: the read, and what the stream of the Bot's page added since. */
   readonly content: BotConversationContent | undefined;
   readonly loading: boolean;
+  /** Nothing could be read. A read that fails behind what is shown is tried again by itself. */
   readonly failed: boolean;
   readonly retry: () => void;
   /** The answer names the conversation of the message: a first message may land in one that it opened before. */
@@ -233,7 +234,7 @@ export function useOwnerConversation(
   return {
     content,
     loading: online && source === "own" && own.isPending,
-    failed: online && source === "own" && own.isError,
+    failed: online && source === "own" && own.isError && !content,
     retry: () => void own.refetch(),
     send,
     stop,

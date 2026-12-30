@@ -167,9 +167,14 @@ export function applyBotConversationEvent(
       if (snapshot && snapshot.bot.id === botId) {
         // Items are never changed or removed, so those already here stay. A read brings the ones
         // that this client missed. The turns that run are exactly the ones the snapshot names.
+        // A conversation that left the list was deleted while this client was away.
+        const listed = new Set(snapshot.conversations.map(({ id }) => id));
+        const deleted = new Set(
+          state.conversationList.flatMap(({ id }) => (listed.has(id) ? [] : [id])),
+        );
         const conversations: Record<string, BotConversationContent> = {};
         for (const [id, { items }] of Object.entries(state.conversations)) {
-          if (items.length) conversations[id] = { items, activeTurn: null };
+          if (items.length && !deleted.has(id)) conversations[id] = { items, activeTurn: null };
         }
         for (const turn of snapshot.activeTurns) {
           conversations[turn.conversationId] = {

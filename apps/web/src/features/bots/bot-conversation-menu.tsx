@@ -1,3 +1,4 @@
+import { BOT_CONVERSATION_NAME_LENGTH } from "@sigo/bots/contract";
 import { Archive, Pencil, Trash2 } from "lucide-react";
 import { useLayoutEffect, useRef, type ComponentType, type ReactNode } from "react";
 
@@ -106,7 +107,7 @@ export function BotConversationNameField({
       data-slot="bot-conversation-name-field"
       aria-label="Name of this conversation"
       defaultValue={name}
-      maxLength={200}
+      maxLength={BOT_CONVERSATION_NAME_LENGTH}
       onBlur={({ currentTarget }) => end(currentTarget.value, false)}
       onKeyDown={(event) => {
         event.stopPropagation();

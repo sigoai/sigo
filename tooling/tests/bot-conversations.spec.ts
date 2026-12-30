@@ -528,6 +528,15 @@ test.describe("Bot conversations", () => {
     );
     await expect(spoken(page).locator('[data-slot="bot-decision-card"]')).toHaveCount(0);
 
+    // The row of the Bot counts what waits, and it leads to the conversation in which it does.
+    await page.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`).click();
+    await expect(heading(page)).toHaveText("Weigh the brass scale");
+    await expect.poll(() => openId(page)).toBe(sideId);
+    // The way back leads to the Main conversation, although something still waits.
+    await back(page).click();
+    await expect(heading(page)).toHaveText("Iris");
+    expect(openId(page)).toBeNull();
+
     // The link of the card, as a notice carries it, names the Bot and the card only.
     const link = new URL(bot.href);
     link.searchParams.set("decision", card!.id);
@@ -538,6 +547,14 @@ test.describe("Bot conversations", () => {
     await expect(word(page)).toHaveAttribute("aria-pressed", "true");
     await expect(waiting).toHaveAttribute("aria-current", "page");
     const shown = spoken(page).locator('[data-slot="bot-decision-card"][data-kind="error"]');
+    await expect(shown).toBeVisible();
+    // The decision of the link does not lead back to it.
+    await back(page).click();
+    await expect(heading(page)).toHaveText("Iris");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(heading(page)).toHaveText("Iris", { timeout: 20_000 });
+    await openBotHome(page, "conversations");
+    await waiting.click();
     await expect(shown).toBeVisible();
 
     // It is answered where it stands, and the Bot answers in that conversation.
@@ -589,7 +606,12 @@ test.describe("Bot conversations", () => {
       );
 
     // The Main conversation can be neither renamed, archived nor deleted, so it has no menu.
-    await row(page, "Main conversation").click({ button: "right" });
+    // Its row leaves the right click to the browser, so no menu can still be on its way.
+    expect(
+      await row(page, "Main conversation").evaluate((node) =>
+        node.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+      ),
+    ).toBe(true);
     await expect(page.getByRole("menu")).toHaveCount(0);
 
     // In the list the menu opens with a right click, and the row is the field.

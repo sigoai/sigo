@@ -4,6 +4,12 @@ import type { BotConversationSummary } from "./conversation-list-schemas.ts";
 export const NEW_BOT_CONVERSATION = "new";
 
 /**
+ * What stands there for the conversation in which something waits longest for the owner. The row of
+ * a Bot knows only how much waits, so the page finds the conversation and names it in its address.
+ */
+export const WAITING_BOT_CONVERSATION = "waiting";
+
+/**
  * The one thing at the end of a row that matters more than the time of its last message
  * (design decision 0238): a card waits there, the Bot answers there, or it answered and the
  * conversation was not opened since.
@@ -105,7 +111,7 @@ export type OpenBotConversation =
       readonly id: string;
       readonly summary: BotConversationSummary | undefined;
     }
-  /** No list is here yet, so nothing says whether the conversation exists. */
+  /** Nothing says yet whether the conversation exists, or which one waits. */
   | { readonly kind: "unknown"; readonly id: string }
   /** The list has no such conversation. */
   | { readonly kind: "gone"; readonly id: string };
@@ -113,17 +119,20 @@ export type OpenBotConversation =
 export function openBotConversation(
   requested: string | undefined,
   known: {
-    readonly mainId: string;
+    /** Missing until the Bot is here, which names it. */
+    readonly mainId: string | undefined;
     readonly list: readonly BotConversationSummary[];
     /** Whether this client holds messages of the requested conversation. */
     readonly held: boolean;
   },
-): OpenBotConversation {
-  if (requested === undefined || requested === known.mainId) {
-    return { kind: "main", id: known.mainId };
-  }
+): OpenBotConversation | undefined {
+  const { mainId, list, held } = known;
+  if (requested === undefined || requested === mainId)
+    return mainId === undefined ? undefined : { kind: "main", id: mainId };
   if (requested === NEW_BOT_CONVERSATION) return { kind: "new" };
-  const summary = known.list.find(({ id, scope }) => id === requested && scope === "side");
-  if (summary || known.held) return { kind: "side", id: requested, summary };
-  return { kind: known.list.length ? "gone" : "unknown", id: requested };
+  if (mainId === undefined || requested === WAITING_BOT_CONVERSATION)
+    return { kind: "unknown", id: requested };
+  const summary = list.find(({ id, scope }) => id === requested && scope === "side");
+  if (summary || held) return { kind: "side", id: requested, summary };
+  return { kind: list.length ? "gone" : "unknown", id: requested };
 }

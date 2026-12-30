@@ -29,9 +29,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | partial | 2 |
-| platform=android, state=populated / empty | android | partial | 1 |
-| platform=android, state=localOffline / quotaExhausted / noConnection / loading / long | android | partial | 1 |
+| platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | partial | 3 |
+| platform=android, state=populated / empty | android | partial | 2 |
+| platform=android, state=localOffline / quotaExhausted / noConnection / loading / long | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 
