@@ -148,7 +148,7 @@ test("Main and a Side conversation answer at the same time and neither hears the
   }
 });
 
-test("a Side conversation uses the prompt and tools of Main, and what it remembers reaches Main", async () => {
+test("a Side conversation has the prompt of Main and its tools except the two that only Main may ask with, and what it remembers reaches Main", async () => {
   const fixture = await reporter();
   const { requests, close } = fixture;
   const { main, open, send, sent, texts, answer } = conversations(fixture);
@@ -168,9 +168,13 @@ test("a Side conversation uses the prompt and tools of Main, and what it remembe
         .toSorted();
     const system = (body: string) =>
       JSON.stringify(z.object({ system: z.unknown() }).parse(JSON.parse(body)).system);
+    // The answer to these two starts a turn in Main, so no other conversation may ask with them.
+    const mainOnly = ["bot_ask_owner", "bot_propose_bot"];
+    const ofMain = toolNames(requests[0]!.body);
+    expect(ofMain).toEqual(expect.arrayContaining(mainOnly));
     // The first turn of a Side conversation has one tool more: the Bot may name the conversation.
     expect(toolNames(requests[1]!.body)).toEqual(
-      [...toolNames(requests[0]!.body), "bot_name_conversation"].toSorted(),
+      [...ofMain.filter((name) => !mainOnly.includes(name)), "bot_name_conversation"].toSorted(),
     );
     expect(system(requests[1]!.body)).toBe(system(requests[0]!.body));
 
