@@ -19,7 +19,7 @@ use sigo_account_client::{
 use sigo_environment_client::{
     CarrierEvent, CarrierEventSink, CarrierOpenOutcome, CarrierOpenRequest, CarrierProxy,
     CarrierStreamPriority, ChannelError, EnvironmentClient, EnvironmentClientError,
-    EnvironmentDevicesInfo, classify_open_header,
+    EnvironmentDevicesInfo,
 };
 
 use sigo_types::BoxFuture;
@@ -135,53 +135,23 @@ impl CarrierBridge {
         compressible: bool,
         open_header: Vec<u8>,
     ) -> Option<String> {
-        // Check default-deny policy synchronously BEFORE resolving any EnvironmentClient so
-        // denied/native-confirm services never trigger a connection or send a single daemon byte.
-        if let Err(denial) = classify_open_header(&open_header) {
-            {
-                self.stats.send_modify(|stats| {
-                    stats.denied_streams = stats.denied_streams.saturating_add(1);
-                    stats.last_denied_service = denial.service;
-                    stats.last_denied_code.clone_from(&denial.domain_code);
-                });
-            }
-            let b64 = encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
-                stream_id,
-                status_code: denial.status_code,
-                domain_code: denial.domain_code,
-                message: denial.message,
-            });
-            (self.deliver)(b64.clone());
-            return Some(b64);
-        }
-
-        let client = match self.port.resolve(&environment_id).await {
-            Ok((client, _is_local)) => client,
-            Err(err) => {
-                let b64 = encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
-                    stream_id,
-                    status_code: 13, // STATUS_CODE_UNAVAILABLE
-                    domain_code: "unavailable".to_owned(),
-                    message: err.to_string(),
-                });
-                (self.deliver)(b64.clone());
-                return Some(b64);
-            }
+        let request = CarrierOpenRequest {
+            stream_id,
+            priority: CarrierStreamPriority::from_wire(priority),
+            compressible,
+            open_header,
         };
-
+        // The proxy checks policy and reserves the stream before polling the lookup.
         let outcome = self
             .proxy
-            .open_stream(
-                &client,
-                CarrierOpenRequest {
-                    stream_id,
-                    priority: CarrierStreamPriority::from_wire(priority),
-                    compressible,
-                    open_header,
-                },
-            )
+            .open_stream_with(request, async {
+                self.port
+                    .resolve(&environment_id)
+                    .await
+                    .map(|(client, _)| client)
+                    .map_err(|err| err.0)
+            })
             .await;
-
         match outcome {
             CarrierOpenOutcome::Opened(_) => {
                 self.stats.send_modify(|stats| {
@@ -193,11 +163,26 @@ impl CarrierBridge {
                 self.stats.send_modify(|stats| {
                     stats.denied_streams = stats.denied_streams.saturating_add(1);
                     stats.last_denied_service = denial.service;
-                    stats.last_denied_code = denial.domain_code;
+                    stats.last_denied_code.clone_from(&denial.domain_code);
                 });
-                None
+                Some(encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
+                    stream_id,
+                    status_code: denial.status_code,
+                    domain_code: denial.domain_code,
+                    message: denial.message,
+                }))
             }
-            CarrierOpenOutcome::Failed { .. } => None,
+            CarrierOpenOutcome::Failed {
+                status_code,
+                domain_code,
+                message,
+            } => Some(encode_outgoing_b64(&BridgeOutgoing::CarrierStreamReset {
+                stream_id,
+                status_code,
+                domain_code,
+                message,
+            })),
+            CarrierOpenOutcome::Cancelled => None,
         }
     }
 
