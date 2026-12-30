@@ -26,6 +26,7 @@ const MICROPHONE: VoiceDictationBackend = {
 
 const TOP = {
   bot: IRIS,
+  target: undefined,
   proposal: undefined,
   askProblem: undefined,
   busy: false,

@@ -1,11 +1,11 @@
 ---
-id: 0241
+id: 0242
 title: "A Task mention opens at the comment on the phone"
 group: Mobile (decided 2026-12-30)
 date: 2026-12-30
 ---
 
-# 0241 A Task mention opens at the comment on the phone
+# 0242 A Task mention opens at the comment on the phone
 
 [ADR-0125](../../adr/0125-what-waits-for-a-person-reaches-the-phone.md) and [0215](./0215-task-comments.md) apply to [IOSLockScreen](../IOSLockScreen.dc.html) and [IOSTaskDetail](../IOSTaskDetail.dc.html).
 

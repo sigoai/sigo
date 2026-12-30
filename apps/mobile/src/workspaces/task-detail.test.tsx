@@ -128,7 +128,7 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
         return Response.json({ type: "upgrade_required", requiredVersion: 9 }, { status: 426 });
       throw new Error("Disconnected");
     }
-    return Response.json({ json: { seq: 9, result: null } });
+    return Response.json({ json: { recoveryGeneration: 1, seq: 9, result: null } });
   });
   const root = createRoot();
   const client = createTestQueryClient();
@@ -163,7 +163,9 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
       Object.assign(thread.subject, { extra: true });
       for (const comment of thread.comments) Object.assign(comment.subject, { extra: true });
     }
-    await act(async () => answer(Response.json({ json: { result: expanded } })));
+    await act(async () =>
+      answer(Response.json({ json: { recoveryGeneration: 1, result: expanded } })),
+    );
     await vi.waitFor(() => expect(text()).toContain("Pay suppliers"));
     expect(calls).toEqual([]);
     act(() => {
@@ -280,14 +282,15 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   platform.OS = "android";
   const calls: unknown[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    if (request.url.endsWith("/query"))
+      return Response.json({ json: { recoveryGeneration: 1, result } });
     const { json } = await request.json();
     calls.push(json);
     if (json.type === "comments.post") {
       const comment = { ...result.commentThreads[0]?.comments[0], ...json.payload };
-      return Response.json({ json: { seq: 10, result: { comment } } });
+      return Response.json({ json: { recoveryGeneration: 1, seq: 10, result: { comment } } });
     }
-    return Response.json({ json: { seq: 9, result: null } });
+    return Response.json({ json: { recoveryGeneration: 1, seq: 9, result: null } });
   });
   const service = new URL(target.service);
   const root = createRoot();
@@ -405,7 +408,8 @@ it("renders authorized Workspace images and opens only safe links", async () => 
   }
   const images: string[] = [];
   vi.stubGlobal("fetch", async (request: Request | string, init?: RequestInit) => {
-    if (typeof request !== "string") return Response.json({ json: { result: context } });
+    if (typeof request !== "string")
+      return Response.json({ json: { recoveryGeneration: 1, result: context } });
     images.push(request);
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer bearer");
     return request.endsWith("vector123")
@@ -445,9 +449,9 @@ it("reads a visible Task mention across a gap without reading the earlier commen
   };
   vi.stubGlobal("fetch", async (request: Request) => {
     if (request.url.endsWith("/query"))
-      return Response.json({ json: { result: { ...result, unread } } });
+      return Response.json({ json: { recoveryGeneration: 1, result: { ...result, unread } } });
     sent.push(await request.json());
-    return Response.json({ json: { seq: 9, result: null } });
+    return Response.json({ json: { recoveryGeneration: 1, seq: 9, result: null } });
   });
   const page = taskPage();
   try {
@@ -494,7 +498,8 @@ it.each(["workspace", "thread"])(
   async (column) => {
     const sent: unknown[] = [];
     vi.stubGlobal("fetch", async (request: Request) => {
-      if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+      if (request.url.endsWith("/query"))
+        return Response.json({ json: { recoveryGeneration: 1, result } });
       sent.push(await request.json());
       return new Promise<Response>(() => undefined);
     });
@@ -519,7 +524,8 @@ it.each(["workspace", "thread"])(
 it("resends the same comment and mutation after restart and accepts an expired receipt conflict", async () => {
   const sent: unknown[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    if (request.url.endsWith("/query"))
+      return Response.json({ json: { recoveryGeneration: 1, result } });
     sent.push(await request.json());
     if (sent.length === 1) return new Promise<Response>(() => undefined);
     return refusal("CONFLICT", 409, "Comment already exists.");
@@ -548,7 +554,9 @@ it("puts a refused reply before later typing and keeps it on reopening the threa
     answer = resolve;
   });
   vi.stubGlobal("fetch", async (request: Request) =>
-    request.url.endsWith("/query") ? Response.json({ json: { result } }) : post,
+    request.url.endsWith("/query")
+      ? Response.json({ json: { recoveryGeneration: 1, result } })
+      : post,
   );
   const page = taskPage();
   const reopened = taskPage();
@@ -572,16 +580,18 @@ it("puts a refused reply before later typing and keeps it on reopening the threa
 it.each([
   [
     "This comment was deleted.",
-    Response.json({ json: { result: { ...result, commentThreads: [] } } }),
+    Response.json({ json: { recoveryGeneration: 1, result: { ...result, commentThreads: [] } } }),
   ],
-  ["This Task was deleted.", Response.json({ json: { result: null } })],
+  ["This Task was deleted.", Response.json({ json: { recoveryGeneration: 1, result: null } })],
   [
     "You are no longer a member of this Workspace.",
     refusal("NOT_FOUND", 404, "Workspace not found."),
   ],
 ])("offers the unsent text for copying when the page says %s", async (notice, response) => {
   let fresh = true;
-  vi.stubGlobal("fetch", async () => (fresh ? Response.json({ json: { result } }) : response));
+  vi.stubGlobal("fetch", async () =>
+    fresh ? Response.json({ json: { recoveryGeneration: 1, result } }) : response,
+  );
   const page = taskPage();
   const reopened = taskPage();
   try {
@@ -601,7 +611,7 @@ it.each([
 });
 
 it("clears drafts and offline reads on Service sign-out", async () => {
-  vi.stubGlobal("fetch", async () => Response.json({ json: { result } }));
+  vi.stubGlobal("fetch", async () => Response.json({ json: { recoveryGeneration: 1, result } }));
   const before = taskPage();
   const after = taskPage();
   try {
@@ -631,7 +641,9 @@ it("keeps separate drafts for two threads of the same Task", async () => {
     comment.threadId = second.id;
   }
   const context = { ...result, commentThreads: [...result.commentThreads, second] };
-  vi.stubGlobal("fetch", async () => Response.json({ json: { result: context } }));
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ json: { recoveryGeneration: 1, result: context } }),
+  );
   try {
     for (const [id, value] of [
       ["mention", "First"],
@@ -664,14 +676,14 @@ it("opens the quoted Document thread, reads what was shown and sends a queued re
     const { json } = await request.json();
     if (request.url.endsWith("/query")) {
       queries.push(json);
-      return Response.json({ json: { result: documentResult } });
+      return Response.json({ json: { recoveryGeneration: 1, result: documentResult } });
     }
     calls.push(json);
     if (json.type === "comments.post") {
       const comment = { ...documentResult.commentThreads[0]?.comments[0], ...json.payload };
-      return Response.json({ json: { seq: 10, result: { comment } } });
+      return Response.json({ json: { recoveryGeneration: 1, seq: 10, result: { comment } } });
     }
-    return Response.json({ json: { seq: 9, result: null } });
+    return Response.json({ json: { recoveryGeneration: 1, seq: 9, result: null } });
   });
   const page = taskPage("later", true);
   const reopened = taskPage("later", true);
@@ -726,12 +738,12 @@ it("opens the quoted Document thread, reads what was shown and sends a queued re
 });
 
 it.each([
-  ["This Document was deleted.", Response.json({ json: { result: null } })],
+  ["This Document was deleted.", Response.json({ json: { recoveryGeneration: 1, result: null } })],
   ["You no longer have access to this Document.", refusal("FORBIDDEN", 403, "Access denied.")],
 ])("keeps a Document draft when the page says %s", async (notice, response) => {
   let fresh = true;
   vi.stubGlobal("fetch", async () =>
-    fresh ? Response.json({ json: { result: documentResult } }) : response,
+    fresh ? Response.json({ json: { recoveryGeneration: 1, result: documentResult } }) : response,
   );
   const page = taskPage("later", true);
   const reopened = taskPage("later", true);
@@ -754,7 +766,8 @@ it.each([
 it("opens an assignment at the description and posts the first comment of a new discussion", async () => {
   const sent: unknown[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
-    if (request.url.endsWith("/query")) return Response.json({ json: { result } });
+    if (request.url.endsWith("/query"))
+      return Response.json({ json: { recoveryGeneration: 1, result } });
     sent.push(await request.json());
     return new Promise<Response>(() => undefined);
   });
