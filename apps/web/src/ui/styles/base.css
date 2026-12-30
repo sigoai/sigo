@@ -194,6 +194,30 @@
     var(--tw-ring-shadow), var(--tw-shadow);
 }
 
+/* The Sigo mark lights from the S outward, rests, and dims (BrandHalftone board). With reduced motion it stands still, lit. */
+@keyframes sigo-mark-dot {
+  0%,
+  100% {
+    transform: scale(0.12);
+    opacity: 0.25;
+  }
+  28%,
+  72% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loading-mark-dot {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: sigo-mark-dot 3.2s ease-in-out infinite backwards;
+  }
+  :root[data-motion-paused] .loading-mark-dot {
+    animation-play-state: paused;
+  }
+}
+
 /* What runs now is words (decision 0199): a light goes through them from left to right once in two seconds, and with
    reduced motion they stand still. */
 @keyframes sigo-chat-light {

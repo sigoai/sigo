@@ -2317,11 +2317,23 @@
     {
       "board": "WebEnvironments",
       "state": {
-        "state": "menu|approval|add|addServer|loading|slow|failed"
+        "state": "menu|approval|add|addServer|slow|failed"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "WebEnvironments",
+      "state": {
+        "state": "loading"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/computers/my-computers-pending.tsx#MyComputersPending"
+      },
+      "fixture": "manual:verify-web",
+      "status": "implemented"
     },
     {
       "board": "DeskAddPhone",

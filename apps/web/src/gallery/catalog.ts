@@ -102,6 +102,7 @@ export const GALLERY_ENTRIES = [
   { id: "separator", title: "Separator" },
   { id: "sheet", title: "Sheet" },
   { id: "sidebar", title: "Sidebar" },
+  { id: "loading-mark", title: "LoadingMark" },
   { id: "skeleton", title: "Skeleton" },
   { id: "slider", title: "Slider" },
   { id: "initial-tile", title: "InitialTile" },
