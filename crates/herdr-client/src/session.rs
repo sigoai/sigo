@@ -101,6 +101,7 @@ impl Default for CoreSessionOptions {
 /// Per-RPC call options.
 #[derive(Clone, Debug, Default)]
 pub struct CoreRpcCallOptions {
+    /// Total budget for queueing, dispatch and the reply.
     pub timeout: Option<Duration>,
     /// Marks a state-mutating RPC so a disconnect after dispatch reports `outcome_unknown = true`.
     pub write: bool,
@@ -146,7 +147,7 @@ struct CoreSessionInner {
     cmd_tx: DriverCommands,
     in_flight_limit: Arc<Semaphore>,
     open: AtomicBool,
-    heartbeat_paused: AtomicBool,
+    heartbeat_paused: watch::Sender<bool>,
     last_activity_ms: AtomicU64,
     last_event_heartbeat_ms: AtomicU64,
     activity_notify: Notify,
@@ -239,7 +240,7 @@ impl CoreSession {
             cmd_tx,
             in_flight_limit: Arc::new(Semaphore::new(max_in_flight)),
             open: AtomicBool::new(true),
-            heartbeat_paused: AtomicBool::new(false),
+            heartbeat_paused: watch::Sender::new(false),
             last_activity_ms: AtomicU64::new(0),
             last_event_heartbeat_ms: AtomicU64::new(0),
             activity_notify: Notify::new(),
@@ -324,72 +325,75 @@ impl CoreSession {
         params: &P,
         options: CoreRpcCallOptions,
     ) -> Result<Value, CoreError> {
+        self.request(method, params, options, RpcKind::Standard)
+            .await
+    }
+
+    async fn request<T>(
+        &self,
+        method: &str,
+        params: &impl Serialize,
+        options: CoreRpcCallOptions,
+        kind: impl FnOnce(oneshot::Sender<Result<T, CoreError>>) -> RpcKind,
+    ) -> Result<T, CoreError> {
         if !self.is_open() {
             return Err(self.closed_error());
         }
-        let permit = Arc::clone(&self.inner.in_flight_limit)
-            .acquire_owned()
-            .await
-            .map_err(|_| self.closed_error())?;
-
         let timeout = options.timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val = serde_json::to_value(params).map_err(CoreError::from)?;
-        let (reply_tx, reply_rx) = oneshot::channel();
-        let (id_tx, id_rx) = oneshot::channel();
-
-        self.inner
-            .cmd_tx
-            .send(DriverCmd::Rpc {
-                method: method.to_owned(),
-                params: params_val,
-                write: options.write,
-                kind: RpcKind::Standard,
-                id_tx,
-                reply_tx,
-            })
-            .map_err(|_| self.closed_error())?;
-
-        let rpc_id = id_rx.await.map_err(|_| self.closed_error())?;
-        let cancel_guard = RpcCancelGuard {
-            cmd_tx: self.inner.cmd_tx.clone(),
-            rpc_id,
-            channel_allocating: false,
-            armed: true,
-        };
-
-        let result = match tokio::time::timeout(timeout, reply_rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(if options.write {
-                match self.closed_error() {
-                    CoreError::Session(session_err) => CoreError::session(
-                        (*session_err)
+        let mut queued = false;
+        let call = async {
+            let _permit = Arc::clone(&self.inner.in_flight_limit)
+                .acquire_owned()
+                .await
+                .map_err(|_| self.closed_error())?;
+            let (reply_tx, reply_rx) = oneshot::channel();
+            let (guard_tx, guard_rx) = oneshot::channel();
+            self.inner
+                .cmd_tx
+                .send(DriverCmd::Rpc {
+                    method: method.to_owned(),
+                    params: serde_json::to_value(params).map_err(CoreError::from)?,
+                    write: options.write,
+                    kind: kind(reply_tx),
+                    guard_tx,
+                })
+                .map_err(|_| self.closed_error())?;
+            // Once queued, a concurrent driver can dispatch the write even if
+            // this task has not yet received the cancellation guard.
+            queued = true;
+            let cancel_guard = guard_rx.await.map_err(|_| self.closed_error())?;
+            match reply_rx.await {
+                Ok(result) => {
+                    cancel_guard.disarm();
+                    result
+                }
+                Err(_) => Err(match self.closed_error() {
+                    CoreError::Session(err) if options.write => CoreError::session(
+                        (*err)
                             .clone()
                             .with_method(method)
                             .with_outcome_unknown(true),
                     ),
                     other => other,
-                }
-            } else {
-                self.closed_error()
-            }),
-            Err(err) => Err(CoreError::session(
-                CoreSessionError::new(
-                    CoreSessionErrorStage::Rpc,
-                    CoreSessionErrorCode::Timeout,
-                    format!("Core RPC `{method}` timed out."),
-                )
-                .with_source(err)
-                .with_method(method)
-                .with_duration(timeout)
-                .with_outcome_unknown(options.write),
-            )),
+                }),
+            }
         };
 
-        if result.is_ok() {
-            cancel_guard.disarm();
-        }
-        drop(permit);
-        result
+        tokio::time::timeout(timeout, call)
+            .await
+            .unwrap_or_else(|err| {
+                Err(CoreError::session(
+                    CoreSessionError::new(
+                        CoreSessionErrorStage::Rpc,
+                        CoreSessionErrorCode::Timeout,
+                        format!("Core RPC `{method}` timed out."),
+                    )
+                    .with_source(err)
+                    .with_method(method)
+                    .with_duration(timeout)
+                    .with_outcome_unknown(queued && options.write),
+                ))
+            })
     }
 
     /// Send a typed JSON-RPC 2.0 request and deserialize its response.
@@ -409,67 +413,16 @@ impl CoreSession {
         params: EventsSubscribeParams,
         timeout: Option<Duration>,
     ) -> Result<CoreEventSubscription, CoreError> {
-        if !self.is_open() {
-            return Err(self.closed_error());
-        }
-        let permit = Arc::clone(&self.inner.in_flight_limit)
-            .acquire_owned()
-            .await
-            .map_err(|_| self.closed_error())?;
-        let timeout = timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val = serde_json::to_value(&params).map_err(CoreError::from)?;
-        let (event_tx, event_rx) = stream_channel();
-        let (reply_tx, reply_rx) = oneshot::channel();
-        let (id_tx, id_rx) = oneshot::channel();
-
-        self.inner
-            .cmd_tx
-            .send(DriverCmd::Rpc {
-                method: METHOD_EVENTS_SUBSCRIBE.to_owned(),
-                params: params_val,
+        self.request(
+            METHOD_EVENTS_SUBSCRIBE,
+            &params,
+            CoreRpcCallOptions {
+                timeout,
                 write: false,
-                kind: RpcKind::SubscribeEvents { event_tx },
-                id_tx,
-                reply_tx,
-            })
-            .map_err(|_| self.closed_error())?;
-
-        let rpc_id = id_rx.await.map_err(|_| self.closed_error())?;
-        let cancel_guard = RpcCancelGuard {
-            cmd_tx: self.inner.cmd_tx.clone(),
-            rpc_id,
-            channel_allocating: true,
-            armed: true,
-        };
-
-        let raw = match tokio::time::timeout(timeout, reply_rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(self.closed_error()),
-            Err(err) => Err(CoreError::session(
-                CoreSessionError::new(
-                    CoreSessionErrorStage::Rpc,
-                    CoreSessionErrorCode::Timeout,
-                    "Core RPC `events.subscribe` timed out.",
-                )
-                .with_source(err)
-                .with_method(METHOD_EVENTS_SUBSCRIBE)
-                .with_duration(timeout),
-            )),
-        }?;
-        cancel_guard.disarm();
-        drop(permit);
-
-        let sub: SubscribeResult = serde_json::from_value(raw).map_err(CoreError::from)?;
-        Ok(CoreEventSubscription {
-            channel: sub.channel,
-            initial: EventSnapshot {
-                seq: sub.seq,
-                terminals: sub.terminals,
             },
-            rx: event_rx,
-            cmd_tx: self.inner.cmd_tx.clone(),
-            closed: false,
-        })
+            RpcKind::SubscribeEvents,
+        )
+        .await
     }
 
     /// Multiplex a framed `terminal.attach` channel onto this session.
@@ -483,69 +436,16 @@ impl CoreSession {
                 "Multiplexed terminal.attach requires a framed CoreSession.",
             )));
         }
-        if !self.is_open() {
-            return Err(self.closed_error());
-        }
-        let permit = Arc::clone(&self.inner.in_flight_limit)
-            .acquire_owned()
-            .await
-            .map_err(|_| self.closed_error())?;
-        let timeout = timeout.unwrap_or(self.inner.default_rpc_timeout);
-        let params_val = serde_json::to_value(&params).map_err(CoreError::from)?;
-        let (frame_tx, frame_rx) = stream_channel();
-        let (reply_tx, reply_rx) = oneshot::channel();
-        let (id_tx, id_rx) = oneshot::channel();
-
-        self.inner
-            .cmd_tx
-            .send(DriverCmd::Rpc {
-                method: METHOD_TERMINAL_ATTACH.to_owned(),
-                params: params_val,
+        self.request(
+            METHOD_TERMINAL_ATTACH,
+            &params,
+            CoreRpcCallOptions {
+                timeout,
                 write: false,
-                kind: RpcKind::AttachTerminal { frame_tx },
-                id_tx,
-                reply_tx,
-            })
-            .map_err(|_| self.closed_error())?;
-
-        let rpc_id = id_rx.await.map_err(|_| self.closed_error())?;
-        let cancel_guard = RpcCancelGuard {
-            cmd_tx: self.inner.cmd_tx.clone(),
-            rpc_id,
-            channel_allocating: true,
-            armed: true,
-        };
-
-        let raw = match tokio::time::timeout(timeout, reply_rx).await {
-            Ok(Ok(res)) => res,
-            Ok(Err(_)) => Err(self.closed_error()),
-            Err(err) => Err(CoreError::session(
-                CoreSessionError::new(
-                    CoreSessionErrorStage::Rpc,
-                    CoreSessionErrorCode::Timeout,
-                    "Core RPC `terminal.attach` timed out.",
-                )
-                .with_source(err)
-                .with_method(METHOD_TERMINAL_ATTACH)
-                .with_duration(timeout),
-            )),
-        }?;
-        cancel_guard.disarm();
-        drop(permit);
-
-        let attached: AttachResult = serde_json::from_value(raw).map_err(CoreError::from)?;
-        Ok(CoreTerminalChannel {
-            channel: attached.channel,
-            terminal: attached.terminal,
-            features: AttachFeatures {
-                resize_notifications: attached.resize_notifications,
-                size_control: attached.size_control.unwrap_or(false),
-                automatic_input: attached.automatic_input,
             },
-            rx: frame_rx,
-            cmd_tx: self.inner.cmd_tx.clone(),
-            closed: false,
-        })
+            RpcKind::AttachTerminal,
+        )
+        .await
     }
 
     fn closed_error(&self) -> CoreError {
@@ -565,7 +465,6 @@ impl CoreSession {
 struct RpcCancelGuard {
     cmd_tx: DriverCommands,
     rpc_id: u64,
-    channel_allocating: bool,
     armed: bool,
 }
 
@@ -580,7 +479,6 @@ impl Drop for RpcCancelGuard {
         if self.armed {
             let _ = self.cmd_tx.send(DriverCmd::CancelRpc {
                 rpc_id: self.rpc_id,
-                channel_allocating: self.channel_allocating,
             });
         }
     }
@@ -610,14 +508,28 @@ fn enqueue_stream_item<T>(tx: &StreamSender<T>, item: T) -> Result<(), CoreError
     Ok(())
 }
 
+// Sending the owning handle through the reply slot closes the channel even if the caller
+// drops its future after the driver received the reply but before it polls the slot.
 enum RpcKind {
-    Standard,
-    SubscribeEvents {
-        event_tx: StreamSender<CoreEventNotification>,
-    },
-    AttachTerminal {
-        frame_tx: StreamSender<AttachFrame>,
-    },
+    Standard(oneshot::Sender<Result<Value, CoreError>>),
+    SubscribeEvents(oneshot::Sender<Result<CoreEventSubscription, CoreError>>),
+    AttachTerminal(oneshot::Sender<Result<CoreTerminalChannel, CoreError>>),
+}
+
+impl RpcKind {
+    fn fail(self, error: CoreError) {
+        match self {
+            Self::Standard(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::SubscribeEvents(reply) => {
+                let _ = reply.send(Err(error));
+            }
+            Self::AttachTerminal(reply) => {
+                let _ = reply.send(Err(error));
+            }
+        }
+    }
 }
 
 const COMMAND_CAPACITY: usize = 256;
@@ -666,12 +578,10 @@ enum DriverCmd {
         params: Value,
         write: bool,
         kind: RpcKind,
-        id_tx: oneshot::Sender<u64>,
-        reply_tx: oneshot::Sender<Result<Value, CoreError>>,
+        guard_tx: oneshot::Sender<RpcCancelGuard>,
     },
     CancelRpc {
         rpc_id: u64,
-        channel_allocating: bool,
     },
     CloseEventChannel {
         channel: u32,
@@ -706,7 +616,6 @@ struct PendingRpc {
     method: String,
     write: bool,
     kind: RpcKind,
-    reply_tx: oneshot::Sender<Result<Value, CoreError>>,
 }
 
 struct EventChannelState {
@@ -850,43 +759,14 @@ impl DriverState {
             crate::framing::JsonRpcIncoming::Result { id, result } => {
                 if let Some(pending) = self.pending_rpcs.remove(&id) {
                     match pending.kind {
-                        RpcKind::Standard => {
-                            let _ = pending.reply_tx.send(Ok(result));
+                        RpcKind::Standard(reply) => {
+                            let _ = reply.send(Ok(result));
                         }
-                        RpcKind::SubscribeEvents { event_tx } => {
-                            let channel_key = result
-                                .get("channel")
-                                .and_then(Value::as_u64)
-                                .and_then(|c| u32::try_from(c).ok())
-                                .unwrap_or(CONTROL_CHANNEL);
-                            if channel_key > 0 {
-                                self.closing_channels.remove(&channel_key);
-                            }
-                            self.event_channels.insert(
-                                channel_key,
-                                EventChannelState {
-                                    lines: JsonLines::new(),
-                                    tx: event_tx,
-                                },
-                            );
-                            let _ = pending.reply_tx.send(Ok(result));
+                        RpcKind::SubscribeEvents(reply) => {
+                            let _ = reply.send(self.subscribe_result(result));
                         }
-                        RpcKind::AttachTerminal { frame_tx } => {
-                            let Some(channel_num) = result
-                                .get("channel")
-                                .and_then(Value::as_u64)
-                                .and_then(|c| u32::try_from(c).ok())
-                                .filter(|&c| c >= 1)
-                            else {
-                                let _ = pending.reply_tx.send(Err(CoreError::Protocol(
-                                    CoreProtocolError::new("Unsupported core attach response."),
-                                )));
-                                return Ok(());
-                            };
-                            self.closing_channels.remove(&channel_num);
-                            self.attach_channels
-                                .insert(channel_num, AttachChannelState { tx: frame_tx });
-                            let _ = pending.reply_tx.send(Ok(result));
+                        RpcKind::AttachTerminal(reply) => {
+                            let _ = reply.send(self.attach_result(result));
                         }
                     }
                 } else if self.aborted_channel_rpcs.remove(&id)
@@ -904,11 +784,62 @@ impl DriverState {
             crate::framing::JsonRpcIncoming::Error { id, error } => {
                 self.aborted_channel_rpcs.remove(&id);
                 if let Some(pending) = self.pending_rpcs.remove(&id) {
-                    let _ = pending.reply_tx.send(Err(CoreError::rpc(error)));
+                    pending.kind.fail(CoreError::rpc(error));
                 }
             }
         }
         Ok(())
+    }
+
+    fn subscribe_result(&mut self, result: Value) -> Result<CoreEventSubscription, CoreError> {
+        let sub: SubscribeResult = serde_json::from_value(result).map_err(CoreError::from)?;
+        let channel = sub.channel.unwrap_or(CONTROL_CHANNEL);
+        if channel > 0 {
+            self.closing_channels.remove(&channel);
+        }
+        let (tx, rx) = stream_channel();
+        self.event_channels.insert(
+            channel,
+            EventChannelState {
+                lines: JsonLines::new(),
+                tx,
+            },
+        );
+        Ok(CoreEventSubscription {
+            channel: sub.channel,
+            initial: EventSnapshot {
+                seq: sub.seq,
+                terminals: sub.terminals,
+            },
+            rx,
+            cmd_tx: self.inner.cmd_tx.clone(),
+            closed: false,
+        })
+    }
+
+    fn attach_result(&mut self, result: Value) -> Result<CoreTerminalChannel, CoreError> {
+        let attached: AttachResult = serde_json::from_value(result).map_err(CoreError::from)?;
+        if attached.channel == CONTROL_CHANNEL {
+            return Err(CoreError::Protocol(CoreProtocolError::new(
+                "Unsupported core attach response.",
+            )));
+        }
+        let (tx, rx) = stream_channel();
+        self.closing_channels.remove(&attached.channel);
+        self.attach_channels
+            .insert(attached.channel, AttachChannelState { tx });
+        Ok(CoreTerminalChannel {
+            channel: attached.channel,
+            terminal: attached.terminal,
+            features: AttachFeatures {
+                resize_notifications: attached.resize_notifications,
+                size_control: attached.size_control.unwrap_or(false),
+                automatic_input: attached.automatic_input,
+            },
+            rx,
+            cmd_tx: self.inner.cmd_tx.clone(),
+            closed: false,
+        })
     }
 
     fn handle_event_frame(&mut self, frame: &CoreFrame) {
@@ -1073,7 +1004,7 @@ impl DriverState {
             } else {
                 error.clone()
             };
-            let _ = pending.reply_tx.send(Err(err));
+            pending.kind.fail(err);
         }
         for (_, ev) in self.event_channels.drain() {
             let _ = ev.tx.try_send(Err(error.clone()));

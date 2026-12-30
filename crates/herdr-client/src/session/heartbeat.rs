@@ -25,7 +25,7 @@ impl CoreSession {
 
     /// Pause idle heartbeat monitoring (e.g. during system sleep).
     pub fn pause_heartbeat(&self) {
-        self.inner.heartbeat_paused.store(true, Ordering::Release);
+        self.inner.heartbeat_paused.send_replace(true);
         self.inner.activity_notify.notify_waiters();
     }
 
@@ -34,7 +34,7 @@ impl CoreSession {
         if !self.is_open() {
             return false;
         }
-        self.inner.heartbeat_paused.store(false, Ordering::Release);
+        self.inner.heartbeat_paused.send_if_modified(std::mem::take);
         self.touch_activity();
         if !probe {
             return self.is_open();
@@ -48,53 +48,38 @@ impl CoreSession {
         &self,
         trigger: HeartbeatTrigger,
     ) -> Result<HandshakeIdentity, CoreError> {
-        if !self.is_open() {
-            return Err(CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Heartbeat,
-                CoreSessionErrorCode::Closed,
-                "Core session is closed before probing.",
-            )));
-        }
-        if self.inner.heartbeat_paused.load(Ordering::Acquire) {
-            return Err(CoreError::session(CoreSessionError::new(
-                CoreSessionErrorStage::Heartbeat,
-                CoreSessionErrorCode::Aborted,
-                "Core heartbeat is paused.",
-            )));
-        }
-
-        // Deduplicate concurrent probes so only one short-lived socket is opened per round.
-        let mut leader_tx = None;
-        let mut follower_rx = {
-            let mut slot = self.inner.active_probe.lock().await;
-            if let Some(existing) = slot.as_ref() {
-                existing.clone()
-            } else {
-                let (tx, rx) = watch::channel(None);
-                *slot = Some(rx.clone());
-                leader_tx = Some(tx);
-                rx
-            }
-        };
-
-        let Some(tx) = leader_tx else {
-            loop {
-                if let Some(res) = follower_rx.borrow().clone() {
-                    return res;
+        // A cancelled leader drops its sender without publishing a result. A waiting
+        // caller must compete for a fresh round instead of treating that as a closed core.
+        let (tx, mut pause) = loop {
+            let pause = self.inner.heartbeat_paused.subscribe();
+            self.ensure_probe_allowed()?;
+            let mut follower = {
+                let mut slot = self.inner.active_probe.lock().await;
+                if let Some(active) = slot.as_ref().filter(|rx| rx.has_changed().is_ok()) {
+                    active.clone()
+                } else {
+                    let (tx, rx) = watch::channel(None);
+                    *slot = Some(rx);
+                    break (tx, pause);
                 }
-                if follower_rx.changed().await.is_err() {
-                    return Err(self.closed_error());
-                }
+            };
+            if let Ok(result) = follower.wait_for(Option::is_some).await
+                && let Some(result) = result.clone()
+            {
+                return result;
             }
         };
 
         let started = Instant::now();
-        let probe_res = probe_core_alive(
-            &self.inner.path,
-            Some(&self.inner.identity.id),
-            self.inner.probe_timeout,
-        )
-        .await;
+        let probe_res = tokio::select! {
+            biased;
+            _ = pause.changed() => return Err(probe_paused()),
+            result = probe_core_alive(
+                &self.inner.path,
+                Some(&self.inner.identity.id),
+                self.inner.probe_timeout,
+            ) => result,
+        };
         let duration = started.elapsed();
 
         {
@@ -144,6 +129,20 @@ impl CoreSession {
     }
 }
 impl CoreSession {
+    fn ensure_probe_allowed(&self) -> Result<(), CoreError> {
+        if !self.is_open() {
+            return Err(CoreError::session(CoreSessionError::new(
+                CoreSessionErrorStage::Heartbeat,
+                CoreSessionErrorCode::Closed,
+                "Core session is closed before probing.",
+            )));
+        }
+        if *self.inner.heartbeat_paused.borrow() {
+            return Err(probe_paused());
+        }
+        Ok(())
+    }
+
     pub(super) fn touch_activity(&self) {
         let now_ms = u64::try_from(self.inner.started_at.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.inner.last_activity_ms.store(now_ms, Ordering::Release);
@@ -154,6 +153,14 @@ impl CoreSession {
         let _ = self.inner.cmd_tx.send(DriverCmd::Terminate { error });
     }
 }
+fn probe_paused() -> CoreError {
+    CoreError::session(CoreSessionError::new(
+        CoreSessionErrorStage::Heartbeat,
+        CoreSessionErrorCode::Aborted,
+        "Core heartbeat is paused.",
+    ))
+}
+
 pub(super) async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
     // An active `events.subscribe` stream emits `heartbeat` every 15 s on the existing
     // connection. Treat a recent inbound heartbeat as liveness so we do not open a duplicate
@@ -163,7 +170,7 @@ pub(super) async fn run_idle_heartbeat(session: CoreSession, interval: Duration)
     let interval_ms = u64::try_from(interval.as_millis()).unwrap_or(u64::MAX);
     let heartbeat_limit_ms = interval_ms.saturating_add(EVENT_HEARTBEAT_GRACE_MS);
     while session.is_open() {
-        if session.inner.heartbeat_paused.load(Ordering::Acquire) {
+        if *session.inner.heartbeat_paused.borrow() {
             session.inner.activity_notify.notified().await;
             continue;
         }
@@ -185,7 +192,9 @@ pub(super) async fn run_idle_heartbeat(session: CoreSession, interval: Duration)
                 }
                 continue;
             }
-            if session.probe_now(HeartbeatTrigger::Idle).await.is_err() {
+            if let Err(error) = session.probe_now(HeartbeatTrigger::Idle).await
+                && !matches!(error, CoreError::Session(ref e) if e.code == CoreSessionErrorCode::Aborted)
+            {
                 break;
             }
             continue;
