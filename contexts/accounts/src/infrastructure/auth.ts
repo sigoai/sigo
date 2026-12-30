@@ -195,7 +195,7 @@ function createAuth(
     }),
     // In the domain model, better-auth's user is Account; the identity table points to the account via ownerAccountId and stores the third-party id in providerAccountId.
     user: {
-      validateUserInfo: (data) => link.validate(data),
+      ...(lifecycle.signInMethods && { validateUserInfo: (data) => link.validate(data) }),
       modelName: "accounts",
       // Account deletion: requires a session issued within default freshAge (1 day); better-auth deletes sessions, identities, and the account in order,
       // while device_id/account_id foreign-key rows such as device codes cascade. Removes EnvironmentLinks first so the cloud stops issuing credentials for this account.
