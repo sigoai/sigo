@@ -77,6 +77,7 @@ export abstract class BaseCollabRoom<
     this.snapshots = new RoomSnapshots({
       getDocument: () => this.document,
       collabStorage: this.collabStorage,
+      taskWrites: this.taskWrites,
       isPurged: () => this.purged,
       resolveIdentity: () => this.resolveIdentity(),
       currentGeneration: () => this.roomGeneration,

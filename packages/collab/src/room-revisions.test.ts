@@ -1,7 +1,8 @@
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import * as Y from "yjs";
 
+import { TaskRoomWriteQueue } from "./room-description-conversion.ts";
 import { restoreCollabRevision, type RevisionRestoreHost } from "./room-revisions.ts";
 import { RoomSnapshots } from "./room-snapshots.ts";
 import type { CollabRoomIdentity } from "./room-support.ts";
@@ -62,9 +63,11 @@ function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = ident
     flushMarkdownSnapshotIfDirty: async () => {},
     recordRevision: (owner, input) => revisions.recordRevision({ ...owner, ...input, now: 10 }),
   };
-  const snapshots = () =>
+  const taskWrites = new TaskRoomWriteQueue();
+  const snapshots = (options: Partial<ConstructorParameters<typeof RoomSnapshots>[0]> = {}) =>
     new RoomSnapshots({
       ...host,
+      taskWrites,
       getDocument: () => document,
       currentGeneration: () => 1,
       snapshotDebounceMs: () => 10,
@@ -79,6 +82,7 @@ function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = ident
       deleteAlarm: async () => {},
       getConnections: () => [],
       setRoomOpenState: async () => {},
+      ...options,
     });
   function edit(at = 4) {
     const before = Y.encodeStateVector(document);
@@ -101,6 +105,7 @@ function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = ident
     revisions,
     host,
     snapshots,
+    taskWrites,
     edit,
     list: () => revisions.listRevisions(owner.roomId).revisions,
     setOffline: (value: boolean) => {
@@ -113,6 +118,103 @@ function fixture(now = () => 10, idleMs = 100, owner: CollabRoomIdentity = ident
     },
   };
 }
+
+it("closes history after the last queued edit and before edits from a new session", async () => {
+  const room = fixture();
+  const admitted = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let reopened = false;
+  const snapshots = room.snapshots({
+    getConnections: () => (reopened ? [{ id: "new", readyState: 1 }] : []),
+    async writeMarkdownSnapshot() {
+      started.resolve();
+      await release.promise;
+    },
+  });
+  try {
+    room.edit();
+    const last = room.taskWrites.enqueue(async () => {
+      await admitted.promise;
+      room.edit(5);
+    });
+    const closing = snapshots.flushIfRoomEmpty("old");
+    admitted.resolve();
+    await last;
+    await started.promise;
+    reopened = true;
+    const next = room.taskWrites.enqueue(() => room.edit(11));
+    release.resolve();
+    await Promise.all([closing, next]);
+    const [revision] = room.list();
+    if (!revision) throw new Error("Expected a closed revision.");
+    const saved = await room.revisions.getRevision(revision.id);
+    expect(saved?.body.content?.[0]?.content?.[0]?.text).toBe("Be!!ta");
+    expect(room.host.collabStorage.readPendingState().dirty).toBe(true);
+  } finally {
+    admitted.resolve();
+    release.resolve();
+    room.close();
+  }
+});
+
+it("keeps a reconnected room open when an earlier close is still writing history", async () => {
+  const room = fixture();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const closed = vi.fn(async () => {});
+  const deleteAlarm = vi.fn(async () => {});
+  let reopened = false;
+  const snapshots = room.snapshots({
+    getConnections: () => (reopened ? [{ id: "new", readyState: 1 }] : []),
+    deleteAlarm,
+    setRoomOpenState: closed,
+    async recordRevision(owner, input) {
+      started.resolve();
+      await release.promise;
+      return room.host.recordRevision(owner, input);
+    },
+  });
+  try {
+    room.edit();
+    const closing = snapshots.flushIfRoomEmpty("old");
+    await started.promise;
+    reopened = true;
+    room.edit(11);
+    await snapshots.scheduleAlarmForPendingWork(11);
+    release.resolve();
+    await closing;
+    expect(deleteAlarm).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    expect(room.host.collabStorage.readPendingState().dirty).toBe(true);
+  } finally {
+    release.resolve();
+    room.close();
+  }
+});
+
+it("retains the alarm when another edit lands while the last connection closes", async () => {
+  const room = fixture();
+  const deleteAlarm = vi.fn(async () => {});
+  const setAlarm = vi.fn(async () => {});
+  const snapshots = room.snapshots({
+    deleteAlarm,
+    setAlarm,
+    async recordRevision(owner, input) {
+      room.edit(11);
+      return room.host.recordRevision(owner, input);
+    },
+  });
+  try {
+    room.edit();
+    await snapshots.flushIfRoomEmpty("old");
+    expect(deleteAlarm).not.toHaveBeenCalled();
+    expect(setAlarm).toHaveBeenCalledWith(20);
+    expect(room.host.collabStorage.readPendingState().snapshotDirty).toBe(true);
+  } finally {
+    room.close();
+  }
+});
 
 it("retries an unavailable start on wake without blocking the room or duplicating history", async () => {
   const room = fixture();

@@ -6,6 +6,8 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import { listCollabRevisions } from "../../packages/collab/src/client-revisions.ts";
+import { formatTaskDescriptionRoomId } from "../../packages/collab/src/schema.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -350,6 +352,18 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       );
       expect(persistedMarkdown).toContain("- [ ] VoiceOver reads button price");
 
+      // The Markdown projection can settle before the room closes its revision.
+      const revisionCount = async () => {
+        const history = await listCollabRevisions({
+          workspaceId: workspace.id,
+          roomId: formatTaskDescriptionRoomId(pay1.id),
+          serviceOrigin: service.origin.origin,
+          getToken: () => leen.sessionToken,
+        });
+        return history.revisions.length;
+      };
+      await expect.poll(revisionCount, { timeout: 15_000 }).toBe(1);
+
       // Reopen PAY-1, make a second edit, and leave again to close Revision 2!
       await taskViewTab(page, "All tasks").click();
       await page.getByText("Fix Safari pay click").first().click();
@@ -366,6 +380,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
           { timeout: 15_000 },
         )
         .toContain("Second revision marker");
+      await expect.poll(revisionCount, { timeout: 15_000 }).toBe(2);
 
       // Earlier versions keeps the live description available alongside every saved version.
       await page.getByText("Fix Safari pay click").first().click();

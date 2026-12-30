@@ -18,6 +18,7 @@ import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 export interface RoomSnapshotHost {
   getDocument(): Y.Doc;
   readonly collabStorage: CollabRoomStorage;
+  readonly taskWrites: TaskRoomWriteQueue;
   isPurged(): boolean;
   resolveIdentity(): CollabRoomIdentity | null;
   currentGeneration(): number;
@@ -38,7 +39,7 @@ export interface RoomSnapshotHost {
   getAlarm(): Promise<number | null>;
   setAlarm(target: number): Promise<void>;
   deleteAlarm(): Promise<void>;
-  getConnections(): Iterable<Connection>;
+  getConnections(): Iterable<Pick<Connection, "id" | "readyState">>;
   setRoomOpenState(identity: CollabRoomIdentity, open: boolean): Promise<void>;
 }
 
@@ -206,13 +207,28 @@ export class RoomSnapshots {
   async flushIfRoomEmpty(closingConnectionId?: string): Promise<void> {
     if (this.#countOpenConnections(closingConnectionId) > 0) return;
 
-    const now = this.#host.now();
-    const { stateBytes } = this.#host.collabStorage.compact(this.#host.getDocument(), now);
-    this.#emitStateMetric(stateBytes);
-    await this.flushIfDirty(now);
-    await this.closePendingRevision(now);
+    // A socket can close while its last messages are still awaiting admission.
+    // Keep the revision boundary in the same order as those messages and the next session's edits.
+    const now = await this.#host.taskWrites.enqueue(async () => {
+      if (this.#host.isPurged() || this.#countOpenConnections(closingConnectionId) > 0) return null;
+      const closedAt = this.#host.now();
+      const { stateBytes } = this.#host.collabStorage.compact(this.#host.getDocument(), closedAt);
+      this.#emitStateMetric(stateBytes);
+      await this.flushIfDirty(closedAt);
+      await this.closePendingRevision(closedAt);
+      return closedAt;
+    });
+    // Compaction requires an idle write queue. A new connection owns its alarm and open state.
+    if (now === null || this.#countOpenConnections(closingConnectionId) > 0) return;
     await this.#host.compactGenerationIfNeeded(now);
-    await this.#host.deleteAlarm();
+    if (this.#countOpenConnections(closingConnectionId) > 0) return;
+    const pending = this.#host.collabStorage.readPendingState();
+    if (pending.dirty || pending.snapshotDirty) {
+      await this.scheduleAlarmForPendingWork(this.#host.now());
+    } else {
+      await this.#host.deleteAlarm();
+    }
+    if (this.#countOpenConnections(closingConnectionId) > 0) return;
     const identity = this.#host.resolveIdentity();
     if (identity) await this.#host.setRoomOpenState(identity, false);
   }
