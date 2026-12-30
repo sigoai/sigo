@@ -444,6 +444,8 @@ test("a model that cannot see is said once, under the last picture, until the Bo
 
   botSeesImages = true;
   await act(() => queries.invalidateQueries());
-  await read();
-  expect(lines()).toEqual(["First", "Second", "Third"]);
+  // React Query tells the timeline after the answer is in, not together with it.
+  await act(() =>
+    vi.waitFor(() => expect(lines()).toEqual(["First", "Second", "Third"]), { timeout: 5_000 }),
+  );
 });

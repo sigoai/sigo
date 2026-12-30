@@ -101,7 +101,10 @@ test("a picture that came with a message shows in the conversation, opens in ful
     const daemon = await connectProtoLocalDaemon(state);
     try {
       const place = { botId: bot.id, conversationId: bot.id };
-      const say = async (text: string, pictures: Pictures) => {
+      const say = async (
+        text: string,
+        pictures: readonly (readonly [name: string, data: Uint8Array])[],
+      ) => {
         const attachmentIds: string[] = [];
         for (const [name, data] of pictures) {
           const operationId = `put_${name}`;
