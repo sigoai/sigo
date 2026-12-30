@@ -22,7 +22,7 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 ## States
 
 - `platform`: ios / android
-- `state`: open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
+- `state`: open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
 - `scroll`: top / scrolled
 
 `mentions` shows Task mentions in waiting order with the author, Task key, title and excerpt, beside an invitation. `people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `askNotify` is the row at the end of the list that asks once for notifications (`inbox/notify-offer.tsx`). `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.

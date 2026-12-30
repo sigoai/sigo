@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:48ad3dc012efaeef`
+- Source hash: `sha256:7418d1dfb3d5c788`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 | `lent` | data | — | — |
 | `h` | data | — | — |
@@ -30,9 +30,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
+| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
 | platform=ios, state=spaceMenu / spaceEmpty / outside, scroll=top / scrolled | ios | partial | 1 |
-| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
+| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
 
 State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/export/PhoneTerminals/`, 2×, not committed):
 
@@ -74,6 +74,14 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=noConnection, scroll=top | light | `PhoneTerminals/platform-ios__state-noConnection__scroll-top.light.png` |
 | platform=ios, state=noConnection, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-noConnection__scroll-scrolled.dark.png` |
 | platform=ios, state=noConnection, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-noConnection__scroll-scrolled.light.png` |
+| platform=ios, state=updating, scroll=top | dark | `PhoneTerminals/platform-ios__state-updating__scroll-top.dark.png` |
+| platform=ios, state=updating, scroll=top | light | `PhoneTerminals/platform-ios__state-updating__scroll-top.light.png` |
+| platform=ios, state=updating, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-updating__scroll-scrolled.dark.png` |
+| platform=ios, state=updating, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-updating__scroll-scrolled.light.png` |
+| platform=ios, state=updatingLong, scroll=top | dark | `PhoneTerminals/platform-ios__state-updatingLong__scroll-top.dark.png` |
+| platform=ios, state=updatingLong, scroll=top | light | `PhoneTerminals/platform-ios__state-updatingLong__scroll-top.light.png` |
+| platform=ios, state=updatingLong, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-updatingLong__scroll-scrolled.dark.png` |
+| platform=ios, state=updatingLong, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-updatingLong__scroll-scrolled.light.png` |
 | platform=ios, state=loading, scroll=top | dark | `PhoneTerminals/platform-ios__state-loading__scroll-top.dark.png` |
 | platform=ios, state=loading, scroll=top | light | `PhoneTerminals/platform-ios__state-loading__scroll-top.light.png` |
 | platform=ios, state=loading, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-loading__scroll-scrolled.dark.png` |
@@ -178,6 +186,14 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=noConnection, scroll=top | light | `PhoneTerminals/platform-android__state-noConnection__scroll-top.light.png` |
 | platform=android, state=noConnection, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-noConnection__scroll-scrolled.dark.png` |
 | platform=android, state=noConnection, scroll=scrolled | light | `PhoneTerminals/platform-android__state-noConnection__scroll-scrolled.light.png` |
+| platform=android, state=updating, scroll=top | dark | `PhoneTerminals/platform-android__state-updating__scroll-top.dark.png` |
+| platform=android, state=updating, scroll=top | light | `PhoneTerminals/platform-android__state-updating__scroll-top.light.png` |
+| platform=android, state=updating, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-updating__scroll-scrolled.dark.png` |
+| platform=android, state=updating, scroll=scrolled | light | `PhoneTerminals/platform-android__state-updating__scroll-scrolled.light.png` |
+| platform=android, state=updatingLong, scroll=top | dark | `PhoneTerminals/platform-android__state-updatingLong__scroll-top.dark.png` |
+| platform=android, state=updatingLong, scroll=top | light | `PhoneTerminals/platform-android__state-updatingLong__scroll-top.light.png` |
+| platform=android, state=updatingLong, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-updatingLong__scroll-scrolled.dark.png` |
+| platform=android, state=updatingLong, scroll=scrolled | light | `PhoneTerminals/platform-android__state-updatingLong__scroll-scrolled.light.png` |
 | platform=android, state=loading, scroll=top | dark | `PhoneTerminals/platform-android__state-loading__scroll-top.dark.png` |
 | platform=android, state=loading, scroll=top | light | `PhoneTerminals/platform-android__state-loading__scroll-top.light.png` |
 | platform=android, state=loading, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-loading__scroll-scrolled.dark.png` |
@@ -290,6 +306,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{wide}}`
         - svg
       - if `{{place.dot}}`
+  - if `{{updating}}`
+    - span role=“status”
+      - svg
+      - “Updating…”
   - each `{{buttons}}` as `b`
     - button aria-label=“{{b.label}}” type=“button”
       - svg
@@ -339,6 +359,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Know when an agent needs you”
 - “Turn on”
 - “Terminals bar”
+- “Updating…”
 - “Answered “Mark as unverified””
 - “SIGO-13 wrap-up”
 - “Undo”
@@ -415,6 +436,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “All Spaces”
 - “, choose a Space”
 - “No connection. This is from 2 minutes ago.”
+- “MacBook Pro has not answered yet. This is from 2 hours ago.”
 - “Your computers have not answered yet. Sigo keeps trying.”
 - “vps-tokyo is offline. Its agents keep running.”
 - “Nothing is running”

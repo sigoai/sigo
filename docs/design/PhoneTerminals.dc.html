@@ -63,6 +63,8 @@ body{margin:0}
   <header aria-label="Terminals bar" style="{{s.bar}}">
     <sc-if value="{{phone}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{menuLabel}}" aria-haspopup="dialog" style="{{s.menuButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="{{menuIcon}}"></path></svg><sc-if value="{{place.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.menuDot}}"></span></sc-if></button></sc-if>
     <h1 style="margin: 0; min-width: 0; font: inherit"><button type="button" aria-label="{{place.label}}" aria-haspopup="dialog" style="{{s.switcher}}"><span style="{{s.one}}">{{place.name}}</span><sc-if value="{{wide}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m6 9.500 6 6 6-6"></path></svg></sc-if><sc-if value="{{place.dot}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 9px; height: 9px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if></button></h1>
+    <!-- The rows are from the last time until every computer has answered. It stands in the bar, so no row moves when it goes -->
+    <sc-if value="{{updating}}" hint-placeholder-val="{{ false }}"><span role="status" style="{{s.updating}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.500" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.200-8.560"></path></svg>Updating…</span></sc-if>
     <span style="flex: 1"></span>
     <sc-for list="{{buttons}}" as="b" hint-placeholder-count="1"><button type="button" aria-label="{{b.label}}" aria-haspopup="{{b.opens}}" style="{{s.button}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{b.weight}}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{b.icon}}"></path></svg></button></sc-for>
   </header>
@@ -98,16 +100,18 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","mentions","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","askNotify","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","mentions","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","updating","updatingLong","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","askNotify","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"lent":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'ios', ios = platform === 'ios';
     // people = what somebody else asks, with their letter; space = one chosen, so its rows leave the Space out and its other terminals are listed; outside = what no Space shows
     // spaceMenu, spaceEmpty, spaceOffline = the same for one Space; offline = one computer cannot be reached; noConnection = the phone itself has none, so the page says how old it is; waitingLong = after 10 seconds
+    // updating = rows from the last time while the computers answer; updatingLong = after 10 seconds
+    // A name is bold only while it needs the person or its result was not read (0009); an agent at rest is muted
     // askNotify = this phone was never asked whether Sigo may send notifications; the line is gone after the answer, whatever it was
     // menu = long press on a finished agent; swiped = harmless actions of a row; answered = an answer from the menu of a row can be taken back; invitation, accessRequest, explainerRequest = the row of a person was opened
     const state = this.props.state ?? 'open', is = (...names) => names.includes(state);
-    const scrolled = (this.props.scroll ?? 'top') === 'scrolled', still = is('noConnection');
+    const scrolled = (this.props.scroll ?? 'top') === 'scrolled', old = is('updating', 'updatingLong'), still = is('noConnection') || old;
     const med = ios ? 600 : 500, body = ios ? 17 : 16, small = ios ? 15 : 14, tap = ios ? 44 : 48, bar = ios ? 48 : 64, top = Number(this.props.top ?? (ios ? 54 : 36));
     // h, top: the size on a wide screen and the space for the system above it. open: the row whose page is beside the list. tabs, plus = false: iPhone Duo has them in its own column (DuoColumn)
     const h = Number(this.props.h ?? (ios ? 844 : 915)), at = this.props.open ?? '';
@@ -116,11 +120,11 @@ class Component extends DCLogic {
 
     const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', space: 'sigo', needs: true, right: '12m' };
     const slow = { who: 'agy', name: 'Computer slowdown check', space: 'sigo', needs: true, right: '4m' };
-    const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', right: '1h', swiped: is('swiped') };
+    const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', right: '1h', fresh: true, swiped: is('swiped') };
     const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', runs: true };
     const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', runs: true };
-    const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', right: '1m' };
-    const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', right: '1h' };
+    const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', right: '1m', rest: true };
+    const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', right: '1h', rest: true };
     const people = [
       { who: 'person', letter: 'L', name: 'Leen', line: 'Join Payments?', needs: true, right: '2m' },
       { who: 'person', letter: 'K', name: 'Ken', line: 'Let Ken into Design Crit?', needs: true, right: '9m' },
@@ -146,13 +150,13 @@ class Component extends DCLogic {
     const waits = this.props.lent ? [] : is('mentions') ? who : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];
     const all = [
       ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [fresh, runner]]];
-    const shell = (name, line) => ({ who: 'shell', name, line, right: '' });
+    const shell = (name, line) => ({ who: 'shell', name, line, right: '', rest: true });
     const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');
     const row = (r) => ({ line: '', letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
       current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
       style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 11px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 11px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
-      nameStyle: one + (r.line ? ' flex: none; max-width: 62%;' : '') + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner || r === fresh ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : '') });
+      nameStyle: one + (r.line ? ' flex: none; max-width: 62%;' : '') + ' font-size: 16px; line-height: 21px; letter-spacing: -.01em; font-weight: ' + (r.needs || r.fresh ? med : 400) + ';' + (r.off || r.rest ? ' color: var(--fg-muted);' : '') });
     // An empty group is not drawn. Idle starts folded, and only a person opens it (decision 0231)
     const groups = none ? [] : (chosen ? inside[state] : all).filter(([, rows]) => rows.length).map(([name, rows]) => {
       const folds = name === 'Idle', open = !folds || is('idleOpen') || scrolled;
@@ -167,14 +171,16 @@ class Component extends DCLogic {
     const find = { label: 'Search', opens: 'false', weight: 1.8, icon: 'M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4' };
     const barOf = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
     const button = 'height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-size: ' + body + 'px; font-weight: ' + med + ';';
+    // What follows a name, two steps smaller than it
+    const quiet = 'font-size: ' + (ios ? 13 : 12) + 'px; line-height: ' + (ios ? 18 : 16) + 'px;';
     const text = 'font-size: ' + small + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
     return {
       theme, platform, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), groups, notify: is('askNotify'), answered: is('answered'),
       count: String(is('spaceOffline') ? 0 : chosen ? 2 : waiting), bots: none || calm || is('spaceOffline') ? '0' : '1',
-      wide, phone: !wide, menuIcon: ios ? 'M4 9h16M4 15.500h10' : 'M4 7h16M4 12h16M4 17h16', menuLabel: 'Spaces and Settings' + (elsewhere ? ', something needs you in another Space' : ''),
+      updating: is('updating', 'updatingLong'), wide, phone: !wide, menuIcon: ios ? 'M4 9h16M4 15.500h10' : 'M4 7h16M4 12h16M4 17h16', menuLabel: 'Spaces and Settings' + (elsewhere ? ', something needs you in another Space' : ''),
       place: { name: chosen || 'All Spaces', waits: elsewhere, dot: wide && elsewhere, label: (chosen || 'All Spaces') + (elsewhere ? ', something needs you in another Space' : '') + ', choose a Space' },
       tabs: this.props.tabs !== 'false', buttons: this.props.plus === 'false' ? [] : [...(ios ? [] : [find]), ...(chosen && !is('outside') ? [dots] : []), plus],
-      note: still ? 'No connection. This is from 2 minutes ago.' : is('waitingLong') ? 'Your computers have not answered yet. Sigo keeps trying.' : is('spaceOffline') ? 'vps-tokyo is offline. Its agents keep running.' : '', retry: is('waitingLong'),
+      note: is('noConnection') ? 'No connection. This is from 2 minutes ago.' : is('updatingLong') ? 'MacBook Pro has not answered yet. This is from 2 hours ago.' : is('waitingLong') ? 'Your computers have not answered yet. Sigo keeps trying.' : is('spaceOffline') ? 'vps-tokyo is offline. Its agents keep running.' : '', retry: is('waitingLong', 'updatingLong'),
       shapes: is('loading', 'waitingLong') ? [190, 230, 170, 210].map((w) => barOf(w, 14)) : null,
       blank: is('empty') ? { art: true, title: 'Nothing is running', text: 'Say what to do, and an agent starts.' } : is('spaceEmpty') ? { art: false, title: 'Nothing runs in media', text: 'Say what to do, and an agent starts there.' } : null,
       placeMenu: is('spaceMenu') ? [{ label: 'Changes', note: '5 files' }, { label: 'Files' }, { label: 'Rename…' }, { label: 'Close Space…' }] : null,
@@ -193,12 +199,13 @@ class Component extends DCLogic {
         button: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; margin-left: ' + (ios ? 8 : 0) + 'px; padding: 0; border: 0; border-radius: 999px; color: var(--fg); background: ' + (ios ? 'var(--surface-glass); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'transparent;'),
         menuButton: 'position: relative; width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; margin-right: ' + (ios ? 12 : 4) + 'px; padding: 0; border: 0; border-radius: 999px; color: var(--fg); background: ' + (ios ? 'var(--surface-glass); box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : 'transparent;'),
         menuDot: 'position: absolute; right: ' + (ios ? 0 : 8) + 'px; top: ' + (ios ? 0 : 8) + 'px; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
+        updating: 'flex: none; display: flex; align-items: center; gap: 6px; margin-left: 10px; ' + quiet + ' color: var(--fg-muted);',
         group: 'margin: 0; position: relative; display: flex; align-items: center; gap: 6px; padding: 14px 20px 2px; ' + text + ' font-weight: 400; color: var(--fg-muted);',
         // The whole line folds the group: the button lies over it
         fold: 'position: absolute; inset: 0 0 -10px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 20px 0; border: 0; background: transparent; color: inherit;',
-        space: 'flex: none; max-width: 118px; display: flex; align-items: center; gap: 4px; ' + text + ' color: var(--fg-muted);',
-        line: one + ' flex: 1; ' + text + ' color: var(--fg-muted);',
-        time: 'flex: none; margin-left: auto; font-size: 14px; line-height: 20px; color: var(--fg-muted); font-variant-numeric: tabular-nums;',
+        space: 'flex: none; max-width: 118px; display: flex; align-items: center; gap: 4px; ' + quiet + ' color: var(--fg-muted);',
+        line: one + ' flex: 1; ' + quiet + ' color: var(--fg-muted);',
+        time: 'flex: none; margin-left: auto; ' + quiet + ' color: var(--fg-muted); font-variant-numeric: tabular-nums;',
         dot: 'position: absolute; right: -4px; top: -3px; width: 11px; height: 11px; border-radius: 999px; background: var(--status-attention); box-shadow: 0 0 0 2px var(--surface-canvas);',
         notify: 'display: flex; align-items: center; gap: 12px; margin: 22px 20px 0; padding: 8px 8px 8px 18px; border-radius: 26px; background: var(--fill-faint); ' + text,
         allow: 'height: ' + tap + 'px; flex: none; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-weight: ' + med + ';',
