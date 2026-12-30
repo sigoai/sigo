@@ -2,6 +2,7 @@ import { StyleSheet } from "react-native";
 
 /** Layout values for the new-Bot sheet and modal. */
 export const newBotSheetStyles = StyleSheet.create({
+  fill: { flex: 1 },
   grabberRow: { alignItems: "center", paddingTop: 8, paddingBottom: 2 },
   grabber: { width: 36, height: 5, borderRadius: 999 },
   header: {
