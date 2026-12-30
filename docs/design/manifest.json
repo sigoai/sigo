@@ -18096,8 +18096,8 @@
           "state": {
             "state": "unread"
           },
-          "what": "Before iOS 26 the button has no dot, and only its label says how many are not read",
-          "reason": "The system draws the dot of a bar button as its badge, which begins with iOS 26"
+          "what": "The dot of the button is about twice as wide as on the board, and before iOS 26 there is none; the label says how many are not read",
+          "reason": "The system draws the dot of a bar button as its own badge, which begins with iOS 26"
         }
       ]
     },

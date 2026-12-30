@@ -1488,7 +1488,7 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 ### iOS · Bot session (IOSBotChat)
 
 - The sheet has the centered title bar of the app, the reason is in a Callout, and the way in is Bot settings instead of the menu. Reason: SheetHeader and Callout are shared by all sheets, and the app has no menu in the Bot chat yet (iOS state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed)
-- Before iOS 26 the button has no dot, and only its label says how many are not read. Reason: The system draws the dot of a bar button as its badge, which begins with iOS 26 (iOS state=unread)
+- The dot of the button is about twice as wide as on the board, and before iOS 26 there is none; the label says how many are not read. Reason: The system draws the dot of a bar button as its own badge, which begins with iOS 26 (iOS state=unread)
 - The sheet has the centered title bar of the app, and Delete has its question under that bar. Reason: SheetHeader is shared by all sheets (iOS state=sideRename / sideDelete, Android state=sideRename / sideDelete)
 - The long press opens a sheet with the three choices, with no lifted row and no icons. Reason: ContextMenu opens a ChoiceSheet on Android, for every long press in the app (Android state=conversationsMenu)
 - The menu is a sheet with the three choices, without icons. Reason: Every menu of a bar is a ChoiceSheet on Android (Android state=sideMenu)

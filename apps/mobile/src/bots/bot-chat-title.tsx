@@ -11,8 +11,11 @@ export function BotChatTitle({
   bot,
   heading = bot.name,
   place,
+  narrow = false,
 }: {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
+  /** Two buttons stand beside it, not one. */
+  readonly narrow?: boolean;
   /** A page of the Bot that is not its Main conversation says its own name. */
   readonly heading?: string;
   readonly place: string;
@@ -23,7 +26,7 @@ export function BotChatTitle({
       accessible
       accessibilityRole="header"
       accessibilityLabel={`${heading}, ${place}`}
-      className="min-h-[44px] max-w-[250px] flex-row items-center gap-[10px]"
+      className={`min-h-[44px] flex-row items-center gap-[10px] ${narrow ? "max-w-[200px]" : "max-w-[250px]"}`}
     >
       <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="sm" />
       <View className="min-w-0 shrink">
@@ -127,11 +130,14 @@ export function useBotChatHeader({
         <BotChatTitle
           bot={listed}
           heading={title ?? listed.name}
+          narrow={!side}
           place={side ? conversationPlace(listed, place) : botPlace({ bot: listed, ...place })}
         />
       ),
     }),
     ...(right && { right }),
+    // The name of the page before this one would leave no room for its own.
+    ...(side && { backTitleVisible: false }),
     scrolled,
   });
 }

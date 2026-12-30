@@ -89,6 +89,7 @@ export function useOpenConversation(
     online,
     newOperationId,
     reading: reading && (open?.kind === "main" || open?.kind === "side"),
+    main: read?.main,
     saved,
     onOpened(id) {
       setNewId(`side_${newUuid()}`);
