@@ -347,6 +347,39 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     let bot_id = setup_bot_with_codex(&client).await;
     let side_id = format!("side_{}", Uuid::new_v4());
 
+    let sessions = || -> Vec<(String, String)> {
+        Connection::open(state_dir.join("bots.sqlite"))
+            .unwrap()
+            .prepare(
+                "SELECT conversation_id, cli_session_id FROM bot_cli_cursors
+                 ORDER BY conversation_id = bot_id DESC",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    // A reply is visible before the runtime persists its session cursor. The crash
+    // must happen after both cursors are durable, just as it would after turn_finished.
+    let wait_for_sessions = || async {
+        let expected = [
+            (bot_id.clone(), "thread_main".to_owned()),
+            (side_id.clone(), "thread_week".to_owned()),
+        ];
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let actual = sessions();
+            if actual == expected {
+                return;
+            }
+            if Instant::now() >= deadline {
+                panic!("Expected both session cursors {expected:?}, found {actual:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+
     // Main begins with the greeting of the Bot, so its first reply is its second.
     send(
         &client,
@@ -368,6 +401,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     )
     .await;
     replies(&state_dir, &bot_id, &side_id, 1).await;
+    wait_for_sessions().await;
     client.close();
 
     let runtime = runtime_child_pids(daemon.pid)[0];
@@ -399,26 +433,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     .await;
     replies(&state_dir, &bot_id, &side_id, 2).await;
 
-    let sessions = || -> Vec<(String, String)> {
-        Connection::open(state_dir.join("bots.sqlite"))
-            .unwrap()
-            .prepare(
-                "SELECT conversation_id, cli_session_id FROM bot_cli_cursors
-                 ORDER BY conversation_id = bot_id DESC",
-            )
-            .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    };
-    assert_eq!(
-        sessions(),
-        [
-            (bot_id.clone(), "thread_main".to_owned()),
-            (side_id.clone(), "thread_week".to_owned())
-        ]
-    );
+    wait_for_sessions().await;
     let calls = || -> Vec<(String, bool)> {
         fs::read_to_string(&trace)
             .unwrap()
