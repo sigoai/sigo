@@ -55,14 +55,14 @@ describe("the first message", () => {
     environmentId: "env",
     reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   };
-  function setup(refusal?: string, pictures: readonly PickedPicture[] = []) {
+  function setup(refusal?: string, pictures: readonly PickedPicture[] = [], signal?: AbortSignal) {
     const store = createStore<ChatSnapshot>(() =>
       chatSnapshot({}, { connection: "waiting", state: undefined }),
     );
     const drafts = createTerminalDraftStore();
     const chat = {
       store,
-      watch: () => vi.fn(),
+      watch: vi.fn(() => vi.fn()),
       send: vi.fn(async () =>
         refusal ? createProto(ChatRefusalSchema, { text: refusal }) : undefined,
       ),
@@ -74,6 +74,7 @@ describe("the first message", () => {
       target,
       text: "Fix the test",
       pictures,
+      signal,
     });
     return { store, drafts, draft: () => drafts.get(target, "chat"), chat, sent };
   }
@@ -174,6 +175,45 @@ describe("the first message", () => {
     store.setState(chatSnapshot());
     expect(chat.send).toHaveBeenCalledOnce();
     expect(draft()).toBe("Fix the test");
+  });
+
+  it("returns the first message ahead of a new draft after a delayed refusal", async () => {
+    const { store, drafts, chat, sent } = setup();
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof chat.send>>>();
+    chat.send.mockReturnValueOnce(reply.promise);
+    store.setState(chatSnapshot());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chat.send).toHaveBeenCalledOnce();
+    drafts.set(target, "chat", "Next steps");
+    reply.resolve(createProto(ChatRefusalSchema, { text: "closed" }));
+    await sent;
+    expect(drafts.get(target, "chat")).toBe("Fix the test\nNext steps");
+  });
+
+  it("releases the watch immediately when access ends while the agent is starting", async () => {
+    const controller = new AbortController();
+    const { chat, sent } = setup(undefined, [], controller.signal);
+    controller.abort();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(chat.watch.mock.results[0]?.value).toHaveBeenCalledOnce();
+    await sent;
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it("a refusal after access ended cannot restore the old account's message", async () => {
+    const controller = new AbortController();
+    const { store, drafts, chat, sent } = setup(undefined, [], controller.signal);
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof chat.send>>>();
+    chat.send.mockReturnValueOnce(reply.promise);
+    store.setState(chatSnapshot());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chat.send).toHaveBeenCalledOnce();
+    controller.abort();
+    drafts.set(target, "chat", "New message");
+    reply.resolve(createProto(ChatRefusalSchema, { text: "closed" }));
+    await sent;
+    expect(drafts.get(target, "chat")).toBe("New message");
   });
 
   it("leaves the field alone once the person changed it there", async () => {

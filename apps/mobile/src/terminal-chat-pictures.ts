@@ -60,7 +60,7 @@ export function useChatPictures({
     const batch = items.filter((item): item is SavedItem<PickedPicture> => item.state === "saved");
     tray.clear();
     return () => {
-      if (tray.items.getState().length === 0) tray.restore(batch);
+      if (!accessSignal?.aborted) tray.restore(batch);
     };
   }
 

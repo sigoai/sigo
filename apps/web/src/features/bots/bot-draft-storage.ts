@@ -1,4 +1,5 @@
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { withTextBack } from "@sigo/conversations/client";
 import {
   createPersistedStore,
   createStore,
@@ -124,7 +125,7 @@ export function useBotDrafts(environmentId: string, botId: string): BotPageDraft
     move(from, to) {
       const words = read(from);
       write(from, "");
-      if (words) write(to, words);
+      if (words) write(to, (current) => withTextBack(current, words));
     },
   };
 }

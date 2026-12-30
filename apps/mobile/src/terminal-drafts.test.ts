@@ -203,6 +203,28 @@ describe("createTerminalDraftStore", () => {
     expect(kv.getAllKeys()).toEqual([]);
   });
 
+  it("a callback from an expired lease cannot erase a newer draft", () => {
+    const store = createTerminalDraftStore();
+    const term = target("https://a.test", "env-1");
+    const access = new AbortController();
+    const root = createRoot();
+    let clear = () => {};
+    function Box() {
+      const [, write] = store.useDraft(term, "chat", { accessSignal: access.signal });
+      clear = () => write("");
+      return null;
+    }
+    try {
+      act(() => root.render(createElement(Box)));
+      act(() => access.abort());
+      act(() => store.set(term, "chat", "New message"));
+      act(() => clear());
+      expect(store.get(term, "chat")).toBe("New message");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("restores the stored draft for a newly shown message box without updating other boxes during render", () => {
     const kv = memoryKv();
     const persistence = createTerminalInputStorage(kv);
@@ -362,8 +384,11 @@ describe("createBotDraftStore", () => {
     expect(store.get(inConversation("side_b"))).toBe("");
     expect(store.get(botTarget("https://a.test", "env-1", "bot-10"))).toBe("To another Bot");
 
+    store.set(inConversation("side_c"), "Typed after the conversation appeared");
     store.move(inConversation("new"), inConversation("side_c"));
     expect(store.get(inConversation("new"))).toBe("");
-    expect(store.get(inConversation("side_c"))).toBe("To a new one");
+    expect(store.get(inConversation("side_c"))).toBe(
+      "To a new one\nTyped after the conversation appeared",
+    );
   });
 });
