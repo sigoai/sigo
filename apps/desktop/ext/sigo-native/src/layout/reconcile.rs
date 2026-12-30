@@ -20,8 +20,6 @@ impl LayoutController {
             }
             #[cfg(target_os = "macos")]
             self.size_hidden_panes(&view, true);
-            #[cfg(target_os = "macos")]
-            let mut uncovered = None;
             let published = client.with_current_view(|current| {
                 if current != &view {
                     return None;
@@ -36,17 +34,10 @@ impl LayoutController {
                     self.inner
                         .workbench
                         .unmount_pane_if_present(&PaneId::from_static(PEEK_PANE_ID));
-                    // A terminal that was not on screen takes the keyboard when it appears.
-                    #[cfg(target_os = "macos")]
-                    if let Some(shown) = self.inner.scene_tx.borrow().as_ref() {
-                        uncovered = current
-                            .focused_pane_id
-                            .clone()
-                            .filter(|id| shown.visible_pane_ids.contains(id));
-                    }
                 }
                 #[cfg(target_os = "macos")]
                 self.drain_pending_input(current);
+                #[cfg(not(target_os = "macos"))]
                 if let Some(pane_id) = &current.focused_pane_id {
                     self.inner.workbench.focus_pane_if_present(pane_id);
                 }
@@ -60,11 +51,6 @@ impl LayoutController {
             });
             if let Some(snapshot) = published {
                 drop(reconcile);
-                // The Peek held the keyboard; the terminal below gets it back.
-                #[cfg(target_os = "macos")]
-                if let Some(pane_id) = uncovered {
-                    crate::appkit::pane::focus_pane_by_id(Some(pane_id)).await;
-                }
                 return snapshot;
             }
         }

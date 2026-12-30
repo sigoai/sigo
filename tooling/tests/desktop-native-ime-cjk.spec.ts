@@ -325,8 +325,8 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       length: 3,
     });
     expect(rect0.actualRange).toEqual([0, 2]);
-    // The grid sits 24 from the pane's sides and 4 under its title row.
-    expect(rect0.firstRectLocal.x).toBeCloseTo(24 + rect0.cursorCol * rect0.cellWidthPt, 1);
+    // PaneChromeBody insets the terminal grid 8 points from the sides and 4 from the top.
+    expect(rect0.firstRectLocal.x).toBeCloseTo(8 + rect0.cursorCol * rect0.cellWidthPt, 1);
     expect(rect0.firstRectLocal.y).toBeCloseTo(4 + rect0.cursorRow * rect0.cellHeightPt, 1);
     expect(rect0.firstRectScreen.width).toBeCloseTo(rect0.cellWidthPt, 1);
     expect(rect0.firstRectScreen.height).toBeCloseTo(rect0.cellHeightPt, 1);

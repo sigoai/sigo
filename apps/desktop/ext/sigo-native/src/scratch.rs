@@ -244,57 +244,6 @@ impl ScratchController {
             }
         });
     }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_should_claim(&self, source: Option<&PaneId>) -> bool {
-        self.owner.snapshot().capture_target(source).is_some()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_generation_current(&self, generation: u64) -> bool {
-        self.owner.snapshot().capture_current(generation)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_text(&self, source: Option<&PaneId>, text: &str) -> bool {
-        let Some(target) = self.owner.snapshot().capture_target(source) else {
-            return false;
-        };
-        let _ = self.owner.native_input(target, text.to_owned());
-        true
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_paste(&self, source: Option<&PaneId>) -> bool {
-        let Some(target) = self.owner.snapshot().capture_target(source) else {
-            return false;
-        };
-        let owner = self.owner.clone();
-        self.port.spawner.spawn_tracked(async move {
-            let _ = owner.paste(Some(target)).await;
-        });
-        true
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn scratch_pane_should_focus(&self, pane: &PaneId) -> bool {
-        is_scratch_pane_id(pane) && self.owner.snapshot().owns_focus()
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_should_open_as_pane(&self, source: Option<&PaneId>) -> bool {
-        self.owner.snapshot().can_open_as_pane(source)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn capture_open_as_pane(&self) {
-        if self.capture_should_open_as_pane(None) {
-            let owner = self.owner.clone();
-            self.port.spawner.spawn_tracked(async move {
-                let _ = owner.open_as_pane().await;
-            });
-        }
-    }
 }
 
 fn connection_info(handle: ConnectedCoreHandle) -> Connection {
@@ -415,7 +364,6 @@ impl Port for NativePort {
 
     fn show_overlay(&self, pane: &PaneId) {
         let _ = self.workbench.set_pane_visibility_quiet(pane, true);
-        self.workbench.focus_pane_if_present(pane);
         self.workbench.attend_pane(pane);
     }
 

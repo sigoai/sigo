@@ -109,31 +109,42 @@ impl PanePort for CompositionRoot {
 }
 
 impl ScratchPort for CompositionRoot {
-    fn claims(&self, source: Option<&PaneId>) -> bool {
-        self.scratch.capture_should_claim(source)
+    fn native_focus(&self, pane: &PaneId) {
+        self.scratch.owner.native_focus(pane);
     }
 
     fn capture_current(&self, generation: u64) -> bool {
-        self.scratch.capture_generation_current(generation)
+        self.scratch.owner.snapshot().capture_current(generation)
     }
 
-    fn text(&self, source: Option<&PaneId>, text: &str) -> bool {
-        self.scratch.capture_text(source, text)
+    fn text(&self, generation: u64, text: &str) {
+        if let Some(target) = self.scratch.owner.capture_target(generation) {
+            let _ = self.scratch.owner.native_input(target, text.to_owned());
+        }
     }
 
-    fn paste(&self, source: Option<&PaneId>) -> bool {
-        self.scratch.capture_paste(source)
+    fn paste(&self, generation: u64) {
+        if let Some(target) = self.scratch.owner.capture_target(generation) {
+            let owner = self.scratch.owner.clone();
+            self.runtime.spawn_tracked(async move {
+                let _ = owner.paste(Some(target)).await;
+            });
+        }
     }
 
     fn wants_focus(&self, pane: &PaneId) -> bool {
-        self.scratch.scratch_pane_should_focus(pane)
+        let snapshot = self.scratch.owner.snapshot();
+        snapshot.pane_id == *pane && snapshot.owns_focus()
     }
 
     fn open_as_pane(&self, source: Option<&PaneId>) -> bool {
-        if !self.scratch.capture_should_open_as_pane(source) {
+        if !self.scratch.owner.snapshot().can_open_as_pane(source) {
             return false;
         }
-        self.scratch.capture_open_as_pane();
+        let owner = self.scratch.owner.clone();
+        self.runtime.spawn_tracked(async move {
+            let _ = owner.open_as_pane().await;
+        });
         true
     }
 }
@@ -168,6 +179,15 @@ impl LayoutPort for CompositionRoot {
     }
 
     fn selected_pane(&self) -> Option<PaneId> {
+        let scratch = self.scratch.snapshot();
+        if scratch.open
+            && (scratch.phase == crate::bindings::scratch::snapshot::ScratchPhase::Opening
+                || crate::scratch::owns_scratch_focus(&scratch.focus_target))
+            || self.web_surface.snapshot().presentation
+                != crate::web_surface::WebSurfacePresentation::Workbench
+        {
+            return None;
+        }
         self.layout.selected_pane()
     }
 

@@ -318,7 +318,15 @@ impl LayoutController {
     ) -> LayoutShellSnapshot {
         #[cfg(target_os = "macos")]
         crate::appkit::resize_keys::set_active(!next.pane_resize.pane_id.is_empty());
-        let _ = self.inner.scene_tx.send_replace(Some(view.clone()));
+        let previous = self.inner.scene_tx.send_replace(Some(view.clone()));
+        #[cfg(target_os = "macos")]
+        if let Some(id) = keyboard_pane(view)
+            && previous.as_ref().and_then(keyboard_pane).as_ref() != Some(&id)
+        {
+            crate::appkit::pane::queue_focus(crate::appkit::pane::FocusRequest::Layout(id));
+        }
+        #[cfg(not(target_os = "macos"))]
+        drop(previous);
         let _ = self.inner.snapshot_tx.send_replace(next.clone());
         next
     }
@@ -331,6 +339,17 @@ impl LayoutController {
         }
         self.publish_view(view, candidate)
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn keyboard_pane(view: &LayoutSceneView) -> Option<PaneId> {
+    if view.peek.is_some() {
+        return Some(PaneId::from_static(PEEK_PANE_ID));
+    }
+    view.focused_pane_id
+        .as_ref()
+        .filter(|id| view.visible_pane_ids.contains(id))
+        .cloned()
 }
 
 fn js_ids<T: Clone>(ids: &[T]) -> Vec<JsId<T>> {

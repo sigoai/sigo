@@ -90,6 +90,7 @@ const imeRectSchema = z.object({
 });
 
 export const paneImeSnapshotSchema = z.object({
+  firstResponder: z.boolean(),
   hasMarkedText: z.boolean(),
   markedRange: z.tuple([z.number(), z.number()]).nullable(),
   selectedRange: z.tuple([z.number(), z.number()]).nullable(),

@@ -1,9 +1,9 @@
 //! `SigoPaneInputView`: child `NSView` inside each `sigo.pane` for native pointer/wheel/selection/
-//! link handling, `NSDraggingDestination` file drop, `EnableSecureEventInput`, and
+//! link handling, `NSDraggingDestination` file drop, and
 //! `NSAccessibility` directly in Rust (ADR-0087 section 4, SIGO-1068).
 //!
 //! Its sibling `SigoPaneImeView` (`ime.rs`) is the window's first responder and owns every key and
-//! the Edit menu's Copy and Paste; keys that reach this view are handed to it.
+//! the Edit menu's Copy and Paste.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -22,7 +22,6 @@ use crate::appkit::pane::drag_drop::{
     NS_DRAG_OPERATION_COPY, NS_DRAG_OPERATION_NONE, dropped_paths_from_dragging_info,
     register_file_drag_types,
 };
-use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::pointer::{
     CellMetricsCss, PressOutcome, handle_mouse_down, handle_mouse_dragged, handle_mouse_moved,
@@ -33,7 +32,6 @@ use crate::appkit::pane::render_thread::PaneRenderShared;
 pub(crate) struct InputIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
     shared: Arc<PaneRenderShared>,
-    ime_view: RefCell<Option<Retained<SigoPaneImeView>>>,
 }
 
 define_class!(
@@ -44,33 +42,8 @@ define_class!(
     pub(crate) struct SigoPaneInputView;
 
     impl SigoPaneInputView {
-        #[unsafe(method(acceptsFirstResponder))]
-        fn accepts_first_responder(&self) -> bool {
-            true
-        }
-
-        #[unsafe(method(isFlipped))]
+            #[unsafe(method(isFlipped))]
         fn is_flipped(&self) -> bool {
-            true
-        }
-
-        #[unsafe(method(becomeFirstResponder))]
-        fn become_first_responder(&self) -> bool {
-            self.with_pane(|pane| {
-                pane.set_focused(true);
-                if let Some(port) = self.ivars().shared.ports.pane() {
-                    port.sync_security(true, pane.is_password_input());
-                }
-            });
-            true
-        }
-
-        #[unsafe(method(resignFirstResponder))]
-        fn resign_first_responder(&self) -> bool {
-            self.with_pane(|pane| pane.set_focused(false));
-            if let Some(port) = self.ivars().shared.ports.pane() {
-                port.sync_security(false, false);
-            }
             true
         }
 
@@ -94,23 +67,14 @@ define_class!(
 
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, event: &NSEvent) {
-            if let Some(window) = self.window() {
-                self.with_pane(|pane| {
-                    if let Some(layout) = self.ivars().shared.ports.layout() {
-                        layout.focus_terminal(pane.pane_id());
-                    }
-                });
-                let ime_view = self.ivars().ime_view.borrow().clone();
-                if let Some(ime_view) = ime_view {
-                    window.makeFirstResponder(Some(&ime_view));
-                } else {
-                    window.makeFirstResponder(Some(self));
-                }
-            }
             let cell = self.cell_metrics();
             let mut outcome = PressOutcome::Done;
             let mut pane_ref = None;
             self.with_pane(|pane| {
+                if let Some(layout) = self.ivars().shared.ports.layout() {
+                    layout.focus_terminal(pane.pane_id());
+                }
+                super::request_focus(super::FocusRequest::Explicit(pane.pane_id().clone()));
                 pane.set_keyboard_access(KeyboardAccessMode::Input);
                 outcome = handle_mouse_down(self, pane, event, MouseButton::Left, cell);
                 pane_ref = Some(Arc::clone(pane));
@@ -287,13 +251,6 @@ define_class!(
             accessibility::ax_insertion_point_line_number(guard.as_deref())
         }
 
-        #[unsafe(method(keyDown:))]
-        fn key_down(&self, event: &NSEvent) {
-            let ime_view = self.ivars().ime_view.borrow().clone();
-            if let Some(ime_view) = ime_view {
-                ime_view.handle_key_down(event);
-            }
-        }
     }
 );
 
@@ -302,7 +259,6 @@ impl SigoPaneInputView {
         let this = Self::alloc(mtm).set_ivars(InputIvars {
             pane: RefCell::new(None),
             shared,
-            ime_view: RefCell::new(None),
         });
         // SAFETY: `NSView`'s designated initializer `init`.
         let view: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -312,10 +268,6 @@ impl SigoPaneInputView {
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {
         *self.ivars().pane.borrow_mut() = pane;
-    }
-
-    pub(crate) fn set_ime_view(&self, ime_view: Option<Retained<SigoPaneImeView>>) {
-        *self.ivars().ime_view.borrow_mut() = ime_view;
     }
 
     /// Gives a right press to NSH, whose `onContextMenu` opens the pane menu. Only the outermost

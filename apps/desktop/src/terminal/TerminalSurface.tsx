@@ -19,12 +19,11 @@ const PaneSurface = nativeComponent<{
   readonly paneId: string;
   readonly mountKey: number;
   readonly visible: boolean;
-  readonly focused: boolean;
   readonly padding: TerminalPadding;
   readonly palette: ReturnType<typeof terminalPalette>;
   readonly defaultColors: { readonly foreground: string; readonly background: string };
 }>("sigo.pane", {
-  props: ["padding", "paneId", "mountKey", "visible", "focused", "palette", "defaultColors"],
+  props: ["padding", "paneId", "mountKey", "visible", "palette", "defaultColors"],
 });
 
 const shell = await SigoShell.terminal();
@@ -34,7 +33,6 @@ interface TerminalSurfaceProps {
   /** `mountKey` of the pane's snapshot: the surface binds to the mounted terminal each time it changes. */
   readonly mountKey: number | undefined;
   readonly visible: boolean;
-  readonly focused: boolean;
   readonly minHeight?: number;
   readonly padding?: TerminalPadding;
   readonly backgroundToken?: Accessor<Extract<keyof Tokens, `surface-${string}`>>;
@@ -73,7 +71,6 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       paneId={props.paneId}
       mountKey={props.mountKey ?? 0}
       visible={props.visible}
-      focused={props.focused}
       padding={props.padding ?? DEFAULT_PADDING}
       palette={palette()}
       defaultColors={defaultColors()}
