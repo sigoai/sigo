@@ -7,6 +7,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type PressableProps } from
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { toneClass } from "../../foundation/toneClass.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Spinner } from "../../primitives/spinner/Spinner.tsx";
 import { Menu, type MenuOption } from "../menu/Menu.tsx";
 
 /** Trailing pull-down menu: trigger shows current option label (or `displayValue`) + expand chevron. */
@@ -16,6 +17,10 @@ export interface SettingsRowMenu<T extends string> {
   readonly value: T;
   /** Optional trigger summary shown next to the chevron instead of the selected option label. */
   readonly displayValue?: string;
+  /** Stands before the value. */
+  readonly mark?: ReactNode;
+  /** The choice is being saved. */
+  readonly busy?: boolean;
   readonly onSelect: (value: T) => void;
   readonly testID: string;
 }
@@ -60,8 +65,15 @@ function MenuTrigger<T extends string>({ menu }: { menu: SettingsRowMenu<T> }) {
   const colors = useThemeColors();
   const value = menuValue(menu);
   return (
-    <View className="flex-row items-center gap-1.5">
-      {value !== undefined && <Text className="text-title text-fg-subtle">{value}</Text>}
+    // Wide and as tall as the row, so that a press need not hit the word.
+    <View className="min-h-[48px] min-w-[140px] max-w-[250px] flex-row items-center justify-end gap-1.5">
+      {menu.mark}
+      {value !== undefined && (
+        <Text numberOfLines={1} className="shrink text-title text-fg-muted">
+          {value}
+        </Text>
+      )}
+      {menu.busy === true && <Spinner tone="neutral" accessibilityLabel="Saving" />}
       <Icon name="chevron-expand" size={14} color={colors.fgSubtle} />
     </View>
   );
@@ -123,12 +135,15 @@ export function SettingsRow<T extends string = string>({
     ? undefined
     : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.lineHair };
   const rowOpensMenu = Platform.OS === "android";
+  const spokenMenu =
+    menu &&
+    [typeof label === "string" ? label : menu.title, menuValue(menu)].filter(Boolean).join(", ");
   const resolvedControl =
     control ??
     (menu === undefined ? undefined : rowOpensMenu ? (
       <MenuTrigger menu={menu} />
     ) : (
-      <MenuControl menu={menu}>
+      <MenuControl menu={menu} accessibilityLabel={spokenMenu}>
         <MenuTrigger menu={menu} />
       </MenuControl>
     )) ??
@@ -153,16 +168,17 @@ export function SettingsRow<T extends string = string>({
           </View>
           {sub !== undefined && <RowSub>{sub}</RowSub>}
         </View>
-        {resolvedControl !== undefined && <View className="shrink-0">{resolvedControl}</View>}
+        {resolvedControl !== undefined && (
+          <View className={`shrink-0 ${menu === undefined ? "" : "-my-2"}`}>{resolvedControl}</View>
+        )}
       </View>
     </View>
   );
 
   if (menu !== undefined && rowOpensMenu) {
-    const spoken = [typeof label === "string" ? label : menu.title, menuValue(menu)];
     return (
       <View testID={testID}>
-        <MenuControl menu={menu} accessibilityLabel={spoken.filter(Boolean).join(", ")}>
+        <MenuControl menu={menu} accessibilityLabel={spokenMenu}>
           {content}
         </MenuControl>
       </View>

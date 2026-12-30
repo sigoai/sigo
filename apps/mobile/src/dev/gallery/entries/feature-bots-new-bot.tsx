@@ -4,7 +4,7 @@ import { codingPlanTarget, type ModelSlotTarget } from "@sigo/model-access/contr
 import type { ModelOverview } from "@sigo/model-access/headless";
 import { View } from "react-native";
 
-import { NewBotForm, type NewBotPage } from "../../../bots/new-bot-form.tsx";
+import { NewBotForm } from "../../../bots/new-bot-form.tsx";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { ANTHROPIC_OK_CREDENTIAL, CODEX_CHOICES, DEFAULT_PLANS } from "./feature-bots-fixtures.ts";
@@ -28,15 +28,16 @@ const KEY: ModelSlotTarget = {
 };
 
 function form(
-  page: NewBotPage,
   brain: ModelSlotTarget | undefined = CODEX,
-  { cloud = false, overview = OVERVIEW } = {},
+  {
+    cloud = false,
+    failed = false,
+    overview = OVERVIEW,
+  }: { cloud?: boolean; failed?: boolean; overview?: ModelOverview | null } = {},
 ) {
   return (
     <View className="bg-surface-modal">
       <NewBotForm
-        page={page}
-        onPage={noop}
         draft={{
           name: "Nova",
           avatar: { seed: 5, tone: 5 },
@@ -67,7 +68,9 @@ function form(
           onCloud: noop,
         }}
         models={
-          cloud ? undefined : { overview, failed: false, onRetry: noop, brain, onChange: noop }
+          cloud
+            ? undefined
+            : { overview: overview ?? undefined, failed, onRetry: noop, brain, onChange: noop }
         }
         submit={{ enabled: true, pending: false, error: undefined, onSubmit: noop }}
         onClose={noop}
@@ -79,20 +82,19 @@ function form(
 export const newBotGalleryEntry: GalleryEntry = {
   component: "NewBotForm",
   states: [
-    { label: "state=ready", render: () => form("form") },
-    { label: "state=places", render: () => form("places") },
-    { label: "state=models", render: () => form("model") },
-    { label: "state=thinking", render: () => form("thinking") },
+    { label: "state=ready", render: () => form() },
+    { label: "state=looking", render: () => form(CODEX, { overview: null }) },
+    { label: "state=unread", render: () => form(CODEX, { overview: null, failed: true }) },
     {
       label: "state=chosen",
-      render: () => form("form", { ...CODEX, modelId: "gpt-6.2-sol", effort: "high" }),
+      render: () => form({ ...CODEX, modelId: "gpt-6.2-sol", effort: "high" }),
     },
-    { label: "state=key", render: () => form("form", KEY) },
-    { label: "state=cloud", render: () => form("form", CODEX, { cloud: true }) },
+    { label: "state=key", render: () => form(KEY) },
+    { label: "state=cloud", render: () => form(CODEX, { cloud: true }) },
     {
       label: "state=noModel",
       render: () =>
-        form("form", undefined, {
+        form(undefined, {
           overview: { codingPlans: [], codingPlanChoices: [], credentials: [], botModels: [] },
         }),
     },

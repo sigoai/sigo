@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:1d30e57917904296`
+- Source hash: `sha256:d159945f5daf62b3`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelThinking / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | "guardrail" |
+| `state` | enum | guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / knowledge / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelSaving / modelLoading / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus | "guardrail" |
 | `bot` | data | — | — |
 | `w` | data | — | — |
 | `h` | data | — | — |
@@ -31,7 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
-| platform=ios, state=model / modelPlan / modelThinking / modelProblem | ios | partial | 0 |
+| platform=ios, state=model / modelPlan / modelSaving / modelLoading / modelProblem | ios | partial | 0 |
 | platform=ios, state=question / notSent / working / typing / modelError / interrupted / first | ios | partial | 1 |
 | platform=ios, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | ios | partial | 1 |
 | platform=ios, state=freshDone | ios | partial | 0 |
@@ -68,7 +68,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=routines / routinesTrouble / routinesEmpty | android | partial | 0 |
 | platform=android, state=answered / answeredElsewhere / tasks / taskDetails / loading / loadingSlow / connecting / offline / failed / update / gone / notSent / working / typing / modelError / interrupted / first / reconnectWaiting / reconnectNotSignedIn / reconnected / turnedOn | android | not-started | 0 |
 | platform=android, state=noModel / signIn / limitReached / keyRejected | android | not-started | 0 |
-| platform=android, state=model / modelPlan / modelThinking / modelProblem | android | not-started | 0 |
+| platform=android, state=model / modelPlan / modelSaving / modelLoading / modelProblem | android | not-started | 0 |
 | platform=android, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | android | not-started | 0 |
 | platform=android, state=freshDone | android | not-started | 0 |
 | platform=ios, state=newBot / newBotMade / newBotOpened | ios | partial | 0 |
@@ -114,8 +114,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=model | light | `IOSBotChat/platform-ios__state-model.light.png` |
 | platform=ios, state=modelPlan | dark | `IOSBotChat/platform-ios__state-modelPlan.dark.png` |
 | platform=ios, state=modelPlan | light | `IOSBotChat/platform-ios__state-modelPlan.light.png` |
-| platform=ios, state=modelThinking | dark | `IOSBotChat/platform-ios__state-modelThinking.dark.png` |
-| platform=ios, state=modelThinking | light | `IOSBotChat/platform-ios__state-modelThinking.light.png` |
+| platform=ios, state=modelSaving | dark | `IOSBotChat/platform-ios__state-modelSaving.dark.png` |
+| platform=ios, state=modelSaving | light | `IOSBotChat/platform-ios__state-modelSaving.light.png` |
+| platform=ios, state=modelLoading | dark | `IOSBotChat/platform-ios__state-modelLoading.dark.png` |
+| platform=ios, state=modelLoading | light | `IOSBotChat/platform-ios__state-modelLoading.light.png` |
 | platform=ios, state=modelProblem | dark | `IOSBotChat/platform-ios__state-modelProblem.dark.png` |
 | platform=ios, state=modelProblem | light | `IOSBotChat/platform-ios__state-modelProblem.light.png` |
 | platform=ios, state=question | dark | `IOSBotChat/platform-ios__state-question.dark.png` |
@@ -510,8 +512,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=model | light | `IOSBotChat/platform-android__state-model.light.png` |
 | platform=android, state=modelPlan | dark | `IOSBotChat/platform-android__state-modelPlan.dark.png` |
 | platform=android, state=modelPlan | light | `IOSBotChat/platform-android__state-modelPlan.light.png` |
-| platform=android, state=modelThinking | dark | `IOSBotChat/platform-android__state-modelThinking.dark.png` |
-| platform=android, state=modelThinking | light | `IOSBotChat/platform-android__state-modelThinking.light.png` |
+| platform=android, state=modelSaving | dark | `IOSBotChat/platform-android__state-modelSaving.dark.png` |
+| platform=android, state=modelSaving | light | `IOSBotChat/platform-android__state-modelSaving.light.png` |
+| platform=android, state=modelLoading | dark | `IOSBotChat/platform-android__state-modelLoading.dark.png` |
+| platform=android, state=modelLoading | light | `IOSBotChat/platform-android__state-modelLoading.light.png` |
 | platform=android, state=modelProblem | dark | `IOSBotChat/platform-android__state-modelProblem.dark.png` |
 | platform=android, state=modelProblem | light | `IOSBotChat/platform-android__state-modelProblem.light.png` |
 | platform=android, state=fresh | dark | `IOSBotChat/platform-android__state-fresh.dark.png` |
@@ -741,6 +745,12 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - component **ConnectorMark**
             - if `{{r.menu}}`
               - svg
+            - if `{{r.bone}}`
+            - if `{{r.saving}}`
+              - svg role=“img” aria-label=“Saving”
+            - if `{{r.picks}}`
+              - svg
+            - if `{{r.act}}` “{{r.act}}”
             - if `{{r.opens}}`
               - svg
             - if `{{r.saves}}`
@@ -787,6 +797,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Save”
 - “Remove…”
 - “Needs you”
+- “Saving”
 
 ### Script (default data and state-switched copy)
 
@@ -901,29 +912,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete…”
 - “Model”
 - “Add provider…”
-- “Thinking”
-- “High”
-- “Codex”
-- “Your plan”
-- “Default”
-- “Whatever Codex is set to”
-- “GPT-6.2-Sol”
-- “GPT-6.2-Astra”
-- “GPT-6-Luna”
-- “DeepSeek”
-- “API key”
-- “DeepSeek Chat”
-- “DeepSeek Reasoner”
 - “Claude Code”
 - “Sign in required”
-- “More thinking takes longer and uses more of your plan.”
-- “Low”
-- “Fast, for simple work”
-- “Medium”
-- “Speed and depth”
-- “For hard problems”
-- “Extra high”
-- “For the hardest”
+- “Provider”
+- “Codex”
+- “GPT-6.2-Sol”
+- “Thinking”
+- “High”
+- “DeepSeek”
+- “DeepSeek Chat”
 - “Tasks”
 - “Add an index to the orders table”
 - “Needs your answer”
@@ -973,6 +970,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Look into failed payouts”
 - “Tell me when CI fails”
 - “Failed”
+- “GPT-6.2-Astra”
 - “Iris answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “Iris answers what it can judge and brings you the rest.”
 - “Every time”

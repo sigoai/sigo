@@ -1,6 +1,7 @@
 import { Picker, RNHostView, Menu as SwiftMenu, Text as SwiftText } from "@expo/ui/swift-ui";
 import {
   accessibilityIdentifier,
+  menuOrder,
   pickerStyle,
   accessibilityLabel as swiftAccessibilityLabel,
   tag,
@@ -40,6 +41,8 @@ export function Menu<T extends string>({
         label={<RNHostView matchContents>{children}</RNHostView>}
         modifiers={[
           accessibilityIdentifier(testID),
+          // Listed order from top to bottom, also when the menu opens upwards.
+          menuOrder("fixed"),
           ...(accessibilityLabel === undefined
             ? []
             : [swiftAccessibilityLabel(accessibilityLabel)]),

@@ -7382,7 +7382,7 @@
       "board": "IOSBotNew",
       "state": {
         "platform": "ios",
-        "state": "ready|places|models|thinking|chosen|key|cloud|noModel"
+        "state": "ready|looking|unread|places|providers|models|thinking|chosen|key|cloud|noModel"
       },
       "platform": "ios",
       "target": {
@@ -7395,7 +7395,7 @@
       "board": "IOSBotNew",
       "state": {
         "platform": "android",
-        "state": "ready|places|models|thinking|chosen|key|cloud|noModel"
+        "state": "ready|looking|unread|places|providers|models|thinking|chosen|key|cloud|noModel"
       },
       "platform": "android",
       "target": {
@@ -7479,7 +7479,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "model|modelPlan|modelThinking|modelProblem"
+        "state": "model|modelPlan|modelSaving|modelLoading|modelProblem"
       },
       "platform": "ios",
       "target": {
@@ -18461,7 +18461,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "model|modelPlan|modelThinking|modelProblem"
+        "state": "model|modelPlan|modelSaving|modelLoading|modelProblem"
       },
       "platform": "android",
       "target": {

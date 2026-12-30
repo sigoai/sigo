@@ -13,12 +13,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { BotModelSection } from "./bot-model-section.tsx";
+import type { ModelRow } from "./model-rows.tsx";
 
 /** What the computer of the Bot was asked, and what it cannot do now. */
 const computer = vi.hoisted(() => ({
   overview: undefined as unknown,
   requests: [] as { method: string; body: Record<string, unknown> }[],
   failing: new Set<string>(),
+  /** While set, the computer does not say that the model is saved. */
+  saving: undefined as Promise<void> | undefined,
 }));
 const sheet = vi.hoisted(() => ({ present: vi.fn(async () => undefined), cancel: vi.fn() }));
 
@@ -42,9 +45,10 @@ vi.mock("./add-provider/index.ts", () => ({
 vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => ({
     id: "env-key",
-    rpc: createFakeRpcClient(({ method, input: body }) => {
+    rpc: createFakeRpcClient(async ({ method, input: body }) => {
       computer.requests.push({ method, body });
       if (computer.failing.has(method)) throw new Error("Network unavailable");
+      if (method === "UpdateSlots") await computer.saving;
       if (method === "GetOverview") return computer.overview;
       if (method === "StartCodingPlanSignIn")
         return {
@@ -64,6 +68,7 @@ vi.mock("../environment/relay.ts", () => ({
 afterEach(() => {
   computer.requests.length = 0;
   computer.failing.clear();
+  computer.saving = undefined;
   vi.clearAllMocks();
 });
 
@@ -113,7 +118,9 @@ const sonnet = {
   credentialId: key.id,
 } as const;
 
-async function open(overview: Partial<ModelAccessOverviewResponse>, thinkingOnly = false) {
+const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
+
+async function open(overview: Partial<ModelAccessOverviewResponse>) {
   computer.overview = {
     environmentId: "env_local",
     credentials: [],
@@ -123,7 +130,6 @@ async function open(overview: Partial<ModelAccessOverviewResponse>, thinkingOnly
     ...overview,
   };
   const onOpenTerminal = vi.fn();
-  const onOpenThinking = vi.fn();
   const root = render(
     <QueryClientProvider client={createTestQueryClient()}>
       <BotModelSection
@@ -132,19 +138,25 @@ async function open(overview: Partial<ModelAccessOverviewResponse>, thinkingOnly
         botId="bot_1"
         botName="Iris"
         computerLabel="this computer"
-        thinkingOnly={thinkingOnly}
-        onOpenThinking={onOpenThinking}
         onOpenTerminal={onOpenTerminal}
       />
     </QueryClientProvider>,
   );
-  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 0))));
   await settle();
   return {
     root,
     onOpenTerminal,
-    onOpenThinking,
     row: (id: string) => byTestID(root, id).props,
+    /** What the menu of a row shows as chosen, and what it offers. */
+    chosen: (row: ModelRow) => byTestID(root, `model-${row}-menu`).props.value,
+    offered: (row: ModelRow) =>
+      byTestID(root, `model-${row}-menu`).props.options.map(
+        ({ label }: { readonly label: string }) => label,
+      ),
+    pick: async (row: ModelRow, value: string) => {
+      act(() => byTestID(root, `model-${row}-menu`).props.onSelect(value));
+      await settle();
+    },
     tap: async (id: string) => {
       act(() => byTestID(root, id).props.onPress());
       await settle();
@@ -162,26 +174,28 @@ describe("BotModelSection (IOSBotChat model)", () => {
     // Opening the page looks again for the agents of the computer.
     expect(asked("DetectCliAgents")).toHaveLength(1);
 
-    expect(row("coding-plan-claude-code").accessibilityRole).toBe("button");
-    expect(row("coding-plan-claude-code").accessibilityLabel).toMatch(/^Claude Code\..*Sign in$/);
-    await tap("coding-plan-claude-code");
+    expect(row("model-fix-plan:claude-code").accessibilityRole).toBe("button");
+    expect(row("model-fix-plan:claude-code").accessibilityLabel).toMatch(
+      /^Claude Code\..*Sign in$/,
+    );
+    await tap("model-fix-plan:claude-code");
     expect(asked("StartCodingPlanSignIn")).toEqual([{ codingPlan: "claude-code" }]);
     expect(onOpenTerminal).toHaveBeenCalledExactlyOnceWith(
       { environmentId: "env_local", coreId: "core_1", terminalId: "t-sign-in" },
       "Sign in to Claude Code",
     );
-    await tap("coding-plan-codex");
+    await tap("model-fix-plan:codex");
     expect(Linking.openURL).toHaveBeenCalledExactlyOnceWith("https://example.com/codex");
     expect(asked("UpdateSlots")).toEqual([]);
   });
 
-  it("changes to the plan that is pressed, and says when that did not work", async () => {
-    const { row, tap } = await open({ codingPlans: [codex] });
-    expect(row("model-plan:codex/default")).toMatchObject({
-      accessibilityRole: "radio",
-      accessibilityState: { checked: false },
-    });
-    await tap("model-plan:codex/default");
+  it("changes to the provider that is chosen, and says when that did not work", async () => {
+    const { root, chosen, offered, pick } = await open({ codingPlans: [codex, signedOut] });
+    // What cannot answer is below, with its fix.
+    expect(offered("provider")).toEqual(["Codex"]);
+    expect(chosen("provider")).toBe("");
+    expect(shows(root, "model-model")).toBe(false);
+    await pick("provider", "plan:codex");
     expect(asked("UpdateSlots")).toMatchObject([
       {
         botId: "bot_1",
@@ -192,32 +206,53 @@ describe("BotModelSection (IOSBotChat model)", () => {
 
     const away = await open({ codingPlans: [codex] });
     computer.failing.add("UpdateSlots");
-    await away.tap("model-plan:codex/default");
+    await away.pick("provider", "plan:codex");
     expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
       "Could not change the model",
       "Check the connection to this Bot and try again.",
     );
   });
 
+  it("shows the choice while the computer saves it, and takes it back if that fails", async () => {
+    const { root, chosen, pick } = await open({
+      credentials: [key],
+      botModel: { botId: "bot_1", brain: sonnet, updatedAt: 1 },
+    });
+    const saving = () =>
+      root.container.queryAll(({ props }) => props["accessibilityLabel"] === "Saving").length > 0;
+    const { promise, reject } = Promise.withResolvers<void>();
+    computer.saving = promise;
+    await pick("model", "key:cred_1/claude-opus-4-6");
+    expect(chosen("model")).toBe("key:cred_1/claude-opus-4-6");
+    expect(saving()).toBe(true);
+
+    await act(async () => reject(new Error("Network unavailable")));
+    await settle();
+    expect(chosen("model")).toBe("key:cred_1/claude-sonnet-4-6");
+    expect(saving()).toBe(false);
+    expect(Alert.alert).toHaveBeenCalledOnce();
+  });
+
   it("offers the models of the key in use", async () => {
-    const { root, row, tap } = await open({
+    const { root, chosen, pick } = await open({
       credentials: [key],
       codingPlans: [codex],
       botModel: { botId: "bot_1", brain: sonnet, updatedAt: 1 },
     });
     // A key has no levels.
-    expect(shows(root, "bot-thinking-open")).toBe(false);
-    expect(row("model-key:cred_1/claude-sonnet-4-6").accessibilityState).toEqual({ checked: true });
+    expect(shows(root, "model-thinking")).toBe(false);
+    expect(chosen("provider")).toBe("key:cred_1");
     // What is in use already is not sent again.
-    await tap("model-key:cred_1/claude-sonnet-4-6");
-    await tap("model-key:cred_1/claude-opus-4-6");
+    await pick("provider", "key:cred_1");
+    await pick("model", "key:cred_1/claude-sonnet-4-6");
+    await pick("model", "key:cred_1/claude-opus-4-6");
     expect(asked("UpdateSlots")).toEqual([
       { botId: "bot_1", brain: { ...sonnet, modelId: "claude-opus-4-6" } },
     ]);
   });
 
   it("offers the models and the levels of the plan in use", async () => {
-    const onSol = {
+    const { offered, pick } = await open({
       codingPlans: [codex],
       codingPlanChoices: [
         {
@@ -234,34 +269,31 @@ describe("BotModelSection (IOSBotChat model)", () => {
         brain: { ...codingPlanTarget("codex"), modelId: "sol", effort: "high" },
         updatedAt: 1,
       },
-    } satisfies Partial<ModelAccessOverviewResponse>;
-    const { root, row, tap, onOpenThinking } = await open(onSol);
-    expect(row("model-plan:codex/sol").accessibilityState).toEqual({ checked: true });
-    expect(textOf(byTestID(root, "bot-thinking-open"))).toContain("High");
-    await tap("bot-thinking-open");
-    expect(onOpenThinking).toHaveBeenCalledOnce();
-    await tap("model-plan:codex/luna");
+    });
+    expect(offered("model")).toEqual(["Default", "Sol", "Luna"]);
+    expect(offered("thinking")).toEqual(["Default", "High"]);
+    await pick("model", "plan:codex/luna");
     // The level stays, because the other model has it too.
     expect(asked("UpdateSlots")).toMatchObject([{ brain: { modelId: "luna", effort: "high" } }]);
 
+    // The computer of this test keeps what it had.
     computer.requests.length = 0;
-    const levels = await open(onSol, true);
-    await levels.tap("thinking-high");
+    await pick("thinking", "high");
     expect(asked("UpdateSlots")).toEqual([]);
-    await levels.tap("thinking-default");
+    await pick("thinking", "default");
     expect(asked("UpdateSlots")).toMatchObject([{ brain: { modelId: "sol" } }]);
     expect(asked("UpdateSlots")[0]?.["brain"]).not.toHaveProperty("effort");
   });
 
-  it("asks for a new key in place of a rejected one, whose models are not offered", async () => {
+  it("asks for a new key in place of a rejected one", async () => {
     const { root, row, tap } = await open({
       credentials: [{ ...key, status: "invalid_key" }],
       botModel: { botId: "bot_1", brain: sonnet, updatedAt: 1 },
     });
-    expect(row("credential-row-cred_1").accessibilityLabel).toMatch(/Replace key$/);
-    expect(shows(root, "model-key:cred_1/claude-sonnet-4-6")).toBe(false);
+    expect(row("model-fix-key:cred_1").accessibilityLabel).toMatch(/Replace key$/);
+    expect(textOf(byTestID(root, "model-provider"))).toContain("Key rejected");
     const provider = () => root.container.queryAll(({ type }) => type === "AddProviderSheet")[0];
-    await tap("credential-row-cred_1");
+    await tap("model-fix-key:cred_1");
     expect(sheet.present).toHaveBeenCalledOnce();
     expect(provider()?.props).toMatchObject({
       initialStep: "replace",
@@ -281,6 +313,6 @@ describe("BotModelSection (IOSBotChat model)", () => {
     expect(textOf(root.container)).toContain("Could not read the models of this computer.");
     computer.failing.clear();
     await tap("bot-model-retry");
-    expect(shows(root, "model-plan:codex/default")).toBe(true);
+    expect(shows(root, "model-provider-menu")).toBe(true);
   });
 });

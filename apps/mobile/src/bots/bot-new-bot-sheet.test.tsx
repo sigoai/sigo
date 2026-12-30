@@ -109,6 +109,19 @@ async function open(first: Partial<NewBotProps>) {
     onCreate,
     onCreated,
     show: (props: Partial<NewBotProps>) => act(() => root.render(body(props))),
+    /** The words of the chosen answer. */
+    answer: (row: string) => textOf(byTestID(root, row)),
+    offered: (row: string) =>
+      byTestID(root, `${row}-menu`).props.options.map(
+        ({ label }: { readonly label: string }) => label,
+      ),
+    pick: async (row: string, value: string) => {
+      act(() => byTestID(root, `${row}-menu`).props.onSelect(value));
+      await vi.waitFor(async () => {
+        await settle();
+        expect(textOf(root.container)).not.toContain("Looking");
+      });
+    },
     get: (id: string) => byTestID(root, id).props,
     note: (id: string) => textOf(byTestID(root, id)),
     tap: async (id: string) => {
@@ -124,18 +137,19 @@ async function open(first: Partial<NewBotProps>) {
 describe("NewBotBody (IOSBotNew)", () => {
   it("locks the cloud computer on Free, and offers Pro only where it can be bought", async () => {
     const onUpgrade = vi.fn();
-    const { root, note, tap, show } = await open({ cloudUsage: usage({}), onUpgrade });
+    const { note, offered, pick, show } = await open({ cloudUsage: usage({}), onUpgrade });
     expect(note("new-bot-place")).toContain("MacBook Pro");
-    await tap("new-bot-place");
-    expect(byTestID(root, "new-bot-cloud").props.onPress).toBeUndefined();
-    expect(note("new-bot-cloud")).toContain("Not on Free");
-    await press(root, "Upgrade to Pro");
+    expect(offered("new-bot-place")).toEqual([
+      "MacBook Pro",
+      "Cloud computer \u00b7 Upgrade to Pro",
+    ]);
+    await pick("new-bot-place", "cloud");
     expect(onUpgrade).toHaveBeenCalledOnce();
+    expect(note("new-bot-place")).toContain("MacBook Pro");
 
-    // Without a purchase channel the lock keeps its reason.
+    // Without a purchase channel there is nothing to choose.
     show({ cloudUsage: undefined, onUpgrade: undefined });
-    expect(shows(root, "new-bot-upgrade-link")).toBe(false);
-    expect(note("new-bot-cloud")).toContain("Not on Free");
+    expect(offered("new-bot-place")).toEqual(["MacBook Pro"]);
   });
 
   it("starts a cloud computer for the first Bot on it while no own computer is online", async () => {
@@ -155,7 +169,7 @@ describe("NewBotBody (IOSBotNew)", () => {
     expect(note("new-bot-place")).toContain("Cloud computer");
     expect(note("new-bot-means")).toContain("Pro \u00b7 48 min left today");
     // What is ready there is not known here.
-    expect(shows(root, "new-bot-model")).toBe(false);
+    expect(shows(root, "model-provider")).toBe(false);
     await press(root, "Create Bot");
     expect(onProvisionCloud).toHaveBeenCalledOnce();
     expect(onCreate).toHaveBeenCalledExactlyOnceWith(
@@ -173,27 +187,27 @@ describe("NewBotBody (IOSBotNew)", () => {
   });
 
   it("offers the next plan once the cloud time of the day is used up", async () => {
-    const { get, note, tap } = await open({
+    const { offered } = await open({
       cloudUsage: usage({ plan: "pro", limitSeconds: 3_600, usedSeconds: 3_600 }),
       onUpgrade: vi.fn(),
     });
-    await tap("new-bot-place");
-    expect(note("new-bot-cloud")).toContain("Today's cloud time used up");
-    expect(get("new-bot-computer-local-1").accessibilityState).toEqual({ checked: true });
-    expect(note("new-bot-upgrade-link")).toBe("Upgrade to Max");
+    expect(offered("new-bot-place")).toContain("Cloud computer \u00b7 Upgrade to Max");
   });
 
   it("is answered already, and leaves the model to the computer when nothing was changed", async () => {
     computers.overviews["local-2"] = overview(["codex"]);
-    const { root, onCreate, get, note } = await open({
+    const { root, onCreate, answer, offered, get, note } = await open({
       computers: [
         { id: "local-1", name: "MacBook Pro", online: false },
         { id: "local-2", name: "Mac Studio", online: true },
       ],
     });
-    expect(get("new-bot-place").accessibilityLabel).toBe("Computer: Mac Studio");
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Codex \u00b7 Default");
-    expect(get("new-bot-thinking").accessibilityLabel).toBe("Thinking: Default");
+    expect(answer("new-bot-place")).toBe("ComputerMac Studio");
+    // What is offline cannot be chosen.
+    expect(offered("new-bot-place")).toEqual(["Mac Studio"]);
+    expect(answer("model-provider")).toBe("ProviderCodex");
+    expect(answer("model-model")).toBe("ModelDefault");
+    expect(answer("model-thinking")).toBe("ThinkingDefault");
     expect(note("new-bot-means")).toBe("Works while Mac Studio is awake, on your Codex plan.");
     act(() => get("new-bot-name-input").onChangeText("   "));
     expect(get("new-bot-submit").disabled).toBe(true);
@@ -208,14 +222,14 @@ describe("NewBotBody (IOSBotNew)", () => {
 
   it("creates it with the model and the level that were chosen", async () => {
     computers.overviews["local-1"] = overview(["codex", "claude-code"]);
-    const { root, onCreate, get, tap } = await open({});
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Claude Code \u00b7 Default");
-    await tap("new-bot-model");
-    await tap("model-plan:codex/codex-big");
-    await tap("new-bot-thinking");
-    await tap("thinking-high");
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Big");
-    expect(get("new-bot-thinking").accessibilityLabel).toBe("Thinking: High");
+    const { root, onCreate, answer, pick } = await open({});
+    expect(answer("model-provider")).toBe("ProviderClaude Code");
+    await pick("model-provider", "plan:codex");
+    await pick("model-model", "plan:codex/codex-big");
+    await pick("model-thinking", "high");
+    expect(answer("model-provider")).toBe("ProviderCodex");
+    expect(answer("model-model")).toBe("ModelBig");
+    expect(answer("model-thinking")).toBe("ThinkingHigh");
     await press(root, "Create Bot");
     expect(onCreate.mock.calls[0]?.[2]).toEqual({
       ...codingPlanTarget("codex"),
@@ -227,31 +241,29 @@ describe("NewBotBody (IOSBotNew)", () => {
   it("asks another computer for its own models, and forgets what was chosen on the first", async () => {
     computers.overviews["local-1"] = overview(["codex"]);
     computers.overviews["local-2"] = overview(["claude-code"]);
-    const { root, onCreate, get, tap } = await open({
+    const { root, onCreate, answer, pick } = await open({
       computers: [
         { id: "local-1", name: "MacBook Pro", online: true },
         { id: "local-2", name: "Mac Studio", online: true },
       ],
     });
-    await tap("new-bot-model");
-    await tap("model-plan:codex/codex-big");
-    await tap("new-bot-place");
-    await tap("new-bot-computer-local-2");
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Claude Code \u00b7 Default");
+    await pick("model-model", "plan:codex/codex-big");
+    await pick("new-bot-place", "local-2");
+    expect(answer("model-provider")).toBe("ProviderClaude Code");
+    expect(answer("model-model")).toBe("ModelDefault");
     await press(root, "Create Bot");
     expect(onCreate).toHaveBeenCalledExactlyOnceWith("local-2", expect.anything(), undefined);
   });
 
   it("asks again when the computer did not say what it has", async () => {
-    const { get, note, tap } = await open({});
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Try again");
-    expect(note("new-bot-means")).toBe("Works while MacBook Pro is awake.");
+    const { answer, get, note, tap } = await open({});
+    expect(answer("model-provider")).toBe("ProviderUnknown");
+    expect(note("new-bot-means")).toContain("MacBook Pro did not answer.");
+    expect(get("new-bot-submit").disabled).toBe(false);
     computers.overviews["local-1"] = overview([]);
-    await tap("new-bot-model");
-    expect(get("new-bot-model").accessibilityLabel).toBe("Model: Choose\u2026");
+    await tap("new-bot-retry");
+    expect(answer("model-provider")).toBe("ProviderNone ready");
     expect(note("new-bot-means")).toContain("cannot answer before it has one");
-    await tap("new-bot-model");
-    expect(note("new-bot")).toContain("Nothing on MacBook Pro can answer yet.");
   });
 
   it("stays open and says so when the Bot was not created", async () => {

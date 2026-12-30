@@ -25,7 +25,7 @@ import { useState } from "react";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { Sheet, type SheetController } from "../ui/index.ts";
-import { NewBotForm, type NewBotPage } from "./new-bot-form.tsx";
+import { NewBotForm } from "./new-bot-form.tsx";
 import { useDiscoveryRefreshOnMount } from "./use-discovery-refresh.ts";
 
 /** Resolves with where to go next, to run once the sheet has left. */
@@ -80,7 +80,6 @@ export function NewBotBody({
   const own = computers.filter(({ id }) => !cloudIds.has(id));
   const online = own.filter((item) => item.online);
 
-  const [page, setPage] = useState<NewBotPage>("form");
   const [name, setName] = useState(DEFAULT_NEW_BOT_NAME);
   const [avatar, setAvatar] = useState<BotAvatarModel>(() => avatarForCount(existingCount));
   const [selectedRuntime, setSelectedRuntime] = useState<BotRuntimeTarget>();
@@ -117,35 +116,34 @@ export function NewBotBody({
     resolveNewBotCreateDisabledReason({ name, runtime, choice }) === undefined &&
     (runtime === "cloud" ? canUseCloud : computer !== undefined);
 
-  async function submit() {
+  function submit() {
     if (!enabled) return;
     setSubmitting(true);
     setError(undefined);
-    try {
-      const target =
-        runtime === "cloud"
-          ? (cloudUsage?.environments[0]?.environmentId ?? (await onProvisionCloud?.()))
-          : computer?.id;
-      if (!target) {
-        setError("No target computer is available right now.");
-        return;
-      }
-      const request = buildNewBotCreateRequest({ name, avatar, runtime });
-      const botId = await onCreate(target, request, runtime === "local" ? chosenBrain : undefined);
-      onCreated(target, botId);
-    } catch {
-      setError("Could not create Bot right now. Check your connection and try again.");
-    } finally {
-      setSubmitting(false);
-    }
+    void createBot()
+      .then(setError, () =>
+        setError("Could not create Bot right now. Check your connection and try again."),
+      )
+      .then(() => setSubmitting(false));
+  }
+
+  /** Resolves with why it could not even be asked for. */
+  async function createBot(): Promise<string | undefined> {
+    const target =
+      runtime === "cloud"
+        ? (cloudUsage?.environments[0]?.environmentId ?? (await onProvisionCloud?.()))
+        : computer?.id;
+    if (!target) return "No target computer is available right now.";
+    const request = buildNewBotCreateRequest({ name, avatar, runtime });
+    const botId = await onCreate(target, request, runtime === "local" ? chosenBrain : undefined);
+    onCreated(target, botId);
+    return undefined;
   }
 
   return (
     <>
       {asked !== undefined && <LookForAgents service={service} environmentId={asked} />}
       <NewBotForm
-        page={page}
-        onPage={setPage}
         draft={{
           name,
           avatar,
@@ -171,10 +169,10 @@ export function NewBotBody({
             failed: models.isError,
             onRetry: () => void models.refetch(),
             brain: chosenBrain ?? (picked && codingPlanTarget(picked.codingPlan)),
-            onChange: setChosenBrain,
+            onChange: (brain) => setChosenBrain(brain),
           }
         }
-        submit={{ enabled, pending: submitting, error, onSubmit: () => void submit() }}
+        submit={{ enabled, pending: submitting, error, onSubmit: submit }}
         onClose={onClose}
         onUpgrade={onUpgrade}
       />

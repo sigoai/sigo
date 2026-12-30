@@ -13,15 +13,15 @@ import {
   codingPlan,
 } from "./feature-bots-fixtures.ts";
 
-function renderBotModelState(overview: ModelAccessOverviewResponse) {
+function renderBotModelState(overview: ModelAccessOverviewResponse, saving?: "model") {
   return (
     <View className="bg-surface-modal p-4">
       <BotModelSectionSurface
         overview={overview}
         computerLabel="the cloud computer"
         readiness={overview.readiness}
-        onSelectModel={noop}
-        onOpenThinking={noop}
+        saving={saving}
+        onChange={noop}
         onSignInCodingPlan={noop}
         onReplaceCredential={noop}
         onAddProvider={noop}
@@ -184,6 +184,10 @@ export const botModelSectionGalleryEntry: GalleryEntry = {
     {
       label: "page=model, model=ready",
       render: () => renderBotModelState(botOverview("ready")),
+    },
+    {
+      label: "page=model, model=saving",
+      render: () => renderBotModelState(botOverview("ready"), "model"),
     },
     {
       label: "page=model, model=keyReady",

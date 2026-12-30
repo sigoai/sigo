@@ -35,7 +35,9 @@ interface Group {
   readonly ready: boolean;
   /** It is the one in use, even if it cannot answer now. */
   readonly used: boolean;
-  /** Of a plan that is not ready: only its default. Of a key that cannot answer: none. */
+  /** What a Bot gets when this is chosen and no model yet. None for a custom endpoint whose model is not known. */
+  readonly target: ModelSlotTarget | undefined;
+  /** Of a plan that is not ready: only its default. Of a key that cannot answer: none, unless it is used. */
   readonly entries: readonly ModelEntry[];
 }
 
@@ -102,6 +104,7 @@ export function modelGroups(
       note: ready ? "Your plan" : readinessLabel(plan.readiness),
       ready,
       used,
+      target,
       entries: ready
         ? entriesOf(id, model, target, used)
         : [{ value: id, name: plan.displayName, target, on: used }],
@@ -128,7 +131,8 @@ export function modelGroups(
       note: twins && last4 ? `API key \u2022\u2022\u2022\u2022${last4}` : "API key",
       ready,
       used,
-      entries: ready && target ? entriesOf(id, model, target, used) : [],
+      target,
+      entries: (ready || used) && target ? entriesOf(id, model, target, used) : [],
     };
   });
   const all = [...plans, ...keys];
@@ -143,6 +147,11 @@ export function newBotModelGroups(
   return modelGroups(overview, brain).filter(
     ({ entries, plan }) => entries.length > 0 && plan?.readiness.state !== "not_found",
   );
+}
+
+/** Its name in a menu, where nothing can stand beside it: what a plan still needs, and which of two keys it is. */
+export function providerLabel({ name, note, plan, ready }: ModelGroup): string {
+  return (plan ? ready : note === "API key") ? name : `${name} \u00b7 ${note}`;
 }
 
 export interface ChosenModel {

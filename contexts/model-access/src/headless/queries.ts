@@ -168,14 +168,25 @@ export function useModelAccessMutations(key: string, rpc: DaemonRpcClient): Mode
     onSuccess: invalidate,
   });
 
+  const updateSlotsKey = queryKeys.environment(key, "model-access", "update-slots");
   const updateSlots = useMutation({
     ...policy,
+    mutationKey: updateSlotsKey,
     mutationFn: (request: UpdateModelSlotsRequest) => updateModelSlots(rpc, request),
-    onSuccess({ slots }) {
-      return queryClient.invalidateQueries({
-        queryKey: overviewKey(key, slots.botId),
-        exact: true,
-      });
+    // The choice shows at once; the computer may be two round trips away.
+    async onMutate({ botId, brain }) {
+      const queryKey = overviewKey(key, botId);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData<ModelAccessOverviewResponse>(queryKey, (shown) =>
+        shown && brain
+          ? { ...shown, botModel: { updatedAt: 0, ...shown.botModel, botId, brain } }
+          : shown,
+      );
+    },
+    // Also after a failure: what the computer has is then shown again. Only the last of several choices asks.
+    onSettled(_result, _error, { botId }) {
+      if (queryClient.isMutating({ mutationKey: updateSlotsKey }) > 1) return undefined;
+      return queryClient.invalidateQueries({ queryKey: overviewKey(key, botId), exact: true });
     },
   });
 

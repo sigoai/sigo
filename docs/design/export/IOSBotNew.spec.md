@@ -3,7 +3,7 @@
 # iOS · New Bot (IOSBotNew)
 
 - Source: [IOSBotNew.dc.html](../IOSBotNew.dc.html)
-- Source hash: `sha256:8fce8a8422d23c7a`
+- Source hash: `sha256:d813ea586412ac78`
 - Page title: iOS · New Bot
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | ready / places / models / thinking / chosen / key / cloud / noModel | "ready" |
+| `state` | enum | ready / looking / unread / places / providers / models / thinking / chosen / key / cloud / noModel | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=ready / places / models / thinking / chosen / key / cloud / noModel | ios | partial | 0 |
-| platform=android, state=ready / places / models / thinking / chosen / key / cloud / noModel | android | not-started | 0 |
+| platform=ios, state=ready / looking / unread / places / providers / models / thinking / chosen / key / cloud / noModel | ios | partial | 0 |
+| platform=android, state=ready / looking / unread / places / providers / models / thinking / chosen / key / cloud / noModel | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotNew` into `docs/design/export/IOSBotNew/`, 2×, not committed):
 
@@ -32,8 +32,14 @@ State screenshots (run `pnpm design:render IOSBotNew` into `docs/design/export/I
 | --- | --- | --- |
 | platform=ios, state=ready | dark | `IOSBotNew/platform-ios__state-ready.dark.png` |
 | platform=ios, state=ready | light | `IOSBotNew/platform-ios__state-ready.light.png` |
+| platform=ios, state=looking | dark | `IOSBotNew/platform-ios__state-looking.dark.png` |
+| platform=ios, state=looking | light | `IOSBotNew/platform-ios__state-looking.light.png` |
+| platform=ios, state=unread | dark | `IOSBotNew/platform-ios__state-unread.dark.png` |
+| platform=ios, state=unread | light | `IOSBotNew/platform-ios__state-unread.light.png` |
 | platform=ios, state=places | dark | `IOSBotNew/platform-ios__state-places.dark.png` |
 | platform=ios, state=places | light | `IOSBotNew/platform-ios__state-places.light.png` |
+| platform=ios, state=providers | dark | `IOSBotNew/platform-ios__state-providers.dark.png` |
+| platform=ios, state=providers | light | `IOSBotNew/platform-ios__state-providers.light.png` |
 | platform=ios, state=models | dark | `IOSBotNew/platform-ios__state-models.dark.png` |
 | platform=ios, state=models | light | `IOSBotNew/platform-ios__state-models.light.png` |
 | platform=ios, state=thinking | dark | `IOSBotNew/platform-ios__state-thinking.dark.png` |
@@ -48,8 +54,14 @@ State screenshots (run `pnpm design:render IOSBotNew` into `docs/design/export/I
 | platform=ios, state=noModel | light | `IOSBotNew/platform-ios__state-noModel.light.png` |
 | platform=android, state=ready | dark | `IOSBotNew/platform-android__state-ready.dark.png` |
 | platform=android, state=ready | light | `IOSBotNew/platform-android__state-ready.light.png` |
+| platform=android, state=looking | dark | `IOSBotNew/platform-android__state-looking.dark.png` |
+| platform=android, state=looking | light | `IOSBotNew/platform-android__state-looking.light.png` |
+| platform=android, state=unread | dark | `IOSBotNew/platform-android__state-unread.dark.png` |
+| platform=android, state=unread | light | `IOSBotNew/platform-android__state-unread.light.png` |
 | platform=android, state=places | dark | `IOSBotNew/platform-android__state-places.dark.png` |
 | platform=android, state=places | light | `IOSBotNew/platform-android__state-places.light.png` |
+| platform=android, state=providers | dark | `IOSBotNew/platform-android__state-providers.dark.png` |
+| platform=android, state=providers | light | `IOSBotNew/platform-android__state-providers.light.png` |
 | platform=android, state=models | dark | `IOSBotNew/platform-android__state-models.dark.png` |
 | platform=android, state=models | light | `IOSBotNew/platform-android__state-models.light.png` |
 | platform=android, state=thinking | dark | `IOSBotNew/platform-android__state-thinking.dark.png` |
@@ -71,7 +83,7 @@ State screenshots (run `pnpm design:render IOSBotNew` into `docs/design/export/I
 
 ## Token
 
-`--accent`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--surface-canvas`, `--surface-modal`
+`--accent`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--surface-canvas`, `--surface-float`, `--surface-modal`
 
 ## Structure
 
@@ -81,9 +93,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **IOSBotsList**
   - section role=“dialog” aria-label=“{{title}}” aria-modal=“true”
     - header
-      - if `{{list}}`
-        - button aria-label=“Back” type=“button”
-          - svg
       - h2 “{{title}}”
       - button aria-label=“Close” type=“button”
         - svg
@@ -106,24 +115,37 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{r.mark}}`
               - component **MarkIcon**
             - if `{{r.value}}` “{{r.value}}”
+            - if `{{r.bone}}`
             - if `{{r.opens}}`
               - svg
             - if `{{r.on}}`
               - svg
     - if `{{foot}}`
-      - p “{{foot}}”
+      - p role=“status”
+        - if `{{looking}}`
+          - svg
+        - “{{foot}}”
+        - if `{{failed}}`
+          - button type=“button” “Try again”
     - if `{{form}}`
       - button type=“button” “Create Bot”
+    - if `{{menu}}`
+      - div role=“menu” aria-label=“{{menu.label}}”
+        - each `{{menu.items}}` as `m`
+          - button role=“menuitemradio” aria-checked=“{{m.checked}}” type=“button”
+            - if `{{m.on}}`
+              - svg
+            - “{{m.name}}”
 
 ## Copy
 
 ### Template
 
 - “New Bot”
-- “Back”
 - “Close”
 - “Change avatar”
 - “Name”
+- “Try again”
 - “Create Bot”
 
 ### Script (default data and state-switched copy)
@@ -132,36 +154,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Bot”
 - “Computer”
 - “MacBook Pro”
-- “While it is awake”
 - “Mac mini”
 - “Cloud computer”
-- “Always on”
+- “Provider”
+- “Codex”
+- “DeepSeek”
+- “Claude Code · Sign in required”
 - “Model”
 - “Default”
-- “Whatever Codex is set to”
 - “GPT-6.2-Sol”
 - “GPT-6.2-Astra”
 - “GPT-6-Luna”
-- “Codex”
-- “Your plan”
-- “DeepSeek Chat”
-- “DeepSeek Reasoner”
-- “DeepSeek”
-- “API key”
-- “Claude Code”
-- “Sign in required”
 - “Thinking”
 - “Low”
-- “Fast, for simple work”
 - “Medium”
-- “Speed and depth”
 - “High”
-- “For hard problems”
 - “Extra high”
-- “For the hardest”
-- “More thinking takes longer and uses more of your plan.”
-- “Choose…”
-- “Codex · Default”
+- “Unknown”
+- “None ready”
+- “DeepSeek Chat”
+- “Looking for models on MacBook Pro…”
+- “MacBook Pro did not answer. You can create the Bot now.”
 - “Nova cannot answer before it has one. You can choose it later.”
 - “Works even when your computer sleeps. Pro · 4 h 12 min left today.”
 - “Works while MacBook Pro is awake,”
