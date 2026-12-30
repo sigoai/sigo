@@ -99,6 +99,7 @@ export async function listWaiting(
       and(
         eq(workspaceMemberships.workspaceId, workspaceMentionSummaries.workspaceId),
         eq(workspaceMemberships.accountId, workspaceMentionSummaries.accountId),
+        eq(workspaceMemberships.paused, 0),
       ),
     )
     .innerJoin(workspaces, eq(workspaces.id, workspaceMentionSummaries.workspaceId))
