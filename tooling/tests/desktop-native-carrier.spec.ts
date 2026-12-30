@@ -707,7 +707,10 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         await session!.client.call("webview.dispatchBridgeFrame", {
           frameBase64: encodeWebToNativeBase64({
             requestId: crypto.randomUUID(),
-            payload: { case: "ownerAccessAction", value: { environmentId: "", action } },
+            payload: {
+              case: "ownerAccessAction",
+              value: { environmentId: target.environmentId, action },
+            },
           }),
         }),
       );

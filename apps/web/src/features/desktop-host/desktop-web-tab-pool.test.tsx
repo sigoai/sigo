@@ -17,7 +17,7 @@ import {
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, onTestFinished, test } from "vitest";
 
-import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
 import { createDesktopHost } from "./desktop-host.ts";
 import { DesktopHostSurface } from "./desktop-web-tab-pool.tsx";
 import { DesktopHostContext } from "./use-desktop-host.ts";
@@ -50,6 +50,10 @@ function renderSurface() {
     environments: [],
     quota: 10,
   });
+  queryClient.setQueryData(accountSessionQuery(SERVICE, desktopHost).queryKey, {
+    user: { id: "u1", name: "Ada", email: "ada@example.com" },
+    session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
+  });
   const rootRoute = createRootRoute();
   const router = createRouter({
     routeTree: rootRoute.addChildren([
@@ -59,7 +63,7 @@ function renderSurface() {
         component: () => (
           <QueryClientProvider client={queryClient}>
             <DesktopHostContext value={desktopHost}>
-              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} accountName="Ada" />
+              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} />
             </DesktopHostContext>
           </QueryClientProvider>
         ),

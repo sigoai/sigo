@@ -18,7 +18,10 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
-import { accountEnvironmentsQuery } from "../src/features/account/account-session.ts";
+import {
+  accountEnvironmentsQuery,
+  accountSessionQuery,
+} from "../src/features/account/account-session.ts";
 import { createDesktopHost } from "../src/features/desktop-host/desktop-host.ts";
 import { DesktopHostSurface } from "../src/features/desktop-host/desktop-web-tab-pool.tsx";
 import { DesktopHostContext } from "../src/features/desktop-host/use-desktop-host.ts";
@@ -57,6 +60,10 @@ async function openPool() {
     environments: [],
     quota: 10,
   });
+  queryClient.setQueryData(accountSessionQuery(SERVICE, desktopHost).queryKey, {
+    user: { id: "u1", name: "Ada", email: "ada@example.com" },
+    session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
+  });
   const rootRoute = createRootRoute();
   const router = createRouter({
     routeTree: rootRoute.addChildren([
@@ -66,7 +73,7 @@ async function openPool() {
         component: () => (
           <QueryClientProvider client={queryClient}>
             <DesktopHostContext value={desktopHost}>
-              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} accountName="Ada" />
+              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} />
             </DesktopHostContext>
           </QueryClientProvider>
         ),
