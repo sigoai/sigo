@@ -64,10 +64,10 @@ function saveToken(service: URL, token: string | undefined) {
   }
 }
 
-function api(service: URL, desktopHost?: DesktopHost) {
+function api(service: URL, desktopHost?: DesktopHost, signal?: AbortSignal) {
   return new AccountApi(service, {
     bearer: desktopHost
-      ? () => desktopHost.getToken({ serviceOrigin: service.origin })
+      ? () => desktopHost.getToken({ serviceOrigin: service.origin, signal })
       : () => loadToken(service),
     webOrigin: pageOrigin(),
     redirect: "error",
@@ -79,9 +79,10 @@ async function withSession<T>(
   service: URL,
   run: (api: AccountApi) => Promise<T>,
   desktopHost?: DesktopHost,
+  signal?: AbortSignal,
 ): Promise<T> {
   if (desktopHost) {
-    return run(api(service, desktopHost));
+    return run(api(service, desktopHost, signal));
   }
   const bearer = loadToken(service);
   try {
@@ -159,8 +160,18 @@ export async function readAccountSession(
   desktopHost?: DesktopHost,
 ): Promise<AccountSession> {
   if (desktopHost) {
-    const token = await desktopHost.getToken({ serviceOrigin: service.origin });
+    const token = await desktopHost.getToken({ serviceOrigin: service.origin, signal });
     if (!token) return null;
+    const { accountId } = desktopHost.getSnapshot();
+    const current = () => {
+      signal?.throwIfAborted();
+      const snapshot = desktopHost.getSnapshot();
+      return (
+        snapshot.status === "authenticated" &&
+        snapshot.serviceOrigin === service.origin &&
+        snapshot.accountId === accountId
+      );
+    };
     const readWith = (jwt: string) =>
       new AccountApi(service, {
         bearer: () => jwt,
@@ -168,29 +179,34 @@ export async function readAccountSession(
         redirect: "error",
       }).readSession(signal);
     const first = await readWith(token);
+    if (!current()) return null;
     if (first) {
       await authorizeWebService(service.origin);
-      return first;
+      return current() ? first : null;
     }
     const refreshed = await desktopHost.getToken({
       forceRefresh: true,
       serviceOrigin: service.origin,
+      signal,
     });
+    if (!current()) return null;
     if (!refreshed || refreshed === token) {
       desktopHost.requestNativeSignIn("expired", service.origin);
       return null;
     }
     const retry = await readWith(refreshed);
+    if (!current()) return null;
     if (retry) {
       await authorizeWebService(service.origin);
-      return retry;
+      return current() ? retry : null;
     }
     desktopHost.requestNativeSignIn("expired", service.origin);
     return null;
   }
   const bearer = loadToken(service);
   const account: AccountSession = await api(service).readSession(signal);
-  if (!account && bearer && loadToken(service) === bearer) {
+  if (loadToken(service) !== bearer) return null;
+  if (!account && bearer) {
     saveToken(service, undefined);
     void clearWebService(service.origin);
   }
@@ -221,7 +237,9 @@ export async function readAccountEnvironments(
     service,
     (account) => account.readEnvironments(signal),
     desktopHost,
+    signal,
   );
+  signal?.throwIfAborted();
   // The list does not wait for the erasure of local data.
   void reopenListedComputers(
     service.origin,

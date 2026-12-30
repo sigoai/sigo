@@ -172,6 +172,77 @@ describe("DesktopHost (host: desktop mode)", () => {
     expect(sent[0]?.payload.case).toBe("requestNativeSignIn");
   });
 
+  test.each(["session", "request"])(
+    "a canceled %s does not ask for native sign-in when the token arrives late",
+    async (kind) => {
+      const { transport, sent, deliver } = createFakeTransport();
+      const desktopHost = createDesktopHost(transport);
+      hostsToDispose.push(desktopHost);
+      const controller = new AbortController();
+      const { signal } = controller;
+      const read =
+        kind === "session"
+          ? readAccountSession(SERVICE, signal, desktopHost)
+          : desktopHost.authenticatedFetch(SERVICE)(new Request(SERVICE, { signal }));
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      controller.abort();
+      deliver({
+        requestId: sent[0]?.requestId ?? "",
+        payload: {
+          case: "accountToken",
+          value: {
+            status: AccountTokenStatus.SIGNED_OUT,
+            serviceOrigin: SERVICE.origin,
+            token: "",
+            expiresAtMs: 0n,
+            accountId: "",
+          },
+        },
+      });
+      await expect(read).rejects.toMatchObject({ name: "AbortError" });
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  test.each([200, 401])("ignores a late session reply (%i) after sign-out", async (status) => {
+    const { transport, sent, deliver } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+    deliver({
+      requestId: "",
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.AUTHENTICATED,
+          serviceOrigin: SERVICE.origin,
+          token: "jwt-before-sign-out",
+          expiresAtMs: BigInt(Date.now() + 900_000),
+          accountId: "acct-1",
+        },
+      },
+    });
+    let reply: (response: Response) => void = () => undefined;
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockReturnValue(new Promise((resolve) => (reply = resolve)));
+    const session = readAccountSession(SERVICE, undefined, desktopHost);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await signOut(SERVICE, desktopHost);
+    const afterSignOut = vi.spyOn(desktopHost, "getToken").mockResolvedValue(undefined);
+    reply(
+      Response.json(
+        {
+          user: { id: "acct-1", name: "Ada", email: "ada@example.test", image: null },
+          session: { expiresAt: new Date(Date.now() + 60_000).toISOString() },
+        },
+        { status },
+      ),
+    );
+    await expect(session).resolves.toBeNull();
+    expect(afterSignOut).not.toHaveBeenCalled();
+    expect(sent.map(({ payload }) => payload.case)).toEqual(["requestSignOut"]);
+  });
+
   test("reads session with bridged JWT, retries idempotent GET on 401 with forced refresh, and signs out over bridge", async () => {
     const { transport, sent, deliver } = createFakeTransport();
     (window as unknown as Record<string, unknown>)[DESKTOP_BRIDGE_GLOBAL_KEY] = transport;

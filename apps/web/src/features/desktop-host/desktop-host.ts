@@ -73,6 +73,7 @@ export interface DesktopHost {
   getToken(options?: {
     readonly forceRefresh?: boolean | undefined;
     readonly serviceOrigin?: string | undefined;
+    readonly signal?: AbortSignal | undefined;
   }): Promise<string | undefined>;
   requestNativeSignIn(reason: string, serviceOrigin?: string): void;
   signOut(serviceOrigin?: string): void;
@@ -234,24 +235,24 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     client.requestNativeSignIn(reason, target);
   }
 
-  async function getToken(options?: {
-    readonly forceRefresh?: boolean | undefined;
-    readonly serviceOrigin?: string | undefined;
-  }): Promise<string | undefined> {
+  const getToken: DesktopHost["getToken"] = async (options) => {
+    options?.signal?.throwIfAborted();
     const targetOrigin = options?.serviceOrigin ?? configuredService?.origin;
     const token = await client.getAccountToken({
-      ...(options?.forceRefresh !== undefined && { forceRefresh: options.forceRefresh }),
-      ...(targetOrigin !== undefined && { serviceOrigin: targetOrigin }),
+      forceRefresh: options?.forceRefresh,
+      serviceOrigin: targetOrigin,
     });
+    options?.signal?.throwIfAborted();
     if (!token) {
       requestNativeSignInOnce(options?.forceRefresh ? "expired" : "unauthenticated", targetOrigin);
     }
     return token;
-  }
+  };
 
   function authenticatedFetch(service: URL): (request: Request) => Promise<Response> {
     return async (request) => {
-      const token = await getToken({ serviceOrigin: service.origin });
+      const options = { serviceOrigin: service.origin, signal: request.signal };
+      const token = await getToken(options);
       if (!token) {
         return new Response(JSON.stringify({ error: "unauthorized" }), {
           status: 401,
@@ -261,7 +262,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       const retryCandidate = isIdempotentMethod(request.method) ? request.clone() : undefined;
       const response = await sendWithBearer(token, request);
       if (response.status !== 401 || !retryCandidate) return response;
-      const refreshed = await getToken({ forceRefresh: true, serviceOrigin: service.origin });
+      const refreshed = await getToken({ ...options, forceRefresh: true });
       if (!refreshed || refreshed === token) return response;
       return sendWithBearer(refreshed, retryCandidate);
     };
@@ -271,12 +272,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     host: "desktop",
     serviceOrigin: configuredService,
     client,
-    getSnapshot() {
-      return client.getSnapshot();
-    },
-    subscribe(listener) {
-      return client.subscribe(listener);
-    },
+    getSnapshot: () => client.getSnapshot(),
+    subscribe: (listener) => client.subscribe(listener),
     getToken,
     requestNativeSignIn,
     signOut(serviceOrigin) {
