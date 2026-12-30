@@ -184,10 +184,10 @@ export async function requireAccount({
     return;
   }
   const savedPath = saveLarkResult(service, location.hash);
-  if (savedPath && larkAddressFlow(service)) {
-    throw redirect({ to: "/login", search: { service: service.origin }, replace: true });
-  }
   const lark = returnPathFor(service, savedPath);
+  if (savedPath && larkAddressFlow(service)) {
+    throw resumeAddressLogin(service, lark);
+  }
   if (lark) {
     saveReturnPath(service, undefined);
     throw redirect({ href: lark, replace: true });
@@ -216,7 +216,7 @@ export async function requireAccount({
       });
     }
     if (larkAddressFlow(service)) {
-      throw redirect({ to: "/login", search: { service: service.origin }, replace: true });
+      throw resumeAddressLogin(service, back);
     }
     throw back
       ? redirect({ href: back, replace: true })
@@ -229,6 +229,14 @@ export async function requireAccount({
       throw error;
   }
   throw toSignIn(location);
+}
+
+function resumeAddressLogin(service: URL, path: string | undefined) {
+  return redirect({
+    to: "/login",
+    search: { service: service.origin, redirect: path },
+    replace: true,
+  });
 }
 
 function toSignIn(location: ParsedLocation) {
