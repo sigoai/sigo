@@ -12,7 +12,7 @@ The Bot conversation protocol changes with a version, and a computer refuses a c
 
 The first start migrates `bots.sqlite` on each computer once. The migration rebuilds the table of conversations and keeps every Main, Routine and Outside conversation with its messages, cards and read position. The chat apps have one migration of their own in the same file.
 
-The encrypted read snapshot and the package that moves a Bot to another computer change with it. The computer publishes its snapshots again after the update. A new Sigo reads the packages of older versions, but an older Sigo refuses a new package and asks for an update, so update both computers before you move a Bot. See [ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md).
+The encrypted read snapshot and the package that moves a Bot to another computer change with it. The computer publishes its snapshots again after the update. A Sigo takes only the packages of its own version and otherwise says which computer to update, so update both computers before you move a Bot. See [ADR-0116](./adr/0116-work-on-a-task-is-answered-on-the-task.md).
 
 ## Unreleased - Document comments and Workspace sync v5
 
