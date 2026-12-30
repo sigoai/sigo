@@ -31,6 +31,7 @@ const ROOT_MANIFEST_FILES = [
   "Cargo.lock",
   "rust-toolchain.toml",
   "herdr.lock.toml",
+  "contexts/model-access/src/listed-models.json",
 ];
 const SOURCE_DIRECTORIES = ["crates", "proto"];
 const EXCLUDED_DIRECTORIES = new Set(["target", ".git"]);
