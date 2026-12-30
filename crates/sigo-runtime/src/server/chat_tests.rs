@@ -638,6 +638,23 @@ async fn observing_brain(
 }
 
 /// Answers only once the test says so, so that the turn is surely still at work until then.
+/// Until no reply is expected in any direct chat.
+async fn no_reply_is_expected(dir: &std::path::Path) {
+    let db = rusqlite::Connection::open(dir.join("bots.sqlite")).unwrap();
+    tokio::time::timeout(PATIENCE, async {
+        let expected = "SELECT COUNT(*) FROM chatapp_replies WHERE sent = 0";
+        while db
+            .query_row(expected, [], |row| row.get::<_, i64>(0))
+            .unwrap()
+            > 0
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a reply is still expected");
+}
+
 async fn held_brain() -> (
     Arc<dyn ModelAccessPort>,
     tokio::task::JoinHandle<()>,

@@ -647,3 +647,30 @@ async fn the_message_that_follows_a_new_topic_without_its_name_is_the_first_one_
     );
     chat.end().await;
 }
+
+#[tokio::test]
+async fn deleting_a_conversation_at_work_ends_what_its_topic_waits_for() {
+    let (model, brain, release) = held_brain().await;
+    let chat = Chat::paired_with(model, brain).await;
+    chat.say_in_topic(701, TOPIC, "Plan the release").await;
+    chat.settled().await;
+    tokio::time::timeout(PATIENCE, async {
+        while chat.telegram.typing().await.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the topic shows no work");
+    chat.delete(&chat.topics().await.remove(0).id).await;
+    no_reply_is_expected(&chat.dir).await;
+    // A topic shows again every four seconds that the Bot works, and this one does not.
+    let shown = chat.telegram.typing().await.len();
+    tokio::time::sleep(Duration::from_millis(4_500)).await;
+    assert_eq!(chat.telegram.typing().await.len(), shown);
+    assert_eq!(chat.telegram.sent().await, [json!(null); 0]);
+    // The topic goes on with the next message.
+    release.send(true).unwrap();
+    chat.say_in_topic(702, TOPIC, "And the notes?").await;
+    assert_eq!(chat.sent(1).await, [answer_in(TOPIC, HELLO)]);
+    chat.end().await;
+}

@@ -260,7 +260,7 @@ impl Context {
                     None => self.host.direct_reply(&connection.bot, &turn).await?,
                 };
                 let parts = match reply {
-                    None | Some(DirectReply::Working { .. }) => {
+                    Some(DirectReply::Working { .. }) => {
                         let place = pending.topic.map(|topic| topic.thread);
                         if !waiting.contains(&place) {
                             waiting.push(place);
@@ -268,7 +268,9 @@ impl Context {
                         continue;
                     }
                     Some(DirectReply::Replied(text)) => connection.platform.render(&text),
-                    Some(DirectReply::Stopped) => Vec::new(),
+                    // A turn that is not there went with its conversation, which the owner deleted,
+                    // so nothing will ever be said in it.
+                    None | Some(DirectReply::Stopped) => Vec::new(),
                     Some(DirectReply::Failed(failure)) => {
                         let link = match &failure.card {
                             Some(card) => self.host.decision_link(&connection.bot, card).await,
