@@ -37,6 +37,14 @@ interface MenuItem {
 }
 
 /**
+ * For a menu that closed: leaves the keyboard to the field or the question that its item opened. They have it by now,
+ * and the menu may be gone before it learns of them, so the page itself is asked.
+ */
+export function keepFocusOfOpened(event: Event) {
+  if (document.activeElement !== document.body) event.preventDefault();
+}
+
+/**
  * The one menu of a Side conversation, from its row and from its name in the title row (DeskBotChat board,
  * `panel=conversationsMenu` and `state=sideMenu`). `Delete…` cannot be taken back, so it is last, after a line.
  */
@@ -94,7 +102,10 @@ export function BotConversationNameField({
   const field = useRef<HTMLInputElement>(null);
   // Return takes the field away, and a browser may tell the field that it lost the keyboard after that.
   const ended = useRef(false);
-  useLayoutEffect(() => field.current?.select(), []);
+  useLayoutEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
   const end = (value: string | undefined, byKey: boolean) => {
     if (ended.current) return;
     ended.current = true;

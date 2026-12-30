@@ -15,6 +15,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import {
   BotConversationMenuItems,
   BotConversationNameField,
+  keepFocusOfOpened,
   type BotConversationActions,
 } from "./bot-conversation-menu.tsx";
 import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
@@ -137,13 +138,7 @@ function ConversationRow({
     // The menu opens with a right click, and no button stands under the pointer on a row (decision 0238).
     <ContextMenu>
       <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
-      <ContextMenuContent
-        aria-label={row.name}
-        onCloseAutoFocus={(event) => {
-          // The field or the question has the keyboard already.
-          if (actions.renaming || actions.asked) event.preventDefault();
-        }}
-      >
+      <ContextMenuContent aria-label={row.name} onCloseAutoFocus={keepFocusOfOpened}>
         <BotConversationMenuItems
           item={ContextMenuItem}
           separator={ContextMenuSeparator}

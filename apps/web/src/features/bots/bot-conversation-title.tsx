@@ -11,6 +11,7 @@ import {
 import {
   BotConversationMenuItems,
   BotConversationNameField,
+  keepFocusOfOpened,
   type BotConversationActions,
 } from "./bot-conversation-menu.tsx";
 
@@ -71,14 +72,7 @@ export function BotConversationTitleName({
             />
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="start"
-          aria-label={name}
-          onCloseAutoFocus={(event) => {
-            // The field or the question has the keyboard already.
-            if (actions.renaming || actions.asked) event.preventDefault();
-          }}
-        >
+        <DropdownMenuContent align="start" aria-label={name} onCloseAutoFocus={keepFocusOfOpened}>
           <BotConversationMenuItems
             item={DropdownMenuItem}
             separator={DropdownMenuSeparator}
