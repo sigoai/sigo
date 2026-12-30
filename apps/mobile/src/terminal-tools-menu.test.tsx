@@ -138,6 +138,7 @@ describe("Terminal More copy actions", () => {
         liquidGlass: true,
         colors: {
           fg: "",
+          statusDone: "",
           accent: "",
           surfaceCanvas: "",
           surfaceCard: "",

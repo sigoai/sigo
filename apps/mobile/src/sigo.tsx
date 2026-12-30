@@ -27,8 +27,8 @@ import {
   openBotFromPush,
   openMobileExplainer,
   clearMobileNavigationService,
-  hasMobileDetail,
   initialMobileNavigation,
+  isBotPage,
   mobileRootTitle,
   openTerminalDeepLink,
   resetMobileNavigationToTab,
@@ -38,7 +38,7 @@ import {
 } from "./mobile-navigation.ts";
 import { mobileAccess } from "./security/access-scopes.ts";
 import { DetailContent } from "./sigo-detail-content.tsx";
-import { detailPageHeader } from "./sigo-detail-pages.tsx";
+import { detailEnvironmentId, detailPageHeader } from "./sigo-detail-pages.tsx";
 import { MobileHome } from "./sigo-home.tsx";
 import { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
@@ -149,6 +149,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     selectTerminalFromBot,
     selectBotFromHome,
     selectBotFromBot,
+    botPages,
     selectChangesFromHome,
     popDetail,
     dismissDetail,
@@ -208,7 +209,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     return () => urls.remove();
   }, []);
 
-  const hasDetail = hasMobileDetail(nav);
+  const hasDetail = nav.stack.length > 0;
 
   // Hardware back follows the navigation stack: pairing -> pop top detail -> OS exit. Beside the list the first page
   // has no Back, so there it stays.
@@ -227,7 +228,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   // A narrow window pushes what is open over the tabs; a wide one shows it beside the list, from the same state.
   const top = topMobileDetail(nav);
   const topTerminal = top?.kind === "terminal" ? top : undefined;
-  const topBot = top?.kind === "bot" ? top : undefined;
   const terminalVisible = topTerminal !== undefined;
 
   const home = (
@@ -235,13 +235,13 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       service={service}
       split={layout.split}
       foregroundActive={foreground.active}
-      currentEnvironmentId={topTerminal?.link.reference.environmentId ?? topBot?.ref.environmentId}
+      currentEnvironmentId={detailEnvironmentId(top)}
       inboxActive={foreground.active && (layout.split || (nav.tab === "inbox" && !hasDetail))}
       networkEpoch={network.reconnectEpoch}
       tab={nav.tab}
       terminalVisible={terminalVisible}
       topTerminal={topTerminal}
-      topBot={topBot}
+      topBot={isBotPage(top) ? top : undefined}
       viewed={viewed}
       verification={verification}
       pairedNonce={paired}
@@ -294,6 +294,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         onPopDetail={popDetail}
         onGoToInbox={goToInbox}
         terminalDetails={terminalDetails}
+        botPages={botPages}
         onOpenBot={(botId, environmentId) => selectBotFromBot({ botId, environmentId })}
         onNext={(waiting) => openTerminal(waiting.reference, waiting.title)}
         onOpenBotTerminal={(reference, title) =>

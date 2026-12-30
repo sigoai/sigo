@@ -299,6 +299,9 @@ vi.mock("./account/account-home.tsx", () => ({
   },
 }));
 
+vi.mock("./bots/bot-conversations-screen.tsx", () => ({
+  BotConversationsScreen: "MockBotConversationsScreen",
+}));
 vi.mock("./bots/bot-chat-screen.tsx", () => ({
   BotChatScreen: (props: Record<string, unknown>) => {
     useEffect(() => {

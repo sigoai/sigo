@@ -195,7 +195,7 @@ export function useBotRoutinePages({
       showRoutine({ kind: "chat", selection, fromDetail: false }),
     openDetail: (row: RoutineSummary) =>
       home.leave(() => showRoutine({ kind: "detail", routineId: row.id, name: row.name })),
-    page: bot && routine && conv.outsideTarget && (
+    page: bot && routine && (
       <BotRoutinePage
         page={routine}
         show={showRoutine}

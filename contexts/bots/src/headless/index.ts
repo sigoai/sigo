@@ -107,7 +107,11 @@ export {
   useOutsideConversation,
   type OutsideWindow,
 } from "./use-outside-conversation.ts";
-export { useBotConversationActivity } from "./use-bot-conversation-activity.ts";
+export {
+  useOpenConversation,
+  waitingConversations,
+  type OpenConversation,
+} from "./use-open-conversation.ts";
 export {
   useOwnerConversation,
   type OwnerConversation,

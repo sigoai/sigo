@@ -44,6 +44,11 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
         environment_id: alert.environment_id.parse().ok()?,
         bot_id: alert.bot_id.parse().ok()?,
         bot_name: alert.bot_name.clone(),
+        // Without it a tap still opens the Bot at the card.
+        conversation_id: alert
+            .conversation_id
+            .as_deref()
+            .and_then(|id| id.parse().ok()),
         card_id: alert.card_id.parse().ok()?,
         card_version: alert.card_version,
         task_id: alert.task_id.as_deref().map(str::parse).transpose().ok()?,
@@ -177,6 +182,7 @@ mod tests {
             created_at,
             resolved,
             expires_at_ms,
+            conversation_id: (category == "guardrail").then(|| "side_1".to_owned()),
         }
     }
 
@@ -247,6 +253,7 @@ mod tests {
             .find(|a| a.category == BotPushCategory::Guardrail)
             .unwrap();
         assert_eq!(guardrail.card_id, "c1".parse().unwrap());
+        assert_eq!(guardrail.conversation_id, Some("side_1".parse().unwrap()));
         assert!(!guardrail.resolved);
         assert_eq!(guardrail.message, "#2 Merge main · Guardrail");
         let muted_question = alerts

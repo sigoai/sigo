@@ -83,7 +83,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=conversations, state=new / side, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=conversations, state=sideWaits, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=conversations, state=sideArchived, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=conversations, state=sideDelete, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=conversations, state=sideDelete, width=wide, fresh=none | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=new / side, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=sideMenu / sideRename, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=conversationsMenu / conversationsRename, state=side, width=wide, fresh=none | desktop | partial | 0 |
@@ -93,7 +93,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=conversations, state=new / side, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=conversations, state=sideWaits, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=conversations, state=sideArchived, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=conversations, state=sideDelete, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=conversations, state=sideDelete, width=wide, fresh=none | web | partial | 1 |
 | platform=web, panel=closed, state=new / side, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=sideMenu / sideRename, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=conversationsMenu / conversationsRename, state=side, width=wide, fresh=none | web | partial | 0 |

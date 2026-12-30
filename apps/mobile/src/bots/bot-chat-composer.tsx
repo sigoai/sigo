@@ -48,6 +48,8 @@ export interface BotChatComposerProps {
   /** The computer is online, and this phone shows the saved chat until it is connected. */
   readonly connecting: boolean;
   readonly problem: string | undefined;
+  /** The conversation is archived, and the next message in it brings it back to the list. */
+  readonly archived?: boolean | undefined;
   /** Says that the Bot forgot what is above, until the next message. */
   readonly freshNotice: string | null;
   readonly onJump: (() => void) | undefined;
@@ -75,6 +77,7 @@ export function BotChatComposer({
   voice,
   connecting,
   problem,
+  archived = false,
   freshNotice,
   onJump,
   after,
@@ -146,6 +149,12 @@ export function BotChatComposer({
       }
       problem={problem}
     >
+      {/* There is no button that brings it back first (decision 0238). */}
+      {archived && (
+        <Text testID="bot-chat-archived" className="px-[18px] pt-[14px] text-body text-fg-muted">
+          Archived. Your next message brings it back.
+        </Text>
+      )}
       <ChatField
         inputRef={inputRef}
         value={draft}

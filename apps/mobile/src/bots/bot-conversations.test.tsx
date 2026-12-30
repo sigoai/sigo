@@ -1,0 +1,523 @@
+// The conversations of a Bot on the phone, from page to page (SIGO-1485): the real pages, the real navigation and the
+// real client, against a computer that keeps the conversations.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, Fragment, useLayoutEffect, useState, type ReactNode } from "react";
+import type { HeaderBarButtonItem } from "react-native-screens";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+import { openBotConversation } from "../mobile-navigation-bots.ts";
+import {
+  initialMobileNavigation,
+  openBotFromHome,
+  selectMobileTab,
+  type MobileNavigationState,
+} from "../mobile-navigation.ts";
+import { PageStack } from "../page-header/page-stack.tsx";
+import { barItem, headerSubviews, stackItemHeader, titleIn } from "../page-header/testing.ts";
+import { useMobileNavigationActions } from "../sigo-navigation-actions.ts";
+import { botDrafts } from "../terminal-drafts.ts";
+import { approvalCard, questionCard, sampleBot } from "../test/bot-chat.tsx";
+import { createBotComputer, sideConversation } from "../test/bot-computer.ts";
+import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
+
+vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
+vi.mock("react-native-svg", async () => (await import("../test/bot-chat.tsx")).svgMock());
+vi.mock("react-native-safe-area-context", async () =>
+  (await import("../test/bot-chat.tsx")).safeAreaMock(),
+);
+vi.mock("@expo/dom-webview", () => ({ DomWebView: "DomWebView" }));
+vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
+  (await import("../test/bot-chat.tsx")).flashListMock(),
+);
+vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
+vi.mock("../ui/index.ts", async () => ({
+  ...(await (await import("../test/bot-chat.tsx")).uiMock()),
+  Sheet: (await import("../ui/infra/sheet/Sheet.tsx")).Sheet,
+  SheetHeader: (await import("../ui/patterns/sheet-header/SheetHeader.tsx")).SheetHeader,
+  ContextMenu: (await import("../ui/patterns/context-menu/ContextMenu.tsx")).ContextMenu,
+  StatusDot: (await import("../ui/primitives/status-badge/StatusBadge.tsx")).StatusDot,
+}));
+vi.mock("./use-discovery-refresh.ts", () => ({
+  useDiscoveryRefreshOnForeground: () => undefined,
+}));
+vi.mock("./bot-lend-cards.tsx", () => ({
+  BotLendCards: () => null,
+  useBotLend: () => ({ proposal: undefined }),
+}));
+vi.mock("./connectors/use-connector-cards.tsx", () => ({
+  useConnectorCards: () => ({ render: () => null, sheet: null }),
+}));
+vi.mock("./bot-home.tsx", () => ({ BotHome: () => null }));
+vi.mock("./bot-model-section.tsx", () => ({
+  BotModelSection: "BotModelSection",
+  useCodingPlanSignIn: () => ({ pending: false, start: vi.fn() }),
+}));
+const place = vi.hoisted(() => ({ target: undefined as unknown }));
+vi.mock("./mobile-bot-target.ts", () => ({ mobileBotTarget: () => place.target }));
+vi.mock("./use-bot-local-tasks.ts", async () => {
+  const { noLocalTasks } = await import("../test/no-local-tasks.ts");
+  return { useBotLocalTasks: () => ({ ...noLocalTasks(), target: place.target }) };
+});
+
+const { BotChatScreen } = await import("./bot-chat-screen.tsx");
+const { BotConversationsScreen } = await import("./bot-conversations-screen.tsx");
+
+const bot = sampleBot({
+  environmentId: "env-mac",
+  lastMessagePreview: "It went from 1.2 s to 90 ms.",
+});
+const ref = { environmentId: "env-mac", botId: bot.id };
+const onBots = selectMobileTab(initialMobileNavigation(undefined), "bots");
+const NOW = 9000;
+
+type Computer = ReturnType<typeof createBotComputer>;
+type Root = ReturnType<typeof render>;
+
+interface Shown {
+  readonly nav: MobileNavigationState;
+  readonly back: () => void;
+}
+
+/** The pages of the stack, of which the last is on screen and the others stay mounted, as the shell does it. */
+function Phone({
+  start,
+  onShown,
+}: {
+  readonly start: MobileNavigationState;
+  readonly onShown: (shown: Shown) => void;
+}) {
+  const [nav, setNav] = useState(start);
+  const { botPages, popDetail } = useMobileNavigationActions({
+    setNav,
+    dismissOverlays: () => undefined,
+  });
+  useLayoutEffect(() => {
+    onShown({ nav, back: popDetail });
+  });
+  return nav.stack.map((entry, index) => {
+    const page = {
+      service: new URL("https://relay.example"),
+      environmentName: "MacBook",
+      online: true,
+      active: index === nav.stack.length - 1,
+      now: NOW,
+      ...ref,
+    };
+    const { key } = entry;
+    if (entry.kind === "bot-conversations")
+      return (
+        <PageStack key={key} screenId={key} header={{ title: "Conversations" }}>
+          <BotConversationsScreen
+            {...page}
+            onOpenMain={popDetail}
+            onOpen={(id) => botPages.open(ref, id)}
+            onNew={() => botPages.open(ref, NEW_BOT_CONVERSATION)}
+          />
+        </PageStack>
+      );
+    if (entry.kind !== "bot" && entry.kind !== "bot-conversation") return <Fragment key={key} />;
+    return (
+      <PageStack key={key} screenId={key} header={{ title: "Bot" }}>
+        <BotChatScreen
+          {...page}
+          conversation={entry.kind === "bot" ? undefined : entry.conversation}
+          conversationGone={entry.kind === "bot" ? entry.conversationGone : undefined}
+          decision={entry.decision}
+          routes={{
+            openList: botPages.openList,
+            opened: (id) => botPages.opened(key, id),
+            moveTo: (id) => botPages.moveTo(key, id),
+            gone: () => botPages.gone(key),
+            leave: () => botPages.leave(key),
+          }}
+          onOpenTerminal={vi.fn()}
+        />
+      </PageStack>
+    );
+  });
+}
+
+const settle = () =>
+  act(async () => {
+    for (let turn = 0; turn < 60; turn += 1) await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(50);
+  });
+
+async function phone(computer: Computer, start = openBotFromHome(onBots, { ref })) {
+  place.target = computer.target;
+  let seen: Shown = { nav: start, back: () => undefined };
+  const root = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <SheetPresenceProvider>
+        <Phone start={start} onShown={(shown) => (seen = shown)} />
+      </SheetPresenceProvider>
+    </QueryClientProvider>,
+  );
+  await settle();
+  const topKey = () => seen.nav.stack.at(-1)?.key ?? "";
+  /** The page that is on screen. */
+  const top = () => {
+    const [page] = root.container.queryAll(
+      (node) => node.type === "ScreenStackItem" && node.props.screenId === topKey(),
+    );
+    if (!page) throw new Error("No page is on screen.");
+    return { container: page } as unknown as Root;
+  };
+  return {
+    root,
+    top,
+    kinds: () => seen.nav.stack.map(({ kind }) => kind),
+    title() {
+      // At the left, beside the system back button (decision 0234).
+      const [left] = headerSubviews(
+        stackItemHeader(root.container, topKey()),
+        "ScreenStackHeaderLeftView",
+      );
+      return titleIn((left?.props as { children?: ReactNode } | undefined)?.children)?.title;
+    },
+    item: (label: string) => barItem(stackItemHeader(root.container, topKey()), label),
+    async tap(testID: string) {
+      act(() => byTestID(top(), testID).props.onPress());
+      await settle();
+    },
+    async pressLabel(label: string) {
+      await press(top(), label);
+      await settle();
+    },
+    async pressBar(item: HeaderBarButtonItem | undefined) {
+      if (item?.type !== "button") throw new Error("Not a button of the bar");
+      act(() => item.onPress());
+      await settle();
+    },
+    async back() {
+      act(() => seen.back());
+      await settle();
+    },
+    async write(text: string) {
+      act(() => void byTestID(top(), "chat-field-input").props.onChangeText(text));
+      await settle();
+    },
+    field: () => byTestID(top(), "chat-field-input").props,
+    rows: () =>
+      top()
+        .container.queryAll(
+          (node) =>
+            typeof node.props.testID === "string" &&
+            node.props.testID.startsWith("bot-conversation-row-") &&
+            typeof node.props.accessibilityLabel === "string",
+        )
+        .map((node) => node.props.accessibilityLabel as string),
+    /** The menu of the bar, whose last group is `Delete…`. */
+    menu(label = "Rename, archive or delete") {
+      const item = barItem(stackItemHeader(root.container, topKey()), label);
+      if (item?.type !== "menu") return undefined;
+      return item.menu.items.flatMap((entry) =>
+        entry.type === "submenu" ? entry.items : [entry],
+      ) as { readonly title: string; readonly onPress: () => void }[];
+    },
+    async choose(title: string) {
+      const row = this.menu()?.find((entry) => entry.title === title);
+      if (!row) throw new Error(`The menu has no ${title}`);
+      act(() => row.onPress());
+      await settle();
+    },
+  };
+}
+
+beforeEach(() => void vi.useFakeTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  botDrafts.clearAll();
+});
+
+const refunds = sideConversation("side_refunds", {
+  title: "Refunds after a partial capture",
+  lastActivityAt: 3000,
+});
+const coupons = sideConversation("side_coupons", {
+  title: "Coupon rounding",
+  lastActivityAt: 4000,
+  readSeq: 1,
+  unread: true,
+});
+const safari = sideConversation("side_safari", { title: "Safari 15 support", archivedAt: 2000 });
+
+it("lists Main first, the others by their last message, and marks the one that was not read until it is opened", async () => {
+  const computer = createBotComputer(bot, [refunds, coupons, safari]);
+  const app = await phone(computer);
+  expect(app.kinds()).toEqual(["bot"]);
+  const button = app.item("Conversations, 1 not read");
+  expect(button).toMatchObject({ badge: { value: "" } });
+
+  await app.pressBar(button);
+  expect(app.title()).toBe("Conversations");
+  expect(app.rows()).toEqual([
+    "Main conversation. It went from 1.2 s to 90 ms.",
+    "Coupon rounding. Done.. Not read",
+    "Refunds after a partial capture. Done.",
+  ]);
+  await app.tap("bot-archived-conversations");
+  expect(app.rows().at(-1)).toBe("Safari 15 support. Done.. Archived");
+
+  await app.tap("bot-conversation-row-side_coupons");
+  expect(app.title()).toBe("Coupon rounding");
+  expect(computer.asked("MarkBotRead")).toEqual([
+    { botId: "iris", conversationId: "side_coupons", readSeq: 2 },
+  ]);
+  await app.back();
+  expect(app.kinds()).toEqual(["bot", "bot-conversations"]);
+  expect(app.rows()).toContain("Coupon rounding. Done.");
+  await app.back();
+  expect(app.item("Conversations")).not.toHaveProperty("badge");
+});
+
+it("opens a conversation with its first message, and leaves none behind when nothing is sent", async () => {
+  const computer = createBotComputer(bot);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations"));
+  expect(textOf(app.top().container)).toContain(
+    "A new conversation keeps a subject apart. Iris still knows its rules and what it remembers.",
+  );
+  await app.tap("bot-new-conversation");
+  expect(app.title()).toBe("New conversation");
+  expect(textOf(app.top().container)).toContain("What is this one about?");
+  expect(app.menu()).toBeUndefined();
+  await app.back();
+  expect(computer.titles()).toEqual([""]);
+  expect(computer.asked("SendBotMessage")).toEqual([]);
+
+  await app.tap("bot-new-conversation");
+  await app.write("Can we drop Safari 15?");
+  await app.pressLabel("Send");
+  const [sent] = computer.asked("SendBotMessage");
+  expect(sent).toMatchObject({ opensConversation: true, text: "Can we drop Safari 15?" });
+  expect(sent?.["conversationId"]).toMatch(/^side_[0-9a-f-]{36}$/);
+  expect(app.title()).toBe("Can we drop Safari 15?");
+  expect(app.kinds()).toEqual(["bot", "bot-conversations", "bot-conversation"]);
+
+  act(() => void computer.says(String(sent?.["conversationId"]), "Yes, 5 of 100 use it."));
+  await settle();
+  expect(textOf(app.top().container)).toContain("Yes, 5 of 100 use it.");
+  // The next message goes to the same conversation.
+  await app.write("Then drop it.");
+  await app.pressLabel("Send");
+  expect(computer.asked("SendBotMessage")[1]).toEqual({
+    botId: "iris",
+    conversationId: sent?.["conversationId"],
+    text: "Then drop it.",
+    operationId: expect.any(String),
+    opensConversation: false,
+  });
+  await app.back();
+  expect(app.rows()).toHaveLength(2);
+});
+
+it("keeps what is typed while the first message is on its way, and gives the words back when it did not leave", async () => {
+  const computer = createBotComputer(bot);
+  const start = openBotConversation(openBotFromHome(onBots, { ref }), {
+    ref,
+    conversation: NEW_BOT_CONVERSATION,
+  });
+  const app = await phone(computer, start);
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  await app.write("退款怎么算?");
+  await app.pressLabel("Send");
+  expect(app.field().value).toBe("退款怎么算?");
+  expect(textOf(app.top().container)).toContain("Not sent.");
+  computer.failing.clear();
+
+  const release = computer.hold();
+  await app.pressLabel("Send");
+  await app.write("And two cards?");
+  release();
+  await settle();
+  // The same message, sent again, opens one conversation.
+  const [first, again] = computer.asked("SendBotMessage");
+  expect(again).toEqual(first);
+  expect(app.title()).toBe("退款怎么算?");
+  expect(app.field().value).toBe("And two cards?");
+});
+
+it("keeps a draft in each conversation", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  await app.write("To Main");
+  await app.pressBar(app.item("Conversations"));
+  await app.tap("bot-conversation-row-side_refunds");
+  expect(app.field().value).toBe("");
+  await app.write("About refunds");
+  await app.back();
+  await app.back();
+  expect(app.field().value).toBe("To Main");
+  await app.pressBar(app.item("Conversations"));
+  await app.tap("bot-conversation-row-side_refunds");
+  expect(app.field().value).toBe("About refunds");
+  // Another device deletes it, and its words go with it.
+  await app.back();
+  act(() => computer.remove("side_refunds"));
+  await settle();
+  const draft = { serviceOrigin: "https://relay.example", ...ref, conversationId: "side_refunds" };
+  expect(botDrafts.get(draft)).toBe("");
+});
+
+it("renames, and says why when the computer did not take the name", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  // Main cannot be renamed, archived or deleted.
+  expect(app.menu()).toBeUndefined();
+  await app.pressBar(app.item("Conversations"));
+  expect(byTestID(app.top(), "bot-conversation-row-iris").props).not.toHaveProperty("onLongPress");
+  await app.tap("bot-conversation-row-side_refunds");
+  expect(app.menu()?.map(({ title }) => title)).toEqual(["Rename…", "Archive", "Delete…"]);
+
+  await app.choose("Rename…");
+  expect(byTestID(app.top(), "bot-conversation-name").props.defaultValue).toBe(
+    "Refunds after a partial capture",
+  );
+  act(() => byTestID(app.top(), "bot-conversation-name").props.onChangeText(" 退款 "));
+  await app.tap("bot-conversation-save");
+  expect(computer.asked("RenameBotConversation")).toEqual([
+    { botId: "iris", conversationId: "side_refunds", title: "退款" },
+  ]);
+  expect(app.title()).toBe("退款");
+
+  computer.failing.set("RenameBotConversation", new Error("Away"));
+  await app.choose("Rename…");
+  act(() => byTestID(app.top(), "bot-conversation-name").props.onChangeText("Coupons"));
+  await app.tap("bot-conversation-save");
+  expect(app.title()).toBe("退款");
+  expect(textOf(app.top().container)).toContain("The computer did not reply. Try again.");
+});
+
+it("archives with one press, and the next message brings the conversation back", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations"));
+  act(() => byTestID(app.top(), "bot-conversation-row-side_refunds").props.onLongPress());
+  await settle();
+  await app.pressLabel("Archive");
+  expect(app.rows()).toHaveLength(1);
+  await app.tap("bot-archived-conversations");
+  await app.tap("bot-conversation-row-side_refunds");
+  expect(textOf(byTestID(app.top(), "bot-chat-archived"))).toBe(
+    "Archived. Your next message brings it back.",
+  );
+  expect(app.menu()?.map(({ title }) => title)).toEqual(["Rename…", "Delete…"]);
+  await app.write("One more thing");
+  await app.pressLabel("Send");
+  expect(shows(app.top(), "bot-chat-archived")).toBe(false);
+  await app.back();
+  expect(shows(app.top(), "bot-archived-conversations")).toBe(false);
+  expect(app.rows()).toHaveLength(2);
+});
+
+it("says what a deletion loses, deletes once it is confirmed, and goes back to the list", async () => {
+  const computer = createBotComputer(bot, [refunds, coupons]);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations, 1 not read"));
+  await app.tap("bot-conversation-row-side_refunds");
+  await app.choose("Delete…");
+  const sheet = () => textOf(byTestID(app.top(), "bot-conversation-delete-sheet"));
+  expect(sheet()).toContain("Delete “Refunds after a partial capture”?");
+  expect(sheet()).toContain(
+    "Its messages and the cards in it that you have not answered are deleted for good, but its Tasks stay.",
+  );
+  await app.pressLabel("Cancel");
+  expect(computer.asked("DeleteBotConversation")).toEqual([]);
+
+  computer.failing.set("DeleteBotConversation", new DaemonRpcError(StatusCode.INTERNAL, "", "No"));
+  await app.choose("Delete…");
+  await app.tap("bot-conversation-delete");
+  expect(sheet()).toContain("The computer could not do it. Try again.");
+  computer.failing.clear();
+  await app.tap("bot-conversation-delete");
+  expect(computer.asked("DeleteBotConversation").at(-1)).toEqual({
+    botId: "iris",
+    conversationId: "side_refunds",
+  });
+  expect(app.kinds()).toEqual(["bot", "bot-conversations"]);
+  expect(app.rows()).toHaveLength(2);
+});
+
+it("shows Main with a word about it when the open conversation is deleted on another device", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations"));
+  await app.tap("bot-conversation-row-side_refunds");
+  act(() => computer.remove("side_refunds"));
+  await settle();
+  expect(app.kinds()).toEqual(["bot"]);
+  expect(textOf(app.top().container)).toContain("The conversation in this link no longer exists.");
+});
+
+it("shows a card in its own conversation, and a link to it opens that conversation without reading Main", async () => {
+  const unreadMain = { ...bot, lastMessageSeq: 5, readSeq: 4, unread: true };
+  const computer = createBotComputer(
+    unreadMain,
+    [refunds],
+    [
+      questionCard("card-side", { conversationId: "side_refunds" }),
+      approvalCard("card-main", { conversationId: bot.ownerConversationId }),
+    ],
+  );
+  const linked = await phone(computer, openBotFromHome(onBots, { ref, decision: "card-side" }));
+  expect(linked.kinds()).toEqual(["bot-conversation"]);
+  expect(textOf(linked.top().container)).toContain("Also fix Chrome?");
+  expect(computer.asked("MarkBotRead")).toEqual([]);
+
+  const app = await phone(computer);
+  const main = textOf(app.top().container);
+  expect(main).toContain("Merge #12?");
+  expect(main).not.toContain("Also fix Chrome?");
+  await app.pressBar(app.item("Conversations"));
+  expect(app.rows()).toEqual([
+    expect.stringMatching(/^Main conversation\..*Needs you$/),
+    "Refunds after a partial capture. Done.. Needs you",
+  ]);
+});
+
+it("waits for the computer before it says that a pushed conversation does not exist", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const release = computer.hold();
+  const start = openBotConversation(onBots, { ref, conversation: "side_refunds", name: "Iris" });
+  const app = await phone(computer, start);
+  expect(app.kinds()).toEqual(["bot-conversation"]);
+  release();
+  await settle();
+  expect(app.title()).toBe("Refunds after a partial capture");
+  const gone = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_gone", name: "Iris" }),
+  );
+  expect(gone.kinds()).toEqual(["bot"]);
+});
+
+it("says under a message what it waits for, until its turn runs", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
+  computer.update("side_refunds", {
+    waitingTurn: { turnId: "turn-9", busyOwnerConversations: 3, busyOutsideConversations: 0 },
+  });
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  expect(textOf(byTestID(app.top(), "bot-turn-waits"))).toBe(
+    "Iris is busy in three other conversations. It answers here when one of them is done.",
+  );
+  act(() => void computer.update("side_refunds", { waitingTurn: undefined }));
+  await settle();
+  expect(shows(app.top(), "bot-turn-waits")).toBe(false);
+});

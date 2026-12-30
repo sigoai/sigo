@@ -1,4 +1,5 @@
 // Mobile detail content: Bot, terminal and Changes pages for the phone stack and the column of what is open.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import {
   sameTerminalReference,
   type InboxEntry,
@@ -8,8 +9,9 @@ import { lazy, Suspense, use } from "react";
 
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import { showComputer } from "./inbox/terminals-space-store.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
-import { BotDetailScreenHost } from "./sigo-detail-pages.tsx";
+import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
+import { BotConversationsScreenHost, BotDetailScreenHost } from "./sigo-detail-pages.tsx";
+import type { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -42,6 +44,7 @@ export interface DetailContentProps {
       place?: TerminalPlace,
     ) => void;
   };
+  readonly botPages: ReturnType<typeof useMobileNavigationActions>["botPages"];
   readonly onOpenBot: (id: string, environmentId: string) => void;
   /** Opens the agent that waits next. */
   readonly onNext: (entry: InboxEntry) => void;
@@ -68,6 +71,7 @@ export function DetailContent(props: DetailContentProps) {
     onPopDetail,
     onGoToInbox,
     terminalDetails,
+    botPages,
     onNext,
     onOpenBotTerminal,
     onViewing,
@@ -87,20 +91,42 @@ export function DetailContent(props: DetailContentProps) {
       </Suspense>
     ) : null;
   }
-  if (entry.kind === "bot") {
+  if (isBotPage(entry)) {
     if (!service) return null;
+    const { ref, key } = entry;
+    const page = {
+      service,
+      environmentId: ref.environmentId,
+      botId: ref.botId,
+      active: foregroundActive && entryVisible,
+      now,
+    };
+    if (entry.kind === "bot-conversations")
+      return (
+        <BotConversationsScreenHost
+          {...page}
+          onOpenMain={onPopDetail}
+          onOpen={(conversation) => botPages.open(ref, conversation)}
+          onNew={() => botPages.open(ref, NEW_BOT_CONVERSATION)}
+        />
+      );
     return (
       <BotDetailScreenHost
-        service={service}
-        environmentId={entry.ref.environmentId}
-        botId={entry.ref.botId}
-        initialOutside={entry.ref.outsideId}
+        {...page}
+        {...(entry.kind === "bot"
+          ? { initialOutside: ref.outsideId, conversationGone: entry.conversationGone }
+          : { conversation: entry.conversation })}
+        routes={{
+          openList: botPages.openList,
+          opened: (conversation) => botPages.opened(key, conversation),
+          moveTo: (conversation) => botPages.moveTo(key, conversation),
+          gone: () => botPages.gone(key),
+          leave: () => botPages.leave(key),
+        }}
         decision={entry.decision}
         botName={entry.name}
-        active={foregroundActive && entryVisible}
-        now={now}
         onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
-        onOpenBot={(id) => props.onOpenBot(id, entry.ref.environmentId)}
+        onOpenBot={(id) => props.onOpenBot(id, ref.environmentId)}
         onDeleted={onPopDetail}
         onHome={split ? undefined : onGoToInbox}
         onNext={onNext}

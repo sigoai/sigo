@@ -1,6 +1,7 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
+  waitingMessageId,
   type ActiveBotTurn,
   type BotActivityEntry,
   type BotConversationItem,
@@ -18,7 +19,7 @@ import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
-import { BotTurnWaits, waitingMessageId } from "./bot-turn-waits.tsx";
+import { BotTurnWaits } from "./bot-turn-waits.tsx";
 
 interface BotChatTimelineProps {
   /** The result that a link led to. */

@@ -98,13 +98,13 @@ export function projectBotConversation(
 
 /**
  * The list of conversations while the stream is away: what the saved snapshot lists, or, for a
- * read from the computer, what the stream last said.
+ * read from the computer, what a stream last said, on this page or on another page of the Bot.
  */
 function awayConversationList(
   read: BotConversationRead,
   last: readonly BotConversationSummary[],
 ): readonly BotConversationSummary[] {
-  if (read.source !== "snapshot") return last;
+  if (read.source !== "snapshot") return read.conversationList ?? last;
   return [
     mainConversationSummary(read.snapshot.bot),
     ...read.snapshot.sideConversations.map(

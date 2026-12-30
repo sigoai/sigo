@@ -30,9 +30,12 @@ it("preserves the opaque decision from a linked service across a signed-out laun
     ref: { environmentId: "01234567-89ab-cdef-0123-456789abcdef", botId: "iris" },
     decision: "task:t1:request:Q +&#/雪",
   });
+  // The address may carry more (SIGO-1479), and nothing in it chooses another service.
+  expect(
+    resolveMobileLaunch(href + "&service=https://elsewhere.example", false, service).destination,
+  ).toEqual(resolveMobileLaunch(href, false, service).destination);
   for (const invalid of [
     href + "&decision=another",
-    href + "&service=https://elsewhere.example",
     href + "#extra",
     href.replace("https:", "http:"),
     href.replace("https://", "https://user@"),

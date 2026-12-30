@@ -1,6 +1,8 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem } from "@sigo/bots/contract";
 import { DOMAIN_CODES, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { AccessibilityInfo } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +11,13 @@ import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, native, sampleBot, type FakeConversation } from "../test/bot-chat.tsx";
+import {
+  botConversation,
+  native,
+  sampleBot,
+  type FakeConversation,
+  botRoutes,
+} from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
@@ -73,22 +81,26 @@ afterEach(() => {
 
 type Props = Parameters<typeof BotChatScreen>[0];
 
+const queries = createTestQueryClient();
 const chat = (props: Partial<Props> = {}) => (
-  <SheetPresenceProvider>
-    <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-      <BotChatScreen
-        service={new URL("https://relay.example")}
-        environmentId="env-mac"
-        environmentName="MacBook"
-        online
-        botId="iris"
-        active
-        now={3000}
-        onOpenTerminal={vi.fn()}
-        {...props}
-      />
-    </PageStack>
-  </SheetPresenceProvider>
+  <QueryClientProvider client={queries}>
+    <SheetPresenceProvider>
+      <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-mac"
+          environmentName="MacBook"
+          online
+          botId="iris"
+          active
+          now={3000}
+          routes={botRoutes()}
+          onOpenTerminal={vi.fn()}
+          {...props}
+        />
+      </PageStack>
+    </SheetPresenceProvider>
+  </QueryClientProvider>
 );
 
 /** Opens the chat; `show` draws what the conversation became. */
@@ -540,8 +552,6 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
   });
 });
 it("opens the matching Routine report from a push even when Main is empty", async () => {
-  const { createTestQueryClient } = await import("@sigo/state/testing");
-  const { QueryClientProvider } = await import("@tanstack/react-query");
   const { createFakeRpcClient } = await import("@sigo/daemon-protocol/testing");
   const { outsideTarget } = await import("../test/bot-outside.ts");
   const call = vi.fn(() => ({ items: [] }));

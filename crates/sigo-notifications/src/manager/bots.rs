@@ -111,6 +111,7 @@ impl NotificationsManager {
                 environment_id: alert.environment_id.clone(),
                 bot_id: alert.bot_id.clone(),
                 bot_name: alert.bot_name.clone(),
+                conversation_id: alert.conversation_id.clone(),
                 card_id: alert.card_id.clone(),
                 card_version: alert.card_version,
                 task_id: alert.task_id.clone(),

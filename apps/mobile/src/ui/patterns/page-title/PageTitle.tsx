@@ -11,12 +11,14 @@ import { useColumnWidth } from "../../foundation/columnWidth.ts";
  * end in dots: iOS takes it away and folds the other button into its own More button.
  */
 const OTHER_BUTTONS = 160;
+const BUTTON = 44;
 
 export function PageTitle({
   mark,
   title,
   subtitle,
   onPress,
+  buttons = 1,
   testID,
 }: {
   /** 28 px: the logo of the agent, or the dots of the Bot. */
@@ -25,6 +27,8 @@ export function PageTitle({
   readonly subtitle?: string | undefined;
   /** What a tap on the name opens, such as the other terminals beside this one. */
   readonly onPress?: (() => void) | undefined;
+  /** How many buttons stand at the right end of the bar. */
+  readonly buttons?: 1 | 2;
   readonly testID?: string;
 }) {
   const android = useMobilePlatform() === "android";
@@ -36,7 +40,7 @@ export function PageTitle({
       accessibilityLabel={label}
       disabled={!onPress}
       className={`h-[44px] flex-row items-center active:opacity-60 ${android ? "gap-[12px]" : "gap-[10px]"}`}
-      style={{ maxWidth: width - OTHER_BUTTONS }}
+      style={{ maxWidth: width - OTHER_BUTTONS - (buttons - 1) * BUTTON }}
       {...(onPress && { onPress })}
       {...(testID !== undefined && { testID })}
     >

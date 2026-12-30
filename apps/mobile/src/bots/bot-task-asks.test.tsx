@@ -9,7 +9,7 @@ import { act } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, localTask } from "../test/bot-chat.tsx";
+import { botConversation, localTask, botRoutes } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
@@ -129,6 +129,7 @@ async function open(tasks: readonly LocalTask[]) {
           botId="iris"
           active
           now={62_000}
+          routes={botRoutes()}
           onOpenTerminal={onOpenTerminal}
         />
       </SheetPresenceProvider>

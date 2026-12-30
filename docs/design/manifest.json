@@ -7399,14 +7399,6 @@
           "state": {
             "state": "guardrail"
           },
-          "what": "The bar has one button, and none for the conversations of the Bot",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
-          "ticket": "SIGO-1485"
-        },
-        {
-          "state": {
-            "state": "guardrail"
-          },
           "what": "The message field has no plus for a picture, and the microphone is held while the person speaks",
           "reason": "A Bot takes no pictures yet. Hold to talk is design decision 0053, and 0234 only moves the microphone."
         }
@@ -7696,17 +7688,7 @@
         "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
       },
       "status": "partial",
-      "fixture": "manual:verify-mobile",
-      "exceptions": [
-        {
-          "state": {
-            "state": "guardrail"
-          },
-          "what": "The bar has one button, and none for the conversations of the Bot",
-          "reason": "The list of a Bot's conversations is not built yet (decision 0238)",
-          "ticket": "SIGO-1485"
-        }
-      ]
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "IOSBotChat",
@@ -17813,11 +17795,24 @@
       "board": "BotBlocks",
       "state": {
         "platform": "ios",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|waitsTurn"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "ios",
+        "block": "waitsTurn"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
@@ -17881,11 +17876,24 @@
       "board": "BotBlocks",
       "state": {
         "platform": "android",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|waitsTurn"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "android",
+        "block": "waitsTurn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-timeline.tsx#BotChatTimeline"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
     },
     {
       "board": "IOSBotChat",
@@ -18974,7 +18982,16 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideDelete"
+          },
+          "what": "The dialog has the compact confirm size and a filled Cancel",
+          "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -19134,7 +19151,16 @@
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/bot-conversations.spec.ts#a delete asks first and says what is lost and what stays, then the conversation is gone with its card and its draft"
+      "fixture": "e2e:tooling/tests/bot-conversations.spec.ts#a delete asks first and says what is lost and what stays, then the conversation is gone with its card and its draft",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideDelete"
+          },
+          "what": "The dialog has the compact confirm size and a filled Cancel",
+          "reason": "It is the shared COMPACT_CONFIRM_CLASS of every question in the Web workbench"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -19204,21 +19230,148 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "unread|conversationsOne|conversations|conversationsUnread|conversationsArchived|conversationsMenu|new|side|sideWaits|sideArchived|sideMenu|sideRename|sideDelete"
+        "state": "unread"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "unread"
+          },
+          "what": "The dot of the button is about twice as wide as on the board, and before iOS 26 there is none; the label says how many are not read",
+          "reason": "The system draws the dot of a bar button as its own badge, which begins with iOS 26"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "conversationsOne|conversations|conversationsUnread|conversationsArchived|conversationsMenu"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-conversations-screen.tsx#BotConversationsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "new|side|sideWaits|sideArchived"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "sideMenu|sideRename|sideDelete"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-conversation-changes.tsx#useBotConversationMenu"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideRename|sideDelete"
+          },
+          "what": "The sheet has the centered title bar of the app, and Delete has its question under that bar",
+          "reason": "SheetHeader is shared by all sheets"
+        }
+      ]
     },
     {
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "unread|conversationsOne|conversations|conversationsUnread|conversationsArchived|conversationsMenu|new|side|sideWaits|sideArchived|sideMenu|sideRename|sideDelete"
+        "state": "unread"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "conversationsOne|conversations|conversationsUnread|conversationsArchived|conversationsMenu"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-conversations-screen.tsx#BotConversationsScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "conversationsMenu"
+          },
+          "what": "The long press opens a sheet with the three choices, with no lifted row and no icons",
+          "reason": "ContextMenu opens a ChoiceSheet on Android, for every long press in the app"
+        }
+      ]
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "new|side|sideWaits|sideArchived"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "sideMenu|sideRename|sideDelete"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-conversation-changes.tsx#useBotConversationMenu"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sideRename|sideDelete"
+          },
+          "what": "The sheet has the centered title bar of the app, and Delete has its question under that bar",
+          "reason": "SheetHeader is shared by all sheets"
+        },
+        {
+          "state": {
+            "state": "sideMenu"
+          },
+          "what": "The menu is a sheet with the three choices, without icons",
+          "reason": "Every menu of a bar is a ChoiceSheet on Android"
+        }
+      ]
     }
   ]
 }
