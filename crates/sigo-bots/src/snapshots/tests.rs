@@ -1216,7 +1216,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         })
         .await
         .unwrap_err();
-    assert_eq!(refused.status_code(), sigo_rpc::StatusCode::InvalidArgument);
+    assert_eq!(refused.status_code(), sigo_rpc::StatusCode::NotFound);
     request.bot_id = target.create_bot().await.to_string();
     assert!(target.bots.get_bot_conversation(&request).await.is_err());
     bundle["core"]["outsideConversations"][0]["context"]["tainted"] = json!(false);
