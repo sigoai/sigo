@@ -205,11 +205,13 @@ async fn this_computer_is_listed_while_the_service_never_answers() {
         window: WindowDemand::new(true),
     });
     let shutdown = CancellationToken::new();
+    let port = Arc::clone(&service);
+    let relay = Arc::clone(&service);
     let manager = ComputersManager::new(
         tokio::runtime::Handle::current(),
         &shutdown,
-        service.clone(),
-        Arc::new(DesktopRelay::new(service.clone(), "Mac".into())),
+        port,
+        Arc::new(DesktopRelay::new(relay, "Mac".into())),
         false,
     );
     let mut snapshots = manager.subscribe();

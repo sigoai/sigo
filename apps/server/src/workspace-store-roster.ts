@@ -8,6 +8,18 @@ import {
 import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
+import { workspaceIdOf, type GrantNamespace } from "./workspace-admission.ts";
+
+export async function readVerifiedRoster(
+  ctx: DurableObjectState,
+  grants: GrantNamespace,
+  id: string,
+) {
+  if (workspaceIdOf(ctx.id.name ?? "") !== id) throw new Error("Wrong Workspace identity");
+  const proof = await grants.getByName(id).roster(id);
+  if (!proof) throw new WorkspaceStoreError("NOT_FOUND", "Workspace grants unavailable.");
+  return proof;
+}
 
 /** The push can supply display names. Only verified grants supply roles and membership. */
 export async function applyVerifiedRoster(
@@ -107,7 +119,7 @@ export async function installCandidateRoster(
   });
 }
 
-export async function verifiedCandidate(
+export async function assertRecoveryCandidate(
   ctx: DurableObjectState,
   operationId: string,
   digest: string,
@@ -116,9 +128,10 @@ export async function verifiedCandidate(
   const marker = await ctx.storage.get<{ operationId: string; digest: string }>(
     "verified-candidate",
   );
-  return (
-    marker?.operationId === operationId &&
-    marker.digest === digest &&
-    ctx.id.name?.startsWith(id + "~")
-  );
+  if (
+    marker?.operationId !== operationId ||
+    marker.digest !== digest ||
+    !ctx.id.name?.startsWith(id + "~")
+  )
+    throw new Error("Unverified candidate");
 }

@@ -8,11 +8,10 @@ import process from "node:process";
 import { createTestAccount } from "../../../../apps/server/test/accounts.ts";
 import { fakeGitHub } from "../../../../apps/server/test/fake-github.ts";
 import { startService } from "../../../../apps/server/test/service.ts";
+import { initialWorkspaceSyncRequest } from "../../../../apps/server/test/workspace-sync-request.ts";
 import { createdPersonalAccessTokenSchema } from "../../../../contexts/accounts/src/contract.ts";
 import { CREATE_DOCUMENT_MUTATION } from "../../../../contexts/documents/src/contract.ts";
 import {
-  WORKSPACE_SYNC_CONTRACT_HEADER,
-  WORKSPACE_SYNC_CONTRACT_VERSION,
   WORKSPACES_PATH,
   workspaceSchema,
   workspaceSyncRpcBasePath,
@@ -91,21 +90,17 @@ try {
   const workspace = workspaceSchema.parse(await wsRes.json());
 
   const documentId = randomUUID();
-  const docRes = await service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/mutate`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${account.sessionToken}`,
-      "Content-Type": "application/json",
-      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-    },
-    body: JSON.stringify({
-      json: {
+  const docRes = await service.fetch(
+    `${workspaceSyncRpcBasePath(workspace.id)}/mutate`,
+    initialWorkspaceSyncRequest(
+      { Authorization: `Bearer ${account.sessionToken}` },
+      {
         mutationId: randomUUID(),
         type: CREATE_DOCUMENT_MUTATION,
         payload: { id: documentId, title: "Contract Spec" },
       },
-    }),
-  });
+    ),
+  );
   if (docRes.status !== 200) {
     throw new Error(`Failed to create Document: HTTP ${docRes.status} ${await docRes.text()}`);
   }
