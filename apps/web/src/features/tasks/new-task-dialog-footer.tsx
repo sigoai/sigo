@@ -5,6 +5,7 @@ import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
 
 export function NewTaskDialogFooter({
   justCreatedTitle,
+  saveFailed,
   draftRestored,
   createMore,
   canSubmit,
@@ -14,6 +15,7 @@ export function NewTaskDialogFooter({
   onCreateMoreChange,
 }: {
   readonly justCreatedTitle: string | null;
+  readonly saveFailed: boolean;
   readonly draftRestored: boolean;
   readonly createMore: boolean;
   readonly canSubmit: boolean;
@@ -25,7 +27,11 @@ export function NewTaskDialogFooter({
   const submitKeyHint = isAppleTaskKeyboard ? "\u2318\u21B5" : "Ctrl\u21B5";
   return (
     <div className="flex items-center gap-2 border-t border-line-hair px-4 py-2.5 pb-3.5">
-      {justCreatedTitle !== null ? (
+      {saveFailed ? (
+        <span role="alert" className="text-label text-danger">
+          Could not save the description. Try again.
+        </span>
+      ) : justCreatedTitle !== null ? (
         <span
           role="status"
           className="inline-flex min-w-0 items-center gap-1.5 text-label text-fg-muted"

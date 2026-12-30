@@ -14,7 +14,7 @@ import {
 } from "@sigo/workspaces/contract";
 import { useState } from "react";
 
-import { NewTaskDialog, type NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { SubTaskComposer } from "./sub-task-composer.tsx";
 import type { SelectedPastedSubTask } from "./sub-task-paste.ts";
 import {
@@ -25,6 +25,7 @@ import {
   type NewTaskDraft,
 } from "./task-draft-storage.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import type { NewTaskSubmit } from "./use-task-submission.ts";
 
 export function SubTaskCreation({
   parent,
@@ -56,7 +57,7 @@ export function SubTaskCreation({
   readonly composerOpen: boolean;
   readonly onComposerOpenChange: (open: boolean) => void;
   readonly onReturnFocus: () => void;
-  readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onCreate: NewTaskSubmit;
   readonly onCreateBatch: (input: CreateTasksOptimisticallyInput) => void;
   readonly onExpandRows: (ids: readonly string[]) => void;
   readonly getToken?: (() => Promise<string>) | undefined;
@@ -71,8 +72,7 @@ export function SubTaskCreation({
     writeNewTaskDraft(serviceOrigin, workspace.id, draft, parent.id);
   }
 
-  function create(draft: NewTaskSubmitPayload) {
-    onCreate(draft);
+  function clearDraft() {
     clearNewTaskDraft(serviceOrigin, workspace.id, parent.id);
   }
 
@@ -115,7 +115,8 @@ export function SubTaskCreation({
           statuses={statuses}
           members={members}
           onDraftChange={saveDraft}
-          onCreate={(draft) => create({ ...draft, parentTaskId: parent.id })}
+          onCreate={(draft, signal) => onCreate({ ...draft, parentTaskId: parent.id }, signal)}
+          onCreated={clearDraft}
           onCreateBatch={createBatch}
           onClose={() => {
             onComposerOpenChange(false);
@@ -144,7 +145,7 @@ export function SubTaskCreation({
           projects={projects}
           initialParent={parent}
           initialDraftOverride={dialogDraft}
-          onCreate={create}
+          onCreate={onCreate}
           labels={labels}
           getToken={getToken}
         />

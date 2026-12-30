@@ -346,8 +346,7 @@ export function WorkspaceTaskCapture() {
     newTaskInitialProjectId,
     setNewTaskOpen,
     getAuthToken,
-    createTask,
-    queueNewTaskCollabSync,
+    createTaskFromDraft,
   } = useWorkspaceTasksSession();
   const statuses = useWorkspaceTaskStatuses(session);
   const { items } = useWorkspaceProjects(session);
@@ -366,22 +365,7 @@ export function WorkspaceTaskCapture() {
       labels={labels}
       initialTitle={newTaskInitialTitle}
       initialProjectId={newTaskInitialProjectId}
-      onCreate={(payload) => {
-        // ADR-0060 stores client descriptions in Yjs and sends them to CollabRoom after confirmation.
-        const handle = createTask({
-          title: payload.title,
-          statusId: payload.statusId,
-          priority: payload.priority,
-          assignee: payload.assignee,
-          dueDate: payload.dueDate,
-          projectId: payload.projectId,
-          labelIds: payload.labelIds,
-          restoreLabelIds: payload.restoreLabelIds,
-        });
-        if (payload.description.trim().length > 0) {
-          void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);
-        }
-      }}
+      onCreate={createTaskFromDraft}
     />
   );
 }
