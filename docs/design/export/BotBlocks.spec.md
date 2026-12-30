@@ -25,9 +25,11 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | desktop | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | desktop | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | desktop | not-started | 0 |
+| platform=desk, block=waitsTurn | desktop | partial | 0 |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | web | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | web | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | web | not-started | 0 |
+| platform=desk, block=waitsTurn | web | partial | 0 |
 | platform=ios, block=tasks / task / taskWaits / taskAgain / tasksStuck | ios | partial | 1 |
 | platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | ios | not-started | 0 |
 | platform=android, block=tasks / task / taskWaits / taskAgain / tasksStuck | android | partial | 1 |

@@ -176,6 +176,8 @@ export function useBotPageConversation(
     owner,
     /** The cards of the Side conversation that is open. */
     sideCards: side ? cardsOf(side.id) : [],
+    /** What the turn of the open Side conversation waits for, as long as the computer says so. */
+    waits: online ? side?.summary?.waitingTurn : undefined,
     /** Which draft the message field holds: none names the one of the Main conversation. */
     draftOf: side?.id ?? (open?.kind === "new" ? NEW_BOT_CONVERSATION : undefined),
     list: botConversationListView(list, {

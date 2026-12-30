@@ -338,6 +338,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               linked={linked?.key}
               items={items}
               activeTurn={activeTurn}
+              waits={thread.waits}
               conversation={conversation}
               bot={bot}
               cardsById={cardsById}
