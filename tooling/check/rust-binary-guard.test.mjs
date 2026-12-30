@@ -165,7 +165,31 @@ test("a file that is neither Mach-O nor ELF fails", () => {
 const BLOAT_REPORT = 'echo " 12.3%  4.5MiB sigo_daemon"';
 const BLOAT_COMMAND = "bloat --profile bloat --locked -p sigo --crates -n 20";
 
-test("the size budget admits exactly 20 MiB and rejects one more byte", () => {
+test("Linux admits 21 MiB, warns from 20.5 MiB and rejects one more byte", () => {
+  const linux = (size) =>
+    sandbox({ magic: ELF, outputs: "linux-static", size, cargo: BLOAT_REPORT });
+  const measured = linux(21_217_504).run();
+  assert.equal(measured.status, 0, measured.output);
+  assert.doesNotMatch(measured.output, /WARN/);
+
+  const warning = linux(21_495_808);
+  const reached = warning.run();
+  assert.equal(reached.status, 0, reached.output);
+  assert.match(reached.output, /WARN: 512 KiB left of the 21 MiB size budget/);
+  assert.deepEqual(warning.cargoCalls(), []);
+
+  const exact = linux(22_020_096).run();
+  assert.equal(exact.status, 0, exact.output);
+  assert.match(exact.output, /Size: 21\.00 MiB \(22020096 bytes\); budget 21 MiB/);
+
+  const over = linux(22_020_097);
+  const failed = over.run();
+  assert.equal(failed.status, 1, failed.output);
+  assert.match(failed.output, /FAIL: 22020097 bytes exceeds the 21 MiB size budget/);
+  assert.deepEqual(over.cargoCalls(), [BLOAT_COMMAND]);
+});
+
+test("the macOS budget admits exactly 20 MiB and rejects one more byte", () => {
   const atBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET, cargo: BLOAT_REPORT }).run();
   assert.equal(atBudget.status, 0, atBudget.output);
   assert.match(atBudget.output, /Size: 20\.00 MiB \(20971520 bytes\)/);
@@ -178,7 +202,7 @@ test("the size budget admits exactly 20 MiB and rejects one more byte", () => {
   assert.deepEqual(overBudget.cargoCalls(), [BLOAT_COMMAND]);
 });
 
-test("the 19.5 MiB watermark warns without the second build of cargo bloat", () => {
+test("the macOS 19.5 MiB watermark warns without the second build of cargo bloat", () => {
   const below = macos(SYSTEM_LIBRARIES, { size: WATERMARK - 1 }).run();
   assert.equal(below.status, 0, below.output);
   assert.doesNotMatch(below.output, /WARN/);
