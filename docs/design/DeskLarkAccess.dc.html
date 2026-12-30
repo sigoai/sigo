@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Lark and Workspace access</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="./sigo-desk.css">
+<link rel="stylesheet" href="./sigo-ios.css">
+<link rel="stylesheet" href="./sigo-android.css">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+.access{position:relative;display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:900px;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.access *{box-sizing:border-box}
+.access h1,.access p{margin:0;text-wrap:balance}
+.access h1{font-size:17px;line-height:24px;font-weight:600}
+.access p{margin-top:6px;color:var(--fg-muted)}
+.access .problem{color:var(--danger);margin-top:16px}
+.access button{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 14px;border:none;border-radius:999px;background:none;color:var(--fg-muted);font:inherit;font-weight:500}
+.access button:focus-visible{outline:2px solid var(--line-focus)}
+.access .primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.access .primary[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.access .actions{display:flex;gap:8px;justify-content:center;margin-top:20px}
+.access .behind{position:absolute;inset:0;overflow:hidden}
+.access .pane{position:absolute;inset:8px 8px 8px 264px;display:flex;flex-direction:column;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.access header{height:44px;display:flex;align-items:center;gap:8px;padding:0 14px;font-size:14px;font-weight:600}
+.access .center{margin:auto;padding:0 20px 72px;text-align:center;width:100%;max-width:400px}
+.access .join .pane{left:8px}
+.access .join h1{font-size:24px;line-height:32px}
+.access .join .center{font-size:14px;line-height:21px}
+.access .join .actions{flex-direction:column;margin-top:28px}
+.access .join button{height:40px}
+.access .notice{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;padding:12px 12px 12px 18px;background:var(--surface-popover);color:var(--fg-on-popover);box-shadow:var(--elevation-overlay);border-radius:var(--radius-panel)}
+.access .notice p{margin:2px 0 0;font-size:12px;line-height:16px}
+.access .notice button{white-space:nowrap;color:var(--fg-on-popover);text-decoration:underline;text-underline-offset:3px}
+.access.mobile{width:390px;height:844px;font:17px/22px -apple-system,'SF Pro Text',Inter,system-ui,sans-serif;background:var(--surface-canvas)}
+.access.mobile main::before{content:"";position:absolute;inset:0;background:var(--fill-scrim)}
+.access.mobile .pane,.access.mobile .join .pane{inset:auto 0 0;background:var(--surface-modal);border-radius:34px 34px 0 0;box-shadow:none;padding:8px 20px 34px}
+.access.mobile .pane::before{content:"";width:36px;height:5px;border-radius:999px;background:var(--fill-strong);align-self:center}
+.access.mobile header{height:auto;padding:12px 0 0;align-items:flex-start;justify-content:space-between}
+.access.mobile h1,.access.mobile .join h1{font-size:28px;line-height:34px;font-weight:700;padding-top:5px}
+.access.mobile .close{flex:none;width:44px;height:44px;padding:0;color:var(--fg);background:var(--fill-strong)}
+.access.mobile .center,.access.mobile .join .center{padding:0;text-align:left;font-size:17px;line-height:22px}
+.access.mobile .actions{flex-direction:column;margin-top:28px}
+.access.mobile .actions button{height:50px;font-weight:600}
+.access.mobile .problem{font-size:15px;line-height:20px}
+.access.android{font-family:Roboto,system-ui,sans-serif}
+.access.android .pane,.access.android .join .pane{border-radius:24px 24px 0 0;padding-bottom:24px}
+.access.android .actions button,.access.android .close{height:48px}
+.access.android .close{width:48px}
+.access.mobile .notice{display:block;inset:auto 16px 32px;transform:none;padding:18px 20px;background:var(--surface-card);color:var(--fg);border-radius:26px}
+.access.mobile .notice p{font-size:15px;line-height:20px;margin-top:6px}
+.access.mobile .notice button{width:100%;margin-top:16px;height:50px;background:var(--fill-primary);color:var(--fg-on-primary);text-decoration:none}
+.access.android .notice button{height:48px}
+</style>
+</helmet>
+<!-- A reminder stays while access is open. At the deadline, the Workspace view gives way to the recovery page.
+     An invitation opens in the browser on Desktop. The phone opens the same question in a sheet. -->
+<div class="access {{themeClass}} {{layout}}">
+  <sc-if value="{{mobile}}" hint-placeholder-val="{{ false }}">
+    <div class="behind" aria-hidden="true"><dc-import name="PhoneTerminals" theme="{{theme}}" platform="{{platform}}" state="open" hint-size="390px,844px"></dc-import></div>
+  </sc-if>
+  <sc-if value="{{shell}}" hint-placeholder-val="{{ true }}">
+    <div class="behind" aria-hidden="true"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" workspaces="shared" workspaces-active="true" hint-size="1440px,900px"></dc-import></div>
+    <div aria-hidden="true" style="position:absolute;inset:0 0 0 264px;background:var(--surface-ground)"></div>
+  </sc-if>
+  <sc-if value="{{workbench}}" hint-placeholder-val="{{ false }}">
+    <div class="behind" aria-hidden="true"><dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="1440px,900px"></dc-import></div>
+  </sc-if>
+  <sc-if value="{{notice}}" hint-placeholder-val="{{ false }}">
+    <aside class="notice" role="status">
+      <div><strong>{{title}}</strong><p>{{body}}</p></div>
+      <button type="button">{{action}}</button>
+    </aside>
+  </sc-if>
+  <sc-if value="{{page}}" hint-placeholder-val="{{ true }}">
+    <main class="{{kind}}">
+      <section class="pane" role="{{role}}" aria-modal="{{mobile}}" aria-label="{{title}}">
+        <sc-if value="{{desktop}}" hint-placeholder-val="{{ true }}"><header>{{place}}</header></sc-if>
+        <sc-if value="{{mobile}}" hint-placeholder-val="{{ false }}">
+          <header>
+            <h1>{{title}}</h1>
+            <button type="button" class="close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
+          </header>
+        </sc-if>
+        <div class="center">
+          <sc-if value="{{desktop}}" hint-placeholder-val="{{ true }}"><h1>{{title}}</h1></sc-if>
+          <p>{{body}}</p>
+          <sc-if value="{{detail}}" hint-placeholder-val="{{ false }}"><p>{{detail}}</p></sc-if>
+          <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" class="problem">{{problem}}</p></sc-if>
+          <div class="actions">
+            <button type="button" class="primary" aria-disabled="{{busy}}">{{action}}</button>
+            <sc-if value="{{second}}" hint-placeholder-val="{{ true }}"><button type="button">{{second}}</button></sc-if>
+          </div>
+        </div>
+      </section>
+    </main>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["light","dark"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["reminder","deadline","paused","checking","slow","cancelled","failed","offline","restored","invitation","link","guest","ask","verified","requesting","requested","requestFailed","automatic","joining","joined","expired","wrongCompany","removalNotice","removed"],"default":"reminder"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const platform = this.props.platform ?? 'desktop';
+    const state = this.props.state ?? 'reminder';
+    const mobile = platform === 'ios' || platform === 'android';
+    const notice = ['reminder', 'deadline', 'restored', 'removalNotice', 'removed', 'joined'].includes(state);
+    const join = ['invitation', 'link', 'guest', 'ask', 'verified', 'requesting', 'requested', 'requestFailed', 'automatic', 'joining', 'expired', 'wrongCompany'].includes(state);
+    const verify = 'Continue with Lark';
+    const paused = {
+      title: 'Your access to Payments is paused',
+      body: 'You missed the Dec 30, 9:41 AM deadline. Verify with Acme in Lark to get back in.',
+      detail: 'Your Tasks and history stay. Your agents keep working but cannot write to Payments.',
+      action: verify,
+      second: mobile ? '' : 'Go to Workspaces'
+    };
+    const invitation = {
+      title: 'Join Payments?',
+      body: 'Leen invited you as a Member. Verify with Acme in Lark to join.',
+      detail: 'You will see its Tasks, Projects and Documents.',
+      action: verify,
+      second: 'Decline'
+    };
+    const request = {
+      title: 'Ask to join Payments?',
+      body: 'Lark verified you at Acme. Send an Access request to Leen to join as a Member.',
+      action: 'Send Access request',
+      second: 'Cancel'
+    };
+    const screen = {
+      reminder: {
+        title: 'Verify with Lark by Dec 30, 9:41 AM',
+        body: 'Payments will pause your access if you miss the deadline.',
+        action: verify
+      },
+      deadline: {
+        title: 'Verify with Lark today by 9:41 AM',
+        body: 'Payments will pause your access if you miss the deadline.',
+        action: verify
+      },
+      paused,
+      checking: { ...paused, action: 'Checking with Lark…', busy: true },
+      slow: { ...paused, body: 'Lark is taking longer than usual. Finish signing in in your browser or try again.', action: 'Try again' },
+      cancelled: { ...paused, problem: 'You cancelled verification. Continue with Lark to try again.' },
+      failed: { ...paused, problem: 'Lark could not verify you. Try again or ask Leen to check the app.' },
+      offline: { ...paused, problem: 'You are offline. Reconnect and continue with Lark.' },
+      restored: { title: 'You can open Payments again', body: 'Your Tasks, Projects and follows are still here.', action: 'Open Payments' },
+      invitation,
+      link: { ...invitation, body: 'This link lets you join as a Member. Verify with Acme in Lark first.', second: 'Cancel' },
+      guest: { ...invitation, body: 'Leen invited you as a Guest. You can read, comment and review.', action: 'Join Payments' },
+      ask: { title: 'Join Payments?', body: 'Verify with Acme in Lark to ask Leen for access.', action: verify, second: 'Cancel' },
+      verified: request,
+      requesting: { ...request, action: 'Sending…', busy: true },
+      requested: { title: 'You asked to join Payments', body: 'Leen will see your Access request. Payments opens when Leen approves it.', action: 'Go to Workspaces', second: 'Take it back' },
+      requestFailed: { ...request, problem: 'Your request was not sent. Check your connection and try again.' },
+      automatic: { title: 'Join Payments?', body: 'Acme members join automatically. Continue with Lark to verify and join as a Member.', action: verify, second: 'Cancel' },
+      joining: { ...invitation, body: 'Lark verified you at Acme. Opening Payments…', action: 'Joining…', busy: true, second: '' },
+      joined: { title: 'You joined Payments', body: 'You can now see its Tasks, Projects and Documents.', action: 'Open Payments' },
+      expired: { title: 'This invitation expired', body: 'Ask Leen for a new invitation to Payments.', action: 'Go to Workspaces' },
+      wrongCompany: { title: 'Payments is for Acme members', body: 'Use your Acme account in Lark to join as a Member.', action: 'Use another account', second: 'Cancel' },
+      removalNotice: { title: 'Lark sign-in ends on Dec 30, 9:41 AM', body: 'Add another way to sign in before Leen removes the Lark app from Payments.', action: 'Sign-in methods' },
+      removed: { title: 'Leen removed the Lark app', body: 'You can sign in another way and keep using Payments.', action: 'Sign-in methods' }
+    }[state];
+    return {
+      theme, platform, mobile, desktop: !mobile, notice, page: !notice,
+      themeClass: (platform === 'ios' ? 'si-' : platform === 'android' ? 'sa-' : 'sd-') + theme,
+      layout: mobile ? 'mobile ' + platform : platform,
+      workbench: !mobile && notice, shell: !mobile && !join && !notice, kind: join ? 'join' : 'access-page',
+      role: mobile ? 'dialog' : 'region', place: join ? 'Sigo' : 'Payments',
+      busy: false, problem: '', detail: '', second: '',
+      ...screen
+    };
+  }
+}
+</script>
+</body>
+</html>

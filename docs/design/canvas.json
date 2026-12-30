@@ -1315,6 +1315,41 @@
       "w": 390,
       "x": 9400,
       "y": 1260
+    },
+    "DeskLarkAccess.dc.html": {
+      "h": 900,
+      "title": "Desktop · Lark and Workspace access",
+      "w": 1440,
+      "x": 55000,
+      "y": 0
+    },
+    "IOSLarkAccess.dc.html": {
+      "h": 844,
+      "title": "iOS · Lark verification and Workspace access",
+      "w": 390,
+      "x": 55000,
+      "y": 1000
+    },
+    "DeskLarkVerification.dc.html": {
+      "h": 900,
+      "title": "Desktop · Lark verification",
+      "w": 1440,
+      "x": 56600,
+      "y": 0
+    },
+    "DeskLarkMembers.dc.html": {
+      "h": 900,
+      "title": "Desktop · Members · Lark verification",
+      "w": 1440,
+      "x": 58200,
+      "y": 0
+    },
+    "DeskLarkChanges.dc.html": {
+      "h": 900,
+      "title": "Desktop · Change a Workspace Lark app",
+      "w": 1440,
+      "x": 59800,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1555,7 +1590,12 @@
     "IOSTaskDetail.dc.html",
     "IOSBotRoutine.dc.html",
     "BotLarkCards.dc.html",
-    "EarlierVersions.dc.html"
+    "EarlierVersions.dc.html",
+    "DeskLarkAccess.dc.html",
+    "IOSLarkAccess.dc.html",
+    "DeskLarkVerification.dc.html",
+    "DeskLarkMembers.dc.html",
+    "DeskLarkChanges.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"
