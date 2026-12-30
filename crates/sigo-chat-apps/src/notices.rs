@@ -5,8 +5,8 @@
 
 use crate::{
     Answer, Connection, Context, Error, Result,
-    ids::{EventId, MessageId, PersonId},
-    inbox::{Quote, Words},
+    ids::{MessageId, PersonId},
+    inbox::{OwnerMessage, Quote, Words},
     platform::SendKey,
     store::Owner,
 };
@@ -250,10 +250,10 @@ impl Context {
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
-        event: &EventId,
-        words: &Words,
+        said: OwnerMessage<'_>,
         owner: &Owner,
     ) -> Result<bool> {
+        let OwnerMessage { event, words } = said;
         let Some(quote) = &words.quote else {
             return Ok(false);
         };
@@ -272,8 +272,7 @@ impl Context {
                         .await?
             };
             if lost {
-                self.point_to_sigo(connection, (event, words), owner, None)
-                    .await?;
+                self.point_to_sigo(connection, said, owner, None).await?;
             }
             return Ok(lost);
         };
@@ -294,8 +293,7 @@ impl Context {
             }
             Answer::Declined if verified => {
                 let link = self.host.decision_link(&connection.bot, &sent.card).await;
-                self.point_to_sigo(connection, (event, words), owner, link)
-                    .await?;
+                self.point_to_sigo(connection, said, owner, link).await?;
             }
             Answer::Taken { turn: None } | Answer::Declined => {
                 self.store.finish(&connection.id, event).await?;
@@ -308,7 +306,7 @@ impl Context {
     async fn point_to_sigo(
         &self,
         connection: &Connection,
-        (event, words): (&EventId, &Words),
+        OwnerMessage { event, words }: OwnerMessage<'_>,
         owner: &Owner,
         link: Option<String>,
     ) -> Result<()> {
