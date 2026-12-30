@@ -50,9 +50,13 @@ export async function handleLark(context: Context): Promise<Response | undefined
   const match = /^\/v1\/workspaces\/([^/]+)\/lark$/.exec(url.pathname);
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   if (!match && !browser) return;
-  if (env.SIGO_LARK_ENABLED !== "true") return unavailable();
   const cors = new WebCors(config.webOrigin);
-  if (request.method === "OPTIONS" && !browser) return cors.preflight(request, PREFLIGHT);
+  if (request.method === "OPTIONS" && !browser) {
+    return cors.preflight(request, { ...PREFLIGHT, methods: "GET, POST, PUT, PATCH, DELETE" });
+  }
+  if (env.SIGO_LARK_ENABLED !== "true") {
+    return browser ? unavailable() : cors.apply(request, unavailable());
+  }
   if (browser || request.method !== "GET") {
     const bucket = browser ? "lark-browser" : "lark-settings";
     if (!(await accounts.consumeRateLimit(request, { bucket, max: 30, windowSeconds: 60 }))) {

@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("The Owner confirms the name shown by Lark after the masked secret is cleared", async () => {
+async function confirmCompany(error?: "expired" | "identity_taken") {
   const user = userEvent.setup();
   const origin = "https://sigo.example.test";
   const callback = origin + "/api/auth/callback/lark";
@@ -25,7 +25,10 @@ test("The Owner confirms the name shown by Lark after the masked secret is clear
   } as unknown as Window);
   const fetch = vi.fn(async (request: Request) => {
     if (request.method === "POST") return Response.json({ attempt, launch });
-    if (request.method === "PUT") return Response.json({ saved: true });
+    if (request.method === "PUT") {
+      return error ? Response.json({ error }, { status: 409 }) : Response.json({ saved: true });
+    }
+    if (request.method === "DELETE") return Response.json({ cancelled: true });
     return Response.json({ status: "company", company: null, error: null });
   });
   const refresh = vi.fn();
@@ -51,5 +54,22 @@ test("The Owner confirms the name shown by Lark after the masked secret is clear
   expect(screen.queryByLabelText("App Secret")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Connect Acme" }));
   expect(await fetch.mock.calls.at(-1)?.[0].json()).toEqual({ attempt, company: "Acme" });
+  return { user, refresh };
+}
+
+test("The Owner confirms the name shown by Lark after the masked secret is cleared", async () => {
+  const { refresh } = await confirmCompany();
   expect(refresh).toHaveBeenCalledOnce();
 });
+
+test.each(["expired", "identity_taken"] as const)(
+  "The Owner can start again after confirmation returns %s",
+  async (error) => {
+    const { user, refresh } = await confirmCompany(error);
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Connect Acme" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Start again" }));
+    expect(await screen.findByLabelText("App ID")).toBeVisible();
+    expect(refresh).not.toHaveBeenCalled();
+  },
+);

@@ -130,9 +130,11 @@ function Waiting({
     },
   });
   const error = action.data ?? status.data?.error;
+  const startAgain = error === "expired" || error === "identity_taken";
+  const showCompany = status.data?.status === "company" && !startAgain;
   return (
     <>
-      {status.data?.status === "company" ? (
+      {showCompany ? (
         <Company
           name={name}
           company={status.data.company}
@@ -159,13 +161,13 @@ function Waiting({
           Cancel
         </Button>
         {status.isError && <Button onClick={() => void status.refetch()}>Retry</Button>}
-        {status.data?.status !== "company" && (
+        {!showCompany && (
           <Button
             disabled={action.isPending}
             variant="primary"
-            onClick={() => action.mutate(error === "expired" ? null : "")}
+            onClick={() => action.mutate(startAgain ? null : "")}
           >
-            {error === "expired" ? "Start again" : "Open browser again"}
+            {startAgain ? "Start again" : "Open browser again"}
           </Button>
         )}
       </div>
