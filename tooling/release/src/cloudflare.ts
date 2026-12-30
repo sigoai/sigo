@@ -173,7 +173,7 @@ export async function requireWorkspaceIsolation(env: ReleaseEnvironment, version
 
 // The independent scheduler alone may write this bucket. Release credentials
 // can read health but cannot inspect content, replace backups or sign points.
-export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+export async function workspaceCoverage(env: ReleaseEnvironment, token?: string) {
   const suffix = env === "staging" ? "-staging" : "";
   const response = await accountRequest(
     "r2/buckets/sigo-workspace-coverage" + suffix + "/objects/coverage.json",
@@ -181,20 +181,44 @@ export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: s
     undefined,
     token,
   );
+  if (!response.ok) return `HTTP ${response.status}`;
   const coverage = z
     .strictObject({
       environment: z.literal(env),
-      ready: z.literal(true),
+      ready: z.boolean(),
       capturedAt: z.int().positive(),
     })
-    .safeParse(response.ok ? await response.json() : null);
+    .safeParse(await response.json().catch(() => null));
+  if (!coverage.success) return "invalid coverage record";
+  if (!coverage.data.ready) return "scheduler reports incomplete coverage";
   const now = Date.now();
-  if (
-    !coverage.success ||
-    coverage.data.capturedAt > now ||
-    now - coverage.data.capturedAt >= 15 * 60000
-  )
+  if (coverage.data.capturedAt > now) return "future timestamp";
+  if (now - coverage.data.capturedAt >= 15 * 60000) return "stale coverage";
+  return "ready";
+}
+
+export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+  const status = await workspaceCoverage(env, token);
+  if (status !== "ready")
     throw new Error(
-      "Workspace backup unverifiable. Resolve the coverage incident and verify a new export before applying migrations.",
+      `Workspace backup unverifiable in ${env} (${status}). Resolve the coverage incident and verify a new export before applying migrations.`,
     );
+}
+
+export async function inspectWorkspaceCoverage() {
+  const inventory = await accountRequest("workers/scripts");
+  if (!inventory.ok) throw new Error(`Worker inventory failed (HTTP ${inventory.status})`);
+  const { result } = scriptsResponse.parse(await inventory.json());
+  const workers = new Set(result.map(({ id }) => id));
+  for (const env of ["staging", "production"] as const) {
+    const suffix = env === "staging" ? "-staging" : "";
+    console.log(
+      JSON.stringify({
+        environment: env,
+        backups: workers.has("sigo-workspace-backups" + suffix),
+        files: workers.has("sigo-workspace-files" + suffix),
+        coverage: await workspaceCoverage(env),
+      }),
+    );
+  }
 }
