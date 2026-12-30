@@ -7,6 +7,7 @@ import { ActionSheetIOS } from "react-native";
 import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { chatClientFor } from "./chat-client.ts";
 import { asking, CHAT_ROWS, IDLE, QUESTIONS } from "./dev/gallery/chat-states.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
@@ -248,6 +249,25 @@ test("a dropped connection keeps the conversation and the draft, and sends nothi
   await settle();
   expect(textOf(renderer.container)).toContain("MacBook Pro is offline");
   expect(input(renderer).value).toBe("Run tests");
+});
+
+test("a message leaves while the connection comes back; an answer waits for it", async () => {
+  const mac = chatComputer();
+  const renderer = await open(mac);
+  const comingBack = () =>
+    act(() =>
+      chatClientFor(mac.environment).terminal(reference).store.setState({ connection: "waiting" }),
+    );
+  comingBack();
+  type(renderer, "Run tests");
+  await press(renderer, "Send");
+  expect(mac.calls("Send")).toMatchObject([{ text: "Run tests" }]);
+  expect(input(renderer).value).toBe("");
+  // The question may have been answered elsewhere meanwhile.
+  await mac.update(chatFull(asking(QUESTIONS.options)));
+  comingBack();
+  type(renderer, "Neither");
+  expect(byTestID(renderer, "chat-field-send").props.disabled).toBe(true);
 });
 
 test("preserves Chat draft per terminal across unmount/remount, keeps Terminal view draft separate, and clears on send or access abort (SIGO-613)", async () => {

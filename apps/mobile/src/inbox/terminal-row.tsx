@@ -20,6 +20,9 @@ import { entryTestId } from "./inbox-view.ts";
 import { newestSentence } from "./newest-sentence.ts";
 import { rowSpeaker, type Reach, type SpaceOf, type TerminalSpace } from "./terminals-view.ts";
 
+/** Enough to reach the agent's last words behind the tool calls after them. */
+const NEWEST_ROWS = 4;
+
 /** A terminal without an agent. */
 export interface ShellItem {
   readonly reference: TerminalReference;
@@ -134,14 +137,13 @@ export function RowShape({
           </View>
         </View>
         {large && where}
-        {line !== "" && (
-          <Text
-            numberOfLines={large ? 5 : 2}
-            className={`mt-[2px] text-body ${needs ? "text-fg" : "text-fg-muted"}`}
-          >
-            {line}
-          </Text>
-        )}
+        <Text
+          numberOfLines={large ? 5 : 1}
+          className={`mt-[2px] text-body ${needs ? "text-fg" : "text-fg-muted"}`}
+        >
+          {/* Without words the line stays, so all rows are equally high. */}
+          {line || "\u00a0"}
+        </Text>
       </View>
     </Pressable>
   );
@@ -202,7 +204,7 @@ export function AgentRow({
         entry.reference,
       )
     : undefined;
-  const { state } = useChat(chat, follows ? 1 : undefined);
+  const { state } = useChat(chat, follows ? NEWEST_ROWS : undefined);
   const line = newestSentence(speaker, state);
   const time = compactElapsed(speaker.since, context.now);
   const space = context.inSpace ? undefined : context.spaceOf(entry);

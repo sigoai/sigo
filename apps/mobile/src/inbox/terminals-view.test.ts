@@ -1,9 +1,9 @@
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
-import { asking, chatRow, chatStatus, IDLE, QUESTIONS } from "../dev/gallery/chat-states.ts";
+import { chatRow } from "../dev/gallery/chat-states.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
-import { chatLine, newestSentence, plainLine } from "./newest-sentence.ts";
+import { lastWords, newestSentence, plainLine } from "./newest-sentence.ts";
 import {
   noConnectionNote,
   reachOf,
@@ -132,25 +132,26 @@ describe("the newest sentence", () => {
     expect(plainLine("---\n\n")).toBe("");
   });
 
-  test("says what an agent does, then what it said last", () => {
+  test("says what the agent said last, never its tool calls", () => {
     const said = chatRow({ id: "1", kind: { case: "reply", value: { text: "All **41** gone" } } });
-    const asked = chatRow({ id: "2", kind: { case: "you", value: { text: "And the rest?" } } });
-    const busy = chatStatus({
-      phase: { case: "working", value: { line: "Running pnpm check" } },
-    });
-    expect(chatLine({ status: busy, rows: [said] })).toBe("Running pnpm check");
-    expect(chatLine({ status: IDLE, rows: [said] })).toBe("All 41 gone");
-    // The person's own words are not the agent's.
-    expect(chatLine({ status: IDLE, rows: [asked] })).toBe("");
-    expect(newestSentence(entry("a", { message: "Reading files" }), undefined)).toBe(
-      "Reading files",
+    const ran = chatRow({ id: "2", kind: { case: "steps", value: { line: "Ran 3 commands" } } });
+    const asked = chatRow({ id: "3", kind: { case: "you", value: { text: "And the rest?" } } });
+    expect(lastWords([said, ran])).toBe("All 41 gone");
+    // The person's own words are not the agent's, and what came before them is over.
+    expect(lastWords([said, asked, ran])).toBe("");
+
+    const works = entry("a", { group: "active", message: "Bash: pnpm check" });
+    expect(newestSentence(works, { rows: [said, ran] })).toBe("All 41 gone");
+    expect(newestSentence(works, { rows: [asked, ran] })).toBe("Thinking");
+    expect(newestSentence(works, undefined)).toBe("Thinking");
+    expect(newestSentence(entry("a", { group: "done", message: "All done" }), undefined)).toBe(
+      "All done",
     );
   });
 
   test("a question comes from the Inbox, and a lent terminal names its Bot", () => {
-    const status = asking(QUESTIONS.options);
     const permission = { question: "Do you want to\nproceed?", command: "sudo x", options: [] };
-    expect(newestSentence(entry("a", { ...waits, permission }), { status, rows: [] })).toBe(
+    expect(newestSentence(entry("a", { ...waits, permission }), { rows: [] })).toBe(
       "Do you want to proceed? \u00b7 sudo x",
     );
     const loan = {

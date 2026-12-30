@@ -258,13 +258,11 @@ describe("TerminalsScreen", () => {
     expect(row("asks").props.accessibilityLabel).toBe(
       "asks, needs you, sigo, Move on to done?, 12m ago",
     );
-    expect(row("works").props.accessibilityLabel).toBe(
-      "works, working, edgex-web, Reading the diff",
-    );
+    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web, Done before");
     expect(drawn("StateMark")).toHaveLength(1);
     // Idle is folded, and only the working agent has its chat followed: the question is in the Inbox.
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(false);
-    expect(fake.computer?.watching()).toEqual([1]);
+    expect(fake.computer?.watching()).toEqual([4]);
     await press(renderer, "Idle, 1");
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(true);
   });

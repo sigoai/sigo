@@ -149,7 +149,7 @@ impl MessageAttachments {
 }
 
 impl Attachment {
-    /// See [`spoken`].
+    /// The attachment name with line breaks and prompt delimiters removed.
     pub fn spoken_name(&self) -> String {
         spoken(&self.name)
     }

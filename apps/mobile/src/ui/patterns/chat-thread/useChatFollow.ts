@@ -82,6 +82,7 @@ export function useChatFollow({
     },
     /** Sent, the keyboard goes, so the reply has the screen, and the list ends at the latest row. */
     afterSend: () => {
+      void Haptics.selectionAsync().catch(() => undefined);
       setFollowing(true);
       // On iOS the list stays lifted while the keyboard goes.
       if (Platform.OS === "ios" && KeyboardController.isVisible()) setSendingWithKeyboard(true);

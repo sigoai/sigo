@@ -60,7 +60,7 @@ const WORKSPACE_HOME = [
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
   /^apps\/server\/src\/workspace-(?:admission|barrier|ledger|recovery|recovery-notice|route-schema)\.ts$/,
   /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair)\.ts$/,
-  /^apps\/server\/src\/workspace-operator(?:-workflow)?\.ts$/,
+  /^apps\/server\/src\/workspace-operator(?:-workflow|-schema)?\.ts$/,
   /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-sync-(?:contract|steps)\.ts$/,

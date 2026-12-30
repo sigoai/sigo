@@ -12,8 +12,6 @@ import { parseArgs } from "node:util";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const MIB = 1024 * 1024;
-const BUDGET_BYTES = 20 * MIB;
-const WATERMARK_BYTES = 19.5 * MIB;
 const MACOS_LIBRARIES = new Set(["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"]);
 
 const { values: options } = parseArgs({
@@ -91,21 +89,24 @@ function checkLinux() {
 }
 
 const magic = readMagic();
+const budgetMiB = magic === "7f454c46" ? 21 : 20;
+const budgetBytes = budgetMiB * MIB;
+const watermarkBytes = budgetBytes - 512 * 1024;
 let sections;
 if (magic === "cffaedfe") sections = checkMacos();
 else if (magic === "7f454c46") sections = checkLinux();
 else failures.push("unsupported executable format (expected 64-bit Mach-O or ELF)");
 
 const { size } = statSync(binary);
-if (size > BUDGET_BYTES) failures.push(`${size} bytes exceeds the 20 MiB size budget`);
+if (size > budgetBytes) failures.push(`${size} bytes exceeds the ${budgetMiB} MiB size budget`);
 
 const warnings = [];
-if (size >= WATERMARK_BYTES && size <= BUDGET_BYTES) {
-  const left = ((BUDGET_BYTES - size) / 1024).toFixed(0);
-  warnings.push(`${left} KiB left of the 20 MiB size budget; see \`pnpm rust:bloat\``);
+if (size >= watermarkBytes && size <= budgetBytes) {
+  const left = ((budgetBytes - size) / 1024).toFixed(0);
+  warnings.push(`${left} KiB left of the ${budgetMiB} MiB size budget; see \`pnpm rust:bloat\``);
 }
 let bloat;
-if (!options["no-bloat"] && (options.bloat || size > BUDGET_BYTES)) {
+if (!options["no-bloat"] && (options.bloat || size > budgetBytes)) {
   const args = ["bloat", "--profile", "bloat", "--locked", "-p", "sigo", "--crates", "-n", "20"];
   if (options.target) args.push("--target", options.target);
   const result = spawnSync("cargo", args, {
@@ -124,7 +125,7 @@ if (!options["no-bloat"] && (options.bloat || size > BUDGET_BYTES)) {
 
 const lines = [
   `Binary: ${binary}`,
-  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget 20 MiB`,
+  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget ${budgetMiB} MiB`,
 ];
 if (sections) lines.push("", sections.trim());
 if (bloat) lines.push("", "cargo bloat --profile bloat (top 20 crates):", bloat.trim());

@@ -110,7 +110,7 @@ export function WorkspaceWaitingRows({
                   </Text>
                 )}
                 {!assignment && (
-                  <Text numberOfLines={2} className="mt-0.5 text-callout text-fg">
+                  <Text numberOfLines={1} className="mt-0.5 text-callout text-fg">
                     {excerpt}
                   </Text>
                 )}

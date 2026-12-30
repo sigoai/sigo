@@ -1,5 +1,5 @@
-// The newest sentence of an agent, for its row on the first page (rule T3): the question while it waits, what it does
-// while it works, and what it said last after that.
+// The newest sentence of an agent, for its row on the first page (rule T3): the question while it waits, and
+// otherwise what it said last, or `Thinking` while it works and has said nothing yet.
 import { loanLabel } from "@sigo/commands/lending";
 import type { ChatState } from "@sigo/conversations/client";
 import type { InboxEntry } from "@sigo/terminals/contract";
@@ -17,32 +17,23 @@ export function plainLine(markdown: string): string {
   return lines.find((line) => /[\p{L}\p{N}]/u.test(line)) ?? "";
 }
 
-/** What the chat of a terminal shows last; empty when that is not from the agent. */
-export function chatLine(state: Pick<ChatState, "status" | "rows"> | undefined): string {
-  const phase = state?.status.phase;
-  if (phase?.case === "working" && phase.value.line) return phase.value.line;
-  const kind = state?.rows.at(-1)?.kind;
-  switch (kind?.case) {
-    case "reply":
-      return plainLine(kind.value.text);
-    case "steps": {
-      const { step, line } = kind.value;
-      return step ? [step.verb, step.subject].filter(Boolean).join(" ") : line;
-    }
-    case "agent":
-      return kind.value.line;
-    case "notice":
-      return plainLine(kind.value.text);
-    default:
-      return "";
+/** What the agent said last since the person wrote. Its tool calls are left out. */
+export function lastWords(rows: ChatState["rows"] = []): string {
+  for (const { kind } of rows.toReversed()) {
+    if (kind.case === "you") return "";
+    const words = kind.case === "reply" || kind.case === "notice" ? plainLine(kind.value.text) : "";
+    if (words) return words;
   }
+  return "";
 }
 
 export function newestSentence(
   entry: InboxEntry,
-  chat: Pick<ChatState, "status" | "rows"> | undefined,
+  chat: Pick<ChatState, "rows"> | undefined,
 ): string {
   if (entry.loan) return loanLabel(entry.loan);
   if (entry.group === "attention") return (askSummary(entry) ?? "").replace(/\s+/g, " ").trim();
-  return chatLine(chat) || plainLine(entry.message ?? "");
+  const words = lastWords(chat?.rows);
+  if (entry.group === "active") return words || "Thinking";
+  return words || plainLine(entry.message ?? "");
 }

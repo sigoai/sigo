@@ -7,7 +7,8 @@ import {
   type VerifiedWorkspacePoint,
 } from "./workspace-backup.ts";
 import { digest } from "./workspace-grant-state.ts";
-import type { Change, OperatorBindings } from "./workspace-operator.ts";
+import type { Change } from "./workspace-operator-schema.ts";
+import type { OperatorBindings } from "./workspace-operator.ts";
 import { rebuildWorkspaceCandidate } from "./workspace-rebuild.ts";
 import { writeRecoveryNotice } from "./workspace-recovery-notice.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";

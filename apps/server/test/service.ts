@@ -383,7 +383,11 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
                   ),
                   "utf8",
                 ),
-                bindings: { ENVIRONMENT: "local", POINT_SIGNING_KEY: randomUUID() },
+                bindings: {
+                  ENVIRONMENT: "local",
+                  POINT_SIGNING_KEY: randomUUID(),
+                  SIGO_RELEASE_SHA: "a".repeat(40),
+                },
                 d1Databases,
                 r2Buckets: {
                   ...r2Buckets,

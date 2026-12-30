@@ -82,7 +82,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       this.recoveryGeneration = route.recoveryGeneration;
       return run();
     });
-  private readonly numbers: TaskNumbers;
+  protected readonly numbers: TaskNumbers;
   private recoveryGeneration = 1;
 
   async installRecoveryRoster(

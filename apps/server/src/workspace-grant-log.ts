@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { digest } from "./workspace-grant-state.ts";
+import { digest, isBaseline } from "./workspace-grant-state.ts";
 import { initializeRecovery } from "./workspace-recovery.ts";
 import { erasedAccounts } from "./workspace-redaction.ts";
 
@@ -162,7 +162,7 @@ export class WorkspaceGrantLog {
       if (
         event.event === "commit" &&
         event.state !== "null" &&
-        (event.operation === "create" || event.operation === "baseline")
+        (event.operation === "create" || isBaseline(event.operation))
       )
         initializeRecovery(this.ctx.storage, id);
       sql.exec(
