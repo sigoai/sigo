@@ -98,13 +98,12 @@ export function decodeProtoSlotTarget(proto: ProtoModelSlotTarget): ModelSlotTar
 }
 
 export function decodeProtoSlotConfig(proto: ProtoModelSlotConfig): ModelSlotConfig {
-  if (!proto.brain || !proto.routineCheap) {
-    throw new Error("Invalid ModelSlotConfig protobuf message: missing slot targets.");
+  if (!proto.brain) {
+    throw new Error("Invalid ModelSlotConfig protobuf message: missing Bot model.");
   }
   return modelSlotConfigSchema.parse({
     botId: proto.botId,
     brain: decodeProtoSlotTarget(proto.brain),
-    routineCheap: decodeProtoSlotTarget(proto.routineCheap),
     updatedAt: proto.updatedAt,
   });
 }

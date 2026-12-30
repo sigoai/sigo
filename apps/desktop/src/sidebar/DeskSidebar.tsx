@@ -45,9 +45,9 @@ import { buildPlaceRows, machineOf, type SidebarListing } from "./sidebar-places
 import { createRowMenus } from "./sidebar-row-menus.ts";
 import { computerKey, type SidebarFolds, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { createAgentSelection } from "./sidebar-selection.ts";
-import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
 import { SidebarBotsGroup } from "./SidebarBotsGroup.tsx";
+import { SidebarFooter } from "./SidebarFooter.tsx";
 import { SidebarNoAgents } from "./SidebarNoAgents.tsx";
 import { SidebarSays } from "./SidebarSays.tsx";
 import { SidebarSpacesHead } from "./SidebarSpacesHead.tsx";
@@ -403,14 +403,14 @@ export function DeskSidebar(props: DeskSidebarProps) {
           />
         ) : null;
       }}
-      <SidebarAccountRow
+      <SidebarFooter
         account={() => props.account?.()}
         bots={() => props.bots?.()}
         route={front.route}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
         actions={actions}
-        onOpenWorkspaces={() => {
+        onOpenTasks={() => {
           if (props.webSurface?.().openTabs.some((page) => page.tabId === "workspaces")) {
             actions.selectPage("workspaces");
             return;
@@ -418,7 +418,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
           const first = props.bots?.().workspaces[0]?.route;
           actions.openPage("workspaces", first ?? "/?workspaces=open", "Workspaces");
         }}
-        {...(props.skipNativePopup ? { skipNativePopup: true } : {})}
       />
     </>
   );

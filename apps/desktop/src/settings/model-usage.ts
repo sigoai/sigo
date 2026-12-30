@@ -5,16 +5,14 @@ import {
   type ModelSlotTargetData,
 } from "./models-types.ts";
 
-/** Names of the Bots whose own or Routine model matches. */
+/** Names of Bots whose model matches. */
 export function botsUsing(
   overview: ModelAccessOverviewData | undefined,
   names: ReadonlyMap<string, string>,
   uses: (slot: ModelSlotTargetData) => boolean,
 ): readonly string[] {
   return (overview?.botModels ?? [])
-    .filter(({ brain, routineCheap }) =>
-      [brain, routineCheap].some((slot) => slot !== null && uses(slot)),
-    )
+    .filter(({ brain }) => brain !== null && uses(brain))
     .map(({ botId }) => names.get(botId) ?? botId);
 }
 

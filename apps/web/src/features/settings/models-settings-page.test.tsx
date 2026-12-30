@@ -291,8 +291,8 @@ describe("buildRowsForComputer (who a problem affects, decision 0165)", () => {
           },
         ],
         botModels: [
-          { botId: "bot_iris", brain: keyTarget, routineCheap: keyTarget, updatedAt: NOW },
-          { botId: "bot_atlas", brain: keyTarget, routineCheap: keyTarget, updatedAt: NOW },
+          { botId: "bot_iris", brain: keyTarget, updatedAt: NOW },
+          { botId: "bot_atlas", brain: keyTarget, updatedAt: NOW },
         ],
       },
       botNameById: new Map([

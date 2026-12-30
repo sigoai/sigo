@@ -10,7 +10,7 @@ Every changed file of the rail's folder, one under the other ([DeskChanges.dc.ht
 ## Structure
 
 - `FilePeekOverlay` with the same file, keys, menu and actions as a peek. `watchChangesSheet` says whether the open file was chosen in the `Changes` list; choosing another tab later changes nothing.
-- 56px from the top, 44px from the bottom, 100px from the sides and at most 1240px wide. `DesktopShell` blurs the whole window behind it, and `file-peek-scrim` dims it. With Reduce transparency it is only dimmed.
+- 56px from the top, 44px from the bottom, 100px from the sides and at most 1240px wide. `file-peek-scrim` dims the whole window behind it without blur.
 - `ChangesList`: 272px, the total and the rows of the rail (`FilesChangeRow`). The sheet opens with the row of its file in the middle. After that a row that shows stays where it is, and one that does not is scrolled only into view (`revealRow`, as in the rail). A press on a row leaves the keyboard with the sheet.
 - `FilePeekHeader` names the file at the top of the view.
 - `ChangesBody`: one virtual list for all files. `splitPatch` cuts the diff of a file into pieces of about 14 rows, and each piece is an item of the list (`DiffPiece`); the first one has the head of the file. A `DiffView` as tall as its lines makes them all, so whole files as items made scrolling and changing files slow. A file is read (`SigoFiles.readChange`) once it comes near the view, and again when its status or counts change. The file at the top follows its file on disk through the peek.

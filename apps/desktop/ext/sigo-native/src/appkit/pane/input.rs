@@ -335,7 +335,7 @@ impl SigoPaneInputView {
         self.ivars().shared.cell_metrics_css()
     }
 
-    /// The middle of a terminal cell in this view's coordinates.
+    /// The middle of a terminal cell, where it is drawn, in this view's coordinates.
     #[cfg(feature = "automation")]
     pub(super) fn cell_center(
         &self,
@@ -343,9 +343,11 @@ impl SigoPaneInputView {
         row: u16,
     ) -> nsh_platform_macos::objc2_foundation::NSPoint {
         let cell = self.cell_metrics();
+        let mut sub_row = 0.0;
+        self.with_pane(|pane| sub_row = pane.scrollback_snapshot().sub_row);
         nsh_platform_macos::objc2_foundation::NSPoint::new(
             f64::from(f32::from(cell.padding.x) + (f32::from(col) + 0.5) * cell.width),
-            f64::from(f32::from(cell.padding.top) + (f32::from(row) + 0.5) * cell.height),
+            f64::from(f32::from(cell.padding.top) + (f32::from(row) + sub_row + 0.5) * cell.height),
         )
     }
 

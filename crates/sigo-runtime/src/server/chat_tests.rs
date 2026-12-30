@@ -10,6 +10,7 @@ mod lark_direct;
 mod lark_groups;
 mod lark_recovery;
 mod notices;
+mod routines;
 
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,
@@ -213,7 +214,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 10);
+        assert_eq!(bundle["version"], 11);
         request
     }
 

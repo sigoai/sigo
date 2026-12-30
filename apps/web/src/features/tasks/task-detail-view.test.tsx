@@ -359,7 +359,7 @@ describe("TaskDetailView", () => {
 
     // Right-hand Properties column shows Status, Priority, Assignee, Due date, Created, Updated.
     const propsAside = screen.getByRole("complementary", { name: "Properties" });
-    expect(propsAside).toHaveTextContent("Planned");
+    expect(propsAside).toHaveTextContent("Todo");
     expect(propsAside).toHaveTextContent("High");
     expect(propsAside).toHaveTextContent("Mei");
     expect(propsAside).toHaveTextContent("Dec 12");
@@ -404,7 +404,7 @@ describe("TaskDetailView", () => {
 
     expect(screen.queryByRole("complementary", { name: "Properties" })).toBeNull();
     const chipList = screen.getByRole("list", { name: "Properties" });
-    expect(within(chipList).getByRole("button", { name: /Status: Planned/ })).toBeVisible();
+    expect(within(chipList).getByRole("button", { name: /Status: Todo/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Priority: High/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Assignee: Mei/ })).toBeVisible();
     expect(within(chipList).getByRole("button", { name: /Due date: Dec 12/ })).toBeVisible();
@@ -575,7 +575,7 @@ describe("TaskDetailView", () => {
     const propsAside = screen.getByRole("complementary", { name: "Properties" });
     expect(within(propsAside).queryAllByRole("button")).toHaveLength(0);
     expect(propsAside.querySelectorAll("[disabled]")).toHaveLength(0);
-    expect(propsAside).toHaveTextContent("Planned");
+    expect(propsAside).toHaveTextContent("Todo");
     expect(propsAside).toHaveTextContent("High");
     expect(propsAside).toHaveTextContent("Mei");
 

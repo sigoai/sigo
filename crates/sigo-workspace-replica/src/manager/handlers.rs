@@ -9,7 +9,7 @@ use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
-use crate::comments::{POST_TASK_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
+use crate::comments::{POST_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
 use crate::error::ReplicaError;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
@@ -449,7 +449,7 @@ impl WorkspaceReplicaManager {
                 ReplicaError::usage("A Document title must contain 1 to 256 characters.")
             } else if mutation.mutation_type.starts_with("projects.") {
                 ReplicaError::usage("Check the Project name and metadata.")
-            } else if mutation.mutation_type == POST_TASK_COMMENT_MUTATION {
+            } else if mutation.mutation_type == POST_COMMENT_MUTATION {
                 ReplicaError::usage(TASK_COMMENT_LENGTH_RULE)
             } else {
                 ReplicaError::usage(format!("Invalid Task fields: {error}."))

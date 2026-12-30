@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:bde0ba950b5cde47`
+- Source hash: `sha256:60a4fd01db463564`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -119,13 +119,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “A”
 - “Z”
 - “Backlog”
-- “Planned”
+- “Todo”
 - “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “Accepted”
+- “Done”
 - “Canceled”
 - “Duplicate”
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
@@ -148,6 +148,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Payments v2”
 - “All card payments run on the new ledger”
 - “Jan 16”
+- “Planned”
 - “Fraud rules”
 - “Risk analysts change a rule without a release”
 - “Leen”

@@ -1,13 +1,14 @@
+import {
+  groupCommentThreads,
+  type CommentRow,
+  isComment,
+  commentSchema,
+} from "@sigo/comments/contract";
 import { openNodeSqliteStore, runNamespaceMigrations, type SqliteStore } from "@sigo/sqlite-store";
 import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
-import {
-  getTaskContextInputSchema,
-  groupTaskCommentThreads,
-  type TaskComment,
-} from "./contract.ts";
-import { isTaskComment, taskCommentSchema } from "./contract/task-comments.ts";
+import { getTaskContextInputSchema } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
 
@@ -54,7 +55,7 @@ async function openWorkspace(store = openStore()) {
     mutate,
     snapshot,
     post: (accountId: string, payload: unknown, mutationId?: string) =>
-      mutate(accountId, "tasks.postComment", payload, mutationId),
+      mutate(accountId, "comments.post", payload, mutationId),
     rows: async (collection: string) =>
       (await snapshot()).find((entry) => entry.collection === collection)?.items,
     discussion: async (taskId: string) => {
@@ -74,13 +75,19 @@ async function openWorkspace(store = openStore()) {
 it("starts a thread on a Task and replies to it, and sends both to every replica", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  const before = (await f.post("ada", { id: "why", taskId: "task", body: "  Why now?  " })).seq;
+  const before = (
+    await f.post("ada", {
+      id: "why",
+      subject: { kind: "task" as const, id: "task" },
+      body: "  Why now?  ",
+    })
+  ).seq;
   f.advance(5);
   const reply = await f.post("bea", { id: "because", threadId: "why", body: "They asked." });
 
   const opening = {
     id: "why",
-    taskId: "task",
+    subject: { kind: "task" as const, id: "task" },
     threadId: "why",
     body: "Why now?",
     authorId: "ada",
@@ -102,28 +109,33 @@ it("starts a thread on a Task and replies to it, and sends both to every replica
   expect(await f.kernel.pull({ accountId: "gus", sinceSeq: before })).toMatchObject({
     mode: "delta",
     changes: [
-      { collection: "task_comments", op: "upsert", entityId: "because", payload: answer },
-      { collection: "task_followers", op: "upsert", entityId: "task:bea" },
+      { collection: "comments", op: "upsert", entityId: "because", payload: answer },
+      { collection: "comment_followers", op: "upsert", entityId: "task:task:bea" },
       // That it is news for the author of the Task is not for others.
       { collection: "withheld", op: "delete", entityId: "withheld" },
     ],
   });
-  const thread = { id: "why", taskId: "task", resolution: null };
-  expect(await f.rows("task_comment_threads")).toEqual([thread]);
-  expect(await f.rows("task_comments")).toEqual([opening, answer]);
+  const thread = { id: "why", subject: { kind: "task" as const, id: "task" }, resolution: null };
+  expect(await f.rows("comment_threads")).toEqual([thread]);
+  expect(await f.rows("comments")).toEqual([opening, answer]);
   expect(await f.discussion("task")).toEqual([{ ...thread, comments: [opening, answer] }]);
 });
 
 it("cannot store a reply to a reply, or a comment without exactly one place", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("ada", { id: "why", taskId: "task", body: "Why?" });
+  await f.post("ada", { id: "why", subject: { kind: "task" as const, id: "task" }, body: "Why?" });
   await f.post("bea", { id: "because", threadId: "why", body: "Because." });
 
   await expect(
     f.post("ada", { id: "nested", threadId: "because", body: "Really?" }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
-  for (const place of [{}, { taskId: "task", threadId: "why" }]) {
+  for (const place of [
+    {},
+    { subject: { kind: "task", id: "task" }, anchor: {} },
+    { subject: { kind: "document", id: "task" } },
+    { subject: { kind: "task" as const, id: "task" }, threadId: "why" },
+  ]) {
     await expect(f.post("ada", { id: "lost", body: "Where?", ...place })).rejects.toMatchObject({
       code: "INVALID_MUTATION",
     });
@@ -137,9 +149,15 @@ it("cannot store a reply to a reply, or a comment without exactly one place", as
 it("accepts 65,536 characters and refuses more, or none", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("ada", { id: "long", taskId: "task", body: "x".repeat(65_536) });
+  await f.post("ada", {
+    id: "long",
+    subject: { kind: "task" as const, id: "task" },
+    body: "x".repeat(65_536),
+  });
   for (const body of ["x".repeat(65_537), " \n "]) {
-    await expect(f.post("ada", { id: "bad", taskId: "task", body })).rejects.toMatchObject({
+    await expect(
+      f.post("ada", { id: "bad", subject: { kind: "task" as const, id: "task" }, body }),
+    ).rejects.toMatchObject({
       code: "INVALID_MUTATION",
     });
   }
@@ -150,7 +168,7 @@ it("sends the Tasks first and names the comments as what may arrive later", asyn
   const collections = await f.snapshot();
   expect(
     collections.filter(({ deferred }) => deferred).map(({ collection }) => collection),
-  ).toEqual(["task_comment_threads", "task_comments", "task_comment_reactions", "task_followers"]);
+  ).toEqual(["comment_threads", "comments", "comment_reactions", "comment_followers"]);
   expect(collections.findIndex(({ collection }) => collection === "tasks")).toBeLessThan(
     collections.findIndex(({ deferred }) => deferred),
   );
@@ -159,9 +177,9 @@ it("sends the Tasks first and names the comments as what may arrive later", asyn
 it("lets a Guest comment and reply, and nothing more", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("gus", { id: "ask", taskId: "task", body: "When?" });
+  await f.post("gus", { id: "ask", subject: { kind: "task" as const, id: "task" }, body: "When?" });
   await f.post("gus", { id: "again", threadId: "ask", body: "Anyone?" });
-  expect(await f.rows("task_comments")).toMatchObject([{ authorId: "gus" }, { authorId: "gus" }]);
+  expect(await f.rows("comments")).toMatchObject([{ authorId: "gus" }, { authorId: "gus" }]);
   await expect(
     f.mutate("gus", "tasks.update", { id: "task", title: "Mine" }),
   ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
@@ -170,8 +188,13 @@ it("lets a Guest comment and reply, and nothing more", async () => {
 it("records the agent that wrote a comment without giving it any right", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("bea", { id: "done", taskId: "task", body: "Fixed.", via: "Codex" });
-  expect(await f.rows("task_comments")).toMatchObject([
+  await f.post("bea", {
+    id: "done",
+    subject: { kind: "task" as const, id: "task" },
+    body: "Fixed.",
+    via: "Codex",
+  });
+  expect(await f.rows("comments")).toMatchObject([
     { authorId: "bea", authorName: "Bea", via: "Codex" },
   ]);
   await expect(
@@ -182,9 +205,9 @@ it("records the agent that wrote a comment without giving it any right", async (
 it("says who deleted the Task when a comment or a reply comes too late", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("ada", { id: "why", taskId: "task", body: "Why?" });
+  await f.post("ada", { id: "why", subject: { kind: "task" as const, id: "task" }, body: "Why?" });
   await f.mutate("bea", "tasks.delete", { id: "task" });
-  for (const place of [{ taskId: "task" }, { threadId: "why" }]) {
+  for (const place of [{ subject: { kind: "task" as const, id: "task" } }, { threadId: "why" }]) {
     await expect(f.post("gus", { id: "late", body: "Wait", ...place })).rejects.toMatchObject({
       code: "CONFLICT",
       message: "PAY-1 was deleted by Bea",
@@ -196,28 +219,34 @@ it("says who deleted the Task when a comment or a reply comes too late", async (
 it("answers a repeated post from its receipt, and refuses a taken id", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  const payload = { id: "why", taskId: "task", body: "Why?" };
+  const payload = { id: "why", subject: { kind: "task" as const, id: "task" }, body: "Why?" };
   const first = await f.post("ada", payload, "queued-offline");
   expect(await f.post("ada", payload, "queued-offline")).toEqual({ ...first, deduplicated: true });
-  expect(await f.rows("task_comments")).toHaveLength(1);
+  expect(await f.rows("comments")).toHaveLength(1);
   await expect(f.post("bea", payload)).rejects.toMatchObject({ code: "CONFLICT" });
 });
 
 it("takes the discussion off every replica when its Task is purged", async () => {
   const f = await openWorkspace();
   await f.mutate("ada", "tasks.create", { id: "task", title: "Pay suppliers" });
-  await f.post("ada", { id: "why", taskId: "task", body: "Why?" });
+  await f.post("ada", { id: "why", subject: { kind: "task" as const, id: "task" }, body: "Why?" });
   await f.post("bea", { id: "because", threadId: "why", body: "Because." });
   const { seq } = await f.mutate("ada", "tasks.delete", { id: "task" });
   f.advance(MONTH);
   await f.kernel.onAlarm();
-  expect(await f.rows("task_comments")).toEqual([]);
-  expect(await f.rows("task_comment_threads")).toEqual([]);
+  expect(await f.rows("comments")).toEqual([]);
+  expect(await f.rows("comment_threads")).toEqual([]);
   const delta = await f.kernel.pull({ accountId: "gus", sinceSeq: seq });
   expect(
     delta.mode === "delta" &&
       delta.changes.map(({ op, entityId }) => `${op} ${entityId}`).toSorted(),
-  ).toEqual(["delete because", "delete task:ada", "delete task:bea", "delete why", "delete why"]);
+  ).toEqual([
+    "delete because",
+    "delete task:task:ada",
+    "delete task:task:bea",
+    "delete why",
+    "delete why",
+  ]);
 });
 
 it("turns each old comment into a thread of one, with its text, author and time", async () => {
@@ -245,12 +274,17 @@ it("turns each old comment into a thread of one, with its text, author and time"
   expect(store.all("SELECT * FROM task_comments ORDER BY id")).toEqual(migrated);
 
   const f = await openWorkspace(store);
-  expect(await f.rows("task_comment_threads")).toEqual([
-    { id: "c1", taskId: "task", resolution: null },
-    { id: "c2", taskId: "task", resolution: null },
+  expect(await f.rows("comment_threads")).toEqual([
+    { id: "c1", subject: { kind: "task" as const, id: "task" }, resolution: null },
+    { id: "c2", subject: { kind: "task" as const, id: "task" }, resolution: null },
   ]);
-  const plain = { taskId: "task", via: null, editedAt: null, deletedAt: null };
-  expect(await f.rows("task_comments")).toEqual([
+  const plain = {
+    subject: { kind: "task" as const, id: "task" },
+    via: null,
+    editedAt: null,
+    deletedAt: null,
+  };
+  expect(await f.rows("comments")).toEqual([
     {
       ...plain,
       id: "c1",
@@ -274,9 +308,9 @@ it("turns each old comment into a thread of one, with its text, author and time"
 });
 
 it("keeps the opening comment first, whatever a device's clock says", () => {
-  const comment = (id: string, threadId: string, createdAt: number): TaskComment => ({
+  const comment = (id: string, threadId: string, createdAt: number): CommentRow => ({
     id,
-    taskId: "task",
+    subject: { kind: "task" as const, id: "task" },
     threadId,
     body: id,
     authorId: "ada",
@@ -288,10 +322,10 @@ it("keeps the opening comment first, whatever a device's clock says", () => {
   });
   const threads = ["late", "early", "arriving"].map((id) => ({
     id,
-    taskId: "task",
+    subject: { kind: "task" as const, id: "task" },
     resolution: null,
   }));
-  const views = groupTaskCommentThreads(threads, [
+  const views = groupCommentThreads(threads, [
     comment("offline-reply", "late", 5),
     comment("late", "late", 9),
     comment("early", "early", 6),
@@ -306,7 +340,7 @@ it("keeps the opening comment first, whatever a device's clock says", () => {
 it("reads a row without Zod as the contract does", () => {
   const row = {
     id: "why",
-    taskId: "task",
+    subject: { kind: "task" as const, id: "task" },
     threadId: "why",
     body: "",
     authorId: "ada",
@@ -325,7 +359,7 @@ it("reads a row without Zod as the contract does", () => {
     "why",
     {},
     { ...row, id: "" },
-    { ...row, taskId: "x".repeat(65) },
+    { ...row, subject: { kind: "task", id: "x".repeat(65) } },
     { ...row, threadId: undefined },
     { ...row, authorId: "x".repeat(129) },
     { ...row, authorId: "" },
@@ -340,7 +374,42 @@ it("reads a row without Zod as the contract does", () => {
     { ...row, body: null },
     { ...row, deletedAt: 2 },
   ];
-  const read = rows.map((raw) => isTaskComment(raw));
-  expect(read).toEqual(rows.map((raw) => taskCommentSchema.safeParse(raw).success));
+  const read = rows.map((raw) => isComment(raw));
+  expect(read).toEqual(rows.map((raw) => commentSchema.safeParse(raw).success));
   expect(read.filter(Boolean)).toHaveLength(3);
+});
+
+it("moves a resolved v4 discussion to its Task subject without losing replies or reactions", async () => {
+  const store = openStore();
+  runNamespaceMigrations(store, [TASKS_DO_MIGRATIONS]);
+  store.run(
+    "INSERT INTO tasks (id,number,title,created_by,created_at,updated_at) VALUES ('pay',1,'Pay','ada',1,1)",
+  );
+  store.run("INSERT INTO task_comment_threads VALUES ('first','pay','ada','Ada',3,'reply')");
+  store.run(
+    "INSERT INTO task_comments (id,thread_id,body,author_id,created_at) VALUES ('first','first','Why?','bea',1),('reply','first','Because','ada',2)",
+  );
+  store.run("INSERT INTO task_comment_reactions VALUES ('reply','bea','👍','Bea',4)");
+  store.run("INSERT INTO task_comment_mentions VALUES ('reply','member','bea',2,1)");
+  const f = await openWorkspace(store);
+  const subject = { kind: "task", id: "pay" };
+  expect(await f.discussion("pay")).toMatchObject([
+    {
+      subject,
+      resolution: { conclusionId: "reply" },
+      comments: [
+        { id: "first", body: "Why?" },
+        { id: "reply", body: "Because" },
+      ],
+    },
+  ]);
+  expect(await f.rows("comment_reactions")).toMatchObject([
+    { subject, commentId: "reply", emoji: "👍" },
+  ]);
+  expect(store.all("SELECT comment_id,target_id FROM comment_mentions")).toEqual([
+    { comment_id: "reply", target_id: "bea" },
+  ]);
+  expect(
+    store.all("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task_comment%'"),
+  ).toEqual([]);
 });

@@ -10,21 +10,17 @@ import {
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
-import type { TerminalReference } from "@sigo/terminals/contract";
 import { useRef, useState } from "react";
 import { Text, View, type TextInputInstance } from "react-native";
 
-import {
-  mergeDictatedDraft,
-  useVoiceDictation,
-  type VoiceDictationBackend,
-} from "../dictation/voice-dictation.ts";
+import { mergeDictatedDraft, useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
-import { AfterAnswer, type ChatNext } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
+import { AfterAnswer } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
+import type { BotChatScreenProps } from "./bot-chat-props.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
 import { botPlace, useBotChatBar } from "./bot-chat-title.tsx";
 import type { BotBlock } from "./bot-chat-top.tsx";
@@ -34,6 +30,7 @@ import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { BotOutsidePage } from "./bot-outside-conversation.tsx";
+import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LivePreviewModal } from "./live-preview-sheet.tsx";
 import { LocalTaskChangesPage } from "./local-task-card.tsx";
@@ -45,36 +42,6 @@ import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 import { useReplyAnnouncements } from "./use-reply-announcements.ts";
-
-export interface BotChatScreenProps {
-  readonly service: URL;
-  readonly environmentId: string;
-  readonly environmentName: string;
-  /** The name a notification gave, until the Bot itself is read. */
-  readonly botName?: string | undefined;
-  /** What a link, such as the one in a chat app, asks the person to decide. */
-  readonly decision?: string | undefined;
-  /** The Outside conversation to open first. */
-  readonly initialOutside?: string | undefined;
-  readonly online?: boolean | undefined;
-  readonly quotaExhausted?: boolean | undefined;
-  readonly resetTimeLabel?: string | undefined;
-  readonly botId: string;
-  readonly active: boolean;
-  /** iPad split layout: Tasks and Settings open in a column on the right instead of a sheet. */
-  readonly now: number;
-  readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
-  readonly onDeleted?: (() => void) | undefined;
-  readonly onViewPlans?: (() => void) | undefined;
-  readonly onMoveBackToLocal?: (() => void) | undefined;
-  readonly onMoveToCloud?: (() => void) | undefined;
-  /** What else waits for the person, offered after an answer; without it the way back to Terminals (rule A11). */
-  readonly next?: ChatNext | undefined;
-  /** Left out where the list stays beside the chat. */
-  readonly onHome?: (() => void) | undefined;
-  /** Injectable voice dictation backend for deterministic component tests. */
-  readonly voiceBackend?: VoiceDictationBackend | undefined;
-}
 
 export function BotChatScreen({
   service,
@@ -114,9 +81,11 @@ export function BotChatScreen({
   const { scrolled, scrollProps } = usePageScrolled();
 
   const target = { service, environmentId, botId };
+  const [view, setView] = useState<RoutineView>({});
   const conv = useBotConversation({
     ...target,
     active,
+    readingMain: !view.page && (!decision?.startsWith("routine:") || view.taken === decision),
     avoidWake: !online || quotaExhaustedProp,
     environmentName,
     now,
@@ -185,7 +154,21 @@ export function BotChatScreen({
     onMore: bot && (() => home.open({ page: "tasks" })),
     scrolled,
   });
-
+  const routines = useBotRoutinePages({
+    view,
+    setView,
+    conv,
+    botId,
+    decision,
+    home,
+    live,
+    environmentName,
+    now,
+    block,
+    write,
+    answerCard,
+    problem,
+  });
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
 
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
@@ -196,6 +179,7 @@ export function BotChatScreen({
     offline: block === "offline" ? environmentName : undefined,
   });
   const nobodyWroteYet =
+    !routines.hasReports &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
     isBotFirstMessageState({
@@ -205,7 +189,7 @@ export function BotChatScreen({
     });
   // What is kept from last time cannot say yet whether the decision still waits.
   const linked = decisionTarget(
-    conv.readOnlySource === "snapshot" && online ? undefined : decision,
+    routines.linked || (conv.readOnlySource === "snapshot" && online) ? undefined : decision,
     cardsById,
     localTasks,
     !online,
@@ -245,7 +229,8 @@ export function BotChatScreen({
           <BotChatTimeline
             scroll={{ list, timeline, scrollProps }}
             conversation={conv}
-            items={botTimelineItems(state.items, cardsById, activeTurn?.turnId)}
+            items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
+            onOpenRoutine={routines.openReport}
             cardsById={cardsById}
             now={now}
             active={active}
@@ -355,6 +340,7 @@ export function BotChatScreen({
           now={now}
           documents={state.documents}
           outsideConversations={state.outsideConversations}
+          onOpenRoutine={routines.openDetail}
           outsideTarget={conv.outsideTarget}
           onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
           onTryAgain={conv.retry}
@@ -410,6 +396,7 @@ export function BotChatScreen({
           onBack={() => setOutsideId(undefined)}
         />
       )}
+      {routines.page}
       {changes && (
         <LocalTaskChangesPage
           target={localTasks.target}

@@ -163,7 +163,7 @@ it("renames, describes, and recolors statuses while rejecting conflicts and cate
     await expect(
       f.mutate("taskStatuses.update", {
         id: "status_planned",
-        name: "Planned",
+        name: "Todo",
         category: "started",
       }),
     ).rejects.toMatchObject({ code: "INVALID_MUTATION", message: "A status keeps its category." });

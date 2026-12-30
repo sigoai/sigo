@@ -481,3 +481,4 @@ export {
   readTaskDescriptionSelection,
   type SelectedDescriptionEntry,
 } from "./task-description-selection.ts";
+export * from "./document-comment-anchors.ts";

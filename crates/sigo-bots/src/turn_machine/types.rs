@@ -184,6 +184,8 @@ pub struct TurnProgress {
     pub finished_at: Option<i64>,
     pub steering_count: u32,
     #[serde(default)]
+    pub routine_interruptions: u8,
+    #[serde(default)]
     pub model_retry: Option<bool>,
     pub parked_card_id: Option<DecisionCardId>,
     pub parked_call_id: Option<ToolCallId>,
@@ -208,6 +210,7 @@ impl TurnProgress {
             taint_source: self.taint_source.clone(),
             finished_at: status.is_terminal().then_some(now),
             steering_count: self.steering_count,
+            routine_interruptions: self.routine_interruptions,
             model_retry: self.model_retry,
             parked_card_id: self.parked_card_id.clone(),
             parked_call_id: self.parked_call_id.clone(),
@@ -304,8 +307,37 @@ pub struct TurnMessageState {
 /// Trust belongs to a conversation. Only Outside conversations have an access level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ConversationKind {
-    Owner,
+    Owner(OwnerScope),
     Outside(OutsideAccess),
+    Webhook { verified: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnerScope {
+    Main,
+    Routine,
+}
+
+impl ConversationKind {
+    pub const ROUTINE: Self = Self::Owner(OwnerScope::Routine);
+    pub const MAIN: Self = Self::Owner(OwnerScope::Main);
+
+    pub fn is_routine(self) -> bool {
+        matches!(self, Self::ROUTINE | Self::Webhook { .. })
+    }
+
+    pub fn always_tainted(self) -> bool {
+        matches!(self, Self::Outside(_) | Self::Webhook { .. })
+    }
+
+    pub fn read_or_propose(self) -> bool {
+        matches!(self, Self::Outside(_) | Self::Webhook { verified: false })
+    }
+
+    pub fn is_outside(self) -> bool {
+        matches!(self, Self::Outside(_))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -366,7 +398,7 @@ impl BotDurableState {
     /// wrote after reading it. A turn that ended before the checkpoint counts through the
     /// checkpoint's own latch.
     pub fn context_tainted(&self) -> bool {
-        if matches!(self.conversation_kind, ConversationKind::Outside(_)) {
+        if self.conversation_kind.always_tainted() {
             return true;
         }
         let (checkpoint_seq, checkpoint_tainted) = self

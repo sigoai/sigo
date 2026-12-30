@@ -27,6 +27,51 @@ pub trait BotDirectoryPort: Send + Sync + 'static {
     ) -> sigo_types::BoxFuture<'a, Result<bool, DomainError>>;
 }
 
+/// A first turn in a new private owner conversation. Both IDs are reserved before dispatch.
+pub struct RoutineTurn {
+    pub operation_id: sigo_types::id::OperationId,
+    pub bot_id: BotId,
+    pub turn_id: sigo_types::id::TurnId,
+    pub conversation_id: sigo_types::id::ConversationId,
+    pub instructions: String,
+    pub context: String,
+    pub webhook: Option<WebhookCall>,
+}
+
+/// Verification belongs to this accepted call, independent of future Routine edits.
+pub struct WebhookCall {
+    pub payload: String,
+    pub verified: bool,
+}
+
+pub trait RoutineTurnPort: Send + Sync {
+    /// Called on the SQLite writer before committing a new hit.
+    fn require_recovery(&self) -> std::io::Result<()>;
+    /// Read the original assistant item in the same snapshot as the reported hit.
+    fn report_text(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        conversation: &sigo_types::id::ConversationId,
+        turn: &sigo_types::id::TurnId,
+    ) -> Result<String, sigo_store::StoreError>;
+
+    fn awaits_decision(
+        &self,
+        db: &rusqlite::Connection,
+        bot: &BotId,
+        turn: &sigo_types::id::TurnId,
+    ) -> Result<bool, sigo_store::StoreError>;
+    /// Return false to preserve a conversation with owner participation or pending decisions.
+    fn remove_conversation_tx(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        conversation: &sigo_types::id::ConversationId,
+        deleting: bool,
+    ) -> Result<bool, sigo_store::StoreError>;
+    fn start(&self, turn: RoutineTurn) -> sigo_types::BoxFuture<'_, Result<(), DomainError>>;
+}
+
 /// Immutable dependencies and configuration for `RoutinesServiceState`.
 #[derive(Clone)]
 pub struct Config {

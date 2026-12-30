@@ -67,9 +67,9 @@ class Component extends DCLogic {
       const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
       return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
     };
-    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Todo', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
       ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
-      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+      ['accepted', 'Done', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
     const STARTED = STATUSES.filter((s) => s[2] === 'started').map((s) => s[0]);
     const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => { const color = 'var(--' + tone + ')', over = cat === 'completed' || cat === 'canceled';
       return [key, { name, cat, ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none', fill: 'fill: ' + color + ';',

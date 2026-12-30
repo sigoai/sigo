@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
-    CREATE_TASK_MUTATION, CacheInfo, POST_TASK_COMMENT_MUTATION, ReplicaMutation,
+    CREATE_TASK_MUTATION, CacheInfo, POST_COMMENT_MUTATION, ReplicaMutation,
     TASK_COMMENT_LENGTH_RULE, TaskAssignee, TaskComment, TaskCommentThreadView, TaskFilters,
     TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
     TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, resolve_task_status,
@@ -390,7 +390,7 @@ async fn write_task(
     if let Err(error) = validate_replica_mutation(&mutation) {
         return Err(CliError::new(
             ErrorCode::Usage,
-            if mutation_type == POST_TASK_COMMENT_MUTATION {
+            if mutation_type == POST_COMMENT_MUTATION {
                 TASK_COMMENT_LENGTH_RULE.to_owned()
             } else {
                 format!("Invalid Task fields: {error}.")
@@ -1022,12 +1022,12 @@ pub async fn run_comment(
     let state_dir = cli_state_dir();
     let viewed =
         read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
-    assert_can_send(&viewed.workspace, POST_TASK_COMMENT_MUTATION)?;
+    assert_can_send(&viewed.workspace, POST_COMMENT_MUTATION)?;
 
     let body = link_mentions(&state_dir, &viewed.workspace.id, body).await?;
     let id: TaskCommentId = new_id()?;
     let payload = match thread {
-        None => json!({ "id": id, "taskId": viewed.task.id, "body": body }),
+        None => json!({ "id": id, "subject":{"kind":"task","id":viewed.task.id}, "body": body }),
         Some(reference) => {
             let Some(view) = find_comment_thread(&viewed.comment_threads, reference) else {
                 return Err(CliError::new(
@@ -1045,7 +1045,7 @@ pub async fn run_comment(
             workspace: &viewed.workspace,
             no_wait,
             operation: "comment",
-            mutation_type: POST_TASK_COMMENT_MUTATION,
+            mutation_type: POST_COMMENT_MUTATION,
             id: WrittenId::Comment(id),
             payload,
         },
@@ -1077,8 +1077,8 @@ mod tests {
             .iter_mut()
             .find(|status| status.id.as_str() == "status_accepted")
             .expect("accepted status");
-        accepted.name = "Done".to_owned();
-        accepted.name_key = "done".to_owned();
+        accepted.name = "Shipped".to_owned();
+        accepted.name_key = "shipped".to_owned();
         accepted.description = "Work is finished".to_owned();
         accepted.position = 1;
         let mut closed = accepted.clone();
@@ -1093,7 +1093,7 @@ mod tests {
 
         let target = completed_status(&statuses).expect("accepted role target");
         assert_eq!(target.id.as_str(), "status_accepted");
-        assert_eq!(target.name, "Done");
+        assert_eq!(target.name, "Shipped");
         assert_eq!(target.roles, vec![TaskStatusRole::Accepted]);
     }
 

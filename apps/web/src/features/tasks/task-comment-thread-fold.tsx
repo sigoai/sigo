@@ -1,6 +1,6 @@
 import { markdownExcerpt } from "@sigo/collab/schema";
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
-import type { TaskComment } from "@sigo/tasks/contract";
+import type { DiscussionThread } from "@sigo/comments/client";
+import type { CommentRow } from "@sigo/comments/contract";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import type { Ref } from "react";
 
@@ -9,16 +9,16 @@ import type { Ref } from "react";
 
 export interface TaskThreadLayout {
   /** The comment that settled the thread, when it is still there. */
-  readonly conclusion: TaskComment | undefined;
+  readonly conclusion: CommentRow | undefined;
   /** What a folded thread shows. */
-  readonly folded: readonly TaskComment[];
+  readonly folded: readonly CommentRow[];
   /** How many comments the fold hides. Without any there is nothing to unfold. */
   readonly hidden: number;
 }
 
 /** What is left of a resolved thread when it is folded. It never hides an edit that is open. */
 export function taskThreadLayout(
-  { id, comments, resolution }: TaskDiscussionThread,
+  { id, comments, resolution }: DiscussionThread,
   isEdited: (commentId: string) => boolean,
 ): TaskThreadLayout {
   const conclusion = comments.find(
@@ -48,7 +48,7 @@ export function ResolvedThreadLine({
   onToggle,
 }: {
   readonly ref: Ref<HTMLButtonElement>;
-  readonly thread: TaskDiscussionThread;
+  readonly thread: DiscussionThread;
   /** Who wrote the first comment. */
   readonly author: string;
   readonly resolver: string;

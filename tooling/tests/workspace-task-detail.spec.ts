@@ -237,10 +237,8 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
       await page.keyboard.press("s");
-      await page.getByRole("option", { name: "Accepted" }).click();
-      await expect(page.locator('[data-slot="task-toast"]')).toContainText(
-        "PAY-1 moved to Accepted",
-      );
+      await page.getByRole("option", { name: "Done" }).click();
+      await expect(page.locator('[data-slot="task-toast"]')).toContainText("PAY-1 moved to Done");
 
       // Activity timeline collapses > 3 consecutive system lines and shows `marked accepted without review`.
       const activity = page.getByRole("region", { name: "Activity" });
@@ -256,7 +254,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("complementary", { name: "Properties" })).toHaveCount(0);
       const narrowChips = page.getByRole("list", { name: "Properties" });
       await expect(narrowChips).toBeVisible();
-      await expect(narrowChips.getByRole("button", { name: /Status: Accepted/ })).toBeVisible();
+      await expect(narrowChips.getByRole("button", { name: /Status: Done/ })).toBeVisible();
       await recordDesignShot(page, {
         board: "DeskTaskDetail",
         state: { platform: "desktop", state: "planned", width: "narrow" },
@@ -765,11 +763,11 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await expect(
       row("Checkout test matrix").getByRole("button", { name: "Assignee: Unassigned" }),
     ).toBeVisible();
-    await row("Checkout test matrix").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("option", { name: "Accepted" }).click();
-    await row("Check the Apple Pay sheet").getByRole("button", { name: "Status: Planned" }).click();
+    await row("Checkout test matrix").getByRole("button", { name: "Status: Todo" }).click();
+    await page.getByRole("option", { name: "Done" }).click();
+    await row("Check the Apple Pay sheet").getByRole("button", { name: "Status: Todo" }).click();
     await page.getByRole("option", { name: "In review" }).click();
-    await row("Explain pop-up blocking").getByRole("button", { name: "Status: Planned" }).click();
+    await row("Explain pop-up blocking").getByRole("button", { name: "Status: Todo" }).click();
     await page.getByRole("option", { name: "Canceled", exact: true }).click();
     const progress = section.getByRole("button", { name: "1/2 sub-tasks completed" });
     await progress.hover();

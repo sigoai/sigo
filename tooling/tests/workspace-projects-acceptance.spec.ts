@@ -194,7 +194,7 @@ async function verifyCompletion(
   await expect(member.getByRole("link", { name: new RegExp(taskTitle) })).toBeVisible();
   await member.context().setOffline(true);
   await expect(member.locator(offlineStatus)).toContainText("Offline");
-  await changeTaskStatus(member, "Planned", "In progress");
+  await changeTaskStatus(member, "Todo", "In progress");
   await expect(status("In progress")).toBeVisible();
   await expect(owner.getByRole("button", { name: "Status: Planned" })).toBeVisible();
   await member.context().setOffline(false);
@@ -204,7 +204,7 @@ async function verifyCompletion(
 
   await projectTab(member, /^Tasks /).click();
   await scanProject(member.locator(projectDetails), "tasks", info);
-  await changeTaskStatus(member, "In progress", "Accepted");
+  await changeTaskStatus(member, "In progress", "Done");
   const banner = (page: Page) => page.getByText("All tasks are done.", { exact: true });
   const complete = (page: Page) =>
     page.getByRole("button", { name: "Complete project", exact: true });
@@ -289,7 +289,7 @@ async function verifyDeletion(
   await scanProject(member.locator(projectDetails), "guest", info);
   await detailShots(member, platform, "guest");
   await projectTab(member, "Tasks 1").click();
-  await member.getByRole("button", { name: "Accepted 1", exact: true }).click();
+  await member.getByRole("button", { name: "Done 1", exact: true }).click();
   await expect(member.getByRole("link", { name: new RegExp(taskTitle) })).toBeVisible();
   await expect(member.getByRole("button", { name: "New Task", exact: true })).toHaveCount(0);
   await projectTab(member, "Documents 1").click();

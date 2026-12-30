@@ -1558,7 +1558,6 @@ export interface ModelReadinessVm {
 export interface ModelSlotConfigVm {
   botId: string;
   brain?: ModelSlotTargetVm | null;
-  routineCheap?: ModelSlotTargetVm | null;
   updatedAt: number;
 }
 
@@ -3271,7 +3270,7 @@ export interface SigoModelsModule {
   /** Reads the CLI agents installed on the selected Computer. */
   detectCliAgents(computer: string): Promise<DetectCliAgentsVm>;
   /** Updates the model targets used by a Bot. */
-  updateSlots(computer: string, botId: string, brain?: ModelSlotTargetVm | null, routineCheap?: ModelSlotTargetVm | null): Promise<UpdateModelSlotsVm>;
+  updateSlots(computer: string, botId: string, brain?: ModelSlotTargetVm | null): Promise<UpdateModelSlotsVm>;
   /** Connects a provider credential and returns its public metadata. */
   connectCredential(computer: string, provider: string, apiKey: string, modelId: string, botId: string): Promise<ConnectModelCredentialVm>;
   /** Connects a custom endpoint and returns its public metadata. */
@@ -3392,8 +3391,6 @@ export interface SigoShellModule {
   increment(): Promise<ShellSnapshot>;
   /** Reports whether the owned Tokio runtime is initialized and ready. */
   runtimeReady(): boolean;
-  /** Whether macOS is asked to Reduce transparency. Windows then dim, never blur (Decision 0167). */
-  reduceTransparency(): boolean;
   /** Asks for files or folders and returns their paths, empty when the person cancels. */
   choosePaths(): Promise<(string)[]>;
   /** Reports whether the test-only automation seam feature is compiled into this binary. */

@@ -1,5 +1,5 @@
+import type { DiscussionThread } from "@sigo/comments/client";
 import { useStore } from "@sigo/state/react";
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
 import { useState } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -7,7 +7,7 @@ import { copyText } from "../../ui/lib/clipboard.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import { readDraftTarget, type TaskCommentDraftStore } from "./task-comment-drafts.ts";
 
-/** What was written on a Task that has no field for it any more (DeskTaskDetail `deleted-comment`). */
+/** What was written on a Task or Document that has no field for it any more (DeskTaskDetail `deleted-comment`). */
 export function UnsentTaskComments({
   drafts,
   taskId,
@@ -17,12 +17,12 @@ export function UnsentTaskComments({
 }) {
   const all = useStore(drafts, (state) => state);
   return Object.entries(all)
-    .filter(([, draft]) => draft.taskId === taskId)
+    .filter(([, draft]) => draft.taskId === taskId && draft.text.length > 0)
     .map(([target, { text }]) => <UnsentTaskComment key={target} target={target} text={text} />);
 }
 
 /**
- * What was written in a thread or an edit that somebody deleted meanwhile, on the page of its Task. It
+ * What was written in a thread or an edit that somebody deleted meanwhile, on the subject page. It
  * stays until the person who wrote it lets it go.
  */
 export function StrandedTaskComments({
@@ -30,14 +30,14 @@ export function StrandedTaskComments({
   drafts,
   taskId,
 }: {
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly drafts: TaskCommentDraftStore;
   readonly taskId: string;
 }) {
   const all = useStore(drafts, (state) => state);
   const hasField = (target: string) => {
     const { kind, id } = readDraftTarget(target);
-    if (kind === "task") return true;
+    if (kind === "task" || kind === "document") return true;
     if (kind === "thread") return threads.some((thread) => thread.id === id);
     return threads.some(({ comments }) =>
       comments.some((said) => said.id === id && said.body !== null),

@@ -1,9 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { projectMod, startProjectAcceptance } from "./project-acceptance-fixture.ts";
 
@@ -45,10 +43,18 @@ test("two people end a discussion, and a reply written offline goes on with it",
     const mei = (type: string, payload: Record<string, unknown>) =>
       client.mutate({ mutationId: crypto.randomUUID(), type, payload });
     await mei(CREATE_TASK_MUTATION, { id: "pay-click", title: "Fix Safari pay click" });
-    await mei(POST_TASK_COMMENT_MUTATION, { id: "first", taskId: "pay-click", body: FIRST });
-    await mei(POST_TASK_COMMENT_MUTATION, { id: "check", threadId: "first", body: "I check." });
-    await mei(POST_TASK_COMMENT_MUTATION, { id: "answer", threadId: "first", body: ANSWER });
-    await mei(POST_TASK_COMMENT_MUTATION, { id: "chinese", taskId: "pay-click", body: CHINESE });
+    await mei(POST_COMMENT_MUTATION, {
+      id: "first",
+      subject: { kind: "task", id: "pay-click" },
+      body: FIRST,
+    });
+    await mei(POST_COMMENT_MUTATION, { id: "check", threadId: "first", body: "I check." });
+    await mei(POST_COMMENT_MUTATION, { id: "answer", threadId: "first", body: ANSWER });
+    await mei(POST_COMMENT_MUTATION, {
+      id: "chinese",
+      subject: { kind: "task", id: "pay-click" },
+      body: CHINESE,
+    });
 
     const [leen, guest] = await Promise.all([fixture.openOwner(), fixture.openGuest()]);
     await Promise.all([openTask(leen), openTask(guest)]);

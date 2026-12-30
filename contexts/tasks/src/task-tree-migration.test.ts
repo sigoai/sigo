@@ -60,7 +60,7 @@ it("upgrades nested Tasks with deleted ancestors, preserving Project and sibling
       SELECT id FROM tasks WHERE parent_task_id = 'promoted' ORDER BY sub_task_order_key
     `),
     ).toEqual([{ id: "first" }, { id: "second" }]);
-    expect(store.get("SELECT body FROM task_comments WHERE id = 'comment'")).toEqual({
+    expect(store.get("SELECT body FROM comments WHERE id = 'comment'")).toEqual({
       body: "Keep this comment",
     });
     await expect(

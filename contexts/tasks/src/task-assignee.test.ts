@@ -279,7 +279,7 @@ describe("Task SQLite v3 upgrade", () => {
           via: null,
           reason: null,
         });
-        expect(store.all("SELECT body FROM task_comments")).toEqual(
+        expect(store.all("SELECT body FROM comments")).toEqual(
           preview ? [{ body: "Original comment" }] : [],
         );
         expect(
@@ -288,7 +288,7 @@ describe("Task SQLite v3 upgrade", () => {
           }).applied,
         ).toEqual([]);
         store.run("DELETE FROM tasks WHERE id = 'task-1'");
-        expect(store.all("SELECT body FROM task_comments")).toEqual([]);
+        expect(store.all("SELECT body FROM comments")).toEqual([]);
       } finally {
         store.close();
       }

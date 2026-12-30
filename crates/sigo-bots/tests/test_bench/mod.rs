@@ -45,7 +45,7 @@ const AGENTS: &[&str] = &["claude", "codex", "agy", "antigravity", "opencode"];
 const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// Below the time after which nextest ends a test, so that the bench can say what happened.
 const BODY_LIMIT: Duration = Duration::from_secs(100);
-const WAIT_LIMIT: Duration = Duration::from_secs(20);
+const WAIT_LIMIT: Duration = Duration::from_secs(40);
 /// For a process that was told to end.
 const GONE_WITHIN: Duration = Duration::from_secs(5);
 

@@ -188,7 +188,7 @@ fn the_runtime_finds_the_fake_brain() {
             .unwrap();
         let get = GetBotRequest {
             bot_id,
-            protocol_version: 5,
+            protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
         };
         eventually("the reply", async || {
             let bot: GetBotResponse = local

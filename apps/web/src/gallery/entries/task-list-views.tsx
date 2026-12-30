@@ -56,13 +56,13 @@ function status(
 
 const STATUSES: readonly TaskStatusRow[] = [
   status("status_backlog", "Backlog", "backlog", 0, "label-gray"),
-  status("status_planned", "Planned", "unstarted", 0, "label-gray"),
+  status("status_planned", "Todo", "unstarted", 0, "label-gray"),
   status("status_next_up", "Next up", "unstarted", 1, "label-teal"),
   status("status_in_progress", "In progress", "started", 0, "label-yellow"),
   status("status_in_review", "In review", "started", 1, "label-blue"),
   status("status_changes_requested", "Changes requested", "started", 2, "label-red"),
   status("status_staging", "Staging", "started", 3, "label-violet"),
-  status("status_accepted", "Accepted", "completed", 0, "label-green"),
+  status("status_accepted", "Done", "completed", 0, "label-green"),
   status("status_canceled", "Canceled", "canceled", 0, "label-gray"),
   status("status_duplicate", "Duplicate", "canceled", 1, "label-gray"),
 ];

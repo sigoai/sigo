@@ -412,23 +412,23 @@ What one Workspace member or Guest wrote on a Workspace Task, always inside one 
 _Avoid_: Note, message, reply (for the first comment of a thread), Bot comment (for one a person's coding agent wrote)
 
 **Comment thread**:
-A Task comment and the replies to it, one level deep. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
+One comment and its replies, one level deep, on a Task or anchored in a Document. It is open or resolved, may name one of its comments as the **conclusion**, and opens again when someone replies.
 _Avoid_: Conversation (which is a coding agent's), discussion, nested reply
 
 **Reaction**:
-One emoji that a person adds to a Task comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
+One emoji that a person adds to a Task or Document comment. A person adds each emoji once to a comment and can take it back. It goes and comes back with its comment.
 _Avoid_: Like, vote
 
-**Task follower**:
-A Workspace member or Guest who hears about a Workspace Task. Whoever creates, owns, comments on, or is mentioned in a Task follows it until they stop, and only they can then follow it again. Every member sees who follows a Task.
+**Follower**:
+A Workspace member or Guest who hears about a subject (a Task or Document). Its creator, anyone who comments or is mentioned, and a Task's Assignee follow it until they stop. Only they can then follow it again. Every member sees who follows the subject.
 _Avoid_: Subscriber, watcher
 
-**Task update**:
-Something new on a Task a person follows, unread until that person opens the Task on any device. A mention is the only Task update that waits for the person; the others are quiet.
+**Update**:
+Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention waits for the person, and reaches them even after they stop following the subject. An assignment by somebody else is to wait for them as well ([ADR-0125](./docs/adr/0125-what-waits-for-a-person-reaches-the-phone.md), not implemented yet: today only a mention does).
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:
-Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
+Where a Task stands, named by its Workspace, for example `Todo` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Todo`, `In progress`, `In review`, `Changes requested`, `Done`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
 _Avoid_: State, stage, column, workflow state
 
 **Status category**:
@@ -560,8 +560,12 @@ A Document, Task, or Project that mentions a given Document, listed on that Docu
 _Avoid_: Reference, inbound link
 
 **Document comment**:
-A threaded, resolvable discussion anchored to a span of text in a Document. When the anchored text is deleted, the thread stays open as `Original text removed`; it is never resolved automatically. Guests can comment.
+What one Workspace member or Guest wrote in a **Comment thread** on a Document.
 _Avoid_: Annotation, inline note, remark
+
+**Comment anchor**:
+The body range a Document thread refers to, with its starting block and quoted text. If the words disappear, the thread keeps the quote under `These words are gone:`. Removing the block moves the thread to the end until the block returns.
+_Avoid_: Mark, revision
 
 **Design**:
 A shared set of **Frames** on one Workspace that Bots generate and members review and refine. A Frame is a self-contained HTML file rendered at a fixed size in a sandbox without scripts or network. Designs and Documents are separate systems that only link to each other ([ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
@@ -616,15 +620,15 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** for what spans Tasks, a **Task conversation** on each Task assigned to it, and any **Side conversations** the owner starts. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation** and a **Routine conversation** for each started hit. **Task conversations** and **Side conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
-A conversation between a bot and its owner. A Bot has one **Main conversation**, a **Task conversation** for each Task assigned to it, any number of **Side conversations**, and a **Routine conversation** for each **Routine hit**. Each keeps its own context and runs its own turns, and none waits for another. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today a Bot has a single conversation with its owner, and the decisions about every Task appear in it).
+A conversation between a bot and its owner. A Bot has one **Main conversation** and a **Routine conversation** for each **Routine hit** that starts. The proposed **Task conversation** belongs to one assigned Task. The proposed **Side conversations** let the owner start a separate conversation for each topic. Each keeps its own context. Main has a reserved turn slot. Routine and Outside conversations share three other slots. A Bot conversation need not belong to a Task, but work always does: in every one of them the Bot causes work only by creating, changing or assigning a Task. Other people talk to the bot in **Outside conversations** ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), Side and Task conversations are still proposed).
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
-The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. What the owner says here about a Task is written to the Task ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:
@@ -640,7 +644,7 @@ A conversation between a bot and the people in one thread of a **Chat app**, sep
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), hosting its grouped Tasks, Materials (delivery evidence, `SOUL.md`, `MEMORY.md`, skills), and Bot settings ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md), [Design Decision 0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with two pages, `Tasks` and `Settings` ([Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:
@@ -648,12 +652,16 @@ One wake-to-idle reasoning cycle in which a bot processes a user message, trigge
 _Avoid_: Run, Attempt (an agent's go at a Task), fiber, thread run
 
 **Task turn**:
-A **Bot turn** in a **Task conversation**, started by an event of the Task's **Attempt** or by a comment or a message of the Bot's owner. It reads that conversation and the Task as it is now, never another conversation or another Task, and leaves what it decided on the Task with a reason. Tasks do not wait for each other's turns ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today such a turn runs inside the one Bot conversation).
+A **Bot turn** in a **Task conversation**, started by an event of the Task's **Attempt** or by a comment or a message of the Bot's owner. It reads that conversation and the Task as it is now, never another conversation or another Task, and leaves what it decided on the Task with a reason. Tasks do not wait for each other's turns ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet: today such a turn runs in the Main conversation).
 _Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the name of the turn)
 
 **Live reply**:
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
 _Avoid_: Partial, draft, typing, streaming message
+
+**Attachment**:
+An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
+_Avoid_: Material, upload, media, resource, file (for both kinds)
 
 **Soul**:
 A bot's role, responsibilities, and communication rules stored in `SOUL.md` and carried with the bot across environment migrations.
@@ -708,7 +716,11 @@ A structured prompt on the Task it is about, or in the **Bot conversation** it c
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
-An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
+An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, migrate environments, or create a Bot (a **Bot proposal**) ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
+
+**Bot proposal**:
+A **Settings card** on which a Bot offers its owner another Bot, with its responsibility, when it starts, and everything it may use. Nothing exists until the owner chooses `Create`, and the new Bot gets no more than the card shows ([Design Decision 0241](./docs/design/decisions/0241-a-bot-proposes-a-bot.md), not implemented yet).
+_Avoid_: Bot offer, Bot template, clone, sub-bot, child bot
 
 **Delivery evidence**:
 What shows that an **Attempt**'s work meets its Task: a summary, each **Acceptance checklist** item with its result, test and CI results, QA screenshots or recordings, a live preview, and a read-only diff. A Bot checks it before presenting a **Delivery revision**, and the part copied out of the computer with that revision is **Published evidence**.
@@ -739,7 +751,7 @@ The compact index of enabled skill names and descriptions included in a bot's pr
 _Avoid_: Skill list
 
 **Routine**:
-A standing instruction of a Bot's owner, paired with one **Trigger**: at each **Routine hit** the Bot reads it in a new **Routine conversation** and reports there. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet: today a hit is recorded and the Bot does nothing).
+A standing instruction of a Bot's owner, paired with one **Trigger**: when a **Routine hit** starts, the Bot reads it in a new **Routine conversation** and reports there if it has something to say. A Routine starts no agent by itself; work it leads to is a Task. User-facing settings group these under **`Triggers and automations`** ([Design Decision 0051](./docs/design/decisions/0051-bot-home-and-sidebar.md); [ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Cron job, strategy, background script, scheduled task
 
 **Trigger**:
@@ -747,15 +759,15 @@ The event source that wakes a routine: a `Schedule`, a deterministic `Condition`
 _Avoid_: Watcher, listener
 
 **Routine hit**:
-One firing of a Routine's **Trigger**, counted once however often it is delivered. Until it can start it waits, and it ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+One firing of a Routine's **Trigger** or one request to `Start now`, counted once however often it is delivered. A hit keeps its original due time. It can be waiting or working and ends in exactly one way: it reported, had nothing to report, failed, or was superseded by a newer hit ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Run, execution, job, tick, fire (as a noun)
 
 **Routine conversation**:
-The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+The **Bot conversation** that one **Routine hit** starts, with a clean context and seen by the Bot's owner only, who can answer in it. What the Bot may do there follows the Trigger: a `Webhook` call is always untrusted, and one without a signature check can only propose a Task ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Run log, run session, automation thread
 
 **Routine turn**:
-The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. Its last reply is what the hit reported ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md), not implemented yet).
+The **Bot turn** that a **Routine hit** starts, the first of its **Routine conversation**. It reads the owner's instructions and Sigo's trigger details. Its last reply is the report. The Bot can instead call `routine_nothing_to_report` to finish quietly ([ADR-0122](./docs/adr/0122-a-routine-hit-starts-its-own-conversation.md)).
 _Avoid_: Run, wake (as the name of the turn), background run
 
 **Connector**:
@@ -763,7 +775,7 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, except what the **Bot proposal** it was created from showed, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

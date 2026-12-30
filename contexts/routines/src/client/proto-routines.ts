@@ -31,7 +31,7 @@ import {
   type UpdateRoutineResponse,
 } from "../contract.ts";
 import {
-  decodeProtoRoutineOutput,
+  decodeProtoRoutineHit,
   decodeProtoRoutineSummary,
   encodeProtoSealedDelivery,
   encodeProtoTriggerInput,
@@ -67,7 +67,8 @@ export async function getRoutine(
   if (!resp.routine) throw new Error("Missing routine in GetRoutineResponse.");
   return {
     routine: decodeProtoRoutineSummary(resp.routine),
-    outputs: resp.outputs.map(decodeProtoRoutineOutput),
+    hits: resp.hits.map(decodeProtoRoutineHit),
+    replayableWebhookAt: resp.replayableWebhookAt,
   };
 }
 
@@ -83,7 +84,6 @@ export async function createRoutine(
       name: input.name.trim(),
       instructions: input.instructions.trim(),
       trigger: encodeProtoTriggerInput(input.trigger),
-      modelSlot: input.modelSlot ?? "",
       hasEnabled: input.enabled !== undefined,
       enabled: input.enabled ?? true,
       hasCooldownMs: input.cooldownMs !== undefined,
@@ -116,8 +116,6 @@ export async function updateRoutine(
       hasInstructions: input.instructions !== undefined,
       instructions: input.instructions?.trim() ?? "",
       ...(input.trigger && { trigger: encodeProtoTriggerInput(input.trigger) }),
-      hasModelSlot: input.modelSlot !== undefined,
-      modelSlot: input.modelSlot ?? "",
       hasEnabled: input.enabled !== undefined,
       enabled: input.enabled ?? false,
       hasCooldownMs: input.cooldownMs !== undefined,
@@ -193,7 +191,7 @@ export async function runRoutineNow(
     executed: resp.executed,
     queued: resp.queued,
     ...(resp.turnId.length > 0 && { turnId: resp.turnId }),
-    ...(resp.output && { output: decodeProtoRoutineOutput(resp.output) }),
+    ...(resp.hit && { hit: decodeProtoRoutineHit(resp.hit) }),
     ...(resp.reason.length > 0 && { reason: resp.reason }),
   });
 }

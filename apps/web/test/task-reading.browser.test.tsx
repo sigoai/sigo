@@ -1,7 +1,5 @@
-import {
-  taskCommentsCollectionDescriptor,
-  taskUpdatesCollectionDescriptor,
-} from "@sigo/tasks/client";
+import { commentsCollectionDescriptor } from "@sigo/comments/client";
+import { subjectUpdatesCollectionDescriptor } from "@sigo/comments/client";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -35,7 +33,7 @@ const scroller = () => screen.getByRole("region", { name: "Task" });
 const line = () => screen.queryByRole("separator", { name: "New since you were here" });
 const article = (text: string) => screen.getByText(text).closest("article");
 const unread = (session: WorkspaceSyncSession) =>
-  session.getCollection(taskUpdatesCollectionDescriptor).list();
+  session.getCollection(subjectUpdatesCollectionDescriptor).list();
 
 function isOnScreen(element: Element | null) {
   const view = scroller().getBoundingClientRect();
@@ -91,7 +89,7 @@ test("reads what comes while the page is on the screen, and waits while it is hi
   show("hidden");
   act(() =>
     session
-      .getCollection(taskUpdatesCollectionDescriptor)
+      .getCollection(subjectUpdatesCollectionDescriptor)
       .applyOptimisticUpsert("arrived", update("c-1", 9)),
   );
   expect(mutate).not.toHaveBeenCalled();
@@ -113,7 +111,7 @@ async function openBehind() {
       act(() => {
         session
           .getPartition(TASK.id)
-          .getCollection(taskCommentsCollectionDescriptor)
+          .getCollection(commentsCollectionDescriptor)
           .applyOptimisticUpsert(
             "late",
             makeComment({
@@ -124,7 +122,7 @@ async function openBehind() {
             }),
           );
         session
-          .getCollection(taskUpdatesCollectionDescriptor)
+          .getCollection(subjectUpdatesCollectionDescriptor)
           .applyOptimisticUpsert("late-news", update("late"));
       });
       // Nothing is read before the device knows all that is new.

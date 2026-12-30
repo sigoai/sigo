@@ -86,11 +86,11 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     await expect(section.getByRole("button", { name: "1/1 sub-tasks completed" })).toBeVisible();
     await expect(prompt).toHaveCount(0);
     await shot("direct-done");
-    await detail.getByRole("button", { name: "Status: Planned", exact: true }).click();
-    await page.getByRole("option", { name: "Accepted", exact: true }).click();
+    await detail.getByRole("button", { name: "Status: Todo", exact: true }).click();
+    await page.getByRole("option", { name: "Done", exact: true }).click();
 
     await expect(
-      detail.getByRole("button", { name: "Status: Accepted", exact: true }).first(),
+      detail.getByRole("button", { name: "Status: Done", exact: true }).first(),
     ).toBeVisible();
     await expect(toast).toContainText("PAY-1 accepted. 1 sub-task is still open.");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -140,12 +140,12 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
       .click();
     await parentLink.focus();
     await page.keyboard.press("s");
-    await page.getByRole("option", { name: "Accepted", exact: true }).click();
+    await page.getByRole("option", { name: "Done", exact: true }).click();
     await expect(toast).toContainText("PAY-1 accepted. 1 sub-task is still open.");
     await undo();
     await expect.poll(() => statusOf(fixture, parent)).toBe("status_planned");
 
-    await parentRow.getByRole("button", { name: "Status: Planned" }).click();
+    await parentRow.getByRole("button", { name: "Status: Todo" }).click();
     await page.getByRole("option", { name: "Canceled", exact: true }).click();
     await expect(toast.getByRole("button", { name: "Cancel all" })).toBeVisible();
     await undo();
@@ -154,8 +154,8 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     if (platform === "web") {
       await page.context().setOffline(true);
       await expect(page.locator('[data-slot="workspace-offline-status"]')).toBeVisible();
-      await parentRow.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("option", { name: "Accepted", exact: true }).click();
+      await parentRow.getByRole("button", { name: "Status: Todo" }).click();
+      await page.getByRole("option", { name: "Done", exact: true }).click();
       await toast.getByRole("button", { name: "Complete all" }).click();
       await expect(toast).toContainText("PAY-1 and 1 sub-task accepted");
       await undo();
@@ -169,8 +169,8 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });
     const card = board.getByRole("article").filter({ hasText: "Safari checkout fixes" });
-    await card.getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("option", { name: "Accepted", exact: true }).click();
+    await card.getByRole("button", { name: "Status: Todo" }).click();
+    await page.getByRole("option", { name: "Done", exact: true }).click();
     await expect(toast.getByRole("button", { name: "Complete all" })).toBeVisible();
     await page.keyboard.press(`${projectMod}+z`);
     await expect.poll(() => statusOf(fixture, parent)).toBe("status_planned");
@@ -182,7 +182,7 @@ async function verifyDisposition(browser: Browser, platform: ProjectPlatform) {
     await setStatus(fixture, open, "status_accepted");
     await expect(prompt).toBeVisible();
     expect(await statusOf(fixture, parent)).toBe("status_planned");
-    await detail.getByRole("button", { name: "Mark as Accepted" }).click();
+    await detail.getByRole("button", { name: "Mark as Done" }).click();
     await expect.poll(() => statusOf(fixture, parent)).toBe("status_accepted");
     await expect(prompt).toHaveCount(0);
     await undo();
@@ -235,8 +235,8 @@ async function verifyDispositionLimit(browser: Browser, platform: ProjectPlatfor
     await section.getByRole("button", { name: "Sub-tasks", exact: true }).click();
     const toast = page.locator('[data-slot="task-toast"]');
     async function acceptParent() {
-      await detail.getByRole("button", { name: "Status: Planned", exact: true }).click();
-      await page.getByRole("option", { name: "Accepted", exact: true }).click();
+      await detail.getByRole("button", { name: "Status: Todo", exact: true }).click();
+      await page.getByRole("option", { name: "Done", exact: true }).click();
     }
     const undo = () => toast.getByRole("button", { name: /^Undo/ }).click();
 

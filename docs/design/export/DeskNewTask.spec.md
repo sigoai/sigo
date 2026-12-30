@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:d9cdd2893c6b31d2`
+- Source hash: `sha256:1795f7aa8201c887`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -159,7 +159,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - kbd “⌥⌘⏎”
 - if `{{created}}`
   - div role=“status”
-    - “Show the card brand while typing was added to Planned”
+    - “Show the card brand while typing was added to Todo”
     - button type=“button” “Open”
     - button aria-label=“Close message” type=“button”
       - svg
@@ -182,7 +182,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Other ways to create”
 - “Create, then write another”
 - “⌥⌘⏎”
-- “Show the card brand while typing was added to Planned”
+- “Show the card brand while typing was added to Todo”
 - “Open”
 - “Close message”
 

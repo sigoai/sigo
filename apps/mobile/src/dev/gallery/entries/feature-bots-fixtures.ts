@@ -67,6 +67,7 @@ export function galleryBot(
   return {
     id: name,
     ownerConversationId: name,
+    ownerConversationScope: "main",
     environmentId: "mac-mini",
     name,
     preset: "issue-to-pr",

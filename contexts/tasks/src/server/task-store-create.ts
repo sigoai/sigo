@@ -1,4 +1,5 @@
 import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
+import { followSubject, recordTaskChangeNews } from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   startProjectForTask,
@@ -14,7 +15,6 @@ import {
   type TaskRow,
 } from "../contract.ts";
 import { generateManualOrderKey } from "../contract/task-manual-order.ts";
-import { followTask } from "./task-followers.ts";
 import { assignNewTaskLabels } from "./task-label-assignments.ts";
 import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
 import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
@@ -37,7 +37,7 @@ import {
   storeAssignee,
   readTaskStatusRoleStatusId,
 } from "./task-store-schema.ts";
-import { recordTaskChangeNews } from "./task-updates.ts";
+import { taskWriteVia } from "./task-write-attribution.ts";
 
 // Task creation mutation (SIGO-652, ADR-0059, ADR-0060).
 
@@ -215,9 +215,8 @@ export function createTask(
   };
 
   emitTask(ctx, task);
-  followTask(ctx, task.id, ctx.actorAccountId);
-  followTask(ctx, task.id, accountId);
-  recordTaskChangeNews(ctx, task.id, { owner: { from: null, to: accountId } });
+  followSubject(ctx, { kind: "task", id: task.id }, ctx.actorAccountId);
+  recordTaskChangeNews(ctx, task.id, { owner: { from: null, to: accountId } }, taskWriteVia(ctx));
   if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
 
   if (task.projectId !== null && status.category === "started") {

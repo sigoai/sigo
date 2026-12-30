@@ -60,7 +60,7 @@ describe("taskListRowActions", () => {
     expect(updateTask).toHaveBeenCalledWith(
       expect.objectContaining({ id: "t-1" }),
       { statusId: "status_accepted" },
-      "PAY-1 moved to Accepted",
+      "PAY-1 moved to Done",
     );
   });
 });

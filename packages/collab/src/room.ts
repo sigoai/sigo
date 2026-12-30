@@ -280,7 +280,7 @@ export abstract class BaseCollabRoom<
     previousDoc.destroy();
   }
 
-  private async compactGenerationIfNeeded(now: number): Promise<boolean> {
+  protected async compactGenerationIfNeeded(now: number, force = false): Promise<boolean> {
     if (
       this.taskWrites.busy ||
       this.collabStorage.descriptionConversions.preparedUndoId() ||
@@ -289,20 +289,18 @@ export abstract class BaseCollabRoom<
       return false;
     const result = await compactRoomGeneration(
       {
-        getDocument: () => this.document,
-        collabStorage: this.collabStorage,
-        resolveIdentity: () => this.resolveIdentity(),
-        currentGeneration: () => this.roomGeneration,
-        maxStateBytes: () => this.maxStateBytes(),
+        ...this.rpcHost(),
         compactionThresholdBytes: () => this.compactionThresholdBytes(),
         getConnections: () => this.getConnections(),
         sendWireMessage: (conn, msg) => this.sendWireMessage(conn, msg),
+        loadCommentPositions: (identity) => this.loadCommentPositions(identity),
         replaceLiveDocument: (state, nextGen) => this.replaceLiveDocument(state, nextGen),
         setRoomGeneration: (identity, gen) => this.setRoomGeneration(identity, gen),
         setRoomOpenState: (identity, open) => this.setRoomOpenState(identity, open),
         reportRoomMetrics: (event) => this.reportRoomMetrics(event),
       },
       now,
+      { force },
     );
     return result.compacted;
   }

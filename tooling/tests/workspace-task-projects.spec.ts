@@ -63,7 +63,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(breadcrumb).toContainText(/Payments v2\s*\/\s*PAY-1/);
     await expect(page.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
     const parentProperties = page.getByRole("complementary", { name: "Properties" });
-    await parentProperties.getByRole("button", { name: "Status: Planned" }).click();
+    await parentProperties.getByRole("button", { name: "Status: Todo" }).click();
     await page.getByRole("option", { name: "In progress" }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project" }, [
@@ -111,7 +111,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(page.getByRole("region", { name: "In progress", exact: true })).toContainText(
       "Fix Safari pay click",
     );
-    const planColumn = page.getByRole("region", { name: "Planned", exact: true });
+    const planColumn = page.getByRole("region", { name: "Todo", exact: true });
     const feeCard = planColumn.getByRole("article").filter({ hasText: "Check fees" });
     const inProgressColumn = page.getByRole("region", { name: "In progress", exact: true });
     await dragTaskPointer(page, feeCard.getByRole("link"), inProgressColumn);
@@ -168,10 +168,10 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await dialog.getByRole("button", { name: "Close", exact: true }).click();
     await filters.getByRole("button", { name: "Clear the Project filter", exact: true }).click();
     await filters.getByRole("radio", { name: "Kanban" }).click();
-    const acceptedColumn = page.getByRole("button", { name: /Accepted\s*1\s*Task/ });
+    const acceptedColumn = page.getByRole("button", { name: /Done\s*1\s*Task/ });
     await expect(acceptedColumn).toHaveAttribute("aria-expanded", "false");
     await acceptedColumn.press("Enter");
-    const accepted = page.getByRole("region", { name: "Accepted", exact: true });
+    const accepted = page.getByRole("region", { name: "Done", exact: true });
     await expect(accepted.getByRole("link", { name: /Previous payment release/ })).toBeVisible();
     await acceptedColumn.click();
     await expect(accepted).toHaveCount(0);

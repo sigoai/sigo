@@ -41,7 +41,7 @@ describe("summarizeTaskStatusFilter", () => {
       summarizeTaskStatusFilter(["status_planned", "status_in_progress"], statuses).map(
         ({ name }) => name,
       ),
-    ).toEqual(["Planned", "In progress"]);
+    ).toEqual(["Todo", "In progress"]);
     expect(summarizeTaskStatusFilter(undefined, statuses)).toEqual([]);
   });
 

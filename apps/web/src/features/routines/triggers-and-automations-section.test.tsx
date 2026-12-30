@@ -1,4 +1,4 @@
-import type { RoutineSummary } from "@sigo/routines/contract";
+import type { RoutineHit, RoutineSummary } from "@sigo/routines/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -6,16 +6,25 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { forgetBotWorkOf } from "../bots/bot-drafts.ts";
 import { RoutinesPage } from "./triggers-and-automations-section.tsx";
 
+const start = vi.fn();
+let replayableWebhookAt: number | undefined;
 const setMuted = vi.fn();
 const toggle = vi.fn();
 const create = vi.fn();
 const update = vi.fn();
 const remove = vi.fn();
 let routines: RoutineSummary[] = [];
+let history: RoutineHit[] = [];
 let notificationsMuted = false;
 
 vi.mock("./routines-api.ts", () => ({
+  useRoutineHistory: () => ({
+    data: { routine: routines[0], hits: history, replayableWebhookAt },
+    isPending: false,
+    isError: false,
+  }),
   useBotRoutines: () => ({
+    runNow: { isPending: false, mutate: start },
     data: { routines, notificationsMuted },
     isLoading: false,
     create: { mutateAsync: create, isPending: false },
@@ -33,7 +42,6 @@ const morningTriage: RoutineSummary = {
   name: "Morning triage",
   instructions: "Summarize open issues.",
   trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
-  modelSlot: "brain",
   enabled: true,
   cooldownMs: 0,
   lastNotifiedAt: null,
@@ -43,11 +51,18 @@ const morningTriage: RoutineSummary = {
   createdAt: 1,
   updatedAt: 1,
   disabledReason: null,
+  canEnable: true,
 };
 
-function renderSection() {
+function renderSection(online = true) {
   return render(
-    <RoutinesPage environmentId="env_1" botId="bot_1" botName="Iris" onBack={vi.fn()} />,
+    <RoutinesPage
+      online={online}
+      environmentId="env_1"
+      botId="bot_1"
+      botName="Iris"
+      onBack={vi.fn()}
+    />,
   );
 }
 
@@ -55,6 +70,9 @@ beforeEach(() => {
   for (const mock of [setMuted, toggle, create, update, remove]) mock.mockReset();
   update.mockResolvedValue({ routine: morningTriage });
   routines = [];
+  history = [];
+  replayableWebhookAt = undefined;
+  start.mockReset();
   notificationsMuted = false;
   // The viewer is at UTC+8, so the UTC cron 0 9 * * 1-5 reads as weekdays at 17:00.
   vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
@@ -77,6 +95,132 @@ describe("Routines of a Bot", () => {
     expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
     expect(screen.getByText("Mon–Fri at 09:00, your time (UTC+8)")).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: "Model slot" })).toBeNull();
+  });
+
+  test("newest first, a report and quiet, superseded, failed and working times", () => {
+    routines = [morningTriage];
+    const states: RoutineHit["state"][] = [
+      { kind: "nothingToReport" },
+      { kind: "superseded" },
+      { kind: "failed", reason: "Access expired", nextStep: "Sign in again." },
+      { kind: "reported", report: "One new issue" },
+      { kind: "working" },
+    ];
+    history = states.map((state, i) => ({
+      state,
+      id: String(i),
+      routineId: morningTriage.id,
+      botId: morningTriage.botId,
+      conversationId: "conversation" + i,
+      turnId: "turn" + i,
+      triggerKind: "schedule",
+      triggerSummary: "Weekdays",
+      scheduledFor: i,
+      manual: false,
+      createdAt: i,
+      finishedAt: null,
+      tainted: false,
+      pushSuppressedReason: null,
+    }));
+    renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByRole("region", { name: "What happened" }).textContent).toMatch(
+      /Iris is working on it.*One new issue.*Access expired.*Failed.*A newer one took its place.*Nothing to report/,
+    );
+    expect(screen.queryByText("Sign in again.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+  });
+
+  test("a cached page explains why it cannot start while offline", () => {
+    routines = [morningTriage];
+    renderSection(false);
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByText("Computer offline")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Morning triage" })).toBeDisabled();
+  });
+
+  test("Start now sends this Routine once and stays on its page", () => {
+    routines = [morningTriage];
+    renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    fireEvent.click(screen.getByRole("button", { name: "Start now" }));
+    expect(start.mock.calls[0]?.[0]).toBe(morningTriage.id);
+    expect(screen.getByText("What happened")).toBeVisible();
+  });
+
+  test.each([
+    ["model", "Waits for a model"],
+    ["capacity", "Waits for its turn"],
+    ["decision", "Iris needs your answer"],
+    ["paused", "Waits for Iris"],
+    ["quota", "Waits for more time"],
+    ["offline", "Waits for this computer"],
+  ] as const)("a %s wait says why another start is unavailable", (reason, label) => {
+    routines = [morningTriage];
+    history = [
+      {
+        state: { kind: "waiting", reason },
+        id: "one",
+        routineId: morningTriage.id,
+        botId: morningTriage.botId,
+        conversationId: "conv",
+        turnId: "turn",
+        triggerKind: "schedule",
+        triggerSummary: "Weekdays",
+        scheduledFor: 1,
+        manual: false,
+        createdAt: 1,
+        finishedAt: null,
+        tainted: false,
+        pushSuppressedReason: null,
+      },
+    ];
+    renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByText(label)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+  });
+
+  test("a Webhook can only use a call that the computer can replay", () => {
+    routines = [
+      {
+        ...morningTriage,
+        trigger: {
+          kind: "webhook",
+          routeId: "route",
+          maskedUrl: "hidden",
+          hmacAlgorithm: "sha256",
+          hasHmacSecret: false,
+          relayRegistered: true,
+        },
+      },
+    ];
+    const first = renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByText(/Iris only proposes a Task/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start now" })).toBeDisabled();
+    first.unmount();
+    replayableWebhookAt = 1;
+    renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByText(/Uses the last call/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Start now" })).toBeEnabled();
+  });
+
+  test("when the computer allows it, the owner can turn a failed Routine back on", () => {
+    routines = [
+      {
+        ...morningTriage,
+        enabled: false,
+        disabledReason: "Turned off after five failures. Check the model.",
+      },
+    ];
+    renderSection();
+    fireEvent.click(screen.getByText("Morning triage"));
+    expect(screen.getByText(/Turned off after five failures/)).toBeVisible();
+    fireEvent.click(screen.getByRole("switch", { name: "Morning triage" }));
+    expect(toggle.mock.calls[0]?.[0]).toMatchObject({ routineId: morningTriage.id, enabled: true });
   });
 
   test("Notify me about these is on until it is turned off", () => {
@@ -128,12 +272,15 @@ describe("Routines of a Bot", () => {
     expect(remove.mock.calls[0]?.[0]).toEqual({ routineId: "routine_1", expectedVersion: 3 });
   });
 
-  test("clicking a row opens it for editing, and its Delete also asks first", async () => {
+  test("clicking a row opens its history and Edit opens its form, and its Delete also asks first", async () => {
     const user = userEvent.setup();
     routines = [morningTriage];
     renderSection();
 
     await user.click(screen.getByText("Morning triage"));
+    expect(screen.getByRole("heading", { name: "What happened" })).toBeVisible();
+    expect(screen.getByText("Summarize open issues.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit\u2026" }));
     expect(screen.getByText("Edit routine")).toBeTruthy();
     expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Name" }).value).toBe(
       "Morning triage",
@@ -147,20 +294,45 @@ describe("Routines of a Bot", () => {
     expect(remove).not.toHaveBeenCalled();
   });
 
-  test("saving an edited routine keeps its model slot and its UTC schedule", async () => {
+  test("saving an edited routine keeps its UTC schedule", async () => {
     const user = userEvent.setup();
     routines = [morningTriage];
     renderSection();
 
     await user.click(screen.getByText("Morning triage"));
+    await user.click(screen.getByRole("button", { name: "Edit\u2026" }));
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     expect(update).toHaveBeenCalledTimes(1);
     expect(update.mock.calls[0]?.[0]).toMatchObject({
       routineId: "routine_1",
       expectedVersion: 3,
-      modelSlot: "brain",
       trigger: { kind: "schedule", scheduleKind: "cron", cron: "0 9 * * 1-5", timezone: "UTC" },
     });
+  });
+
+  test("a short interval stays editable with a correction under the field", async () => {
+    const user = userEvent.setup();
+    routines = [
+      {
+        ...morningTriage,
+        enabled: false,
+        disabledReason: "Edit the schedule.",
+        canEnable: false,
+        trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 60_000 },
+      },
+    ];
+    renderSection();
+    expect(screen.getByText("Edit the schedule.")).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Toggle Morning triage" })).toBeDisabled();
+    await user.click(screen.getByText("Morning triage"));
+    await user.click(screen.getByRole("button", { name: "Edit\u2026" }));
+    expect(screen.getByText("Five minutes is the shortest. Write 5 or more.")).toBeVisible();
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await user.click(save);
+    expect(update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Minutes"), { target: { value: "5" } });
+    await user.click(save);
+    expect(update.mock.calls[0]?.[0]).toMatchObject({ trigger: { intervalMs: 300_000 } });
   });
 
   test("a condition watches a repository and offers no other source", async () => {
@@ -187,7 +359,14 @@ describe("Routines of a Bot", () => {
     const user = userEvent.setup();
     const reason = "A condition can only watch a repository, not a service.";
     routines = [
-      { ...morningTriage, trigger: null, enabled: false, disabledReason: reason, version: 5 },
+      {
+        ...morningTriage,
+        trigger: null,
+        canEnable: false,
+        enabled: false,
+        disabledReason: reason,
+        version: 5,
+      },
     ];
     renderSection();
 
@@ -199,6 +378,7 @@ describe("Routines of a Bot", () => {
     expect(enabled.disabled).toBe(true);
 
     await user.click(screen.getByText("Morning triage"));
+    await user.click(screen.getByRole("button", { name: "Edit\u2026" }));
     expect(screen.getByRole("radio", { name: "Schedule" }).getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -207,6 +387,23 @@ describe("Routines of a Bot", () => {
       expectedVersion: 5,
       trigger: { kind: "schedule", scheduleKind: "cron" },
     });
+  });
+
+  test("Webhook signature fields explain who can start a Task before saving", async () => {
+    const user = userEvent.setup();
+    renderSection();
+    await user.click(screen.getByRole("button", { name: "Add a routine" }));
+    await user.click(screen.getByRole("radio", { name: "Webhook" }));
+    expect(screen.getByLabelText("Signature header, optional")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Without a signature, Iris only proposes a Task and you start it, because anyone who has the address can call it.",
+      ),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Signing secret, optional"), "example");
+    expect(
+      screen.getByText(/Only calls with the right signature count, and Iris may start Tasks/),
+    ).toBeVisible();
   });
 
   test("leaving Settings loses neither the form nor an address that is shown once", async () => {

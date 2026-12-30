@@ -1,10 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
@@ -32,7 +30,7 @@ function sender(
   return {
     task: (id: string, title: string) => send(CREATE_TASK_MUTATION, { id, title }),
     say: (id: string, taskId: string, body: string, more: object = {}) =>
-      send(POST_TASK_COMMENT_MUTATION, { id, taskId, body, ...more }),
+      send(POST_COMMENT_MUTATION, { id, subject: { kind: "task", id: taskId }, body, ...more }),
   };
 }
 
@@ -81,7 +79,7 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     await captureProjectDesign(page, "web", "DeskWorkspaceWaiting", { state: "mention" }, ["wide"]);
     await leen.say("agent", "refund", `${you} partial refunds work`, { via: "Codex" });
     await mei.say("soon", "apple", `${you} and Apple Pay?`);
-    await mei.say("again", "click", `${you} hello?`, { taskId: undefined, threadId: "settled" });
+    await mei.say("again", "click", `${you} hello?`, { subject: undefined, threadId: "settled" });
     await expect(card(page)).toContainText("hello?");
     await expect(card(page)).toHaveAccessibleName("Fix Safari pay click");
 
@@ -112,7 +110,7 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     await expect(icon(page)).toHaveAccessibleName(isLit);
 
     // The card waits while somebody writes, and an answer settles the mention too.
-    await leen.say("answer", "apple", "Next week", { taskId: undefined, threadId: "soon" });
+    await leen.say("answer", "apple", "Next week", { subject: undefined, threadId: "soon" });
     for (const each of [page, other]) {
       await expect(icon(each)).toHaveAccessibleName("Workspaces");
       await expect(card(each)).toHaveCount(0);

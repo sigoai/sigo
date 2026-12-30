@@ -5,15 +5,15 @@ import { join } from "node:path";
 import { chromium, expect, test, type Page } from "@playwright/test";
 
 import {
-  CREATE_TASK_MUTATION,
-  DELETE_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  RESTORE_TASK_COMMENT_MUTATION,
-  SET_TASK_COMMENT_REACTION_MUTATION,
-  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
-  SET_TASK_FOLLOWING_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+  DELETE_COMMENT_MUTATION,
+  EDIT_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+  RESTORE_COMMENT_MUTATION,
+  SET_COMMENT_REACTION_MUTATION,
+  SET_COMMENT_THREAD_RESOLUTION_MUTATION,
+  SET_FOLLOWING_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -296,7 +296,11 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
       );
     for (const { name, send } of people) {
       const post = (id: string, by = send) =>
-        by(POST_TASK_COMMENT_MUTATION, { id, taskId: "pay-click", body: `Post ${id}` });
+        by(POST_COMMENT_MUTATION, {
+          id,
+          subject: { kind: "task", id: "pay-click" },
+          body: `Post ${id}`,
+        });
       const mine = `mine-${name}`;
       const theirs = `theirs-${name}`;
       const other = people.find((one) => one.name !== name)!;
@@ -304,38 +308,41 @@ test("a Guest, a Member and the Owner each do what their role may, and no more",
       const results = {
         post: await answer(post(mine)),
         reply: await answer(
-          send(POST_TASK_COMMENT_MUTATION, { id: `r-${name}`, threadId: theirs, body: "Reply" }),
+          send(POST_COMMENT_MUTATION, { id: `r-${name}`, threadId: theirs, body: "Reply" }),
         ),
-        editMine: await answer(send(EDIT_TASK_COMMENT_MUTATION, { id: mine, body: "Better" })),
-        editTheirs: await answer(send(EDIT_TASK_COMMENT_MUTATION, { id: theirs, body: "Worse" })),
+        editMine: await answer(send(EDIT_COMMENT_MUTATION, { id: mine, body: "Better" })),
+        editTheirs: await answer(send(EDIT_COMMENT_MUTATION, { id: theirs, body: "Worse" })),
         react: await answer(
-          send(SET_TASK_COMMENT_REACTION_MUTATION, {
+          send(SET_COMMENT_REACTION_MUTATION, {
             commentId: theirs,
             emoji: "👍",
             reacted: true,
           }),
         ),
         reactWithText: await answer(
-          send(SET_TASK_COMMENT_REACTION_MUTATION, {
+          send(SET_COMMENT_REACTION_MUTATION, {
             commentId: theirs,
             emoji: "ok",
             reacted: true,
           }),
         ),
         resolve: await answer(
-          send(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
+          send(SET_COMMENT_THREAD_RESOLUTION_MUTATION, {
             threadId: theirs,
             resolution: { conclusionId: null },
           }),
         ),
         reopen: await answer(
-          send(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, { threadId: theirs, resolution: null }),
+          send(SET_COMMENT_THREAD_RESOLUTION_MUTATION, { threadId: theirs, resolution: null }),
         ),
-        deleteMine: await answer(send(DELETE_TASK_COMMENT_MUTATION, { id: mine })),
-        restoreMine: await answer(send(RESTORE_TASK_COMMENT_MUTATION, { id: mine })),
-        deleteTheirs: await answer(send(DELETE_TASK_COMMENT_MUTATION, { id: theirs })),
+        deleteMine: await answer(send(DELETE_COMMENT_MUTATION, { id: mine })),
+        restoreMine: await answer(send(RESTORE_COMMENT_MUTATION, { id: mine })),
+        deleteTheirs: await answer(send(DELETE_COMMENT_MUTATION, { id: theirs })),
         follow: await answer(
-          send(SET_TASK_FOLLOWING_MUTATION, { taskId: "pay-click", following: true }),
+          send(SET_FOLLOWING_MUTATION, {
+            subject: { kind: "task", id: "pay-click" },
+            following: true,
+          }),
         ),
         createTask: await answer(send(CREATE_TASK_MUTATION, { id: `t-${name}`, title: "A Task" })),
       };
@@ -405,8 +412,16 @@ test("a person who updates from v2 finds every comment, and what was never sent"
   test.setTimeout(180_000);
   await withTask(browser, async (fixture) => {
     const [leen, mei] = [sender(fixture, fixture.owner), sender(fixture, fixture.member)];
-    await leen(POST_TASK_COMMENT_MUTATION, { id: "a", taskId: "pay-click", body: "Safari only." });
-    await mei(POST_TASK_COMMENT_MUTATION, { id: "b", taskId: "pay-click", body: "Confirmed." });
+    await leen(POST_COMMENT_MUTATION, {
+      id: "a",
+      subject: { kind: "task", id: "pay-click" },
+      body: "Safari only.",
+    });
+    await mei(POST_COMMENT_MUTATION, {
+      id: "b",
+      subject: { kind: "task", id: "pay-click" },
+      body: "Confirmed.",
+    });
 
     const page = await fixture.openOwner();
     await expect(page.getByRole("tab", { name: "Tasks", exact: true })).toBeVisible();

@@ -1,50 +1,13 @@
 export {
   TASK_SYNC_COLLECTIONS,
-  taskCommentReactionsCollectionDescriptor,
-  taskCommentThreadsCollectionDescriptor,
-  taskCommentsCollectionDescriptor,
   taskCompletionsCollectionDescriptor,
-  taskFollowersCollectionDescriptor,
   taskLabelsCollectionDescriptor,
   taskLabelGroupsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
-  taskUpdatesCollectionDescriptor,
   taskViewsCollectionDescriptor,
 } from "./client/task-collections.ts";
-export {
-  deleteTaskCommentOptimistically,
-  editTaskCommentOptimistically,
-  restoreTaskCommentOptimistically,
-  type TaskCommentChange,
-} from "./client/task-comment-changes.ts";
-export {
-  postTaskCommentOptimistically,
-  type PostTaskCommentOptimisticallyInput,
-} from "./client/task-comment-mutations.ts";
-export {
-  setTaskCommentReactionOptimistically,
-  type SetTaskCommentReactionOptimisticallyInput,
-} from "./client/task-comment-reactions.ts";
-export {
-  setTaskCommentThreadResolutionOptimistically,
-  type SetTaskCommentThreadResolutionOptimisticallyInput,
-} from "./client/task-comment-thread-mutations.ts";
-export {
-  createTaskDiscussion,
-  discussionOfLinkedTask,
-  withTaskDiscussion,
-  type TaskDiscussion,
-  type TaskDiscussionState,
-  type TaskDiscussionThread,
-} from "./client/task-discussion.ts";
-export {
-  createTaskFollowers,
-  setTaskFollowingOptimistically,
-  type TaskFollowers,
-  type TaskFollowersState,
-} from "./client/task-followers.ts";
-export { markTaskUpdatesReadOptimistically } from "./client/task-updates.ts";
+export { discussionOfLinkedTask } from "./client/task-discussion.ts";
 export {
   createTaskViewOptimistically,
   deleteTaskViewOptimistically,
@@ -74,7 +37,6 @@ export {
   getDeletedTaskInfo,
   listProjectTaskCompletions,
   listTaskEvents,
-  parseDeletedTaskCommentConflict,
   parseDeletedTaskConflict,
   resolveTaskByIdentifier,
   type ResolveTaskByIdentifierOptions,

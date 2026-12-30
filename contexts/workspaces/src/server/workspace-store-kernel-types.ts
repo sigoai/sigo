@@ -156,6 +156,7 @@ export interface WorkspaceSystemTxContext {
   clearProjectReferences(projectId: string): void;
   /** Records what a text refers to, such as uploads, in the owning modules inside this transaction. */
   syncTextReferences(text: WorkspaceReferencingText): void;
+  redactEntityHistory(redaction: SyncEntityRedaction): void;
   /** Replaces retained mutation acknowledgements for a purged logical operation. */
   redactMutationResult(
     mutationType: string,
@@ -287,7 +288,7 @@ export interface WorkspaceContentModule {
   readonly name: string;
   /** Shapes of the rows and mutations this module syncs, shared with clients (ADR-0090). */
   readonly syncContract?: WorkspaceSyncContractPart | undefined;
-  readonly migrations?: NamespaceMigrationSet | undefined;
+  readonly migrations?: NamespaceMigrationSet | readonly NamespaceMigrationSet[] | undefined;
   /** Needs at least a Member; `minimumRole` in `syncContract` opens a mutation to Guests. */
   readonly mutations?: Readonly<Record<string, WorkspaceMutationHandler>> | undefined;
   /** Resolve external data before a synchronous SQLite write. Access is checked again in the transaction. */

@@ -5,10 +5,8 @@ import { join } from "node:path";
 
 import { chromium, expect, test, type Page } from "@playwright/test";
 
-import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   projectMod,
   projectViewport,
@@ -43,7 +41,11 @@ async function withTask(
     const write = (type: string, payload: Record<string, unknown>) =>
       fixture.client.mutate({ mutationId: crypto.randomUUID(), type, payload });
     await write(CREATE_TASK_MUTATION, { id: TASK_ID, title: TITLE });
-    await write(POST_TASK_COMMENT_MUTATION, { id: "first", taskId: TASK_ID, body: "Safari only." });
+    await write(POST_COMMENT_MUTATION, {
+      id: "first",
+      subject: { kind: "task", id: TASK_ID },
+      body: "Safari only.",
+    });
     await run(fixture);
   } finally {
     await fixture.dispose();

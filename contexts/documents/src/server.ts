@@ -10,3 +10,9 @@ export {
   upsertDocumentSearchIndex,
 } from "./server/document-search-index.ts";
 export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
+export {
+  documentComments,
+  readDocumentCommentAnchors,
+  updateDocumentCommentAnchors,
+  type DocumentAnchorChange,
+} from "./server/document-comments.ts";

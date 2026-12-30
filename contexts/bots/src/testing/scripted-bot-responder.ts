@@ -216,7 +216,6 @@ export function createRoutineAwareBotResponder(
             name: "Inbound webhook triage",
             instructions: text,
             trigger: { kind: "webhook" },
-            modelSlot: "routineCheap",
           },
         };
       }
@@ -240,7 +239,6 @@ export function createRoutineAwareBotResponder(
               cron: isHourly ? "0 * * * *" : "0 9 * * 1-5",
               timezone: "UTC",
             },
-            modelSlot: "routineCheap",
           },
         };
       }

@@ -1,10 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  CREATE_TASK_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-  SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+  POST_COMMENT_MUTATION,
+  SET_COMMENT_THREAD_RESOLUTION_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   projectMod,
@@ -41,9 +41,9 @@ async function start(browser: Parameters<typeof startProjectAcceptance>[0]) {
     const mei = mutateAs(fixture, fixture.member.sessionToken);
     await mei(CREATE_TASK_MUTATION, { id: TASK_ID, title: TITLE });
     for (let index = 1; index <= COMMENTS; index += 1)
-      await mei(POST_TASK_COMMENT_MUTATION, {
+      await mei(POST_COMMENT_MUTATION, {
         id: `said-${index}`,
-        taskId: TASK_ID,
+        subject: { kind: "task", id: TASK_ID },
         body:
           index === 12
             ? Array.from({ length: 30 }, (_, line) => `Report line ${line}.`).join("\n\n")
@@ -114,12 +114,12 @@ test("a copied link leads another person to the comment, also under an old addre
 
     // Somebody resolves a thread, and a link leads to a reply that its fold hides.
     const leen = mutateAs(fixture, fixture.owner.sessionToken);
-    await leen(POST_TASK_COMMENT_MUTATION, {
+    await leen(POST_COMMENT_MUTATION, {
       id: "answer",
       threadId: "said-3",
       body: "Hidden in the fold.",
     });
-    await leen(SET_TASK_COMMENT_THREAD_RESOLUTION_MUTATION, {
+    await leen(SET_COMMENT_THREAD_RESOLUTION_MUTATION, {
       threadId: "said-3",
       resolution: { conclusionId: null },
     });
@@ -181,13 +181,13 @@ test("new comments wait below without moving the page, and unsent ones have no l
     await expect(comments(mei)).toHaveCount(COMMENTS);
     const title = mei.getByRole("heading", { level: 1, name: TITLE });
     const before = await title.boundingBox();
-    await leen(POST_TASK_COMMENT_MUTATION, {
+    await leen(POST_COMMENT_MUTATION, {
       id: "news-1",
-      taskId: TASK_ID,
+      subject: { kind: "task", id: TASK_ID },
       body: "Good. I will ship it.",
     });
     await expect(news(mei)).toHaveText("1 new comment");
-    await leen(POST_TASK_COMMENT_MUTATION, {
+    await leen(POST_COMMENT_MUTATION, {
       id: "news-2",
       threadId: "news-1",
       body: "Shipped.",
@@ -245,7 +245,7 @@ test("a link to a deleted comment leads to what is left of its thread", async ({
   test.setTimeout(180_000);
   const { fixture, leen } = await start(browser);
   try {
-    await leen(POST_TASK_COMMENT_MUTATION, {
+    await leen(POST_COMMENT_MUTATION, {
       id: "answer",
       threadId: "said-20",
       body: "A secret by mistake.",
@@ -280,7 +280,7 @@ test("a link to a deleted comment leads to what is left of its thread", async ({
     await expect(comment(guest, "Finding number 20.")).toBeInViewport();
 
     // The first comment keeps its place while somebody answered it.
-    await leen(POST_TASK_COMMENT_MUTATION, { id: "ok", threadId: "said-20", body: "Seen." });
+    await leen(POST_COMMENT_MUTATION, { id: "ok", threadId: "said-20", body: "Seen." });
     await expect(comment(owner, "Seen.")).toBeVisible();
     const opening = await copied("Finding number 20.");
     await remove("Finding number 20.");

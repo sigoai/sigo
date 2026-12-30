@@ -46,33 +46,26 @@ export function formatCredentialBalance(
   return `${symbol}${clamped.toFixed(2)} left`;
 }
 
-/** Return sorted Bot IDs whose `brain` or `routineCheap` slot references the given credential ID. */
+/** Return sorted Bot IDs whose Bot model references the given credential ID. */
 export function botIdsUsingCredential(
   botModels: readonly ModelSlotConfig[] | undefined,
   credentialId: string,
 ): readonly string[] {
   if (!botModels || botModels.length === 0) return [];
   return botModels
-    .filter(
-      (slot) =>
-        slot.brain.credentialId === credentialId || slot.routineCheap.credentialId === credentialId,
-    )
+    .filter((slot) => slot.brain.credentialId === credentialId)
     .map((slot) => slot.botId)
     .sort();
 }
 
-/** Return sorted Bot IDs whose `brain` or `routineCheap` slot uses the given coding plan. */
+/** Return sorted Bot IDs whose Bot model uses the given coding plan. */
 export function botIdsUsingCodingPlan(
   botModels: readonly ModelSlotConfig[] | undefined,
   codingPlan: CliSubscriptionKind,
 ): readonly string[] {
   if (!botModels || botModels.length === 0) return [];
   return botModels
-    .filter(
-      (slot) =>
-        (slot.brain.mode === "subscription_cli" && slot.brain.cliKind === codingPlan) ||
-        (slot.routineCheap.mode === "subscription_cli" && slot.routineCheap.cliKind === codingPlan),
-    )
+    .filter((slot) => slot.brain.mode === "subscription_cli" && slot.brain.cliKind === codingPlan)
     .map((slot) => slot.botId)
     .sort();
 }

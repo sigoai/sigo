@@ -49,13 +49,13 @@ async function seedBoardFixture(fixture: Awaited<ReturnType<typeof startProjectA
   });
   const counts: ReadonlyArray<readonly [string, number, string]> = [
     ["status_backlog", 2, "Backlog task"],
-    ["status_planned", 2, "Planned task"],
+    ["status_planned", 2, "Todo task"],
     ["status_next_up", 2, "Next up task"],
     ["status_in_progress", 2, "In progress task"],
     ["status_in_review", 2, "In review task"],
     ["status_changes_requested", 1, "Change request task"],
     ["status_staging", 4, "Staging task"],
-    ["status_accepted", 12, "Accepted task"],
+    ["status_accepted", 12, "Done task"],
     ["status_canceled", 3, "Canceled task"],
     ["status_duplicate", 1, "Duplicate task"],
   ];
@@ -101,11 +101,9 @@ async function verifyStatusDelete(browser: Browser, platform: ProjectPlatform) {
       captureProjectDesign(member, platform, "DeskWorkspaceStatuses", { state });
 
     // Last Completed status: Delete… is disabled with the reason under the menu and as its tooltip.
-    await statusRow(settings, "Accepted")
-      .getByRole("button", { name: "Actions for Accepted" })
-      .click();
+    await statusRow(settings, "Done").getByRole("button", { name: "Actions for Done" }).click();
     const blockedItem = member.getByRole("menuitem", { name: "Delete…" });
-    const blockedReason = "Accepted is the only Completed status. Add another before deleting it.";
+    const blockedReason = "Done is the only Completed status. Add another before deleting it.";
     await expect(blockedItem).toHaveAttribute("aria-disabled", "true");
     await expect(blockedItem).toHaveAttribute("title", blockedReason);
     const blockedNote = member.getByText(blockedReason);
@@ -130,9 +128,7 @@ async function verifyStatusDelete(browser: Browser, platform: ProjectPlatform) {
     await expect(rolePicker.getByRole("option", { name: "In progress" })).toBeVisible();
     await expect(rolePicker.getByRole("option", { name: "Changes requested" })).toBeVisible();
     await expect(rolePicker.getByRole("option", { name: "Staging" })).toBeVisible();
-    await expect(rolePicker.getByRole("option", { name: /Planned|Next up|Accepted/ })).toHaveCount(
-      0,
-    );
+    await expect(rolePicker.getByRole("option", { name: /Todo|Next up|Done/ })).toHaveCount(0);
     await expect(
       rolePicker.getByText("It holds Review requests, so it can only go to a Started status."),
     ).toBeVisible();

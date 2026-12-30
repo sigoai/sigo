@@ -11,6 +11,7 @@ import { displayDocumentTitle, type DocumentTreeNode } from "./document-tree-mod
 // Supports drag-and-drop reorder/nesting, invalid-target indication, icon glyph, and row menu trigger.
 
 export interface DocumentTreeRowProps {
+  readonly unread?: boolean;
   readonly node: DocumentTreeNode;
   readonly selected: boolean;
   readonly menuOpen: boolean;
@@ -45,6 +46,7 @@ export interface DocumentTreeRowProps {
 }
 
 export function DocumentTreeRow({
+  unread,
   node,
   selected,
   menuOpen,
@@ -143,6 +145,7 @@ export function DocumentTreeRow({
 
       <button
         type="button"
+        aria-label={unread ? title + ", new comments" : undefined}
         onClick={() => onSelect(document)}
         className="font-inherit flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       >
@@ -151,7 +154,9 @@ export function DocumentTreeRow({
           className="size-3.5 flex-none text-fg-subtle"
           strokeWidth={1.5}
         />
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold text-fg")}>
+          {title}
+        </span>
       </button>
 
       {renderTrailingActions ? (

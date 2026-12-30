@@ -1,4 +1,4 @@
-import { markTaskUpdatesReadOptimistically } from "@sigo/tasks/client";
+import { markUpdatesReadOptimistically } from "@sigo/comments/client";
 import { useTaskUpdates } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState } from "react";
 
@@ -56,7 +56,7 @@ export function useTaskReading(taskId: string, commentsKnown: boolean, onScreen:
     // A row that comes back after a refusal is not sent again.
     if (update.through <= readThrough.current) return;
     readThrough.current = update.through;
-    void markTaskUpdatesReadOptimistically(session, [update]).confirmed.catch(() => undefined);
+    void markUpdatesReadOptimistically(session, [update]).confirmed.catch(() => undefined);
   }, [session, update, onScreen, hasCaughtUp, commentsKnown, canRead]);
 
   return { firstNewId: visit.firstNewId, mayLeadToNew: visit.isFirst && !hasStarted };

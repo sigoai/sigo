@@ -91,8 +91,16 @@ export function flattenYDocState(
   }
 }
 
+/** Resolve against the last old-generation state and synchronously bind to the new one before persistence. */
+export interface CommentCompaction {
+  capture(): void;
+  rebind(): Promise<void>;
+}
+
 export interface RoomCompactionHost {
   getDocument(): Y.Doc;
+  isPurged(): boolean;
+  loadCommentPositions(identity: CollabRoomIdentity): Promise<CommentCompaction | null>;
   readonly collabStorage: CollabRoomStorage;
   resolveIdentity(): CollabRoomIdentity | null;
   currentGeneration(): number;
@@ -140,6 +148,22 @@ export async function compactRoomGeneration(
     };
   }
 
+  const identity = host.resolveIdentity();
+  const positions =
+    identity?.entityType === "document" ? await host.loadCommentPositions(identity) : null;
+  if (host.isPurged() || doc !== host.getDocument() || currentGen !== host.currentGeneration()) {
+    return {
+      compacted: false,
+      generation: host.currentGeneration(),
+      beforeBytes,
+      afterBytes: beforeBytes,
+      closedConnections: 0,
+    };
+  }
+
+  // Edits may arrive during the read. Capture against the final body and do not
+  // yield between reading the ranges and encoding them on the replacement.
+  positions?.capture();
   const flattened = flattenYDocState(doc);
   if (!options?.force && flattened.afterBytes >= flattened.beforeBytes) {
     // Already flat (genuinely large live body): mark clean so alarms do not loop needlessly.
@@ -190,9 +214,8 @@ export async function compactRoomGeneration(
   });
   host.replaceLiveDocument(flattened.state, nextGeneration);
 
-  const identity = host.resolveIdentity();
   if (identity) {
-    await host.setRoomGeneration(identity, nextGeneration);
+    await Promise.all([positions?.rebind(), host.setRoomGeneration(identity, nextGeneration)]);
     if (closedConnections > 0) {
       let anyActiveOpen = false;
       for (const conn of host.getConnections()) {

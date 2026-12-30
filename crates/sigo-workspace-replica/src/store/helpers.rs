@@ -254,8 +254,8 @@ pub(super) fn read_task_comment_threads(
     let threads: Vec<TaskCommentThread> = rows(
         conn,
         "SELECT data FROM replica_entities
-         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'task_comment_threads'
-           AND json_extract(data, '$.taskId') = ?3",
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'comment_threads'
+           AND json_extract(data, '$.subject.kind') = 'task' AND json_extract(data, '$.subject.id') = ?3",
         params![scope_id, workspace_id.as_str(), task_id.as_str()],
     )?;
     let mut comments: Vec<TaskComment> = Vec::new();
@@ -263,7 +263,7 @@ pub(super) fn read_task_comment_threads(
         comments.extend(rows::<TaskComment>(
             conn,
             "SELECT data FROM replica_entities
-             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'task_comments'
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'comments'
                AND json_extract(data, '$.threadId') = ?3",
             params![scope_id, workspace_id.as_str(), thread.id.as_str()],
         )?);

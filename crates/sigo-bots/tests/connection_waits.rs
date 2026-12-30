@@ -75,6 +75,51 @@ fn committed(tool: &str, is_error: bool) -> Vec<(String, String, Option<bool>)> 
 }
 
 #[tokio::test]
+async fn an_unattended_turn_fails_when_the_service_ends_its_sign_in() {
+    let fixture = signed_out(&list_issues()).await;
+    let sqlite = fixture.state.turns.turn_store().sqlite();
+    let path = sqlite.path().to_owned();
+    let bot = fixture.bot_id.clone();
+    sqlite
+        .write_async(move |conn| {
+            sigo_store::rehearse_and_apply(&path, conn, &sigo_routines::schema_plan())?;
+            conn.execute(
+                "INSERT INTO routine_routines (id,environment_id,bot_id,name,instructions,trigger_kind,trigger_json,created_at,updated_at)
+                 VALUES ('rtn_linear','env_test',?1,'Digest','Check','schedule','{}',1000,1000)",
+                [bot.as_str()],
+            )?;
+            conn.execute(
+                "INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status)
+                 VALUES ('hit_linear','rtn_linear','rtn_linear',?1,'turn_linear','conv_linear','Digest','Check','schedule','Digest','',0,1000,1000,0,'waiting')",
+                [bot.as_str()],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let turn: TurnId = "turn_linear".parse().unwrap();
+    fixture
+        .state
+        .turns
+        .start_routine_turn(sigo_routines::RoutineTurn {
+            bot_id: fixture.bot_id.clone(),
+            turn_id: turn.clone(),
+            conversation_id: "conv_linear".parse().unwrap(),
+            operation_id: "rtn_linear".parse().unwrap(),
+            instructions: "Review the latest issues.".to_owned(),
+            context: "Scheduled digest.".to_owned(),
+            webhook: None,
+        })
+        .await
+        .unwrap();
+    fixture.turn_reaches(&turn, "failed").await;
+    assert_eq!(fixture.cards("connector").await, Vec::<Value>::new());
+    assert_eq!(fixture.journal(&turn).await, committed(READ_TOOL, true));
+    assert_eq!(fixture.connectors.executed(), []);
+}
+
+#[tokio::test]
 async fn three_calls_to_a_broken_connection_open_one_card_and_the_turn_goes_on_after_it() {
     let call = format!("use_tool {READ_TOOL} '{{}}'");
     let fixture = signed_out(&format!(r#"{call}; {call}; {call}; say "Waiting.""#)).await;

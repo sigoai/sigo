@@ -12,12 +12,13 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::NSPoint;
 use sigo_terminal_client::{
-    CellPoints, KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput, MouseRouteOutcome,
-    SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion, WheelPhase, WheelPointer,
+    CellPoints, GridPoint, KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput,
+    MouseRouteOutcome, SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion,
+    WheelPhase, WheelPointer,
 };
 
 use crate::appkit::pane::render_thread::GridPadding;
-use crate::numeric::{narrow_f32, saturating_u16};
+use crate::numeric::narrow_f32;
 
 /// Live CSS-pixel cell dimensions read from `PaneRenderShared`.
 #[derive(Debug, Clone, Copy)]
@@ -25,6 +26,15 @@ pub(crate) struct CellMetricsCss {
     pub(crate) width: f32,
     pub(crate) height: f32,
     pub(crate) padding: GridPadding,
+}
+
+impl CellMetricsCss {
+    fn points(self) -> CellPoints {
+        CellPoints {
+            width: self.width,
+            height: self.height,
+        }
+    }
 }
 
 impl Default for CellMetricsCss {
@@ -55,19 +65,24 @@ pub(crate) fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
     mods
 }
 
-/// Converts an AppKit event location into grid-relative coordinates `(x, y)` and cell `(col, row)`.
-pub(crate) fn event_cell(
+/// An AppKit event location in points from the grid's top left corner.
+fn event_offset(view: &NSView, event: &NSEvent, cell: CellMetricsCss) -> (f32, f32) {
+    let local: NSPoint = view.convertPoint_fromView(event.locationInWindow(), None);
+    (
+        (narrow_f32(local.x) - f32::from(cell.padding.x)).max(0.0),
+        (narrow_f32(local.y) - f32::from(cell.padding.top)).max(0.0),
+    )
+}
+
+/// What the pane draws at an AppKit event location.
+fn event_point(
     view: &NSView,
+    pane: &TerminalPane,
     event: &NSEvent,
     cell: CellMetricsCss,
-) -> (f32, f32, u16, u16) {
-    let win_point: NSPoint = event.locationInWindow();
-    let local: NSPoint = view.convertPoint_fromView(win_point, None);
-    let x = (narrow_f32(local.x) - f32::from(cell.padding.x)).max(0.0);
-    let y = (narrow_f32(local.y) - f32::from(cell.padding.top)).max(0.0);
-    let col = saturating_u16((x / cell.width.max(1.0)).floor());
-    let row = saturating_u16((y / cell.height.max(1.0)).floor());
-    (x, y, col, row)
+) -> GridPoint {
+    let (x, y) = event_offset(view, event, cell);
+    pane.grid_point(x, y, cell.points())
 }
 
 /// Handles `scrollWheel:` directly in Rust (`NT-01`, `DP-081`, `NT-06`): the event is parsed once
@@ -79,15 +94,12 @@ pub(crate) fn handle_scroll_wheel(
     event: &NSEvent,
     cell: CellMetricsCss,
 ) -> bool {
-    let (x, y, _, _) = event_cell(view, event, cell);
+    let (x, y) = event_offset(view, event, cell);
     let input = wheel_input(event);
     let pointer = WheelPointer {
         x,
         y,
-        cell: CellPoints {
-            width: cell.width,
-            height: cell.height,
-        },
+        cell: cell.points(),
     };
     pane.handle_wheel(&input, pointer) != WheelMotion::None
 }
@@ -143,7 +155,7 @@ pub(crate) fn handle_mouse_down(
     cell: CellMetricsCss,
 ) -> PressOutcome {
     let mods = mods_from_flags(event.modifierFlags());
-    let (x, y, col, row) = event_cell(view, event, cell);
+    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
 
     // 1. Mouse reporting takes precedence unless Shift is held (`NT-06`).
     let mouse_in = MouseInput {
@@ -221,7 +233,7 @@ pub(crate) fn handle_mouse_dragged(
     cell: CellMetricsCss,
 ) {
     let mods = mods_from_flags(event.modifierFlags());
-    let (x, y, col, row) = event_cell(view, event, cell);
+    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
 
     let mouse_in = MouseInput {
         action: MouseAction::Motion,
@@ -255,7 +267,7 @@ pub(crate) fn handle_mouse_up(
     cell: CellMetricsCss,
 ) -> bool {
     let mods = mods_from_flags(event.modifierFlags());
-    let (x, y, _, _) = event_cell(view, event, cell);
+    let GridPoint { x, y, .. } = event_point(view, pane, event, cell);
 
     let mouse_in = MouseInput {
         action: MouseAction::Release,
@@ -286,7 +298,7 @@ pub(crate) fn handle_mouse_moved(
         return;
     }
     let mods = mods_from_flags(event.modifierFlags());
-    let (x, y, col, row) = event_cell(view, event, cell);
+    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
 
     let mouse_in = MouseInput {
         action: MouseAction::Motion,

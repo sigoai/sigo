@@ -131,23 +131,21 @@ body{margin:0}
       </sc-for>
     </nav>
 
-    <!-- Account row: Settings, Add phone, Explainers and Sign out are in its menu; Explainers and Workspaces are icons beside it -->
-    <div style="flex: none; margin-top: 8px; display: flex; align-items: center; gap: 2px">
-      <button type="button" class="tree-row" aria-haspopup="{{accountPopup}}" style="flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 9px; border: 0; border-radius: var(--radius-row); background-color: transparent; color: var(--fg); font: inherit; text-align: left">
-        <span aria-hidden="true" style="{{avatarStyle}}">
-          <sc-if value="{{hasAccount}}" hint-placeholder-val="{{ true }}">Z</sc-if>
-          <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.user}}"></path></svg></sc-if>
-        </span>
-        <span style="flex: 1">{{accountName}}</span>
-        <sc-if value="{{accountDot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="flex: none; width: 7px; height: 7px; margin: 0 2.5px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
-      </button>
+    <!-- Footer (decision 0239): Tasks at the left, Settings at the right. Signed out, Sign in stands in the place of Tasks -->
+    <div style="flex: none; height: 30px; margin-top: 8px; display: flex; align-items: center; gap: 2px">
       <sc-if value="{{noAccount}}" hint-placeholder-val="{{ false }}">
-        <button type="button" class="shell-ib" aria-label="Settings" title="Settings ⌘," style="{{iconBtn}}">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.gear}}"></path></svg>
-          <sc-if value="{{computerNotice}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
+        <button type="button" class="tree-row" aria-haspopup="dialog" style="flex: 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 9px; border: 0; border-radius: var(--radius-row); background-color: transparent; color: var(--fg); font: inherit; text-align: left">
+          <span aria-hidden="true" style="width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{icons.user}}"></path></svg></span>
+          <span style="flex: 1">Sign in</span>
         </button>
       </sc-if>
-      <sc-for list="{{footLinks}}" as="f" hint-placeholder-count="1"><a href="{{f.href}}" class="shell-ib" aria-label="{{f.name}}" title="{{f.name}}" aria-current="{{f.current}}" style="{{f.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{f.icon}}"></path></svg><sc-if value="{{f.waits}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{f.waits}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></a></sc-for>
+      <sc-if value="{{tasksEntry}}" hint-placeholder-val="{{ true }}">
+        <a href="DeskTaskList.dc.html" class="shell-ib" aria-label="Tasks" title="Tasks" aria-current="{{tasksCurrent}}" style="{{tasksStyle}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.board}}"></path></svg><sc-if value="{{tasksWait}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{tasksWait}}" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></a>
+      </sc-if>
+      <button type="button" class="shell-ib" aria-label="Settings" title="Settings ⌘," style="{{settingsStyle}}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.gear}}"></path></svg>
+        <sc-if value="{{computerNotice}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="position: absolute; top: 2px; right: 2px; width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
+      </button>
     </div>
   </aside>
   </sc-if>
@@ -311,13 +309,13 @@ class Component extends DCLogic {
     const focus = this.state.focus ?? this.props.focus ?? 'claude';
     const views = this.state.views ?? (this.props.claudeView ? { claude: this.props.claudeView } : {});
     // inbox adds states to the list: { pins: [titles], snoozed: [titles], folded: [computers or agent groups], unfolded: [the same], menu: title, menuOn: item key,
-    // peek: helper title, waiting: how many Workspace items or Explainer requests wait besides the agents, waitingOn: 'Workspaces' | 'Explainers',
+    // peek: helper title, waiting: how many Workspace items wait besides the agents,
     // asking = [titles] that ask now, running = [titles, Bots] that work now instead of waiting, calm: nothing waits, answered: [titles] whose answer is on its way,
     // lent: { title: who } = agents in terminals lent to that Bot, lendItem = the menu row that lends or takes back, lendOff: it is off,
     // tries: 'running' | 'asking' | 'done' | 'kept' = several agents on one task, one row with their number, or the one that was kept; without: computers that are not added yet }
     // asks: [title, time], what Iris waits for instead of the index
     const inbox = this.props.inbox ?? {};
-    // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account row says Sign in; the other modes are signed in
+    // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the footer says Sign in; the other modes are signed in
     const botsMode = this.props.bots ?? 'populated';
     const hasAccount = botsMode !== 'signedOut';
     // unavailable = reading the Bots of this computer keeps failing; needsFix = its Bots data does not fit this version, which only that computer can fix. Desktop is on it, so it opens Settings; a browser says where to go
@@ -327,7 +325,7 @@ class Component extends DCLogic {
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
       retry: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
-      search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0', layers: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
+      search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0', board: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 7v7M12 7v4M16 7v9',
       page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z',
       columns: 'M4 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM16 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM12 4v16',
@@ -635,7 +633,7 @@ class Component extends DCLogic {
     const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
-    // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces or Explainers (inbox.waiting, inbox.waitingOn)
+    // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces (inbox.waiting)
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
     // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. Done shows only while an agent is in it; the others stay, and an empty one says 0 and has nothing to fold (decision 0231). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
@@ -686,12 +684,11 @@ class Component extends DCLogic {
       ] }
     ];
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
-    // Agents lists agents only: an invitation or a review waits on Workspaces, a request on Explainers, each with the red dot on its icon. Explainers shows up for it even when it is hidden otherwise
-    const waitsOn = inbox.waiting ? inbox.waitingOn ?? 'Workspaces' : '';
-    const footLinks = [
-      ...(this.props.explainerEntry || waitsOn === 'Explainers' ? [['Explainers', icons.page, 'DeskExplainerList.dc.html']] : []),
-      ...(hasAccount && workspacesMode !== 'off' ? [['Workspaces', icons.layers, 'DeskTaskList.dc.html']] : [])
-    ].map(([name, icon, href]) => ({ name, icon, href, waits: waitsOn === name ? inbox.waiting + ' waiting' : '', current: page === name ? 'page' : 'false', style: page === name ? iconBtn.replace('background: transparent; color: var(--fg-subtle)', 'background: var(--fill-selected); color: var(--fg)') : iconBtn }));
+    // Agents lists agents only: an invitation or a review waits on Workspaces, so it is the red dot on Tasks, which opens there.
+    const tasksEntry = hasAccount && workspacesMode !== 'off';
+    const tasksWait = inbox.waiting ? inbox.waiting + ' waiting' : '';
+    const tasksOn = page === 'Workspaces';
+    const tasksStyle = (tasksOn ? iconBtn.replace('background: transparent; color: var(--fg-subtle)', 'background: var(--fill-selected); color: var(--fg)') : iconBtn) + ' margin-left: 3px;';
 
     // Row menu (decision 0166): none of these affects another; mark as unread is only for something already opened
     const menuTarget = tasks.find(([name]) => name === inbox.menu);
@@ -704,7 +701,7 @@ class Component extends DCLogic {
     ].map(([key, icon, label, note, disabled]) => ({ icon, label, note: note ?? '', disabled: String(!!disabled),
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (disabled ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (inbox.menuOn === key ? 'var(--fill-strong)' : 'transparent') + ';' }));
 
-    // An open row menu floats over the rows and the account row; otherwise the list scrolls
+    // An open row menu floats over the rows and the footer; otherwise the list scrolls
     const navStyle = 'flex: 1; min-height: 0; margin: 0 -10px; padding: 0 10px; display: flex; flex-direction: column;' + (inbox.menu ? ' position: relative; z-index: 3;' : ' overflow: hidden;');
 
     // One place for a message of the window: toast = something that just happened, workNotice = the connection to this computer. In Chat it stays clear of the message field. A toast can be closed; workNotice stays as long as it is true
@@ -712,11 +709,10 @@ class Component extends DCLogic {
     const notice = !said ? null : { text: said.text, detail: said.detail ?? '', action: said.action ?? '', link: said.link ?? '', other: said.other ?? '', kbd: said.kbd ?? '', busy: !!said.busy, closes: !!this.props.toast,
       style: 'position: absolute; z-index: 4; bottom: ' + (panes.some((p) => p.view === 'chat') ? 148 : 16) + 'px; left: 50%; transform: translateX(-50%); max-width: min(560px, calc(100% - 32px)); min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 4px; padding: ' + (said.detail ? '8px ' + (said.action || this.props.toast ? 8 : 16) + 'px 8px 16px; border-radius: var(--radius-panel)' : '4px ' + (said.action || this.props.toast ? 4 : 16) + 'px 4px 16px; border-radius: var(--radius-capsule)') + '; background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)' };
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', requestMode: this.props.requestMode ?? 'options',
-      icons, regions, navStyle, rowMenu, panes, footLinks, iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
-      hasAccount, noAccount: !hasAccount, accountName: hasAccount ? 'zio-314' : 'Sign in', accountPopup: hasAccount ? 'menu' : 'dialog',
-      avatarStyle: hasAccount ? 'width: 20px; height: 20px; margin: 0 -2px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); font-size: 10px; font-weight: 600;' : 'width: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
+      icons, regions, navStyle, rowMenu, panes, tasksEntry, tasksWait, tasksStyle, tasksCurrent: tasksOn ? 'page' : 'false', settingsStyle: iconBtn + ' margin-left: auto; margin-right: 3px;', iconBtn, needsLabel: needsCount + (needsCount === 1 ? ' thing needs you' : ' things need you'),
+      noAccount: !hasAccount,
       // Decision 0152: a degraded module of this computer puts the notice dot on the way to Settings
-      computerNotice: this.props.computerNotice ?? false, accountDot: hasAccount && !!this.props.computerNotice,
+      computerNotice: this.props.computerNotice ?? false,
       // dividers = [{ axis: 'x' | 'y', style: box of the 8px gap, at: middle of the edge of the pane being resized, a, b, active, limit: '' | 'prev' | 'next' }]
       dividers: (this.props.dividers ?? []).map((d) => {
         // At the smallest size the arrow runs into a bar: same width, so the shares stay on the divider

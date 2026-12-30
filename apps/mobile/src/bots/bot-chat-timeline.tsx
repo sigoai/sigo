@@ -8,7 +8,7 @@ import {
   type BotDecisionCardView,
 } from "@sigo/bots/contract";
 import type { ReactNode, RefObject } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
@@ -20,10 +20,19 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import type { RoutineSelection } from "./bot-routine-conversation.tsx";
+import { routineTime } from "./bot-routine-list.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
 export type BotTimelineItem =
+  | {
+      readonly kind: "report";
+      readonly id: string;
+      readonly selection: RoutineSelection;
+      readonly createdAt: number;
+      readonly preview: string;
+    }
   | BotConversationItem
   | { readonly kind: "live_reply"; readonly id: string; readonly turnId: string };
 
@@ -51,6 +60,7 @@ export function BotChatTimeline({
   taskCards,
   onProblem,
   onOpenOutside,
+  onOpenRoutine,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
@@ -65,6 +75,7 @@ export function BotChatTimeline({
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly onProblem: (text: string) => void;
+  readonly onOpenRoutine: (selection: RoutineSelection) => void;
   readonly onOpenOutside: (id: string) => void;
 }) {
   const colors = useThemeColors();
@@ -115,6 +126,22 @@ export function BotChatTimeline({
       }
       ListFooterComponent={<>{taskCards}</>}
       renderItem={({ item }) => {
+        if (item.kind === "report")
+          return (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => onOpenRoutine(item.selection)}
+              className="min-h-12 justify-center"
+            >
+              <Text numberOfLines={1} className="text-label text-fg-muted">
+                {routineTime(item.createdAt, now)}
+                {"  "}
+                <Text className="font-semibold">{item.selection.name}</Text>
+                {"  "}
+                {item.preview}
+              </Text>
+            </Pressable>
+          );
         if (item.kind === "live_reply") {
           const live = { turnId: item.turnId, conversation: conversation.liveConversation };
           return (
@@ -210,8 +237,9 @@ export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
   liveTurnId: string | undefined,
+  reports: readonly RoutineSelection[] = [],
 ): readonly BotTimelineItem[] {
-  const shown = items.filter((item) => {
+  const visible = items.filter((item) => {
     // What it read or ran is not told; what it changed or answered for its owner is.
     if (item.kind === "activity_summary") return item.entries.some(({ kind }) => TOLD.has(kind));
     if (item.kind !== "decision_card") return true;
@@ -219,6 +247,22 @@ export function botTimelineItems(
     // What waits stands in the card at the bottom; in the text it only leaves its line.
     return card !== undefined && (card.status !== "pending" || card.kind === "delivery");
   });
+  const shown = [
+    ...visible,
+    ...reports.flatMap((selection) =>
+      selection.hit.state.kind === "reported"
+        ? [
+            {
+              kind: "report" as const,
+              id: "report:" + selection.hit.id,
+              selection,
+              preview: selection.hit.state.report.trim().split(/\r?\n/, 1)[0] ?? "",
+              createdAt: selection.hit.createdAt,
+            },
+          ]
+        : [],
+    ),
+  ].sort((a, b) => a.createdAt - b.createdAt);
   return liveTurnId &&
     !shown.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
     ? [...shown, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]

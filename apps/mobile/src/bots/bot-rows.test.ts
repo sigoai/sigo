@@ -10,6 +10,7 @@ function bot(id: string, overrides: Partial<BotSummary> = {}): BotSummary {
   return {
     id,
     ownerConversationId: id,
+    ownerConversationScope: "main",
     environmentId: "mac",
     name: id,
     preset: "issue-to-pr",

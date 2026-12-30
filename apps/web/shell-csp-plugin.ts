@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
 import type { Plugin } from "vite";
+
+import { buildHome } from "./home/build.ts";
 
 const INLINE_SCRIPT = /<script(?<attrs>(?:\s[^>]*)?)>(?<body>[\s\S]*?)<\/script\s*>/gi;
 
@@ -62,7 +64,11 @@ export function externalizeShellScripts(): Plugin {
         await Promise.all(
           [...files].map(([name, body]) => writeFile(join(outDir, name), body, "utf8")),
         );
-        await writeFile(shellPath, ordered, "utf8");
+        const htmlOut =
+          process.env["VITE_SIGO_OFFICIAL_RELEASE"] === "1" && basename(outDir) !== "dist-desktop"
+            ? await buildHome(outDir, ordered)
+            : ordered;
+        await writeFile(shellPath, htmlOut, "utf8");
       },
     },
   };

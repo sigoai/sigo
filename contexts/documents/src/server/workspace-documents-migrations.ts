@@ -196,5 +196,17 @@ export const DOCUMENTS_MIGRATIONS: NamespaceMigrationSet = {
           ON document_backlinks (target_document_id, updated_at DESC);
       `,
     },
+    {
+      version: 7,
+      name: "document_comment_anchors",
+      sql: `
+  CREATE TABLE document_comment_anchors (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    anchor_json TEXT NOT NULL
+  );
+  CREATE INDEX document_comment_anchors_document_idx ON document_comment_anchors(document_id);
+  `,
+    },
   ],
 };

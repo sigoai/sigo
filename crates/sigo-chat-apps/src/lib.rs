@@ -18,6 +18,8 @@ mod inbox;
 mod lark;
 pub mod migration;
 mod notices;
+mod reports;
+pub use reports::{Notices, RoutineNotice};
 mod outbox;
 mod platform;
 mod rpc;
@@ -30,8 +32,8 @@ pub use account::App;
 pub use error::Error;
 pub use groups::Overheard;
 pub use host::{
-    Admission, Answer, DirectReply, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest,
-    GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
+    Admission, Answer, DirectReply, DirectSource, FailureCause, GroupAccess, GroupHost, GroupReply,
+    GroupRequest, GroupTurn, Host, Proposal, TurnFailure, Withdrawn,
 };
 pub use lark::Lark;
 pub use notices::{
@@ -67,7 +69,7 @@ struct PairingLink {
 }
 
 pub struct Lifecycle {
-    pub notices: watch::Receiver<Vec<DecisionNotice>>,
+    pub notices: watch::Receiver<Notices>,
     pub accounts_changed: watch::Receiver<()>,
     pub tracker: TaskTracker,
     pub stop: CancellationToken,
@@ -97,6 +99,8 @@ struct Connection {
     began: Notify,
     /// Somebody pressed a button of a working card, or the chat app can be reached again.
     news: Notify,
+    /// A reply can arrive before the report message ID has been recorded.
+    reporting: Arc<Mutex<()>>,
     send_after: Mutex<Instant>,
     /// Held from a send until it is recorded. A worker that stops lets those that began end, since
     /// one without its record is sent again.
@@ -125,7 +129,7 @@ struct Context {
     clients: Clients,
     clock: Arc<dyn Clock>,
     host: Arc<dyn Host>,
-    notices: watch::Receiver<Vec<DecisionNotice>>,
+    notices: watch::Receiver<Notices>,
     accounts_changed: watch::Receiver<()>,
     /// Another account may have to take the notices now.
     moved: watch::Sender<()>,
@@ -166,7 +170,7 @@ impl ChatApps {
         });
         let mut workers = HashMap::new();
         for saved in context.store.active(context.clock.now().0).await? {
-            let connection = context.connect(saved)?;
+            let connection = context.connect(saved, &workers)?;
             workers.insert(connection.id.clone(), context.start(connection));
         }
         Ok(Self {
@@ -212,7 +216,7 @@ impl ChatApps {
         let (mut account, saved) = self.context.store.save(bot, identity, secret).await?;
         self.stop_worker(&mut workers, &account.id).await?;
         if account.paired || connects {
-            let connection = self.context.connect(saved)?;
+            let connection = self.context.connect(saved, &workers)?;
             if let Some(socket) = socket {
                 connection.platform.adopt(socket).await;
                 let state = ConnectionState::Connected;
@@ -229,7 +233,7 @@ impl ChatApps {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.stopped(id.clone()).await?;
-        let connection = self.context.connect(saved)?;
+        let connection = self.context.connect(saved, &workers)?;
         if !self.context.host.bot_exists(&connection.bot).await? {
             return Err(Error::Missing);
         }
@@ -260,7 +264,7 @@ impl ChatApps {
         let id = id.to_string();
         let mut workers = self.workers.lock().await;
         let saved = self.context.store.unpaired(id.clone()).await?;
-        let connection = self.context.connect(saved)?;
+        let connection = self.context.connect(saved, &workers)?;
         let offer = connection.platform.pairing_offer()?;
         let expires_at_ms = self
             .context
@@ -315,9 +319,19 @@ impl ChatApps {
 }
 
 impl Context {
-    fn connect(&self, saved: SavedAccount) -> Result<Connection> {
+    fn connect(
+        &self,
+        saved: SavedAccount,
+        workers: &HashMap<String, Worker>,
+    ) -> Result<Connection> {
         let app = saved.identity.app();
         let platform = Platform::open(&self.clients, &saved.identity, saved.credential)?;
+        // All accounts of a Bot serialize recipient selection and delivery receipts.
+        let reporting = workers
+            .values()
+            .find(|worker| worker.connection.bot == saved.bot)
+            .map(|worker| Arc::clone(&worker.connection.reporting))
+            .unwrap_or_default();
         Ok(Connection {
             id: saved.id,
             bot: saved.bot,
@@ -330,6 +344,7 @@ impl Context {
             began: Notify::new(),
             news: Notify::new(),
             send_after: Mutex::new(Instant::now()),
+            reporting,
             sending: RwLock::new(()),
         })
     }

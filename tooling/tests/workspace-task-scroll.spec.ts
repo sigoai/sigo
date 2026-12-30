@@ -1,12 +1,12 @@
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
+import { POST_COMMENT_MUTATION } from "../../contexts/comments/src/contract.ts";
 import {
   CREATE_DOCUMENT_MUTATION,
   createDocumentId,
 } from "../../contexts/documents/src/contract.ts";
 import {
   CREATE_MANY_TASKS_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
@@ -103,9 +103,9 @@ test("scrolling Updates and a discussion keeps every row and comment in place", 
       })),
     });
     const post = (index: number) =>
-      send(POST_TASK_COMMENT_MUTATION, {
+      send(POST_COMMENT_MUTATION, {
         id: `said-${index}`,
-        taskId: "handed-0",
+        subject: { kind: "task", id: "handed-0" },
         body: `Comment ${index}`,
       });
     for (let index = 0; index < 40; index += 1) await post(index);
@@ -161,7 +161,7 @@ test("Kanban cards stay in place while their column scrolls, and animate when th
     await page.getByRole("radio", { name: "Kanban" }).click();
     const planned = page
       .getByRole("region", { name: "Task Kanban" })
-      .getByRole("region", { name: "Planned", exact: true });
+      .getByRole("region", { name: "Todo", exact: true });
     const cards = planned.locator("[data-task-board-card]");
     await expect(cards.first()).toBeVisible();
     const scroller = cards

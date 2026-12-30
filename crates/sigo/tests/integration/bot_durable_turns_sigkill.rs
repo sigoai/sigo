@@ -2,12 +2,13 @@
 //! machine (ADR-0072, SIGO-864, `docs/bot-durable-turn-state-machine.md`).
 //!
 //! Spawns the real compiled `sigo` executable (`sigo daemon run` + on-demand `sigo --internal-runtime`),
-//! injects real `SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at all 4
+//! injects real `SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at the
 //! critical boundaries:
 //! 1. Right BEFORE executing a side-effecting tool call (after write-ahead `in_flight` WAL commit)
 //! 2. Right AFTER executing a side-effecting tool call, BEFORE durable result commit
 //! 3. While parked awaiting human approval on a `guardrail` Decision card (including idle-exit & taint non-escape)
 //! 4. During context compaction (zero message loss, atomic checkpoint, taint preservation across compaction + restart)
+//! 5. Between Routine hit recording and turn admission, and between model completion and report commit.
 //!
 //! Boundaries 1 and 2 are covered for built-in tools and for approved connector actions.
 
@@ -282,7 +283,6 @@ pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
                     cli_kind: "codex".to_owned(),
                     effort: String::new(),
                 }),
-                routine_cheap: None,
             },
             RpcCallOptions::default(),
         )
@@ -304,7 +304,7 @@ async fn poll_bot(
                     bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
-                        protocol_version: 5,
+                        protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
                     },
                     RpcCallOptions::default(),
                 )
@@ -1424,3 +1424,5 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
 }
+
+mod routine;

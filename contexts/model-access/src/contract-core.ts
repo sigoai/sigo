@@ -63,11 +63,6 @@ export const providerProbeErrorCodeSchema: z.ZodType<ProviderProbeErrorCode> = z
   PROVIDER_PROBE_ERROR_CODES,
 );
 
-/** Model slot types consumed by Bot brain turns and Stage 5 Routine cheap condition checks. */
-export const MODEL_SLOT_KINDS = ["brain", "routineCheap"] as const;
-export type ModelSlotKind = (typeof MODEL_SLOT_KINDS)[number];
-export const modelSlotKindSchema: z.ZodType<ModelSlotKind> = z.enum(MODEL_SLOT_KINDS);
-
 /** Stable normalized model error classifications. */
 export const NORMALIZED_MODEL_ERROR_KINDS = [
   "quota_exhausted",
@@ -183,7 +178,7 @@ export const detectedCliAgentSchema: z.ZodType<DetectedCliAgent> = z.object({
   updatedAt: z.number().int(),
 });
 
-/** Resolved target configuration for one model slot (`brain` or `routineCheap`). */
+/** Resolved target configuration for one model slot. */
 export interface ModelSlotTarget {
   readonly mode: ModelAccessMode;
   readonly provider: string;
@@ -209,18 +204,15 @@ export const modelSlotTargetSchema: z.ZodType<ModelSlotTarget> = z.object({
 
 /**
  * A Bot's model selection (ADR-0057): stored per Bot only, there is no environment-wide default.
- * `routineCheap` is the model Routines of this Bot use; it follows `brain` unless set on its own.
  */
 export interface ModelSlotConfig {
   readonly botId: string;
   readonly brain: ModelSlotTarget;
-  readonly routineCheap: ModelSlotTarget;
   readonly updatedAt: number;
 }
 
 export const modelSlotConfigSchema: z.ZodType<ModelSlotConfig> = z.object({
   botId: z.string().min(1).max(128),
   brain: modelSlotTargetSchema,
-  routineCheap: modelSlotTargetSchema,
   updatedAt: z.number().int(),
 });

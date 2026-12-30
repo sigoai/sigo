@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::Value;
-use sigo_types::id::{BotId, ConversationId};
+use sigo_types::id::BotId;
 
 use crate::MessageSource;
 use crate::attempts::{Attempts, AttemptsError};
@@ -58,9 +58,10 @@ fn naming_in(conn: &Connection, bot: &BotId, forms: &[String]) -> Result<Naming,
          WHERE conversation_id = ?1 AND kind = 'question' AND status = 'answered'
             AND answer_json IS NOT NULL",
     )?;
-    let rows = statement.query_map([ConversationId::owner(bot).as_str()], |row| {
-        row.get::<_, String>(0)
-    })?;
+    let rows = statement.query_map(
+        [crate::store::main_conversation(conn, bot)?.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
     let mut result = Naming::Missing;
     for row in rows {
         let Ok(value) = serde_json::from_str::<Value>(&row?) else {

@@ -80,7 +80,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
       priority: "low",
     });
     const acceptedTask = await createTask(fixture, {
-      title: "Accepted work",
+      title: "Done work",
       statusId: "status_accepted",
       priority: "medium",
     });
@@ -123,16 +123,16 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     );
 
     // Each Completed and Canceled status folds into its own line, independent of the others.
-    const acceptedToggle = list.getByRole("button", { name: /Accepted\s*1/ });
+    const acceptedToggle = list.getByRole("button", { name: /Done\s*1/ });
     const canceledToggle = list.getByRole("button", { name: /Canceled\s*1/ });
     const duplicateToggle = list.getByRole("button", { name: /Duplicate\s*1/ });
     await expect(acceptedToggle).toHaveAttribute("aria-expanded", "false");
     await expect(canceledToggle).toHaveAttribute("aria-expanded", "false");
     await expect(duplicateToggle).toHaveAttribute("aria-expanded", "false");
-    await expect(list.getByText("Accepted work", { exact: true })).toHaveCount(0);
+    await expect(list.getByText("Done work", { exact: true })).toHaveCount(0);
     await acceptedToggle.click();
     await expect(acceptedToggle).toHaveAttribute("aria-expanded", "true");
-    await expect(list.getByRole("link", { name: /Accepted work/ })).toBeVisible();
+    await expect(list.getByRole("link", { name: /Done work/ })).toBeVisible();
     await expect(canceledToggle).toHaveAttribute("aria-expanded", "false");
     await expect(list.getByText("Canceled work", { exact: true })).toHaveCount(0);
     await canceledToggle.click();
@@ -162,7 +162,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     const board = page.getByRole("region", { name: "Task Kanban" });
     await expect(board.getByRole("heading")).toHaveText([
       "Backlog0",
-      "Planned0",
+      "Todo0",
       "Next up1",
       "In progress1",
       "In review0",
@@ -180,7 +180,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     expect(await scroller.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
     const closedColumns = board.getByRole("group", { name: "Closed columns" });
     await expect(
-      closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task, show column/ }),
+      closedColumns.getByRole("button", { name: /Done\s*1\s*Task, show column/ }),
     ).toBeVisible();
     await expect(
       closedColumns.getByRole("button", { name: /Canceled\s*1\s*Task, show column/ }),
@@ -189,7 +189,7 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
       closedColumns.getByRole("button", { name: /Duplicate\s*1\s*Task, show column/ }),
     ).toBeVisible();
     const closedBox = await closedColumns
-      .getByRole("button", { name: /Accepted\s*1\s*Task/ })
+      .getByRole("button", { name: /Done\s*1\s*Task/ })
       .boundingBox();
     expect(closedBox?.width).toBeCloseTo(36, 0);
     await shot("board", ["wide", "narrow"]);
@@ -222,26 +222,26 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     });
 
     // Dropping on a narrow closed column at the right edge changes status; Undo restores it.
-    const acceptedNarrow = closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task/ });
+    const acceptedNarrow = closedColumns.getByRole("button", { name: /Done\s*1\s*Task/ });
     await dragCardTo(page, progressCard, acceptedNarrow);
     await expect
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
       .toBe("status_accepted");
     await expect(notice).toContainText("Task moved");
     await expect(
-      closedColumns.getByRole("button", { name: /Accepted\s*2\s*Tasks, show column/ }),
+      closedColumns.getByRole("button", { name: /Done\s*2\s*Tasks, show column/ }),
     ).toBeVisible();
     await notice.getByRole("button", { name: /^Undo/ }).click();
     await expect
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
       .toBe("status_in_progress");
-    await expect(closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task/ })).toBeVisible();
+    await expect(closedColumns.getByRole("button", { name: /Done\s*1\s*Task/ })).toBeVisible();
 
     // Expanding a closed column keeps it pinned at the right edge outside the scrolled open strip.
-    await closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task, show column/ }).click();
-    const acceptedExpanded = closedColumns.getByRole("region", { name: "Accepted", exact: true });
+    await closedColumns.getByRole("button", { name: /Done\s*1\s*Task, show column/ }).click();
+    const acceptedExpanded = closedColumns.getByRole("region", { name: "Done", exact: true });
     await expect(acceptedExpanded).toBeVisible();
-    await expect(scroller.getByRole("region", { name: "Accepted", exact: true })).toHaveCount(0);
+    await expect(scroller.getByRole("region", { name: "Done", exact: true })).toHaveCount(0);
     const boardBox = await board.boundingBox();
     const expandedBox = await acceptedExpanded.boundingBox();
     expect(boardBox).not.toBeNull();
@@ -264,13 +264,9 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
     await expect
       .poll(async () => (await readTask(fixture, progressTask)).statusId)
       .toBe("status_in_progress");
-    await acceptedExpanded
-      .getByRole("button", { name: /Accepted\s*1\s*Task, hide column/ })
-      .click();
-    await expect(closedColumns.getByRole("region", { name: "Accepted", exact: true })).toHaveCount(
-      0,
-    );
-    await expect(closedColumns.getByRole("button", { name: /Accepted\s*1\s*Task/ })).toBeVisible();
+    await acceptedExpanded.getByRole("button", { name: /Done\s*1\s*Task, hide column/ }).click();
+    await expect(closedColumns.getByRole("region", { name: "Done", exact: true })).toHaveCount(0);
+    await expect(closedColumns.getByRole("button", { name: /Done\s*1\s*Task/ })).toBeVisible();
     await expect(readTask(fixture, stagingHigh)).resolves.toMatchObject({
       statusId: "status_staging",
     });

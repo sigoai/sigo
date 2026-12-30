@@ -1,7 +1,8 @@
 // Mobile detail page descriptors: first-frame native bars.
 import type { InboxEntry } from "@sigo/terminals/contract";
 
-import { BotChatScreen, type BotChatScreenProps } from "./bots/bot-chat-screen.tsx";
+import type { BotChatScreenProps } from "./bots/bot-chat-props.ts";
+import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import { useBotComputer } from "./bots/bot-computer.ts";
 import type { MobileDetailEntry } from "./mobile-navigation.ts";
 import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";

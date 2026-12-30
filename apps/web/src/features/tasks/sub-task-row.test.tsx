@@ -70,11 +70,11 @@ describe("SubTaskRow", () => {
 
     await user.click(screen.getByRole("button", { name: "Status: In review" }));
     const nextPicker = screen.getByRole("dialog", { name: "Change status" });
-    await user.click(within(nextPicker).getByRole("option", { name: "Accepted" }));
+    await user.click(within(nextPicker).getByRole("option", { name: "Done" }));
     expect(onUpdate).toHaveBeenCalledWith(
       task,
       { statusId: "status_accepted" },
-      "PAY-1 moved to Accepted",
+      "PAY-1 moved to Done",
     );
   });
 });

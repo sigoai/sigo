@@ -52,7 +52,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
       priority: "low",
     });
     await createTask(fixture, {
-      title: "Accepted work",
+      title: "Done work",
       statusId: "status_accepted",
       priority: "medium",
     });
@@ -76,7 +76,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
     await menuField.fill("review");
     await expect(menu.getByRole("option", { name: "In review" })).toBeVisible();
     await expect(menu.getByRole("option", { name: "Backlog" })).toHaveCount(0);
-    await expect(menu.getByRole("option", { name: "Planned" })).toHaveCount(0);
+    await expect(menu.getByRole("option", { name: "Todo" })).toHaveCount(0);
     await menu.getByRole("option", { name: "In review" }).click();
     await expect(menu).toBeHidden();
     await expect
@@ -110,7 +110,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
     await expect(list.getByRole("link", { name: /Fix Safari pay click,/ })).toBeVisible();
     await expect(list.getByRole("link", { name: /Review checkout copy,/ })).toBeVisible();
     await expect(list.getByRole("link", { name: /Plan release notes,/ })).toHaveCount(0);
-    await expect(list.getByRole("link", { name: /Accepted work,/ })).toHaveCount(0);
+    await expect(list.getByRole("link", { name: /Done work,/ })).toHaveCount(0);
 
     // Clearing the applied chip restores the full list.
     await page.getByRole("button", { name: "Clear the Status filter" }).click();
@@ -126,7 +126,7 @@ async function verifyTaskStatuses(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press("s");
     const bulkMenu = page.getByRole("dialog", { name: "Change status" });
     await expect(bulkMenu).toBeVisible();
-    await bulkMenu.getByRole("option", { name: "Accepted" }).click();
+    await bulkMenu.getByRole("option", { name: "Done" }).click();
     await expect
       .poll(async () => (await readTask(fixture, first)).statusId)
       .toBe("status_accepted");

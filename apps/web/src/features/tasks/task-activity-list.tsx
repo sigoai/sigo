@@ -1,4 +1,4 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { DiscussionThread } from "@sigo/comments/client";
 import type { TaskEvent, TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
 import { ChevronsUpDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -103,7 +103,7 @@ export function TaskActivityList({
 }: {
   readonly task: TaskRow;
   readonly history: TaskActivityEvents;
-  readonly threads: readonly TaskDiscussionThread[];
+  readonly threads: readonly DiscussionThread[];
   readonly statuses: readonly TaskStatusRow[];
   readonly reader: TaskCommentReader;
   readonly pointed: PointedComment | undefined;

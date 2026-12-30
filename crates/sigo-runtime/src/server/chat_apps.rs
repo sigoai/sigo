@@ -7,9 +7,9 @@ use sigo_bots::{
     OutsideAccess, OutsideError, OutsideMessage, OutsideReply, Overheard, OwnerMessages,
 };
 use sigo_chat_apps::{
-    Admission, Answer, App, ChatApps, Clients, DirectReply, Error, FailureCause, GroupAccess,
-    GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question, QuestionKind,
-    QuestionState, Telegram, TurnFailure, Withdrawn,
+    Admission, Answer, App, ChatApps, Clients, DirectReply, DirectSource, Error, FailureCause,
+    GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark, Proposal, Question,
+    QuestionKind, QuestionState, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -171,12 +171,12 @@ impl GroupHost for Ports {
     fn recover_turn<'a>(
         &'a self,
         bot: &'a BotId,
-        thread: &'a ConversationId,
+        thread: Option<&'a ConversationId>,
         op: &'a OperationId,
     ) -> BoxFuture<'a, Result<Option<TurnId>, Error>> {
         Box::pin(async move {
             self.messages()?
-                .recover_outside(bot, thread, op)
+                .recover_turn(bot, thread, op)
                 .await
                 .map_err(|e| Error::Bot(e.kind))
         })
@@ -343,13 +343,21 @@ impl Host for Ports {
         Box::new(self.activity.acquire_lease())
     }
 
+    fn routine_report(
+        &self,
+        db: &rusqlite::Connection,
+        notice: &sigo_chat_apps::RoutineNotice,
+    ) -> Result<String, sigo_store::StoreError> {
+        sigo_bots::TurnStore::routine_report(db, &notice.bot, &notice.conversation, &notice.turn)
+    }
+
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
         operation: OperationId,
         text: &'a str,
-        forwarded: bool,
+        source: DirectSource<'a>,
     ) -> BoxFuture<'a, Result<TurnId, DomainError>> {
         Box::pin(async move {
             let messages = self
@@ -358,10 +366,14 @@ impl Host for Ports {
                 .ok_or_else(missing_bots)?
                 .turns
                 .owner_messages();
-            let (body, quote) = if forwarded {
-                ("Forwarded message", Some(text))
-            } else {
-                (text, None)
+            let (body, quote) = match source {
+                DirectSource::Report(conversation) => {
+                    return messages
+                        .reply_to_report(bot.clone(), conversation, operation, app.label(), text)
+                        .await;
+                }
+                DirectSource::Forwarded => ("Forwarded message", Some(text)),
+                DirectSource::Owner => (text, None),
             };
             messages
                 .send(bot.clone(), operation, app.label(), body, quote)
@@ -535,7 +547,7 @@ pub(super) async fn open(
     publisher: RuntimeStatePublisher,
     relay: Arc<dyn RuntimeRelay>,
 ) -> Result<ChatApps, DomainError> {
-    let notices = publisher.decision_notices(&lifecycle.tracker, lifecycle.runtime_token.clone());
+    let notices = publisher.chat_notices(&lifecycle.tracker, lifecycle.runtime_token.clone());
     #[cfg(test)]
     let relay = lifecycle.relay.clone().unwrap_or(relay);
     let ports = Ports {
@@ -585,10 +597,6 @@ pub(super) async fn open(
 pub(super) struct Migration(pub tokio::sync::watch::Sender<()>);
 
 impl sigo_bots::MigrationPort for Migration {
-    fn bundle_version(&self) -> u32 {
-        sigo_chat_apps::migration::BUNDLE_VERSION
-    }
-
     fn export(
         &self,
         conn: &rusqlite::Connection,

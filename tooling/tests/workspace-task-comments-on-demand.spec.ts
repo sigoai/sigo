@@ -1,11 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import {
-  CREATE_TASK_MUTATION,
-  DELETE_TASK_COMMENT_MUTATION,
-  EDIT_TASK_COMMENT_MUTATION,
-  POST_TASK_COMMENT_MUTATION,
-} from "../../contexts/tasks/src/contract.ts";
+  DELETE_COMMENT_MUTATION,
+  EDIT_COMMENT_MUTATION,
+  POST_COMMENT_MUTATION,
+} from "../../contexts/comments/src/contract.ts";
+import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   projectMod,
   startProjectAcceptance,
@@ -43,8 +43,16 @@ async function withTasks(
       ["closed", CLOSED],
     ] as const) {
       await write(CREATE_TASK_MUTATION, { id, title });
-      await write(POST_TASK_COMMENT_MUTATION, { id: `${id}-1`, taskId: id, body: `First: ${id}` });
-      await write(POST_TASK_COMMENT_MUTATION, { id: `${id}-2`, taskId: id, body: `Secret: ${id}` });
+      await write(POST_COMMENT_MUTATION, {
+        id: `${id}-1`,
+        subject: { kind: "task", id: id },
+        body: `First: ${id}`,
+      });
+      await write(POST_COMMENT_MUTATION, {
+        id: `${id}-2`,
+        subject: { kind: "task", id: id },
+        body: `Secret: ${id}`,
+      });
     }
     await run(fixture, write);
   } finally {
@@ -91,10 +99,18 @@ test("what happens to a Task that no tab has open is on the device, and there wh
     await openTask(tab, OPEN);
     await expect(texts(tab)).toHaveText(["First: open", "Secret: open"]);
 
-    await write(POST_TASK_COMMENT_MUTATION, { id: "open-3", taskId: "open", body: "Live" });
-    await write(POST_TASK_COMMENT_MUTATION, { id: "closed-3", taskId: "closed", body: "Later" });
-    await write(EDIT_TASK_COMMENT_MUTATION, { id: "closed-1", body: "Edited: closed" });
-    await write(DELETE_TASK_COMMENT_MUTATION, { id: "closed-2" });
+    await write(POST_COMMENT_MUTATION, {
+      id: "open-3",
+      subject: { kind: "task", id: "open" },
+      body: "Live",
+    });
+    await write(POST_COMMENT_MUTATION, {
+      id: "closed-3",
+      subject: { kind: "task", id: "closed" },
+      body: "Later",
+    });
+    await write(EDIT_COMMENT_MUTATION, { id: "closed-1", body: "Edited: closed" });
+    await write(DELETE_COMMENT_MUTATION, { id: "closed-2" });
     await expect(texts(tab)).toHaveText(["First: open", "Secret: open", "Live"]);
     await expect.poll(() => storedText(list)).toContain("Later");
     await expect.poll(() => storedText(list)).not.toMatch(/Secret: closed|First: closed/);
@@ -149,8 +165,12 @@ test("comments work on a device whose storage is full", async ({ browser }) => {
     await mei.getByRole("tab", { name: "Tasks", exact: true }).click();
     await openTask(mei, OPEN);
     await expect(texts(mei)).toHaveText(["First: open", "Secret: open"]);
-    await write(POST_TASK_COMMENT_MUTATION, { id: "closed-3", taskId: "closed", body: "Later" });
-    await write(DELETE_TASK_COMMENT_MUTATION, { id: "closed-2" });
+    await write(POST_COMMENT_MUTATION, {
+      id: "closed-3",
+      subject: { kind: "task", id: "closed" },
+      body: "Later",
+    });
+    await write(DELETE_COMMENT_MUTATION, { id: "closed-2" });
     await field(mei).click();
     await expect(field(mei)).toBeFocused();
     await mei.keyboard.type("Still works");

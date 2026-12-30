@@ -1,4 +1,4 @@
-import type { TaskDiscussionThread } from "@sigo/tasks/client";
+import type { DiscussionThread } from "@sigo/comments/client";
 import type { TaskEvent } from "@sigo/tasks/contract";
 import { expect, it } from "vitest";
 
@@ -20,12 +20,19 @@ function event(id: string, createdAt: number, fields: Partial<TaskEvent> = {}): 
   };
 }
 
-function thread(id: string, createdAt: number, unsentIds: string[] = []): TaskDiscussionThread {
+function thread(id: string, createdAt: number, unsentIds: string[] = []): DiscussionThread {
   const comments = [makeComment({ id, body: id, createdAt })];
-  return { id, taskId: "t-1", resolution: null, comments, unsentIds, reactions: [] };
+  return {
+    id,
+    subject: { kind: "task", id: "t-1" },
+    resolution: null,
+    comments,
+    unsentIds,
+    reactions: [],
+  };
 }
 
-const order = (events: TaskEvent[], threads: TaskDiscussionThread[]) =>
+const order = (events: TaskEvent[], threads: DiscussionThread[]) =>
   taskActivityItems(events, threads).map((item) =>
     item.kind === "event"
       ? item.event.id

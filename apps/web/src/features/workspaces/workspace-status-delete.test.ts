@@ -31,7 +31,7 @@ describe("Workspace status delete choices", () => {
       statusDeleteTargets(source, statuses).map((target) => target.name);
     expect(names(staging)).toEqual([
       "Backlog",
-      "Planned",
+      "Todo",
       "In progress",
       "In review",
       "Changes requested",
@@ -49,10 +49,10 @@ describe("Workspace status delete choices", () => {
   it("names the last Completed status when nothing can receive it, but allows direct delete", () => {
     const accepted = status("status_accepted");
     expect(statusDeleteBlockedReason(accepted, LIVES, 12)).toBe(
-      "Accepted is the only Completed status. Add another before deleting it.",
+      "Done is the only Completed status. Add another before deleting it.",
     );
     expect(statusDeleteBlockedReason(accepted, LIVES, 0)).toBe(
-      "Accepted is the only Completed status. Add another before deleting it.",
+      "Done is the only Completed status. Add another before deleting it.",
     );
     const empty = status("status_empty", {
       id: "status_empty",
