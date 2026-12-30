@@ -2,6 +2,7 @@
 //! what it waited for, and the first message sent again finds the conversation that it created.
 
 use super::*;
+use crate::coding_plan_resume::wait_for_cli_cursor;
 use sigo_protocol::bots::v1::{
     ListBotConversationsRequest, ListBotConversationsResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse,
@@ -360,25 +361,16 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .collect::<Result<_, _>>()
             .unwrap()
     };
-    // A reply is visible before the runtime persists its session cursor. The crash
-    // must happen after both cursors are durable, just as it would after turn_finished.
     let wait_for_sessions = || async {
-        let expected = [
-            (bot_id.clone(), "thread_main".to_owned()),
-            (side_id.clone(), "thread_week".to_owned()),
-        ];
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            let actual = sessions();
-            if actual == expected {
-                return;
-            }
-            assert!(
-                Instant::now() < deadline,
-                "Expected both session cursors {expected:?}, found {actual:?}"
-            );
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        wait_for_cli_cursor(&state_dir, &bot_id, "codex-app-server", "thread_main").await;
+        wait_for_cli_cursor(&state_dir, &side_id, "codex-app-server", "thread_week").await;
+        assert_eq!(
+            sessions(),
+            [
+                (bot_id.clone(), "thread_main".to_owned()),
+                (side_id.clone(), "thread_week".to_owned())
+            ]
+        );
     };
 
     // Main begins with the greeting of the Bot, so its first reply is its second.

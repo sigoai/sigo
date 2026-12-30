@@ -13,7 +13,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_daemon_client::LocalDaemonClient;
@@ -42,6 +42,38 @@ use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
+
+/// A reply is visible before the runtime writes its cursor and emits `turn_finished`.
+/// Wait for the durable session before killing the runtime or testing a context reset.
+pub(crate) async fn wait_for_cli_cursor(
+    state_dir: &Path,
+    conversation_id: &str,
+    adapter: &str,
+    expected_session: &str,
+) -> u32 {
+    let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let cursor: Option<(String, u32)> = conn
+            .query_row(
+                "SELECT cli_session_id, synced_message_count FROM bot_cli_cursors
+                 WHERE conversation_id = ?1 AND adapter = ?2 AND compaction_epoch = 0",
+                rusqlite::params![conversation_id, adapter],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap();
+        if let Some((session, synced_count)) = cursor {
+            assert_eq!(session, expected_session);
+            return synced_count;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing {adapter} session cursor for {conversation_id}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
 
 fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
@@ -527,20 +559,9 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             case.name
         );
 
-        // Verify durable SQLite WAL cursor was committed before turn completion!
-        {
-            let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
-            let (stored_sid, synced_count): (String, u32) = conn
-                .query_row(
-                    "SELECT cli_session_id, synced_message_count FROM bot_cli_cursors
-                     WHERE bot_id = ?1 AND adapter = ?2 AND compaction_epoch = 0",
-                    rusqlite::params![bot_id, case.adapter],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .expect("persisted cli cursor row");
-            assert_eq!(stored_sid, case.expected_sid);
-            assert!(synced_count >= 2);
-        }
+        let synced_count =
+            wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, case.expected_sid).await;
+        assert!(synced_count >= 2);
 
         // Real SIGKILL (`kill -9`) of `sigo --internal-runtime` between Turn 1 and Turn 2!
         let pids_before = runtime_child_pids(daemon.pid);
