@@ -44,6 +44,11 @@ on:
         type: string
         required: false
         default: ""
+      skip-workspace-drills-for:
+        description: Exact candidate SHA approved for this dispatch without Workspace recovery drills. Service backup coverage is still required.
+        type: string
+        required: false
+        default: ""
       scope:
         description: What to release. The Service is the API and Relay.
         type: choice
@@ -133,6 +138,7 @@ jobs:
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
           RELEASE_UNITS: ${{ steps.units.outputs.units }}
           RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
+          SKIP_WORKSPACE_DRILLS_FOR: ${{ github.event_name == 'workflow_dispatch' && inputs.skip-workspace-drills-for || '' }}
         run: node tooling/check/plan-official-release.mjs
   build:
     needs: plan
