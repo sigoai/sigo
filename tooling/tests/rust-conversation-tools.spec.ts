@@ -1,6 +1,3 @@
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
@@ -8,21 +5,10 @@ import { streamBots } from "../../contexts/bots/src/client.ts";
 import { createDaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 import { fetchRoutineDetail, reporter } from "./rust-routines-fixture.ts";
-import { conversations } from "./rust-side-conversations-fixture.ts";
+import { conversations, inStore } from "./rust-side-conversations-fixture.ts";
 
 const NAME = "bot_name_conversation";
 const READ = "bot_read_conversations";
-
-/** Changes the store of a running Runtime where the product has no call for the change yet. */
-function inStore(stateDirectory: string, change: (database: DatabaseSync) => void) {
-  const database = new DatabaseSync(join(stateDirectory, "bots.sqlite"));
-  try {
-    database.exec("PRAGMA busy_timeout = 5000");
-    change(database);
-  } finally {
-    database.close();
-  }
-}
 
 /** The last tool result that a request carries back to the model. Results travel as text. */
 function lastToolResult(body: string): string {
@@ -125,7 +111,7 @@ async function followTitles(stateDirectory: string, botId: string) {
 test("a title is the first words, then the name the Bot gives once, and a name by the owner stays", async () => {
   const fixture = await reporter();
   const { requests, stateDirectory, botId, close } = fixture;
-  const { open, sent, list, texts } = conversations(fixture);
+  const { open, sent, list, texts, rename } = conversations(fixture);
   const stream = await followTitles(stateDirectory, botId);
   const title = async (id: string) => {
     const { title, titleSource } = (await list()).find((conversation) => conversation.id === id)!;
@@ -164,16 +150,11 @@ test("a title is the first words, then the name the Bot gives once, and a name b
     });
     expect(stream.titles.map((told) => told.title)).not.toContain("Seven of them");
 
-    // The owner names the conversation while its first turn runs. No call for that exists yet
-    // (SIGO-1482), so the store is told directly.
+    // The owner names the conversation while its first turn runs.
     const owned = open("Polish the silver kettle");
     await sent(owned.response);
     await expect.poll(() => requests.length).toBe(4);
-    inStore(stateDirectory, (database) => {
-      database
-        .prepare("UPDATE bot_conversations SET title = ?, title_source = 'owner' WHERE id = ?")
-        .run("Kettle care", owned.id);
-    });
+    await rename(owned.id, "Kettle care");
     requests[3]!.reply.send("It shines.");
     requests[3]!.reply.call(NAME, { title: "Silver kettle" });
     await answered(owned.id, "It shines.");
@@ -191,7 +172,7 @@ test("a title is the first words, then the name the Bot gives once, and a name b
 test("the Bot lists the conversations with its owner by title, and no Outside conversation", async () => {
   const fixture = await reporter();
   const { owner, requests, stateDirectory, botId, routine, start, close } = fixture;
-  const { main, open, send, sent, texts, answer } = conversations(fixture);
+  const { main, open, send, sent, texts, answer, archive } = conversations(fixture);
   const answered = (id: string, text: string) =>
     expect.poll(async () => (await texts(id)).join("\n")).toContain(text);
   try {
@@ -208,13 +189,10 @@ test("the Bot lists the conversations with its owner by title, and no Outside co
     await expect.poll(hit).toMatchObject({ state: { kind: "reported" } });
     const routineConversation = (await fetchRoutineDetail(owner, routine.id)).hits[0]!
       .conversationId;
-    // No call archives a conversation yet (SIGO-1482), and an Outside conversation comes from a
-    // group of a chat app, so the store is told directly.
+    await archive(archived.id);
+    // An Outside conversation comes from a group of a chat app, so the store is told directly.
     const outside = "outside_vendor_group";
     inStore(stateDirectory, (database) => {
-      database
-        .prepare("UPDATE bot_conversations SET archived_at = ? WHERE id = ?")
-        .run(Date.now(), archived.id);
       database
         .prepare(
           `INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, last_activity_at)

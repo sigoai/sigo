@@ -365,6 +365,16 @@ export {
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
 export {
+  archiveBotConversationResponseSchema,
+  botConversationTargetSchema,
+  deleteBotConversationResponseSchema,
+  renameBotConversationRequestSchema,
+  type ArchiveBotConversationResponse,
+  type BotConversationTarget,
+  type DeleteBotConversationResponse,
+  type RenameBotConversationRequest,
+} from "./contract/conversation-change-schemas.ts";
+export {
   NEW_BOT_CONVERSATION,
   botConversationListView,
   openBotConversation,

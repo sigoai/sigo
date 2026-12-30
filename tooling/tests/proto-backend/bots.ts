@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import {
   answerDecisionCard,
+  archiveBotConversation,
   createBot,
   deleteBot,
+  deleteBotConversation,
   getBotConversation,
   getBotDocument,
   listBotConversations,
@@ -11,6 +13,7 @@ import {
   listBots,
   markBotRead,
   openLivePreview,
+  renameBotConversation,
   replyDecisionCard,
   saveBotDocument,
   sendBotMessage,
@@ -24,12 +27,14 @@ import {
 import {
   answerDecisionCardRequestSchema,
   BOT_CONVERSATION_PROTOCOL_VERSION,
+  botConversationTargetSchema,
   createBotRequestSchema,
   deleteBotRequestSchema,
   getBotDocumentRequestSchema,
   getBotRequestSchema,
   markBotReadRequestSchema,
   openLivePreviewRequestSchema,
+  renameBotConversationRequestSchema,
   replyDecisionCardRequestSchema,
   saveBotDocumentRequestSchema,
   sendBotMessageRequestSchema,
@@ -65,6 +70,20 @@ const BOT_ROUTES = {
     async (rpc, { botId }, signal) => ({
       conversations: await listBotConversations(rpc, botId, signal),
     }),
+  ),
+  [BOT_API_PATHS.renameConversation]: typedRoute(
+    renameBotConversationRequestSchema,
+    async (rpc, request, signal) => ({
+      conversation: await renameBotConversation(rpc, request, signal),
+    }),
+  ),
+  [BOT_API_PATHS.archiveConversation]: typedRoute(
+    botConversationTargetSchema,
+    archiveBotConversation,
+  ),
+  [BOT_API_PATHS.deleteConversation]: typedRoute(
+    botConversationTargetSchema,
+    deleteBotConversation,
   ),
   [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
   [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
