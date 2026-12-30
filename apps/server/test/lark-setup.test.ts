@@ -109,6 +109,30 @@ async function start(owner: TestAccount) {
   return { attempt, callback, cookie };
 }
 
+test("Owner setup requires a recent sign-in at both launch and confirmation", async () => {
+  const owner = await setup();
+  const { attempt, callback, cookie } = await start(owner);
+  expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
+  const db = await service.d1();
+  await db
+    .prepare("UPDATE account_sessions SET created_at = ? WHERE token = ?")
+    .bind(Date.now() - 25 * 60 * 60_000, owner.sessionToken)
+    .run();
+  for (const response of [
+    await settings(owner, "POST", credentials),
+    await settings(owner, "POST", { attempt }),
+    await settings(owner, "PUT", { attempt, company: "Acme" }),
+  ]) {
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "sign_in_again" });
+  }
+  expect(await (await settings(owner)).json()).toMatchObject({ app: null });
+  const methods = await service.fetch("/v1/account/sign-in-methods", {
+    headers: { origin: service.webOrigin, authorization: "Bearer " + owner.sessionToken },
+  });
+  expect(await methods.json()).toMatchObject({ methods: [] });
+});
+
 test("Only a successful Owner sign-in and explicit company confirmation activate a Lark app", async () => {
   const owner = await setup();
   const { attempt, callback, cookie } = await start(owner);

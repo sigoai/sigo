@@ -111,7 +111,9 @@ export async function handleLark(context: Context): Promise<Response | undefined
       if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
       const { pending, browser, action } = input.data;
       const account =
-        action === "link" ? await accounts.authenticateRecentAppSession(request) : undefined;
+        action === "link"
+          ? (await accounts.authenticateRecentAppSession(request))?.accountId
+          : undefined;
       if (action === "link" && !account)
         return cors.apply(request, json({ error: "session_required" }, 401));
       const result = await decideLark(
@@ -135,7 +137,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       })
       .safeParse(data);
     if (linking.success) {
-      const account = await accounts.authenticateRecentAppSession(request);
+      const account = (await accounts.authenticateRecentAppSession(request))?.accountId;
       if (!account) return cors.apply(request, json({ error: "sign_in_again" }, 403));
       const { workspaceId, browser } = linking.data;
       const target = (await larkSignInTargets(db, account)).find((item) => item.id === workspaceId);
@@ -203,7 +205,11 @@ export async function handleLark(context: Context): Promise<Response | undefined
   return cors.apply(request, await settings(context, owner, id.data));
 }
 
-async function settings({ request, url, db, config }: Context, owner: string, target: string) {
+async function settings(
+  { request, url, db, config, accounts }: Context,
+  owner: string,
+  target: string,
+) {
   const attempt = z.uuid().safeParse(url.searchParams.get("attempt"));
   if (
     url.searchParams.has("attempt") &&
@@ -234,6 +240,9 @@ async function settings({ request, url, db, config }: Context, owner: string, ta
     return error ? json({ error }, 400) : json({ saved: true });
   }
   if (row) return json({ error: "already_connected" }, 409);
+  if (request.method !== "POST" && request.method !== "PUT") return unavailable();
+  const recent = await accounts.authenticateRecentAppSession(request);
+  if (recent?.accountId !== owner) return json({ error: "sign_in_again" }, 403);
   if (request.method === "POST") {
     const previous = z.strictObject({ attempt: z.uuid() }).safeParse(data);
     if (previous.success) {
@@ -256,7 +265,7 @@ async function settings({ request, url, db, config }: Context, owner: string, ta
       target,
       attempt,
       company,
-      sql`(${owned} and ${notExists(binding)})`,
+      sql`(${owned} and ${notExists(binding)} and ${recent.guard})`,
       (guard) =>
         db.insert(bindings).select(
           db

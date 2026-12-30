@@ -1,4 +1,4 @@
-import { and, eq, inArray, notExists } from "drizzle-orm";
+import { and, eq, inArray, notExists, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
 import {
@@ -61,7 +61,9 @@ export interface AccountService {
   authenticate(request: Pick<Request, "headers">): Promise<AuthenticatedAccount | undefined>;
   /** Convenience wrapper over `authenticate` requiring an interactive app session (`appSession === true`). */
   authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
-  authenticateRecentAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
+  authenticateRecentAppSession(
+    request: Pick<Request, "headers">,
+  ): Promise<{ accountId: string; guard: SQL } | undefined>;
   /** Convert an interactive session into the usual one-time Web handoff. */
   webHandoff(sessionToken: string): Promise<string>;
   /** Public JWKS for trusted service bindings, using the same key lifecycle as the HTTP endpoint. */
@@ -203,13 +205,12 @@ export function createAccountService(
     authenticateRecentAppSession: async (request) => {
       const auth = await (await load()).authenticate(request.headers);
       if (auth?.credentialClass !== "session" || !auth.appSession || !auth.sessionId) return;
+      const guard = freshSession(db, auth.accountId, auth.sessionId);
       const [account] = await db
         .select({ id: accounts.id })
         .from(accounts)
-        .where(
-          and(eq(accounts.id, auth.accountId), freshSession(db, auth.accountId, auth.sessionId)),
-        );
-      return account?.id;
+        .where(and(eq(accounts.id, auth.accountId), guard));
+      return account && { accountId: account.id, guard };
     },
     webHandoff: async (sessionToken) =>
       (await load()).oneTimeToken(new Headers({ Authorization: "Bearer " + sessionToken })),

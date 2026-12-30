@@ -38,6 +38,7 @@ export const larkFailureSchema: z.ZodEnum<{
   expired: "expired";
   failed: "failed";
   identity_taken: "identity_taken";
+  sign_in_again: "sign_in_again";
 }> = z.enum([
   "bad_id",
   "bad_secret",
@@ -48,6 +49,7 @@ export const larkFailureSchema: z.ZodEnum<{
   "expired",
   "failed",
   "identity_taken",
+  "sign_in_again",
 ]);
 export type LarkFailure = z.infer<typeof larkFailureSchema>;
 export const larkStatusSchema: z.ZodObject<{

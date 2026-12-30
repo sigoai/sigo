@@ -11,7 +11,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function confirmCompany(error?: "expired" | "identity_taken") {
+async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_again") {
   const user = userEvent.setup();
   const origin = "https://sigo.example.test";
   const callback = origin + "/api/auth/callback/lark";
@@ -62,11 +62,17 @@ test("The Owner confirms the name shown by Lark after the masked secret is clear
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-test.each(["expired", "identity_taken"] as const)(
+test.each([
+  ["expired", "expired"],
+  ["identity_taken", "belongs to another Account"],
+  ["sign_in_again", "Sign in to Sigo again"],
+] as const)(
   "The Owner can start again after confirmation returns %s",
-  async (error) => {
+  async (error, message) => {
     const { user, refresh } = await confirmCompany(error);
-    expect(await screen.findByRole("alert")).toBeVisible();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent(message);
     expect(screen.queryByRole("button", { name: "Connect Acme" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Start again" }));
     expect(await screen.findByLabelText("App ID")).toBeVisible();

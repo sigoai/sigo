@@ -131,7 +131,7 @@ function Waiting({
     },
   });
   const error = action.data ?? status.data?.error;
-  const startAgain = error === "expired" || error === "identity_taken";
+  const startAgain = error === "expired" || error === "identity_taken" || error === "sign_in_again";
   const showCompany = status.data?.status === "company" && !startAgain;
   return (
     <>
