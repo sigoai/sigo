@@ -150,6 +150,9 @@ export function useBotConversationSubscription(
   const read = active ? query.data : undefined;
   const state = conversation.project({ live, online, pages, loadingPage }, read);
 
+  // The conversation store owns what the page shows while the stream is connected. The query owns
+  // the last read, for a page that opens before its stream answers and for when the computer is
+  // away. So a read is copied in here, and what the stream changed is copied back in `onEvent`.
   useEffect(() => {
     // The store keeps what a read brought: a reply that ended while the stream was away is
     // announced once it is read.
@@ -225,6 +228,7 @@ export function useBotConversationSubscription(
             queryKey: botQueryKeys.detail(client.environmentKey, botId),
           });
         } else if (!event.kind.startsWith("part_") && after.online && after.live !== before.live) {
+          // The store owns the state here. The query gets a copy, for the next page and for offline.
           const response = asBotResponse(after.live);
           const cached = queryClient.getQueryData<BotConversationRead>(detailKey);
           if (response && cached?.source === "live") {
