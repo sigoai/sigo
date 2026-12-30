@@ -203,12 +203,16 @@ test("Expired and cancelled attempts cannot connect an app", async () => {
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(400);
   expect((await settings(owner, "PUT", { attempt, company: "Acme" })).status).toBe(409);
   const cancelled = await start(owner);
-  expect((await settings(owner, "DELETE", undefined, "?attempt=" + cancelled.attempt)).status).toBe(
-    200,
-  );
+  const response = await settings(owner, "DELETE", { attempt: cancelled.attempt });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ cancelled: true });
   expect(
     (await service.fetch(cancelled.callback, { headers: { cookie: cancelled.cookie } })).status,
   ).toBe(400);
+  expect(
+    (await settings(owner, "PUT", { attempt: cancelled.attempt, company: "Acme" })).status,
+  ).toBe(409);
+  expect(await (await settings(owner)).json()).toMatchObject({ app: null });
 });
 
 test("Lark reports the missing setup step without echoing credentials", async () => {
