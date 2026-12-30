@@ -8,6 +8,7 @@ import {
   ADD_DEVICE_LOGIN_PATH,
   addDeviceLoginTokenSchema,
 } from "../contract.ts";
+import { publicEmail } from "./account-profiles.ts";
 import { encodeBase64Url } from "./encoding.ts";
 
 // One-time account sign-in handoff for "Add phone": the desktop issues a token with its session and puts it in a QR code;
@@ -87,7 +88,9 @@ export function addDeviceLogin(): BetterAuthPlugin {
             true,
           );
           await setSessionCookie(ctx, { session, user });
-          return ctx.json({ user: { id: user.id, name: user.name, email: user.email } });
+          return ctx.json({
+            user: { id: user.id, name: user.name, email: publicEmail(user.email) },
+          });
         },
       ),
       cancelAddDeviceLogin: createAuthEndpoint(

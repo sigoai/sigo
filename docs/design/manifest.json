@@ -19453,8 +19453,11 @@
         "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with I already use Sigo"
     },
     {
       "board": "WebLarkNarrow",
@@ -19462,8 +19465,11 @@
         "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with Create account"
     },
     {
       "board": "IOSLarkLogin",

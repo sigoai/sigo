@@ -1,0 +1,203 @@
+import { and, eq, gt, notExists, sql } from "drizzle-orm";
+
+import type { LarkFailure } from "../contract/lark.ts";
+import type { AccountService } from "./account-service.ts";
+import {
+  accountAcceptsRegistration,
+  ACCOUNT_SESSION_LIFETIME_SECONDS,
+  type AccountsDatabase,
+} from "./auth.ts";
+import { random, digest } from "./lark-proof.ts";
+import {
+  larkApps as apps,
+  larkAttempts as attempts,
+  larkIdentities as identities,
+} from "./lark-schema.ts";
+import { accounts, accountSessions } from "./schema.ts";
+
+type Attempt = typeof attempts.$inferSelect;
+
+async function handoff(db: AccountsDatabase, service: AccountService, accountId: string) {
+  const token = crypto.randomUUID();
+  const now = new Date();
+  await db.insert(accountSessions).values({
+    id: crypto.randomUUID(),
+    accountId,
+    token,
+    appSession: true,
+    createdAt: now,
+    updatedAt: now,
+    expiresAt: new Date(now.getTime() + ACCOUNT_SESSION_LIFETIME_SECONDS * 1000),
+  });
+  return service.webHandoff(token);
+}
+
+export async function finishLogin(
+  db: AccountsDatabase,
+  service: AccountService,
+  row: Attempt,
+  connection: string,
+  result: LarkFailure | { openId: string; tenantKey: string },
+): Promise<URLSearchParams> {
+  const failed = new URLSearchParams({ lark: "failed" });
+  const [app] = await db.select().from(apps).where(eq(apps.id, connection));
+  if (!app || row.expiresAt <= Date.now()) return failed;
+  if (typeof result === "string")
+    return result === "cancelled" ? new URLSearchParams({ lark: "cancelled" }) : failed;
+  if (result.tenantKey !== app.tenantKey)
+    return new URLSearchParams({ lark: "mismatch", company: app.company });
+  const [identity] = await db
+    .select()
+    .from(identities)
+    .where(
+      and(
+        eq(identities.region, row.region),
+        eq(identities.appId, row.appId),
+        eq(identities.openId, result.openId),
+      ),
+    );
+  if (!identity) {
+    const pending = random();
+    const [saved] = await db
+      .update(attempts)
+      .set({
+        pending: await digest(pending),
+        openId: result.openId,
+        tenantKey: result.tenantKey,
+        company: app.company,
+        expiresAt: Date.now() + 3 * 60_000,
+      })
+      .where(and(eq(attempts.id, row.id), gt(attempts.expiresAt, Date.now())))
+      .returning({ id: attempts.id });
+    return saved ? new URLSearchParams({ lark: "choice", pending, company: app.company }) : failed;
+  }
+  const [claimed] = await db
+    .delete(attempts)
+    .where(
+      and(
+        eq(attempts.id, row.id),
+        gt(attempts.expiresAt, Date.now()),
+        accountAcceptsRegistration(db, identity.accountId),
+      ),
+    )
+    .returning({ id: attempts.id });
+  if (!claimed) return failed;
+  return new URLSearchParams({ handoff: await handoff(db, service, identity.accountId) });
+}
+
+export async function decideLark(
+  db: AccountsDatabase,
+  service: AccountService,
+  pending: string,
+  browser: string,
+  action: "create" | "link" | "switch",
+  account: string | undefined,
+  connected: (target: string, connection: string) => Promise<boolean>,
+): Promise<
+  { handoff: string } | { linked: true } | { conflict: string; pending: string } | undefined
+> {
+  const active = and(
+    eq(attempts.intent, "login"),
+    eq(attempts.pending, await digest(pending)),
+    eq(attempts.webProof, await digest(browser)),
+    gt(attempts.expiresAt, Date.now()),
+  );
+  const [row] = await db.select().from(attempts).where(active);
+  if (
+    !row?.connection ||
+    !row.openId ||
+    !row.tenantKey ||
+    !row.company ||
+    !(await connected(row.target, row.connection))
+  )
+    return;
+  const identity = and(
+    eq(identities.region, row.region),
+    eq(identities.appId, row.appId),
+    eq(identities.openId, row.openId),
+  );
+  const match = db.select({ accountId: identities.accountId }).from(identities).where(identity);
+  const [existing] = await match;
+  if (action === "switch") {
+    if (!existing || row.failure !== "identity_taken") return;
+    const [claimed] = await db
+      .delete(attempts)
+      .where(and(active, accountAcceptsRegistration(db, existing.accountId)))
+      .returning({ id: attempts.id });
+    if (claimed) return { handoff: await handoff(db, service, existing.accountId) };
+    return;
+  }
+  if (row.failure || (action === "link" && !account)) return;
+  const accountId = action === "create" ? crypto.randomUUID() : account;
+  if (!accountId) return;
+  const now = Date.now();
+  const insert = db
+    .insert(identities)
+    .select(
+      db
+        .select({
+          region: attempts.region,
+          appId: attempts.appId,
+          openId: sql<string>`${row.openId}`.as("open_id"),
+          accountId: sql<string>`${accountId}`.as("account_id"),
+        })
+        .from(attempts)
+        .where(and(active, accountAcceptsRegistration(db, accountId))),
+    )
+    .onConflictDoNothing();
+  const consume = db
+    .delete(attempts)
+    .where(
+      and(
+        active,
+        sql`exists ${db
+          .select({ accountId: identities.accountId })
+          .from(identities)
+          .where(and(identity, eq(identities.accountId, accountId)))}`,
+      ),
+    )
+    .returning({ id: attempts.id });
+  // The Account, identity and consumption share one D1 transaction. A concurrent link cannot leave an orphan.
+  const claimed =
+    action === "create"
+      ? (
+          await db.batch([
+            db.insert(accounts).select(
+              db
+                .select({
+                  id: sql<string>`${accountId}`.as("id"),
+                  name: sql<string>`'Lark'`.as("name"),
+                  email: sql<string>`${accountId + "@lark-sub.invalid"}`.as("email"),
+                  emailVerified: sql<boolean>`0`.as("email_verified"),
+                  image: sql<string | null>`null`.as("image"),
+                  deleting: sql<boolean>`0`.as("deleting"),
+                  createdAt: sql<Date>`${now}`.as("created_at"),
+                  updatedAt: sql<Date>`${now}`.as("updated_at"),
+                })
+                .from(attempts)
+                .where(and(active, notExists(match))),
+            ),
+            insert,
+            consume,
+          ])
+        )[2]
+      : (await db.batch([insert, consume]))[1];
+  if (claimed.length) {
+    return action === "create"
+      ? { handoff: await handoff(db, service, accountId) }
+      : { linked: true };
+  }
+  const [owner] = await db
+    .select({ name: accounts.name })
+    .from(identities)
+    .innerJoin(accounts, eq(accounts.id, identities.accountId))
+    .where(and(identity, eq(accounts.deleting, false)));
+  if (!owner) return;
+  const next = random();
+  const [conflict] = await db
+    .update(attempts)
+    .set({ pending: await digest(next), failure: "identity_taken" })
+    .where(active)
+    .returning({ id: attempts.id });
+  if (conflict) return { conflict: owner.name, pending: next };
+}

@@ -9,6 +9,7 @@ import {
   cliSignInReferenceSchema,
   cliSignInStartSchema,
 } from "../contract/cli-sign-in.ts";
+import { publicEmail } from "./account-profiles.ts";
 import {
   ACCOUNT_SESSION_LIFETIME_SECONDS,
   type AccountsDatabase,
@@ -200,7 +201,13 @@ async function claim(db: AccountsDatabase, request: Request, id: string, key: SQ
     .innerJoin(accountSessions, eq(accountSessions.id, authVerifications.id))
     .innerJoin(accounts, eq(accounts.id, accountSessions.accountId))
     .where(and(proved, gt(accountSessions.expiresAt, new Date()), eq(accounts.deleting, false)));
-  return session ? json({ state: "claimed", ...session }) : unavailable();
+  return session
+    ? json({
+        state: "claimed",
+        ...session,
+        account: { ...session.account, email: publicEmail(session.account.email) },
+      })
+    : unavailable();
 }
 
 async function browserAccount(auth: () => Promise<AuthRuntime>, request: Request) {

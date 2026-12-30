@@ -5,24 +5,19 @@ import { z } from "zod";
 import {
   LARK_AUTHORIZE_PATH,
   LARK_CALLBACK_PATH,
+  larkProofSchema as proof,
   larkFailureSchema,
   type LarkFailure,
 } from "../contract/lark.ts";
+import type { AccountService } from "./account-service.ts";
 import type { AccountsDatabase, AccountServiceConfig } from "./auth.ts";
-import { encodeBase64Url } from "./encoding.ts";
+import { finishLogin } from "./lark-login.ts";
+import { random, digest } from "./lark-proof.ts";
 import { authorizeLark, checkLarkApp, larkProblem, readLarkUser } from "./lark-provider.ts";
-import { larkAttempts as attempts } from "./lark-schema.ts";
+import { larkApps as apps, larkAttempts as attempts } from "./lark-schema.ts";
 
 const lifetime = 5 * 60_000;
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
-const proof = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
-const random = () => encodeBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-
-async function digest(value: string) {
-  return encodeBase64Url(
-    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value))),
-  );
-}
 
 function browserCookie(config: AccountServiceConfig, state: string) {
   const secure = config.serviceOrigin.startsWith("https:");
@@ -54,6 +49,33 @@ export async function startLarkSetup(
     secret: await symmetricEncrypt({ key: config.secret, data: credentials.secret }),
     expiresAt: Date.now() + lifetime,
     launch: await digest(launch),
+  });
+  return launchAddress(config, attempt, launch);
+}
+
+export async function startLarkLogin(
+  db: AccountsDatabase,
+  config: AccountServiceConfig,
+  target: string,
+  connection: string,
+  browser: string,
+): Promise<{ attempt: string; launch: string } | undefined> {
+  const [app] = await db.select().from(apps).where(eq(apps.id, connection));
+  if (!app || !config.webOrigin) return;
+  const attempt = crypto.randomUUID();
+  const launch = random();
+  await db.insert(attempts).values({
+    id: attempt,
+    target,
+    connection,
+    client: "web",
+    intent: "login",
+    region: app.region,
+    appId: app.appId,
+    secret: app.secret,
+    expiresAt: Date.now() + lifetime,
+    launch: await digest(launch),
+    webProof: await digest(browser),
   });
   return launchAddress(config, attempt, launch);
 }
@@ -145,6 +167,8 @@ export async function finishLark(
   request: Request,
   url: URL,
   stillOwner: (owner: string, target: string) => Promise<boolean>,
+  accounts: AccountService,
+  connected: (target: string, connection: string) => Promise<boolean>,
 ): Promise<Response> {
   const state = proof.safeParse(url.searchParams.get("state"));
   if (!state.success || url.searchParams.getAll("state").length !== 1) return invalid();
@@ -160,10 +184,18 @@ export async function finishLark(
     eq(attempts.state, await digest(state.data)),
     eq(attempts.browser, await digest(value)),
     gt(attempts.expiresAt, Date.now()),
-    eq(attempts.intent, "setup"),
   );
   const [row] = await db.select().from(attempts).where(key);
-  if (!row?.verifier || !(await stillOwner(row.owner, row.target))) return invalid();
+  if (!row?.verifier) return invalid();
+  if (row.intent === "setup") {
+    if (!row.owner || !(await stillOwner(row.owner, row.target))) return invalid();
+  } else if (
+    row.intent !== "login" ||
+    !row.connection ||
+    !config.webOrigin ||
+    !(await connected(row.target, row.connection))
+  )
+    return invalid();
   // Consume before exchanging the code. Concurrent callbacks and retries cannot reuse the proof.
   const [claimed] = await db
     .update(attempts)
@@ -185,6 +217,19 @@ export async function finishLark(
           error: url.searchParams.get("error") ?? "",
           code: Number(url.searchParams.get("error_code")),
         });
+  if (row.intent === "login" && row.connection && config.webOrigin) {
+    const target = new URL("/", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.hash = (await finishLogin(db, accounts, row, row.connection, result)).toString();
+    return new Response(null, {
+      status: 302,
+      headers: {
+        ...headers,
+        Location: target.href,
+        "Set-Cookie": cookie.name + "=" + cookie.attributes + "; Max-Age=0",
+      },
+    });
+  }
   const update = typeof result === "string" ? { failure: result } : result;
   const [saved] = await db
     .update(attempts)

@@ -73,15 +73,17 @@ export function startWebSignIn(
 ): Promise<Response> {
   // Local workbench pages (loopback origins) pass their own origin to return to after sign-in; only SIGO_WEB_ORIGIN or loopback origins are accepted.
   // The landing target is written into better-auth's callbackURL and stored server-side with OAuth state so it cannot be altered on callback.
-  const origin = new URL(request.url).searchParams.get(WEB_SIGN_IN_ORIGIN_PARAM);
+  const params = new URL(request.url).searchParams;
+  const origin = params.get(WEB_SIGN_IN_ORIGIN_PARAM);
+  const link = params.get("lark") === "link";
   if (origin === null) {
     if (!config.webOrigin) return Promise.resolve(new Response(null, { status: 404 }));
-    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH);
+    return startSignIn(auth, request, provider, WEB_HANDOFF_PATH + (link ? "?lark=link" : ""));
   }
   if (!isAllowedWebOrigin(config.webOrigin, origin))
     return Promise.resolve(new Response(null, { status: 400 }));
   const handoff = `${WEB_HANDOFF_PATH}?${new URLSearchParams({ [WEB_SIGN_IN_ORIGIN_PARAM]: origin })}`;
-  return startSignIn(auth, request, provider, handoff);
+  return startSignIn(auth, request, provider, handoff + (link ? "&lark=link" : ""));
 }
 
 /** Handoff landing target: loopback origin from callbackURL or configured Web origin; re-validated and falls back to Web if invalid. */

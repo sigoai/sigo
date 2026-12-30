@@ -131,3 +131,4 @@ export {
   queueLateWorkspacePurge,
 } from "./infrastructure/workspace-purge-store.ts";
 export { liveOwnedWorkspaceExists } from "./infrastructure/transfer-shared.ts";
+export { larkTarget } from "./infrastructure/lark-target.ts";

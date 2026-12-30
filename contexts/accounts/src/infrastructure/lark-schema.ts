@@ -60,7 +60,10 @@ export const larkAttempts: Table<
   "lark_attempts",
   App & {
     id: Id;
-    owner: NotNull<Text<"owner">>;
+    owner: Text<"owner">;
+    connection: Text<"connection">;
+    webProof: Text<"web_proof">;
+    pending: Text<"pending_hash">;
     target: NotNull<Text<"target">>;
     client: NotNull<Text<"client">>;
     intent: NotNull<Text<"intent">>;
@@ -78,9 +81,10 @@ export const larkAttempts: Table<
   "lark_attempts",
   {
     id: text("id").primaryKey(),
-    owner: text("owner")
-      .notNull()
-      .references(() => accounts.id, { onDelete: "cascade" }),
+    owner: text("owner").references(() => accounts.id, { onDelete: "cascade" }),
+    connection: text("connection"),
+    webProof: text("web_proof"),
+    pending: text("pending_hash").unique(),
     target: text("target").notNull(),
     client: text("client").notNull(),
     intent: text("intent").notNull(),

@@ -323,6 +323,13 @@
       "when": 1798609762661,
       "tag": "0045_lark_setup",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1798610909371,
+      "tag": "0046_lark_login",
+      "breakpoints": true
     }
   ]
 }

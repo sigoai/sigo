@@ -47,6 +47,7 @@ export { pruneDesktopSignInRequests } from "./infrastructure/desktop-sign-in-req
 export {
   restartLarkSetup,
   startLarkSetup,
+  startLarkLogin,
   launchLark,
   finishLark,
   larkSetupStatus,
@@ -54,3 +55,4 @@ export {
   pruneLarkAttempts,
 } from "./infrastructure/lark-attempt.ts";
 export { confirmLarkSetup, larkApp, replaceLarkSecret } from "./infrastructure/lark-connection.ts";
+export { decideLark } from "./infrastructure/lark-login.ts";

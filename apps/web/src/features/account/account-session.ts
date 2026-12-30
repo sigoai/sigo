@@ -20,6 +20,7 @@ import {
   readDeviceReview,
   redeemHandoff,
 } from "./account-api.ts";
+import { clearLark, completeLarkLink, saveLarkResult } from "./lark-login.ts";
 import { selectedService } from "./service-choice.ts";
 
 // Route data and auth guards for account routes: session and "My computers" are prefetched by route loaders and read from the same cache via useSuspenseQuery.
@@ -182,17 +183,25 @@ export async function requireAccount({
     void queryClient.prefetchQuery(session);
     return;
   }
+  const lark = returnPathFor(service, saveLarkResult(service, location.hash));
+  if (lark) {
+    saveReturnPath(service, undefined);
+    throw redirect({ href: lark, replace: true });
+  }
   const handoff = readWebHandoff(location.hash);
   if (handoff) {
     const failed = await redeemHandoff(service, handoff);
     const back = takeReturnPath(service, location.hash);
-    if (failed)
+    if (failed) {
+      clearLark(service);
       throw redirect({
         to: "/login",
         search: { redirect: back },
         state: { accountNotice: "sign-in-failed" },
         replace: true,
       });
+    }
+    await completeLarkLink(service);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
     throw back

@@ -15,9 +15,13 @@ const exchange = z.strictObject({
 export function fakeLark() {
   const codes = new Map<string, URLSearchParams>();
   const tokens = new Set<string>();
+  let profile = { open_id: "ou_ada", tenant_key: "tenant_acme", email: "other@example.test" };
   const appId = "cli_example";
   let secret = "test-application-key";
   return {
+    setUser(openId: string, tenantKey = "tenant_acme") {
+      profile = { ...profile, open_id: openId, tenant_key: tenantKey };
+    },
     setSecret(value: string) {
       secret = value;
     },
@@ -75,7 +79,7 @@ export function fakeLark() {
         if (!token || !tokens.delete(token)) return new Response(null, { status: 401 });
         return Response.json({
           code: 0,
-          data: { open_id: "ou_ada", tenant_key: "tenant_acme", email: "other@example.test" },
+          data: profile,
         });
       }
       return new Response(null, { status: 404 });

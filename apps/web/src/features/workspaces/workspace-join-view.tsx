@@ -68,7 +68,7 @@ export function WorkspaceJoinView({
         {viewer && (
           <Link
             to="/"
-            aria-label={`Signed in as ${viewer.email}`}
+            aria-label={`Signed in as ${viewer.email || viewer.name}`}
             className="flex items-center gap-2 text-label font-normal text-fg-muted no-underline hover:text-fg"
           >
             <span
@@ -77,7 +77,7 @@ export function WorkspaceJoinView({
             >
               {viewer.name.trim().slice(0, 1).toLocaleUpperCase() || "?"}
             </span>
-            <span>{viewer.email}</span>
+            <span>{viewer.email || viewer.name}</span>
           </Link>
         )}
       </header>
@@ -163,7 +163,7 @@ export function WorkspaceJoinView({
               <NoticeIcon tone="active" />
               <p className="m-0 text-label leading-4.5 text-fg">
                 This invitation was sent to {state.invitedEmail}. You&apos;re signed in as{" "}
-                {state.viewer.email}.
+                {state.viewer.email || state.viewer.name}.
               </p>
             </div>
           )}
@@ -254,7 +254,7 @@ export function WorkspaceJoinView({
                 className="text-body-lg font-semibold"
                 onClick={onJoin}
               >
-                Join as {state.viewer.email}
+                Join as {state.viewer.email || state.viewer.name}
               </Button>
               <Button
                 type="button"

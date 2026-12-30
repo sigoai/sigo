@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import {
   ACCOUNT_AUTH_PATH,
   ACCOUNT_JWT_FORBIDDEN_CODE,
@@ -17,6 +19,7 @@ import {
   type ServiceMetadata,
 } from "../contract.ts";
 import { CLI_SIGN_IN_REQUESTS_PATH } from "../contract/cli-sign-in.ts";
+import { publicEmail } from "./account-profiles.ts";
 import { appleClientSecret } from "./apple.ts";
 import {
   createAuthRuntime,
@@ -55,6 +58,8 @@ export interface AccountService {
   authenticate(request: Pick<Request, "headers">): Promise<AuthenticatedAccount | undefined>;
   /** Convenience wrapper over `authenticate` requiring an interactive app session (`appSession === true`). */
   authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
+  /** Convert an interactive session into the usual one-time Web handoff. */
+  webHandoff(sessionToken: string): Promise<string>;
   /** Public JWKS for trusted service bindings, using the same key lifecycle as the HTTP endpoint. */
   publicSigningKeys(): Promise<unknown>;
   /** Signs a short-lived JWT with a dedicated `typ` and random `jti` using the service signing key; verifiers validate via JWKS. */
@@ -186,6 +191,8 @@ export function createAccountService(
       const auth = await (await load()).authenticate(request.headers);
       return auth?.credentialClass === "session" && auth.appSession ? auth.accountId : undefined;
     },
+    webHandoff: async (sessionToken) =>
+      (await load()).oneTimeToken(new Headers({ Authorization: "Bearer " + sessionToken })),
     publicSigningKeys: () => readPublicSigningKeys(db),
     signTypedToken: async (input) => (await load()).signTypedToken(input),
     consumeRateLimit: (request, rule) => consumeRateLimit(db, request, rule),
@@ -265,6 +272,23 @@ async function handleAuth(
       status: 302,
       headers: { Location: WEB_HANDOFF_PATH + "?error=server_error", "Cache-Control": "no-store" },
     });
+  }
+  if (
+    (path === ACCOUNT_AUTH_PATH + "/get-session" ||
+      path === ACCOUNT_AUTH_PATH + "/one-time-token/verify") &&
+    response.ok
+  ) {
+    const data = await response.clone().json();
+    const parsed = z.looseObject({ user: z.looseObject({ email: z.string() }) }).safeParse(data);
+    if (parsed.success && !publicEmail(parsed.data.user.email)) {
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return cors.apply(
+        request,
+        Response.json({ ...parsed.data, user: { ...parsed.data.user, email: "" } }, { headers }),
+        "set-auth-token, set-auth-jwt",
+      );
+    }
   }
   return cors.apply(request, response, "set-auth-token, set-auth-jwt");
 }

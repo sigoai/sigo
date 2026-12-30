@@ -266,3 +266,184 @@ test("A fresh browser link invalidates the previous launch and its callback", as
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
   expect((await settings(owner, "PUT", { attempt, company: "Acme" })).status).toBe(200);
 });
+
+async function connected() {
+  const owner = await setup();
+  const { attempt, callback, cookie } = await start(owner);
+  expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
+  expect((await settings(owner, "PUT", { attempt, company: "Acme" })).status).toBe(200);
+  const link = await service.fetch("/v1/workspaces/" + id + "/invite-link", {
+    method: "PUT",
+    headers: { authorization: "Bearer " + owner.sessionToken, "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  });
+  const { token } = z.object({ token: z.string() }).parse(await link.json());
+  return { owner, token };
+}
+
+function login(token: string, browser: string) {
+  return service.fetch("/v1/lark/login", {
+    method: "POST",
+    headers: { origin: service.webOrigin, "content-type": "application/json" },
+    body: JSON.stringify({ token, browser }),
+  });
+}
+
+async function signIn(token: string, browser: string) {
+  const response = await login(token, browser);
+  expect(response.status).toBe(200);
+  const { launch } = z.object({ launch: z.url() }).parse(await response.json());
+  const redirect = await service.fetch(launch);
+  const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+  const callback = lark.authorize(z.url().parse(redirect.headers.get("location")));
+  const result = await service.fetch(callback, { headers: { cookie } });
+  const target = new URL(z.url().parse(result.headers.get("location")));
+  expect(target.origin).toBe(service.webOrigin);
+  expect(target.searchParams.get("service")).toBe(service.origin.origin);
+  return new URLSearchParams(target.hash.slice(1));
+}
+
+async function redeem(handoff: string | null) {
+  const response = await service.fetch("/api/auth/one-time-token/verify", {
+    method: "POST",
+    headers: { origin: service.webOrigin, "content-type": "application/json" },
+    body: JSON.stringify({ token: z.string().parse(handoff) }),
+  });
+  expect(response.status).toBe(200);
+  const bearer = z.string().parse(response.headers.get("set-auth-token"));
+  const session = await service.fetch("/api/auth/get-session", {
+    headers: { authorization: "Bearer " + bearer },
+  });
+  return z
+    .object({ user: z.object({ id: z.string(), email: z.string() }) })
+    .parse(await session.json()).user;
+}
+
+test("A linked colleague uses the regular Web handoff without another choice", async () => {
+  const { owner, token } = await connected();
+  const result = await signIn(token, "a".repeat(43));
+  expect((await redeem(result.get("handoff"))).id).toBe(owner.accountId);
+});
+
+async function decide(
+  pending: string | null,
+  browser: string,
+  action: string,
+  account?: TestAccount,
+) {
+  return service.fetch("/v1/lark/decision", {
+    method: "POST",
+    headers: {
+      origin: service.webOrigin,
+      "content-type": "application/json",
+      ...(account && { authorization: "Bearer " + account.sessionToken }),
+    },
+    body: JSON.stringify({ pending, browser, action }),
+  });
+}
+
+test("An unknown colleague must choose, even with a matching email. Only one tab can create an Account", async () => {
+  const { owner, token } = await connected();
+  const existing = await createTestAccount(await service.d1(), { email: "other@example.test" });
+  lark.setUser("ou_new");
+  const browser = "b".repeat(43);
+  const result = await signIn(token, browser);
+  expect(result.get("lark")).toBe("choice");
+  expect(result.get("company")).toBe("Acme");
+  expect(result.has("handoff")).toBe(false);
+  const pending = result.get("pending");
+  expect((await decide(pending, "a".repeat(43), "create")).status).toBe(409);
+  expect((await signIn(token, browser)).get("lark")).toBe("choice");
+  const responses = await Promise.all([
+    decide(pending, browser, "create"),
+    decide(pending, browser, "create"),
+  ]);
+  expect(responses.map((response) => response.status).sort((a, b) => a - b)).toEqual([200, 409]);
+  const data = await responses.find((response) => response.ok)?.json();
+  const account = await redeem(z.object({ handoff: z.string() }).parse(data).handoff);
+  expect(account.id).not.toBe(existing.accountId);
+  expect(account.email).toBe("");
+  const invitation = await service.fetch("/v1/workspaces/" + id + "/invitations", {
+    method: "POST",
+    headers: { authorization: "Bearer " + owner.sessionToken, "content-type": "application/json" },
+    body: JSON.stringify({ emails: [account.id + "@lark-sub.invalid"], role: "member" }),
+  });
+  expect(await invitation.json()).toMatchObject({ results: [{ status: "invalidEmail" }] });
+  expect((await redeem((await signIn(token, browser)).get("handoff"))).id).toBe(account.id);
+});
+
+test("An existing app session links explicitly. A competing link can only switch to the rightful Account", async () => {
+  const { owner, token } = await connected();
+  const other = await createTestAccount(await service.d1(), {
+    name: "Ada",
+    email: "other@example.test",
+  });
+  const browser = "b".repeat(43);
+  lark.setUser("ou_other");
+  const first = (await signIn(token, browser)).get("pending");
+  const second = (await signIn(token, browser)).get("pending");
+  expect((await decide(first, browser, "link")).status).toBe(401);
+  expect(await (await decide(first, browser, "link", other)).json()).toEqual({ linked: true });
+  expect((await decide(first, browser, "link", owner)).status).toBe(409);
+  const conflict = await (await decide(second, browser, "link", owner)).json();
+  const parsed = z.object({ conflict: z.literal("Ada"), pending: z.string() }).parse(conflict);
+  expect((await decide(second, browser, "switch")).status).toBe(409);
+  const switched = await (await decide(parsed.pending, browser, "switch")).json();
+  expect((await redeem(z.object({ handoff: z.string() }).parse(switched).handoff)).id).toBe(
+    other.accountId,
+  );
+  expect((await redeem((await signIn(token, browser)).get("handoff"))).id).toBe(other.accountId);
+});
+
+test("A different company cannot sign in, even with the Owner's open ID", async () => {
+  const { token } = await connected();
+  lark.setUser("ou_ada", "tenant_other");
+  const result = await signIn(token, "b".repeat(43));
+  expect(Object.fromEntries(result)).toEqual({ lark: "mismatch", company: "Acme" });
+});
+
+test("A pending choice expires and a cancelled authorization can be retried", async () => {
+  const { token } = await connected();
+  lark.setUser("ou_new");
+  const browser = "b".repeat(43);
+  const choice = await signIn(token, browser);
+  const db = await service.d1();
+  // Advance the expiry fixture without waiting three minutes on the Worker clock.
+  await db
+    .prepare("UPDATE lark_attempts SET expires_at = ? WHERE intent = 'login'")
+    .bind(Date.now() - 1)
+    .run();
+  expect((await decide(choice.get("pending"), browser, "create")).status).toBe(409);
+  const start = await login(token, browser);
+  const { launch } = z.object({ launch: z.url() }).parse(await start.json());
+  const redirect = await service.fetch(launch);
+  const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+  const callback = new URL(
+    lark.authorize(z.url().parse(redirect.headers.get("location"))),
+    service.origin,
+  );
+  callback.searchParams.delete("code");
+  callback.searchParams.set("error", "access_denied");
+  const cancelled = await service.fetch(callback.href, { headers: { cookie } });
+  expect(new URL(z.url().parse(cancelled.headers.get("location"))).hash).toBe("#lark=cancelled");
+  expect((await signIn(token, browser)).get("lark")).toBe("choice");
+});
+
+test("The Service limits login starts and callbacks independently", async () => {
+  await setup();
+  const headers = {
+    origin: service.webOrigin,
+    "cf-connecting-ip": "192.0.2.1",
+    "content-type": "application/json",
+  };
+  for (let n = 0; n < 31; n++) {
+    const login = await service.fetch("/v1/lark/login", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ token: "unknown", browser: "a".repeat(43) }),
+    });
+    const callback = await service.fetch("/api/auth/callback/lark", { headers });
+    expect(login.status).toBe(n < 30 ? 404 : 429);
+    expect(callback.status).toBe(n < 30 ? 400 : 429);
+  }
+});

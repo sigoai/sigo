@@ -66,7 +66,7 @@ function AccountBody({ service }: { service: URL }) {
     <>
       <AccountCard
         name={session.user.name}
-        detail={`${session.user.email} · ${isOfficial(service) ? "official server" : service.host} · end-to-end encrypted`}
+        detail={`${session.user.email ? session.user.email + " · " : ""}${isOfficial(service) ? "official server" : service.host} · end-to-end encrypted`}
       >
         <a
           href={serviceHome(service)}

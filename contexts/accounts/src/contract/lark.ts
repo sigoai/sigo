@@ -59,3 +59,7 @@ export const larkStatusSchema: z.ZodObject<{
   company: larkCompanySchema.nullable(),
   error: larkFailureSchema.nullable(),
 });
+
+export const LARK_LOGIN_PATH = "/v1/lark/login";
+export const LARK_DECISION_PATH = "/v1/lark/decision";
+export const larkProofSchema: z.ZodString = z.string().regex(/^[A-Za-z0-9_-]{43}$/);

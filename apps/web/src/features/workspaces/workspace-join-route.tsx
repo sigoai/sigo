@@ -28,6 +28,7 @@ import {
   useBrowserAccountSession,
 } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
+import { availableLark, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
@@ -47,6 +48,7 @@ import {
   WorkspaceJoinPreviewError,
 } from "./workspace-join-chrome.tsx";
 import { WorkspaceJoinView } from "./workspace-join-view.tsx";
+import { WorkspaceLarkLogin } from "./workspace-lark-login.tsx";
 
 const route = getRouteApi("/join/$token");
 
@@ -138,10 +140,19 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     ? linkPreview.data?.status === "active" && !linkPreview.data.viewer
     : invitationPreview.data?.status === "pending" && !invitationPreview.data.viewer;
 
+  const path = location.pathname + location.searchStr;
+  const [otherWays, setOtherWays] = useState(false);
+  const result = larkResult(service, path);
+  const lark = useQuery({
+    queryKey: ["lark-login", service.origin, token],
+    queryFn: () => availableLark(service, token),
+    enabled: signedOutPreview,
+    retry: false,
+  });
   const metadata = useQuery({
     queryKey: ["service-metadata", service.origin],
     queryFn: ({ signal }) => probeService(service, signal),
-    enabled: signedOutPreview,
+    enabled: signedOutPreview || result?.lark === "choice",
     retry: false,
   });
 
@@ -208,6 +219,20 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   }
 
   const providers = joinProviders(metadata.data);
+
+  if (!otherWays && (result || (state.kind === "signedOut" && lark.data))) {
+    return (
+      <WorkspaceLarkLogin
+        service={service}
+        token={token}
+        path={path}
+        state={state}
+        providers={providers}
+        result={result}
+        onBack={() => setOtherWays(true)}
+      />
+    );
+  }
 
   return (
     <WorkspaceJoinView

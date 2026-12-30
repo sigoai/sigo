@@ -205,7 +205,7 @@ export function SignInPage({
                     {signedInSession.user.name}
                   </span>
                   <span className="truncate text-label text-fg-muted">
-                    {signedInSession.user.email}
+                    {signedInSession.user.email || signedInSession.user.name}
                   </span>
                 </span>
               </div>

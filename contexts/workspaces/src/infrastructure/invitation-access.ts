@@ -20,7 +20,9 @@ import { memberCount, type WorkspacesDatabase } from "./workspace-queries.ts";
 // Inviter permission checks, invitation rate counts, and the membership effects that revoke a
 // departing member's pending invitations.
 
-export const emailSchema: z.ZodEmail = z.email();
+export const emailSchema: z.ZodEmail = z
+  .email()
+  .refine((email) => !email.toLowerCase().endsWith("@lark-sub.invalid"));
 
 export interface InviterWorkspaceAccess {
   readonly role: WorkspaceRole;

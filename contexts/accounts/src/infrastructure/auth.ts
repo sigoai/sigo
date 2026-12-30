@@ -2,7 +2,7 @@ import { expo } from "@better-auth/expo";
 import { isAccountToken } from "@sigo/relay/contract";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import { APIError, createAuthEndpoint, getOAuthState } from "better-auth/api";
 import { bearer } from "better-auth/plugins/bearer";
 import { deviceAuthorization } from "better-auth/plugins/device-authorization";
 import { jwt, signJWT, type JwtOptions } from "better-auth/plugins/jwt";
@@ -278,6 +278,17 @@ function createAuth(
       },
       user: {
         create: {
+          before: async (_account, ctx) => {
+            if (!ctx?.path.startsWith("/callback/")) return;
+            const state = await getOAuthState();
+            if (
+              state &&
+              new URL(state.callbackURL, config.serviceOrigin).searchParams.get("lark") === "link"
+            ) {
+              // Veto creation so better-auth returns through the provider's error handoff.
+              return false;
+            }
+          },
           after: (account) => {
             created.push(account.id);
             return Promise.resolve();

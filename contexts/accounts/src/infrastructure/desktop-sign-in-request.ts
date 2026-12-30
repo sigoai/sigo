@@ -11,6 +11,7 @@ import {
   desktopSignInStartSchema,
   type DesktopSignInState,
 } from "../contract.ts";
+import { publicEmail } from "./account-profiles.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
 import { desktopSignInBrowser, desktopSignInStatusPage } from "./desktop-sign-in-browser.ts";
 import { encodeBase64Url } from "./encoding.ts";
@@ -96,7 +97,12 @@ async function finish(db: AccountsDatabase, key: ReturnType<typeof sql>, action:
       const account = await db.get<DesktopSignInAccount>(sql`
         SELECT id, name, email, image FROM accounts WHERE id = ${row.account_id} AND deleting = 0
       `);
-      if (account) return json({ state: "claimed", bearer: row.pending_token, account });
+      if (account)
+        return json({
+          state: "claimed",
+          bearer: row.pending_token,
+          account: { ...account, email: publicEmail(account.email) },
+        });
     }
   }
   if (action === "confirm") {
