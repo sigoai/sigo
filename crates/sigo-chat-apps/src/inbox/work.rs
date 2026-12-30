@@ -279,11 +279,10 @@ impl Context {
                     let said = (event, topic, target);
                     return self.begun(connection, &owner, said, turn).await;
                 }
-                // The conversation is gone, so the next rule decides. A message that the Bot
-                // takes nowhere is refused by the last one too.
+                // The conversation is gone, so the next rule decides.
                 Err(error)
                     if matches!(target, Target::Known(_))
-                        && error.code == codes::INVALID_REQUEST => {}
+                        && error.code == codes::BOT_CONVERSATION_NOT_FOUND => {}
                 Err(error) => {
                     refused = Some(error);
                     break;

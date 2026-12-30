@@ -33,6 +33,7 @@ export function botConversationChangeProblem(error: unknown): string {
   // The computer refuses in words for the owner, such as that only a Side conversation can be deleted.
   const refused =
     error.domainCode === DOMAIN_CODES.BOT_CONVERSATION_NOT_SIDE ||
+    error.domainCode === DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND ||
     error.domainCode === DOMAIN_CODES.INVALID_REQUEST;
   return refused && error.rpcMessage
     ? error.rpcMessage

@@ -166,9 +166,9 @@ test("Main, a Routine conversation and an Outside conversation refuse a name, th
       [BOT_API_PATHS.deleteConversation, "deleted", {}],
     ] as const;
     const kinds = [
-      [main, "the Main conversation"],
-      [routineConversation, "a Routine conversation"],
-      [outside, "an Outside conversation"],
+      [main, "The Main conversation"],
+      [routineConversation, "A Routine conversation"],
+      [outside, "An Outside conversation"],
     ] as const;
     for (const [conversationId, thisIs] of kinds) {
       for (const [path, word, more] of asked) {
@@ -176,7 +176,7 @@ test("Main, a Routine conversation and an Outside conversation refuse a name, th
         expect(response.status, `${path} ${conversationId}`).toBe(409);
         expect(refusalSchema.parse(await response.json())).toEqual({
           error: "bot_conversation_not_side",
-          message: `Only a Side conversation can be ${word}. This is ${thisIs}.`,
+          message: `${thisIs} cannot be ${word}. Choose a Side conversation.`,
         });
       }
     }
@@ -187,11 +187,8 @@ test("Main, a Routine conversation and an Outside conversation refuse a name, th
         conversationId: `side_${crypto.randomUUID()}`,
         ...more,
       });
-      expect(response.status).toBe(400);
-      expect(refusalSchema.parse(await response.json())).toEqual({
-        error: "invalid_request",
-        message: "Conversation not found for this Bot.",
-      });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ error: "bot_conversation_not_found" });
     }
 
     // Nothing changed: Main is as it was, and the two others are still read.

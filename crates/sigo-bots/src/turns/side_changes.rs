@@ -24,9 +24,9 @@ fn done<T>(asked: Asked, change: OwnerChange<T>) -> Result<T, TurnCommandError> 
                 Asked::Delete => "deleted",
             },
             this_is: match why {
-                NotSide::Main => "the Main conversation",
-                NotSide::Routine => "a Routine conversation",
-                NotSide::Outside => "an Outside conversation",
+                NotSide::Main => "The Main conversation",
+                NotSide::Routine => "A Routine conversation",
+                NotSide::Outside => "An Outside conversation",
             },
         }),
         OwnerChange::Missing => Err(TurnCommandError::ConversationNotFound),

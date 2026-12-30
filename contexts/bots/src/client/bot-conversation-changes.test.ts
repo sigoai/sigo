@@ -136,33 +136,41 @@ test("each change of a Side conversation asks the Runtime for that conversation 
   ]);
 });
 
-test("a conversation that is no Side conversation refuses with a code and a sentence to show", async () => {
-  const sentence = "Only a Side conversation can be deleted. This is the Main conversation.";
-  const rpc = await serveTestRpc((server) => {
-    for (const method of [
-      BotsService.method.renameBotConversation,
-      BotsService.method.archiveBotConversation,
-      BotsService.method.deleteBotConversation,
-    ])
-      server.handleUnary(method, async () => {
-        throw new DaemonRpcError(
-          StatusCode.FAILED_PRECONDITION,
-          DOMAIN_CODES.BOT_CONVERSATION_NOT_SIDE,
-          sentence,
-        );
-      });
-  });
-  const target = { botId, conversationId: mainId };
-  for (const refused of [
-    renameBotConversation(rpc, { ...target, title: "Mine" }),
-    archiveBotConversation(rpc, target),
-    deleteBotConversation(rpc, target),
-  ])
-    await expect(refused).rejects.toMatchObject({
-      domainCode: "bot_conversation_not_side",
-      rpcMessage: sentence,
+test.each([
+  [
+    "is no Side conversation",
+    StatusCode.FAILED_PRECONDITION,
+    DOMAIN_CODES.BOT_CONVERSATION_NOT_SIDE,
+    "The Main conversation cannot be renamed. Choose a Side conversation.",
+  ],
+  [
+    "was deleted",
+    StatusCode.NOT_FOUND,
+    DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND,
+    "This conversation was deleted. Write in the Main conversation or start a new one.",
+  ],
+])(
+  "a conversation that %s refuses with a code and a sentence to show",
+  async (_why, status, code, sentence) => {
+    const rpc = await serveTestRpc((server) => {
+      for (const method of [
+        BotsService.method.renameBotConversation,
+        BotsService.method.archiveBotConversation,
+        BotsService.method.deleteBotConversation,
+      ])
+        server.handleUnary(method, async () => {
+          throw new DaemonRpcError(status, code, sentence);
+        });
     });
-});
+    const target = { botId, conversationId: mainId };
+    for (const refused of [
+      renameBotConversation(rpc, { ...target, title: "Mine" }),
+      archiveBotConversation(rpc, target),
+      deleteBotConversation(rpc, target),
+    ])
+      await expect(refused).rejects.toMatchObject({ domainCode: code, rpcMessage: sentence });
+  },
+);
 
 test("a deleted conversation leaves the list, and its messages, its turn and its cards go with it", () => {
   const conversation = createBotConversationStore(botId);

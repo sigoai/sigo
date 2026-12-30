@@ -10,8 +10,8 @@ use common::{FakeActivity, clock, open_state};
 use sigo_bots::{BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, Config};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotConversationRequest,
-    GetBotRequest, MarkBotReadRequest, OutsideConversation, SaveBotDocumentRequest,
-    SendBotMessageRequest,
+    GetBotRequest, MarkBotReadRequest, OutsideConversation, RenameBotConversationRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -112,9 +112,41 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         })
         .await
         .unwrap_err();
-    assert_eq!(unknown.status_code(), StatusCode::InvalidArgument);
+    let is_not_there = |error: &Trailer| {
+        assert_eq!(error.status_code(), StatusCode::NotFound);
+        assert_eq!(error.domain_code, "bot_conversation_not_found");
+        assert_eq!(
+            error.message,
+            "This conversation was deleted. Write in the Main conversation or start a new one."
+        );
+    };
+    is_not_there(&unknown);
+    let renamed = state
+        .turns
+        .rename_conversation(&RenameBotConversationRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: "no_such_conversation".to_owned(),
+            title: "Plan".to_owned(),
+        })
+        .await;
+    is_not_there(&renamed.unwrap_err());
+    let refused = state
+        .turns
+        .rename_conversation(&RenameBotConversationRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: bot.owner_conversation_id.clone(),
+            title: "Plan".to_owned(),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.domain_code, "bot_conversation_not_side");
+    assert_eq!(
+        refused.message,
+        "The Main conversation cannot be renamed. Choose a Side conversation."
+    );
     let other = create_blank_bot(&state, "Other").await;
     for conversation_id in [String::new(), other] {
+        let malformed = conversation_id.is_empty();
         let error = state
             .turns
             .send_message(SendBotMessageRequest {
@@ -127,7 +159,11 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
             })
             .await
             .unwrap_err();
-        assert_eq!(error.status_code(), StatusCode::InvalidArgument);
+        if malformed {
+            assert_eq!(error.status_code(), StatusCode::InvalidArgument);
+        } else {
+            is_not_there(&error);
+        }
     }
     assert_eq!(bot.created_at, base);
     assert_eq!(bot.updated_at, base);
