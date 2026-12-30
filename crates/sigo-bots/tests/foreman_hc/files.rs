@@ -66,6 +66,7 @@ impl Office {
             operation_id: "op-look".to_owned(),
             untrusted_source: String::new(),
             attachment_ids: attachments.iter().map(|id| (*id).to_owned()).collect(),
+            opens_conversation: false,
         };
         let sent = self.client.send_bot_message(&request, options()).await;
         sent.unwrap();

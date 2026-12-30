@@ -147,7 +147,9 @@ export function useRemoveBotAttachment(
       void queries.invalidateQueries({
         queryKey: [...bot, "outside", "transcript", conversationId],
       });
-      void queries.invalidateQueries({ queryKey: [...bot, "routine", conversationId] });
+      void queries.invalidateQueries({
+        queryKey: botQueryKeys.conversation(target.environmentKey, botId, conversationId),
+      });
     },
   });
   return { pending: isPending, failed: isError, remove: () => mutate() };

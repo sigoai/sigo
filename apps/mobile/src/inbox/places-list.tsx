@@ -21,6 +21,7 @@ import {
   Icon,
   PersonMark,
   sheetBodyListMaxHeight,
+  SkeletonList,
   SpaceMark,
   StateMark,
   type IconName,
@@ -371,12 +372,18 @@ function Said({ children }: { readonly children: string }) {
 }
 
 function Shapes() {
-  return SHAPES.map((width) => (
-    <View key={width} accessible={false} className={ROW}>
-      <View className="h-[22px] w-[22px] rounded-[7px] bg-fill-strong" />
-      <View className="h-[14px] rounded-full bg-fill-strong" style={{ width }} />
-    </View>
-  ));
+  return (
+    <SkeletonList
+      count={SHAPES.length}
+      accessibilityLabel="Loading Spaces"
+      renderItem={({ index }) => (
+        <View className={ROW}>
+          <View className="h-[22px] w-[22px] rounded-[7px] bg-fill-strong" />
+          <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: SHAPES[index] }} />
+        </View>
+      )}
+    />
+  );
 }
 
 function RowIcon({

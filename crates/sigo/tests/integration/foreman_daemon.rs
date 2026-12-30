@@ -93,6 +93,7 @@ pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
         text: text.to_owned(),
         operation_id: format!("op-{text}"),
         untrusted_source: String::new(),
+        opens_conversation: false,
         attachment_ids: Vec::new(),
     };
     let method = bots_methods::SEND_BOT_MESSAGE;
@@ -1026,6 +1027,7 @@ fn the_files_of_an_agent_outlive_a_kill_of_the_runtime_and_not_its_attempt() {
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
                 attachment_ids: vec![picture],
+                opens_conversation: false,
             };
             let _: SendBotMessageResponse = local
                 .rpc()

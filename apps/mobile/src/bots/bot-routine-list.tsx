@@ -9,7 +9,7 @@ import {
 } from "@sigo/routines/headless";
 import { Pressable, Text, View } from "react-native";
 
-import { Button, SettingsGroup, Toggle, WorkingText } from "../ui/index.ts";
+import { Button, SettingsGroup, Skeleton, SkeletonList, Toggle } from "../ui/index.ts";
 import { HomeProblem, HomeText } from "./bot-home-parts.tsx";
 
 export function routineTime(time: number, now: number) {
@@ -68,7 +68,18 @@ export function BotRoutineList({
       {!online ? (
         <HomeText>Computer offline</HomeText>
       ) : list.isLoading ? (
-        <WorkingText>Loading Routines</WorkingText>
+        <SettingsGroup onSheet>
+          <SkeletonList
+            count={3}
+            accessibilityLabel="Loading Routines"
+            renderItem={() => (
+              <View className="min-h-[72px] justify-center gap-2.5 px-4">
+                <Skeleton className="h-3 w-[54%] rounded-full" />
+                <Skeleton className="h-2.5 w-[36%] rounded-full" />
+              </View>
+            )}
+          />
+        </SettingsGroup>
       ) : list.isError ? (
         <Button onPress={list.invalidate}>Try loading Routines again</Button>
       ) : null}

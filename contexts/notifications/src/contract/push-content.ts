@@ -116,6 +116,11 @@ export interface BotPushTarget {
   environmentId: string;
   botId: string;
   botName: string;
+  /**
+   * The Side conversation that the card is in, so that a tap opens it. Absent from a computer older than SIGO-1485, and
+   * when the card is in another conversation, which `cardId` leads to.
+   */
+  conversationId?: string | undefined;
   cardId: string;
   cardVersion: number;
   taskId?: string | undefined;
@@ -129,6 +134,7 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
   environmentId: z.string().min(1),
   botId: z.string().min(1),
   botName: z.string().min(1),
+  conversationId: z.string().min(1).optional(),
   cardId: z.string().min(1),
   cardVersion: z.number().int().min(0),
   taskId: z.string().min(1).optional(),

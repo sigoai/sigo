@@ -149,6 +149,13 @@ describe("the newest sentence", () => {
     );
   });
 
+  test("a new session says Ready", () => {
+    const fresh = entry("a", { group: "idle", message: null });
+    expect(newestSentence(fresh, { rows: [] })).toBe("Ready");
+    // Nothing is claimed before the chat has answered.
+    expect(newestSentence(fresh, undefined)).toBe("");
+  });
+
   test("a question comes from the Inbox, and a lent terminal names its Bot", () => {
     const permission = { question: "Do you want to\nproceed?", command: "sudo x", options: [] };
     expect(newestSentence(entry("a", { ...waits, permission }), { rows: [] })).toBe(

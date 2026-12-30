@@ -1,9 +1,10 @@
 //! Bots CRUD and Materials (`SOUL.md` / `MEMORY.md`).
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use sigo_store::StoreError;
 use sigo_types::error::{DomainError, IntoDomainError};
-use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::id::{BotId, ConversationId, EnvironmentId};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -53,10 +54,12 @@ pub(crate) struct BotOverview {
     pub model_readiness_json: String,
 }
 
+/// A Bot without the content of its conversations.
 pub(crate) struct BotDetails {
-    pub overview: BotOverview,
+    pub bot: BotSummary,
+    pub documents: Vec<BotDocument>,
+    pub model_readiness_json: String,
     pub decision_cards_json: Vec<String>,
-    pub active_turn_json: String,
 }
 
 /// Shared state backing `BotsService` inside `sigo-bots`.
@@ -161,10 +164,7 @@ impl BotsServiceState {
 
     /// Deletes what conversations that are gone left on the disk. The next start does it otherwise.
     pub async fn forget_deleted_conversations(&self) {
-        if let Err(error) = self.core.attachments.delete_unrecorded().await {
-            tracing::warn!(%error, "Files of deleted conversations could not be deleted");
-        }
-        self.core.cli_sessions.sweep().await;
+        self.core.forget_deleted_conversations().await;
     }
 
     pub async fn close(&self) {
@@ -222,6 +222,11 @@ impl BotsServiceState {
         &self,
     ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {
         self.core.turn_store.list_push_decision_cards().await
+    }
+
+    /// The Side conversations of every Bot, which a push about a card in one of them names.
+    pub async fn side_conversations(&self) -> Result<HashSet<ConversationId>, StoreError> {
+        self.core.turn_store.side_conversations().await
     }
 
     pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
@@ -308,24 +313,18 @@ impl BotsServiceState {
         let Some(bot) = self.core.bot_store.get_bot(bot_id).await? else {
             return Err(BotError::NotFound);
         };
-        let items = self.core.bot_store.list_items(bot_id).await?;
         let documents = self.build_documents(bot_id, &bot).await?;
         let cards = self.turns.turn_store().list_decision_cards(bot_id).await?;
         let decision_cards_json: Vec<String> = cards
             .iter()
             .filter_map(|c| serde_json::to_string(c).ok())
             .collect();
-        let active_turn_json = self.turns.active_turn_json(bot_id);
         let model_readiness_json = self.turns.model_readiness_json(bot_id).await;
         Ok(BotDetails {
-            overview: BotOverview {
-                bot,
-                items,
-                documents,
-                model_readiness_json,
-            },
+            bot,
+            documents,
+            model_readiness_json,
             decision_cards_json,
-            active_turn_json,
         })
     }
 

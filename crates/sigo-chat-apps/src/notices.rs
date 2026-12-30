@@ -5,8 +5,8 @@
 
 use crate::{
     Answer, Connection, Context, Error, Result,
-    ids::{EventId, MessageId, PersonId},
-    inbox::{Quote, Words},
+    ids::{MessageId, PersonId},
+    inbox::{OwnerMessage, Quote, Words},
     platform::SendKey,
     store::Owner,
 };
@@ -251,10 +251,10 @@ impl Context {
     pub(super) async fn reply_to_notice(
         &self,
         connection: &Connection,
-        event: &EventId,
-        words: &Words,
+        said: OwnerMessage<'_>,
         owner: &Owner,
     ) -> Result<bool> {
+        let OwnerMessage { event, words } = said;
         let Some(quote) = words.quote.as_ref().filter(|_| !words.text.is_empty()) else {
             return Ok(false);
         };
@@ -273,7 +273,7 @@ impl Context {
                         .await?
             };
             if lost {
-                self.point_to_sigo(connection, event, owner, None).await?;
+                self.point_to_sigo(connection, said, owner, None).await?;
             }
             return Ok(lost);
         };
@@ -292,11 +292,12 @@ impl Context {
         match answer {
             // What the Bot says to the answer belongs here too.
             Answer::Taken { turn: Some(turn) } => {
-                self.store.begun(&connection.id, event, turn).await?;
+                let topic = words.topic.as_ref();
+                self.store.begun(&connection.id, event, turn, topic).await?;
             }
             Answer::Declined if verified => {
                 let link = self.host.decision_link(&connection.bot, &sent.card).await;
-                self.point_to_sigo(connection, event, owner, link).await?;
+                self.point_to_sigo(connection, said, owner, link).await?;
             }
             Answer::Taken { turn: None } | Answer::Declined => {
                 self.store.finish(&connection.id, event).await?;
@@ -305,18 +306,20 @@ impl Context {
         Ok(true)
     }
 
+    /// Says where the decision is taken, in the place where the owner wrote.
     async fn point_to_sigo(
         &self,
         connection: &Connection,
-        event: &EventId,
+        OwnerMessage { event, words }: OwnerMessage<'_>,
         owner: &Owner,
         link: Option<String>,
     ) -> Result<()> {
         let text = link.unwrap_or_else(|| "Open Sigo to review this decision.".to_owned());
         let part = connection.platform.plain(&text);
         let key = SendKey::line(event);
+        let topic = words.topic.as_ref();
         let _sent = self
-            .send_direct(connection, &owner.chat, &part, &key)
+            .send_direct(connection, &owner.chat, topic, &part, &key)
             .await?;
         self.store.finish(&connection.id, event).await
     }
@@ -480,7 +483,7 @@ impl Context {
         // From here on it can be in the chat, whether its message gets saved or not.
         self.begin_notice(connection, owner, notice).await?;
         let sent = self
-            .send_direct(connection, &owner.chat, &part, &key)
+            .send_direct(connection, &owner.chat, None, &part, &key)
             .await?;
         #[cfg(feature = "test-support")]
         connection

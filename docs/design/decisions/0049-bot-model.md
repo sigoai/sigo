@@ -7,9 +7,11 @@ date: 2026-12-03
 
 # 0049 Bot model: one kind of Bot, a single session, and two layers of tasks and Runs
 
+> Amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): a Bot has a Main conversation and any number of Side conversations with its owner, listed in Bot home. The sidebar still has one row for the Bot.
+
 > **Amended 2026-12-26 by [ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md).** `Run` is replaced by **Attempt**, Terminal, Conversation and Worktree. The Bot checks a result and sends it back at most twice before a person sees it. Autonomy has two levels.
 
-> **Partly superseded 2026-12-27 by [0219](./0219-outside-conversations-are-read-in-bot-home.md)**: a Bot still has one conversation with its owner; what other people say to it in a chat app is in Outside conversations.
+> **Partly superseded 2026-12-27 by [0219](./0219-outside-conversations-are-read-in-bot-home.md)**: a Bot still has one conversation with its owner (amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): a Main conversation and any number of Side conversations); what other people say to it in a chat app is in Outside conversations.
 
 ## Background
 
@@ -27,7 +29,7 @@ Before drawing the boards, we first need to settle the Bot's classification, ses
   - A local Bot's brain runs on the user's computer, hosted by Host daemon;
   - A cloud Bot's brain runs in the user's own cloud environment.
   - Conversation and code context never pass through the Sigo backend. When the local machine is offline, external events are queued by the relay.
-- **A Bot has one conversation with its owner.** Each outside thread has its own Outside conversation ([ADR-0105](../../adr/0105-outside-conversations.md), [0219](./0219-outside-conversations-are-read-in-bot-home.md)). The Bot page shows the owner's conversation and decisions. Bot home lists Outside conversations for reading. Each conversation has its own sequence, turn and model context.
+- **A Bot has one conversation with its owner** (amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): it has one Main conversation, and any number of Side conversations that the owner starts, each with its own context). Each outside thread has its own Outside conversation ([ADR-0105](../../adr/0105-outside-conversations.md), [0219](./0219-outside-conversations-are-read-in-bot-home.md)). The Bot page shows the owner's conversation and decisions. Bot home lists Outside conversations for reading. Each conversation has its own sequence, turn and model context.
 - **The unit of work has two layers:**
   - **Task**: visible to the user. It has a number (`#41`) and fields for title, source, description, status, questions waiting for your answer, delivery evidence, and PR.
   - **Run**: one Agent session, that is, the existing "worktree + terminal + agent". Its lifecycle belongs to core.

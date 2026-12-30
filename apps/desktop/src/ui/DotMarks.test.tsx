@@ -1,5 +1,6 @@
 import { expect, open, test } from "nsh/test";
 
+import { brailleOpacity } from "./dot-motion.ts";
 import { spaceMarkDots, tabLightDots, tailColumns } from "./dot-shapes.ts";
 import { foldTailLabel } from "./FoldTail.tsx";
 import { agentMarkState } from "./StateMark.tsx";
@@ -15,6 +16,18 @@ test("marks say what an agent does in words", async () => {
   await app.waitFor("label:1 needs you");
   await app.press("id:next");
   expect(app.shows("id:tab-light")).toBe(true);
+});
+
+test("working dots turn through the ten braille frames and wrap without fading", () => {
+  const dots = Array.from({ length: 6 }, (_, dot) => brailleOpacity(dot));
+  const frames = Array.from({ length: 11 }, (_, frame) =>
+    String.fromCodePoint(
+      0x2800 + dots.reduce((mask, row, bit) => mask | ((row[frame] ?? 0) << bit), 0),
+    ),
+  );
+  expect(frames.join("")).toBe(
+    "\u280b\u2819\u2839\u2838\u283c\u2834\u2826\u2827\u2807\u280f\u280b",
+  );
 });
 
 test("the state of the core picks the mark", () => {

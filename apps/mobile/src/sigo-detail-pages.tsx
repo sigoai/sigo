@@ -1,8 +1,14 @@
 // Mobile detail page descriptors: first-frame native bars.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+
 import type { BotChatScreenProps } from "./bots/bot-chat-props.ts";
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import { useBotComputer } from "./bots/bot-computer.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import {
+  BotConversationsScreen,
+  type BotConversationsScreenProps,
+} from "./bots/bot-conversations-screen.tsx";
+import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
 import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
@@ -24,7 +30,11 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       title: entry.target?.review ? "What readers will see" : "Explainers",
       contentBehindBar: false,
     };
-  if (entry.kind === "bot") return { title: entry.name ?? "Bot" };
+  if (entry.kind === "bot-conversations") return { title: "Conversations" };
+  if (entry.kind === "bot-conversation" && entry.conversation === NEW_BOT_CONVERSATION)
+    return { title: "New conversation" };
+  if (entry.kind === "bot" || entry.kind === "bot-conversation")
+    return { title: entry.name ?? "Bot" };
   if (entry.kind === "changes")
     return {
       ...terminalPageHeader({ title: entry.title, subtitle: "" }),
@@ -38,6 +48,12 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       entry.link.reference.coreId,
     ),
   });
+}
+
+/** The computer of the page that is on top, if it is a page of one. */
+export function detailEnvironmentId(entry: MobileDetailEntry | undefined): string | undefined {
+  if (entry?.kind === "terminal") return entry.link.reference.environmentId;
+  return isBotPage(entry) ? entry.ref.environmentId : undefined;
 }
 
 export function BotDetailScreenHost({
@@ -58,5 +74,14 @@ export function BotDetailScreenHost({
       online={computer.online}
       next={next}
     />
+  );
+}
+
+export function BotConversationsScreenHost(
+  props: Omit<BotConversationsScreenProps, "environmentName" | "online">,
+) {
+  const computer = useBotComputer(props.service, props.environmentId);
+  return (
+    <BotConversationsScreen {...props} environmentName={computer.name} online={computer.online} />
   );
 }

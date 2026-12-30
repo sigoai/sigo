@@ -5,9 +5,14 @@ import {
   createEnvironmentBotsStore,
   upsertBotSummary,
   type EnvironmentBotsStore,
+  type BotConversationRead,
   type BotConversationStore,
 } from "../client.ts";
-import type { BotConversationViewState } from "../client/conversation-reducer.ts";
+import {
+  botConversationContent,
+  initialBotConversationsState,
+  type BotConversationsState,
+} from "../client/conversation-reducer.ts";
 import type { BotSummary, GetBotResponse } from "../contract.ts";
 import { botQueryKeys, type BotCatalogRead } from "./bot-query-options.ts";
 
@@ -21,19 +26,43 @@ export function environmentBotsFor(client: QueryClient): EnvironmentBotsStore {
   return store;
 }
 
-export function asBotResponse(view: BotConversationViewState): GetBotResponse | undefined {
+export function asBotResponse(
+  view: Omit<BotConversationsState, "conversations">,
+): GetBotResponse | undefined {
   if (!view.bot || view.deleted) return undefined;
-  const { bot, items, documents, decisionCards, activeTurn, modelReadiness } = view;
+  const { bot, documents, decisionCards, modelReadiness } = view;
   return {
     bot,
     ...(view.routineConversations && { routineConversations: view.routineConversations }),
     outsideConversations: view.outsideConversations,
-    items,
     documents,
     decisionCards,
-    activeTurn,
     ...(modelReadiness !== undefined && { modelReadiness }),
   };
+}
+
+/** A read from the computer as the state that a write changes: the Bot and its Main conversation. */
+export function botReadState(
+  read: Extract<BotConversationRead, { source: "live" }>,
+): BotConversationsState {
+  return {
+    ...initialBotConversationsState(read.conversation),
+    conversationList: read.conversationList ?? [],
+    conversations: { [read.conversation.bot.ownerConversationId]: read.main },
+  };
+}
+
+/** What `state` holds of the Bot and of its Main conversation, as a read from the computer. */
+export function asBotRead(state: BotConversationsState): BotConversationRead | undefined {
+  const conversation = asBotResponse(state);
+  return (
+    conversation && {
+      source: "live",
+      conversation,
+      main: botConversationContent(state, conversation.bot.ownerConversationId),
+      ...(state.conversationList.length > 0 && { conversationList: state.conversationList }),
+    }
+  );
 }
 
 export function setBotCatalog(

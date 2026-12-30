@@ -94,6 +94,7 @@ vi.mock("../ui/index.ts", async () => {
     FormScrollView: host("FormScrollView"),
     Icon: host("Icon"),
     Skeleton: host("Skeleton"),
+    SkeletonList: "SkeletonList",
     Spinner: host("Spinner"),
     Sheet: ({ children, testID }: { children?: ReactNode; testID?: string }) => {
       useEffect(() => {

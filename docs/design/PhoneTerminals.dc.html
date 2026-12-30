@@ -122,6 +122,8 @@ class Component extends DCLogic {
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', line: 'Two wrong shortcuts are fixed', right: '1h', swiped: is('swiped') };
     const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', line: 'Thinking', runs: true };
     const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'Was running the tests of the API', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'The first tests pass', runs: true };
+    // A new session has said nothing yet, so its line says Ready
+    const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', line: 'Ready', right: '1m' };
     const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', line: 'The runner is up to date', right: '1h' };
     const people = [
       { who: 'person', letter: 'L', name: 'Leen', line: 'Join Payments?', needs: true, right: '2m' },
@@ -147,7 +149,7 @@ class Component extends DCLogic {
     const lent = this.props.lent ? { ...sigo, needs: false, right: '', line: this.props.lent, runs: true } : is('answered') ? { ...sigo, needs: false, right: '', line: 'Updating the ticket', runs: true } : null;
     const waits = this.props.lent ? [] : is('mentions') ? who : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];
     const all = [
-      ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [runner]]];
+      ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [fresh, runner]]];
     const shell = (name, line) => ({ who: 'shell', name, line, right: '' });
     const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');

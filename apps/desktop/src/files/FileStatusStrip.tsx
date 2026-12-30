@@ -40,7 +40,7 @@ function stripContent(file: FilePeekSliceVm): StripContent | null {
     return {
       live: false,
       text: `The first ${file.lineCount.toLocaleString()} of ${file.totalLineCount.toLocaleString()} lines`,
-      right: file.actions.canOpenExternally ? "Open in editor to see all" : "",
+      right: file.actions.canOpenExternally ? "Open in default app to see all" : "",
     };
   }
   if (file.originLabel) {

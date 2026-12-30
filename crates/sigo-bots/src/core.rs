@@ -155,6 +155,15 @@ impl BotCore {
         Ok(attachment)
     }
 
+    /// Deletes the files of Attachments and the session files of CLIs that conversations which are gone
+    /// left on the disk. The next start does it otherwise.
+    pub(crate) async fn forget_deleted_conversations(&self) {
+        if let Err(error) = self.attachments.delete_unrecorded().await {
+            tracing::warn!(%error, "Files of deleted conversations could not be deleted");
+        }
+        self.cli_sessions.sweep().await;
+    }
+
     /// `pictures` from before the messages of the turn were read.
     pub(crate) fn sessions_of_turn(
         &self,

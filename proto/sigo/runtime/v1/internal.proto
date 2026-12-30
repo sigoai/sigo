@@ -333,6 +333,9 @@ message RuntimeBotPushAlert {
   uint64 created_at = 14;
   bool resolved = 15;
   optional uint64 expires_at_ms = 16;
+  // The Side conversation that the card is in. Absent when it is in another conversation, which
+  // `card_id` leads to.
+  optional string conversation_id = 17;
 }
 
 message RuntimeBotPushAlertList {

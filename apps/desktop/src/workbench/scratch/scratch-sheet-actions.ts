@@ -1,7 +1,6 @@
 import type { Accessor, Signal } from "nsh";
 import { type ScratchSnapshot, SigoScratch } from "sigo-native";
 
-import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { toast } from "../../ui/index.ts";
 
 export interface ScratchSheetActionOverrides {
@@ -22,7 +21,6 @@ export interface ScratchSheetActionDeps {
   readonly display: Accessor<ScratchSnapshot>;
   readonly exiting: Accessor<boolean>;
   readonly canOpenAsPane: Accessor<boolean>;
-  readonly surfaceRef: Signal<PaneSurfaceHandle | undefined>;
 }
 
 function actionErrorCopy(error: unknown, fallback: string): string {
@@ -73,11 +71,9 @@ export function createScratchSheetActions(deps: ScratchSheetActionDeps) {
       "Could not focus the Scratch surface. Try again.",
     );
   };
-  const focusTerminalSurface = () => deps.surfaceRef()?.command("focus", {});
   const focusScratchInput = () => {
     if (deps.exiting() || deps.display().phase !== "ready") return;
     setFocusTarget("scratch-input");
-    focusTerminalSurface();
   };
   const handleOpenAsPane = () => {
     if (!deps.canOpenAsPane()) return;
@@ -142,7 +138,6 @@ export function createScratchSheetActions(deps: ScratchSheetActionDeps) {
   };
   return {
     setFocusTarget,
-    focusTerminalSurface,
     focusScratchInput,
     handleOpenAsPane,
     handleClose,

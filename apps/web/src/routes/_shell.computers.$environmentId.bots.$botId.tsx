@@ -1,4 +1,4 @@
-import { readDecisionSearch } from "@sigo/bots/contract";
+import { readConversationSearch, readDecisionSearch } from "@sigo/bots/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 
@@ -20,13 +20,10 @@ function BotRoutePage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   // The router coerces JSON-like search values. Read the original string for opaque IDs.
-  const decision = useLocation({
-    select: ({ searchStr }) => {
-      const params = new URLSearchParams(searchStr);
-      params.delete("service");
-      return readDecisionSearch("?" + params.toString());
-    },
-  });
+  const decision = useLocation({ select: ({ searchStr }) => readDecisionSearch(searchStr) });
+  // An ID that the router wrote is read back as it was given; one that looks like JSON only the address has as text.
+  const typed = useLocation({ select: ({ searchStr }) => readConversationSearch(searchStr) });
+  const conversation = search.conversation ?? typed;
   const desktopHost = useDesktopHost();
   const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
@@ -39,6 +36,19 @@ function BotRoutePage() {
         environmentId={environmentId}
         botId={botId}
         decision={decision}
+        address={{
+          id: conversation,
+          go: (id, how = "push") =>
+            void navigate({
+              search: ({ conversation: _open, decision: asked, ...rest }) => ({
+                ...rest,
+                ...(how === "card" && { decision: asked }),
+                ...(id !== undefined && { conversation: id }),
+              }),
+              state: true,
+              replace: how !== "push",
+            }),
+        }}
         request={{
           connectors: search.connectors,
           outside: search.outside,

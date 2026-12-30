@@ -26,6 +26,7 @@ export const ICON_SF_SYMBOLS = {
   "arrow-down": "arrow.down",
   "arrow-down-outline": "arrow.down",
   "arrow-forward": "arrow.forward",
+  "archive-outline": "archivebox",
   attach: "paperclip",
   "arrow-undo-outline": "arrow.uturn.backward",
   "arrow-up": "arrow.up",

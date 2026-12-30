@@ -96,6 +96,13 @@ impl Said {
     }
 }
 
+/// A message of the owner in the direct chat: what they said, and the event that brought it.
+#[derive(Clone, Copy)]
+pub(crate) struct OwnerMessage<'a> {
+    pub event: &'a EventId,
+    pub words: &'a Words,
+}
+
 /// What somebody said in a direct chat. It is stored only when the owner said it.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -107,6 +114,20 @@ pub(crate) struct Words {
     pub quote: Option<Quote>,
     /// In the order of the message.
     pub files: Vec<SentFile>,
+    /// The topic that it was said in. Words that were stored before topics counted have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<Topic>,
+}
+
+/// A topic of the direct chat: what the chat app itself keeps as a thread there (ADR-0116). A
+/// quoted reply outside of one is no topic. Words in a topic that is under a message quote that
+/// message, so a topic under a message of the Bot goes where that message came from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Topic {
+    pub thread: ThreadId,
+    /// The message itself, which an answer in the topic goes under.
+    pub message: MessageId,
 }
 
 /// A picture or a file of a message, as the chat app keeps it. The bytes are never stored here: this

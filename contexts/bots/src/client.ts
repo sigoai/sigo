@@ -1,4 +1,9 @@
 export * from "./client/bots-rpc.ts";
+export {
+  archiveBotConversation,
+  deleteBotConversation,
+  renameBotConversation,
+} from "./client/bot-conversation-changes-rpc.ts";
 export { listBotInbox, updateBotPolicy } from "./client/bot-inbox-rpc.ts";
 export {
   acceptDelivery,
@@ -55,9 +60,16 @@ export {
 export {
   createBotConversationStore,
   mergeBotItems,
+  projectBotConversation,
   type BotConversationState,
   type BotConversationStore,
 } from "./client/bot-conversation.client.ts";
+export {
+  botConversationContent,
+  botTurnConversation,
+  type BotConversationContent,
+  type BotConversationsState,
+} from "./client/conversation-reducer.ts";
 export {
   readBotPresence,
   readBotSnapshot,

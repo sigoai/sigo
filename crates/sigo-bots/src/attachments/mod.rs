@@ -26,7 +26,7 @@ pub use picture::{
 pub use storage::StageAttachment;
 pub(crate) use storage::{
     Attachments, ModelPicture, PicturesSeen, attach_tx, card_attachments_column,
-    item_attachments_column, named_attachments, read_attachments_column,
+    item_attachments_column, named_attachments, read_attachments_column, take_along_tx,
 };
 
 /// What the Attachments of one Bot take on the disk, with their smaller forms. Proposals until they

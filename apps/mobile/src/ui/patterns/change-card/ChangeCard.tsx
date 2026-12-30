@@ -5,6 +5,8 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
+import { SKELETON_AFTER_MS, useAfter } from "../chat-thread/useAfter.ts";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 
 export interface ChangeLine {
@@ -175,6 +177,7 @@ export function ChangeText({ text }: { readonly text?: string | undefined }) {
 /** Where the title and the cards will be. */
 export function ChangeBones() {
   const { radius } = useChatLook();
+  const visible = useAfter(SKELETON_AFTER_MS, "loading");
   return (
     <View
       testID="changes-loading"
@@ -182,11 +185,14 @@ export function ChangeBones() {
       accessibilityRole="progressbar"
       accessibilityLabel="Loading the changes"
       accessibilityState={{ busy: true }}
-      className={`${READING_COLUMN} gap-[10px] px-[16px] pt-[12px]`}
     >
-      <View className="m-[4px] h-[26px] w-[58%] rounded-[8px] bg-fill-regular" />
-      <View className={`h-[260px] bg-surface-card ${radius}`} />
-      <View className={`h-[200px] bg-surface-card ${radius}`} />
+      {visible && (
+        <SkeletonBlocks className={`${READING_COLUMN} gap-[10px] px-[16px] pt-[12px]`}>
+          <View className="m-[4px] h-[26px] w-[58%] rounded-[8px] bg-fill-regular" />
+          <View className={`h-[260px] bg-surface-card ${radius}`} />
+          <View className={`h-[200px] bg-surface-card ${radius}`} />
+        </SkeletonBlocks>
+      )}
     </View>
   );
 }

@@ -5,7 +5,7 @@ component: apps/desktop/src/ui/StateMark.tsx#StateMark
 
 # StateMark (Native macOS NSH)
 
-What an agent is doing, drawn the same in the sidebar, on a tab and in a menu ([StateMark.dc.html](../../../../docs/design/StateMark.dc.html), [decision 0179](../../../../docs/design/decisions/0179-tabs-on-top-places-and-agents.md)). The phone draws it too, on its Computers page. Web still draws a spinner and a red dot of its own.
+What an agent is doing, drawn the same in the sidebar, on a tab, in a pane title and in a menu ([StateMark.dc.html](../../../../docs/design/StateMark.dc.html), [decision 0179](../../../../docs/design/decisions/0179-tabs-on-top-places-and-agents.md)). The phone draws it too, on its Computers page. Web still draws a spinner and a red dot of its own.
 
 ## Structure
 
@@ -14,14 +14,14 @@ What an agent is doing, drawn the same in the sidebar, on a tab and in a menu ([
 
 ## Variants
 
-`platform` only picks the stylesheet; the drawing is the same. The mark of a Space (`SpaceMark`) and the tail of a folded row (`FoldTail`) are drawn with the same light, but have no board of their own: they are part of [DeskShell](../DesktopShell.spec.md).
+On macOS, Working uses the braille spinner from decision 0008. The mark of a Space (`SpaceMark`) and the tail of a folded row (`FoldTail`) keep their own motion as part of [DeskShell](../DesktopShell.spec.md).
 
 ## States
 
 - `platform`: desk / ios / android
 - `state`: needs / working / done / idle
 
-Only `working` moves: the light goes up and down through the rows in 1.6 s. With reduced motion it stands still.
+Only `working` moves. A single native clock advances all visible marks through ten braille frames at 333 ms per frame. The last mark to unmount stops the clock. Reduced motion shows a solid 6 px dot and runs no spinner clock.
 
 ## Props mapping
 
@@ -40,7 +40,7 @@ Only `working` moves: the light goes up and down through the rows in 1.6 s. With
 
 ## Accessibility
 
-- An image with the state as its name. `labelled={false}` hides it from screen readers where the state is written beside it.
+- An image with the state as its name. `labelled={true}` hides it from screen readers where the state is written beside it.
 
 ## Do not
 

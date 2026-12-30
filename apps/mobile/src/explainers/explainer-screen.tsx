@@ -19,7 +19,14 @@ import type { MobileExplainerTarget } from "../mobile-launch.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
 import type { PageHeaderItem } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, EmptyState, LoadingPanel, Segmented } from "../ui/index.ts";
+import {
+  Button,
+  EmptyState,
+  LoadingPanel,
+  Segmented,
+  Skeleton,
+  SkeletonList,
+} from "../ui/index.ts";
 import { MobileExplainerContext } from "./explainer-context.ts";
 import {
   useExplainerAccount,
@@ -157,7 +164,20 @@ function List({ service }: { service: URL }) {
               accessibilityRole="tab"
               accessibilityLabel="Explainers"
             />
-            {items.isPending && <LoadingPanel label="Loading Explainers" />}
+            {items.isPending && (
+              <SkeletonList
+                count={2}
+                accessibilityLabel="Loading Explainers"
+                className="gap-4"
+                renderItem={() => (
+                  <View className="gap-2">
+                    <Skeleton className="aspect-video w-full rounded-card" />
+                    <Skeleton className="h-3 w-[70%] rounded-full" />
+                    <Skeleton className="h-2.5 w-[40%] rounded-full" />
+                  </View>
+                )}
+              />
+            )}
             {items.isError && (
               <EmptyState
                 icon="alert-circle-outline"
@@ -280,7 +300,7 @@ function Reader({
         </View>
       )}
       {accountLoading || (accountId && query.isPending) ? (
-        <LoadingPanel label="Opening Explainer" />
+        <LoadingPanel fill label="Opening Explainer" />
       ) : document && !unavailable ? (
         body && accountId && bearerHash && !queryData?.offline ? (
           <MobileExplainerInteractions
@@ -339,7 +359,7 @@ function ReviewDestination({
   onClose: () => void;
 }) {
   const account = useExplainerReaderAccount(service);
-  if (account.loading) return <LoadingPanel label="Opening public review" />;
+  if (account.loading) return <LoadingPanel fill label="Opening public review" />;
   if (!account.accountId || !account.bearerHash || account.offline)
     return (
       <EmptyState

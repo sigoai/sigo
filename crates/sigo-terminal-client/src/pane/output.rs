@@ -3,10 +3,28 @@ use super::{
     TerminalEvent, TerminalPane, UploadReceipt, VtEvent, shell_escape_posix_path,
 };
 
+/// Only skip a redraw when the VT accounted for the entire record with a single OSC 0 or 2.
+/// Split sequences and titles mixed with screen output take the normal path.
+fn title_only(bytes: &[u8], events: &[VtEvent]) -> bool {
+    let [VtEvent::Title(title)] = events else {
+        return false;
+    };
+    let Some(payload) = bytes
+        .strip_prefix(b"\x1b]0;")
+        .or_else(|| bytes.strip_prefix(b"\x1b]2;"))
+    else {
+        return false;
+    };
+    matches!(
+        payload.strip_prefix(title.as_bytes()),
+        Some(b"\x07" | b"\x1b\\")
+    )
+}
+
 impl TerminalPane {
     /// Feeds downstream PTY output bytes into `sigo-vt`, drains events/answers, and wakes the
     /// render thread ONLY if the pane is currently visible.
-    pub(crate) fn on_output(&self, bytes: &[u8]) {
+    pub(crate) fn on_output(self: &Arc<Self>, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
@@ -17,11 +35,8 @@ impl TerminalPane {
             core.resume.on_output_bytes(bytes.len());
             let scrollback_before = core.scrollback.snapshot();
             core.vt.feed(bytes);
-            {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.sync(vt);
-            }
             let events = core.vt.take_events();
+            let metadata_only = title_only(bytes, &events);
             let mut vm_changed = false;
             for ev in events {
                 match ev {
@@ -30,6 +45,9 @@ impl TerminalPane {
                         vm_changed = true;
                     }
                     VtEvent::Title(title) => {
+                        // Layout, accessibility and shell subscribers all read this display title.
+                        // The VT already consumed the complete raw sequence above.
+                        let title = herdr_client::tab_label::shown_title(&title);
                         if core.title != title {
                             core.title = title;
                             vm_changed = true;
@@ -41,6 +59,16 @@ impl TerminalPane {
                 }
             }
             let answers = core.vt.take_answers();
+            if metadata_only && answers.is_empty() {
+                if vm_changed {
+                    self.publish_view_model_locked(&core);
+                }
+                return;
+            }
+            {
+                let PaneCore { vt, scrollback, .. } = &mut *core;
+                let _ = scrollback.sync(vt);
+            }
             let mut actions = Vec::new();
             for answer in answers {
                 actions.extend(
@@ -86,10 +114,11 @@ impl TerminalPane {
             self.dispatch_locked(&core, actions);
         }
         self.mark_dirty_and_wake();
+        self.schedule_search_refresh();
     }
 
     /// Brings the matches of an open search up to date with new output, without moving the viewport.
-    pub(crate) fn schedule_search_refresh(self: &Arc<Self>) {
+    fn schedule_search_refresh(self: &Arc<Self>) {
         if !self.lock_core().search.is_active()
             || self.search_refresh_pending.swap(true, Ordering::AcqRel)
         {

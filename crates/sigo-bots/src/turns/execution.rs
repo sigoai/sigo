@@ -1,6 +1,7 @@
 use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
+use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, read_tool};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -99,6 +100,14 @@ impl TurnEngine {
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
         }
+        if tool_name == NAME_CONVERSATION {
+            return self
+                .name_conversation(bot_id, turn_id, args, tainted, kind)
+                .await;
+        }
+        if tool_name == READ_CONVERSATIONS {
+            return self.read_conversations(bot_id, turn_id, args, kind).await;
+        }
         if tool_name == READ_ATTACHMENT {
             return self.read_attachment(bot_id, turn_id, args).await;
         }
@@ -106,7 +115,7 @@ impl TurnEngine {
             return self.propose_bot(bot_id, turn_id, args, tainted, kind).await;
         }
         if tool_name == super::questions::ASK_OWNER {
-            return self.ask_owner(bot_id, turn_id, args).await;
+            return self.ask_owner(bot_id, turn_id, args, kind).await;
         }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
@@ -521,11 +530,14 @@ impl TurnEngine {
         if kind == ConversationKind::MAIN {
             specs.push(super::questions::tool());
             specs.push(super::new_bot::tool());
+        }
+        if kind.owner_talks() {
             specs.push(BrainToolSpec {
                 name: "routine_read_reports".to_owned(),
                 description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
                 parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
             });
+            specs.push(read_tool());
         }
         if routine_turn && kind.is_routine() {
             specs.push(BrainToolSpec {
@@ -686,7 +698,12 @@ impl TurnEngine {
                 ))
             }
             Ok(ToolCallFlow::Continue) => {
-                match self.core.turn_store.get_tool_call(bot_id, &call_id).await {
+                match self
+                    .core
+                    .turn_store
+                    .get_tool_call(bot_id, turn_id, &call_id)
+                    .await
+                {
                     Ok(Some(ToolIdempotencyRecord {
                         result: Some(result),
                         ..

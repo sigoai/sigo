@@ -33,6 +33,7 @@ export interface PaneChromeBodyProps {
   /** Where the pane's agent works, for its Chat. */
   readonly computer: Accessor<string>;
   readonly folder: Accessor<string>;
+  readonly isLocal: Accessor<boolean>;
   /** Shows the changed files; null where there is no Files card. */
   readonly onViewChanges: (() => void) | null;
   readonly onSurfaceRef: (node: PaneSurfaceHandle) => void;
@@ -61,16 +62,10 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
               }}
             >
               <TerminalSurface
-                onSurface={(node) => {
-                  props.onSurfaceRef(node);
-                  if (props.focused() && props.showTerminal()) {
-                    node.command("focus", {});
-                  }
-                }}
+                onSurface={props.onSurfaceRef}
                 paneId={props.paneId}
                 mountKey={props.livePane()?.mountKey}
                 visible={props.showTerminal()}
-                focused={props.focused() && props.showTerminal()}
                 padding={PANE_TERMINAL_PADDING}
                 backgroundToken={props.surface}
               />
@@ -116,6 +111,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 focused={props.focused}
                 computer={props.computer}
                 folder={props.folder}
+                isLocal={props.isLocal}
                 onViewChanges={props.onViewChanges}
                 onOpenFile={(path, patch) => {
                   try {

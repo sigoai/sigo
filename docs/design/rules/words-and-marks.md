@@ -109,6 +109,29 @@ What came with a message to a Bot stands above its words, and what went wrong is
 | In its own place, in the text   | `On its way from MacBook Pro`; `Removed by you`; `Removed to make room`; `Not moved`; `Shows when Mac mini is online` |
 | Under the message               | `pay-click.mov was not added. Iris does not take videos.`                                                             |
 
+## Conversations of a Bot
+
+A Bot has a **Main conversation** and any number of **Side conversations** with its owner ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). In the UI the first row is `Main conversation`, the list is `Conversations`, and a new one is `New conversation`. Never `thread`, `topic` or `session`: comments and chat apps have threads, and a session is a word of the code. The same words on every platform:
+
+| What                            | Words                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Start one                       | `New conversation`. Until a message is sent: `What is this one about?`                                                              |
+| The menu of a Side conversation | `Rename…`, `Archive`, then after a line `Delete…` in `danger`. An archived one has no `Archive`; the Main conversation has no menu  |
+| The fold at the end of the list | `Archived`, and how many                                                                                                            |
+| Above the field of an archived  | `Archived. Your next message brings it back.`                                                                                       |
+| Before it is deleted            | `Delete “<name>”?` `Its messages and the cards in it that you have not answered are deleted for good, but its Tasks stay.` `Delete` |
+| A message that has to wait      | `Iris is busy in three other conversations. It answers here when one of them is done.`                                              |
+
+At the end of a row stands the time of the last message, or the one mark that matters more, in this order:
+
+| The conversation        | Look                                     |
+| ----------------------- | ---------------------------------------- |
+| A card waits in it      | Red dot; the second line in `fg`         |
+| The Bot answers in it   | Amber dots                               |
+| Answered and not opened | Green dot of `Done`, and the name in 600 |
+| Open, on the desk       | The row lies on `fill-selected`          |
+| Archived                | The name in `fg-muted`, under `Archived` |
+
 ## Rules
 
 | #   | Rule                                                                                                                                                                                                                                                | Check         |

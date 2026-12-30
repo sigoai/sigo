@@ -11,20 +11,19 @@ use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
 impl TurnStore {
+    /// The call `call_id` of the conversation in which `turn_id` runs. Call IDs are unique
+    /// within a conversation only.
     pub async fn get_tool_call(
         &self,
         bot_id: &BotId,
+        turn_id: &TurnId,
         call_id: &ToolCallId,
     ) -> Result<Option<ToolIdempotencyRecord>, StoreError> {
-        let bot_id = bot_id.to_owned();
-        let call_id = call_id.to_owned();
+        let (bot_id, turn_id, call_id) = (bot_id.clone(), turn_id.clone(), call_id.clone());
         self.sqlite
             .read_async(move |conn| {
-                query_tool_call(
-                    conn,
-                    &crate::store::main_conversation(conn, &bot_id)?,
-                    &call_id,
-                )
+                let conversation = super::turn_conversation(conn, &bot_id, &turn_id)?;
+                query_tool_call(conn, &conversation, &call_id)
             })
             .await
     }
@@ -378,7 +377,7 @@ impl TurnStore {
                      stale_reason = ?1,
                      updated_at = ?2,
                      settled_at = ?2
-                 WHERE id = ?3 AND conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope = 'main') AND status = 'pending' AND version = ?5",
+                 WHERE id = ?3 AND conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope IN ('main', 'side')) AND status = 'pending' AND version = ?5",
                     params![
                         stale_reason,
                         now_ms,

@@ -13,10 +13,16 @@ import {
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, SettingsGroup, StateMark, WorkingText } from "../ui/index.ts";
+import { Button, SettingsGroup, Skeleton, SkeletonList, StateMark } from "../ui/index.ts";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { HomeProblem, HomeText } from "./bot-home-parts.tsx";
 import { RoutineSwitch, routineLabel, routineTime } from "./bot-routine-list.tsx";
+
+const BONES = [
+  { text: "w-[82%]", when: "w-[40%]" },
+  { text: "w-[44%]", when: "w-[30%]" },
+  { text: "w-[70%]", when: "w-[36%]" },
+] as const;
 
 interface HistoryProps {
   readonly bot: { name: string };
@@ -35,13 +41,29 @@ function RoutineHistory({
   onOpen,
   onModel,
   onRetry,
+  loading,
 }: HistoryProps & {
+  readonly loading: boolean;
   readonly hits: readonly RoutineHit[];
   readonly onRetry: (() => void) | undefined;
 }) {
   return (
     <SettingsGroup caption="What happened">
-      {!hits.length && <Text className="p-4 text-body text-fg-muted">Nothing yet.</Text>}
+      {loading && (
+        <SkeletonList
+          count={BONES.length}
+          accessibilityLabel="Loading what happened"
+          renderItem={({ index }) => (
+            <View className="h-[66px] justify-center gap-[10px] px-[18px]">
+              <Skeleton className={`h-[12px] rounded-full ${BONES[index]?.text}`} />
+              <Skeleton className={`h-[10px] rounded-full ${BONES[index]?.when}`} />
+            </View>
+          )}
+        />
+      )}
+      {!loading && !hits.length && (
+        <Text className="p-4 text-body text-fg-muted">Nothing yet.</Text>
+      )}
       {hits.map((hit, i) => {
         const { state, createdAt, scheduledFor } = hit;
         const needs = state.kind === "waiting" && state.reason === "decision";
@@ -124,9 +146,15 @@ export function BotRoutineDetail(
 ) {
   const { bot, target, routineId, online, computer } = props;
   const history = useRoutineHistory(target, bot.id, routineId, online);
-  const { toggle, runNow } = useBotRoutines(target.environmentKey, target.rpc, bot.id, online);
+  const {
+    data: list,
+    toggle,
+    runNow,
+  } = useBotRoutines(target.environmentKey, target.rpc, bot.id, online);
   const slow = useAfter(10000, online && history.isPending ? routineId : undefined);
-  const detail = history.data;
+  const known = list?.routines.find(({ id }) => id === routineId);
+  const loading = !history.data && online && history.isPending && !slow;
+  const detail = history.data ?? (loading && known ? { routine: known, hits: [] } : undefined);
   if (!detail)
     return (
       <View className="gap-4 p-5">
@@ -140,7 +168,12 @@ export function BotRoutineDetail(
             <Button onPress={() => history.refresh()}>Try again</Button>
           </>
         ) : (
-          <WorkingText>Loading what happened</WorkingText>
+          <SkeletonList
+            count={3}
+            accessibilityLabel="Loading what happened"
+            itemClassName="h-[72px] w-full rounded-grouped"
+            className="gap-5"
+          />
         )}
       </View>
     );
@@ -148,6 +181,7 @@ export function BotRoutineDetail(
     <RoutineDetails
       {...props}
       detail={detail}
+      loading={loading}
       changing={toggle.isPending}
       starting={runNow.isPending}
       toggleError={toggle.isError}
@@ -177,6 +211,8 @@ export function RoutineDetails(
     readonly detail: GetRoutineResponse;
     readonly online: boolean;
     readonly blocked?: "model" | "paused" | "quota" | undefined;
+    /** Only the Routine itself is known so far. */
+    readonly loading?: boolean;
     readonly changing?: boolean;
     readonly starting?: boolean;
     readonly toggleError?: boolean;
@@ -195,6 +231,7 @@ export function RoutineDetails(
     now,
     online,
     blocked,
+    loading = false,
     changing = false,
     starting = false,
     historyError,
@@ -206,16 +243,18 @@ export function RoutineDetails(
   const hits = [...detail.hits].sort((a, b) => b.createdAt - a.createdAt);
   const { trigger, nextRunAt } = routine;
   const webhook = trigger?.kind === "webhook";
-  const reason = !online
-    ? "Computer offline"
-    : historyError
-      ? "Check what happened before starting again."
-      : !trigger
-        ? "It needs something to watch first."
-        : webhook && call === undefined
-          ? "It uses the last call, and there has not been one yet. Send one from the other service first."
-          : routineStartBlock(bot.name, blocked, hits);
-  const disabled = !!reason || changing || starting;
+  const reason = loading
+    ? undefined
+    : !online
+      ? "Computer offline"
+      : historyError
+        ? "Check what happened before starting again."
+        : !trigger
+          ? "It needs something to watch first."
+          : webhook && call === undefined
+            ? "It uses the last call, and there has not been one yet. Send one from the other service first."
+            : routineStartBlock(bot.name, blocked, hits);
+  const disabled = loading || !!reason || changing || starting;
   function start() {
     if (!disabled) props.onStart();
   }
@@ -276,7 +315,12 @@ export function RoutineDetails(
                 ". Wake it or turn it on, and this starts by itself, once."}
             </HomeText>
           )}
-        <RoutineHistory {...props} hits={hits} onRetry={disabled ? undefined : start} />
+        <RoutineHistory
+          {...props}
+          loading={loading}
+          hits={hits}
+          onRetry={disabled ? undefined : start}
+        />
       </ScrollView>
       <View className="gap-2 px-4 pt-2" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
         {reason ? (

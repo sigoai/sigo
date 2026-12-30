@@ -8,6 +8,8 @@ export interface PaneSpace {
   readonly name: string;
   /** The computer it is on, or empty when that is this one. */
   readonly computer: string;
+  /** It is on this computer. False while the Space is not known. */
+  readonly isLocal: boolean;
   readonly computerOnline: boolean;
   /** When it last answered, or 0 when nobody knows. */
   readonly computerSeenAtMs: number;
@@ -26,6 +28,7 @@ export interface PaneWorktree {
 export const NO_PANE_SPACE: PaneSpace = {
   name: "",
   computer: "",
+  isLocal: false,
   computerOnline: true,
   computerSeenAtMs: 0,
   branch: "",
@@ -49,6 +52,7 @@ export function resolvePaneSpace(spaces: SidebarSpacesSliceVm | undefined): Pane
     // A worktree is not a Space of its own: the branch says which one it is.
     name: root.displayName,
     computer: computer.isSelf ? "" : computer.name,
+    isLocal: computer.isSelf,
     computerOnline: computer.online,
     computerSeenAtMs: computer.lastSeenAtMs ?? 0,
     branch: space.branch?.trim() ?? "",

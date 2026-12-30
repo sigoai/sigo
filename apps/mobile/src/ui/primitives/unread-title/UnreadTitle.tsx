@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Text, type StyleProp, type TextStyle } from "react-native";
 
 /** Screen-reader snippet for unread rows; joined into the row's accessibilityLabel. */
-export const UNREAD_LABEL = "Unread";
+export const UNREAD_LABEL = "Not read";
 
 /** Returns UNREAD_LABEL when unread, otherwise an empty string; callers join after `filter(Boolean)`. */
 export function unreadLabel(unread: boolean): string {

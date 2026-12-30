@@ -61,6 +61,7 @@ export function mountChat(scene: ChatScene, inbox?: SidebarInboxSliceVm): void {
           focused={() => true}
           computer={() => "MacBook Pro"}
           folder={() => "/Users/ada/code/sigo"}
+          isLocal={() => true}
           onOpenFile={() => undefined}
           onViewChanges={() => undefined}
           session={stillSession(scene)}

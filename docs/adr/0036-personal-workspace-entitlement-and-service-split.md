@@ -4,6 +4,8 @@ status: accepted
 
 # Personal Workspace Entitlement and Service Split
 
+> **Revised 2026-12-30 by [ADR-0127](./0127-workspaces-are-billed-and-personal-features-are-free.md).** The entitlement belongs to the Workspace, not to its Owner's Account.
+
 Date: 2026-12-06. Sigo serves individuals. The team SaaS milestone in SIGO-391 and its child tickets is canceled as a product plan. Workspace remains the shared container for Tasks, Documents, and Designs. A personal subscription funds its operation. This revises the ownership and billing rules in [ADR-0033](./0033-personal-accounts-and-boards.md), [ADR-0034](./0034-board-docs-and-designs.md), and [ADR-0035](./0035-space-and-project-terminology.md), which [ADR-0056](./0056-workspace-space-document-terminology.md) supersedes.
 
 ## Workspace ownership and entitlement

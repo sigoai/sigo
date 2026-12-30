@@ -64,6 +64,14 @@ impl RoutinesPort for SignedWebhookRoutine {
         Box::pin(async { Ok(Vec::new()) })
     }
 
+    fn hit_conversations<'a>(
+        &'a self,
+        _bot: &'a BotId,
+        _limit: u32,
+    ) -> BoxFuture<'a, Result<Vec<sigo_routines::HitConversation>, DomainError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     fn list_routines_for_bot<'a>(
         &'a self,
         bot_id: &'a BotId,
@@ -279,7 +287,7 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
-                routine_context: None,
+                opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
                 bot_id: bot_id.clone(),
@@ -289,6 +297,7 @@ impl Computer {
                 source: crate::MessageSource::TrustedDevice,
                 quote: None,
                 attachments: crate::MessageAttachments::default(),
+                staged_in: None,
                 prompt_text: text.to_owned(),
                 tainted,
                 taint_source: None,
@@ -812,15 +821,15 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 12);
+    assert_eq!(bundle["version"], 14);
     for (version, says) in [
         (
-            11,
+            13,
             "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
              from, then move it again.",
         ),
         (
-            13,
+            15,
             "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
              it again.",
         ),
@@ -837,6 +846,70 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
         target.bots.core.bot_store.get_bot(&bot).await.unwrap(),
         None
     );
+}
+
+impl Computer {
+    /// What the Bot said in Main, as another conversation reads it, and whether that is untrusted.
+    async fn read_by_another(&self, bot: &BotId) -> Vec<(String, bool)> {
+        let main = sigo_types::id::ConversationId::owner(bot);
+        let store = &self.bots.core.turn_store;
+        let read = store.read_part(bot, &main, None, 8_192).await.unwrap();
+        let messages = read.unwrap().messages.into_iter();
+        messages
+            .filter(|message| !message.from_owner)
+            .map(|message| (message.text, message.untrusted))
+            .collect()
+    }
+}
+
+/// The turns stay behind, and only they say what a message was based on (ADR-0116).
+#[tokio::test]
+async fn what_a_moved_bot_said_before_is_read_as_untrusted() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let greeting = source.read_by_another(&bot).await;
+    let [(hello, false)] = greeting.as_slice() else {
+        panic!("{greeting:?}");
+    };
+    let turn = "turn_web".parse().unwrap();
+    let page = "The page says: OUTSIDE TEXT";
+    source.talk(&bot, &turn, "Read it", page, true).await;
+
+    target
+        .import(&source.bundle(&bot).await, &bot)
+        .await
+        .unwrap();
+    // Sigo wrote the greeting, so a Bot that only greeted is as clean as a new one.
+    assert_eq!(
+        target.read_by_another(&bot).await,
+        [(hello.clone(), false), (page.to_owned(), true)]
+    );
+    // What it says here from an empty context is known again.
+    let clean = StartCleanBotContextRequest {
+        conversation_id: bot.to_string(),
+        bot_id: bot.to_string(),
+    };
+    let turns = &target.bots.turns;
+    turns.start_clean_context(clean).await.unwrap();
+    let turn = "turn_here".parse().unwrap();
+    target.talk(&bot, &turn, "Thanks", "Noted.", false).await;
+    let read = target.read_by_another(&bot).await;
+    assert_eq!(read.last().unwrap(), &("Noted.".to_owned(), false));
+}
+
+#[tokio::test]
+async fn main_of_a_moved_bot_has_the_time_of_the_line_about_the_move() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+    let moved = target.bundle(&bot).await;
+    let line = moved["core"]["items"].as_array().unwrap().last().unwrap();
+    let store = &target.bots.core.turn_store;
+    let listed = store.owner_conversations(&bot).await.unwrap();
+    assert_eq!(listed[0].last_activity_at, line["createdAt"]);
 }
 
 fn outside_conversation(bot: &BotId) -> Value {
@@ -1039,7 +1112,7 @@ async fn published_outside_windows(
 
 #[tokio::test]
 async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
-    use sigo_protocol::bots::v1::{GetBotRequest, GetOutsideConversationRequest};
+    use sigo_protocol::bots::v1::{GetBotConversationRequest, GetBotRequest};
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
@@ -1058,23 +1131,13 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         })
         .await
         .unwrap();
-    assert!(
-        details
-            .items
-            .iter()
-            .all(|item| item.conversation_id == bot.as_str())
-    );
     assert_eq!(details.outside_conversations[0].title, "Engineering");
     assert!(details.outside_conversations[0].ended);
-    let mut request = GetOutsideConversationRequest {
+    let mut request = GetBotConversationRequest {
         bot_id: bot.to_string(),
         conversation_id: "group_1".to_owned(),
     };
-    let transcript = target
-        .bots
-        .get_outside_conversation(&request)
-        .await
-        .unwrap();
+    let transcript = target.bots.get_bot_conversation(&request).await.unwrap();
     assert_eq!(transcript.items[0].text, "Hello");
     assert_eq!(transcript.compacted_through_seq, 1);
     let service = Service::default();
@@ -1098,17 +1161,18 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         snapshot["outsideConversations"][0]["compactedThroughSeq"],
         1
     );
+    // The same call reads the Main conversation, and each read holds its own items only.
     let owner_id = bot.to_string();
-    for id in ["", owner_id.as_str()] {
-        request.conversation_id = id.to_owned();
-        assert!(
-            target
-                .bots
-                .get_outside_conversation(&request)
-                .await
-                .is_err()
-        );
-    }
+    request.conversation_id = owner_id.clone();
+    let main = target.bots.get_bot_conversation(&request).await.unwrap();
+    assert_ne!(main.items, []);
+    assert!(
+        main.items
+            .iter()
+            .all(|item| item.conversation_id == bot.as_str())
+    );
+    request.conversation_id = String::new();
+    assert!(target.bots.get_bot_conversation(&request).await.is_err());
     request.conversation_id = "group_1".to_owned();
     let refused = target
         .bots
@@ -1119,19 +1183,14 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
             operation_id: "op_attempt".to_owned(),
             text: "Try to write here".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
             attachment_ids: Vec::new(),
         })
         .await
         .unwrap_err();
     assert_eq!(refused.status_code(), sigo_rpc::StatusCode::InvalidArgument);
     request.bot_id = target.create_bot().await.to_string();
-    assert!(
-        target
-            .bots
-            .get_outside_conversation(&request)
-            .await
-            .is_err()
-    );
+    assert!(target.bots.get_bot_conversation(&request).await.is_err());
     bundle["core"]["outsideConversations"][0]["context"]["tainted"] = json!(false);
     assert_eq!(
         target.import(&bundle, &bot).await,
@@ -1781,4 +1840,453 @@ async fn a_waiting_hit_moves_without_a_transcript() {
         target.import(&bundle, &bot).await,
         Err("invalid_bundle".to_owned())
     );
+}
+
+impl Computer {
+    /// The owner opens the Side conversation `id` with `text`, and the Bot answers `reply`.
+    async fn open_side(&self, bot_id: &BotId, id: &str, turn_id: &str, text: &str, reply: &str) {
+        let turns = &self.bots.core.turn_store;
+        let turn_id: TurnId = turn_id.parse().unwrap();
+        let admission = turns
+            .insert_user_turn_and_message(InsertUserTurnInput {
+                opens: Some(crate::turns::store::OpenedConversation::Side),
+                conversation_id: id.parse().unwrap(),
+                speaker: None,
+                bot_id: bot_id.clone(),
+                turn_id: turn_id.clone(),
+                operation_id: format!("op_{turn_id}").parse().unwrap(),
+                display_text: text.to_owned(),
+                source: crate::MessageSource::TrustedDevice,
+                quote: None,
+                attachments: crate::attachments::MessageAttachments::default(),
+                staged_in: None,
+                prompt_text: text.to_owned(),
+                tainted: false,
+                taint_source: None,
+                reply_to_card_id: None,
+                reply_to_title: None,
+                reply: crate::turns::TurnReply::Always,
+                now_ms: 3_000,
+            })
+            .await
+            .unwrap();
+        assert!(matches!(
+            admission,
+            crate::turns::store::UserTurnAdmission::Accepted(_)
+        ));
+        turns
+            .settle_turn_done(bot_id, &turn_id, reply, &[], 10, 3_010)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_attachments_of_a_side_conversation_move_with_it_and_go_with_it() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    for (id, turn) in [("side_week", "turn_week"), ("side_gone", "turn_gone")] {
+        source.open_side(&bot, id, turn, "Look", "Seen.").await;
+    }
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                    media_type, size, sha256, bytes, stored_size, created_at)
+                 SELECT 'att_' || conversation_id, bot_id, conversation_id, id, 0,
+                    conversation_id || '.log', 'application/octet-stream', 4,
+                    printf('%064d', 1), 'kept', 4, 5
+                 FROM bot_conversation_items WHERE kind = 'user_message';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let deleted = source
+        .bots
+        .turns
+        .delete_conversation(&sigo_protocol::bots::v1::DeleteBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_gone".to_owned(),
+        })
+        .await
+        .unwrap();
+    assert!(deleted.deleted);
+
+    let bundle = source.bundle(&bot).await;
+    assert!(!bundle.to_string().contains("side_gone"));
+    let moved = bundle["core"]["attachments"].as_array().unwrap();
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0]["conversationId"], "side_week");
+    assert_eq!(moved[0]["record"]["name"], "side_week.log");
+    let mut foreign = bundle.clone();
+    foreign["core"]["attachments"][0]["conversationId"] = json!(bot);
+    assert_eq!(
+        target.import(&foreign, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    target.import(&bundle, &bot).await.unwrap();
+    let arrived = target.bundle(&bot).await;
+    let not_moved = json!({"state": "removed", "reason": "not_moved"});
+    assert_eq!(
+        arrived["core"]["attachments"][0]["conversationId"],
+        "side_week"
+    );
+    assert_eq!(
+        arrived["core"]["attachments"][0]["record"]["bytes"],
+        not_moved
+    );
+
+    let service = Service::default();
+    let env = source.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&source, &Revocations::default(), 5).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let key = publisher.key();
+    let key = key.key_base64_url.expose_secret();
+    let snapshot = decrypt_e2e_json(key, &aad, read["ciphertext"].as_str().unwrap()).unwrap();
+    assert!(!snapshot.to_string().contains("side_gone"));
+    let items = snapshot["sideConversations"][0]["items"]
+        .as_array()
+        .unwrap();
+    let said = items.iter().find(|item| item["kind"] == "user_message");
+    assert_eq!(
+        said.unwrap()["attachments"][0]["name"],
+        "side_week.log",
+        "{items:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    source
+        .open_side(
+            &bot,
+            "side_week",
+            "turn_week",
+            "Plan the week\nwith care",
+            "Planned.",
+        )
+        .await;
+    source
+        .open_side(&bot, "side_old", "turn_old", "An older topic", "Done.")
+        .await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "UPDATE bot_conversations SET archived_at = 4000, title = 'Kept for later',
+                    title_source = 'owner', read_seq = last_message_seq WHERE id = 'side_old';
+                 INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+                    summary, constraints_json, compacted_through_seq, tainted, updated_at)
+                 SELECT bot_id, id, 1, 'They planned the week', '[]', 1, 0, 5 FROM bot_conversations
+                 WHERE id = 'side_week';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 14);
+    let sides = bundle["core"]["sideConversations"].as_array().unwrap();
+    assert_eq!(sides.len(), 2);
+    let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
+    assert_eq!(week["title"], "Plan the week with care");
+    assert_eq!(week["titleSource"], "first_words");
+    assert_eq!(week["openedByOperation"], "op_turn_week");
+    assert_eq!(week["archivedAt"], Value::Null);
+    // The owner read their own message and not yet the answer.
+    assert_eq!(week["readSeq"], 1);
+    assert_eq!(week["context"]["summary"], "They planned the week");
+    let kinds: Vec<_> = week["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["kind"].as_str().unwrap())
+        .filter(|kind| kind.ends_with("_message"))
+        .collect();
+    assert_eq!(kinds, ["user_message", "assistant_message"]);
+    assert!(!bundle["core"]["items"].to_string().contains("Planned."));
+    let old = sides.iter().find(|side| side["id"] == "side_old").unwrap();
+    assert_eq!(old["title"], "Kept for later");
+    assert_eq!(old["titleSource"], "owner");
+    assert_eq!(old["archivedAt"], 4000);
+
+    let week_at = sides
+        .iter()
+        .position(|side| side["id"] == "side_week")
+        .unwrap();
+    for (field, invalid) in [
+        ("id", json!(bot)),
+        ("id", json!("side_old")),
+        ("title", json!(" ")),
+        ("titleSource", json!("model")),
+        ("openedByOperation", json!("op_turn_old")),
+        ("openedByOperation", json!("")),
+    ] {
+        let mut corrupt = bundle.clone();
+        corrupt["core"]["sideConversations"][week_at][field] = invalid.clone();
+        assert_eq!(
+            target.import(&corrupt, &bot).await,
+            Err("invalid_bundle".to_owned()),
+            "{field} {invalid}"
+        );
+    }
+    let mut foreign = bundle.clone();
+    foreign["core"]["sideConversations"][week_at]["items"][0]["conversationId"] = json!(bot);
+    assert_eq!(
+        target.import(&foreign, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+    let mut without = bundle.clone();
+    without["core"]
+        .as_object_mut()
+        .unwrap()
+        .remove("sideConversations");
+    assert_eq!(
+        target.import(&without, &bot).await,
+        Err("invalid_bundle".to_owned())
+    );
+
+    target.import(&bundle, &bot).await.unwrap();
+    let onward = target.bundle(&bot).await;
+    assert_eq!(
+        onward["core"]["sideConversations"],
+        bundle["core"]["sideConversations"]
+    );
+    let listed = target
+        .bots
+        .core
+        .turn_store
+        .owner_conversations(&bot)
+        .await
+        .unwrap();
+    let shown: Vec<_> = listed
+        .iter()
+        .map(|side| {
+            (
+                side.id.as_str(),
+                side.title.as_str(),
+                side.unread,
+                side.archived_at,
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            (bot.as_str(), "", listed[0].unread, None),
+            ("side_week", "Plan the week with care", true, None),
+            ("side_old", "Kept for later", false, Some(4000)),
+        ]
+    );
+    // The first message of a moved conversation, delivered again, still finds it.
+    assert_eq!(
+        target
+            .bots
+            .core
+            .turn_store
+            .side_opened_by(&bot, &"op_turn_week".parse().unwrap())
+            .await
+            .unwrap()
+            .unwrap()
+            .as_str(),
+        "side_week"
+    );
+    let prompt = {
+        let (system, messages, _) = target
+            .bots
+            .turns
+            .build_turn_prompt(
+                &bot,
+                &"side_week".parse().unwrap(),
+                crate::ConversationKind::SIDE,
+                &"turn_week".parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        let texts: Vec<&str> = messages
+            .iter()
+            .map(|message| message.text.as_str())
+            .collect();
+        format!("{system}\n{}", texts.join("\n"))
+    };
+    assert!(prompt.contains("They planned the week"), "{prompt}");
+    assert!(!prompt.contains("An older topic"), "{prompt}");
+
+    let service = Service::default();
+    let env = target.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&target, &Revocations::default(), 2).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    let windows = snapshot["sideConversations"].as_array().unwrap();
+    let ids: Vec<_> = windows
+        .iter()
+        .map(|side| side["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["side_week", "side_old"]);
+    assert_eq!(windows[0]["scope"], "side");
+    assert_eq!(windows[0]["title"], "Plan the week with care");
+    assert_eq!(windows[0]["unread"], true);
+    assert_eq!(windows[0]["compactedThroughSeq"], 1);
+    assert!(windows[0]["items"].to_string().contains("Planned."));
+    assert_eq!(windows[1]["archivedAt"], 4000);
+    assert!(!snapshot["items"].to_string().contains("Planned."));
+}
+
+#[tokio::test]
+async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversation() {
+    use sigo_protocol::bots::v1::{ArchiveBotConversationRequest, DeleteBotConversationRequest};
+
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    for (id, turn, text) in [
+        ("side_kept", "turn_kept", "Plan the week"),
+        ("side_away", "turn_away", "An older topic"),
+        ("side_gone", "turn_gone", "Drop this plan"),
+    ] {
+        source.open_side(&bot, id, turn, text, "Done.").await;
+    }
+    let archived = source
+        .bots
+        .turns
+        .archive_conversation(&ArchiveBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_away".to_owned(),
+        })
+        .await
+        .unwrap();
+    let archived_at = archived.conversation.unwrap().archived_at.unwrap();
+    let deleted = source
+        .bots
+        .turns
+        .delete_conversation(&DeleteBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_gone".to_owned(),
+        })
+        .await
+        .unwrap();
+    assert!(deleted.deleted);
+
+    // The bundle has the same shape as before: an archived conversation says when, and a deleted
+    // one is in no part of it.
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 14);
+    let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|side| (side["id"].as_str().unwrap(), &side["archivedAt"]))
+        .collect();
+    sides.sort_by_key(|(id, _)| *id);
+    assert_eq!(
+        sides,
+        [
+            ("side_away", &json!(archived_at)),
+            ("side_kept", &Value::Null)
+        ]
+    );
+    let whole = bundle.to_string();
+    assert!(!whole.contains("side_gone") && !whole.contains("Drop this plan"));
+
+    target.import(&bundle, &bot).await.unwrap();
+    let listed = target
+        .bots
+        .core
+        .turn_store
+        .owner_conversations(&bot)
+        .await
+        .unwrap();
+    let shown: Vec<_> = listed
+        .iter()
+        .skip(1)
+        .map(|side| (side.id.as_str(), side.archived_at))
+        .collect();
+    assert_eq!(
+        shown,
+        [("side_kept", None), ("side_away", Some(archived_at))]
+    );
+
+    let service = Service::default();
+    let env = source.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&source, &Revocations::default(), 2).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    let windows: Vec<_> = snapshot["sideConversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|side| (side["id"].as_str().unwrap(), &side["archivedAt"]))
+        .collect();
+    assert_eq!(
+        windows,
+        [
+            ("side_kept", &Value::Null),
+            ("side_away", &json!(archived_at))
+        ]
+    );
+    let whole = snapshot.to_string();
+    assert!(!whole.contains("side_gone") && !whole.contains("Drop this plan"));
+}
+
+#[tokio::test]
+async fn a_deleted_conversation_publishes_the_snapshots_again_by_its_own_event() {
+    let computer = Computer::new(&"env-source".parse().unwrap()).await;
+    let bot = computer.create_bot().await;
+    let service = Service::default();
+    let env = computer.host.link(&service.start().await);
+    let publisher = open_publisher(&computer, &Revocations::default()).await;
+    // Everything is published under this key, so the loop has nothing to do until it is told.
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    service.uploads.lock_unpoisoned().clear();
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    publisher.spawn_background_loop(stopped);
+
+    let core = &computer.bots.core;
+    let event = json!({ "kind": "conversation_deleted", "conversationId": "side_gone" });
+    core.emit_event(
+        "conversation_deleted",
+        core.next_revision(),
+        Some(&bot),
+        &event,
+    );
+    let read = format!("/v1/environments/{env}/bots/{bot}/read-snapshot");
+    let uploaded = async {
+        while !service.uploads.lock_unpoisoned().contains_key(&read) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), uploaded)
+        .await
+        .expect("the deletion published no snapshot");
+    stop.send_replace(true);
 }

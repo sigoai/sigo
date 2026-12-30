@@ -415,6 +415,7 @@ export function PaneChrome(props: PaneChromeProps) {
         terminalId={terminalId}
         computer={() => around.space().computer || slice().location.machineName || ""}
         folder={() => slice().cwd || around.space().folder}
+        isLocal={() => around.space().isLocal}
         onViewChanges={around.files ? around.files.showChanges : null}
         onSurfaceRef={(node) => surfaceRef.set(node)}
         onFocusTerminal={focusTerminalSurface}

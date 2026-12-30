@@ -1,18 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getBot, getOutsideConversation, startCleanBotContext, stopBotTurn } from "../client.ts";
+import {
+  getBot,
+  getBotConversation,
+  startCleanBotContext,
+  stopBotTurn,
+  type BotConversationStore,
+} from "../client.ts";
 import type {
+  BotConversationTranscript,
   BotReadSnapshotPlaintext,
   OutsideConversation,
-  OutsideTranscript,
 } from "../contract.ts";
 import { botMutationPolicy, requireLiveBot, type BotActionTarget } from "./bot-actions.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 import { freshStartFailure, type FreshStart } from "./fresh-start.ts";
+import { useBotConversationContent } from "./use-bot-conversation.ts";
 
 export type OutsideWindow = BotReadSnapshotPlaintext["outsideConversations"][number];
 
-/** A Bot stream carries owner items only. Refresh the list while it is on screen, independently of that stream. */
+/** The stream of a Bot names its Outside conversations only in a snapshot. Refresh the list while it is on screen, independently of that stream. */
 export function useOutsideList(
   target: BotActionTarget,
   botId: string,
@@ -32,15 +39,19 @@ export function useOutsideList(
   return offline ? initial : list.data;
 }
 
-/** The open thread has its own read and mutation keys. Never send a command to the owner conversation. */
+/**
+ * The open thread has its own read and mutation keys, and shows through the conversation state of
+ * the Bot's page. Never send a command to the owner conversation.
+ */
 export function useOutsideConversation(
   target: BotActionTarget,
   botId: string,
+  conversation: BotConversationStore,
   outside: OutsideConversation,
   offline: boolean,
   saved: OutsideWindow | undefined,
 ): {
-  readonly transcript: OutsideTranscript | undefined;
+  readonly transcript: BotConversationTranscript | undefined;
   readonly loading: boolean;
   readonly failed: boolean;
   readonly retry: () => void;
@@ -56,11 +67,12 @@ export function useOutsideConversation(
     queryKey: key,
     enabled: !offline,
     retry: false,
-    queryFn: ({ signal }) => getOutsideConversation(rpc, botId, outside.id, signal),
+    queryFn: ({ signal }) => getBotConversation(rpc, botId, outside.id, signal),
   });
-  const transcript: OutsideTranscript | undefined = offline
+  const read: BotConversationTranscript | undefined = offline
     ? saved && { ...saved, activeTurn: null }
     : live.data;
+  const transcript = useBotConversationContent(conversation, outside.id, read);
   const active = transcript?.activeTurn;
   const refresh = () => queries.invalidateQueries({ queryKey: key });
   function requireLive() {

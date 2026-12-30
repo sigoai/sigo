@@ -70,6 +70,7 @@ vi.mock("../ui/index.ts", async () => {
   const { DegradedNotice } = await import("../ui/patterns/degraded-notice/DegradedNotice.tsx");
   const { Input } = await import("../ui/primitives/input/Input.tsx");
   const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
+  const { unreadLabel } = await import("../ui/primitives/unread-title/UnreadTitle.tsx");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
   return {
@@ -80,6 +81,7 @@ vi.mock("../ui/index.ts", async () => {
     Input,
     useColumnWidth: () => 390,
     useSheet,
+    unreadLabel,
     Icon: host("Icon"),
     Chip: host("Chip"),
     GlassIconButton: host("GlassIconButton"),
@@ -322,6 +324,36 @@ describe("BotsListScreen (IOSBotsList)", () => {
       await done;
     });
     expect(byTestId(root, "bots-notice").props.children).toBe("Iris deleted");
+    act(() => root.unmount());
+  });
+
+  it("says by the weight of its name that a conversation of the Bot is not read, with no dot", () => {
+    const root = createRoot();
+    const entry = (id: string, unread: boolean): AccountBotEntry => ({
+      environmentId: "env-mac",
+      environmentName: "MacBook",
+      online: true,
+      bot: sampleBot(id, { unread, needsYouCount: 0 }),
+    });
+    act(() =>
+      root.render(
+        <BotsListScreen
+          entries={[entry("iris", true), entry("pr", false)]}
+          now={3000}
+          status="ready"
+          onRetry={vi.fn()}
+          onOpenBot={vi.fn()}
+          onNewBot={vi.fn()}
+        />,
+      ),
+    );
+    expect(byTestId(root, "bot-row-name-iris").props.className).toContain("font-bold");
+    expect(byTestId(root, "bot-row-iris").props.accessibilityLabel).toContain("Not read");
+    expect(byTestId(root, "bot-row-name-pr").props.className).not.toContain("font-bold");
+    expect(byTestId(root, "bot-row-pr").props.accessibilityLabel).not.toContain("Not read");
+    expect(
+      root.container.queryAll((node) => String(node.props.className).includes("bg-status-done")),
+    ).toEqual([]);
     act(() => root.unmount());
   });
 

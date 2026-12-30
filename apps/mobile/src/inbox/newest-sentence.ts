@@ -1,5 +1,5 @@
 // The newest sentence of an agent, for its row on the first page (rule T3): the question while it waits, and
-// otherwise what it said last, or `Thinking` while it works and has said nothing yet.
+// otherwise what it said last, `Thinking` while it works and has said nothing yet, or `Ready`.
 import { loanLabel } from "@sigo/commands/lending";
 import type { ChatState } from "@sigo/conversations/client";
 import type { InboxEntry } from "@sigo/terminals/contract";
@@ -35,5 +35,5 @@ export function newestSentence(
   if (entry.group === "attention") return (askSummary(entry) ?? "").replace(/\s+/g, " ").trim();
   const words = lastWords(chat?.rows);
   if (entry.group === "active") return words || "Thinking";
-  return words || plainLine(entry.message ?? "");
+  return words || plainLine(entry.message ?? "") || (chat ? "Ready" : "");
 }

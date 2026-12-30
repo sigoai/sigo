@@ -1,39 +1,40 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks and Settings behind `⋯`.
-import { isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
+import {
+  GONE_CONVERSATION_NOTICE,
+  isBotFirstMessageState,
+  localTaskHome,
+} from "@sigo/bots/contract";
 import {
   decisionTarget,
   isTaskAsk,
-  unreadTasks,
   waitingAsks,
   type LocalTaskCard,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useRef, useState } from "react";
-import { Text, View, type TextInputInstance } from "react-native";
+import { View, type TextInputInstance } from "react-native";
 
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
+import { botDrafts } from "../terminal-drafts.ts";
 import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { AfterAnswer } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
+import { BotChatHome } from "./bot-chat-home.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
+import { BotChatNotice, BotChatOverlays } from "./bot-chat-overlays.tsx";
 import type { BotChatScreenProps } from "./bot-chat-props.ts";
 import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
-import { botPlace, useBotChatBar } from "./bot-chat-title.tsx";
-import type { BotBlock } from "./bot-chat-top.tsx";
-import { deleteBotFromList } from "./bot-deletions.ts";
-import { BotFirstPage } from "./bot-first-page.tsx";
-import { BotHome } from "./bot-home.tsx";
+import { botBlock } from "./bot-chat-top.tsx";
+import { BotFirstPage, BotNewConversationPage } from "./bot-first-page.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
-import { BotOutsidePage } from "./bot-outside-conversation.tsx";
 import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
-import { LivePreviewModal } from "./live-preview-sheet.tsx";
-import { LocalTaskChangesPage } from "./local-task-card.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
+import { useBotConversationPage, useShownTask } from "./use-bot-conversation-page.tsx";
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotField } from "./use-bot-field.ts";
 import { useBotHome } from "./use-bot-home.ts";
@@ -48,6 +49,10 @@ export function BotChatScreen({
   environmentId,
   environmentName,
   botName,
+  conversation,
+  conversationGone = false,
+  task: shownTask,
+  routes,
   decision,
   initialOutside,
   online = true,
@@ -66,9 +71,11 @@ export function BotChatScreen({
   onHome,
   voiceBackend,
 }: BotChatScreenProps) {
+  const aside = conversation !== undefined;
   const home = useBotHome();
-  const draftTarget = { serviceOrigin: service.origin, environmentId, botId };
-  const [taskId, setTaskId] = useState<string>();
+  const draftOf = { serviceOrigin: service.origin, environmentId, botId };
+  /** The Task that the person went to, so what it asks comes first. */
+  const [taskId, setTaskId] = useShownTask(shownTask);
   const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [outsideId, setOutsideId] = useState(initialOutside);
@@ -84,14 +91,19 @@ export function BotChatScreen({
   const conv = useBotConversation({
     ...target,
     active,
-    readingMain: !view.page && (!decision?.startsWith("routine:") || view.taken === decision),
+    requested: conversation,
+    decision,
+    reading: !view.page && (!decision?.startsWith("routine:") || view.taken === decision),
+    moveDraft: (from, to) =>
+      botDrafts.move({ ...draftOf, conversationId: from }, { ...draftOf, conversationId: to }),
+    onOpened: routes.opened,
     avoidWake: !online || quotaExhaustedProp,
     environmentName,
     now,
   });
   const live = online && conv.readOnlySource !== "snapshot";
   const { draft, setDraft, pictures, voice, forget } = useBotField({
-    bot: draftTarget,
+    bot: { ...draftOf, conversationId: conversation },
     conversation: conv,
     computerName: environmentName,
     live,
@@ -116,10 +128,8 @@ export function BotChatScreen({
   const name = listed?.name ?? botName;
   const quotaExhausted =
     quotaExhaustedProp || Boolean(conv.quotaExhausted) || bot?.status === "quota_exhausted";
-  let block: BotBlock | undefined;
-  if (quotaExhausted) block = "quota";
-  else if (listed?.runtime === "local" && !online) block = "offline";
-  else if (bot?.status === "paused") block = "paused";
+  const offline = listed?.runtime === "local" && !online;
+  const block = botBlock({ quotaExhausted, offline, paused: bot?.status === "paused" });
   const connectorCards = useConnectorCards({
     ...target,
     bot: { id: botId, name: name ?? "The Bot" },
@@ -136,7 +146,7 @@ export function BotChatScreen({
     now,
     onNotice: say,
   });
-  useReplyAnnouncements(active, liveConversation);
+  useReplyAnnouncements(active, liveConversation, conversation);
   // Model readiness stays current on its own: returning to the app refreshes discovery (ADR-0057).
   useDiscoveryRefreshOnForeground(service, environmentId);
   const codingPlanSignIn = useCodingPlanSignIn(
@@ -146,18 +156,24 @@ export function BotChatScreen({
     onOpenTerminal,
   );
 
-  const { barInset } = useBotChatBar({
+  const page = useBotConversationPage({
+    conversation,
+    conv,
+    routes,
+    botId,
     name,
-    bot: listed,
-    place: listed && botPlace({ bot: listed, environmentName, quotaExhausted, online }),
-    onMore: bot && (() => home.open({ page: "tasks" })),
+    listed,
+    place: { environmentName, quotaExhausted, online },
+    live,
+    home,
     scrolled,
+    onProblem: say,
   });
   const routines = useBotRoutinePages({
     view,
     setView,
     conv,
-    draftTarget,
+    draftTarget: draftOf,
     decision,
     home,
     live,
@@ -178,6 +194,7 @@ export function BotChatScreen({
     offline: block === "offline" ? environmentName : undefined,
   });
   const nobodyWroteYet =
+    !aside &&
     !routines.hasReports &&
     !localTasks.failed &&
     !localTasks.tasks?.length &&
@@ -194,13 +211,15 @@ export function BotChatScreen({
     localTasks,
     !online,
   );
-  const asks = waitingAsks(decisionCards, localTasks.cards, {
+  // Local Tasks belong to the Bot, and their work is told in its Main conversation.
+  const asks = waitingAsks(conv.cards, aside ? [] : localTasks.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
   });
-  const [ask] = asks;
-  const problemOfAsk = ask?.from === "bot" && problem?.cardId === ask.card.id;
+  const problemOfAsk = asks[0]?.from === "bot" && problem?.cardId === asks[0].card.id;
+
+  const notice = conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice;
 
   function write(words?: string) {
     if (words !== undefined) setDraft((current) => (current.trim() === "" ? words : current));
@@ -213,6 +232,7 @@ export function BotChatScreen({
   }
 
   function showTask(id: string) {
+    if (aside) return routes.showTask(id);
     setTaskId(id);
     if (!localTasks.cards.some((card) => card.task.id === id && isTaskAsk(card)))
       results.current?.showTask(id);
@@ -221,8 +241,10 @@ export function BotChatScreen({
   return (
     <View className="flex-1 flex-row bg-surface-canvas" testID="bot-chat-screen">
       <View className="flex-1">
-        {!bot ? (
+        {!bot || conv.loadingConversation ? (
           <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
+        ) : conv.open?.kind === "new" ? (
+          <BotNewConversationPage bot={bot} />
         ) : nobodyWroteYet ? (
           <BotFirstPage bot={bot} onPick={write} />
         ) : (
@@ -230,7 +252,12 @@ export function BotChatScreen({
             scroll={{ list, timeline, scrollProps }}
             conversation={conv}
             computerName={environmentName}
-            items={botTimelineItems(state.items, cardsById, activeTurn?.turnId, routines.reports)}
+            items={botTimelineItems(
+              state.items,
+              cardsById,
+              activeTurn?.turnId,
+              aside ? [] : routines.reports,
+            )}
             onOpenRoutine={routines.openReport}
             onChangeModel={() => home.open({ page: "model" })}
             onOpenBot={onOpenBot}
@@ -240,177 +267,152 @@ export function BotChatScreen({
             onProblem={say}
             onOpenOutside={setOutsideId}
             taskCards={
-              <>
-                <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />
-                <BotLocalTaskCards
-                  ref={results}
-                  botName={bot.name}
-                  linked={linked?.key}
-                  rows={[...taskHome.now, ...taskHome.notStarted].filter(({ id }) => !lent.has(id))}
-                  tasks={tasks}
-                  onOpenTask={openTask}
-                  onOpenPreview={(preview) => void livePreview.open(preview)}
-                  onOpenOutside={setOutsideId}
-                  onRequestChanges={(card) => {
-                    setChangesTo(card);
-                    write();
-                  }}
-                  onShowCard={(fromEnd) => timeline.scrollToFooter(fromEnd, barInset)}
-                />
-              </>
+              aside ? null : (
+                <>
+                  <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />
+                  <BotLocalTaskCards
+                    ref={results}
+                    botName={bot.name}
+                    linked={linked?.key}
+                    show={shownTask}
+                    rows={[...taskHome.now, ...taskHome.notStarted].filter(
+                      ({ id }) => !lent.has(id),
+                    )}
+                    tasks={tasks}
+                    onOpenTask={openTask}
+                    onOpenPreview={(preview) => void livePreview.open(preview)}
+                    onOpenOutside={setOutsideId}
+                    onRequestChanges={(card) => {
+                      setChangesTo(card);
+                      write();
+                    }}
+                    onShowCard={(fromEnd) => timeline.scrollToFooter(fromEnd, page.barInset)}
+                  />
+                </>
+              )
             }
           />
         )}
 
-        {linked?.notice !== undefined && (
-          <Text accessibilityLiveRegion="polite" className="px-5 pb-1.5 text-body text-fg-muted">
-            {linked.notice}
-          </Text>
-        )}
-        <BotChatComposer
-          botName={name}
-          top={
-            bot && {
-              bot,
-              target: conv.target,
-              proposal: lend.proposal,
-              askProblem: problemOfAsk ? problem.text : undefined,
-              busy: conv.answeringCardId !== null,
-              block,
-              live,
-              offline: !online,
-              environmentName,
-              queuedEvents: conv.queuedEvents ?? 0,
-              resetTimeLabel,
-              modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
-              signingIn: codingPlanSignIn.pending,
-              connectorCards,
-              now,
-              hasTerminal: localTasks.hasTerminal,
-              onAnswer: (card, answer) => {
-                setAnswered(true);
-                void answerCard(card, answer);
-              },
-              onOpenTerminal: (terminal, title) =>
-                onOpenTerminal({ environmentId, ...terminal }, title),
-              onOpenSettings: () => home.open({ page: "settings" }),
-              onOpenModel: () => home.open({ page: "model" }),
-              onOpenOutside: setOutsideId,
-              onSignIn: codingPlanSignIn.start,
-              onResume: () =>
-                void conv
-                  .updateBotAction("resume")
-                  .catch(() => say("Not resumed. Check your connection and try again.")),
-              onViewPlans,
-              onMoveBackToLocal,
-              onMoveToCloud,
+        <BotChatNotice text={notice} />
+        {!page.unknown && (
+          <BotChatComposer
+            botName={name}
+            top={
+              bot && {
+                bot,
+                target: conv.target,
+                proposal: aside ? undefined : lend.proposal,
+                askProblem: problemOfAsk ? problem.text : undefined,
+                busy: conv.answeringCardId !== null,
+                block,
+                live,
+                offline: !online,
+                environmentName,
+                queuedEvents: conv.queuedEvents ?? 0,
+                resetTimeLabel,
+                // It applies once the Bot can run.
+                modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
+                signingIn: codingPlanSignIn.pending,
+                connectorCards,
+                now,
+                hasTerminal: localTasks.hasTerminal,
+                onAnswer: (card, answer) => {
+                  setAnswered(true);
+                  void answerCard(card, answer);
+                },
+                onOpenTerminal: (terminal, title) =>
+                  onOpenTerminal({ environmentId, ...terminal }, title),
+                onOpenSettings: () => home.open({ page: "settings" }),
+                onOpenModel: () => home.open({ page: "model" }),
+                onOpenOutside: setOutsideId,
+                onSignIn: codingPlanSignIn.start,
+                onResume: () =>
+                  void conv
+                    .updateBotAction("resume")
+                    .catch(() => say("Not resumed. Check your connection and try again.")),
+                onViewPlans,
+                onMoveBackToLocal,
+                onMoveToCloud,
+              }
             }
-          }
-          asks={asks}
-          tasks={tasks}
-          inputRef={input}
-          draft={draft}
-          onDraftChange={setDraft}
-          pictures={pictures}
-          target={conv.target}
-          changesTo={changesTo}
-          onChangesTo={setChangesTo}
-          onSend={(words) => {
-            setAnswered(false);
-            void send(words);
-          }}
-          onReplyCard={(cardId, words) => {
-            setAnswered(true);
-            void replyCard(cardId, words);
-          }}
-          sending={conv.sending}
-          onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
-          stopping={conv.stopping}
-          voice={voice}
-          connecting={!quotaExhausted && online && !live}
-          problem={problemOfAsk ? undefined : problem?.text}
-          freshNotice={freshNotice.notice}
-          after={
-            answered && asks.length === 0 ? <AfterAnswer next={next} onHome={onHome} /> : undefined
-          }
-          onJump={timeline.atLatest || nobodyWroteYet ? undefined : timeline.jumpToLatest}
-        />
+            asks={asks}
+            tasks={tasks}
+            inputRef={input}
+            draft={draft}
+            onDraftChange={setDraft}
+            pictures={pictures}
+            target={conv.target}
+            changesTo={changesTo}
+            onChangesTo={setChangesTo}
+            onSend={(words) => {
+              setAnswered(false);
+              void send(words);
+            }}
+            onReplyCard={(cardId, words) => {
+              setAnswered(true);
+              void replyCard(cardId, words);
+            }}
+            sending={conv.sending}
+            onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
+            stopping={conv.stopping}
+            voice={voice}
+            connecting={!quotaExhausted && online && !live}
+            problem={problemOfAsk ? undefined : problem?.text}
+            archived={page.archived}
+            freshNotice={aside ? null : freshNotice.notice}
+            after={
+              answered && asks.length === 0 ? (
+                <AfterAnswer next={next} onHome={onHome} />
+              ) : undefined
+            }
+            onJump={
+              timeline.atLatest || nobodyWroteYet || conv.open?.kind === "new"
+                ? undefined
+                : timeline.jumpToLatest
+            }
+          />
+        )}
       </View>
 
       {bot && (
-        <BotHome
+        <BotChatHome
           home={home}
           place={{ service, environmentId, computerName: environmentName, online }}
+          conv={conv}
           bot={bot}
+          live={live}
           now={now}
-          documents={state.documents}
-          outsideConversations={state.outsideConversations}
-          onOpenRoutine={routines.openDetail}
-          outsideTarget={conv.target}
-          onOpenOutside={(id) => home.leave(() => setOutsideId(id))}
-          onTryAgain={conv.retry}
-          modelReadiness={state.modelReadiness}
-          tasks={localTasks.tasks}
           taskHome={taskHome}
-          unread={unreadTasks(localTasks, !live, environmentName)}
-          taskPlace={{
-            target: localTasks.target,
-            computer: environmentName,
-            offline: !live,
-            onTell: (words) => home.leave(() => write(words)),
-            onShowInChat: (id) => home.leave(() => showTask(id)),
-            openTerminal: (terminal, title) =>
-              localTasks.hasTerminal(terminal)
-                ? () => home.leave(() => onOpenTerminal({ environmentId, ...terminal }, title))
-                : undefined,
-            onOpenChanges: (ref) => home.leave(() => setChanges(ref)),
-            onOpenPreview: (preview) => home.leave(() => void livePreview.open(preview)),
-          }}
-          freshStart={conv.freshStart}
-          onFreshStarted={() => home.leave(freshNotice.show)}
-          onWrite={() => home.leave(() => write())}
-          onSaveDocument={conv.saveDocument}
-          onChangeLevel={(autonomyLevel) => conv.updatePolicy({ autonomyLevel })}
-          onChangeGuardrails={(guardrails) => conv.updatePolicy({ guardrails })}
-          onTogglePause={() => conv.updateBotAction(bot.status === "paused" ? "resume" : "pause")}
-          onDeleteBot={() => {
-            home.leave(onDeleted);
-            void deleteBotFromList({ environmentId, botId, name: bot.name }, () =>
-              conv.removeBot().then(forget),
-            );
-          }}
-          onOpenTerminal={(reference, title) => home.leave(() => onOpenTerminal(reference, title))}
+          onOpenRoutine={routines.openDetail}
+          onOpenOutside={setOutsideId}
+          onWrite={write}
+          onShowTask={showTask}
+          onOpenChanges={setChanges}
+          onOpenPreview={(preview) => void livePreview.open(preview)}
+          onFreshStarted={freshNotice.show}
+          onForget={forget}
+          onDeleted={() => onDeleted?.()}
+          onOpenTerminal={onOpenTerminal}
         />
       )}
-      <LivePreviewModal
-        service={service}
-        environmentId={environmentId}
-        grant={livePreview.grant}
-        onClose={livePreview.close}
-      />
       {connectorCards.sheet}
-      {bot && outsideId !== undefined && (
-        <BotOutsidePage
-          key={outsideId}
-          bot={bot}
-          target={conv.target}
-          conversations={state.outsideConversations}
-          saved={conv.savedOutside}
-          id={outsideId}
-          offline={!live}
-          computerName={environmentName}
-          now={now}
-          onBack={() => setOutsideId(undefined)}
-        />
-      )}
+      {page.sheets}
       {routines.page}
-      {changes && (
-        <LocalTaskChangesPage
-          target={localTasks.target}
-          changes={changes}
-          onClose={() => setChanges(undefined)}
-        />
-      )}
+      <BotChatOverlays
+        place={{ service, environmentId }}
+        conv={conv}
+        livePreview={livePreview}
+        outside={{
+          id: outsideId,
+          offline: !live,
+          computerName: environmentName,
+          now,
+          onBack: () => setOutsideId(undefined),
+        }}
+        changes={changes}
+        onCloseChanges={() => setChanges(undefined)}
+      />
     </View>
   );
 }

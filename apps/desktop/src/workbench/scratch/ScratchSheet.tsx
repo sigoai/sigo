@@ -89,14 +89,12 @@ export function ScratchSheet(props: ScratchSheetProps) {
             <ScratchSheetBody
               display={model.display}
               present={model.present}
-              exiting={model.exiting}
               showTerminal={model.showTerminal}
               dimmed={model.dimmed}
               statusCopy={model.statusCopy}
               statusAction={model.statusAction}
               errorNoticeVisible={model.errorNoticeVisible}
               scratchPane={model.scratchPane}
-              onSurface={(surface) => model.surfaceRef.set(surface)}
               onFocusInput={model.focusScratchInput}
               onFocusTerminal={model.focusScratchInput}
               onRetry={model.handleRetry}

@@ -15,6 +15,7 @@ import {
   questionCard,
   sampleBot,
   type FakeConversation,
+  botRoutes,
 } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
@@ -113,6 +114,7 @@ async function open(
         botId="iris"
         active
         now={2_000}
+        routes={botRoutes()}
         onOpenTerminal={vi.fn()}
         {...props}
         {...more}

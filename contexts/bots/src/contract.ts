@@ -1,5 +1,6 @@
 export {
   decisionIdSchema,
+  readConversationSearch,
   readDecisionLink,
   readDecisionSearch,
 } from "./contract/decision-link.ts";
@@ -183,41 +184,8 @@ export {
   type ConnectorDecisionAnswer,
   type ConnectorDecisionPayload,
 } from "./contract/tasks.ts";
-export {
-  ATTACHMENTS_NOT_WITH_AN_ANSWER,
-  ATTACHMENT_OVER_SIZE,
-  TOO_MANY_ATTACHMENTS,
-  attachmentParts,
-  attachmentSize,
-  cannotSeeImages,
-  copyLeft,
-  cutAttachmentName,
-  lastPictureMessage,
-  missingBytesReason,
-  missingPictureReason,
-  attachmentFact,
-  outOfSpace,
-  NOT_REMOVED,
-  removeAttachmentQuestion,
-  pictureFact,
-  pictureSize,
-  skippedAttachmentLines,
-  uploadingAttachments,
-  type BotPicture,
-  type PictureSize,
-  type SkippedAttachmentLine,
-} from "./contract/attachment-view.ts";
-export {
-  MAX_ATTACHMENT_BYTES,
-  MAX_MESSAGE_ATTACHMENTS,
-  SKIPPED_ATTACHMENT_REASONS,
-  botAttachmentSchema,
-  skippedAttachmentSchema,
-  type BotAttachment,
-  type BotAttachmentBytes,
-  type BotAttachmentKind,
-  type SkippedAttachment,
-} from "./contract/attachments.ts";
+export * from "./contract/attachment-view.ts";
+export * from "./contract/attachments.ts";
 export {
   BOT_CODING_PLANS,
   BOT_MODEL_READINESS_STATES,
@@ -319,6 +287,7 @@ export {
   type BotReadArchivePagePlaintext,
   type BotReadArchivePageRef,
   type BotReadSnapshotPlaintext,
+  type SideConversationWindow,
   type BotRuntimeTarget,
   type BotSnapshotKeyResponse,
   type BotStatus,
@@ -336,8 +305,10 @@ export {
   type GetBotRequest,
   type GetBotResponse,
   type OutsideConversation,
-  type OutsideTranscript,
-  outsideTranscriptSchema,
+  type BotConversationTranscript,
+  botConversationTranscriptSchema,
+  type BotStreamSnapshotBot,
+  botStreamSnapshotBotSchema,
   type ImportBotMigrationRequest,
   type ImportBotMigrationResponse,
   type ListBotsResponse,
@@ -390,5 +361,33 @@ export {
   type FilePatch,
 } from "./contract/review-diff.ts";
 
+export {
+  BOT_CONVERSATION_TITLE_SOURCES,
+  botConversationListSchema,
+  botConversationSummarySchema,
+  botTurnWaitSchema,
+  listBotConversationsResponseSchema,
+  mainConversationSummary,
+  sortBotConversations,
+  upsertBotConversation,
+  type BotConversationSummary,
+  type BotConversationTitleSource,
+  type BotTurnWait,
+  type ListBotConversationsResponse,
+} from "./contract/conversation-list-schemas.ts";
+export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
+export * from "./contract/conversation-cards.ts";
+export * from "./contract/conversation-copy.ts";
+export {
+  archiveBotConversationResponseSchema,
+  botConversationTargetSchema,
+  deleteBotConversationResponseSchema,
+  renameBotConversationRequestSchema,
+  type ArchiveBotConversationResponse,
+  type BotConversationTarget,
+  type DeleteBotConversationResponse,
+  type RenameBotConversationRequest,
+} from "./contract/conversation-change-schemas.ts";
+export * from "./contract/conversation-list-view.ts";
 export type { MessageSource } from "./contract/message-source.ts";
 export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

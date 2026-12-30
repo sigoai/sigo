@@ -1,9 +1,29 @@
 // A new Bot's page before the first message (IOSBotChat `first`, decision 0225): what to do now, and three ideas.
-import { BOT_IDEAS, type BotSummary } from "@sigo/bots/contract";
+import { BOT_IDEAS, newConversationCopy, type BotSummary } from "@sigo/bots/contract";
 import { Pressable, Text, View } from "react-native";
 
 import { BotAvatar } from "../ui/index.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+
+/**
+ * `New conversation` before its first message (IOSBotChat `new`, decision 0238). Nothing is stored until the message is
+ * sent, so leaving this page leaves nothing behind.
+ */
+export function BotNewConversationPage({ bot }: { readonly bot: Pick<BotSummary, "name"> }) {
+  const { heavy } = useChatLook();
+  const { title, text } = newConversationCopy(bot.name);
+  return (
+    <View
+      testID="bot-new-conversation-page"
+      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+    >
+      <Text accessibilityRole="header" className={`text-display-sm text-fg ${heavy}`}>
+        {title}
+      </Text>
+      <Text className="text-title text-fg-muted">{text}</Text>
+    </View>
+  );
+}
 
 export function BotFirstPage({
   bot,

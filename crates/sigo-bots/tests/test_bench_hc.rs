@@ -18,12 +18,22 @@ use common::{FakeActivity, open_state_with_brain, start_rpc};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
     BotAttachmentRef, BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
-    GetBotRequest, ListLocalTasksRequest, LocalTaskState, NewBotAttachment,
-    PutBotAttachmentRequest, RemoveBotAttachmentRequest, SendBotMessageRequest,
-    put_bot_attachment_request::Target, remove_bot_attachment_request,
+    GetBotConversationRequest, GetBotConversationResponse, GetBotRequest, ListLocalTasksRequest,
+    LocalTaskState, NewBotAttachment, PutBotAttachmentRequest, RemoveBotAttachmentRequest,
+    SendBotMessageRequest, put_bot_attachment_request::Target, remove_bot_attachment_request,
 };
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Step, TestBench, eventually, find_hc, isolated, processes};
+
+/// The Main conversation, whose ID is the ID of the Bot.
+async fn main_conversation(bots: &BotsServiceClient, bot_id: &str) -> GetBotConversationResponse {
+    let request = GetBotConversationRequest {
+        bot_id: bot_id.to_owned(),
+        conversation_id: bot_id.to_owned(),
+    };
+    let read = bots.get_bot_conversation(&request, RpcCallOptions::default());
+    read.await.unwrap()
+}
 
 async fn create_bot(bots: &BotsServiceClient) -> String {
     let request = CreateBotRequest {
@@ -71,6 +81,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
             text: "Resize the button".to_owned(),
             operation_id: "op".to_owned(),
             untrusted_source: String::new(),
+            opens_conversation: false,
             attachment_ids: Vec::new(),
         };
         bots.send_bot_message(&request, RpcCallOptions::default())
@@ -188,6 +199,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         text: "Resize the button".to_owned(),
         operation_id: format!("op-{bot_id}"),
         untrusted_source: String::new(),
+        opens_conversation: false,
         attachment_ids: Vec::new(),
     };
     let sent = bots.send_bot_message(&request, RpcCallOptions::default());
@@ -201,7 +213,8 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
         let read = read.await.unwrap();
         let mut cards = read.decision_cards_json.into_iter();
         let failure = cards.find(|card| card.contains("stopped before answering"));
-        let mut items = read.items.iter();
+        let main = main_conversation(&bots, &bot_id).await;
+        let mut items = main.items.iter();
         let answered =
             items.any(|it| it.kind == "assistant_message" && it.payload_json.contains("On it."));
         (answered || failure.is_some()).then_some(failure)
@@ -289,6 +302,7 @@ async fn shows_pictures(
             operation_id: text.to_owned(),
             untrusted_source: String::new(),
             attachment_ids,
+            opens_conversation: false,
         };
         // It is told once the session of the turn can be resumed.
         let mut finished = state.turns.owner_messages().subscribe();
@@ -547,6 +561,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         text: "Check the fixture".to_owned(),
                         operation_id: format!("op-{bot_id}"),
                         untrusted_source: String::new(),
+                        opens_conversation: false,
                         attachment_ids: Vec::new(),
                     },
                     RpcCallOptions::default(),
@@ -564,16 +579,18 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         )
                         .await
                         .unwrap();
+                    let main = main_conversation(&bots, &bot_id).await;
                     (bot.decision_cards_json
                         .iter()
                         .any(|card| card.contains("stopped before answering"))
-                        || bot
+                        || main
                             .items
                             .iter()
                             .any(|item| item.payload_json.contains("discard this answer")))
-                    .then_some(bot)
+                    .then_some((bot, main))
                 })
                 .await;
+                let (bot, main) = bot;
                 state.shutdown();
                 state.close().await;
                 assert!(
@@ -587,7 +604,8 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .any(|card| card.contains("discard this answer"))
                 );
                 assert!(
-                    !bot.items
+                    !main
+                        .items
                         .iter()
                         .any(|item| item.payload_json.contains("discard this answer"))
                 );
@@ -635,6 +653,7 @@ fn the_brain_replies_as_scripted() {
                     text: text.to_owned(),
                     operation_id: format!("op-{reply}"),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                     attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
@@ -642,8 +661,8 @@ fn the_brain_replies_as_scripted() {
             .await
             .unwrap();
             eventually(reply, async || {
-                let bot = get().await;
-                let mut items = bot.items.iter();
+                let main = main_conversation(&bots, &bot_id).await;
+                let mut items = main.items.iter();
                 items
                     .any(|item| {
                         item.kind == "assistant_message" && item.payload_json.contains(reply)
@@ -908,6 +927,7 @@ async fn a_removed_picture_leaves_no_session(
             operation_id: text.to_owned(),
             untrusted_source: String::new(),
             attachment_ids: attachment_ids.clone(),
+            opens_conversation: false,
         };
         let mut finished = state.turns.owner_messages().subscribe();
         let sent = bots.send_bot_message(&request, RpcCallOptions::default());

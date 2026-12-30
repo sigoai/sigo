@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -422,6 +422,7 @@ impl DeviceAccessPort for FakeAccess {
 /// Fake LinkedEnvironmentPort; tests set the linked Environment identity explicitly.
 #[derive(Default)]
 pub(crate) struct FakeLink {
+    pub(crate) reads: AtomicUsize,
     current: Mutex<Option<LinkedEnvironment>>,
 }
 
@@ -444,6 +445,7 @@ impl FakeLink {
 
 impl LinkedEnvironmentPort for FakeLink {
     fn linked_environment(&self) -> BoxFuture<'_, Option<LinkedEnvironment>> {
+        self.reads.fetch_add(1, Ordering::Relaxed);
         Box::pin(async move { self.current.lock_unpoisoned().clone() })
     }
 }

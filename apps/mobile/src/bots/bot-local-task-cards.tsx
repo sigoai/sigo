@@ -24,6 +24,7 @@ export function BotLocalTaskCards({
   ref,
   botName,
   linked,
+  show: shownTask,
   rows,
   tasks: { answer, cards, failed, retry, target },
   onOpenTask,
@@ -36,6 +37,8 @@ export function BotLocalTaskCards({
   readonly botName: string;
   /** The result that a link led to. */
   readonly linked?: string | undefined;
+  /** The Task whose result is scrolled to once it is drawn. */
+  readonly show?: { readonly id: string } | undefined;
   readonly rows: readonly LocalTaskRow[];
   readonly tasks: Pick<BotLocalTasks, "answer" | "cards" | "failed" | "retry" | "target">;
   readonly onOpenTask: (taskId: string) => void;
@@ -60,6 +63,15 @@ export function BotLocalTaskCards({
     revealed.current = linked;
     reveal(height - linkedTop);
   }, [linked, linkedTop, height]);
+
+  const shownKey = shownTask && results.find(({ task }) => task.id === shownTask.id)?.key;
+  const shownTop = shownKey === undefined ? undefined : tops.get(shownKey);
+  const shownFor = useRef<object>(undefined);
+  useEffect(() => {
+    if (!shownTask || shownTop === undefined || !height || shownFor.current === shownTask) return;
+    shownFor.current = shownTask;
+    reveal(height - shownTop);
+  }, [shownTask, shownTop, height]);
 
   useImperativeHandle(ref, () => ({
     showTask(taskId) {

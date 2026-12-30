@@ -12,8 +12,10 @@ import {
   type DeleteBotResponse,
   type GetBotDocumentResponse,
   type GetBotResponse,
-  outsideTranscriptSchema,
-  type OutsideTranscript,
+  botConversationTranscriptSchema,
+  type BotConversationTranscript,
+  botConversationListSchema,
+  type BotConversationSummary,
   type ListBotsResponse,
   type MarkBotReadResponse,
   type PutBotAttachmentRequest,
@@ -33,6 +35,7 @@ import { BotConversationError } from "./bot-conversation-protocol.ts";
 import {
   decodeAnswerDecisionCardResponse,
   decodeBotConversationItem,
+  decodeBotConversationSummary,
   decodeCreateBotResponse,
   decodeDeleteBotResponse,
   decodeGetBotDocumentResponse,
@@ -109,39 +112,20 @@ export async function getBot(
   }
 }
 
-export function getOutsideConversation(
+/** Reads one conversation of a Bot. Every kind of conversation is read by this call. */
+export async function getBotConversation(
   rpc: DaemonRpcClient,
   botId: string,
   conversationId: string,
   signal?: AbortSignal,
-): Promise<OutsideTranscript> {
-  return getTranscript("getOutsideConversation", rpc, botId, conversationId, signal);
-}
-
-export function getRoutineConversation(
-  rpc: DaemonRpcClient,
-  botId: string,
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<OutsideTranscript> {
-  return getTranscript("getRoutineConversation", rpc, botId, conversationId, signal);
-}
-
-async function getTranscript(
-  method: "getOutsideConversation" | "getRoutineConversation",
-  rpc: DaemonRpcClient,
-  botId: string,
-  conversationId: string,
-  signal?: AbortSignal,
-): Promise<OutsideTranscript> {
+): Promise<BotConversationTranscript> {
   try {
-    const request = { botId, conversationId };
-    const options = signal && { signal };
-    const reply =
-      method === "getRoutineConversation"
-        ? await rpc.unary(BotsService.method.getRoutineConversation, request, options)
-        : await rpc.unary(BotsService.method.getOutsideConversation, request, options);
-    const transcript = outsideTranscriptSchema.parse({
+    const reply = await rpc.unary(
+      BotsService.method.getBotConversation,
+      { botId, conversationId },
+      signal && { signal },
+    );
+    const transcript = botConversationTranscriptSchema.parse({
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
       activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,
@@ -155,6 +139,27 @@ async function getTranscript(
       throw new BotConversationError("invalid_response");
     }
     return transcript;
+  } catch (error) {
+    throw botConversationReadError(error);
+  }
+}
+
+/**
+ * The conversations of a Bot with its owner that a list shows: Main first, then the Side
+ * conversations by their last message, the archived ones at the end.
+ */
+export async function listBotConversations(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<readonly BotConversationSummary[]> {
+  try {
+    const reply = await rpc.unary(
+      BotsService.method.listBotConversations,
+      { botId },
+      signal && { signal },
+    );
+    return botConversationListSchema.parse(reply.conversations.map(decodeBotConversationSummary));
   } catch (error) {
     throw botConversationReadError(error);
   }
@@ -228,12 +233,18 @@ export async function sendBotMessage(
       text: request.text,
       operationId: request.operationId,
       untrustedSource: request.untrustedSource ?? "",
+      opensConversation: request.opensConversation ?? false,
       attachmentIds: [...(request.attachmentIds ?? [])],
     },
     signal && { signal },
   );
   const result = decodeSendBotMessageResponse(reply);
-  if (result.bot.id !== request.botId || result.conversationId !== request.conversationId) {
+  // A first message that was sent before under another ID is answered with the conversation that
+  // it created then, so only a message to a conversation that exists must come back from it.
+  if (
+    result.bot.id !== request.botId ||
+    (!request.opensConversation && result.conversationId !== request.conversationId)
+  ) {
     throw new BotConversationError("invalid_response");
   }
   return result;

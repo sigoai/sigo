@@ -348,19 +348,21 @@ impl TurnEngine {
             let Some(bot) = self.core.bot_store.get_bot(target_id).await? else {
                 return Err(TurnSnapshotError::BotNotFound);
             };
-            let items = self.core.bot_store.list_items(target_id).await?;
             let documents = self.load_documents(target_id, &bot).await?;
             let cards = self.core.turn_store.list_decision_cards(target_id).await?;
-            let active_turn = self.active_turn_value(target_id);
             let readiness = self.model_readiness_value(target_id).await;
 
             let mut conv = serde_json::json!({
                 "bot": bot_summary_to_json(&bot),
-                "items": items.iter().map(bot_item_to_json).collect::<Vec<_>>(),
                 "documents": documents.iter().map(bot_document_to_json).collect::<Vec<_>>(),
                 "outsideConversations": self.core.bot_store.outside_conversations(target_id).await?,
+                // Main and the Side conversations as a list shows them. `conversation_updated`
+                // follows whenever one of them changes.
+                "conversations": self.core.turn_store.owner_conversations(target_id).await?,
                 "decisionCards": cards,
-                "activeTurn": active_turn,
+                // The content of a conversation is read with `GetBotConversation`. The turns
+                // are here so that the part events that follow have a turn to change.
+                "activeTurns": self.supervisor.active_turns_value(target_id),
             });
             if let Some(r) = readiness
                 && let Some(obj) = conv.as_object_mut()
@@ -689,6 +691,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -794,6 +798,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();
@@ -952,6 +958,8 @@ impl TurnEngine {
                 }),
             );
             self.emit_bots_updated().await;
+            self.emit_conversation_updated(bot_id, &conversation_id)
+                .await;
         }
         if let Some(done) = done {
             done.cancel();

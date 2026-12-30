@@ -29,8 +29,12 @@ export function useMessageImages({
   botName,
   computerName,
   online,
+  field = place.conversationId,
 }: {
+  /** Where what is added waits for its message. */
   readonly place: AttachmentPlace;
+  /** Whose message field it is, for a conversation that is not begun: that one waits in the Main conversation. */
+  readonly field?: string | undefined;
   readonly environmentId: string;
   readonly botName: string;
   readonly computerName: string;
@@ -38,8 +42,16 @@ export function useMessageImages({
 }) {
   const { target, botId, conversationId } = place;
   const { rpc } = target;
-  const [tray] = useState(() => trayOf({ environmentId, botId }, conversationId));
+  const [{ of, tray }, setHeld] = useState(() => ({
+    of: field,
+    tray: trayOf({ environmentId, botId }, field),
+  }));
   const [problem, setProblem] = useState<string>();
+  // Another conversation stands in the same message field, which keeps its focus.
+  if (of !== field) {
+    setHeld({ of: field, tray: trayOf({ environmentId, botId }, field) });
+    setProblem(undefined);
+  }
   const waiting = useStore(tray.waiting, (value) => value);
   const { images, add: addFiles, retry } = useComposerImages(tray, BOT_ATTACHMENTS, setProblem);
   useEffect(() => {

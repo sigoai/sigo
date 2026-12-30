@@ -13,7 +13,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use sigo_types::id::{BotId, EnvironmentId, TaskId};
+use sigo_types::id::{BotId, ConversationId, EnvironmentId, TaskId};
 use sigo_types::secret::SecretBytes;
 
 use sigo_inbox::{InboxRequest, TerminalReference};
@@ -119,6 +119,8 @@ pub(crate) struct BotPushTarget {
     pub environment_id: EnvironmentId,
     pub bot_id: BotId,
     pub bot_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<ConversationId>,
     pub card_id: BotCardId,
     pub card_version: u64,
     #[serde(skip_serializing_if = "Option::is_none")]

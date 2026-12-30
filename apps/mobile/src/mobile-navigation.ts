@@ -15,6 +15,28 @@ export interface MobileBotDetail {
   readonly decision?: string | undefined;
   /** What a notification calls the Bot, for the page before the Bot is read. */
   readonly name?: string | undefined;
+  /** The conversation that this page took the place of no longer exists, and the page says so. */
+  readonly conversationGone?: boolean | undefined;
+  /** `Show in chat` of this Task was pressed. Another press is another object. */
+  readonly task?: { readonly id: string } | undefined;
+}
+
+/** The list of a Bot's conversations with its owner, above its Main conversation (rule T24). */
+export interface MobileBotConversationsDetail {
+  readonly kind: "bot-conversations";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+}
+
+/** One Side conversation of a Bot, or `New conversation` before its first message. */
+export interface MobileBotConversationDetail {
+  readonly kind: "bot-conversation";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
+  readonly decision?: string | undefined;
+  readonly name?: string | undefined;
 }
 
 export interface MobileTerminalDetail {
@@ -37,8 +59,14 @@ export type MobileExplainerDetail =
   | { readonly kind: "explainer"; readonly key: string; readonly target: MobileExplainerTarget }
   | { readonly kind: "explainer-list"; readonly key: string; readonly target?: undefined };
 
-export type MobileDetailEntry =
+/** Every page of a Bot. */
+export type MobileBotPage =
   | MobileBotDetail
+  | MobileBotConversationsDetail
+  | MobileBotConversationDetail;
+
+export type MobileDetailEntry =
+  | MobileBotPage
   | MobileTerminalDetail
   | MobileChangesDetail
   | MobileExplainerDetail;
@@ -60,21 +88,34 @@ export interface OpenBotInput {
   readonly name?: string | undefined;
 }
 
+export interface OpenBotConversationInput extends OpenBotInput {
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
+}
+
 let nextDetailKey = 0;
 
-function allocateDetailKey(
-  prefix: "bot" | "terminal" | "changes" | "explainer",
+export function allocateDetailKey(
+  prefix: "bot" | "bot-conversations" | "bot-conversation" | "terminal" | "changes" | "explainer",
   identity: string,
 ): string {
   nextDetailKey += 1;
   return `${prefix}:${nextDetailKey}:${identity}`;
 }
 
-function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
+export function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
 }
 
-function botEntry(
+export function isBotPage(entry: MobileDetailEntry | undefined): entry is MobileBotPage {
+  return (
+    entry?.kind === "bot" ||
+    entry?.kind === "bot-conversations" ||
+    entry?.kind === "bot-conversation"
+  );
+}
+
+export function botEntry(
   existing: MobileBotDetail | undefined,
   { ref, name, decision }: OpenBotInput,
 ): MobileBotDetail {
@@ -154,10 +195,6 @@ export function topMobileDetail(state: MobileNavigationState): MobileDetailEntry
   return state.stack.at(-1);
 }
 
-export function hasMobileDetail(state: MobileNavigationState): boolean {
-  return state.stack.length > 0;
-}
-
 export function selectMobileTab(state: MobileNavigationState, tab: HomeTab): MobileNavigationState {
   if (state.tab === tab) return state;
   return { ...state, tab };
@@ -207,6 +244,7 @@ export function openChangesFromHome(
   };
 }
 
+/** Any page of a Bot stays under the terminal that it opens. */
 export function openTerminalFromBot(
   state: MobileNavigationState,
   input: OpenTerminalInput,
@@ -217,7 +255,7 @@ export function openTerminalFromBot(
   const entry = terminalEntry(existingTerminal, input.link, input.title, input.place);
   return {
     tab: state.tab,
-    stack: stack.at(-1)?.kind === "bot" ? [...stack, entry] : [entry],
+    stack: isBotPage(stack.at(-1)) ? [...stack, entry] : [entry],
   };
 }
 
@@ -329,7 +367,7 @@ export function clearMobileNavigationEnvironment(
 ): MobileNavigationState {
   const next = state.stack.filter(
     (entry) =>
-      !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
+      !(isBotPage(entry) && entry.ref.environmentId === environmentId) &&
       !(entry.kind === "changes" && entry.link.environmentId === environmentId),
   );
   if (next.length === state.stack.length) return state;

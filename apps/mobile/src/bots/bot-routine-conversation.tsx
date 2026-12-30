@@ -1,4 +1,4 @@
-import { messageOutcome } from "@sigo/bots/client";
+import { messageOutcome, type BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
@@ -7,7 +7,7 @@ import {
   type BotDecisionAnswer,
   type BotMessageInput,
 } from "@sigo/bots/contract";
-import { useRoutineConversation, type BotActionTarget } from "@sigo/bots/headless";
+import { useOwnerConversation, type BotActionTarget } from "@sigo/bots/headless";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
@@ -16,7 +16,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
-import { BotDecisionCard, Button, WorkingText } from "../ui/index.ts";
+import { BotDecisionCard, Button, Skeleton, SkeletonList, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
@@ -52,10 +52,13 @@ export function BotRoutineConversation({
   answering,
   blocked,
   problem,
+  conversation,
   draftTarget,
   onChangeModel,
 }: RoutineSelection & {
   readonly target: BotActionTarget;
+  /** The conversation state of the Bot's page. This conversation shows through it. */
+  readonly conversation: BotConversationStore;
   readonly draftTarget: BotDraftTarget;
   readonly onChangeModel: () => void;
   readonly bot: { name: string; id: string };
@@ -70,19 +73,19 @@ export function BotRoutineConversation({
   readonly problem?: string | undefined;
 }) {
   const { conversationId } = hit;
-  const { transcript, send, stop } = useRoutineConversation(
+  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
     target,
     bot.id,
-    conversationId,
-    online,
-    randomUUID,
+    conversation,
+    { id: conversationId, source: "own" },
+    { online, newOperationId: randomUUID },
   );
-  const place = { ...draftTarget, conversationId };
+  const place = { ...draftTarget, conversationId, ofRoutine: true };
   const [draft, setDraft] = useBotDraft(place);
   const pictures = useBotPictures({ target, place, computerName: computer, live: online });
   const [notSent, setNotSent] = useState("");
-  const active = transcript.data?.activeTurn;
-  const items = transcript.data?.items ?? [];
+  const active = content?.activeTurn;
+  const items = content?.items ?? [];
   const withPicture = lastPictureMessage(items);
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
@@ -96,7 +99,7 @@ export function BotRoutineConversation({
   const canSend =
     online &&
     !blocked &&
-    !!transcript.data &&
+    !!content &&
     !send.isPending &&
     !pictures.waiting &&
     (words !== "" || pictures.some);
@@ -151,12 +154,19 @@ export function BotRoutineConversation({
               {reason}
             </Text>
           </Pressable>
-          {online && transcript.isPending && <WorkingText>Loading the conversation</WorkingText>}
-          {online && transcript.isError && (
-            <Button onPress={() => void transcript.refetch()}>
-              Try loading the conversation again
-            </Button>
+          {loading && (
+            <SkeletonList
+              count={3}
+              accessibilityLabel="Loading the conversation"
+              className="gap-[14px]"
+              renderItem={({ index }) => (
+                <Skeleton
+                  className={`h-[14px] rounded-[7px] ${["w-[92%]", "w-[84%]", "w-[48%]"][index]}`}
+                />
+              )}
+            />
           )}
+          {failed && <Button onPress={retry}>Try loading the conversation again</Button>}
           {items.map((item) => {
             if (item.kind === "user_message")
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (

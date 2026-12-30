@@ -18,7 +18,8 @@ use sigo_connectors::{
 };
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
-    GetBotRequest, GetBotResponse, SendBotMessageRequest, UpdateBotRequest,
+    GetBotConversationRequest, GetBotConversationResponse, GetBotRequest, GetBotResponse,
+    SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
@@ -353,6 +354,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
                 text: "File the checkout bug".to_owned(),
                 operation_id: operation_id.to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             })
             .await
@@ -367,6 +369,17 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .get_bot(&GetBotRequest {
                 bot_id: self.bot_id.to_string(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+            })
+            .await
+            .unwrap()
+    }
+
+    /// The Main conversation, whose ID is the ID of the Bot.
+    pub(crate) async fn main(&self) -> GetBotConversationResponse {
+        self.state
+            .get_bot_conversation(&GetBotConversationRequest {
+                bot_id: self.bot_id.to_string(),
+                conversation_id: self.bot_id.to_string(),
             })
             .await
             .unwrap()
@@ -424,7 +437,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     pub(crate) async fn turn_reaches(&self, turn_id: &TurnId, status: &str) {
         eventually(&format!("turn status {status}"), async || {
             (self.turn_status(turn_id).await == status
-                && self.bot().await.active_turn_json.is_empty())
+                && self.main().await.active_turn_json.is_empty())
             .then_some(())
         })
         .await;

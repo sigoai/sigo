@@ -18,7 +18,7 @@ impl LayoutController {
 
     pub(crate) fn selected_pane(&self) -> Option<PaneId> {
         self.current_client()
-            .and_then(|client| client.with_current_view(|view| view.focused_pane_id.clone()))
+            .and_then(|client| client.with_current_view(super::projection::keyboard_pane))
     }
 
     pub(crate) fn pending_text_owner(&self, responder_pane_id: &PaneId) -> Option<PaneId> {

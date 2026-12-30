@@ -146,6 +146,22 @@ describe("desktop-web-tab-pool-state", () => {
     expect(desktopBotRoute("a&b", "c d")).toBe("/?bot=a%26b&env=c+d");
   });
 
+  test("the route of a Bot names the conversation that is open, after what the sidebar row has", () => {
+    const route = desktopBotRoute("bot-1", "env-local", { conversation: "side_1" });
+    expect(route).toBe("/?bot=bot-1&env=env-local&conversation=side_1");
+    expect(parseDesktopWebRoute(route)).toEqual({
+      kind: "bot",
+      botId: "bot-1",
+      environmentId: "env-local",
+      conversation: "side_1",
+    });
+    // An ID stays the text that it is.
+    expect(parseDesktopWebRoute("/?bot=b&env=e&conversation=123")).toMatchObject({
+      conversation: "123",
+    });
+    expect(desktopBotRoute("b", "e", { outside: "group_1" })).toBe("/?bot=b&env=e&outside=group_1");
+  });
+
   test("never routes Settings pages to Web content under host: desktop", () => {
     for (const page of ["appearance", "tokens", "account", "devices", "models"]) {
       expect(parseDesktopWebRoute(`/?settings=${page}`)).toEqual({ kind: "home" });

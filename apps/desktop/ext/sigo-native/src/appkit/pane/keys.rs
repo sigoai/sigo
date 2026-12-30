@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use nsh_platform_macos::objc2::runtime::Sel;
 use nsh_platform_macos::objc2::sel;
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSResponder};
+use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags};
 use sigo_terminal_client::{
     CtrlVDecision, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, TerminalPane, keys,
 };
@@ -27,12 +27,7 @@ impl SigoPaneImeView {
         {
             return false;
         }
-        let responder: &NSResponder = self;
-        let focused = self
-            .window()
-            .and_then(|window| window.firstResponder())
-            .is_some_and(|first| std::ptr::eq(responder, &raw const *first));
-        focused && self.route_key(event)
+        self.is_first_responder() && self.route_key(event)
     }
 
     /// Runs the Sigo command of `event`, or returns `false` for program input.
@@ -46,17 +41,9 @@ impl SigoPaneImeView {
         };
         let mods = mods_from_flags(event.modifierFlags());
         let key_code = event.keyCode();
-        // While Scratch claims this terminal's input, no key may reach or change this pane.
-        let claimed = self
-            .ports()
-            .scratch()
-            .is_some_and(|port| port.claims(Some(pane.pane_id())));
-
         // Exact Shift+Escape leaves terminal input to review output (`DP-101`).
         if key_code == KEY_ESCAPE && mods == KeyMods::SHIFT {
-            if !claimed {
-                self.set_keyboard_access(&pane, KeyboardAccessMode::Output);
-            }
+            self.set_keyboard_access(&pane, KeyboardAccessMode::Output);
             return true;
         }
 
@@ -70,11 +57,7 @@ impl SigoPaneImeView {
         match route {
             TerminalKeyRoute::Terminal(command) => {
                 if !event.isARepeat() || command.repeats() {
-                    if claimed {
-                        self.run_claimed_command(&pane, command);
-                    } else {
-                        self.run_terminal_command(&pane, command, event);
-                    }
+                    self.run_terminal_command(&pane, command, event);
                 }
                 return true;
             }
@@ -87,11 +70,6 @@ impl SigoPaneImeView {
                 return true;
             }
             TerminalKeyRoute::Program | TerminalKeyRoute::Unbound => {}
-        }
-
-        // `handle_key_down` hands program input to Scratch.
-        if claimed {
-            return false;
         }
 
         // An open search takes one Escape even when the terminal has the keyboard, so that closing
@@ -141,16 +119,15 @@ impl SigoPaneImeView {
         if self.is_composing() {
             return;
         }
+        if let Some(generation) = self.capture_generation() {
+            if let Some(port) = self.ports().scratch() {
+                port.paste(generation);
+            }
+            return;
+        }
         let Some(pane) = self.terminal_pane() else {
             return;
         };
-        if self
-            .ports()
-            .scratch()
-            .is_some_and(|port| port.paste(Some(pane.pane_id())))
-        {
-            return;
-        }
         if let Some(port) = self.ports().pane() {
             port.paste(&pane);
         }
@@ -163,35 +140,9 @@ impl SigoPaneImeView {
         if action == Some(sel!(copy:)) {
             pane.has_selection()
         } else if action == Some(sel!(paste:)) {
-            !self.is_composing()
-                && (self
-                    .ports()
-                    .scratch()
-                    .is_some_and(|port| port.claims(Some(pane.pane_id())))
-                    || self.accepts_terminal_input(&pane))
+            !self.is_composing() && self.accepts_terminal_input(&pane)
         } else {
             true
-        }
-    }
-
-    /// Sends typed input to Scratch; the other commands have no target until it is ready.
-    fn run_claimed_command(&self, pane: &TerminalPane, command: TerminalKeyCommand) {
-        match command {
-            TerminalKeyCommand::Paste => self.paste_clipboard(),
-            TerminalKeyCommand::Edit(edit) => {
-                if let Ok(text) = std::str::from_utf8(edit.readline_bytes()) {
-                    let _ = self
-                        .ports()
-                        .scratch()
-                        .is_some_and(|port| port.text(Some(pane.pane_id()), text));
-                }
-            }
-            TerminalKeyCommand::Copy
-            | TerminalKeyCommand::Search
-            | TerminalKeyCommand::StepSearch(_)
-            | TerminalKeyCommand::Redraw
-            | TerminalKeyCommand::StepFont(_)
-            | TerminalKeyCommand::Scroll(_) => {}
         }
     }
 

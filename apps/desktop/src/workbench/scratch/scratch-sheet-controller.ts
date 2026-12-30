@@ -2,7 +2,6 @@ import { type Accessor, createAnimatedValue, signal } from "nsh";
 import { type ScratchSnapshot, SigoScratch } from "sigo-native";
 
 import type { ShellSignals } from "../../shell/shell-signals.ts";
-import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import {
   createScratchSheetActions,
   type ScratchSheetActionOverrides,
@@ -76,7 +75,6 @@ function createScratchSheetSignals(props: ScratchSheetProps) {
     exiting: signal(false),
     retained: signal(props.scratch()),
     localBusy: signal(false),
-    surfaceRef: signal<PaneSurfaceHandle | undefined>(undefined),
     handleHovered: signal(false),
     handleFocused: signal(false),
     slideY: createAnimatedValue(0),
@@ -170,7 +168,6 @@ export function createScratchSheetController(props: ScratchSheetProps) {
     display: shell.view.display,
     exiting: shell.exiting,
     canOpenAsPane: shell.view.canOpenAsPane,
-    surfaceRef: shell.surfaceRef,
   });
   installScratchSheetMotion({
     scratch: props.scratch,
@@ -195,14 +192,12 @@ export function createScratchSheetController(props: ScratchSheetProps) {
   installScratchSheetFocusSync({
     scratch: props.scratch,
     exiting: shell.exiting,
-    focusTerminalSurface: actions.focusTerminalSurface,
     openAsPane: actions.handleOpenAsPane,
   });
   return {
     viewport: shell.viewport,
     present: shell.present,
     exiting: shell.exiting,
-    surfaceRef: shell.surfaceRef,
     handleHovered: shell.handleHovered,
     handleFocused: shell.handleFocused,
     ...shell.view,

@@ -691,6 +691,11 @@ impl WorkbenchManager {
 
     /// Focuses `pane_id` across all mounted panes if present.
     pub fn focus_pane_if_present(&self, pane_id: &PaneId) {
+        #[cfg(target_os = "macos")]
+        crate::appkit::pane::queue_focus(crate::appkit::pane::FocusRequest::Explicit(
+            pane_id.clone(),
+        ));
+        #[cfg(not(target_os = "macos"))]
         let _ = self.inner.client.focus_pane(pane_id);
     }
 

@@ -79,7 +79,7 @@ test("a file row opens as a pane, goes into the focused terminal and opens in th
   expect(menuLabels(app)).toEqual([
     "Peek",
     "Open as pane",
-    "Open in editor",
+    "Open in default app",
     "Reveal in Finder",
     `Insert path (${TERMINAL})`,
     "Copy path",
@@ -89,7 +89,7 @@ test("a file row opens as a pane, goes into the focused terminal and opens in th
   await app.rightClick(FILE_ROW);
   await app.chooseMenuItem(`Insert path (${TERMINAL})`);
   await app.rightClick(FILE_ROW);
-  await app.chooseMenuItem("Open in editor");
+  await app.chooseMenuItem("Open in default app");
   const path = "/Users/dev/sigo/AGENTS.md";
   expect(calls.intents).toEqual([
     {
@@ -178,6 +178,6 @@ test("another folder with as many files replaces every row", async () => {
   await app.waitFor("id:files-tree-row-other/AGENTS.md");
   expect(app.shows(FILE_ROW)).toBe(false);
   await app.rightClick("id:files-tree-row-other/AGENTS.md");
-  await app.chooseMenuItem("Open in editor");
+  await app.chooseMenuItem("Open in default app");
   expect(calls.native).toEqual([["openExternally", "/Users/dev/sigo/other/AGENTS.md"]]);
 });

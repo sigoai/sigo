@@ -8,10 +8,35 @@ use sigo_types::{
 
 use crate::{App, Overheard, Question, Result};
 
+/// Which conversation a message of the owner's direct chat is for.
+#[derive(Clone, Copy)]
 pub enum DirectSource<'a> {
-    Owner,
-    Forwarded,
-    Report(&'a ConversationId),
+    /// The Main conversation.
+    Main,
+    /// A conversation that is there: the one that a quoted message came from, or that of a topic.
+    Conversation(&'a ConversationId),
+    /// The Side conversation that this message opens, unless it did so before.
+    Opens(&'a ConversationId),
+}
+
+impl<'a> DirectSource<'a> {
+    /// `None` for Main, which Bots knows.
+    pub(crate) fn conversation(self) -> Option<&'a ConversationId> {
+        match self {
+            Self::Conversation(id) | Self::Opens(id) => Some(id),
+            Self::Main => None,
+        }
+    }
+}
+
+/// What the owner wrote in the direct chat. Without words, it needs at least one file that was kept.
+pub struct DirectMessage<'a> {
+    pub operation: OperationId,
+    pub text: &'a str,
+    /// The words are somebody else's, which the owner passed on.
+    pub forwarded: bool,
+    pub attached: Attached,
+    pub source: DirectSource<'a>,
 }
 
 /// A picture or a file that arrived for a message. The message is sent after it.
@@ -27,7 +52,7 @@ pub struct ArrivedFile<'a> {
 }
 
 /// What a message brings beside its words, in the order of the message.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Attached {
     pub kept: Vec<AttachmentId>,
     pub skipped: Vec<Skipped>,
@@ -46,7 +71,7 @@ pub struct NothingArrived<'a> {
 }
 
 /// A picture or a file that did not reach the Bot.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Skipped {
     pub name: String,
     pub reason: SkipReason,
@@ -113,15 +138,12 @@ pub trait Host: GroupHost + Send + Sync {
         conversation: Option<&'a ConversationId>,
         file: ArrivedFile<'a>,
     ) -> BoxFuture<'a, std::result::Result<AttachmentId, DomainError>>;
-    /// Without words, a message needs at least one file that was kept.
+    /// Gives the Bot what its owner wrote in the direct chat.
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
-        operation: OperationId,
-        text: &'a str,
-        attached: Attached,
-        source: DirectSource<'a>,
+        message: DirectMessage<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.
     fn direct_reply<'a>(
@@ -129,6 +151,13 @@ pub trait Host: GroupHost + Send + Sync {
         bot: &'a BotId,
         turn: &'a TurnId,
     ) -> BoxFuture<'a, Result<Option<DirectReply>>>;
+    /// The conversation with the owner that a turn is in. `None` for a turn that this computer does
+    /// not have.
+    fn conversation_of<'a>(
+        &'a self,
+        bot: &'a BotId,
+        turn: &'a TurnId,
+    ) -> BoxFuture<'a, Result<Option<ConversationId>>>;
     /// Stops a turn of the direct chat or of a group. One that is over stays as it is.
     fn stop<'a>(&'a self, bot: &'a BotId, turn: &'a TurnId) -> BoxFuture<'a, Result<()>>;
     /// The turn whose failure this decision is about.

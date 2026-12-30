@@ -11,6 +11,7 @@ One pane as a card ([PaneCard.dc.html](../../../../../docs/design/PaneCard.dc.ht
 
 - **Card**: `radius-card` with `corner-squircle`, no border and no shadow. Full opacity without focus (`sigo/no-dim-unfocused-pane`). Focus shows in the surface only: `surface-pane` with focus, `surface-pane-dim` without. A lone pane uses `surface-pane`.
 - **Title row (`PaneTitleRow`, 44px)**: the name is one button with the agent icon, the name, and on the focused pane the Space (and the computer when it is not this one) and a chevron. A press focuses the pane; on the focused pane it opens the menu. The icon and name also move the pane, and the empty part of the row moves the window.
+- **Working** uses the shared `StateMark` between the agent icon and the name. It disappears during rename or resize and when the pane exits or goes offline. The title button announces the state.
 - **Tools at the right, focused pane only**: names of the tucked panes, a phone icon while a phone observes, `Only this one`, and one button for Terminal and Chat. A pane without focus has none; a red dot after its name says that it needs you.
 - **Rename**: from the menu. The field opens over the name, which keeps its place. `Enter` and blur save, `Escape` cancels.
 - **Menu (`buildPaneTitleMenu` and `popupMenu`)**: opens from the name, and from a right click or Ctrl+click anywhere in the pane, the terminal included. A terminal program that uses the mouse gets these clicks itself; with Shift they open the menu. Text in Chat and input fields keep their own Copy and Paste menu. The panes out of view come first, then Rename and the splits, the branch, Changes and Insert file, terminal ID, `More`, and last Close and End. The other tabs of the Space are in the strip above the cards.
@@ -97,7 +98,7 @@ An exited or offline pane has a quiet name (`fg-muted`), also with focus.
 
 ## Accessibility
 
-- The name is a button named `<title>, menu` with focus, and `<title>` or `<title>, needs you` without.
+- The name button announces the title, then Working when present, then menu with focus or Needs you when marked without focus.
 - Every tool has a name and a tooltip with its keys. The phone icon is an image named after the device.
 - The card is a region named after the pane.
 

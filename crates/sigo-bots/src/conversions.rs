@@ -74,6 +74,31 @@ impl From<domain::OutsideConversation> for wire::OutsideConversation {
     }
 }
 
+impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
+    fn from(value: domain::BotConversationSummary) -> Self {
+        Self {
+            id: value.id.into_inner(),
+            scope: value.scope.as_str().to_owned(),
+            title: value.title,
+            title_source: value
+                .title_source
+                .map(|source| source.as_str().to_owned())
+                .unwrap_or_default(),
+            last_message_preview: value.last_message_preview,
+            last_message_seq: value.last_message_seq,
+            read_seq: value.read_seq,
+            unread: value.unread,
+            last_activity_at: value.last_activity_at,
+            archived_at: value.archived_at,
+            waiting_turn: value.waiting_turn.map(|wait| wire::BotTurnWait {
+                turn_id: wait.turn_id.into_inner(),
+                busy_owner_conversations: wait.busy_owner_conversations,
+                busy_outside_conversations: wait.busy_outside_conversations,
+            }),
+        }
+    }
+}
+
 impl From<domain::BotDocument> for wire::BotDocument {
     fn from(value: domain::BotDocument) -> Self {
         Self {

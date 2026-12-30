@@ -12,7 +12,14 @@
 //! 5. terminal immutability;
 //! 6. one open card for each connection, and no turn that waits on a settled card;
 //! 7. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index);
-//! 8. one Routine hit has at most one conversation and one report.
+//! 8. one Routine hit has at most one conversation and one report;
+//! 9. a conversation has at most one turn that runs. Admission keeps this, and the random traces
+//!    start turns without it, so the Side boundaries check it where admission left the turns;
+//! 10. one operation creates at most one conversation;
+//! 11. a turn that waits for a slot still waits after a crash, and the line starts in the same
+//!     order: the turns of the owner first, then the others, each as they arrived. The oracle is
+//!     the machine of one conversation and knows no slots, so the random traces have no line;
+//!     the waiting boundaries check this on a fixed one.
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -33,7 +40,7 @@ use sigo_bots::{
     TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
     sorted_tool_calls, sorted_turns, step,
 };
-use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
+use sigo_bots::{BotStore, InsertBotRecord, OwnerChange, TurnStore};
 use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, ToolCallId, TurnId};
 use sigo_types::test_support::PropTier;
@@ -2139,6 +2146,7 @@ proptest! {
         }
         driver.assert_terminal_rejects_transitions().await;
         driver.assert_parity().await;
+        driver.assert_one_conversation_for_each_operation();
         for count in driver.sink.values() {
             prop_assert!(*count <= 1, "silent double execution count {}", count);
         }
@@ -2296,8 +2304,8 @@ fn attachment_files(state_dir: &std::path::Path, bot: &str) -> Vec<String> {
 #[tokio::test]
 async fn a_message_with_an_image_survives_a_crash_at_every_point() {
     use sigo_protocol::bots::v1::{
-        BotAvatar, CreateBotRequest, GetBotRequest, NewBotAttachment, PutBotAttachmentRequest,
-        SendBotMessageRequest, put_bot_attachment_request::Target,
+        BotAvatar, CreateBotRequest, GetBotConversationRequest, NewBotAttachment,
+        PutBotAttachmentRequest, SendBotMessageRequest, put_bot_attachment_request::Target,
     };
 
     let root = std::env::temp_dir().join(format!("sigo-sim-attachment-{}", Uuid::new_v4()));
@@ -2390,11 +2398,11 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
             .await
             .unwrap();
         expected += 1;
-        let read = GetBotRequest {
+        let read = GetBotConversationRequest {
             bot_id: bot.clone(),
-            protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+            conversation_id: bot.clone(),
         };
-        let items = state.get_bot(&read).await.unwrap().items;
+        let items = state.get_bot_conversation(&read).await.unwrap().items;
         let messages: Vec<_> = items
             .iter()
             .filter(|item| item.kind == "user_message")
@@ -2409,3 +2417,8 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
     assert!(completed > 0 && completed < 40, "{completed}");
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[path = "sim_turn_crash/side.rs"]
+mod side;
+#[path = "sim_turn_crash/waiting.rs"]
+mod waiting;
