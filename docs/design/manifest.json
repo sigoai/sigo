@@ -1263,6 +1263,14 @@
       "exceptions": [
         {
           "state": {
+            "status": "active",
+            "agent": "claude|codex|agy"
+          },
+          "what": "The shared Working mark appears between the agent icon and the pane name.",
+          "reason": "An agent's title can contain its own spinner. The desktop displays the stable name and draws one synchronized mark with a reduced motion alternative."
+        },
+        {
+          "state": {
             "status": "attention",
             "view": "terminal"
           },
@@ -15914,6 +15922,15 @@
       "target": {
         "component": "apps/desktop/src/ui/StateMark.tsx#StateMark"
       },
+      "exceptions": [
+        {
+          "state": {
+            "state": "working"
+          },
+          "what": "Working turns through ten braille frames and becomes a solid dot with reduced motion.",
+          "reason": "Decision 0008 gives all macOS agent marks the same three frames per second on a shared clock, independent of terminal output."
+        }
+      ],
       "status": "partial",
       "fixture": "desktop-native:apps/desktop/src/ui/DotMarks.fixture.tsx"
     },

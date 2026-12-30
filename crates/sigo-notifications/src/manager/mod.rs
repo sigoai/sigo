@@ -184,7 +184,7 @@ impl NotificationsManager {
                 if let Some(inner) = weak.upgrade() {
                     let manager = NotificationsManager { inner };
                     manager.sync_projection_baseline(projected, origin);
-                    manager.inner.wake.notify_one();
+                    // The projection version wakes the loop after all listeners return.
                 }
             }));
         }

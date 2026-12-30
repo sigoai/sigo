@@ -184,6 +184,11 @@ impl EnvironmentProjectionHub {
                         event_type,
                         terminal,
                     }) => {
+                        if let CoreEventType::Title(Some(title)) = &event_type
+                            && self.absorb_title_frame(&core_id, &terminal, seq, title)
+                        {
+                            continue;
+                        }
                         let prefetched = self
                             .apply_terminal_event(
                                 &session,
@@ -395,6 +400,38 @@ impl EnvironmentProjectionHub {
         });
     }
 
+    /// Keep the raw recovery snapshot and backfill fence current, but do not wake the
+    /// directory, Inbox or Chat for an animation frame of the same title. Labels and
+    /// status have their own events and always take the normal path.
+    fn absorb_title_frame(&self, core_id: &CoreId, terminal: &str, seq: u64, title: &str) -> bool {
+        use herdr_client::tab_label::shown_title;
+
+        let mut state = self.inner.state.lock_unpoisoned();
+        let Some(host) = state.hosts.get_mut(core_id) else {
+            return false;
+        };
+        let Some(snapshot) = &mut host.last_feed_snapshot else {
+            return false;
+        };
+        let Some(old) = snapshot
+            .terminals
+            .iter_mut()
+            .find(|t| t.address == terminal)
+        else {
+            return false;
+        };
+        if old.title != title && shown_title(&old.title) != shown_title(title) {
+            return false;
+        }
+        let Ok(id) = terminal.parse() else {
+            return false;
+        };
+        title.clone_into(&mut old.title);
+        snapshot.seq = seq;
+        host.terminal_event_seqs.insert(id, seq);
+        true
+    }
+
     pub(super) async fn apply_terminal_event(
         &self,
         session: &CoreSession,
@@ -480,8 +517,6 @@ impl EnvironmentProjectionHub {
         }
 
         // The event has no labels, so an unnamed session is read again below for its first prompt.
-        // shortcut: one `terminal.get` per spinner frame of such a session, keep the labels beside
-        // the projected terminals if that ever shows up in a profile.
         if let CoreEventType::Title(Some(title)) = &event_type
             && let cleaned = crate::terminal_directory::shown_title(title)
             && !herdr_client::tab_label::is_unnamed_session(&cleaned)

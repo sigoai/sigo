@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, state=needs / working / done / idle | desktop | partial | 0 |
+| platform=desk, state=needs / working / done / idle | desktop | partial | 1 |
 | platform=ios, state=needs / working / done / idle | ios | not-started | 0 |
 | platform=android, state=needs / working / done / idle | android | not-started | 0 |
 

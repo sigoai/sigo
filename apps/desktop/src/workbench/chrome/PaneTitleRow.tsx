@@ -13,11 +13,13 @@ import type { PaneChromeSliceVm } from "sigo-native";
 import { type LendEntry, PaneLoan, PaneTakeBack } from "../../lending/index.ts";
 import {
   AgentMark,
+  agentMarkState,
   AttentionDot,
   Button,
   Icon,
   IconButton,
   type IconName,
+  StateMark,
   Tooltip,
 } from "../../ui/index.ts";
 import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
@@ -176,6 +178,18 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   );
   const quiet = computed(() => props.pane().exited || props.offline());
   const needsYou = computed(() => !focused() && props.pane().program.agentState === "Needs you");
+  const working = computed(
+    () =>
+      !quiet() &&
+      !props.renaming() &&
+      !props.resizing() &&
+      agentMarkState(props.pane().program.agentState) === "working",
+  );
+  const nameLabel = computed(() => {
+    const name = working() ? `${props.title()}, working` : props.title();
+    if (focused()) return `${name}, menu`;
+    return needsYou() ? `${name}, needs you` : name;
+  });
   const note = computed(() => (props.resizing() ? "" : paneNote(props.pane())));
   /** What belongs to the focused pane; Resize mode has only its two ways out there. */
   const tools = computed(() => focused() && !props.resizing());
@@ -212,13 +226,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
           <NshButton
             testID={`pane-title-button-${props.paneId}`}
             class="h-[30px] min-w-0 px-2 flex-row items-center gap-2 rounded-(--radius-row) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
-            accessibilityLabel={
-              focused()
-                ? `${props.title()}, menu`
-                : needsYou()
-                  ? `${props.title()}, needs you`
-                  : props.title()
-            }
+            accessibilityLabel={nameLabel()}
             hasPopup={focused()}
             onPress={pressName}
           >
@@ -228,6 +236,11 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
               fallback={props.pane().program.isAgent ? "agent" : "shell"}
               size="md"
             />
+            {() =>
+              working() ? (
+                <StateMark testID={`pane-working-${props.paneId}`} state="working" labelled />
+              ) : null
+            }
             {() =>
               props.resizing() && !resizeWords() ? null : (
                 <Text

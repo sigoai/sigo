@@ -638,3 +638,40 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     http.stop();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn a_projection_without_registrations_reads_the_link_only_for_live_activity() {
+    use std::sync::atomic::Ordering;
+
+    let dir = temp_dir("sigo-notif-reads");
+    fs::write(dir.join("notifications.sqlite"), []).unwrap();
+    let tasks = TaskTracker::new();
+    let clock = Arc::new(FakeClock::new(UnixMs(1000)));
+    let inbox = FakeInbox::new(&dir, tasks.clone(), clock, 250);
+    let link = Arc::new(FakeLink::new());
+    inbox.emit(
+        make_terminal("t1", "working", 1, 1, 1, None, None),
+        ProjectionOrigin::Event,
+    );
+    let manager = NotificationsManager::new(
+        Config::new(&dir, tasks).with_transport_config(PushTransportConfig {
+            direct_expo: false,
+            ..PushTransportConfig::from_env()
+        }),
+        Arc::new(inbox.clone()),
+        Arc::new(FakeAccess::new()),
+        Arc::new(FakeTerminal::new()),
+        Arc::<FakeLink>::clone(&link),
+    );
+    let shutdown = CancellationToken::new();
+    let task = manager.spawn_loop(shutdown.clone());
+    wait_for(Duration::from_secs(2), || {
+        link.reads.load(Ordering::Relaxed) != 0
+    })
+    .await;
+    shutdown.cancel();
+    task.await.unwrap();
+    inbox.close().await;
+    fs::remove_dir_all(dir).unwrap();
+    assert_eq!(link.reads.load(Ordering::Relaxed), 1);
+}

@@ -1,15 +1,41 @@
 use super::Command;
 use sigo_environment_client::resolve_local_socket_endpoint;
 use sigo_platform::fs_watch::{FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope};
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::sync::mpsc;
+
+/// A healthy channel already reports its own closure. Listening to the entire
+/// daemon state tree then would process every SQLite and log change for nothing.
+pub(super) struct DirectoryWatch {
+    path: PathBuf,
+    subscription: Option<FsWatch>,
+}
+
+impl DirectoryWatch {
+    pub(super) fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            subscription: None,
+        }
+    }
+
+    pub(super) fn follow(&mut self, connected: bool, commands: &mpsc::WeakSender<Command>) {
+        if connected {
+            self.subscription = None;
+        } else if self.subscription.is_none()
+            && let Some(tx) = commands.upgrade()
+        {
+            self.subscription = spawn_state_directory_watch(&self.path, tx);
+        }
+    }
+}
 
 // A full mailbox already contains work. File notifications only prompt an observation;
 // the connection retry and failure paths independently check the service.
-pub(super) fn spawn_state_directory_watch(
-    state_dir: &Path,
-    tx: mpsc::Sender<Command>,
-) -> Option<FsWatch> {
+fn spawn_state_directory_watch(state_dir: &Path, tx: mpsc::Sender<Command>) -> Option<FsWatch> {
     let socket_path = resolve_local_socket_endpoint(state_dir)
         .ok()
         .map(|endpoint| endpoint.path);
@@ -60,4 +86,30 @@ pub(super) fn spawn_state_directory_watch(
             sink,
         )
         .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_a_disconnected_client_watches_for_daemon_readiness() {
+        let path = std::env::temp_dir().join(format!("sigo-watch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&path).unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let commands = tx.downgrade();
+        let mut watch = DirectoryWatch::new(path.clone());
+        watch.follow(true, &commands);
+        assert!(watch.subscription.is_none());
+        for _ in 0..2 {
+            watch.follow(false, &commands);
+            assert!(watch.subscription.is_some());
+            std::fs::write(path.join("daemon-health.json"), "{}").unwrap();
+            let event = tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv()).await;
+            assert!(matches!(event, Ok(Some(Command::StateDirChanged))));
+            watch.follow(true, &commands);
+            assert!(watch.subscription.is_none());
+        }
+        std::fs::remove_dir_all(path).unwrap();
+    }
 }

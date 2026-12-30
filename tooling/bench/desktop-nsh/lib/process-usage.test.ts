@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { parseProcessUsageOutput } from "./process-usage.ts";
+import { parseProcessUsageOutput, sampleProcessUsage } from "./process-usage.ts";
+
+it.runIf(process.platform === "darwin")("reports process CPU times in nanoseconds", () => {
+  const before = process.cpuUsage();
+  const sample = sampleProcessUsage([process.pid]).get(process.pid);
+  const after = process.cpuUsage();
+  if (!sample) throw new Error("Missing CPU counters for this process");
+  const microseconds = (sample.userNs + sample.systemNs) / 1_000;
+  expect(microseconds).toBeGreaterThan((before.user + before.system) * 0.95);
+  expect(microseconds).toBeLessThan((after.user + after.system) * 1.05);
+});
 
 describe("process-usage parser", () => {
   it("parses proc_pid_rusage rows and combines interrupt and package idle wakeups", () => {

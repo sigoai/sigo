@@ -224,6 +224,7 @@ impl TerminalPaneConfig {
 pub struct TerminalViewModel {
     pub pane_id: PaneId,
     pub terminal_id: TerminalId,
+    /// Display title with the agent's animation frames removed.
     pub title: String,
     pub cols: u16,
     pub rows: u16,

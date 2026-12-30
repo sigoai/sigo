@@ -26,6 +26,8 @@ impl SupervisorTask {
         if let Some(env) = next {
             self.start_streams(env);
             self.changed_connection();
+        } else if let Some(directory) = &mut self.directory_watch {
+            directory.follow(false, &self.commands);
         }
         self.publish();
     }
@@ -58,6 +60,9 @@ impl SupervisorTask {
         let Some(env) = self.environment.borrow().clone() else {
             return;
         };
+        if let Some(directory) = &mut self.directory_watch {
+            directory.follow(snapshot.connected, &self.commands);
+        }
         if snapshot.connected {
             self.connected(&snapshot);
         } else {
