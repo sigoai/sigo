@@ -12,6 +12,7 @@ mod recovery;
 mod routine;
 mod side;
 mod side_changes;
+mod slots;
 mod tools;
 mod turns;
 mod types;
@@ -96,5 +97,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
 
 #[cfg(test)]
 mod side_tests;
+#[cfg(test)]
+mod slots_tests;
 #[cfg(test)]
 mod tests;

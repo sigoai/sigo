@@ -267,7 +267,9 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
 ///   `conversation_updated`, and unread is told for each conversation (ADR-0116).
 /// - 9: The owner renames, archives and deletes a Side conversation, and the stream tells of a
 ///   deleted one with `conversation_deleted` (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 9;
+/// - 10: `BotConversationSummary.waiting_turn` names the turn of a conversation that waits for a
+///   shared slot of its Bot, and what holds those slots (ADR-0116).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 10;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

@@ -42,6 +42,7 @@ pub(crate) mod store;
 mod supervisor;
 pub(crate) mod taint;
 pub(crate) mod tools;
+mod waiting;
 
 pub use lifecycle::TurnSnapshotError;
 pub use supervisor::TurnSupervisor;

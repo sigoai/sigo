@@ -196,6 +196,8 @@ export function useBotPageConversation(
     changes: changes.actions,
     /** The open conversation is archived, and the next message in it brings it back. */
     archived: side?.summary !== undefined && side.summary.archivedAt !== null,
+    /** What the turn of the open Side conversation waits for, as long as the computer says so. */
+    waits: online ? side?.summary?.waitingTurn : undefined,
     /** Which draft the message field holds: none names the one of the Main conversation. */
     draftOf: side?.id ?? (open?.kind === "new" ? NEW_BOT_CONVERSATION : undefined),
     list: botConversationListView(list, {

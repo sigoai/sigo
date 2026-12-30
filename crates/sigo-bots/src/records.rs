@@ -99,6 +99,22 @@ pub struct BotConversationSummary {
     pub unread: bool,
     pub last_activity_at: i64,
     pub archived_at: Option<i64>,
+    /// The turn of this conversation that waits for a shared slot. A stored summary names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_turn: Option<TurnWait>,
+}
+
+/// What a turn waits for while the three slots that every conversation but Main shares are
+/// taken (ADR-0116).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnWait {
+    pub turn_id: TurnId,
+    /// How many turns hold the slots in another conversation with the owner: a Side or a Routine
+    /// conversation.
+    pub busy_owner_conversations: u32,
+    /// How many hold them in an Outside conversation.
+    pub busy_outside_conversations: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

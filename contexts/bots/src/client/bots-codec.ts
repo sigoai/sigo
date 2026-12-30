@@ -116,6 +116,7 @@ export function decodeBotConversationSummary(
     unread: proto.unread,
     lastActivityAt: proto.lastActivityAt,
     archivedAt: proto.archivedAt ?? null,
+    ...(proto.waitingTurn && { waitingTurn: proto.waitingTurn }),
   });
 }
 

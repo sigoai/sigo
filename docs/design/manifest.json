@@ -16864,11 +16864,24 @@
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|waitsTurn"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "waitsTurn"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-turn-waits.tsx#BotTurnWaits"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -16961,11 +16974,24 @@
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|waitsTurn"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotBlocks",
+      "state": {
+        "platform": "desk",
+        "block": "waitsTurn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-turn-waits.tsx#BotTurnWaits"
+      },
+      "fixture": "e2e:tooling/tests/bot-conversation-waits.spec.ts#a message that finds no free slot says what it waits for, and the line goes when its turn starts",
+      "status": "partial"
     },
     {
       "board": "DeskBotChat",
@@ -17788,7 +17814,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop"
     },
     {
       "board": "DeskBotChat",
@@ -17947,7 +17974,8 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/bot-conversation-waits.spec.ts#a message that finds no free slot says what it waits for, and the line goes when its turn starts"
     },
     {
       "board": "DeskBotChat",
