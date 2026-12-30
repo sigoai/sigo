@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:a644c1cd0f7860d1`
+- Source hash: `sha256:e37f52a5eb671a45`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -198,6 +198,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “Changes”
       - “5 files”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Model and limits”
+      - “Opus 5.6 · High”
     - a role=“menuitem” → IOSPaneMap
       - svg
       - “Other terminals”
@@ -335,6 +339,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Terminal”
 - “Changes”
 - “5 files”
+- “Model and limits”
+- “Opus 5.6 · High”
 - “Other terminals”
 - “3”
 - “Copy link”

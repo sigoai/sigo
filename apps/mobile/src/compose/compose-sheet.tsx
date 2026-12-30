@@ -1,10 +1,11 @@
-// Starting something new (board IOSCompose, decision 0234): one sentence, who does it, and where, both as last time or
-// as the list shows. Sending opens a terminal with the agent in it and leads to its chat.
+// Starting something new (board IOSCompose, decisions 0234 and 0253): one sentence, one bottom row, and an integrated
+// agent picker for model and effort (both Default until chosen). Sending opens a terminal with the agent and leads to its chat.
 import { createUploadTray } from "@sigo/bots/client";
 import { LayoutEditRefused } from "@sigo/layout/client";
+import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
@@ -28,6 +29,12 @@ import { terminalDrafts } from "../terminal-drafts.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { AgentMark, Button, Sheet, type SheetController } from "../ui/index.ts";
 import { AgentMenu, COMPOSE_AGENTS, PlaceMenu } from "./compose-menu.tsx";
+import {
+  codingPlanOfAgent,
+  composeChipLabel,
+  composeModelOptions,
+  reconcileComposeEffort,
+} from "./compose-models.ts";
 import { Chip, ChipText, Frame, Picture, Problem, Send, Tool, Words } from "./compose-parts.tsx";
 import { composePlaces, defaultPlace, type ComposePlace } from "./compose-places.ts";
 import { sendFirstMessage } from "./send-first-message.ts";
@@ -86,8 +93,14 @@ export function ComposeBody({
   const queryClient = useQueryClient();
   const last = useStore(composeChoiceStore, (state) => state);
   // Words that are there already (a search, a draft) need somebody to read them.
-  const [agent, setAgent] = useState<ComposeAgent>(
-    text.trim() !== "" && last.agent === "shell" ? "claude" : last.agent,
+  const initialAgent: ComposeAgent =
+    text.trim() !== "" && last.agent === "shell" ? "claude" : last.agent;
+  const [agent, setAgent] = useState<ComposeAgent>(initialAgent);
+  const [model, setModel] = useState<string | undefined>(
+    initialAgent === last.agent ? (last.model ?? undefined) : undefined,
+  );
+  const [effort, setEffort] = useState<string | undefined>(
+    initialAgent === last.agent ? (last.effort ?? undefined) : undefined,
   );
   const [chosen, setChosen] = useState<string>();
   const place = places.find(({ key }) => key === chosen) ?? defaultPlace(places, shown, last.place);
@@ -107,6 +120,52 @@ export function ComposeBody({
   const other = away ? places.find(({ online }) => online) : undefined;
   const ready = !starting && !offline && place?.online === true && (bare || text.trim() !== "");
 
+  const modelsConnection =
+    !offline && place?.online ? relayConnectionFor(service, place.environmentId) : undefined;
+  const [modelsQuery] = useQueries({
+    queries: [modelsConnection].flatMap((connection) =>
+      connection ? [modelAccessOverviewQueryOptions(connection.id, connection.rpc, undefined)] : [],
+    ),
+  });
+  const modelOptions = composeModelOptions(agent, modelsQuery?.data, model);
+  const chosenModel =
+    model !== undefined ? modelOptions.models.find((item) => item.value === model) : undefined;
+  const chosenEffort =
+    effort !== undefined ? modelOptions.efforts.find((item) => item.value === effort) : undefined;
+  const chipLabel = composeChipLabel({
+    bare,
+    away,
+    short,
+    modelName: chosenModel?.name,
+  });
+
+  function chooseAgent(next: ComposeAgent) {
+    if (next !== agent) {
+      setAgent(next);
+      setModel(undefined);
+      setEffort(undefined);
+    }
+    if (next === "shell" || away || offline || codingPlanOfAgent(next) === undefined) {
+      setMenu(undefined);
+    }
+  }
+
+  function choosePlace(key: string) {
+    const nextPlace = places.find((item) => item.key === key);
+    if (nextPlace?.environmentId !== place?.environmentId) {
+      setModel(undefined);
+      setEffort(undefined);
+    }
+    setChosen(key);
+    setMenu(undefined);
+  }
+
+  function chooseModel(nextModel: string | undefined) {
+    setModel(nextModel);
+    const nextOptions = composeModelOptions(agent, modelsQuery?.data, nextModel);
+    setEffort((current) => reconcileComposeEffort(current, nextOptions.efforts));
+  }
+
   async function start() {
     if (!place || !ready) return;
     setStarting(true);
@@ -120,7 +179,12 @@ export function ComposeBody({
       setFailed(startFailure(error, place.computer));
       return;
     }
-    composeChoiceStore.setState({ agent, place: place.spaceId ? place.key : null });
+    composeChoiceStore.setState({
+      agent,
+      place: place.spaceId ? place.key : null,
+      model: chosenModel?.value ?? null,
+      effort: chosenEffort?.value ?? null,
+    });
     const words = text.trim();
     if (!bare) {
       onText("");
@@ -134,6 +198,9 @@ export function ComposeBody({
         },
         text: words,
         pictures: pictures.items,
+        ...((chosenModel || chosenEffort) && {
+          settings: { model: chosenModel, effort: chosenEffort },
+        }),
       });
     }
     onStarted(reference, bare ? "Terminal" : name, {
@@ -147,24 +214,27 @@ export function ComposeBody({
       <Frame>
         <AgentMenu
           chosen={agent}
-          onChoose={(next) => {
-            setAgent(next);
-            setMenu(undefined);
-          }}
+          settings={
+            bare || away || offline
+              ? undefined
+              : {
+                  loading: modelsQuery?.isPending === true,
+                  options: modelOptions,
+                  model: chosenModel?.value,
+                  effort: chosenEffort?.value,
+                  onModel: chooseModel,
+                  onEffort: setEffort,
+                }
+          }
+          onChoose={chooseAgent}
+          onDone={() => setMenu(undefined)}
         />
       </Frame>
     );
   if (menu === "places")
     return (
       <Frame>
-        <PlaceMenu
-          places={places}
-          chosen={place?.key}
-          onChoose={(key) => {
-            setChosen(key);
-            setMenu(undefined);
-          }}
-        />
+        <PlaceMenu places={places} chosen={place?.key} onChoose={choosePlace} />
       </Frame>
     );
   return (
@@ -202,7 +272,7 @@ export function ComposeBody({
         danger={failed !== undefined && !offline && !away}
         button={
           other
-            ? { label: `Use ${other.computer}`, onPress: () => setChosen(other.key) }
+            ? { label: `Use ${other.computer}`, onPress: () => choosePlace(other.key) }
             : failed !== undefined && !offline && !away
               ? { label: "Try again", onPress: () => void start() }
               : undefined
@@ -223,12 +293,13 @@ export function ComposeBody({
       ) : (
         <View className={`flex-row items-center gap-[6px] ${large ? "flex-wrap" : ""}`}>
           <Chip
-            label={`${name}, choose who does it`}
+            label={`${chosenModel?.name ?? name}, choose who does it`}
             onPress={() => setMenu("agents")}
+            shrinks
             testID="compose-agent"
           >
             <AgentMark agent={bare ? null : agent} size={20} />
-            {!away && <ChipText>{short}</ChipText>}
+            {chipLabel !== "" && <ChipText>{chipLabel}</ChipText>}
           </Chip>
           <Chip
             label={place ? `${place.name}, choose where` : "Choose where"}

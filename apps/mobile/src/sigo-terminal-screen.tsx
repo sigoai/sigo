@@ -45,7 +45,7 @@ import {
   type TerminalDestinations,
   type TerminalViewSwitch,
 } from "./terminal-tools-menu.tsx";
-import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
+import { chatSettingsSummary, terminalToolId, type TerminalView } from "./terminal-tools.ts";
 import { ChatSettingsSheet, FormScrollView, Sheet, useSheet } from "./ui/index.ts";
 
 export function TerminalScreen({
@@ -170,13 +170,27 @@ export function TerminalScreen({
     }
   }
 
+  // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
+  const view: TerminalView = !chatAvailable ? "terminal" : chosenView;
+  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
+  const accessRefusal = refusal ?? projection.state.refusal;
+  const settings = useSheet();
+  const chat =
+    !accessRefusal && !projection.state.update && chatAvailable
+      ? chatClientFor(environment).terminal(link.reference)
+      : undefined;
+  // TerminalChat watches rows while Chat view is mounted; in Terminal view watch status/settings/limits only (`0` rows).
+  const { state: chatState } = useChat(
+    chat,
+    view === "terminal" && active && chat !== undefined ? 0 : undefined,
+  );
+
   // The words of the row that was opened stay until this phone knows the Space.
   const subtitleOf = (shown: TerminalPlace | undefined) =>
     entry?.loan
       ? loanLabel(entry.loan)
       : (spaceName ??
         terminalPlaceSubtitle(shown, link.reference.terminalId, link.reference.coreId));
-  const accessRefusal = refusal ?? projection.state.refusal;
   if (accessRefusal) {
     return (
       <View style={styles.screen}>
@@ -217,9 +231,10 @@ export function TerminalScreen({
     );
   }
 
-  // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
-  const view: TerminalView = !chatAvailable ? "terminal" : chosenView;
-  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
+  const hasSettings =
+    chatState !== undefined &&
+    (chatState.status.settings.length > 0 || chatState.status.limits !== undefined);
+  const settingsSummary = chatState ? chatSettingsSummary(chatState.status.settings) : undefined;
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
@@ -231,6 +246,12 @@ export function TerminalScreen({
           : undefined,
       open: () => onOpenChanges(viewTitle),
     },
+    ...(hasSettings && {
+      settings: {
+        summary: settingsSummary,
+        open: () => void settings.present(),
+      },
+    }),
     panes: panes.menu,
     loan,
   };
@@ -325,6 +346,9 @@ export function TerminalScreen({
     <>
       {content}
       {panes.content}
+      <Sheet controller={settings} testID="chat-settings-sheet">
+        {chatState && <ChatSettingsSheet chat={chat} state={chatState} onClose={settings.cancel} />}
+      </Sheet>
     </>
   );
 }
@@ -343,18 +367,11 @@ function TerminalChatPage({
   readonly selectView: TerminalViewSwitch["onSelect"];
   readonly destinations: TerminalDestinations;
 }) {
-  const settings = useSheet();
-  const chat = chatClientFor(page.environment).terminal(page.reference);
-  // The conversation below keeps it current.
-  const { state } = useChat(chat, undefined);
-  const hasSettings =
-    state !== undefined && (state.status.settings.length > 0 || state.status.limits !== undefined);
   const tools = useTerminalTools({
     href,
     terminalId,
     viewSwitch: { current: "chat", onSelect: selectView },
     destinations,
-    onSettings: hasSettings ? () => void settings.present() : undefined,
   });
 
   return (
@@ -367,9 +384,6 @@ function TerminalChatPage({
         tools.feedback && <View className="flex-row justify-end px-4">{tools.feedback}</View>
       )}
       {tools.sheet}
-      <Sheet controller={settings} testID="chat-settings-sheet">
-        {state && <ChatSettingsSheet chat={chat} state={state} onClose={settings.cancel} />}
-      </Sheet>
       <TerminalChat {...page} pageHeader={{ ...pageHeader, right: [tools.barItem] }} />
     </View>
   );

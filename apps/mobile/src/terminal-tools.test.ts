@@ -1,6 +1,7 @@
+import { ChatSettingSchema, createProto } from "@sigo/daemon-protocol";
 import { describe, expect, test } from "vitest";
 
-import { terminalToolOptions } from "./terminal-tools.ts";
+import { chatSettingsSummary, terminalToolOptions } from "./terminal-tools.ts";
 
 describe("Terminal More menu (IOSTerminal)", () => {
   test("keeps ID and link copy actions while the frame loads", () => {
@@ -49,5 +50,20 @@ describe("Terminal More menu (IOSTerminal)", () => {
         historyOn: false,
       }),
     ).toEqual([{ value: "copy", label: "Copy link", icon: "link-outline" }]);
+  });
+
+  test("summarizes model and effort for the Model and limits menu subtitle", () => {
+    const setting = (id: string, value: string, waiting = "") =>
+      createProto(ChatSettingSchema, { id, name: id, value, waiting });
+    expect(chatSettingsSummary([setting("model", "Opus 5.6"), setting("effort", "High")])).toBe(
+      "Opus 5.6 \u00b7 High",
+    );
+    expect(
+      chatSettingsSummary([setting("model", "Opus 5.6"), setting("effort", "High", "Medium")]),
+    ).toBe("Opus 5.6 \u00b7 Medium");
+    expect(chatSettingsSummary([setting("model", "Opus 5.6"), setting("effort", "")])).toBe(
+      "Opus 5.6",
+    );
+    expect(chatSettingsSummary([setting("model", ""), setting("effort", "")])).toBeUndefined();
   });
 });
