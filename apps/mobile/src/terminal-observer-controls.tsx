@@ -6,7 +6,7 @@ import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
 import { useTerminalTools } from "./terminal-tools-menu.tsx";
-import { terminalToolId } from "./terminal-tools.ts";
+import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
 import { Button, Tag } from "./ui/index.ts";
 
 export function useObserverControls(props: TerminalObserverProps, session: ObserverSession) {
@@ -88,10 +88,16 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     ) : undefined;
   const messageBoxHeader = draftNotice ?? retryNotice;
 
+  // Chat takes the place of the terminal and its stream: what was typed goes out first.
+  const viewSwitch = props.viewSwitch && {
+    ...props.viewSwitch,
+    onSelect: (view: TerminalView) =>
+      void session.finishHeld().then(() => props.viewSwitch?.onSelect(view)),
+  };
   const tools = useTerminalTools({
     href: link.href,
     terminalId: terminalToolId(link.reference, props.environmentState?.projection),
-    viewSwitch: unavailable || identityMismatch ? undefined : props.viewSwitch,
+    viewSwitch: unavailable || identityMismatch ? undefined : viewSwitch,
     destinations: props.destinations,
     onReadScreen: canRead ? () => void readScreen() : undefined,
     history:

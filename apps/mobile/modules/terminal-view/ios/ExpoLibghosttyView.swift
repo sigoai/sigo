@@ -18,6 +18,14 @@ private final class ObserveTerminalView: TerminalView {
     !readOnly && super.canBecomeFirstResponder
   }
 
+  /// Without the keyboard nothing finishes the line that waits.
+  var onKeyboardGone: (() -> Void)?
+
+  override func resignFirstResponder() -> Bool {
+    onKeyboardGone?()
+    return super.resignFirstResponder()
+  }
+
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     isInsideTerminal(point)
   }
@@ -42,6 +50,16 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate,
     didSet {
       session?.setTerminalReplies(allowTerminalReplies)
     }
+  }
+
+  /// Whether a shell reads the keys: at a slow connection its line then waits here until it is sent.
+  func setHoldsLines(_ holds: Bool) {
+    session?.setHoldsLines(holds)
+  }
+
+  /// Sigo's key bar sent a key, together with what waited.
+  func hostSentKey(enter: Bool) {
+    session?.hostSentKey(enter: enter)
   }
 
   /// Base font size in points. Nil uses Ghostty's default of 14. Set it before
@@ -99,6 +117,7 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate,
 
   let onModifiersUsed = EventDispatcher()
   let onInput = EventDispatcher()
+  let onHeldInput = EventDispatcher()
   let onResize = EventDispatcher()
   let onTextSelection = EventDispatcher()
   let onTerminalModes = EventDispatcher()
@@ -210,6 +229,16 @@ class ExpoLibghosttyView: ExpoView, TerminalSurfaceTextSelectionRequestDelegate,
       }
     )
     self.session = session
+    session.onHeldInput { [weak self] input in
+      DispatchQueue.main.async { [weak self] in
+        switch input {
+        case let .typed(text): self?.onHeldInput(["kind": "typed", "text": text])
+        case let .deleted(text): self?.onHeldInput(["kind": "deleted", "text": text])
+        case .release: self?.onHeldInput(["kind": "release", "text": ""])
+        }
+      }
+    }
+    terminalView.onKeyboardGone = { [weak session] in session?.releaseHeldInput() }
     // Without a controller the coordinator never builds a surface
     // ("surface rebuild skipped: missing controller").
     terminalView.controller = TerminalController.shared

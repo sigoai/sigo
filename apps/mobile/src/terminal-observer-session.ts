@@ -73,6 +73,7 @@ export function useObserverSession(props: TerminalObserverProps) {
   }, [visible, clipboardRef]);
   // Leaving the terminal (system back, swipe-back, Back to Terminals) cancels a pending paste.
   useEffect(() => () => clipboardRef.current?.cancel(), [clipboardRef]);
+  const heldText = useRef("");
   const metrics = useRef<GridMetrics | undefined>(undefined);
   const bounds = useRef<{ width: number; height: number }>(undefined);
   const waiting = useRef<((metrics: GridMetrics) => void) | undefined>(undefined);
@@ -174,6 +175,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     viewer,
     resumeState,
     clipboard: clipboardRef,
+    heldText,
     latestModes,
     draftTarget,
     link,
@@ -220,6 +222,7 @@ export function useObserverSession(props: TerminalObserverProps) {
     sendPanelKeys: (bytes) => {
       if (scrolledUp) scrollToEnd();
       sendPanelKeys(bytes);
+      void terminal.current?.hostSentKey?.(bytes.length === 1 && bytes[0] === 0x0d);
     },
   });
 
@@ -385,6 +388,8 @@ export function useObserverSession(props: TerminalObserverProps) {
     terminalTakesKeys,
     modifierKeys,
     sendKeys,
+    holdInput: terminalInput.holdInput,
+    finishHeld: terminalInput.finishHeld,
     sendDraft,
     claimSize: terminalInput.claimSize,
     startPaste: terminalClipboard.startPaste,

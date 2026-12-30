@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 
 import type { PageHeader } from "./page-header/page-header.ts";
 import { titleIn } from "./page-header/testing.ts";
+import { chooseTerminalView } from "./storage/preferences-storage.ts";
+import { visitChat } from "./terminal-chat-visit.ts";
 import { botDrafts, terminalDrafts, terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalLink } from "./terminal-link.ts";
 import {
@@ -29,6 +31,8 @@ interface MockState {
   owner: ((service: URL, environmentId: string) => Promise<object | undefined>) & Mock;
   switchTo: ((to: object) => Promise<void>) & Mock;
   projectionChatAvailable: boolean;
+  /** The computer has not answered yet. */
+  projectionLoading: boolean;
   /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
   projectionAddresses: string[] | undefined;
   observerMounts: number;
@@ -55,6 +59,7 @@ const mocks = vi.hoisted((): MockState => ({
   owner: vi.fn(async () => undefined),
   switchTo: vi.fn(async () => undefined),
   projectionChatAvailable: false,
+  projectionLoading: false,
   projectionAddresses: undefined,
   observerMounts: 0,
   observerUnmounts: 0,
@@ -261,10 +266,12 @@ vi.mock("./environment/environment-projection.ts", () => ({
             },
           },
         }
-      : { refusal: undefined },
-    terminal: mocks.projectionChatAvailable
-      ? { state: "live", program: { key: "claude", agent: true }, chatHook: true, cwd: "/repo" }
-      : { state: "live", program: { key: "shell", agent: false }, chatHook: false, cwd: "/repo" },
+      : { refusal: undefined, ...(mocks.projectionLoading && { phase: "loading" }) },
+    terminal: mocks.projectionLoading
+      ? undefined
+      : mocks.projectionChatAvailable
+        ? { state: "live", program: { key: "claude", agent: true }, chatHook: true, cwd: "/repo" }
+        : { state: "live", program: { key: "shell", agent: false }, chatHook: false, cwd: "/repo" },
     reconnectNow: vi.fn(),
   }),
 }));
@@ -346,6 +353,7 @@ beforeEach(() => {
   mocks.splitLayout = { split: false };
   mocks.pushHandler = undefined;
   mocks.projectionChatAvailable = false;
+  mocks.projectionLoading = false;
   mocks.observerMounts = 0;
   mocks.observerUnmounts = 0;
   mocks.botMounts = 0;
@@ -709,6 +717,43 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => (terminalObserver(renderer)?.props.onSpaces as () => void)());
     expect(terminalObserver(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("inbox");
+    act(() => renderer.unmount());
+  });
+
+  it("opens a terminal on the view it had last, also before the computer answers", () => {
+    const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t-view" };
+    const { renderer } = renderShell();
+    const open = () =>
+      act(() =>
+        (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
+          reference,
+          "Claude",
+        ),
+      );
+    const back = () => act(() => (terminalChat(renderer)?.props.onHome as () => void)());
+    mocks.projectionChatAvailable = true;
+
+    chooseTerminalView(reference, "chat");
+    mocks.projectionLoading = true;
+    open();
+    expect(terminalChat(renderer)).toBeDefined();
+    back();
+
+    // `Open chat` on a request shows Chat once and leaves the choice alone.
+    chooseTerminalView(reference, "terminal");
+    visitChat(reference);
+    mocks.projectionLoading = false;
+    open();
+    expect(terminalChat(renderer)).toBeDefined();
+    back();
+    open();
+    expect(terminalChat(renderer)).toBeUndefined();
+    expect(terminalObserver(renderer)).toBeDefined();
+
+    // While the computer is not read, a line that waits stays: unknown is not "no shell".
+    mocks.projectionLoading = true;
+    open();
+    expect(terminalObserver(renderer)?.props.shell).toBeUndefined();
     act(() => renderer.unmount());
   });
 

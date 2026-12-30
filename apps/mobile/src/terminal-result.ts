@@ -3,7 +3,8 @@ import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import type { InboxEntry } from "@sigo/terminals/contract";
 
-import { chooseTerminalView, terminalViewKey } from "./storage/preferences-storage.ts";
+import { terminalViewKey } from "./storage/preferences-storage.ts";
+import { visitChat } from "./terminal-chat-visit.ts";
 
 /** `change`: the chat opens its message field, to say what should be different. */
 export type ResultVerdict = "good" | "change";
@@ -16,7 +17,7 @@ const judged = createStore<{ readonly turn: string; readonly verdict: ResultVerd
 const turnOf = ({ reference, turn }: InboxEntry) => `${terminalViewKey(reference)}\n${turn}`;
 
 export function judgeResult(entry: InboxEntry, verdict: ResultVerdict): void {
-  if (verdict === "change") chooseTerminalView(entry.reference, "chat");
+  if (verdict === "change") visitChat(entry.reference);
   judged.setState({ turn: turnOf(entry), verdict }, true);
 }
 

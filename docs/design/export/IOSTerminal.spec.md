@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:a644c1cd0f7860d1`
+- Source hash: `sha256:88b8230f0d5b47b6`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / scrolledUp / select / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
+| `state` | enum | question / next / working / typing / ctrl / arrows / page2 / page3 / message / writing / draft / attach / picture / sendMenu / dictating / shell / line / tabWait / tabList / tabFolders / tabFilled / lineSent / fresh / scrolledUp / select / pinch / menu / otherDevice / reconnecting / noConnection / offline / restarted / restartedShell / opening | "question" |
 | `lendItem` | data | — | — |
 | `lentTo` | data | — | — |
 | `w` | data | — | — |
@@ -38,6 +38,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=next / working / ctrl / arrows / page2 / page3 / message / draft / attach / picture / sendMenu / dictating / shell / pinch / scrolledUp / select / opening | android | partial | 3 |
 | platform=android, state=noConnection / offline | android | partial | 0 |
 | platform=android, state=restarted / restartedShell | android | not-started | 1 |
+| platform=ios, state=line | ios | partial | 0 |
+| platform=ios, state=tabWait / tabList / tabFolders / tabFilled | ios | not-started | 1 |
+| platform=ios, state=lineSent / fresh | ios | not-started | 1 |
+| platform=android, state=line / tabWait / tabList / tabFolders / tabFilled / lineSent / fresh | android | not-started | 1 |
 
 State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export/IOSTerminal/`, 2×, not committed):
 
@@ -151,6 +155,34 @@ State screenshots (run `pnpm design:render IOSTerminal` into `docs/design/export
 | platform=android, state=restarted | light | `IOSTerminal/platform-android__state-restarted.light.png` |
 | platform=android, state=restartedShell | dark | `IOSTerminal/platform-android__state-restartedShell.dark.png` |
 | platform=android, state=restartedShell | light | `IOSTerminal/platform-android__state-restartedShell.light.png` |
+| platform=ios, state=line | dark | `IOSTerminal/platform-ios__state-line.dark.png` |
+| platform=ios, state=line | light | `IOSTerminal/platform-ios__state-line.light.png` |
+| platform=ios, state=tabWait | dark | `IOSTerminal/platform-ios__state-tabWait.dark.png` |
+| platform=ios, state=tabWait | light | `IOSTerminal/platform-ios__state-tabWait.light.png` |
+| platform=ios, state=tabList | dark | `IOSTerminal/platform-ios__state-tabList.dark.png` |
+| platform=ios, state=tabList | light | `IOSTerminal/platform-ios__state-tabList.light.png` |
+| platform=ios, state=tabFolders | dark | `IOSTerminal/platform-ios__state-tabFolders.dark.png` |
+| platform=ios, state=tabFolders | light | `IOSTerminal/platform-ios__state-tabFolders.light.png` |
+| platform=ios, state=tabFilled | dark | `IOSTerminal/platform-ios__state-tabFilled.dark.png` |
+| platform=ios, state=tabFilled | light | `IOSTerminal/platform-ios__state-tabFilled.light.png` |
+| platform=ios, state=lineSent | dark | `IOSTerminal/platform-ios__state-lineSent.dark.png` |
+| platform=ios, state=lineSent | light | `IOSTerminal/platform-ios__state-lineSent.light.png` |
+| platform=ios, state=fresh | dark | `IOSTerminal/platform-ios__state-fresh.dark.png` |
+| platform=ios, state=fresh | light | `IOSTerminal/platform-ios__state-fresh.light.png` |
+| platform=android, state=line | dark | `IOSTerminal/platform-android__state-line.dark.png` |
+| platform=android, state=line | light | `IOSTerminal/platform-android__state-line.light.png` |
+| platform=android, state=tabWait | dark | `IOSTerminal/platform-android__state-tabWait.dark.png` |
+| platform=android, state=tabWait | light | `IOSTerminal/platform-android__state-tabWait.light.png` |
+| platform=android, state=tabList | dark | `IOSTerminal/platform-android__state-tabList.dark.png` |
+| platform=android, state=tabList | light | `IOSTerminal/platform-android__state-tabList.light.png` |
+| platform=android, state=tabFolders | dark | `IOSTerminal/platform-android__state-tabFolders.dark.png` |
+| platform=android, state=tabFolders | light | `IOSTerminal/platform-android__state-tabFolders.light.png` |
+| platform=android, state=tabFilled | dark | `IOSTerminal/platform-android__state-tabFilled.dark.png` |
+| platform=android, state=tabFilled | light | `IOSTerminal/platform-android__state-tabFilled.light.png` |
+| platform=android, state=lineSent | dark | `IOSTerminal/platform-android__state-lineSent.dark.png` |
+| platform=android, state=lineSent | light | `IOSTerminal/platform-android__state-lineSent.light.png` |
+| platform=android, state=fresh | dark | `IOSTerminal/platform-android__state-fresh.dark.png` |
+| platform=android, state=fresh | light | `IOSTerminal/platform-android__state-fresh.light.png` |
 
 ## Shared components
 
@@ -255,6 +287,19 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button”
         - “{{c.key}}”
         - “{{c.text}}”
+- if `{{commands}}`
+  - div role=“group” aria-label=“Sent before”
+    - each `{{commands}}` as `c`
+      - button type=“button” “{{c}}”
+- if `{{follows}}`
+  - div role=“listbox” aria-label=“What can follow”
+    - if `{{follows.busy}}`
+      - p role=“status” “Looking on MacBook Pro…”
+    - each `{{follows.rows}}` as `f`
+      - button role=“option” aria-selected=“false” type=“button”
+        - “{{f.typed}}”
+        - “{{f.rest}}”
+        - “{{f.note}}”
 - if `{{field}}`
   - section aria-label=“Message box”
     - if `{{picture}}`
@@ -349,6 +394,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add an index to the orders table?”
 - “Back to terminal”
 - “Options”
+- “Sent before”
+- “What can follow”
+- “Looking on MacBook Pro…”
 - “Message box”
 - “Pictures”
 - “Picture 1”
@@ -376,6 +424,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer slowdown check”
 - “Metrics API”
 - “pnpm dev:web”
+- “Terminal”
 - “SIGO-13 wrap-up”
 - “SIGO-22 is merged into feat/sigo-13 as”
 - “. Now the reviews and the full check.”
@@ -407,6 +456,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spec review”
 - “SIGO-22 does what its ticket says”
 - “Both reviews found nothing that blocks the merge. I am running the full check now.”
+- “~/sigo main ❯”
+- “git pull”
+- “Already up to date.”
+- “git switch f”
+- “git switch feat/phone-input”
+- “cd apps/”
+- “~/blog main ❯”
 - “Mark as unverified”
 - “Updating the ticket”
 - “(4s)”
@@ -443,6 +499,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Still waiting for MacBook Pro”
 - “It may be asleep or have a weak connection. The terminal opens as soon as it replies.”
 - “Back to Terminals”
+- “pnpm test”
+- “pnpm dev”
+- “git log --oneline”
+- “Branch”
+- “Folder”
 - “Wait, I will test it tonight”
 - “Wait for Android and test it on a Pixel”
 - “Wait for Android. On a Pixel I will test: 1. Opening a terminal 2. Turning the screen 3. Typing Chinese names 4. The arrow keys 5. Dictation”

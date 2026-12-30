@@ -93,6 +93,17 @@ body{margin:0}
       <div role="group" aria-label="Options" style="display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 0 16px"><sc-for list="{{chips}}" as="c" hint-placeholder-count="2"><button type="button" style="{{s.chip}}"><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{c.key}}</span>{{c.text}}</button></sc-for></div>
     </sc-if>
 
+    <!-- On an empty line, the commands sent from this folder before. A tap writes one at the cursor and never runs it -->
+    <sc-if value="{{commands}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Sent before" style="display: flex; gap: 6px; overflow-x: hidden; margin: 0 -16px; padding: 0 16px"><sc-for list="{{commands}}" as="c" hint-placeholder-count="3"><button type="button" style="{{s.command}}">{{c}}</button></sc-for></div>
+    </sc-if>
+    <!-- Tab asks the computer once what can follow and lists it here. A tap writes it at the cursor and never runs it; after a folder the list goes on inside it. Writing on makes the list shorter without asking again. Only one answer is written at once, with no list -->
+    <sc-if value="{{follows}}" hint-placeholder-val="{{ false }}">
+      <div role="listbox" aria-label="What can follow" aria-busy="{{follows.busy}}" style="{{s.follows}}">
+        <sc-if value="{{follows.busy}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.follow}} margin: 0; font-family: inherit; font-size: {{body}}px; color: var(--fg-muted)">Looking on MacBook Pro…</p></sc-if>
+        <sc-for list="{{follows.rows}}" as="f" hint-placeholder-count="4"><button type="button" role="option" aria-selected="false" style="{{s.follow}}"><span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis"><span style="color: var(--fg-muted)">{{f.typed}}</span>{{f.rest}}</span><span style="flex: none; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 14px; color: var(--fg-muted)">{{f.note}}</span></button></sc-for>
+      </div>
+    </sc-if>
     <!-- The message box: a card the person opens above the key bar and closes again. The draft is on top, one row of tools under it. The terminal keeps its size and moves its last lines up, so the question stays in sight while the person answers it. Return is a new line, Send sends and closes it, and with an empty draft Send presses Enter (decision 0200) -->
     <sc-if value="{{field}}" hint-placeholder-val="{{ false }}">
       <div style="{{s.over}}"><section aria-label="Message box" style="{{s.field}}">
@@ -153,7 +164,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","select","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"lendItem":{"editor":null},"lentTo":{"editor":null},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"pane":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","line","tabWait","tabList","tabFolders","tabFilled","lineSent","fresh","scrolledUp","select","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"lendItem":{"editor":null},"lentTo":{"editor":null},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"pane":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -187,7 +198,7 @@ class Component extends DCLogic {
     const who = {
       typing: { who: 'agy', name: 'Computer slowdown check', place: 'sigo' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api' },
-      shell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo' }, restartedShell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo' }
+      shell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo' }, ...Object.fromEntries(['line', 'tabWait', 'tabList', 'tabFolders', 'tabFilled', 'lineSent', 'fresh'].map((name) => [name, { who: 'shell', name: 'Terminal', place: name === 'fresh' ? 'blog' : 'sigo' }])), restartedShell: { who: 'shell', name: 'pnpm dev:web', place: 'sigo' }
     }[state] ?? { who: 'claude', name: 'SIGO-13 wrap-up', place: 'sigo' };
 
     // What a program prints is its own: words and colors
@@ -203,7 +214,13 @@ class Component extends DCLogic {
     const ask = [L(['r', '? '], ['f', 'Mark the Android items as unverified and move on to done?']), gap, L(['f', '❯ 1  Mark as unverified']), L(['d', '  2  Wait for Android']), L(['d', '  3  Other reply…'])];
     const shell = [L(['d', 'Done in 48.2s']), L(['a', '~/sigo feat/sigo-13 ❯ '], ['f', 'git status --short'])  , L(['d', ' M GLOSSARY.md']), L(['d', ' M docs/design/IOSTerminal.dc.html']), { ...L(['a', '~/sigo feat/sigo-13 ❯ '], ['f', 'git diff --stat']), hit: true }, L(['d', ' GLOSSARY.md                 |  6 +']), L(['d', ' docs/design/IOSTerminal.dc… | 41 ++']), L(['d', ' 2 files changed']), L(['a', '~/sigo feat/sigo-13 ❯ '], ['f', 'pnpm dev:web'])  , gap, L(['g', '  VITE v7.1.3'], ['d', '  ready in 412 ms']), gap, L('  ➜  Local:   ', ['a', 'http://localhost:5173/']), L(['d', '  ➜  press h to show help'])];
     const early = [L(['d', '> Wrap up SIGO-13: merge what is left, run check, then tick acceptance.']), gap, L(['g', '● '], 'Standards review'), L(['d', '  No problems in 31 files']), gap, L(['g', '● '], 'Spec review'), L(['d', '  SIGO-22 does what its ticket says']), gap, L('Both reviews found nothing that blocks the merge. I am running the full check now.'), gap];
+    // line: the words stand at the cursor at once and wait on the phone until Return, Tab, an arrow or Ctrl. tabWait, tabList, tabFolders, tabFilled: Tab, from the question to the choice. A line that the computer has not echoed, such as a password, is never drawn ahead
+    const PS = ['a', '~/sigo main ❯ '];
+    const ran = [L(PS, ['f', 'git pull']), L(['d', 'Already up to date.']), gap], at = (words) => [...ran, L(PS, ['f', words], ['f', '▮'])];
     const frames = {
+      line: at('git switch f'), tabWait: at('git switch f'), tabList: at('git switch f'), tabFilled: at('git switch feat/phone-input '), tabFolders: at('cd apps/'),
+      lineSent: [...ran, L(PS, ['f', 'git status --short']), L(['d', ' M GLOSSARY.md']), L(['d', ' M docs/design/IOSTerminal.dc.html']), gap, L(PS, ['f', '▮'])],
+      fresh: [L(['a', '~/blog main ❯ '], ['f', '▮'])],
       next: [...wrap, ...ask.slice(0, 1), L(['d', '  Mark as unverified']), gap, L(['a', '✻ '], 'Updating the ticket', ['d', ' (4s)'])],
       working: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (1m)'])],
       restarted: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (12s)'])],
@@ -234,10 +251,12 @@ class Component extends DCLogic {
     }[state];
 
     // Who has the keyboard: the terminal, or the message box while it is open
-    const up = is('typing', 'ctrl', 'writing', 'draft');
+    const up = is('typing', 'ctrl', 'writing', 'draft', 'line', 'tabWait', 'tabList', 'tabFolders', 'tabFilled', 'lineSent', 'fresh');
+    const sent = is('lineSent') ? ['pnpm test', 'git pull', 'pnpm dev:web'] : is('fresh') ? ['pnpm dev', 'git log --oneline'] : null;
+    const follows = is('tabWait') ? { busy: true, rows: [] } : is('tabList') ? { busy: false, rows: [['f', 'eat/phone-input', 'Branch'], ['f', 'eat/tab-list', 'Branch'], ['f', 'ix/scroll-rest', 'Branch']].map(([typed, rest, note]) => ({ typed, rest, note })) } : is('tabFolders') ? { busy: false, rows: ['desktop', 'mobile', 'relay', 'web'].map((rest) => ({ typed: '', rest: rest + '/', note: 'Folder' })) } : null;
     const box = is('message', 'writing', 'draft', 'attach', 'picture', 'sendMenu', 'dictating');
     const text = is('writing', 'sendMenu') ? 'Wait, I will test it tonight' : is('dictating') ? 'Wait for Android and test it on a Pixel' : is('draft') ? 'Wait for Android. On a Pixel I will test:\n1. Opening a terminal\n2. Turning the screen\n3. Typing Chinese names\n4. The arrow keys\n5. Dictation' : '';
-    const asks = !past && !is('next', 'working', 'typing', 'shell', 'opening', 'otherDevice');
+    const asks = !past && !is('next', 'working', 'typing', 'shell', 'line', 'tabWait', 'tabList', 'tabFolders', 'tabFilled', 'lineSent', 'fresh', 'opening', 'otherDevice');
     const hint = 'Message or command';
     const enter = !up && !box;
     const MOVE = 'M12 3v18M3 12h18M9.500 5.500 12 3l2.500 2.500M9.500 18.500 12 21l2.500-2.500M5.500 9.500 3 12l2.500 2.500M18.500 9.500 21 12l-2.500 2.500';
@@ -258,6 +277,7 @@ class Component extends DCLogic {
       next: is('next'), home: false, select: is('select'),
       // `Other reply…`, the last option, is the message box
       chips: asks && !up && !box && !is('scrolledUp', 'arrows', 'select') ? [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }] : null,
+      commands: sent, follows,
       field: box, hint, line: text || hint, caret: is('writing', 'draft'), quiet: !is('dictating'), dictating: is('dictating'), listening: is('dictating') ? 'Listening…' : '',
       cannotSend: 'false', attach: is('attach'), picture: is('picture'), attachOpen: String(is('attach')), sendMenu: is('sendMenu'), sendOpen: String(is('sendMenu')),
       keyBar: is('restarted', 'restartedShell', 'select') ? null : (w > 760 ? keyPages.flat() : keyPages[pageAt]).map(keyCap),
@@ -286,6 +306,9 @@ class Component extends DCLogic {
         bottom: 'position: relative; z-index: 2; ' + (fold ? 'flex: 1; margin-top: 40px; justify-content: ' + (up ? 'flex-end' : 'center') + ';' : 'flex: none;') + ' display: flex; flex-direction: column; gap: 8px; padding: 8px 16px ' + (up ? 6 : under2) + 'px; background: var(--surface-terminal);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg);',
         chip: 'min-height: ' + (ios ? 44 : 48) + 'px; max-width: 100%; box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 14px; border: 0; border-radius: ' + (ios ? 22 : 16) + 'px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; line-height: 22px; font-weight: 500; text-align: left;',
+        follows: 'box-sizing: border-box; padding: 6px; border-radius: ' + (ios ? 26 : 20) + 'px; background: var(--surface-modal); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line);',
+        follow: "width: 100%; height: " + (ios ? 44 : 48) + "px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 14px; border: 0; border-radius: 20px; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 20px; text-align: left; white-space: pre;",
+        command: "height: " + (ios ? 44 : 48) + "px; flex: none; box-sizing: border-box; padding: 0 14px; border: 0; border-radius: " + (ios ? 22 : 16) + "px; background: var(--fill-regular); color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 20px; white-space: pre;",
         over: 'margin: -6px 0 -2px;',
         field: 'box-sizing: border-box; padding: 12px 14px 6px; border-radius: 26px; background: var(--surface-float); box-shadow: inset 0 0 0 .5px var(--line);',
         draft: 'max-height: ' + (ios ? 126 : 144) + 'px; overflow: hidden; font-size: 16px; line-height: ' + (ios ? 21 : 24) + 'px; white-space: pre-wrap; color: ' + (text ? 'var(--fg)' : 'var(--fg-muted)') + ';',

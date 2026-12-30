@@ -5,6 +5,9 @@ import Foundation
 /// A prediction is only shown on a line where the program already echoed a character as typed: password prompts and
 /// modal editors never get there. Every prediction is checked against the screen, and Enter or any other key ends the
 /// line. This type holds no clock and no surface: callers pass both in.
+///
+/// At a slow shell prompt the rest of such a line can also wait on this device (`held`), so a line takes one trip instead
+/// of one for each key. Whatever is not plain typing at the end of the line releases it.
 struct PredictedEcho {
     /// The cursor's row and what is on it.
     struct Screen {
@@ -12,6 +15,8 @@ struct PredictedEcho {
         var columns: Int
         /// The row's text left of the cursor, one character per cluster, padded with spaces up to the cursor.
         var beforeCursor: String
+        /// The row's text from the cursor on, without the blanks at its end.
+        var afterCursor = ""
     }
 
     /// What the line reads after one key, counted from where typing began.
@@ -27,6 +32,8 @@ struct PredictedEcho {
         var origin: Screen
         /// Steps not yet on screen; `echoed` comes before them.
         var pending: [Step]
+        /// Typed after `pending` and not sent.
+        var held = ""
         var echoed = ""
         var echoedRow = 0
         var echoedAt: TimeInterval = 0
@@ -35,6 +42,7 @@ struct PredictedEcho {
         /// Enter or another key was pressed: later text belongs to the next line.
         var ended = false
 
+        /// What the line reads once everything that was sent is on screen.
         var latest: String {
             pending.last?.text ?? echoed
         }
@@ -49,24 +57,41 @@ struct PredictedEcho {
     private var ahead: [Step] = []
     private var delay: TimeInterval?
     private var slow = false
+    /// Nothing but Enter came before this line. After Ctrl-R, Tab or an arrow the shell may answer every key.
+    private var afterEnter = true
+    /// Whether the program is a shell, which reads whole lines.
+    var holdsLines = false
 
     /// Text to draw at the cursor.
     private(set) var text = ""
+
+    /// Whether typed text waits on this device.
+    var isHolding: Bool {
+        line?.held.isEmpty == false
+    }
 
     /// How long an unanswered key is waited for.
     var patience: TimeInterval {
         max(Self.minimumPatience, (delay ?? 0) * 3)
     }
 
-    mutating func typed(_ typed: String, on screen: Screen, at now: TimeInterval) {
+    /// Returns whether the text waits on this device. Otherwise the caller sends it, after what waited before.
+    @discardableResult
+    mutating func typed(_ typed: String, on screen: Screen, at now: TimeInterval) -> Bool {
         guard !typed.isEmpty, typed.unicodeScalars.allSatisfy(Self.isPrintable) else {
-            end()
-            return
+            end(at: now)
+            return false
         }
         if let line, line.ended {
             ahead.append(Step(text: (ahead.last?.text ?? "") + typed, typedAt: now))
-            return
+            return false
         }
+        if let line, canHold(line, adding: typed, on: screen) {
+            self.line?.held += typed
+            updateText(on: screen)
+            return true
+        }
+        release(at: now)
         if let line, line.pending.isEmpty, !Self.reads(screen, lead: line.lead, line.echoed) {
             // Something moved the cursor since: this is a new place to type.
             self.line = nil
@@ -78,28 +103,46 @@ struct PredictedEcho {
             line?.pending.append(step)
         }
         updateText(on: screen)
+        return false
     }
 
-    mutating func deletedBackward(on screen: Screen, at now: TimeInterval) {
-        guard let line else { return }
+    /// Returns the character that was taken back before it was sent. Otherwise the caller sends the key.
+    @discardableResult
+    mutating func deletedBackward(on screen: Screen, at now: TimeInterval) -> Character? {
+        guard let line else { return nil }
+        if let last = line.held.last {
+            self.line?.held.removeLast()
+            updateText(on: screen)
+            return last
+        }
         if line.ended {
             guard let last = ahead.last, !last.text.isEmpty else {
                 ahead = []
-                return
+                return nil
             }
             ahead.append(Step(text: String(last.text.dropLast()), typedAt: now))
-            return
+            return nil
         }
         guard !line.latest.isEmpty else {
             reset()
-            return
+            return nil
         }
         self.line?.pending.append(Step(text: String(line.latest.dropLast()), typedAt: now))
         updateText(on: screen)
+        return nil
+    }
+
+    /// What waited is being sent: from now on it is late like any other key.
+    mutating func release(at now: TimeInterval) {
+        guard let line, !line.held.isEmpty else { return }
+        self.line?.pending.append(Step(text: line.latest + line.held, typedAt: now))
+        self.line?.held = ""
     }
 
     /// Enter, a control key or anything else whose effect is not known.
-    mutating func end() {
+    mutating func end(enter: Bool = false, at now: TimeInterval) {
+        release(at: now)
+        afterEnter = enter
         ahead = []
         guard let line, line.lead != nil, !line.pending.isEmpty else {
             reset()
@@ -122,7 +165,20 @@ struct PredictedEcho {
             ahead = []
             match(screen, at: now)
         }
+        // The program wrote something else: the text is not where the person sees it any more.
+        if let line, !line.held.isEmpty, !canHold(line, adding: "", on: screen) { release(at: now) }
         updateText(on: screen)
+    }
+
+    private func canHold(_ line: Line, adding typed: String, on screen: Screen) -> Bool {
+        guard holdsLines, afterEnter, slow || !line.held.isEmpty, line.settled, !line.ended,
+              Self.reads(screen, lead: line.lead, line.echoed), line.latest.hasPrefix(line.echoed)
+        else { return false }
+        let drawn = line.latest.dropFirst(line.echoed.count) + line.held + typed
+        guard Self.width(screen.beforeCursor) + Self.width(String(drawn)) < screen.columns else { return false }
+        // Text behind the cursor would stay on screen under the drawn one, unless it is a suggestion that says the same.
+        return screen.afterCursor.prefix(drawn.count + 1).allSatisfy { $0 == " " }
+            || screen.afterCursor.hasPrefix(drawn)
     }
 
     /// Gives up on keys the program did not echo. Fast typing may be far ahead of a slow connection: as long as echoes
@@ -197,10 +253,10 @@ struct PredictedEcho {
 
     private mutating func updateText(on screen: Screen) {
         text = ""
-        guard slow, let line, line.settled, line.latest.hasPrefix(line.echoed) else { return }
+        guard let line, slow || !line.held.isEmpty, line.settled, line.latest.hasPrefix(line.echoed) else { return }
         // The last column is where the program decides how to wrap: what does not fit before it waits for its echo.
         var room = screen.columns - 1 - Self.width(screen.beforeCursor)
-        text = String(line.latest.dropFirst(line.echoed.count).prefix {
+        text = String((line.latest + line.held).dropFirst(line.echoed.count).prefix {
             room -= TerminalIMEGeometry.displayWidth(of: $0)
             return room >= 0
         })

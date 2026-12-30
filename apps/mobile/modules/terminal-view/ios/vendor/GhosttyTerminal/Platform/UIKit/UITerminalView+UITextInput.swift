@@ -95,7 +95,7 @@
                 }
             #endif
 
-            preedit?.deletedBackward()
+            if preedit?.deletedBackward() == true { return }
             let delivery = TerminalHardwareKeyRouter.routeUIKit(
                 usage: usage,
                 backend: configuration.backend

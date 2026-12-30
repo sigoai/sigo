@@ -3,7 +3,7 @@
 # iOS · New (IOSCompose)
 
 - Source: [IOSCompose.dc.html](../IOSCompose.dc.html)
-- Source hash: `sha256:b1df70c61cd9a8e1`
+- Source hash: `sha256:fc75be4e29a13980`
 - Page title: Phone · New
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | "empty" |
+| `state` | enum | empty / written / agents / spaces / newSpace / browse / linux / windows / newFolder / path / folderRefused / hasSpace / opening / noAgent / dictating / starting / offline / noConnection / notSent | "empty" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 
@@ -27,6 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=ios, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | ios | partial | 1 |
 | platform=android, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | android | partial | 1 |
+| platform=ios, state=newSpace / browse / linux / windows / newFolder / path / folderRefused / hasSpace / opening | ios | not-started | 1 |
+| platform=android, state=newSpace / browse / linux / windows / newFolder / path / folderRefused / hasSpace / opening | android | not-started | 1 |
 
 State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/IOSCompose/`, 2×, not committed):
 
@@ -72,10 +74,47 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 | platform=android, state=noConnection | light | `IOSCompose/platform-android__state-noConnection.light.png` |
 | platform=android, state=notSent | dark | `IOSCompose/platform-android__state-notSent.dark.png` |
 | platform=android, state=notSent | light | `IOSCompose/platform-android__state-notSent.light.png` |
+| platform=ios, state=newSpace | dark | `IOSCompose/platform-ios__state-newSpace.dark.png` |
+| platform=ios, state=newSpace | light | `IOSCompose/platform-ios__state-newSpace.light.png` |
+| platform=ios, state=browse | dark | `IOSCompose/platform-ios__state-browse.dark.png` |
+| platform=ios, state=browse | light | `IOSCompose/platform-ios__state-browse.light.png` |
+| platform=ios, state=linux | dark | `IOSCompose/platform-ios__state-linux.dark.png` |
+| platform=ios, state=linux | light | `IOSCompose/platform-ios__state-linux.light.png` |
+| platform=ios, state=windows | dark | `IOSCompose/platform-ios__state-windows.dark.png` |
+| platform=ios, state=windows | light | `IOSCompose/platform-ios__state-windows.light.png` |
+| platform=ios, state=newFolder | dark | `IOSCompose/platform-ios__state-newFolder.dark.png` |
+| platform=ios, state=newFolder | light | `IOSCompose/platform-ios__state-newFolder.light.png` |
+| platform=ios, state=path | dark | `IOSCompose/platform-ios__state-path.dark.png` |
+| platform=ios, state=path | light | `IOSCompose/platform-ios__state-path.light.png` |
+| platform=ios, state=folderRefused | dark | `IOSCompose/platform-ios__state-folderRefused.dark.png` |
+| platform=ios, state=folderRefused | light | `IOSCompose/platform-ios__state-folderRefused.light.png` |
+| platform=ios, state=hasSpace | dark | `IOSCompose/platform-ios__state-hasSpace.dark.png` |
+| platform=ios, state=hasSpace | light | `IOSCompose/platform-ios__state-hasSpace.light.png` |
+| platform=ios, state=opening | dark | `IOSCompose/platform-ios__state-opening.dark.png` |
+| platform=ios, state=opening | light | `IOSCompose/platform-ios__state-opening.light.png` |
+| platform=android, state=newSpace | dark | `IOSCompose/platform-android__state-newSpace.dark.png` |
+| platform=android, state=newSpace | light | `IOSCompose/platform-android__state-newSpace.light.png` |
+| platform=android, state=browse | dark | `IOSCompose/platform-android__state-browse.dark.png` |
+| platform=android, state=browse | light | `IOSCompose/platform-android__state-browse.light.png` |
+| platform=android, state=linux | dark | `IOSCompose/platform-android__state-linux.dark.png` |
+| platform=android, state=linux | light | `IOSCompose/platform-android__state-linux.light.png` |
+| platform=android, state=windows | dark | `IOSCompose/platform-android__state-windows.dark.png` |
+| platform=android, state=windows | light | `IOSCompose/platform-android__state-windows.light.png` |
+| platform=android, state=newFolder | dark | `IOSCompose/platform-android__state-newFolder.dark.png` |
+| platform=android, state=newFolder | light | `IOSCompose/platform-android__state-newFolder.light.png` |
+| platform=android, state=path | dark | `IOSCompose/platform-android__state-path.dark.png` |
+| platform=android, state=path | light | `IOSCompose/platform-android__state-path.light.png` |
+| platform=android, state=folderRefused | dark | `IOSCompose/platform-android__state-folderRefused.dark.png` |
+| platform=android, state=folderRefused | light | `IOSCompose/platform-android__state-folderRefused.light.png` |
+| platform=android, state=hasSpace | dark | `IOSCompose/platform-android__state-hasSpace.dark.png` |
+| platform=android, state=hasSpace | light | `IOSCompose/platform-android__state-hasSpace.light.png` |
+| platform=android, state=opening | dark | `IOSCompose/platform-android__state-opening.dark.png` |
+| platform=android, state=opening | light | `IOSCompose/platform-android__state-opening.light.png` |
 
 ## Shared components
 
 - **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
+- **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{f.space}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{agent.who}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{m.who}}, size=22)
 - **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{m.space}}, size=20)
@@ -91,6 +130,42 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{phone}}`
   - component **PhoneTerminals**
 - section role=“dialog” aria-label=“New” aria-modal=“true”
+  - if `{{folders}}`
+    - header
+      - if `{{folders.back}}`
+        - button aria-label=“{{folders.back}}” type=“button”
+          - svg
+      - h1 “{{folders.title}}”
+      - if `{{folders.path}}` “{{folders.path}}”
+      - if `{{folders.add}}`
+        - button aria-label=“New folder” type=“button”
+          - svg
+    - if `{{folders.field}}`
+      - div role=“searchbox” aria-label=“Find a folder or type a path”
+        - svg
+        - if `{{folders.typed}}` “{{folders.typed}}”
+        - “{{folders.hint}}”
+    - each `{{folders.rows}}` as `f`
+      - if `{{f.head}}`
+        - h2 “{{f.head}}”
+      - if `{{f.name}}`
+        - button type=“button”
+          - if `{{f.icon}}`
+            - svg
+          - if `{{f.space}}`
+            - component **SpaceMark**
+          - “{{f.name}}”
+          - “{{f.note}}”
+          - if `{{f.into}}`
+            - svg
+    - if `{{folders.name}}`
+      - div role=“textbox” aria-label=“Name of the new folder”
+        - svg
+        - “{{folders.name}}”
+    - if `{{folders.said}}`
+      - p role=“status” “{{folders.said}}”
+    - if `{{folders.go}}`
+      - button type=“button” “{{folders.go}}”
   - if `{{bare}}`
     - h1 “An empty terminal”
     - p “It opens in sigo on MacBook Pro.”
@@ -144,10 +219,13 @@ Only semantic elements, control flow (if / each) and component references are ke
               - component **MarkIcon**
             - if `{{m.space}}`
               - component **SpaceMark**
+            - if `{{m.icon}}`
+              - svg
             - “{{m.name}}”
+            - if `{{m.note}}` “{{m.note}}”
             - if `{{m.on}}`
               - svg
-- if `{{writes}}`
+- if `{{keys}}`
   - each `{{kb.rows}}` as `r`
     - each `{{r.keys}}` as `k` “{{k.label}}”
 
@@ -156,6 +234,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “New”
+- “New folder”
+- “Find a folder or type a path”
+- “Name of the new folder”
 - “An empty terminal”
 - “It opens in sigo on MacBook Pro.”
 - “Screenshot”
@@ -172,6 +253,43 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M3.500 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z”
+- “M6.500 5.500h11a1.500 1.500 0 0 1 1.500 1.500v8.500H5V7a1.500 1.500 0 0 1 1.500-1.500zM3 18.500h18”
+- “M5.500 4.500h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM5.500 13h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 8h0M8 16.500h0”
+- “M6 6h12l3 7.500V17a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17v-3.500zM3 13.500h18M17 16h0”
+- “M4 11.500 12 5l8 6.500M6 10v8.500a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V10”
+- “MacBook Pro”
+- “Choose a folder on”
+- “Mac mini”
+- “Recent”
+- “Find or type a path”
+- “Back”
+- “New Space”
+- “Opening…”
+- “MacBook Pro · ~/work”
+- “Open work”
+- “vps-tokyo · /srv”
+- “Open srv”
+- “Office PC”
+- “Home folder”
+- “C:\Users\zio”
+- “C:”
+- “Windows”
+- “D:”
+- “Data”
+- “Ubuntu”
+- “WSL”
+- “Cancel”
+- “New folder”
+- “Create and open”
+- “~/work/pl”
+- “MacBook Pro · ~/work/sigo”
+- “This folder is already a Space.”
+- “Go to sigo”
+- “Documents”
+- “MacBook Pro · ~/Documents”
+- “macOS does not let Sigo look inside this folder. Allow it on MacBook Pro, or open it as it is.”
+- “Open Documents”
 - “The login button does nothing”
 - “The login button does nothing in Safari. Find out why and fix it.”
 - “in Safari”
@@ -193,5 +311,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “OpenCode”
 - “Antigravity”
 - “Pi”
-- “MacBook Pro”
-- “Mac mini”
+- “New Space…”
+- “M12 5v14M5 12h14”

@@ -65,7 +65,9 @@
             if inputHandler.hasMarkedText {
                 inputHandler.unmarkText()
             }
-            preedit?.otherKey()
+            preedit?.otherKey(
+                enter: additionalMods.isEmpty && usage == UInt16(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue)
+            )
 
             // Unmodified accessory arrows/Esc/Tab can still use the direct
             // in-memory byte path, but sticky modifiers must round-trip

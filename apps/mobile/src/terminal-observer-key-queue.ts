@@ -10,14 +10,20 @@ import {
   writable,
   type ChannelCommand,
   type DraftSubmission,
+  type HeldInput,
   type MobileTerminalResume,
   type Viewer,
 } from "./terminal-observer-surface.ts";
+
+/** Backspace, in the form in which the native view reports keys. */
+const DELETE = btoa("\u007f");
 
 export function createKeyQueue(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
   readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
+  /** Text typed at a shell prompt that waits for the rest of its line. */
+  readonly heldText: MutableRefObject<string>;
   readonly link: TerminalLink;
   /** Whether the native terminal view's keys count: not while the message box has the keyboard. */
   readonly terminalTakesKeys: boolean;
@@ -40,6 +46,7 @@ export function createKeyQueue(ctx: {
     viewer,
     resumeState,
     clipboard,
+    heldText,
     link,
     terminalTakesKeys,
     active,
@@ -75,18 +82,56 @@ export function createKeyQueue(ctx: {
     return true;
   }
 
+  /** Takes what waits, to go in front of the next key. */
+  function takeHeld(): number[] {
+    const text = heldText.current;
+    heldText.current = "";
+    return Array.from(new TextEncoder().encode(text));
+  }
+
+  function holdInput({ kind, text }: HeldInput) {
+    if (kind === "typed") {
+      heldText.current += text;
+      setLost(undefined);
+      setOtherInput(undefined);
+    } else if (kind === "release") sendHeld();
+    else if (text !== "" && heldText.current.endsWith(text))
+      heldText.current = heldText.current.slice(0, -text.length);
+    // The key bar sent the text a moment ago, so the program has to delete it.
+    else sendKeys(DELETE);
+  }
+
+  /** Sends what waits without a key: the keyboard goes away, or the program wrote something else. */
+  function sendHeld() {
+    const bytes = takeHeld();
+    const connection = viewer.current;
+    if (!bytes.length || queueReconnectInput(bytes) || !connection) return;
+    enqueueKeys(connection, bytes);
+  }
+
+  /** The page is about to close its stream, which drops what is still on its way: waits until the terminal has it. */
+  async function finishHeld() {
+    const connection = viewer.current;
+    if (heldText.current === "") return;
+    if (connection && writable(connection) && !connection.pending && !connection.keys?.length)
+      await runCommand({ kind: "data", bytes: Uint8Array.from(takeHeld()) }, undefined, true);
+    else sendHeld();
+  }
+
   /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. A drag scrolls the program also while the message box has the keyboard. */
   function sendKeys(base64: string, scroll = false) {
     const connection = viewer.current;
     if (!terminalTakesKeys && !(scroll && visible)) return;
-    const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
+    const typed = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
+    const bytes = [...takeHeld(), ...typed];
     if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
     enqueueKeys(connection, bytes);
   }
 
   /** Bytes from the key bar and arrow pad: enqueue only while actively viewing in foreground with first frame ready; drop immediately when disconnected, backgrounded, or failed. */
-  function sendPanelKeys(bytes: readonly number[]) {
+  function sendPanelKeys(key: readonly number[]) {
     const connection = viewer.current;
+    const bytes = [...takeHeld(), ...key];
     if (
       queueReconnectInput(bytes) ||
       !connection?.firstFrameReceived ||
@@ -144,6 +189,8 @@ export function createKeyQueue(ctx: {
 
   return {
     sendKeys,
+    holdInput,
+    finishHeld,
     sendPanelKeys,
     continueKeys,
     flushKeys,

@@ -45,6 +45,11 @@ struct TerminalCursorRow {
         return text + String(repeating: " ", count: max(column - PredictedEcho.width(text), 0))
     }
 
+    /// Without the blank cells at the end.
+    func textAfterCursor() -> String {
+        read(from: (column, row), to: (columns - 1, row))
+    }
+
     func contentRows() -> Int {
         guard row + 1 < rows else { return rows }
         let below = read(from: (0, row + 1), to: (columns - 1, rows - 1)).split(

@@ -40,10 +40,22 @@ const type = (text, at) => ({ kind: "type", text, at });
 const backspace = (at) => ({ kind: "delete", at });
 const other = (at) => ({ kind: "other", at });
 const screen = (text, at, row = 0) => ({ kind: "screen", text, row, at });
+const enter = (at) => ({ kind: "enter", at });
+const suggested = (text, after, at) => ({ kind: "screen", text, after, at });
 const wait = (at) => ({ kind: "wait", at });
 
 function run(...steps) {
   return JSON.parse(execFileSync(binary, { input: JSON.stringify({ steps }), encoding: "utf8" }));
+}
+
+/** What waits on this device after each step while a shell reads the keys. */
+function held(...steps) {
+  return JSON.parse(
+    execFileSync(binary, {
+      input: JSON.stringify({ steps, shell: true, held: true }),
+      encoding: "utf8",
+    }),
+  );
 }
 
 /** Whether synchronized output may begin before each chunk of output and end after it. */
@@ -218,6 +230,83 @@ test("does not take other text in another row for the typed line", () => {
 
 test("stays off when the echo is as fast as the drawing", () => {
   expect(run(type("l", 0), screen("$ l", 0.01), type("s", 0.4))).toEqual(["", "", ""]);
+});
+
+test("a shell's line waits once the first key was echoed, until Enter", () => {
+  expect(
+    held(...echoing, type("s", 0.4), type(" ", 5), type("-a", 60), enter(61), type("p", 61.1)),
+  ).toEqual(["", "", "s", "s ", "s -a", "", ""]);
+});
+
+test("what waits is drawn, also after the line was sent and until it is echoed", () => {
+  const line = [type("s", 0.4), type(" ", 0.5), enter(0.6), screen("$ ls ", 0.9)];
+  const input = JSON.stringify({ steps: [...echoing, ...line], shell: true });
+  const drawn = JSON.parse(execFileSync(binary, { input, encoding: "utf8" }));
+  expect(drawn).toEqual(["", "", "s", "s ", "s ", ""]);
+});
+
+test("keys typed before the first echo do not keep the rest of the line from waiting", () => {
+  expect(
+    held(type("g", 0), type("i", 0.1), screen("$ g", 0.3), type("t", 0.35), screen("$ gi", 0.4)),
+  ).toEqual(["", "", "", "t", "t"]);
+});
+
+test("Backspace takes back what waits, then asks the program", () => {
+  expect(held(...echoing, type("s", 0.4), backspace(0.5), backspace(0.6))).toEqual([
+    "",
+    "",
+    "s",
+    "",
+    "",
+  ]);
+});
+
+test("nothing waits at a password prompt, for a program that is not a shell, or on a fast connection", () => {
+  expect(held(type("s", 0), type("e", 0.2), screen("$ ", 0.3), type("c", 0.4))).toEqual([
+    "",
+    "",
+    "",
+    "",
+  ]);
+  expect(held(type("l", 0), screen("$ l", 0.01), type("s", 0.4))).toEqual(["", "", ""]);
+});
+
+test("after Tab or Ctrl-R every key is sent until the next Enter", () => {
+  expect(
+    held(
+      ...echoing,
+      other(0.4),
+      type("s", 0.5),
+      screen("$ ls", 0.8),
+      type("x", 0.9),
+      enter(1),
+      screen("$ ", 1.3, 1),
+      type("p", 1.4),
+      screen("$ p", 1.7, 1),
+      type("w", 1.8),
+    ),
+  ).toEqual(["", "", "", "", "", "", "", "", "", "", "w"]);
+});
+
+test("a suggestion behind the cursor may say the same, nothing else", () => {
+  const start = [type("g", 0), suggested("$ g", "it status", 0.3)];
+  expect(held(...start, type("i", 0.4), type("t", 0.5), type(" p", 0.6))).toEqual([
+    "",
+    "",
+    "i",
+    "it",
+    "",
+  ]);
+});
+
+test("sends what waits when the program writes something else or the row is full", () => {
+  expect(held(...echoing, type("s", 0.4), screen("Tests", 0.6, 4))).toEqual(["", "", "s", ""]);
+  expect(held(...echoing, type("abcdefghijklmnop", 0.4), type("q", 0.5))).toEqual([
+    "",
+    "",
+    "abcdefghijklmnop",
+    "",
+  ]);
 });
 
 test("a frame can be held around whole output", () => {

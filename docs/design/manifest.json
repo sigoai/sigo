@@ -4078,6 +4078,76 @@
       ]
     },
     {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "ios",
+        "state": "line"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/terminal-observer.tsx#TerminalObserver"
+      },
+      "fixture": "manual:verify-mobile",
+      "status": "partial"
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "ios",
+        "state": "tabWait|tabList|tabFolders|tabFilled"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "tabWait|tabList|tabFolders|tabFilled"
+          },
+          "what": "Not built: Tab lists what can follow",
+          "reason": "The computer does not answer yet what can follow."
+        }
+      ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "ios",
+        "state": "lineSent|fresh"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "lineSent|fresh"
+          },
+          "what": "Not built: the commands sent before, over the keys",
+          "reason": "Comes with the list of Tab."
+        }
+      ]
+    },
+    {
+      "board": "IOSTerminal",
+      "state": {
+        "platform": "android",
+        "state": "line|tabWait|tabList|tabFolders|tabFilled|lineSent|fresh"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "line|tabWait|tabList|tabFolders|tabFilled|lineSent|fresh"
+          },
+          "what": "Not built: a line that waits, and the list of Tab",
+          "reason": "The Android terminal view sends every key."
+        }
+      ]
+    },
+    {
       "board": "IOSChat",
       "state": {
         "platform": "ios",
@@ -4467,6 +4537,44 @@
           },
           "what": "The list of agents or Spaces takes the place of the message inside the sheet, with Back over it",
           "reason": "A menu of the system closes the keyboard, and a second sheet would cover the message."
+        }
+      ]
+    },
+    {
+      "board": "IOSCompose",
+      "state": {
+        "platform": "ios",
+        "state": "newSpace|browse|linux|windows|newFolder|path|folderRefused|hasSpace|opening"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "newSpace|browse|linux|windows|newFolder|path|folderRefused|hasSpace|opening"
+          },
+          "what": "Not built: a new Space in any folder",
+          "reason": "The computer does not list or make folders for the phone yet."
+        }
+      ]
+    },
+    {
+      "board": "IOSCompose",
+      "state": {
+        "platform": "android",
+        "state": "newSpace|browse|linux|windows|newFolder|path|folderRefused|hasSpace|opening"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started",
+      "exceptions": [
+        {
+          "state": {
+            "state": "newSpace|browse|linux|windows|newFolder|path|folderRefused|hasSpace|opening"
+          },
+          "what": "Not built: a new Space in any folder",
+          "reason": "The computer does not list or make folders for the phone yet."
         }
       ]
     },

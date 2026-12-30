@@ -199,6 +199,25 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
         preedit.onPredictedCursor(handler)
     }
 
+    /// Typed text that waits for its line to be sent, once `setHoldsLines` allows it. Called on any thread.
+    public func onHeldInput(_ handler: @escaping @Sendable (TerminalHeldInput) -> Void) {
+        preedit.onHeldInput(handler)
+    }
+
+    /// Whether a shell reads the keys.
+    public func setHoldsLines(_ holds: Bool) {
+        preedit.setHoldsLines(holds)
+    }
+
+    public func releaseHeldInput() {
+        preedit.releaseHeldInput()
+    }
+
+    /// The host sent a key by itself, after what waited.
+    public func hostSentKey(enter: Bool) {
+        preedit.hostSentKey(enter: enter)
+    }
+
     /// Rows from the top of the screen down to the cursor or the last text, whichever is lower, read after all queued
     /// output has been parsed. Nil without a surface.
     public func readContentRows(completion: @escaping @Sendable (Int?) -> Void) {
