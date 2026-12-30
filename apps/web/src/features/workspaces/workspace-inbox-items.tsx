@@ -104,6 +104,8 @@ function accessRequestActionError(
     case WORKSPACE_ERROR_CODES.ownerOnly:
     case WORKSPACE_ERROR_CODES.guestReadOnly:
       return "You no longer have permission to handle requests for this Workspace.";
+    case WORKSPACE_ERROR_CODES.larkVerificationRequired:
+      return `Ask ${requesterName} to verify with Lark before approving this request.`;
     case WORKSPACE_ERROR_CODES.joinLimitReached:
       return `${requesterName} needs to upgrade to join as a Member.`;
     default:
@@ -125,6 +127,8 @@ function isStaleAccessRequestError(error: unknown): boolean {
 
 function invitationActionError(error: unknown, action: "join" | "decline"): string {
   switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.larkVerificationRequired:
+      return "Open the invitation link to verify with Lark before joining.";
     case WORKSPACE_ERROR_CODES.joinLimitReached:
       return "You have reached your plan limit for joining Workspaces as a Member.";
     case WORKSPACE_ERROR_CODES.invitationExpired:

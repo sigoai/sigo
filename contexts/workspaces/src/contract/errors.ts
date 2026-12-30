@@ -17,6 +17,7 @@ export const WORKSPACE_ERROR_CODES = {
   limitReached: "WORKSPACE_LIMIT_REACHED",
   memberLimitReached: "WORKSPACE_MEMBER_LIMIT_REACHED",
   joinLimitReached: "JOIN_LIMIT_REACHED",
+  larkVerificationRequired: "LARK_VERIFICATION_REQUIRED",
   entitlementRequired: "ENTITLEMENT_REQUIRED",
   ownerOnly: "OWNER_ONLY",
   guestReadOnly: "GUEST_READ_ONLY",
@@ -47,6 +48,7 @@ export type WorkspaceErrorMap = {
   WORKSPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   WORKSPACE_MEMBER_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   JOIN_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
+  LARK_VERIFICATION_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
   ENTITLEMENT_REQUIRED: ErrorMapItem<Schema<unknown, unknown>>;
   OWNER_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
   GUEST_READ_ONLY: ErrorMapItem<Schema<unknown, unknown>>;
@@ -85,6 +87,10 @@ export const workspaceErrors: WorkspaceErrorMap = {
   JOIN_LIMIT_REACHED: {
     status: 409,
     message: "You have reached your plan limit for joining Workspaces as a Member",
+  },
+  LARK_VERIFICATION_REQUIRED: {
+    status: 403,
+    message: "Continue with Lark to verify your company before joining.",
   },
   ENTITLEMENT_REQUIRED: { status: 402, message: "A Workspace entitlement is required" },
   OWNER_ONLY: { status: 403, message: "Only the Workspace Owner can do this" },

@@ -23,6 +23,7 @@ import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/worksp
 
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
+import { companyProof } from "./lark-verification.ts";
 import { activeStore } from "./workspace-admission.ts";
 import { readRecoveryNotice } from "./workspace-recovery-notice.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
@@ -178,7 +179,7 @@ export async function handleWorkspacesApi(
   const response =
     (await handleWorkspacesRequest(request, {
       // The command handler holds an intent while reading its own unconfirmed D1 writes.
-      db: openDatabase(db.$client),
+      db: Object.assign(openDatabase(db.$client), { larkProof: companyProof }),
       grants: (id) => {
         const journal = deps.grants.getByName(id);
         return {

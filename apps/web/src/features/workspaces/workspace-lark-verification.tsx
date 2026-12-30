@@ -14,6 +14,7 @@ import {
   Button,
   SettingsGroup,
   SettingsRow,
+  Switch,
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
@@ -23,11 +24,13 @@ import { startCompanyLark } from "./workspace-lark-authorization.ts";
 
 const reviewSchema = z.object({
   enabled: z.boolean(),
+  autoJoin: z.boolean(),
   deadline: z.int().nullable(),
   members: z.array(
     z.object({
       accountId: z.string(),
       name: z.string(),
+      deadline: z.int().optional(),
       status: z.enum(["verified", "pending", "paused"]),
     }),
   ),
@@ -88,11 +91,27 @@ export function useVerificationReview(id: string, owner: boolean) {
     },
     onSettled: () => query.refetch(),
   });
-  return { query, enable };
+  const automatic = useMutation({
+    mutationFn: async (autoJoin: boolean) => {
+      if (!transport) throw new Error("Reconnect and try again");
+      const response = await transport.fetch(
+        new Request(new URL(endpoint, transport.origin), {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ autoJoin }),
+        }),
+      );
+      if (!response.ok) throw new Error("Review the setting and try again.");
+      return reviewSchema.parse(await response.json());
+    },
+    onSettled: () => query.refetch(),
+  });
+  return { query, enable, automatic };
 }
 
 export function VerificationSettings({ id, company }: { id: string; company: string }) {
-  const { query, enable } = useVerificationReview(id, true);
+  const { query, enable, automatic } = useVerificationReview(id, true);
+  const [confirm, setConfirm] = useState(false);
   const [review, setReview] = useState<z.infer<typeof reviewSchema> | undefined>();
   if (query.isError)
     return <Button onClick={() => void query.refetch()}>Retry loading verification</Button>;
@@ -115,6 +134,53 @@ export function VerificationSettings({ id, company }: { id: string; company: str
           </Button>
         )}
       </SettingsRow>
+      {query.data.enabled && (
+        <SettingsRow
+          label="Company members join automatically"
+          description={
+            query.data.autoJoin
+              ? company + " members join as Members after verification."
+              : "Without an invitation, " + company + " members send an Access request."
+          }
+        >
+          <Switch
+            size="md"
+            aria-label="Company members join automatically"
+            checked={query.data.autoJoin}
+            disabled={automatic.isPending}
+            onCheckedChange={(checked) => {
+              automatic.reset();
+              if (checked) setConfirm(true);
+              else automatic.mutate(false);
+            }}
+          />
+        </SettingsRow>
+      )}
+      {automatic.isError && (
+        <p role="alert">Could not change automatic joining. Check your connection and try again.</p>
+      )}
+      <AlertDialog open={confirm && query.data.enabled} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Let {company} members join automatically?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Anyone verified at {company} can join this Workspace as a Member without an invitation
+              or approval.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <Button
+              onClick={() => {
+                setConfirm(false);
+                automatic.mutate(true);
+              }}
+            >
+              Allow automatic joining
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog
         open={!!review && !query.data.enabled}
         onOpenChange={(open) => {
@@ -205,25 +271,7 @@ export function VerificationNotice({
 }: {
   access: z.infer<typeof accessSchema>["workspaces"][number];
 }) {
-  const { service } = useAccountScope();
-  const path = window.location.pathname + window.location.search;
-  const result = service && larkResult(service, path);
-  const choice = result?.lark === "choice" ? result : undefined;
-  const action = useMutation({
-    mutationFn: async () => {
-      if (!service) throw new Error("Reconnect");
-      if (choice && !action.isError) {
-        const response = await linkVerification(service, choice.pending);
-        if ("linked" in response) {
-          clearLark(service);
-          window.location.reload();
-          return;
-        }
-        throw new Error("Lark belongs to another Account");
-      }
-      leaveApp(await startCompanyLark(service, access.id, path));
-    },
-  });
+  const { action, result, choice } = useLarkVerification(access.id);
   const paused = access.status === "paused";
   const deadline = formatDeadline(access.deadline);
   const problem = action.isError
@@ -283,4 +331,28 @@ export function VerificationNotice({
       </Button>
     </section>
   );
+}
+
+export function useLarkVerification(workspaceId: string, origin?: URL) {
+  const scope = useAccountScope();
+  const service = origin ?? scope.service;
+  const path = window.location.pathname + window.location.search;
+  const result = service && larkResult(service, path);
+  const choice = result?.lark === "choice" ? result : undefined;
+  const action = useMutation({
+    mutationFn: async () => {
+      if (!service) throw new Error("Reconnect");
+      if (choice && !action.isError) {
+        const response = await linkVerification(service, choice.pending);
+        if ("linked" in response) {
+          clearLark(service);
+          window.location.reload();
+          return;
+        }
+        throw new Error("Lark belongs to another Account");
+      }
+      leaveApp(await startCompanyLark(service, workspaceId, path));
+    },
+  });
+  return { action, result, choice };
 }

@@ -34,6 +34,7 @@ export type AccessRequestStoreRefusal = {
     | "access_request_rate_limited"
     | "access_request_already_pending"
     | "access_request_already_decided"
+    | "lark_verification_required"
     | "account_deleting";
 };
 

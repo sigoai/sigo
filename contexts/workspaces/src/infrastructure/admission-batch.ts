@@ -6,6 +6,7 @@ import {
   type WorkspaceInviteRole,
   type WorkspaceMemberVia,
 } from "../contract.ts";
+import type { admissionProof } from "./lark-admission.ts";
 import type { AdmitMemberResult } from "./member-admission-types.ts";
 import { workspaceMemberEvents, workspaceMemberships, workspaces } from "./schema.ts";
 import { findWorkspace, type WorkspacesDatabase } from "./workspace-queries.ts";
@@ -25,6 +26,7 @@ export interface AdmissionBatchParams {
   readonly currentMembers: SQL<number>;
   readonly isMember: SQL<boolean>;
   readonly workspaceLive: SQL<boolean>;
+  readonly proof: ReturnType<typeof admissionProof> | undefined;
   readonly membershipGuard: SQL<boolean>;
   readonly eventExtraWhere?: SQL | undefined;
   readonly claim?: {
@@ -51,6 +53,7 @@ export async function runAdmissionBatch(
     isMember,
     workspaceLive,
     membershipGuard,
+    proof,
     eventExtraWhere,
     claim,
     notification,
@@ -64,7 +67,7 @@ export async function runAdmissionBatch(
           workspaceId: sql`${workspaceId}`.as("workspace_id"),
           accountId: sql`${accountId}`.as("account_id"),
           role: sql`${role}`.as("role"),
-          verifiedAt: sql`null`.as("verified_at"),
+          verifiedAt: (proof?.verifiedAt(now) ?? sql`null`).as("verified_at"),
           verificationDeadline: sql`null`.as("verification_deadline"),
           paused: sql`0`.as("paused"),
           joinedAt: sql`${now}`.as("joined_at"),
@@ -75,6 +78,7 @@ export async function runAdmissionBatch(
         .where(
           and(
             membershipGuard,
+            proof?.allowed,
             sql`not ${isMember}`,
             sql`${currentMembers} < ${MAX_MEMBERS_PER_WORKSPACE}`,
             accountNotDeleting,
@@ -119,6 +123,7 @@ export async function runAdmissionBatch(
       members: currentMembers,
       allowed: sql<number>`${accountNotDeleting}`,
       live: sql<number>`${workspaceLive}`,
+      verified: sql<number>`${proof?.allowed ?? sql`true`}`,
     })
     .from(sql`(select 1)`);
 
@@ -148,6 +153,7 @@ export async function runAdmissionBatch(
     const [state] = diagnosticRows;
     if (!state?.live) return { ok: false, reason: "not_found" };
     if (!state.allowed) return { ok: false, reason: "account_deleting" };
+    if (!state.verified) return { ok: false, reason: "lark_verification_required" };
     if ((state.members ?? 0) >= MAX_MEMBERS_PER_WORKSPACE) {
       return { ok: false, reason: "member_limit_reached" };
     }
@@ -170,5 +176,6 @@ export async function runAdmissionBatch(
   const [state] = diagnosticRows;
   if (!state?.live) return { ok: false, reason: "not_found" };
   if (!state.allowed) return { ok: false, reason: "account_deleting" };
+  if (!state.verified) return { ok: false, reason: "lark_verification_required" };
   return { ok: false, reason: "member_limit_reached" };
 }

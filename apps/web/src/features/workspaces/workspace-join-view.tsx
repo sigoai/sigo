@@ -32,6 +32,7 @@ export function WorkspaceJoinView({
   providers,
   providersPending,
   actionPending,
+  verification,
   actionError,
   accessRequestPendingId,
   onJoin,
@@ -229,7 +230,7 @@ export function WorkspaceJoinView({
                 className="text-body-lg font-semibold"
                 onClick={onJoin}
               >
-                Join {state.workspace.name}
+                {verification ?? "Join " + state.workspace.name}
               </Button>
               <Button
                 type="button"
@@ -254,7 +255,7 @@ export function WorkspaceJoinView({
                 className="text-body-lg font-semibold"
                 onClick={onJoin}
               >
-                Join as {state.viewer.email || state.viewer.name}
+                {verification ?? "Join as " + (state.viewer.email || state.viewer.name)}
               </Button>
               <Button
                 type="button"

@@ -10,6 +10,7 @@ import {
   resolveTargetWorkspaceId,
   type AccessRequestStoreRefusal,
 } from "./access-request-shared.ts";
+import { admissionProof } from "./lark-admission.ts";
 import { workspaceAccessRequests, workspaceMemberships, workspaces } from "./schema.ts";
 import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
 
@@ -76,6 +77,7 @@ export async function createAccessRequest(
   const outsideCooldown = sql<boolean>`not exists (select 1 from ${workspaceAccessRequests} where ${workspaceAccessRequests.accountId} = ${write.accountId} and ${workspaceAccessRequests.workspaceId} = ${workspaceId} and ${workspaceAccessRequests.createdAt} > ${cooldownSince})`;
   const noPending = sql<boolean>`not exists (select 1 from ${workspaceAccessRequests} where ${workspaceAccessRequests.workspaceId} = ${workspaceId} and ${workspaceAccessRequests.accountId} = ${write.accountId} and ${workspaceAccessRequests.status} = 'pending')`;
 
+  const proof = admissionProof(db, workspaceId, write.accountId);
   const [inserted] = await db
     .insert(workspaceAccessRequests)
     .select(
@@ -91,7 +93,16 @@ export async function createAccessRequest(
           createdAt: sql`${write.now}`.as("created_at"),
         })
         .from(sql`(select 1)`)
-        .where(and(workspaceLive, notMember, outsideCooldown, noPending, write.accountNotDeleting)),
+        .where(
+          and(
+            workspaceLive,
+            notMember,
+            outsideCooldown,
+            noPending,
+            write.accountNotDeleting,
+            proof.allowed,
+          ),
+        ),
     )
     .returning({ id: workspaceAccessRequests.id, createdAt: workspaceAccessRequests.createdAt });
 
@@ -146,5 +157,9 @@ export async function createAccessRequest(
     .where(and(eq(workspaces.id, workspaceId), isNull(workspaces.deletedAt)));
   if (!stillLive) return { ok: false, reason: "not_found" };
 
+  const [verified] = await db
+    .select({ allowed: sql<number>`${proof.allowed}` })
+    .from(sql`(select 1)`);
+  if (!verified?.allowed) return { ok: false, reason: "lark_verification_required" };
   return { ok: false, reason: "account_deleting" };
 }

@@ -140,6 +140,12 @@ export function WorkspacePendingInvitations({
             toast("This request was already handled.");
             return;
           }
+          if (code === WORKSPACE_ERROR_CODES.larkVerificationRequired) {
+            toast.error(
+              `Ask ${request.requesterName} to verify with Lark before approving this request.`,
+            );
+            return;
+          }
           if (code === WORKSPACE_ERROR_CODES.joinLimitReached) {
             toast.error(`${request.requesterName} needs to upgrade to join as a Member.`);
             return;

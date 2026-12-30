@@ -1,3 +1,4 @@
+import { LARK_GRACE_MS as grace } from "@sigo/workspaces/server";
 import { and, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
@@ -16,12 +17,21 @@ import { snapshotOf } from "./workspace-grant-pause.ts";
 import { beforeSchema, readGrants } from "./workspace-grant-state.ts";
 import { recoverWorkspace, type RecoveryBindings } from "./workspace-recovery.ts";
 
-const grace = 7 * 86400000;
 type Grants = NonNullable<Awaited<ReturnType<typeof readGrants>>>;
-type Change = { owner: string; pending: string[] } | { accountId: string; time: number };
+type Change =
+  | { owner: string; pending: string[] }
+  | { owner: string; autoJoin: boolean }
+  | { accountId: string; time: number };
 
 // The Service composes Accounts' company proof with Workspaces' membership. Never
 // infer employment from email, a session, or an identity from another app.
+export function companyProof(id: string, accountId: string): SQL<boolean> {
+  return sql`exists (select 1 from ${bindings} inner join ${apps} on ${apps.id} = ${bindings.connectionId}
+    inner join ${identities} on ${identities.region} = ${apps.region} and ${identities.appId} = ${apps.appId}
+    and ${identities.tenantKey} = ${apps.tenantKey}
+    where ${bindings.workspaceId} = ${id} and ${identities.accountId} = ${accountId})`;
+}
+
 function roster(db: Database) {
   return db
     .select({
@@ -33,6 +43,7 @@ function roster(db: Database) {
       accountId: members.accountId,
       displayName: accounts.name,
       verifiedAt: members.verifiedAt,
+      deadline: members.verificationDeadline,
       paused: members.paused,
       verified: sql<number>`exists (select 1 from ${identities} where
       ${identities.accountId} = ${members.accountId} and
@@ -54,7 +65,7 @@ function status(row: Person) {
 
 export async function verificationReview(db: Database, id: string) {
   const [app] = await db
-    .select({ enabledAt: bindings.enabledAt })
+    .select({ enabledAt: bindings.enabledAt, autoJoin: bindings.autoJoin })
     .from(bindings)
     .innerJoin(apps, eq(apps.id, bindings.connectionId))
     .where(eq(bindings.workspaceId, id));
@@ -62,16 +73,18 @@ export async function verificationReview(db: Database, id: string) {
   const people = await roster(db).where(eq(workspaces.id, id));
   return {
     enabled: app.enabledAt !== null,
+    autoJoin: !!app.autoJoin,
     deadline: app.enabledAt === null ? null : app.enabledAt + grace,
     members: people.map((row) => ({
       accountId: row.accountId,
       name: row.displayName,
       status: status(row),
+      deadline: row.deadline ?? undefined,
     })),
   };
 }
 
-export async function verificationTarget(db: Database, id: string, accountId: string) {
+export async function memberVerificationTarget(db: Database, id: string, accountId: string) {
   const [row] = await roster(db).where(
     and(
       eq(workspaces.id, id),
@@ -99,7 +112,7 @@ export async function verificationAccess(db: Database, accountId: string) {
             id: row.id,
             name: row.name,
             company: row.company,
-            deadline: row.enabledAt + grace,
+            deadline: row.deadline ?? row.enabledAt + grace,
             status: row.paused ? "paused" : "pending",
             removed: row.paused === 1 && row.verifiedAt !== null,
           },
@@ -153,13 +166,25 @@ async function plan(
 ): Promise<z.infer<typeof intent> | undefined> {
   const { id } = current;
   const now = Date.now();
-  const people = await roster(db).where(eq(workspaces.id, id));
   const [binding] = await db
     .select({ connectionId: bindings.connectionId })
     .from(bindings)
     .innerJoin(apps, eq(apps.id, bindings.connectionId))
     .where(eq(bindings.workspaceId, id));
   if (!binding || current.deletedAt !== null) return;
+  if ("autoJoin" in change) {
+    const settings = current.verification;
+    if (current.owner !== change.owner || settings?.connectionId !== binding.connectionId) return;
+    return {
+      verification: {
+        connectionId: settings.connectionId,
+        enabledAt: settings.enabledAt,
+        ...(change.autoJoin && { autoJoin: true as const }),
+      },
+      members: [],
+    };
+  }
+  const people = await roster(db).where(eq(workspaces.id, id));
   if ("owner" in change) {
     const pending = people.filter((p) => !p.verified).map((p) => p.accountId);
     if (
@@ -182,7 +207,11 @@ async function plan(
     if (person.verifiedAt !== null && !person.paused) return;
     return { verification, members: [{ accountId: person.accountId, verifiedAt: now }] };
   }
-  if (person.paused || (person.verifiedAt === null && change.time < verification.enabledAt + grace))
+  if (
+    person.paused ||
+    (person.verifiedAt === null &&
+      change.time < (person.deadline ?? verification.enabledAt + grace))
+  )
     return;
   return {
     verification,
@@ -245,8 +274,15 @@ export async function changeVerification(
   );
   const statements = [
     DB.prepare(
-      "UPDATE workspace_lark_apps SET enabled_at=? WHERE workspace_id=? AND connection_id=? AND enabled_at IS ?",
-    ).bind(enabledAt, id, connectionId, current.verification?.enabledAt ?? null),
+      "UPDATE workspace_lark_apps SET enabled_at=?, auto_join=? WHERE workspace_id=? AND connection_id=? AND enabled_at IS ? AND auto_join=?",
+    ).bind(
+      enabledAt,
+      Number(!!change.verification.autoJoin),
+      id,
+      connectionId,
+      current.verification?.enabledAt ?? null,
+      Number(!!current.verification?.autoJoin),
+    ),
     checked,
     DB.prepare(
       "UPDATE workspaces SET roster_version=? WHERE id=? AND roster_version=? AND deleted_at IS NULL",
@@ -264,18 +300,19 @@ export async function changeVerification(
         <> (m.account_id IN (SELECT value FROM json_each(?)))
     ) THEN json('Lark proof changed') ELSE 1 END`);
   const target = "owner" in request ? null : request.accountId;
-  statements.push(
-    proof.bind(
-      id,
-      target,
-      target,
-      JSON.stringify(change.members.filter((m) => !m.paused).map((m) => m.accountId)),
-    ),
-  );
+  if (!("autoJoin" in request))
+    statements.push(
+      proof.bind(
+        id,
+        target,
+        target,
+        JSON.stringify(change.members.filter((m) => !m.paused).map((m) => m.accountId)),
+      ),
+    );
   for (const member of change.members) {
     statements.push(
       DB.prepare(
-        "UPDATE workspace_memberships SET paused=?, verified_at=? WHERE workspace_id=? AND account_id=? AND role='member'",
+        "UPDATE workspace_memberships SET paused=?, verified_at=?, verification_deadline=NULL WHERE workspace_id=? AND account_id=? AND role='member'",
       ).bind(Number(!!member.paused), member.verifiedAt ?? null, id, member.accountId),
       checked,
     );
@@ -374,7 +411,7 @@ export async function sweepVerification(env: ApiEnv, time: number) {
   const failures: unknown[] = [];
   for (const row of rows) {
     if (row.enabledAt === null) continue;
-    const due = row.verifiedAt !== null || row.enabledAt + grace <= time;
+    const due = row.verifiedAt !== null || (row.deadline ?? row.enabledAt + grace) <= time;
     if (row.verified ? !row.paused && row.verifiedAt !== null : row.paused || !due) continue;
     try {
       await reconcileMember(env, row.id, row.accountId, time);
