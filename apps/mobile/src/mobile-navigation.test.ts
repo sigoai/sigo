@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  clearMobileNavigationEnvironment,
-  clearMobileNavigationService,
-  dismissMobileDetail,
-  hasMobileDetail,
-  initialMobileNavigation,
   leaveGoneBotConversation,
   moveBotToConversation,
   nameBotConversation,
   openBotConversation,
   openBotConversations,
+} from "./mobile-navigation-bots.ts";
+import {
+  clearMobileNavigationEnvironment,
+  clearMobileNavigationService,
+  dismissMobileDetail,
+  initialMobileNavigation,
   openBotFromHome,
   openBotFromPush,
   openSpaceFromHome,
@@ -52,7 +53,7 @@ describe("mobile-navigation", () => {
   it("starts cleanly at Inbox with an empty detail stack on normal launch", () => {
     const state = initialMobileNavigation(undefined);
     expect(state).toEqual({ tab: "inbox", stack: [] });
-    expect(hasMobileDetail(state)).toBe(false);
+    expect(state.stack).toEqual([]);
     expect(topMobileDetail(state)).toBeUndefined();
     expect(popMobileNavigation(state)).toBe(state);
   });
@@ -62,7 +63,7 @@ describe("mobile-navigation", () => {
     const launched = initialMobileNavigation({ kind: "terminal", link });
 
     expect(launched.tab).toBe("inbox");
-    expect(hasMobileDetail(launched)).toBe(true);
+    expect(launched.stack).not.toEqual([]);
     expect(topMobileDetail(launched)).toMatchObject({
       kind: "terminal",
       link,

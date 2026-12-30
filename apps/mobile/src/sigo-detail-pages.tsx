@@ -1,4 +1,5 @@
 // Mobile detail page descriptors: first-frame native bars and the Space detail host.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,10 +10,14 @@ import { spaceDetailPageHeader } from "./account/space-detail.tsx";
 import { isOutsideTarget, OUTSIDE_NAME, type SpacePageTarget } from "./account/space-target.ts";
 import { BotChatScreen, type BotChatScreenProps } from "./bots/bot-chat-screen.tsx";
 import { useBotComputer } from "./bots/bot-computer.ts";
+import {
+  BotConversationsScreen,
+  type BotConversationsScreenProps,
+} from "./bots/bot-conversations-screen.tsx";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import type { InlineQuickReply } from "./inbox/inbox-screen.tsx";
 import { terminalPlace } from "./inbox/inbox-view.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
 import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { InlineReplyPanel } from "./sigo-terminal-screen.tsx";
@@ -41,7 +46,11 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
       title: entry.target?.review ? "What readers will see" : "Explainers",
       contentBehindBar: false,
     };
-  if (entry.kind === "bot") return { title: entry.name ?? "Bot" };
+  if (entry.kind === "bot-conversations") return { title: "Conversations" };
+  if (entry.kind === "bot-conversation" && entry.conversation === NEW_BOT_CONVERSATION)
+    return { title: "New conversation" };
+  if (entry.kind === "bot" || entry.kind === "bot-conversation")
+    return { title: entry.name ?? "Bot" };
   if (entry.kind === "changes")
     return terminalPageHeader({
       title: entry.path?.split("/").at(-1) ?? "Changes",
@@ -63,9 +72,25 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
   });
 }
 
+/** The computer of the page that is on top, if it is a page of one. */
+export function detailEnvironmentId(entry: MobileDetailEntry | undefined): string | undefined {
+  if (entry?.kind === "terminal") return entry.link.reference.environmentId;
+  if (entry?.kind === "space") return entry.target.environmentId;
+  return isBotPage(entry) ? entry.ref.environmentId : undefined;
+}
+
 export function BotDetailScreenHost(props: Omit<BotChatScreenProps, "environmentName" | "online">) {
   const computer = useBotComputer(props.service, props.environmentId);
   return <BotChatScreen {...props} environmentName={computer.name} online={computer.online} />;
+}
+
+export function BotConversationsScreenHost(
+  props: Omit<BotConversationsScreenProps, "environmentName" | "online">,
+) {
+  const computer = useBotComputer(props.service, props.environmentId);
+  return (
+    <BotConversationsScreen {...props} environmentName={computer.name} online={computer.online} />
+  );
 }
 
 export function SpaceDetailScreenHost({

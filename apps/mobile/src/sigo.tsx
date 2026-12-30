@@ -28,8 +28,8 @@ import {
   openBotFromPush,
   openMobileExplainer,
   clearMobileNavigationService,
-  hasMobileDetail,
   initialMobileNavigation,
+  isBotPage,
   mobileRootTitle,
   openTerminalDeepLink,
   resetMobileNavigationToTab,
@@ -40,7 +40,12 @@ import {
 import { PageStack } from "./page-header/page-stack.tsx";
 import { mobileAccess } from "./security/access-scopes.ts";
 import { DetailContent } from "./sigo-detail-content.tsx";
-import { detailPageHeader, EMPTY_DETAIL_HEADER, MobileInlineReply } from "./sigo-detail-pages.tsx";
+import {
+  detailEnvironmentId,
+  detailPageHeader,
+  EMPTY_DETAIL_HEADER,
+  MobileInlineReply,
+} from "./sigo-detail-pages.tsx";
 import { MobileHome } from "./sigo-home.tsx";
 import { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
@@ -163,6 +168,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
+    botPages,
     selectSpaceFromHome,
     selectTerminalFromSpace,
     popDetail,
@@ -176,9 +182,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     clearInlineReply: () => setInlineReply(undefined),
   });
 
-  function handleSignedIn(nextSignedIn: boolean) {
-    setSignedIn(nextSignedIn);
-    if (nextSignedIn) join.resumeAfterSignIn();
+  function handleSignedIn(next: boolean) {
+    setSignedIn(next);
+    if (next) join.resumeAfterSignIn();
   }
 
   function openPush(push: PushInbox) {
@@ -218,7 +224,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     return () => urls.remove();
   }, []);
 
-  const hasDetail = hasMobileDetail(nav);
+  const hasDetail = nav.stack.length > 0;
 
   // Hardware back on phones follows the navigation stack: pairing -> pop top detail -> OS exit on root tabs.
   useMobileBack({
@@ -233,7 +239,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   // Wide window (iPad split): sidebar and detail pane stay visible side by side with the same navigation state.
   const top = topMobileDetail(nav);
   const topTerminal = top?.kind === "terminal" ? top : undefined;
-  const topBot = top?.kind === "bot" ? top : undefined;
   const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
   // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
   const spacesActive = spacesPollingActive({
@@ -249,11 +254,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       service={service}
       split={layout.split}
       foregroundActive={foreground.active}
-      currentEnvironmentId={
-        topTerminal?.link.reference.environmentId ??
-        topBot?.ref.environmentId ??
-        (top?.kind === "space" ? top.target.environmentId : undefined)
-      }
+      currentEnvironmentId={detailEnvironmentId(top)}
       spacesActive={spacesActive}
       inboxActive={foreground.active && (layout.split || (nav.tab === "inbox" && !hasDetail))}
       spacesOpen={spacesOpen}
@@ -261,7 +262,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       tab={nav.tab}
       terminalVisible={terminalVisible}
       topTerminal={topTerminal}
-      topBot={topBot}
+      topBot={isBotPage(top) ? top : undefined}
       viewed={viewed}
       inlineReplyEnabled={layout.split}
       verification={verification}
@@ -322,6 +323,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         onGoToInbox={goToInbox}
         onGoToSpaces={goToSpaces}
         terminalDetails={terminalDetails}
+        botPages={botPages}
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
         }

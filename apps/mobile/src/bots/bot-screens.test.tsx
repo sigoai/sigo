@@ -68,6 +68,7 @@ vi.mock("../ui/index.ts", async () => {
   const { DegradedNotice } = await import("../ui/patterns/degraded-notice/DegradedNotice.tsx");
   const { Input } = await import("../ui/primitives/input/Input.tsx");
   const { useSheet } = await import("../ui/infra/sheet/useSheet.ts");
+  const { unreadLabel } = await import("../ui/primitives/unread-title/UnreadTitle.tsx");
   const host = (name: string) => (props: Record<string, unknown>) =>
     createElement(name, props, props.children as never);
   return {
@@ -77,6 +78,7 @@ vi.mock("../ui/index.ts", async () => {
     DegradedNotice,
     Input,
     useSheet,
+    unreadLabel,
     Icon: host("Icon"),
     Chip: host("Chip"),
     GlassIconButton: host("GlassIconButton"),

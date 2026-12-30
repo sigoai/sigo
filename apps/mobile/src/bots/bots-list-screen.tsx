@@ -15,6 +15,7 @@ import {
   EmptyState,
   Icon,
   SwipeActions,
+  unreadLabel,
   type SwipeAction,
 } from "../ui/index.ts";
 import {
@@ -155,6 +156,7 @@ export function BotsListScreen({
                         row.entry.bot.name,
                         row.subtitle,
                         row.pendingCount > 0 ? `${row.pendingCount} items need you` : "",
+                        unreadLabel(row.entry.bot.unread),
                         row.pinned ? "Pinned" : "",
                         row.muted ? "Muted" : "",
                       ]
@@ -183,9 +185,11 @@ export function BotsListScreen({
                       />
                       <View className="min-w-0 flex-1 gap-0.5">
                         <View className="flex-row items-center gap-2">
+                          {/* One of its conversations is not read: a weight here, and no dot (0009). */}
                           <Text
+                            testID={`bot-row-name-${row.entry.bot.id}`}
                             numberOfLines={1}
-                            className={`min-w-0 flex-1 text-title font-semibold ${
+                            className={`min-w-0 flex-1 text-title ${row.entry.bot.unread ? "font-bold" : "font-medium"} ${
                               row.desaturated ? "text-fg-subtle" : "text-fg"
                             }`}
                           >
@@ -317,7 +321,13 @@ export function BotsSidebarSection({
                   testID={`sidebar-bot-${row.entry.bot.id}`}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
-                  accessibilityLabel={`${row.entry.bot.name}, ${row.subtitle}`}
+                  accessibilityLabel={[
+                    row.entry.bot.name,
+                    row.subtitle,
+                    unreadLabel(row.entry.bot.unread),
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                   onPress={() =>
                     onSelectBot({
                       environmentId: row.entry.environmentId,
@@ -337,7 +347,7 @@ export function BotsSidebarSection({
                   />
                   <Text
                     numberOfLines={1}
-                    className={`min-w-0 flex-1 text-body font-medium ${
+                    className={`min-w-0 flex-1 text-body ${row.entry.bot.unread ? "font-bold" : "font-medium"} ${
                       row.desaturated ? "text-fg-subtle" : "text-fg"
                     }`}
                   >

@@ -1,8 +1,10 @@
 // The text of a Bot's chat (IOSBotChat board, decision 0225): messages, settled cards, the Tasks it gave out and their
 // results. What it asks stands in the card below.
 import {
+  botTurnWaitLine,
   formatBotRelativeTime,
   formatWorkedDuration,
+  waitingMessageId,
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -81,6 +83,8 @@ export function BotChatTimeline({
   const colors = useThemeColors();
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
+  const { waits } = conversation;
+  const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   return (
     <FlashList
@@ -149,7 +153,22 @@ export function BotChatTimeline({
             </View>
           );
         }
-        if (item.kind === "user_message") return <BotOwnerMessage item={item} />;
+        if (item.kind === "user_message") {
+          if (!waits || item.id !== waitsUnder) return <BotOwnerMessage item={item} />;
+          // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
+          return (
+            <View className="gap-3.5">
+              <BotOwnerMessage item={item} />
+              <Text
+                testID="bot-turn-waits"
+                accessibilityLiveRegion="polite"
+                className="px-1 text-body text-fg-muted"
+              >
+                {botTurnWaitLine(botName, waits)}
+              </Text>
+            </View>
+          );
+        }
         if (item.kind === "assistant_message")
           return (
             <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1 px-1">

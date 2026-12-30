@@ -5,6 +5,13 @@ import type { Dispatch, SetStateAction } from "react";
 import type { SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
+  leaveGoneBotConversation,
+  moveBotToConversation,
+  nameBotConversation,
+  openBotConversation,
+  openBotConversations,
+} from "./mobile-navigation-bots.ts";
+import {
   dismissMobileDetail,
   openBotFromHome,
   openSpaceFromHome,
@@ -58,6 +65,19 @@ export function useMobileNavigationActions({
     dismissOverlays();
   }
 
+  /** The ways between the pages of one Bot, from the page with this key. */
+  const botPages = {
+    openList: () => setNav(openBotConversations),
+    open: (ref: SelectedBotRef, conversation: string) =>
+      setNav((current) => openBotConversation(current, { ref, conversation })),
+    opened: (key: string, conversation: string) =>
+      setNav((current) => nameBotConversation(current, key, conversation)),
+    moveTo: (key: string, conversation: string) =>
+      setNav((current) => moveBotToConversation(current, key, conversation)),
+    gone: (key: string) => setNav((current) => leaveGoneBotConversation(current, key)),
+    leave: dismissDetail,
+  };
+
   function selectSpaceFromHome(target: SpacePageTarget) {
     setNav((current) => openSpaceFromHome(current, target));
     dismissOverlays();
@@ -90,6 +110,7 @@ export function useMobileNavigationActions({
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
+    botPages,
     selectSpaceFromHome,
     selectTerminalFromSpace,
     popDetail,

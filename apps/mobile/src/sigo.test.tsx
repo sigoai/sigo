@@ -273,6 +273,9 @@ vi.mock("./explainers/explainer-screen.tsx", () => ({
     createElement("MockExplainerScreen", props),
 }));
 
+vi.mock("./bots/bot-conversations-screen.tsx", () => ({
+  BotConversationsScreen: "MockBotConversationsScreen",
+}));
 vi.mock("./bots/bot-chat-screen.tsx", () => ({
   BotChatScreen: (props: Record<string, unknown>) => {
     useEffect(() => {

@@ -1,15 +1,19 @@
 // Mobile detail content: Space, Bot, and terminal detail pages for the phone stack and iPad detail column.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
+import { backItem } from "./page-header/page-header.ts";
 import {
+  BotConversationsScreenHost,
   BotDetailScreenHost,
   detailPageHeader,
   SpaceDetailScreenHost,
 } from "./sigo-detail-pages.tsx";
+import type { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -42,6 +46,7 @@ export interface DetailContentProps {
       place?: TerminalPlace,
     ) => void;
   };
+  readonly botPages: ReturnType<typeof useMobileNavigationActions>["botPages"];
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onOpenSpaceTerminal: (
     reference: TerminalReference,
@@ -70,6 +75,7 @@ export function DetailContent(props: DetailContentProps) {
     onGoToInbox,
     onGoToSpaces,
     terminalDetails,
+    botPages,
     onOpenBotTerminal,
     onOpenSpaceTerminal,
     onViewing,
@@ -103,22 +109,56 @@ export function DetailContent(props: DetailContentProps) {
       />
     );
   }
-  if (entry.kind === "bot") {
+  if (isBotPage(entry)) {
     if (!service) return null;
-    return (
-      <BotDetailScreenHost
-        service={service}
-        environmentId={entry.ref.environmentId}
-        botId={entry.ref.botId}
-        initialOutside={entry.ref.outsideId}
-        decision={entry.decision}
-        botName={entry.name}
-        active={foregroundActive && entryVisible}
-        tablet={split}
-        now={now}
-        onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
-        onDeleted={onPopDetail}
+    const { ref, key } = entry;
+    const page = {
+      service,
+      environmentId: ref.environmentId,
+      botId: ref.botId,
+      active: foregroundActive && entryVisible,
+      now,
+    };
+    // On a wide screen these pages stand in the right column, which has no Back of its own (decision 0238).
+    const back = split && entry.kind !== "bot" && (
+      <PageHeaderDeclaration
+        header={{ left: [backItem({ title: "Back", onPress: onPopDetail })] }}
       />
+    );
+    if (entry.kind === "bot-conversations")
+      return (
+        <>
+          {back}
+          <BotConversationsScreenHost
+            {...page}
+            onOpenMain={onPopDetail}
+            onOpen={(conversation) => botPages.open(ref, conversation)}
+            onNew={() => botPages.open(ref, NEW_BOT_CONVERSATION)}
+          />
+        </>
+      );
+    return (
+      <>
+        {back}
+        <BotDetailScreenHost
+          {...page}
+          {...(entry.kind === "bot"
+            ? { initialOutside: ref.outsideId, conversationGone: entry.conversationGone }
+            : { conversation: entry.conversation })}
+          routes={{
+            openList: botPages.openList,
+            opened: (conversation) => botPages.opened(key, conversation),
+            moveTo: (conversation) => botPages.moveTo(key, conversation),
+            gone: () => botPages.gone(key),
+            leave: () => botPages.leave(key),
+          }}
+          decision={entry.decision}
+          botName={entry.name}
+          tablet={split}
+          onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
+          onDeleted={onPopDetail}
+        />
+      </>
     );
   }
   if (entry.kind === "changes") {
