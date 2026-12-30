@@ -3,6 +3,7 @@ import {
   PersonalAccessTokenRateLimited,
   readAccountProfiles,
   readAccountServiceConfig,
+  configuredProviders,
   WebCors,
 } from "@sigo/accounts/server";
 import {
@@ -36,7 +37,11 @@ import type { RelayControlPort } from "./relay-control.ts";
 import { withResourcePolicy } from "./responses.ts";
 import type { WorkspaceFileBindings } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
-import { larkSignInTargets } from "./workspaces-api-lark-methods.ts";
+import {
+  endingLarkMethods,
+  liveLarkBinding,
+  larkSignInTargets,
+} from "./workspaces-api-lark-methods.ts";
 
 export { API_ROUTE_POLICIES, type ApiRouteId } from "./api-route-policies.ts";
 export { sweepApi } from "./api-sweep.ts";
@@ -130,6 +135,8 @@ function buildApiContext(
           beforeDeleteAccount: (accountId) => purgeAccountData(db, env, relay, accountId),
           ...(env.SIGO_LARK_ENABLED === "true" && {
             signInMethods: {
+              active: liveLarkBinding,
+              ending: (accountId) => endingLarkMethods(db, accountId, configuredProviders(config)),
               targets: (accountId) => larkSignInTargets(db, accountId),
               impacts: (account, region, app) => larkRemovalImpact(env, account, region, app),
               guard: (account, region, app, expected) =>

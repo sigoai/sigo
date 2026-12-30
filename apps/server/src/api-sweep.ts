@@ -1,9 +1,9 @@
-import { larkApps } from "@sigo/accounts/schema";
+import { larkApps, larkAttempts } from "@sigo/accounts/schema";
 import { pruneDesktopSignInRequests, pruneLarkAttempts } from "@sigo/accounts/server";
 import { sweepAccountPushReceipts, sweepLiveActivities } from "@sigo/notifications/gateway";
 import { workspaceLarkApps } from "@sigo/workspaces/schema";
 import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
-import { notInArray } from "drizzle-orm";
+import { and, isNotNull, notInArray } from "drizzle-orm";
 
 import type { ApiEnv } from "./api.ts";
 import { openDatabase } from "./database.ts";
@@ -34,20 +34,6 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
     logFailure("Membership alerts", recoverMembershipAlerts(db, env, scheduledTime)),
     logFailure("Lark setup sweep", pruneLarkAttempts(db)),
     logFailure("Lark verification", sweepVerification(env, scheduledTime)),
-    // Workspace purge cascades to the binding. Retire its encrypted app credentials too.
-    logFailure(
-      "Lark connection sweep",
-      db
-        .delete(larkApps)
-        .where(
-          notInArray(
-            larkApps.id,
-            db.select({ id: workspaceLarkApps.connectionId }).from(workspaceLarkApps),
-          ),
-        )
-        .run()
-        .then(() => undefined),
-    ),
     logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
     logFailure(
       "Account push receipts",
@@ -71,6 +57,17 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
         createWorkspaceStorePort(env.WORKSPACE_STORE, env.WORKSPACE_GRANTS),
       ),
     ),
+  ]);
+  // Purging a Workspace cascades to its binding. Retire the orphaned credentials
+  // and any exchanges still holding copies in the same sweep.
+  const connected = db.select({ id: workspaceLarkApps.connectionId }).from(workspaceLarkApps);
+  await db.batch([
+    db
+      .delete(larkAttempts)
+      .where(
+        and(isNotNull(larkAttempts.connection), notInArray(larkAttempts.connection, connected)),
+      ),
+    db.delete(larkApps).where(notInArray(larkApps.id, connected)),
   ]);
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [result.reason] : [],

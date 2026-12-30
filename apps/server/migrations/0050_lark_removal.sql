@@ -1,0 +1,1 @@
+ALTER TABLE `workspace_lark_apps` ADD `remove_at` integer;

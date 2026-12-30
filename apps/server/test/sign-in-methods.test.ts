@@ -64,6 +64,8 @@ async function setup(email: string) {
   });
   const db = await service.d1();
   const account = await createTestAccount(db, { email });
+  const id = crypto.randomUUID();
+  await seedWorkspaces(db, account, [{ id, name: "Payments", key: "PAY" }]);
   await db
     .prepare(
       "INSERT INTO lark_apps (id, region, app_id, tenant_key, company, encrypted_secret) VALUES (?, 'lark', 'cli_example', 'tenant', 'Acme', 'example')",
@@ -75,6 +77,12 @@ async function setup(email: string) {
       "INSERT INTO lark_identities (account_id, region, app_id, open_id) VALUES (?, 'lark', 'cli_example', 'ou_account')",
     )
     .bind(account.accountId)
+    .run();
+  await db
+    .prepare(
+      "INSERT INTO workspace_lark_apps (workspace_id,connection_id) SELECT ?,id FROM lark_apps",
+    )
+    .bind(id)
     .run();
   return account;
 }
@@ -277,4 +285,29 @@ test("Removing Lark requires the current impact list and pauses only the affecte
   expect(
     list.parse(await (await request(token)).json()).methods.map((item) => item.provider),
   ).toEqual(["github"]);
+});
+
+test("A deleted Workspace's app cannot be the only reason to remove a working sign-in", async () => {
+  const account = await setup("placeholder@lark-sub.invalid");
+  expect(await link(account.sessionToken)).toBe("added");
+  const data = list.parse(await (await request(account.sessionToken)).json());
+  const db = await service.d1();
+  const ws = await db.prepare("SELECT id FROM workspaces").first<{ id: string }>();
+  expect(
+    (
+      await service.fetch("/v1/workspaces/" + ws?.id, {
+        method: "DELETE",
+        headers: {
+          authorization: "Bearer " + account.sessionToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ version: 1 }),
+      })
+    ).status,
+  ).toBe(200);
+  const result = await request(account.sessionToken, "DELETE", {
+    id: data.methods.find((item) => item.provider === "github")?.id,
+    impacts: [],
+  });
+  expect(result.status).toBe(409);
 });

@@ -16,7 +16,6 @@ import {
   SettingsRow,
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { useAccountScope } from "../account/account-transport.ts";
 import { clearLark, larkResult, linkVerification } from "../account/lark-login.ts";
 import { settingsLink } from "./settings-links.ts";
 import {
@@ -26,6 +25,8 @@ import {
   type Method,
   type Provider,
 } from "./sign-in-methods-api.ts";
+import { recommendation } from "./sign-in-suggestion.tsx";
+export { SignInSuggestion } from "./sign-in-suggestion.tsx";
 
 const names = { github: "GitHub", google: "Google", apple: "Apple", lark: "Lark" };
 const errors: Record<string, string> = {
@@ -40,14 +41,6 @@ const errors: Record<string, string> = {
   failed: "Sign-in did not finish. Add the method again.",
 };
 
-function recommendation(company?: string) {
-  return (
-    "Keep access to your account if you leave " +
-    (company ?? "your company") +
-    " or lose your Lark account."
-  );
-}
-
 export function SignInMethodsLink({ service }: { service: URL }) {
   const { query } = useMethods(service);
   const navigate = useNavigate();
@@ -61,68 +54,6 @@ export function SignInMethodsLink({ service }: { service: URL }) {
     >
       Sign-in methods
     </Button>
-  );
-}
-
-export function SignInSuggestion({ service }: { service?: URL }) {
-  const scope = useAccountScope();
-  const selected = service ?? scope.service;
-  return selected && <Suggestion service={selected} />;
-}
-
-function Suggestion({ service }: { service: URL }) {
-  const { query, account } = useMethods(service, true);
-  const navigate = useNavigate();
-  const [skipped, setSkipped] = useState(false);
-  const methods = query.data;
-  if (
-    !account ||
-    skipped ||
-    !methods?.available.length ||
-    methods.methods.length !== 1 ||
-    methods.methods[0]?.provider !== "lark"
-  )
-    return null;
-  const key = "sigo:sign-in-suggestion:" + JSON.stringify([service.origin, account]);
-  try {
-    if (localStorage.getItem(key) === "1") return null;
-  } catch {
-    // Private browsing may disable storage. The current page still supports Skip.
-  }
-  function dismiss() {
-    setSkipped(true);
-    try {
-      localStorage.setItem(key, "1");
-    } catch {
-      // The in-memory dismissal lasts until the next page load.
-    }
-  }
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) dismiss();
-      }}
-    >
-      <DialogContent>
-        <DialogTitle>Add another way to sign in</DialogTitle>
-        <DialogDescription>{recommendation(methods.methods[0]?.company)}</DialogDescription>
-        <DialogFooter>
-          <Button variant="secondary" onClick={dismiss}>
-            Skip
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => {
-              dismiss();
-              void navigate({ to: "/", search: { settings: "methods" } });
-            }}
-          >
-            Add method…
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -317,6 +248,12 @@ export function SignInMethods({ service }: { service: URL }) {
   );
   return (
     <>
+      {methods.ending?.map(({ name, removeAt }) => (
+        <p key={name + removeAt} role="alert">
+          Lark sign-in for {name} ends on {new Date(removeAt).toLocaleString()}. Add a method before
+          then.
+        </p>
+      ))}
       {onlyLark && add && (
         <SettingsRow
           label="Add another way to sign in"

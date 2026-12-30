@@ -12,11 +12,11 @@ const exchange = z.strictObject({
 });
 
 // Miniflare outboundService. Only a one-use code issued for this app, redirect and PKCE challenge can mint a token.
-export function fakeLark() {
+export function fakeLark(appIds = ["cli_example"]) {
   const codes = new Map<string, URLSearchParams>();
   const tokens = new Set<string>();
   let profile = { open_id: "ou_ada", tenant_key: "tenant_acme", email: "other@example.test" };
-  const appId = "cli_example";
+
   let secret = "test-application-key";
   return {
     setUser(openId: string, tenantKey = "tenant_acme") {
@@ -32,7 +32,7 @@ export function fakeLark() {
       if (
         url.origin !== "https://accounts.larksuite.com" ||
         url.pathname !== "/oauth/v3/authorize" ||
-        fields.get("client_id") !== appId ||
+        !appIds.includes(fields.get("client_id") ?? "") ||
         fields.get("response_type") !== "code" ||
         fields.get("code_challenge_method") !== "S256" ||
         fields.has("scope")
@@ -51,7 +51,8 @@ export function fakeLark() {
         const body = z
           .object({ app_id: z.string(), app_secret: z.string() })
           .parse(await request.json());
-        if (body.app_id !== appId) return Response.json({ code: 10014, msg: "app id not found" });
+        if (!appIds.includes(body.app_id))
+          return Response.json({ code: 10014, msg: "app id not found" });
         if (body.app_secret !== secret)
           return Response.json({ code: 10014, msg: "app secret invalid " + body.app_secret });
         return Response.json({ code: 0, app_access_token: "app-token" });
@@ -63,7 +64,7 @@ export function fakeLark() {
         const challenge = createHash("sha256").update(body.code_verifier).digest("base64url");
         if (
           !fields ||
-          body.client_id !== appId ||
+          body.client_id !== fields.get("client_id") ||
           body.client_secret !== secret ||
           fields.get("code_challenge") !== challenge ||
           fields.get("redirect_uri") !== body.redirect_uri

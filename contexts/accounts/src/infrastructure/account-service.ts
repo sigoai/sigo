@@ -63,7 +63,7 @@ export interface AccountService {
   authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
   authenticateRecentAppSession(
     request: Pick<Request, "headers">,
-  ): Promise<{ accountId: string; guard: SQL } | undefined>;
+  ): Promise<{ accountId: string; guard: SQL; sessionId: string } | undefined>;
   /** Convert an interactive session into the usual one-time Web handoff. */
   webHandoff(sessionToken: string): Promise<string>;
   /** Public JWKS for trusted service bindings, using the same key lifecycle as the HTTP endpoint. */
@@ -210,7 +210,7 @@ export function createAccountService(
         .select({ id: accounts.id })
         .from(accounts)
         .where(and(eq(accounts.id, auth.accountId), guard));
-      return account && { accountId: account.id, guard };
+      return account && { accountId: account.id, guard, sessionId: auth.sessionId };
     },
     webHandoff: async (sessionToken) =>
       (await load()).oneTimeToken(new Headers({ Authorization: "Bearer " + sessionToken })),

@@ -43,7 +43,8 @@ export function useMethods(service: URL, suggest = false) {
       const response = await request(service, "GET", undefined, signal);
       return response && signInMethodsSchema.parse(await response.json());
     },
-    enabled: !!user && (!suggest || !user.email),
+    enabled: !!user,
+    refetchInterval: suggest ? 60000 : false,
     retry: false,
     refetchOnMount: "always",
   });

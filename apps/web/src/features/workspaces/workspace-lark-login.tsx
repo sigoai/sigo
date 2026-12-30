@@ -11,6 +11,7 @@ import {
   clearLark,
   decideLark,
   linkLark,
+  linkWithExistingLark,
   startLark,
   launchLark,
   larkAddressFlow,
@@ -41,6 +42,7 @@ export function WorkspaceLarkLogin({
   onBack,
 }: Props) {
   const [existing, setExisting] = useState(false);
+  const [otherAddress, setOtherAddress] = useState("");
   const [newConflict, setNewConflict] = useState<LarkResult>();
 
   const remembered = useLastLarkAddress(service);
@@ -50,8 +52,12 @@ export function WorkspaceLarkLogin({
   const name =
     state && "workspace" in state ? state.workspace.name : (previous?.name ?? "this Workspace");
   const begin = useMutation({
-    mutationFn: async (action: "start" | "create" | "switch") => {
+    mutationFn: async (action: "start" | "create" | "switch" | "existing") => {
       saveReturnPath(service, path);
+      if (action === "existing") {
+        leaveApp(await linkWithExistingLark(service, otherAddress));
+        return;
+      }
       if (action === "start") {
         leaveApp(
           token
@@ -175,30 +181,45 @@ export function WorkspaceLarkLogin({
           )}
           <div className="mt-7 flex flex-col gap-2 [&_button]:min-h-12 sm:[&_button]:min-h-10">
             {existing && choice ? (
-              providers.map((provider) => (
+              <>
+                {providers.map((provider) => (
+                  <Button
+                    type="button"
+                    key={provider}
+                    variant="secondary"
+                    size="large"
+                    leftIcon={PROVIDERS[provider].icon}
+                    onClick={() => {
+                      saveReturnPath(service, path);
+                      const url = new URL(signInHref(service, provider));
+                      linkLark(service, url);
+                      leaveApp(url.href);
+                    }}
+                  >
+                    {PROVIDERS[provider].label}
+                  </Button>
+                ))}
+                <Input
+                  label="Another Workspace address"
+                  value={otherAddress}
+                  onChange={(event) => setOtherAddress(event.target.value)}
+                  hint="Use another Workspace where you already sign in with Lark."
+                />
                 <Button
                   type="button"
-                  key={provider}
-                  variant="secondary"
-                  size="large"
-                  leftIcon={PROVIDERS[provider].icon}
-                  onClick={() => {
-                    saveReturnPath(service, path);
-                    const url = new URL(signInHref(service, provider));
-                    linkLark(service, url);
-                    leaveApp(url.href);
-                  }}
+                  disabled={!otherAddress.trim() || begin.isPending}
+                  onClick={() => begin.mutate("existing")}
                 >
-                  {PROVIDERS[provider].label}
+                  Sign in with existing Lark
                 </Button>
-              ))
+              </>
             ) : choice ? (
               <>
                 <Button
                   type="button"
                   variant="primary"
                   size="large"
-                  disabled={begin.isPending || !providers.length}
+                  disabled={begin.isPending}
                   onClick={() => setExisting(true)}
                 >
                   I already use Sigo

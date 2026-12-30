@@ -11,6 +11,7 @@ export const workspaceLarkApps: Table<
     workspaceId: IsPrimaryKey<NotNull<Text<"workspace_id">>>;
     connectionId: NotNull<Text<"connection_id">>;
     enabledAt: Int<"enabled_at">;
+    removeAt: Int<"remove_at">;
     autoJoin: HasDefault<NotNull<Int<"auto_join">>>;
   }
 > = sqliteTable("workspace_lark_apps", {
@@ -18,6 +19,7 @@ export const workspaceLarkApps: Table<
     .primaryKey()
     .references(() => workspaces.id, { onDelete: "cascade" }),
   enabledAt: integer("enabled_at"),
+  removeAt: integer("remove_at"),
   autoJoin: integer("auto_join").notNull().default(0),
   connectionId: text("connection_id").notNull().unique(),
 });

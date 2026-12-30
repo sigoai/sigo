@@ -66,16 +66,53 @@ test.each([
   ["expired", "expired"],
   ["identity_taken", "belongs to another Account"],
   ["sign_in_again", "Sign in to Sigo again"],
-] as const)(
-  "The Owner can start again after confirmation returns %s",
-  async (error, message) => {
-    const { user, refresh } = await confirmCompany(error);
-    const alert = await screen.findByRole("alert");
-    expect(alert).toBeVisible();
-    expect(alert).toHaveTextContent(message);
-    expect(screen.queryByRole("button", { name: "Connect Acme" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Start again" }));
-    expect(await screen.findByLabelText("App ID")).toBeVisible();
-    expect(refresh).not.toHaveBeenCalled();
-  },
-);
+] as const)("The Owner can start again after confirmation returns %s", async (error, message) => {
+  const { user, refresh } = await confirmCompany(error);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toBeVisible();
+  expect(alert).toHaveTextContent(message);
+  expect(screen.queryByRole("button", { name: "Connect Acme" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Start again" }));
+  expect(await screen.findByLabelText("App ID")).toBeVisible();
+  expect(refresh).not.toHaveBeenCalled();
+});
+
+test("The Owner sees who relies on Lark before scheduling removal and can cancel", async () => {
+  const user = userEvent.setup();
+  const origin = "https://sigo.example.test";
+  const connection = crypto.randomUUID();
+  const removeAt = Date.now() + 7 * 86400000;
+  let deadline: number | null = null;
+  const changes: unknown[] = [];
+  const fetch = vi.fn(async (request: Request) => {
+    if (request.method === "POST") {
+      changes.push(await request.json());
+      deadline = deadline ? null : removeAt;
+      return Response.json({ removeAt: deadline });
+    }
+    return Response.json({ connection, enabled: true, atRisk: 2, removeAt: deadline });
+  });
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <WorkspaceLarkSettings
+        transport={{ origin, fetch }}
+        id="payments"
+        name="Payments"
+        settings={{
+          callback: origin + "/api/auth/callback/lark",
+          app: { company: "Acme", appId: "cli_example" },
+        }}
+        refresh={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole("button", { name: "Remove Lark app..." }));
+  expect(screen.getByText(/2 people have no other way to sign in/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Remove Lark app" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel removal" }));
+  expect(await screen.findByRole("button", { name: "Remove Lark app..." })).toBeVisible();
+  expect(changes).toEqual([
+    { action: "remove", connection, atRisk: 2 },
+    { action: "cancel", connection, removeAt },
+  ]);
+});

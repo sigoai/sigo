@@ -54,5 +54,12 @@ export {
   cancelLarkSetup,
   pruneLarkAttempts,
 } from "./infrastructure/lark-attempt.ts";
-export { confirmLarkSetup, larkApp, replaceLarkSecret } from "./infrastructure/lark-connection.ts";
+export {
+  prepareLarkSetup,
+  confirmLarkSetup,
+  larkApp,
+  replaceLarkSecret,
+} from "./infrastructure/lark-connection.ts";
 export { decideLark } from "./infrastructure/lark-login.ts";
+
+export { configuredProviders, freshSession } from "./infrastructure/sign-in-methods.ts";

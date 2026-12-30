@@ -32,7 +32,7 @@ export async function startLarkSetup(
   owner: string,
   target: string,
   client: string,
-  credentials: { appId: string; secret: string },
+  credentials: { appId: string; secret: string; replace?: string },
 ): Promise<LarkFailure | { attempt: string; launch: string }> {
   const error = await checkLarkApp(credentials.appId, credentials.secret);
   if (error) return error;
@@ -44,6 +44,7 @@ export async function startLarkSetup(
     target,
     client,
     intent: "setup",
+    connection: credentials.replace ?? null,
     region: "lark",
     appId: credentials.appId,
     secret: await symmetricEncrypt({ key: config.secret, data: credentials.secret }),
@@ -235,7 +236,12 @@ export async function finishLark(
       },
     });
   }
-  const update = typeof result === "string" ? { failure: result } : result;
+  let update = typeof result === "string" ? { failure: result } : result;
+  if (row.connection && typeof result !== "string") {
+    const [previous] = await db.select().from(apps).where(eq(apps.id, row.connection));
+    if (!previous || previous.tenantKey !== result.tenantKey) update = { failure: "wrong_company" };
+    else update = { ...result, company: previous.company };
+  }
   const [saved] = await db
     .update(attempts)
     .set(update)
@@ -243,7 +249,7 @@ export async function finishLark(
     .returning({ id: attempts.id });
   if (!saved) return invalid();
   return new Response(
-    typeof result === "string"
+    "failure" in update
       ? "Sign-in stopped. Return to Workspace settings to try again."
       : "Return to Workspace settings to confirm your company. You can close this tab.",
     {
@@ -270,6 +276,7 @@ export async function larkSetupStatus(
         eq(attempts.owner, owner),
         eq(attempts.target, target),
         eq(attempts.id, id),
+        eq(attempts.intent, "setup"),
         gt(attempts.expiresAt, Date.now()),
       ),
     );
@@ -287,7 +294,14 @@ export async function cancelLarkSetup(
 ): Promise<void> {
   await db
     .delete(attempts)
-    .where(and(eq(attempts.owner, owner), eq(attempts.target, target), eq(attempts.id, id)));
+    .where(
+      and(
+        eq(attempts.owner, owner),
+        eq(attempts.target, target),
+        eq(attempts.id, id),
+        eq(attempts.intent, "setup"),
+      ),
+    );
 }
 
 export async function pruneLarkAttempts(db: AccountsDatabase): Promise<void> {

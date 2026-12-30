@@ -14,6 +14,8 @@ import { launchMethod, startMethod } from "./method-launch.ts";
 import { accountIdentities, accountSessions } from "./schema.ts";
 
 export interface SignInMethods {
+  active?(): SQL;
+  ending?(account: string): Promise<{ name: string; removeAt: number }[]>;
   targets?(account: string): Promise<{ id: string; name: string; appId: string; region: string }[]>;
   impacts?(account: string, region: string, app: string): Promise<{ id: string; name: string }[]>;
   guard?(account: string, region: string, app: string, expected: string[]): SQL;
@@ -46,15 +48,21 @@ export function freshSession(
   );
 }
 
+export function configuredProviders(
+  config: AccountServiceConfig,
+): (typeof accountProviderSchema.options)[number][] {
+  return accountProviderSchema.options.filter((provider) =>
+    provider === "apple" ? !!config.apple : !!config.providers[provider],
+  );
+}
+
 async function list(
   db: AccountsDatabase,
   account: string,
   config: AccountServiceConfig,
   hooks: SignInMethods,
 ) {
-  const providers = accountProviderSchema.options.filter((provider) =>
-    provider === "apple" ? !!config.apple : !!config.providers[provider],
-  );
+  const providers = configuredProviders(config);
   const [social, lark] = await db.batch([
     db
       .select({ id: accountIdentities.id, provider: accountIdentities.providerId })
@@ -73,7 +81,7 @@ async function list(
       const [app] = await db
         .select({ company: larkApps.company })
         .from(larkApps)
-        .where(and(eq(larkApps.appId, appId), eq(larkApps.region, region)))
+        .where(and(eq(larkApps.appId, appId), eq(larkApps.region, region), hooks.active?.()))
         .limit(1);
       const id = await digest(JSON.stringify([region, appId, openId]));
       const impacts = (await hooks.impacts?.(account, region, appId)) ?? [];
@@ -140,6 +148,7 @@ async function remove(
               and(
                 eq(larkApps.appId, larkIdentities.appId),
                 eq(larkApps.region, larkIdentities.region),
+                hooks.active?.(),
               ),
             ),
         ),
@@ -236,6 +245,7 @@ export async function handleSignInMethods({
           available: current.available,
           lark: current.lark,
           fresh,
+          ending: (await hooks.ending?.(account)) ?? [],
           ...(hooks.targets && { larkAddress: true }),
         },
         { headers },
