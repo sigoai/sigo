@@ -9,6 +9,7 @@ import type { AccountTransport } from "../account/account-transport.ts";
 import { openBeside, openTab } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { cancelLark, larkMessages, useLarkStatus, writeLark } from "./workspace-lark-api.ts";
+import { VerificationSettings } from "./workspace-lark-verification.tsx";
 
 interface Props {
   transport: AccountTransport;
@@ -324,6 +325,7 @@ export function WorkspaceLarkSettings(props: Props) {
           </Button>
         </SettingsRow>
       </SettingsGroup>
+      <VerificationSettings id={props.id} company={app.company} />
       {saved && <p role="status">App Secret replaced.</p>}
       <p className="text-label text-fg-subtle">
         Leaving {app.company} does not end access. Remove people from Members when they leave.

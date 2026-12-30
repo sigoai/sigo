@@ -74,11 +74,13 @@ export const API_ROUTE_POLICIES = {
   },
   lark: {
     pattern:
-      "/v1/workspaces/:id/lark, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
+      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/lark/access, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
     policy: {
       kind: "sub_router",
       routes: {
         "GET /v1/lark/authorize": PUBLIC,
+        "GET /v1/lark/access": APP_SESSION_OR_JWT,
+        "GET|PUT /v1/workspaces/:id/lark/verification": APP_SESSION_OR_JWT,
         "POST /v1/lark/login": PUBLIC,
         "POST /v1/lark/decision": PUBLIC,
         "GET /api/auth/callback/lark": PUBLIC,

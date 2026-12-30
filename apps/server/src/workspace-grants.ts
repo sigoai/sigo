@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { openDatabase } from "./database.ts";
+import { changeVerification, reconcileLark } from "./lark-verification.ts";
 import { accounts } from "./schema.ts";
 import { WorkspaceBarrier } from "./workspace-barrier.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";
@@ -296,8 +297,20 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
     return true;
   }
 
+  async verifyLark(id: string, request: Parameters<typeof changeVerification>[1]) {
+    const snapshot = await this.ctx.blockConcurrencyWhile(() =>
+      changeVerification(id, request, this.log, this.ctx.storage, this.env),
+    );
+    if (!snapshot) return false;
+    const route = await this.recovery(id, { type: "status" });
+    if (route?.phase !== "open") throw new Error("Workspace unavailable");
+    await this.env.WORKSPACE_STORE.getByName(route.bindingId).pushRoster(snapshot);
+    return true;
+  }
+
   current(id: string) {
     return this.ctx.blockConcurrencyWhile(async () => {
+      await reconcileLark(id, this.log, this.env.DB);
       const last = await this.log.latest(id);
       if (last?.event !== "commit" || last.state === "null") return null;
       const grants = await readGrants(this.env.DB, id);

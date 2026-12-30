@@ -14,7 +14,7 @@ const decision = z.union([
 const result = z.discriminatedUnion("lark", [
   z.object({ lark: z.literal("choice"), pending: larkProofSchema, company: z.string() }),
   z.object({ lark: z.literal("mismatch"), company: z.string() }),
-  z.object({ lark: z.enum(["cancelled", "failed"]) }),
+  z.object({ lark: z.enum(["cancelled", "failed", "verified", "identity_taken"]) }),
 ]);
 const flow = z.object({
   browser: larkProofSchema,
@@ -81,9 +81,22 @@ function randomProof() {
     .replaceAll("=", "");
 }
 
-export async function startLark(service: URL, token: string, path: string) {
+export function startLark(service: URL, token: string, path: string) {
+  return launchLark(service, { token }, path);
+}
+
+export function startVerification(service: URL, workspaceId: string, path: string) {
+  return launchLark(service, { workspaceId }, path, readAccountBearerToken(service));
+}
+
+async function launchLark(
+  service: URL,
+  target: { token: string } | { workspaceId: string },
+  path: string,
+  bearer?: string,
+) {
   const browser = randomProof();
-  const response = await post(service, LARK_LOGIN_PATH, { token, browser });
+  const response = await post(service, LARK_LOGIN_PATH, { ...target, browser }, bearer);
   const { launch } = larkLaunchSchema.parse(response);
   const url = new URL(launch);
   if (url.origin !== service.origin) throw new Error("failed");
