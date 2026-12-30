@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { digest, isBaseline } from "./workspace-grant-state.ts";
+import { digest, isBaseline, readGrants, validChange } from "./workspace-grant-state.ts";
 import { initializeRecovery } from "./workspace-recovery.ts";
 import { erasedAccounts } from "./workspace-redaction.ts";
 
@@ -152,6 +152,55 @@ export class WorkspaceGrantLog {
     if (last?.hash !== head) throw new Error("Missing Workspace grant evidence");
     this.verified = last;
     return last;
+  }
+
+  async finish(
+    db: D1Database,
+    id: string,
+    token: string,
+    applied: boolean,
+    reviewedDigest?: string,
+  ) {
+    const last = await this.latest(id);
+    if (last?.token !== token) {
+      if (
+        this.ctx.storage.sql
+          .exec("SELECT 1 FROM grant_log WHERE token=? AND event='commit'", token)
+          .toArray().length
+      )
+        return;
+      throw new Error("Unknown Workspace grant intent");
+    }
+    if (last.event === "commit") return;
+    if (last.operation === "repair") throw new Error("Resume the approved Workspace repair");
+    const grants = await readGrants(db, id);
+    const { actor, operation, subject } = last;
+    const state = JSON.stringify(grants);
+    if (isBaseline(operation) || operation === "reviewedRepair") {
+      const reviewedGrant =
+        operation === "verified-baseline"
+          ? z.tuple([z.string(), z.string()]).parse(JSON.parse(subject ?? "null"))[0]
+          : subject;
+      if (
+        !grants ||
+        (isBaseline(operation) && reviewedGrant && reviewedGrant !== reviewedDigest) ||
+        reviewedDigest !== (await digest(state))
+      )
+        throw new Error("Unverified Workspace baseline");
+    } else if (!applied ? state !== last.state : !validChange(last, grants)) {
+      throw new Error("Unexpected Workspace grant change");
+    }
+    // Persist the floor before exposing a committed departure. Replaying
+    // the intent after a crash must not extend the erasure deadline.
+    if (operation === "purge" && actor && grants && state !== last.state) {
+      const previous = await this.ctx.storage.get<{ seq: number }>("account-erasure");
+      if (previous?.seq !== last.seq + 1)
+        await this.ctx.storage.put("account-erasure", {
+          seq: last.seq + 1,
+          decidedAt: Date.now(),
+        });
+    }
+    await this.append(id, last, { event: "commit", token, operation, subject, actor, state });
   }
 
   async append(id: string, last: RecordRow | undefined, event: Omit<RecordRow, "hash" | "seq">) {

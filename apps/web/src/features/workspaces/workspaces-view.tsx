@@ -1,8 +1,4 @@
-import {
-  WORKSPACE_ERROR_CODES,
-  type AccessRequestTarget,
-  type WorkspaceRole,
-} from "@sigo/workspaces/contract";
+import { WORKSPACE_ERROR_CODES, type WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
   workspacesQueryKeys,
@@ -17,7 +13,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
-import { useAccountScope } from "../account/account-transport.ts";
 import { WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
@@ -38,10 +33,9 @@ import {
   WorkspaceProjectContent,
 } from "./projects/workspace-project-content.tsx";
 import { useKnownWorkspaces } from "./use-known-workspaces.ts";
-import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { useVerificationAccess, VerificationNotice } from "./workspace-lark-verification.tsx";
-import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
+import { WorkspaceNoAccessRemoved } from "./workspace-no-access.tsx";
 import { RecoveryButton, RecoveryGate } from "./workspace-recovery.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
@@ -49,10 +43,7 @@ import { WorkspaceSwitcher, OnlyYou } from "./workspace-switcher.tsx";
 import { workspaceTaskViewLink } from "./workspace-task-links.ts";
 import { WorkspaceWaiting } from "./workspace-waiting.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
-import {
-  WorkspacesForeignLoading,
-  WorkspacesForeignProjectError,
-} from "./workspaces-foreign-state.tsx";
+import { WorkspacesForeignLink } from "./workspaces-foreign-state.tsx";
 import {
   closeTaskLink,
   closeWorkspacesLink,
@@ -106,7 +97,6 @@ function SignedInWorkspacesView({
 }: WorkspacesViewProps & { readonly api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { service } = useAccountScope();
   const explainers = useExplainerAccess();
   const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
@@ -126,9 +116,11 @@ function SignedInWorkspacesView({
   const currentId = shownWorkspaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
   const verification = useVerificationAccess();
-  const access = verification.data?.find(
-    (item) => item.id === (requested === WORKSPACES_OPEN ? currentId : requested),
+  const accessId = requested === WORKSPACES_OPEN ? (tracked?.id ?? currentId) : requested;
+  const access = verification.data?.find((item) =>
+    accessId ? item.id === accessId : item.status === "paused",
   );
+  const pausedAccess = access?.status === "paused";
   const isForeignLink =
     requested !== WORKSPACES_OPEN && workspaces.isSuccess && !current && tracked?.id !== requested;
 
@@ -141,20 +133,24 @@ function SignedInWorkspacesView({
   }
 
   const watchedId = isForeignLink ? undefined : (tracked?.id ?? current?.id);
-  const detail = useWorkspace(api, watchedId ?? "", { enabled: Boolean(watchedId) });
-  const membersQuery = useWorkspaceMembers(api, watchedId ?? "", { enabled: Boolean(watchedId) });
+  const detail = useWorkspace(api, watchedId ?? "", {
+    enabled: Boolean(watchedId) && !pausedAccess,
+  });
+  const membersQuery = useWorkspaceMembers(api, watchedId ?? "", {
+    enabled: Boolean(watchedId) && !pausedAccess,
+  });
 
   const members = useKnownMembers(api, watchedId, membersQuery);
 
   useEffect(() => {
-    if (!watchedId) return;
+    if (!watchedId || pausedAccess) return;
     // TanStack Query v5 only listens to `visibilitychange`; desktop/web window focus also refetches (ADR-0052).
     const onFocus = () => {
       void detail.refetch();
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [watchedId, detail]);
+  }, [watchedId, detail, pausedAccess]);
 
   const detailNotFound =
     detail.isError &&
@@ -164,54 +160,23 @@ function SignedInWorkspacesView({
     tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
 
   useEffect(() => {
-    if (!isForeignLink && (detailNotFound || trackedVanished) && tracked?.id) {
+    if (!isForeignLink && (pausedAccess || detailNotFound || trackedVanished) && tracked?.id) {
       void eraseWorkspaceTaskStorage(api.origin, tracked.id);
     }
-  }, [isForeignLink, detailNotFound, trackedVanished, tracked?.id, api.origin]);
+  }, [isForeignLink, pausedAccess, detailNotFound, trackedVanished, tracked?.id, api.origin]);
 
+  const missing = isForeignLink || detailNotFound || trackedVanished;
+  const checkingAccess = (missing || !current) && verification.isFetching && !verification.data;
   let target: "there" | "gone" | undefined;
-  if (isForeignLink || detailNotFound || trackedVanished) target = "gone";
+  if (pausedAccess) target = "there";
+  else if (missing && !checkingAccess) target = "gone";
   else if (current && workspaces.isSuccess && detail.isSuccess) target = "there";
   useRestoredFallback(target);
 
-  const {
-    foreignTaskKey,
-    foreignProjectKey,
-    foreignProjectErrorKey,
-    foreignTaskCheckedKey,
-    foreignProjectCheckedKey,
-    retryForeignProject,
-  } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service });
-
   if (access?.status === "paused") return <VerificationNotice access={access} />;
-  if (isForeignLink && verification.isFetching && !verification.data) return <WorkspacesLoading />;
-  if (isForeignLink) {
-    if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {
-      return <WorkspacesForeignProjectError onRetry={retryForeignProject} />;
-    }
-    if (
-      (foreignTaskKey && foreignTaskCheckedKey !== foreignTaskKey) ||
-      (foreignProjectKey && foreignProjectCheckedKey !== foreignProjectKey)
-    ) {
-      return <WorkspacesForeignLoading />;
-    }
-    const target: AccessRequestTarget =
-      resource && resource.kind !== "project"
-        ? { kind: resource.kind, workspaceId: requested, resourceId: resource.id }
-        : { kind: "workspace", workspaceId: requested };
-    return (
-      <WorkspaceNoAccessRequest
-        api={api}
-        target={target}
-        onAccessGranted={() => {
-          void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
-          void queryClient.invalidateQueries({
-            queryKey: workspacesQueryKeys.detail(api.origin, requested),
-          });
-        }}
-      />
-    );
-  }
+  if (checkingAccess) return <WorkspacesLoading />;
+  if (isForeignLink)
+    return <WorkspacesForeignLink api={api} requested={requested} resource={resource} />;
 
   if (detailNotFound || trackedVanished) {
     return (

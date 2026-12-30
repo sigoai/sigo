@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { fakeLark } from "../../apps/server/test/fake-lark.ts";
@@ -84,13 +84,22 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
       cron: "*/5 * * * *",
       scheduledTime: new Date(Date.now() + 7 * 86400000),
     });
-    await colleague.reload();
-    await expect(colleague.getByText("Your access to Payments is paused")).toBeVisible();
+    const home = webOrigin + "/?service=" + encodeURIComponent(service.origin.origin);
+    await colleague.goto(home);
+    const paused = "Your access to Payments is paused";
+    await expect(colleague.getByText(paused)).toBeVisible();
+    const otherDevice = await context.newPage();
+    await signInAs(otherDevice, service, member.sessionToken);
+    await otherDevice.goto(home + "&workspaces=open");
+    await expect(otherDevice.getByText(paused)).toBeVisible();
+
     lark.setUser("ou_colleague");
     await colleague.getByRole("button", { name: "Continue with Lark" }).click();
     await colleague.getByRole("button", { name: "Link Lark and verify" }).click();
     await expect(colleague.getByRole("button", { name: "New Task" })).toBeVisible();
-    await expect(colleague.getByText("Your access to Payments is paused")).toHaveCount(0);
+    await expect(colleague.getByText(paused)).toHaveCount(0);
+    await otherDevice.bringToFront();
+    await expect(otherDevice.getByRole("button", { name: "New Task" })).toBeVisible();
   } finally {
     await service.dispose();
     await web.dispose();
