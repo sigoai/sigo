@@ -356,14 +356,27 @@ export {
   BOT_CONVERSATION_TITLE_SOURCES,
   botConversationListSchema,
   botConversationSummarySchema,
+  botTurnWaitSchema,
   listBotConversationsResponseSchema,
   mainConversationSummary,
   sortBotConversations,
   upsertBotConversation,
   type BotConversationSummary,
   type BotConversationTitleSource,
+  type BotTurnWait,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
+export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
+export {
+  archiveBotConversationResponseSchema,
+  botConversationTargetSchema,
+  deleteBotConversationResponseSchema,
+  renameBotConversationRequestSchema,
+  type ArchiveBotConversationResponse,
+  type BotConversationTarget,
+  type DeleteBotConversationResponse,
+  type RenameBotConversationRequest,
+} from "./contract/conversation-change-schemas.ts";
 export {
   NEW_BOT_CONVERSATION,
   botConversationListView,

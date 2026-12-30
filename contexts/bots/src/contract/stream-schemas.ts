@@ -66,6 +66,14 @@ export type BotStreamEvent =
       readonly botId: string;
       readonly conversation: BotConversationSummary;
     }
+  | {
+      /** The owner deleted a Side conversation: its messages, its cards and its turn went with it. */
+      readonly kind: "conversation_deleted";
+      readonly revision: number;
+      readonly botId: string;
+      readonly conversationId: string;
+      readonly bot: BotSummary;
+    }
   | (BotPartEventTarget & {
       readonly kind: "part_started";
       readonly startedAt: number;
@@ -156,6 +164,13 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     conversation: botConversationSummarySchema,
+  }),
+  z.object({
+    kind: z.literal("conversation_deleted"),
+    revision: z.number().int().nonnegative(),
+    botId: botIdSchema,
+    conversationId: conversationIdSchema,
+    bot: botSummarySchema,
   }),
   z.object({
     kind: z.literal("part_started"),

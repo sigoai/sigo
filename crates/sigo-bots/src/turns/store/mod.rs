@@ -11,6 +11,8 @@ mod reading;
 mod recovery;
 mod routine;
 mod side;
+mod side_changes;
+mod slots;
 mod tools;
 mod turns;
 mod types;
@@ -22,6 +24,7 @@ pub(super) use outside::outside_reply;
 pub(crate) use reading::ConversationPart;
 pub(crate) use side::TITLE_CHARS;
 pub(crate) use side::list_conn as owner_conversations_conn;
+pub use side_changes::{DeletedSide, NotSide, OwnerChange};
 pub(crate) use turns::context_tainted_conn;
 pub use types::*;
 
@@ -94,5 +97,7 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
 
 #[cfg(test)]
 mod side_tests;
+#[cfg(test)]
+mod slots_tests;
 #[cfg(test)]
 mod tests;

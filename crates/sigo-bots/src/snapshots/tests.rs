@@ -2042,3 +2042,106 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
     assert_eq!(windows[1]["archivedAt"], 4000);
     assert!(!snapshot["items"].to_string().contains("Planned."));
 }
+
+#[tokio::test]
+async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversation() {
+    use sigo_protocol::bots::v1::{ArchiveBotConversationRequest, DeleteBotConversationRequest};
+
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    for (id, turn, text) in [
+        ("side_kept", "turn_kept", "Plan the week"),
+        ("side_away", "turn_away", "An older topic"),
+        ("side_gone", "turn_gone", "Drop this plan"),
+    ] {
+        source.open_side(&bot, id, turn, text, "Done.").await;
+    }
+    let archived = source
+        .bots
+        .turns
+        .archive_conversation(&ArchiveBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_away".to_owned(),
+        })
+        .await
+        .unwrap();
+    let archived_at = archived.conversation.unwrap().archived_at.unwrap();
+    let deleted = source
+        .bots
+        .turns
+        .delete_conversation(&DeleteBotConversationRequest {
+            bot_id: bot.to_string(),
+            conversation_id: "side_gone".to_owned(),
+        })
+        .await
+        .unwrap();
+    assert!(deleted.deleted);
+
+    // The bundle has the same shape as before: an archived conversation says when, and a deleted
+    // one is in no part of it.
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["version"], 13);
+    let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|side| (side["id"].as_str().unwrap(), &side["archivedAt"]))
+        .collect();
+    sides.sort_by_key(|(id, _)| *id);
+    assert_eq!(
+        sides,
+        [
+            ("side_away", &json!(archived_at)),
+            ("side_kept", &Value::Null)
+        ]
+    );
+    let whole = bundle.to_string();
+    assert!(!whole.contains("side_gone") && !whole.contains("Drop this plan"));
+
+    target.import(&bundle, &bot).await.unwrap();
+    let listed = target
+        .bots
+        .core
+        .turn_store
+        .owner_conversations(&bot)
+        .await
+        .unwrap();
+    let shown: Vec<_> = listed
+        .iter()
+        .skip(1)
+        .map(|side| (side.id.as_str(), side.archived_at))
+        .collect();
+    assert_eq!(
+        shown,
+        [("side_kept", None), ("side_away", Some(archived_at))]
+    );
+
+    let service = Service::default();
+    let env = source.host.link(&service.start().await);
+    let publisher = open_publisher_with_window(&source, &Revocations::default(), 2).await;
+    assert_eq!(publisher.publish_all_now().await.bots_published, 1);
+    let read = service.upload(&format!("/v1/environments/{env}/bots/{bot}/read-snapshot"));
+    let aad = bot_read_snapshot_aad(&env, &bot, read["snapshotSeq"].as_i64().unwrap());
+    let snapshot = decrypt_e2e_json(
+        publisher.key().key_base64_url.expose_secret(),
+        &aad,
+        read["ciphertext"].as_str().unwrap(),
+    )
+    .unwrap();
+    let windows: Vec<_> = snapshot["sideConversations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|side| (side["id"].as_str().unwrap(), &side["archivedAt"]))
+        .collect();
+    assert_eq!(
+        windows,
+        [
+            ("side_kept", &Value::Null),
+            ("side_away", &json!(archived_at))
+        ]
+    );
+    let whole = snapshot.to_string();
+    assert!(!whole.contains("side_gone") && !whole.contains("Drop this plan"));
+}

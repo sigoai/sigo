@@ -105,6 +105,7 @@ fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
         unread: last_message_seq > read_seq,
         last_activity_at: row.get(7)?,
         archived_at: row.get(8)?,
+        waiting_turn: None,
     })
 }
 
@@ -120,6 +121,26 @@ pub(crate) fn list_conn(
     ))?;
     let rows = stmt.query_map([bot.as_str()], map_summary)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// One listed conversation: Main or a Side conversation.
+pub(super) fn summary_conn(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<Option<BotConversationSummary>, StoreError> {
+    let mut listed = conn
+        .query_row(
+            &format!(
+                "SELECT {SUMMARY_COLUMNS} FROM bot_conversations
+                 WHERE bot_id = ?1 AND id = ?2 AND kind = 'owner' AND scope IN ('main', 'side')"
+            ),
+            [bot.as_str(), conversation.as_str()],
+            map_summary,
+        )
+        .optional()?;
+    super::slots::add_waits(conn, bot, listed.as_mut_slice())?;
+    Ok(listed)
 }
 
 impl super::TurnStore {
@@ -143,7 +164,11 @@ impl super::TurnStore {
     ) -> Result<Vec<BotConversationSummary>, StoreError> {
         let bot = bot.clone();
         self.sqlite
-            .read_async(move |conn| list_conn(conn, &bot))
+            .read_async(move |conn| {
+                let mut listed = list_conn(conn, &bot)?;
+                super::slots::add_waits(conn, &bot, &mut listed)?;
+                Ok(listed)
+            })
             .await
     }
 
@@ -156,19 +181,7 @@ impl super::TurnStore {
     ) -> Result<Option<BotConversationSummary>, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         self.sqlite
-            .read_async(move |conn| {
-                Ok(conn
-                    .query_row(
-                        &format!(
-                            "SELECT {SUMMARY_COLUMNS} FROM bot_conversations
-                             WHERE bot_id = ?1 AND id = ?2 AND kind = 'owner'
-                               AND scope IN ('main', 'side')"
-                        ),
-                        [bot.as_str(), conversation.as_str()],
-                        map_summary,
-                    )
-                    .optional()?)
-            })
+            .read_async(move |conn| summary_conn(conn, &bot, &conversation))
             .await
     }
 

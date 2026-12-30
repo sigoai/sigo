@@ -6,15 +6,17 @@ use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId};
 use uuid::Uuid;
 
-struct Bench {
+mod changes;
+
+pub(super) struct Bench {
     dir: std::path::PathBuf,
     bots: BotStore,
-    store: TurnStore,
-    bot: BotId,
+    pub(super) store: TurnStore,
+    pub(super) bot: BotId,
 }
 
 impl Bench {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let dir = std::env::temp_dir().join(format!("sigo-side-{}", Uuid::new_v4()));
         ensure_private_dir(&dir).unwrap();
         let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
@@ -49,11 +51,11 @@ impl Bench {
         }
     }
 
-    fn main(&self) -> ConversationId {
+    pub(super) fn main(&self) -> ConversationId {
         ConversationId::owner(&self.bot)
     }
 
-    fn message(
+    pub(super) fn message(
         &self,
         conversation: &str,
         turn: &str,
@@ -80,7 +82,7 @@ impl Bench {
         }
     }
 
-    async fn send(&self, input: InsertUserTurnInput) -> InsertUserTurnOutcome {
+    pub(super) async fn send(&self, input: InsertUserTurnInput) -> InsertUserTurnOutcome {
         match self
             .store
             .insert_user_turn_and_message(input)
@@ -131,7 +133,7 @@ impl Bench {
         None
     }
 
-    async fn close(self) {
+    pub(super) async fn close(self) {
         self.bots.close().await;
         std::fs::remove_dir_all(self.dir).unwrap();
     }

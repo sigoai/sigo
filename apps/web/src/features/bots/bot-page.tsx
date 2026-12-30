@@ -239,13 +239,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             place={place}
             muted={isPaused || isQuotaExhausted || isLocalOffline}
             routine={routine?.name}
-            side={
-              open.kind === "new"
-                ? "New conversation"
-                : open.kind === "side"
-                  ? (open.summary?.title ?? "New conversation")
-                  : undefined
-            }
+            side={open}
+            changes={thread.changes}
             onBack={() => (routine ? setRoutine(undefined) : thread.show(undefined))}
           />
         }
@@ -259,6 +254,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
                   botName={bot.name}
                   view={thread.list}
                   composing={!routine && open.kind === "new"}
+                  changes={thread.changes}
                   onOpen={({ id }) => thread.show(id)}
                   onNew={() => thread.show(NEW_BOT_CONVERSATION)}
                 />
@@ -338,6 +334,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               linked={linked?.key}
               items={items}
               activeTurn={activeTurn}
+              waits={thread.waits}
               conversation={conversation}
               bot={bot}
               cardsById={cardsById}
@@ -391,6 +388,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               skills={skills}
               draft={composerDraft}
               onDraftChange={setComposerDraft}
+              archived={thread.archived}
               changesTo={changesTo}
               onChangesTo={setChangesTo}
               onSend={handlers.handleSend}
@@ -419,6 +417,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         canReadLive={canReadLive}
         replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
+        changes={thread.changes}
         onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationOpenChange={(open) => {
           if (!open) setMigrationDirection(null);

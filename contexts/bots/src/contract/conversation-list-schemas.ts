@@ -7,6 +7,27 @@ import { conversationIdSchema } from "./core-schemas.ts";
 export const BOT_CONVERSATION_TITLE_SOURCES = ["first_words", "bot", "owner"] as const;
 export type BotConversationTitleSource = (typeof BOT_CONVERSATION_TITLE_SOURCES)[number];
 
+/**
+ * What a turn waits for while the three slots that every conversation but Main shares are taken
+ * (ADR-0116): the turns that hold them, each in another conversation.
+ */
+export interface BotTurnWait {
+  /** The turn that waits. The message that started it names the same turn. */
+  readonly turnId: string;
+  /** How many hold a slot in a conversation with the owner: a Side or a Routine conversation. */
+  readonly busyOwnerConversations: number;
+  /** How many hold a slot in an Outside conversation. */
+  readonly busyOutsideConversations: number;
+}
+
+export const botTurnWaitSchema: z.ZodType<BotTurnWait> = z
+  .object({
+    turnId: z.string().min(1).max(128),
+    busyOwnerConversations: z.number().int().nonnegative(),
+    busyOutsideConversations: z.number().int().nonnegative(),
+  })
+  .refine((wait) => wait.busyOwnerConversations + wait.busyOutsideConversations > 0);
+
 /** One conversation of a Bot with its owner as a list shows it: Main or a Side conversation. */
 export interface BotConversationSummary {
   readonly id: string;
@@ -23,6 +44,8 @@ export interface BotConversationSummary {
   readonly lastActivityAt: number;
   /** When the owner archived it. A new message clears it. */
   readonly archivedAt: number | null;
+  /** The turn of this conversation that waits for a shared slot. Absent while none does. */
+  readonly waitingTurn?: BotTurnWait | undefined;
 }
 
 export const botConversationSummarySchema: z.ZodType<BotConversationSummary> = z
@@ -37,11 +60,15 @@ export const botConversationSummarySchema: z.ZodType<BotConversationSummary> = z
     unread: z.boolean(),
     lastActivityAt: z.number().int().nonnegative(),
     archivedAt: z.number().int().nonnegative().nullable(),
+    waitingTurn: botTurnWaitSchema.optional(),
   })
   .refine((conversation) =>
     conversation.scope === "side"
       ? conversation.titleSource !== null && conversation.title.length > 0
-      : conversation.titleSource === null && conversation.archivedAt === null,
+      : // Main has a slot of its own.
+        conversation.titleSource === null &&
+        conversation.archivedAt === null &&
+        conversation.waitingTurn === undefined,
   );
 
 /** Exactly one Main conversation, and it comes first. */

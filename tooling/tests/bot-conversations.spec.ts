@@ -101,6 +101,12 @@ async function newBot(name = "Iris") {
     id: botId,
     main: bot.ownerConversationId,
     href: env.botHref(botId),
+    /** The address of one of its conversations. */
+    at(conversationId: string) {
+      const url = new URL(env.botHref(botId));
+      url.searchParams.set("conversation", conversationId);
+      return url.href;
+    },
     send,
     transcript,
     list: async () =>
@@ -565,5 +571,229 @@ test.describe("Bot conversations", () => {
     await word(page).click();
     await expect(row(page, "Pricing page copy")).toHaveAttribute("aria-current", "page");
     await shot(page, "side", "conversations", "narrow");
+  });
+
+  test("the owner renames a conversation in its row and in its title, and Main has no menu", async ({
+    page,
+  }) => {
+    const bot = await newBot();
+    const side = await bot.side("Refund the rest", "Refund it from the capture.");
+    const title = async () => (await bot.list()).find(({ id }) => id === side);
+    await open(page, bot.at(side));
+    await openBotHome(page, "conversations");
+    const items = page.getByRole("menuitem");
+    const name = page.getByLabel("Name of this conversation");
+    const selected = () =>
+      name.evaluate((input: HTMLInputElement) =>
+        input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0),
+      );
+
+    // The Main conversation can be neither renamed, archived nor deleted, so it has no menu.
+    await row(page, "Main conversation").click({ button: "right" });
+    await expect(page.getByRole("menu")).toHaveCount(0);
+
+    // In the list the menu opens with a right click, and the row is the field.
+    await row(page, "Refund the rest").click({ button: "right" });
+    await expect(items).toHaveText(["Rename…", "Archive", "Delete…"]);
+    await shot(page, "side", "conversationsMenu");
+    await items.first().click();
+    await expect(name).toBeFocused();
+    expect(await selected()).toBe("Refund the rest");
+    await shot(page, "side", "conversationsRename");
+    await name.fill("Refunds");
+    await name.press("Enter");
+    await expect(row(page, "Refunds")).toBeFocused();
+    await expect(heading(page)).toHaveText("Refunds");
+    await expect.poll(title).toMatchObject({ title: "Refunds", titleSource: "owner" });
+
+    // Esc keeps the old name, and so does a blank field.
+    await row(page, "Refunds").click({ button: "right" });
+    await items.first().click();
+    await name.fill("Something else");
+    await name.press("Escape");
+    await expect(row(page, "Refunds")).toBeVisible();
+    await row(page, "Refunds").click({ button: "right" });
+    await items.first().click();
+    await name.fill("  ");
+    await name.press("Enter");
+    await expect(row(page, "Refunds")).toBeVisible();
+    expect(await title()).toMatchObject({ title: "Refunds" });
+
+    // In the title row the name is a button with the same menu, and the field stands in its place.
+    await word(page).click();
+    const named = page.locator('[data-slot="bot-conversation-name"]');
+    await named.click();
+    await expect(items).toHaveText(["Rename…", "Archive", "Delete…"]);
+    await shot(page, "sideMenu", "closed");
+    await items.first().click();
+    await expect(name).toBeFocused();
+    expect(await selected()).toBe("Refunds");
+    await shot(page, "sideRename", "closed");
+    await name.fill("Refunds after a partial capture");
+    await name.press("Enter");
+    await expect(heading(page)).toHaveText("Refunds after a partial capture");
+    await expect(named).toBeFocused();
+    await expect.poll(title).toMatchObject({ title: "Refunds after a partial capture" });
+    // The name stays after a reload: the computer has it.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(heading(page)).toHaveText("Refunds after a partial capture", { timeout: 20_000 });
+  });
+
+  test("an archived conversation is under Archived and read there, counts for no dot, and a message brings it back", async ({
+    page,
+  }) => {
+    const bot = await newBot();
+    const side = await bot.side("Safari 15 support", "Keep the pay button working there.");
+    const stored = async () => (await bot.list()).find(({ id }) => id === side);
+    // What the row of the Bot in the sidebar shows as not read.
+    const botUnread = async () =>
+      z
+        .object({ bot: z.object({ unread: z.boolean() }) })
+        .parse(await (await owner(BOT_API_PATHS.get, { botId: bot.id })).json()).bot.unread;
+    expect(await botUnread()).toBe(true);
+    await open(page, bot.href);
+    await openBotHome(page, "conversations");
+    await expect(word(page)).toHaveAccessibleName("Conversations, 1 not read");
+
+    // Archive asks nothing. The conversation is under Archived, and it no longer says that something was not read.
+    await row(page, "Safari 15 support").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archive" }).click();
+    const fold = page.locator('[data-slot="bot-archived-conversations"]');
+    await expect(fold).toHaveText("Archived1");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(rows(page)).toHaveCount(1);
+    await expect(word(page)).toHaveAccessibleName("Conversations");
+    expect(await botUnread()).toBe(false);
+    expect((await stored())?.archivedAt).toEqual(expect.any(Number));
+
+    // It is opened and read like any other, and plain words say what the next message does.
+    await fold.click();
+    await row(page, "Safari 15 support").click();
+    await expect(heading(page)).toHaveText("Safari 15 support");
+    await expect(said(page)).toHaveText("Keep the pay button working there.");
+    await expect(page.locator('[data-slot="message-composer-note"]')).toHaveText(
+      "Archived. Your next message brings it back.",
+    );
+    await shot(page, "sideArchived", "conversations");
+    // An archived conversation is not archived again.
+    await row(page, "Safari 15 support").click({ button: "right" });
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Delete…"]);
+    await page.keyboard.press("Escape");
+    await page.locator('[data-slot="bot-conversation-name"]').click();
+    await expect(page.getByRole("menuitem")).toHaveText(["Rename…", "Delete…"]);
+    await page.keyboard.press("Escape");
+
+    // A message in it brings it back to the list, and it is answered there.
+    await write(page, "And Safari 16?");
+    await answer("And Safari 16?", "Safari 16 stays.");
+    await expect(said(page).last()).toHaveText("Safari 16 stays.");
+    await expect(fold).toHaveCount(0);
+    await expect
+      .poll(() => listed(page))
+      .toEqual([
+        ["Main conversation", "none"],
+        ["Safari 15 support", "none"],
+      ]);
+    await expect(page.locator('[data-slot="message-composer-note"]')).toHaveCount(0);
+    expect((await stored())?.archivedAt).toBeNull();
+  });
+
+  test("a delete asks first and says what is lost and what stays, then the conversation is gone with its card and its draft", async ({
+    page,
+  }) => {
+    const bot = await newBot();
+    const kept = await bot.side("Names for the Pro plan", "Then it stays Pro.");
+    const sideId = `side_${crypto.randomUUID()}`;
+    const needsYou = async () =>
+      z
+        .object({ bot: z.object({ needsYouCount: z.number() }) })
+        .parse(await (await owner(BOT_API_PATHS.get, { botId: bot.id })).json()).bot.needsYouCount;
+    // The model refuses the turn of a Side conversation, so a card waits for the owner there.
+    model.setFailureMode("model_unavailable");
+    try {
+      await bot.send(sideId, "Refunds after a partial capture", { opensConversation: true });
+      await expect.poll(needsYou, { timeout: 15_000 }).toBe(1);
+    } finally {
+      model.setFailureMode("none");
+    }
+    await open(page, bot.at(sideId));
+    await openBotHome(page, "conversations");
+    await expect(row(page, "Refunds after a partial capture")).toHaveAttribute(
+      "data-mark",
+      "needs",
+    );
+    await field(page).fill("Not sent yet");
+    const drafts = () =>
+      page.evaluate(() =>
+        Object.keys(localStorage).filter((key) => key.startsWith("sigo:bot-draft:v2:")),
+      );
+    await expect.poll(drafts).toEqual([expect.stringContaining(sideId)]);
+
+    await page.locator('[data-slot="bot-conversation-name"]').click();
+    await page.getByRole("menuitem", { name: "Delete…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog.getByRole("heading")).toHaveText(
+      "Delete “Refunds after a partial capture”?",
+    );
+    await expect(dialog).toContainText(
+      "Its messages and the cards in it that you have not answered are deleted for good, but its Tasks stay.",
+    );
+    await expect(dialog).not.toContainText("is answering");
+    await shot(page, "sideDelete", "conversations");
+    // Cancel leaves everything as it was.
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(await bot.list()).toHaveLength(3);
+
+    await row(page, "Refunds after a partial capture").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete…" }).click();
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    // The Main conversation stands there, with no word that something is missing: the owner knows.
+    await expect(heading(page)).toHaveText("Iris");
+    expect(openId(page)).toBeNull();
+    await expect(spoken(page)).not.toContainText("no longer exists");
+    await expect
+      .poll(() => listed(page))
+      .toEqual([
+        ["Main conversation", "none"],
+        ["Names for the Pro plan", "unread"],
+      ]);
+    expect((await bot.list()).map(({ id }) => id)).toEqual([bot.main, kept]);
+    expect(await needsYou()).toBe(0);
+    await expect.poll(drafts).toEqual([]);
+    // It is gone on the computer: a reload shows the same.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(heading(page)).toHaveText("Iris", { timeout: 20_000 });
+    await openBotHome(page, "conversations");
+    await expect(rows(page)).toHaveCount(2);
+  });
+
+  test("deleting the conversation in which the Bot answers says that it stops, and it does", async ({
+    page,
+  }) => {
+    const bot = await newBot();
+    const sideId = `side_${crypto.randomUUID()}`;
+    await bot.send(sideId, "Count the amber crates", { opensConversation: true });
+    await expect
+      .poll(() => calls.some(({ taken, body }) => !taken && body.includes("amber crates")))
+      .toBe(true);
+    const turn = calls.find(({ body }) => body.includes("amber crates"))!;
+    turn.taken = true;
+    await open(page, bot.at(sideId));
+    await expect(page.getByRole("button", { name: "Stop", exact: false })).toBeVisible();
+
+    await page.locator('[data-slot="bot-conversation-name"]').click();
+    await page.getByRole("menuitem", { name: "Delete…" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(
+      "but its Tasks stay. Iris is answering in it now, and that stops.",
+    );
+    await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(heading(page)).toHaveText("Iris");
+    await expect.poll(() => turn.reply.disconnected()).toBe(true);
+    expect((await bot.list()).map(({ id }) => id)).toEqual([bot.main]);
+    // Nothing of the turn that ended reaches the Main conversation.
+    expect(await bot.transcript(bot.main)).not.toContain("amber");
   });
 });

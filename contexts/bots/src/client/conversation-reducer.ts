@@ -72,6 +72,25 @@ function withContent(
   return { ...state, conversations: { ...state.conversations, [conversationId]: content } };
 }
 
+/**
+ * A conversation that its owner deleted: it leaves the list, and its messages, the turn that ran in
+ * it and its cards go with it. `bot` no longer counts them.
+ */
+export function withoutBotConversation(
+  state: BotConversationsState,
+  conversationId: string,
+  bot: BotSummary,
+): BotConversationsState {
+  const { [conversationId]: _gone, ...conversations } = state.conversations;
+  return {
+    ...state,
+    bot,
+    conversationList: state.conversationList.filter(({ id }) => id !== conversationId),
+    conversations,
+    decisionCards: state.decisionCards.filter((card) => card.conversationId !== conversationId),
+  };
+}
+
 /** Adds items to their own conversation. An item that the conversation already has stays as it is. */
 export function addBotConversationItems(
   state: BotConversationsState,
@@ -199,6 +218,10 @@ export function applyBotConversationEvent(
         ...state,
         conversationList: upsertBotConversation(state.conversationList, event.conversation),
       };
+    }
+    case "conversation_deleted": {
+      if (event.botId !== botId) return state;
+      return withoutBotConversation(state, event.conversationId, event.bot);
     }
     case "part_started": {
       if (event.botId !== botId) return state;

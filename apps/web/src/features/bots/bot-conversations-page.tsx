@@ -5,30 +5,71 @@ import {
   type BotConversationRow,
 } from "@sigo/bots/contract";
 import { ChevronRight, Plus } from "lucide-react";
-import { use, useState } from "react";
+import { use, useRef, useState } from "react";
 
-import { StatusDot, cn } from "../../ui/index.ts";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+  StatusDot,
+  cn,
+} from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import {
+  BotConversationMenuItems,
+  BotConversationNameField,
+  type BotConversationActions,
+} from "./bot-conversation-menu.tsx";
 import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 
 const MARK_CLASS = "h-3.5 w-2";
+const ROW_CLASS =
+  "flex min-h-13 w-full flex-none items-center gap-2.5 rounded-row border-0 px-2 py-1 text-left text-body text-fg";
 
 function ConversationRow({
   row,
   archived = false,
+  actions,
   onOpen,
 }: {
   readonly row: BotConversationRow;
   readonly archived?: boolean;
+  /** What the owner can do with this conversation now. The Main conversation has none of it. */
+  readonly actions?: BotConversationActions | undefined;
   readonly onOpen: (row: BotConversationRow) => void;
 }) {
   const now = useNow();
+  // The keyboard that ended the field goes on from the row.
+  const refocus = useRef(false);
   const { mark } = row;
-  return (
+  if (actions?.renaming?.id === row.id && actions.renaming.at === "row")
+    return (
+      // The row is the field alone (DeskBotChat board, `panel=conversationsRename`).
+      <div
+        data-slot="bot-conversation-name-row"
+        className={cn(ROW_CLASS, row.open ? "bg-fill-selected" : "bg-fill-hover")}
+      >
+        <BotConversationNameField
+          name={row.name}
+          onDone={(value, byKey) => {
+            refocus.current = byKey;
+            actions.named(value);
+          }}
+          className="flex-1"
+        />
+      </div>
+    );
+  const button = (
     <button
+      ref={(node) => {
+        if (node && refocus.current) node.focus();
+        refocus.current = false;
+      }}
       type="button"
       data-slot="bot-conversation-row"
       data-mark={mark}
@@ -36,8 +77,11 @@ function ConversationRow({
       aria-label={conversationRowLabel(row, archived)}
       onClick={() => onOpen(row)}
       className={cn(
-        "flex min-h-13 w-full flex-none cursor-pointer items-center gap-2.5 rounded-row border-0 px-2 py-1 text-left text-body text-fg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
-        row.open ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover",
+        ROW_CLASS,
+        "cursor-pointer transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+        row.open
+          ? "bg-fill-selected"
+          : "bg-transparent hover:bg-fill-hover data-[state=open]:bg-fill-hover",
       )}
     >
       <span className="flex min-w-0 flex-1 flex-col">
@@ -72,6 +116,29 @@ function ConversationRow({
       )}
     </button>
   );
+  if (!actions || row.main) return button;
+  return (
+    // The menu opens with a right click, and no button stands under the pointer on a row (decision 0238).
+    <ContextMenu>
+      <ContextMenuTrigger asChild>{button}</ContextMenuTrigger>
+      <ContextMenuContent
+        aria-label={row.name}
+        onCloseAutoFocus={(event) => {
+          // The field or the question has the keyboard already.
+          if (actions.renaming || actions.asked) event.preventDefault();
+        }}
+      >
+        <BotConversationMenuItems
+          item={ContextMenuItem}
+          separator={ContextMenuSeparator}
+          id={row.id}
+          archived={archived}
+          at="row"
+          actions={actions}
+        />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
 }
 
 /**
@@ -83,6 +150,7 @@ export function BotConversationsPage({
   botName,
   view,
   composing,
+  changes,
   onOpen,
   onNew,
 }: {
@@ -90,6 +158,8 @@ export function BotConversationsPage({
   readonly view: BotConversationListView;
   /** `New conversation` stands in the place of the conversation, with nothing sent yet. */
   readonly composing: boolean;
+  /** What the owner can do with a Side conversation now; none while the computer is away. */
+  readonly changes?: BotConversationActions | undefined;
   readonly onOpen: (row: BotConversationRow) => void;
   readonly onNew: () => void;
 }) {
@@ -123,7 +193,7 @@ export function BotConversationsPage({
       </BotHomeCardBar>
       <BotHomeCardBody className="pt-0.5">
         {view.rows.map((row) => (
-          <ConversationRow key={row.id} row={row} onOpen={open} />
+          <ConversationRow key={row.id} row={row} actions={changes} onOpen={open} />
         ))}
         {view.archived.length > 0 && (
           <button
@@ -143,7 +213,7 @@ export function BotConversationsPage({
         )}
         {unfolded &&
           view.archived.map((row) => (
-            <ConversationRow key={row.id} row={row} archived onOpen={open} />
+            <ConversationRow key={row.id} row={row} archived actions={changes} onOpen={open} />
           ))}
         {view.rows.length === 1 && view.archived.length === 0 && (
           <p className="m-0 px-2 pt-2 text-label text-pretty text-fg-muted">
