@@ -84,11 +84,7 @@ const SUMMARY_COLUMNS: &str = "id, scope, title, title_source, last_message_prev
 
 fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
     let invalid = || rusqlite::Error::InvalidQuery;
-    let scope = match row.get::<_, String>(1)?.as_str() {
-        "main" => OwnerScope::Main,
-        "side" => OwnerScope::Side,
-        _ => return Err(invalid()),
-    };
+    let scope = OwnerScope::parse(&row.get::<_, String>(1)?).ok_or_else(invalid)?;
     let title_source = row
         .get::<_, Option<String>>(3)?
         .map(|source| TitleSource::parse(&source).ok_or_else(invalid))

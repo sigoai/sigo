@@ -39,11 +39,12 @@ pub struct DeletedSide {
     pub unfinished: Vec<TurnId>,
 }
 
-fn side_of(
+/// Why the owner cannot change this conversation. `None` for a Side conversation of the Bot.
+fn refusal<T>(
     conn: &Connection,
     bot: &BotId,
     conversation: &ConversationId,
-) -> Result<OwnerChange<()>, StoreError> {
+) -> Result<Option<OwnerChange<T>>, StoreError> {
     let kind = conn
         .query_row(
             "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations
@@ -53,13 +54,15 @@ fn side_of(
         )
         .optional()?;
     Ok(match kind {
-        None => OwnerChange::Missing,
-        Some(ConversationKind::Owner(OwnerScope::Side)) => OwnerChange::Done(()),
-        Some(ConversationKind::Owner(OwnerScope::Main)) => OwnerChange::Refused(NotSide::Main),
-        Some(ConversationKind::Owner(OwnerScope::Routine) | ConversationKind::Webhook { .. }) => {
-            OwnerChange::Refused(NotSide::Routine)
+        None => Some(OwnerChange::Missing),
+        Some(ConversationKind::Owner(OwnerScope::Side)) => None,
+        Some(ConversationKind::Owner(OwnerScope::Main)) => {
+            Some(OwnerChange::Refused(NotSide::Main))
         }
-        Some(ConversationKind::Outside(_)) => OwnerChange::Refused(NotSide::Outside),
+        Some(ConversationKind::Owner(OwnerScope::Routine) | ConversationKind::Webhook { .. }) => {
+            Some(OwnerChange::Refused(NotSide::Routine))
+        }
+        Some(ConversationKind::Outside(_)) => Some(OwnerChange::Refused(NotSide::Outside)),
     })
 }
 
@@ -85,10 +88,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 if !title.is_empty() {
                     tx.execute(
@@ -121,10 +122,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 tx.execute(
                     "UPDATE bot_conversations SET archived_at = COALESCE(archived_at, ?3)
@@ -153,10 +152,8 @@ impl super::TurnStore {
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                match side_of(&tx, &bot, &conversation)? {
-                    OwnerChange::Done(()) => {}
-                    OwnerChange::Refused(why) => return Ok(OwnerChange::Refused(why)),
-                    OwnerChange::Missing => return Ok(OwnerChange::Missing),
+                if let Some(refused) = refusal(&tx, &bot, &conversation)? {
+                    return Ok(refused);
                 }
                 let unfinished = {
                     let mut stmt = tx.prepare(

@@ -321,6 +321,25 @@ pub enum OwnerScope {
     Side,
 }
 
+impl OwnerScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Main => "main",
+            Self::Routine => "routine",
+            Self::Side => "side",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        match stored {
+            "main" => Some(Self::Main),
+            "routine" => Some(Self::Routine),
+            "side" => Some(Self::Side),
+            _ => None,
+        }
+    }
+}
+
 impl ConversationKind {
     pub const ROUTINE: Self = Self::Owner(OwnerScope::Routine);
     pub const MAIN: Self = Self::Owner(OwnerScope::Main);

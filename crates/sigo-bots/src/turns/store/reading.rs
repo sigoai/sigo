@@ -35,15 +35,6 @@ pub(crate) struct ConversationPart {
     pub earlier: u32,
 }
 
-fn owner_scope(stored: &str) -> rusqlite::Result<OwnerScope> {
-    match stored {
-        "main" => Ok(OwnerScope::Main),
-        "side" => Ok(OwnerScope::Side),
-        "routine" => Ok(OwnerScope::Routine),
-        _ => Err(rusqlite::Error::InvalidQuery),
-    }
-}
-
 /// The newest messages before the item `before` that fit into `chars` characters. The newest of
 /// them is always there, cut to `chars` when it is longer. `None` when the Bot has no such
 /// conversation with its owner.
@@ -61,7 +52,8 @@ pub(crate) fn read_part_conn(
             [bot.as_str(), conversation.as_str()],
             |row| {
                 Ok((
-                    owner_scope(&row.get::<_, String>(0)?)?,
+                    OwnerScope::parse(&row.get::<_, String>(0)?)
+                        .ok_or(rusqlite::Error::InvalidQuery)?,
                     row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                     row.get::<_, bool>(2)?,
                 ))

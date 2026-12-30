@@ -10,7 +10,7 @@ use super::{
 use crate::presets::truncate_preview;
 use crate::turn_machine::{
     BotDurableState, CardStatus, CliCursorState, CompactionMirrorState, ConversationItemState,
-    ConversationKind, DecisionCardState, OutsideAccess, ToolCallState, ToolCallStatus,
+    ConversationKind, DecisionCardState, OutsideAccess, OwnerScope, ToolCallState, ToolCallStatus,
     ToolExecutionResultState, TurnEffect, TurnMessageState, TurnOrigin, TurnProgress, TurnState,
     TurnStatus, decide_expire_card_effect,
 };
@@ -234,12 +234,16 @@ pub(super) fn conversation_kind(
         row.get::<_, Option<String>>(column + 1)?.as_deref(),
         row.get::<_, Option<String>>(column + 2)?.as_deref(),
     ) {
-        ("owner", None, Some("routine")) => Ok(match row.get::<_, Option<bool>>(column + 3)? {
-            Some(verified) => ConversationKind::Webhook { verified },
-            None => ConversationKind::ROUTINE,
-        }),
-        ("owner", None, Some("main")) => Ok(ConversationKind::MAIN),
-        ("owner", None, Some("side")) => Ok(ConversationKind::SIDE),
+        ("owner", None, Some(scope)) => {
+            let scope = OwnerScope::parse(scope).ok_or(rusqlite::Error::InvalidQuery)?;
+            let webhook = match scope {
+                OwnerScope::Routine => row.get::<_, Option<bool>>(column + 3)?,
+                OwnerScope::Main | OwnerScope::Side => None,
+            };
+            Ok(webhook.map_or(ConversationKind::Owner(scope), |verified| {
+                ConversationKind::Webhook { verified }
+            }))
+        }
         ("outside", Some("answer_only"), None) => {
             Ok(ConversationKind::Outside(OutsideAccess::AnswerOnly))
         }

@@ -280,7 +280,7 @@ impl TurnStore {
                     false,
                 )?;
                 let kind = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?;
-                let main = kind.owner_talks();
+                let owner_talks = kind.owner_talks();
                 if kind.is_routine()
                     && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
                     && turn.kind == "routine"
@@ -320,12 +320,12 @@ impl TurnStore {
                 }
 
                 // Expire stale pending turn Error cards from earlier turns.
-                let expired_cards = if main {
+                let expired_cards = if owner_talks {
                     expire_stale_turn_error_cards_tx(&tx, &bot_id, &turn_id, finished_at)?
                 } else {
                     Vec::new()
                 };
-                if main {
+                if owner_talks {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -405,8 +405,9 @@ impl TurnStore {
                     None,
                     false,
                 )?;
-                let main = super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
-                    .owner_talks();
+                let owner_talks =
+                    super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
+                        .owner_talks();
                 appended.push(act_item);
 
                 if !partial_text.is_empty() {
@@ -454,7 +455,7 @@ impl TurnStore {
                  WHERE id = ?2",
                     params![finished_at, turn_id.as_str()],
                 )?;
-                if main {
+                if owner_talks {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
@@ -505,7 +506,8 @@ impl TurnStore {
                     false,
                 )?;
                 let conversation = act_item.conversation_id.clone();
-                let main = super::machine::kind_for(&tx, &bot_id, &conversation)?.owner_talks();
+                let owner_talks =
+                    super::machine::kind_for(&tx, &bot_id, &conversation)?.owner_talks();
                 appended.push(act_item);
 
                 tx.execute(
@@ -527,7 +529,7 @@ impl TurnStore {
                     )?;
                 }
                 let mut opened_card = None;
-                if main && let super::FailureNotice::Card(Some(payload)) = notice {
+                if owner_talks && let super::FailureNotice::Card(Some(payload)) = notice {
                     let intent_hash = compute_intent_hash(&serde_json::json!({
                         "kind": "error",
                         "intentKey": format!("turn_failed:{turn_id}"),
@@ -562,7 +564,7 @@ impl TurnStore {
                     opened_card = Some(card);
                 }
 
-                if main {
+                if owner_talks {
                     recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
                 }
                 let bot = query_bot_by_id(&tx, &bot_id)?
