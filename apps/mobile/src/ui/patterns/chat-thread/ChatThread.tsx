@@ -113,6 +113,7 @@ export function ChatThread({
   const compose = useChatCompose({
     chat,
     snapshot,
+    offline,
     agentName,
     question: answering.question,
     answering,

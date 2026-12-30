@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:ea3cc194a10e2eed`
+- Source hash: `sha256:789036da36c0e0ec`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -361,11 +361,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Audit terminal shortcuts”
 - “Two wrong shortcuts are fixed”
 - “Review MR 769”
-- “Reading the changed files”
+- “Thinking”
 - “Metrics API”
 - “Was running the tests of the API”
 - “Offline”
-- “Running the tests of the API”
+- “The first tests pass”
 - “Check GitHub Runner”
 - “The runner is up to date”
 - “L”

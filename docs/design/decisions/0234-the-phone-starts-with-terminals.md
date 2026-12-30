@@ -29,7 +29,7 @@ date: 2026-12-29
 
 - **No large title.** The first line is the round button of the side menu, the name of what is shown, `All Spaces`, and `+` at the right. The list begins right under it.
 - **Every agent of every computer, in the groups and the order of the desktop**: `Needs you`, `Done`, `Working`, `Idle`. An empty group is not drawn. `Idle` starts folded and opens only by hand ([0231](./0231-agent-groups-fold-only-by-hand.md)).
-- **A row is the mark, the name with its Space, and the newest sentence under it**, up to two lines: the question, the result, or what runs now. At the right is the time, or the moving dots while it works.
+- **A row is the mark, the name with its Space, and the newest sentence under it**, in one line (2026-12-30, the owner; before, up to two lines): the question, the result, or what the agent said last in this turn, and `Thinking` until it says something. Tool calls are not shown. At the right is the time, or the moving dots while it works.
 - **The red dot stands on the corner of the mark.** It is the same place on a Bot, on the button of the side menu when something waits in another Space, and on the tab.
 - **Rows stand on the page, without a card and without lines between them**, 20pt from both edges.
 - **A Space has its mark of 3 by 3 dots** in its own color, the one of the desktop sidebar (`SpaceMark`). These dots, the light over a question and the faces of the Bots are what makes the app look like Sigo. The logo itself is not on the page.
@@ -78,7 +78,7 @@ date: 2026-12-29
 - **The message box moves the last lines of the terminal up**, so the question it answers stays in sight. The terminal keeps its size.
 - **A long press on the terminal opens the text of its screen**, of which a part can be selected and copied. The view that draws a terminal cannot do that itself.
 - **On iOS a drag scrolls a full-screen program too**, and `Go to the end` leads back. Android has neither yet.
-- **The newest sentence of a row** is the question of the Inbox entry, or what runs or was said last from the chat's `Watch` with one row, while the list is open ([ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md)). Where neither comes, as on a Remote machine, a row has only its first line. There is no placeholder.
+- **The newest sentence of a row** is the question of the Inbox entry, or what was said last from the chat's `Watch` with the newest four rows, while the list is open ([ADR-0102](../../adr/0102-one-chat-state-computed-by-the-host.md)). Where neither comes, as on a Remote machine, the second line of a row stays empty, so that all rows are equally high, and an agent that works says `Thinking`. There is no placeholder.
 - **The result card starts with its files.** The computer sends neither a sentence nor a picture for a finished turn.
 - **Android was written with the iPhone and has not been seen on a device.**
 

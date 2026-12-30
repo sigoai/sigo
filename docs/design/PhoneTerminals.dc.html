@@ -120,8 +120,8 @@ class Component extends DCLogic {
     const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', space: 'sigo', line: 'Mark the Android items as unverified and move on to done?', needs: true, right: '12m' };
     const slow = { who: 'agy', name: 'Computer slowdown check', space: 'sigo', line: 'Reading powermetrics needs sudo.', needs: true, right: '4m' };
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', line: 'Two wrong shortcuts are fixed', right: '1h', swiped: is('swiped') };
-    const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', line: 'Reading the changed files', runs: true };
-    const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'Was running the tests of the API', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'Running the tests of the API', runs: true };
+    const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', line: 'Thinking', runs: true };
+    const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'Was running the tests of the API', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', line: 'The first tests pass', runs: true };
     const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', line: 'The runner is up to date', right: '1h' };
     const people = [
       { who: 'person', letter: 'L', name: 'Leen', line: 'Join Payments?', needs: true, right: '2m' },
@@ -155,7 +155,7 @@ class Component extends DCLogic {
       current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.task, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),
       style: 'position: relative; width: 100%; box-sizing: border-box; display: flex; gap: 14px; padding: 10px 20px; border: 0; background: var(--surface-canvas); color: var(--fg); font: inherit; text-align: left;' + (r.swiped ? ' transform: translateX(-176px);' : '') + (r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : ''),
       nameStyle: one + ' font-size: ' + body + 'px; line-height: 22px; letter-spacing: -.01em; font-weight: ' + (r.who === 'shell' || r === runner ? 500 : med) + ';' + (r.off ? ' color: var(--fg-muted);' : ''),
-      lineStyle: 'margin-top: 2px; font-size: ' + small + 'px; line-height: 20px; color: ' + (r.needs ? 'var(--fg)' : 'var(--fg-muted)') + '; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;' });
+      lineStyle: 'display: block; margin-top: 2px; font-size: ' + small + 'px; line-height: 20px; color: ' + (r.needs ? 'var(--fg)' : 'var(--fg-muted)') + '; ' + one });
     // An empty group is not drawn. Idle starts folded, and only a person opens it (decision 0231)
     const groups = none ? [] : (chosen ? inside[state] : all).filter(([, rows]) => rows.length).map(([name, rows]) => {
       const folds = name === 'Idle', open = !folds || is('idleOpen') || scrolled;

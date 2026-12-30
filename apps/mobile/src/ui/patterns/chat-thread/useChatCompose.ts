@@ -26,6 +26,7 @@ export interface ChatDraft {
 export function useChatCompose({
   chat,
   snapshot,
+  offline,
   agentName,
   question,
   answering,
@@ -37,6 +38,8 @@ export function useChatCompose({
 }: ChatDraft & {
   readonly chat: ChatTerminal | undefined;
   readonly snapshot: ChatSnapshot;
+  /** The account says that the computer is offline. */
+  readonly offline: boolean;
   readonly agentName: string;
   /** The question on the card. */
   readonly question: ChatQuestion | undefined;
@@ -58,9 +61,18 @@ export function useChatCompose({
   const value = panel ? (typed.panelId === panel.id ? typed.text : "") : draft;
   const text = value.trim();
   const live = snapshot.connection === "live" && snapshot.state?.mayType === true;
+  // While the connection comes back a message may leave already: the call waits for it, and gives the words back when
+  // it does not come. A question or a screen may have changed meanwhile, so those wait.
+  const sends =
+    live ||
+    (!offline &&
+      !panel &&
+      question === undefined &&
+      snapshot.connection === "waiting" &&
+      snapshot.state?.mayType === true);
   const pending = items.some(({ path, failed }) => path === undefined && !failed);
   const canSend =
-    live &&
+    sends &&
     (panel
       ? value !== ""
       : answers
@@ -74,7 +86,7 @@ export function useChatCompose({
   }
 
   async function sendMessage(message: string, replaceDraft = false, withPictures = items) {
-    if (!chat || !live) return;
+    if (!chat || !sends) return;
     setProblem("");
     setUnsent(undefined);
     setEdits(false);
