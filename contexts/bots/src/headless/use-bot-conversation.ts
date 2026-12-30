@@ -48,19 +48,23 @@ export interface BotConversationSubscription extends BotConversationState {
 
 /**
  * One conversation of a Bot as the shared state shows it: what `read` brought, and what the stream
- * of the Bot's page added since.
+ * of the Bot's page added since. The running turn has no parts here: the view of the live reply
+ * selects them itself, so that a page is not drawn again for each piece of text.
  */
 export function useBotConversationContent<Read extends BotConversationContent>(
   conversation: BotConversationStore,
   conversationId: string,
   read: Read | undefined,
 ): Read | undefined {
+  const selectTurn = useShallow((turn: BotConversationContent["activeTurn"]) =>
+    turn ? { ...turn, parts: EMPTY_PARTS } : turn,
+  );
   const { current, ...streamed } = useStore(
     conversation.store,
-    useShallow(({ live, online }) => ({
-      ...botConversationContent(live, conversationId),
-      current: online || live.deleted,
-    })),
+    useShallow(({ live, online }) => {
+      const { items, activeTurn } = botConversationContent(live, conversationId);
+      return { items, activeTurn: selectTurn(activeTurn), current: online || live.deleted };
+    }),
   );
   return read && { ...read, ...projectBotConversation(streamed, read, current) };
 }
