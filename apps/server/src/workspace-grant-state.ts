@@ -9,6 +9,7 @@ import {
   workspaceMemberships as members,
   workspaceOwnershipTransfers as transfers,
   workspaces,
+  workspaceLarkApps,
 } from "./schema.ts";
 
 export function isBaseline(operation: string) {
@@ -24,7 +25,7 @@ export async function digest(value: string) {
 // email and link rotation, without copying email addresses, bearer material or request text.
 export async function readGrants(binding: D1Database, id: string) {
   const db = openDatabase(binding);
-  const [registry, roster, invitations, link, offers, pending] = await db.batch([
+  const [registry, roster, invitations, link, offers, pending, verification] = await db.batch([
     db
       .select({
         key: workspaces.key,
@@ -37,7 +38,12 @@ export async function readGrants(binding: D1Database, id: string) {
       .from(workspaces)
       .where(eq(workspaces.id, id)),
     db
-      .select({ accountId: members.accountId, role: members.role, paused: members.paused })
+      .select({
+        accountId: members.accountId,
+        role: members.role,
+        paused: members.paused,
+        verifiedAt: members.verifiedAt,
+      })
       .from(members)
       .where(eq(members.workspaceId, id))
       .orderBy(members.accountId),
@@ -64,6 +70,7 @@ export async function readGrants(binding: D1Database, id: string) {
       .from(requests)
       .where(and(eq(requests.workspaceId, id), eq(requests.status, "pending")))
       .orderBy(requests.id),
+    db.select().from(workspaceLarkApps).where(eq(workspaceLarkApps.workspaceId, id)),
   ]);
   const workspace = registry[0];
   if (!workspace) return null;
@@ -80,9 +87,12 @@ export async function readGrants(binding: D1Database, id: string) {
   return {
     id,
     ...workspace,
-    members: roster.map(({ accountId, role, paused }) =>
-      paused ? { accountId, role, paused: true as const } : { accountId, role },
-    ),
+    members: roster.map(({ accountId, role, paused, verifiedAt }) => ({
+      accountId,
+      role,
+      ...(paused && { paused: true as const }),
+      ...(verifiedAt != null && { verifiedAt }),
+    })),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
         id: rest.id,
@@ -101,6 +111,12 @@ export async function readGrants(binding: D1Database, id: string) {
       : null,
     offers,
     pending,
+    ...(verification[0]?.enabledAt != null && {
+      verification: {
+        connectionId: verification[0].connectionId,
+        enabledAt: verification[0].enabledAt,
+      },
+    }),
   };
 }
 
@@ -112,7 +128,12 @@ export const beforeSchema = z.object({
   deletedAt: z.number().nullable(),
   membersCanInvite: z.boolean(),
   members: z.array(
-    z.object({ accountId: z.string(), role: z.string(), paused: z.literal(true).optional() }),
+    z.object({
+      accountId: z.string(),
+      role: z.string(),
+      paused: z.literal(true).optional(),
+      verifiedAt: z.int().optional(),
+    }),
   ),
   invitations: z.array(
     z.object({
@@ -126,6 +147,7 @@ export const beforeSchema = z.object({
   link: z.object({ proof: z.string(), role: z.string(), enabled: z.boolean() }).nullable(),
   offers: z.array(z.object({ id: z.string(), from: z.string(), to: z.string() })),
   pending: z.array(z.object({ id: z.string(), accountId: z.string() })),
+  verification: z.object({ connectionId: z.string(), enabledAt: z.int() }).optional(),
 });
 
 const unchanged = (items: readonly unknown[], value: unknown) =>
@@ -228,6 +250,13 @@ export function validChange(
     )
   )
     return false;
+  if (JSON.stringify(next.verification) !== JSON.stringify(before.verification)) return false;
+  if (
+    next.members.some(
+      (m) => m.verifiedAt !== before.members.find((b) => b.accountId === m.accountId)?.verifiedAt,
+    )
+  )
+    return false;
   const paused = new Set(before.members.filter((m) => m.paused).map((m) => m.accountId));
   if (operation === "pauseMember" || operation === "resumeMember") {
     if (
@@ -243,7 +272,12 @@ export function validChange(
       members: before.members.map((m) =>
         m.accountId !== subject
           ? m
-          : { accountId: m.accountId, role: m.role, ...(shouldPause && { paused: true }) },
+          : {
+              accountId: m.accountId,
+              role: m.role,
+              ...(shouldPause && { paused: true }),
+              ...(m.verifiedAt != null && { verifiedAt: m.verifiedAt }),
+            },
       ),
     };
     return (

@@ -40,6 +40,7 @@ import {
 import { useKnownWorkspaces } from "./use-known-workspaces.ts";
 import { useWorkspacesForeignLinks } from "./use-workspaces-foreign-links.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
+import { useVerificationAccess, VerificationNotice } from "./workspace-lark-verification.tsx";
 import { WorkspaceNoAccessRemoved, WorkspaceNoAccessRequest } from "./workspace-no-access.tsx";
 import { RecoveryButton, RecoveryGate } from "./workspace-recovery.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
@@ -124,6 +125,10 @@ function SignedInWorkspacesView({
 
   const currentId = shownWorkspaceId(requested, list);
   const current = list.find(({ id }) => id === currentId);
+  const verification = useVerificationAccess();
+  const access = verification.data?.find(
+    (item) => item.id === (requested === WORKSPACES_OPEN ? currentId : requested),
+  );
   const isForeignLink =
     requested !== WORKSPACES_OPEN && workspaces.isSuccess && !current && tracked?.id !== requested;
 
@@ -152,7 +157,9 @@ function SignedInWorkspacesView({
   }, [watchedId, detail]);
 
   const detailNotFound =
-    detail.isError && workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound;
+    detail.isError &&
+    (workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound ||
+      workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.memberPaused);
   const trackedVanished =
     tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
 
@@ -176,6 +183,8 @@ function SignedInWorkspacesView({
     retryForeignProject,
   } = useWorkspacesForeignLinks({ requested, resource, isForeignLink, service });
 
+  if (access?.status === "paused") return <VerificationNotice access={access} />;
+  if (isForeignLink && verification.isFetching && !verification.data) return <WorkspacesLoading />;
   if (isForeignLink) {
     if (foreignProjectKey && foreignProjectErrorKey === foreignProjectKey) {
       return <WorkspacesForeignProjectError onRetry={retryForeignProject} />;
@@ -316,6 +325,7 @@ function SignedInWorkspacesView({
             />
           </div>
         )}
+      {access?.status === "pending" && <VerificationNotice access={access} />}
       <section
         id="workspace-content-panel"
         aria-label={activeWorkspace ? `${activeWorkspace.name} ${activeTab}` : "Workspaces"}

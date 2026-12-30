@@ -1,0 +1,268 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { z } from "zod";
+
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  SettingsGroup,
+  SettingsRow,
+} from "../../ui/index.ts";
+import { useBrowserAccountSession } from "../account/account-session.ts";
+import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
+import { clearLark, decideLark, larkResult, startVerification } from "../account/lark-login.ts";
+import { leaveApp } from "../account/page-location.ts";
+
+const reviewSchema = z.object({
+  enabled: z.boolean(),
+  deadline: z.int().nullable(),
+  members: z.array(
+    z.object({
+      accountId: z.string(),
+      name: z.string(),
+      status: z.enum(["verified", "pending", "paused"]),
+    }),
+  ),
+});
+const accessSchema = z.object({
+  workspaces: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      company: z.string(),
+      deadline: z.int(),
+      status: z.enum(["pending", "paused"]),
+      removed: z.boolean(),
+    }),
+  ),
+});
+
+export function formatDeadline(time: number) {
+  return new Date(time).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+export function useVerificationReview(id: string, owner: boolean) {
+  const transport = useAccountTransport();
+  const { service } = useAccountScope();
+  const account = useBrowserAccountSession(service).data?.user.id;
+  const endpoint = "/v1/workspaces/" + encodeURIComponent(id) + "/lark/verification";
+  const query = useQuery({
+    queryKey: ["service", transport?.origin, "workspaces", id, "lark-verification", account],
+    enabled: owner && !!transport && !!account,
+    retry: false,
+    refetchInterval: 30000,
+    queryFn: async ({ signal }) => {
+      if (!transport) return null;
+      const response = await transport.fetch(
+        new Request(new URL(endpoint, transport.origin), { signal }),
+      );
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("Retry loading verification");
+      return reviewSchema.parse(await response.json());
+    },
+  });
+  const enable = useMutation({
+    mutationFn: async (pending: string[]) => {
+      if (!transport) throw new Error("Reconnect and try again");
+      const response = await transport.fetch(
+        new Request(new URL(endpoint, transport.origin), {
+          method: "PUT",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ pending }),
+        }),
+      );
+      if (!response.ok) throw new Error("Review the current Members and try again.");
+    },
+    onSettled: () => query.refetch(),
+  });
+  return { query, enable };
+}
+
+export function VerificationSettings({ id, company }: { id: string; company: string }) {
+  const { query, enable } = useVerificationReview(id, true);
+  const [review, setReview] = useState<z.infer<typeof reviewSchema> | undefined>();
+  if (query.isError)
+    return <Button onClick={() => void query.refetch()}>Retry loading verification</Button>;
+  if (!query.data) return null;
+  const pending = review?.members.filter((m) => m.status === "pending") ?? [];
+  return (
+    <SettingsGroup>
+      <SettingsRow label="Lark verification">
+        {query.data.enabled ? (
+          <span>Lark verification is on</span>
+        ) : (
+          <Button
+            size="small"
+            onClick={() => {
+              enable.reset();
+              setReview(query.data ?? undefined);
+            }}
+          >
+            Turn on verification...
+          </Button>
+        )}
+      </SettingsRow>
+      <AlertDialog
+        open={!!review && !query.data.enabled}
+        onOpenChange={(open) => {
+          if (!open && !enable.isPending) setReview(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Turn on Lark verification?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pending.length
+                ? "These Members have 7 days to verify with " +
+                  company +
+                  " in Lark. After that, their access pauses."
+                : "All current Members have verified with " + company + " in Lark."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {pending.length > 0 && (
+            <ul className="max-h-48 overflow-auto">
+              {pending.map((m) => (
+                <li key={m.accountId}>{m.name}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-label text-fg-muted">
+            The Owner and Guests are exempt. Offline devices keep their local copy until they
+            reconnect.
+          </p>
+          {enable.isError && (
+            <p role="alert">
+              The review changed or the connection failed. Cancel and review the Members again.
+            </p>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={enable.isPending}>Cancel</AlertDialogCancel>
+            <Button
+              disabled={enable.isPending || enable.isError}
+              onClick={() => enable.mutate(pending.map((m) => m.accountId))}
+            >
+              {enable.isPending ? "Turning on..." : "Turn on verification"}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsGroup>
+  );
+}
+
+export function useVerificationAccess() {
+  const { service } = useAccountScope();
+  const transport = useAccountTransport();
+  const account = useBrowserAccountSession(service).data?.user.id;
+  return useQuery({
+    queryKey: ["service", transport?.origin, "lark-access", account],
+    enabled: !!transport && !!account,
+    refetchInterval: 30000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      if (!transport) return [];
+      const response = await transport.fetch(
+        new Request(new URL("/v1/lark/access", transport.origin), { signal }),
+      );
+      if (response.status === 404) return [];
+      if (!response.ok) throw new Error("Retry loading Workspace access");
+      return accessSchema.parse(await response.json()).workspaces;
+    },
+  });
+}
+
+export function VerificationNotice({
+  access,
+}: {
+  access: z.infer<typeof accessSchema>["workspaces"][number];
+}) {
+  const { service } = useAccountScope();
+  const path = window.location.pathname + window.location.search;
+  const result = service && larkResult(service, path);
+  const choice = result?.lark === "choice" ? result : undefined;
+  const action = useMutation({
+    mutationFn: async () => {
+      if (!service) throw new Error("Reconnect");
+      if (choice && !action.isError) {
+        const response = await decideLark(service, choice.pending, "link");
+        if ("linked" in response) {
+          clearLark(service);
+          window.location.reload();
+          return;
+        }
+        throw new Error("Lark belongs to another Account");
+      }
+      leaveApp(await startVerification(service, access.id, path));
+    },
+  });
+  const paused = access.status === "paused";
+  const deadline = formatDeadline(access.deadline);
+  const problem = action.isError
+    ? "Check your connection and continue with Lark again."
+    : result?.lark === "cancelled"
+      ? "You cancelled verification. Continue with Lark to try again."
+      : result?.lark === "identity_taken"
+        ? "This Lark identity belongs to another Account. Try another Lark account."
+        : result?.lark === "mismatch"
+          ? "Use your " + access.company + " account in Lark."
+          : result?.lark === "failed"
+            ? "Lark could not verify you. Try again or ask the Owner to check the app."
+            : undefined;
+  return (
+    <section
+      className={
+        paused
+          ? "flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+          : "mx-3 mb-2 flex flex-wrap items-center gap-3 rounded-card bg-surface-card p-3"
+      }
+    >
+      <div>
+        {paused && (
+          <h1 className="text-display-sm font-semibold">Your access to {access.name} is paused</h1>
+        )}
+        <p className="text-body text-fg-muted">
+          {paused
+            ? (access.removed
+                ? "You removed your Lark sign-in method. "
+                : "You missed the " + deadline + " deadline. ") +
+              "Verify with " +
+              access.company +
+              " in Lark to get back in."
+            : "Verify with " +
+              access.company +
+              " in Lark by " +
+              deadline +
+              ". " +
+              access.name +
+              " will pause your access if you miss the deadline."}
+        </p>
+        {choice && !action.isError && (
+          <p>Link your Lark account to verify with {choice.company}.</p>
+        )}
+        {problem && (
+          <p role="alert" className="text-danger">
+            {problem}
+          </p>
+        )}
+      </div>
+      <Button disabled={action.isPending} onClick={() => action.mutate()}>
+        {action.isPending
+          ? "Checking with Lark..."
+          : choice && !action.isError
+            ? "Link Lark and verify"
+            : "Continue with Lark"}
+      </Button>
+    </section>
+  );
+}

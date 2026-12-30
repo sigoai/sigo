@@ -126,6 +126,12 @@ export const invitationAcceptedNotificationSchema: z.ZodObject<{
 });
 export type InvitationAcceptedNotification = z.infer<typeof invitationAcceptedNotificationSchema>;
 
+export const memberPausedNotificationSchema: z.ZodObject<
+  Omit<typeof invitationAcceptedNotificationSchema.shape, "kind"> & {
+    kind: z.ZodLiteral<"member_paused">;
+  }
+> = invitationAcceptedNotificationSchema.extend({ kind: z.literal("member_paused") });
+
 export const removedFromWorkspaceNotificationSchema: z.ZodObject<{
   id: z.ZodString;
   kind: z.ZodLiteral<"removed_from_workspace">;
@@ -222,6 +228,7 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
   [
     typeof invitationAcceptedNotificationSchema,
     typeof removedFromWorkspaceNotificationSchema,
+    typeof memberPausedNotificationSchema,
     typeof accessRequestApprovedNotificationSchema,
     typeof accessRequestDeclinedNotificationSchema,
     typeof transferAcceptedNotificationSchema,
@@ -231,6 +238,7 @@ export const accountNotificationSchema: z.ZodDiscriminatedUnion<
 > = z.discriminatedUnion("kind", [
   invitationAcceptedNotificationSchema,
   removedFromWorkspaceNotificationSchema,
+  memberPausedNotificationSchema,
   accessRequestApprovedNotificationSchema,
   accessRequestDeclinedNotificationSchema,
   transferAcceptedNotificationSchema,

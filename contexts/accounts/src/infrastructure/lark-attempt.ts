@@ -59,6 +59,7 @@ export async function startLarkLogin(
   target: string,
   connection: string,
   browser: string,
+  accountId?: string,
 ): Promise<{ attempt: string; launch: string } | undefined> {
   const [app] = await db.select().from(apps).where(eq(apps.id, connection));
   if (!app || !config.webOrigin) return;
@@ -68,6 +69,7 @@ export async function startLarkLogin(
     id: attempt,
     target,
     connection,
+    ...(accountId && { owner: accountId }),
     client: "web",
     intent: "login",
     region: app.region,
@@ -169,6 +171,7 @@ export async function finishLark(
   stillOwner: (owner: string, target: string) => Promise<boolean>,
   accounts: AccountService,
   connected: (target: string, connection: string) => Promise<boolean>,
+  verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<Response> {
   const state = proof.safeParse(url.searchParams.get("state"));
   if (!state.success || url.searchParams.getAll("state").length !== 1) return invalid();
@@ -220,7 +223,9 @@ export async function finishLark(
   if (row.intent === "login" && row.connection && config.webOrigin) {
     const target = new URL("/", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
-    target.hash = (await finishLogin(db, accounts, row, row.connection, result)).toString();
+    target.hash = (
+      await finishLogin(db, accounts, row, row.connection, result, verified)
+    ).toString();
     return new Response(null, {
       status: 302,
       headers: {

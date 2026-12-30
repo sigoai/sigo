@@ -85,6 +85,7 @@ export const workspaceMemberships: Table<
     accountId: NotNull<Text<"account_id">>;
     role: NotNull<Text<"role">>;
     paused: HasDefault<NotNull<Int<"paused">>>;
+    verifiedAt: Int<"verified_at">;
     joinedAt: NotNull<Int<"joined_at">>;
     invitedBy: Text<"invited_by">;
     via: NotNull<Text<"via">>;
@@ -95,6 +96,7 @@ export const workspaceMemberships: Table<
     workspaceId: text("workspace_id").notNull(),
     accountId: text("account_id").notNull(),
     role: text("role").notNull(),
+    verifiedAt: integer("verified_at"),
     paused: integer("paused").notNull().default(0),
     joinedAt: integer("joined_at").notNull(),
     invitedBy: text("invited_by"),

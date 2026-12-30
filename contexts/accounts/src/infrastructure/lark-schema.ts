@@ -39,6 +39,7 @@ export const larkIdentities: Table<
     appId: NotNull<Text<"app_id">>;
     openId: NotNull<Text<"open_id">>;
     accountId: NotNull<Text<"account_id">>;
+    tenantKey: Text<"tenant_key">;
   }
 > = sqliteTable(
   "lark_identities",
@@ -46,6 +47,7 @@ export const larkIdentities: Table<
     region: text("region").notNull(),
     appId: text("app_id").notNull(),
     openId: text("open_id").notNull(),
+    tenantKey: text("tenant_key"),
     accountId: text("account_id")
       .notNull()
       .references(() => accounts.id, { onDelete: "cascade" }),

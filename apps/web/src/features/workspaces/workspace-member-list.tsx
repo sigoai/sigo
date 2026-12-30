@@ -23,6 +23,7 @@ import {
 } from "../../ui/index.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
 import { WorkspaceInviteDialog } from "./workspace-invite-dialog.tsx";
+import { useVerificationReview, formatDeadline } from "./workspace-lark-verification.tsx";
 import { DemoteGuestPopover, RemoveMemberDialog } from "./workspace-member-dialogs.tsx";
 import { BASE_FILTERS, isMembersTab, type MembersTab } from "./workspace-members-settings.tsx";
 import {
@@ -81,6 +82,7 @@ export function MemberList({
       : []),
   ];
   const setRole = useSetWorkspaceMemberRole(api);
+  const review = useVerificationReview(workspace.id, owner).query.data;
   const roleFailure = setRole.isError ? workspaceFailureMessage(setRole.error, "role") : undefined;
 
   return (
@@ -159,6 +161,12 @@ export function MemberList({
               workspaceId={workspace.id}
               member={member}
               owner={owner}
+              verification={
+                review?.enabled
+                  ? review.members.find((m) => m.accountId === member.accountId)?.status
+                  : undefined
+              }
+              deadline={review?.deadline}
               now={now}
               rolePending={setRole.isPending}
               onPromoteToMember={() =>
@@ -218,6 +226,8 @@ export function MemberList({
 }
 
 export function MemberRow({
+  verification,
+  deadline,
   api,
   workspaceId,
   member,
@@ -231,6 +241,8 @@ export function MemberRow({
   api: WorkspacesApi;
   workspaceId: string;
   member: WorkspaceMember;
+  verification?: "verified" | "paused" | "pending" | undefined;
+  deadline?: number | null | undefined;
   owner: boolean;
   now: number;
   rolePending: boolean;
@@ -261,6 +273,15 @@ export function MemberRow({
       <span className="flex min-w-0 flex-1 flex-col gap-px">
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate text-body font-medium">{member.name}</span>
+          {verification && (
+            <span className="text-label text-fg-subtle">
+              {verification === "verified"
+                ? "Verified"
+                : verification === "paused"
+                  ? "Paused"
+                  : "Pending" + (deadline ? " by " + formatDeadline(deadline) : "")}
+            </span>
+          )}
           {member.you && (
             <span className="inline-flex h-4 flex-none items-center rounded-capsule bg-fill-chip px-1.5 text-caption font-medium text-fg-muted">
               You

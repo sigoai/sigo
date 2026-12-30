@@ -57,7 +57,7 @@ export async function listUnreadNotifications(
       }
     | {
         readonly id: string;
-        readonly kind: "invitation_accepted";
+        readonly kind: "invitation_accepted" | "member_paused";
         readonly payload: InvitationAcceptedNotificationPayload;
         readonly createdAt: number;
       }
@@ -94,13 +94,13 @@ export async function listUnreadNotifications(
         payload: parsed.data,
         createdAt: row.createdAt,
       });
-    } else if (row.kind === "invitation_accepted") {
+    } else if (row.kind === "invitation_accepted" || row.kind === "member_paused") {
       const parsed = invitationAcceptedPayloadSchema.safeParse(raw);
       if (!parsed.success) continue;
       actorIds.add(parsed.data.actorAccountId);
       parsedRows.push({
         id: row.id,
-        kind: "invitation_accepted",
+        kind: row.kind,
         payload: parsed.data,
         createdAt: row.createdAt,
       });
@@ -150,10 +150,10 @@ export async function listUnreadNotifications(
         createdAt: row.createdAt,
       });
     }
-    if (row.kind === "invitation_accepted") {
+    if (row.kind === "invitation_accepted" || row.kind === "member_paused") {
       return accountNotificationSchema.parse({
         id: row.id,
-        kind: "invitation_accepted",
+        kind: row.kind,
         workspace: {
           id: row.payload.workspaceId,
           name: row.payload.workspaceName,

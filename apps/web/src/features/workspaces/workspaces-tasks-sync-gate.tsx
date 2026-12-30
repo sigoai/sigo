@@ -46,7 +46,9 @@ export function WorkspacesTasksSyncGate({
       openTaskKey={openTaskKey}
       onRoleChanged={onRoleChanged}
       onManageLabels={onManageLabels}
-      onAccessRevoked={() => {
+      onAccessRevoked={(reason) => {
+        if (reason === "member_paused")
+          void queryClient.invalidateQueries({ queryKey: ["service", api.origin, "lark-access"] });
         void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
         if (workspace) {
           void queryClient.invalidateQueries({
