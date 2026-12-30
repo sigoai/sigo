@@ -21,6 +21,7 @@ const grantsSchema = beforeSchema.extend({
         accountId: z.string().min(1),
         role: workspaceRoleSchema,
         paused: z.literal(true).optional(),
+        verifiedAt: z.int().optional(),
       }),
     )
     .max(MAX_MEMBERS_PER_WORKSPACE),
@@ -213,14 +214,21 @@ export async function restoreGrants(
       )
       .bind(id, owner),
     db
-      .prepare(`WITH roster AS (SELECT json_extract(value,'$.accountId') account_id,json_extract(value,'$.role') role,coalesce(json_extract(value,'$.paused'),0) paused FROM json_each(?))
- INSERT INTO workspace_memberships(workspace_id,account_id,role,paused,joined_at,via)
- SELECT ?,r.account_id,r.role,r.paused,coalesce(m.joined_at,e.created_at),coalesce(m.via,e.via)
+      .prepare(`WITH roster AS (SELECT json_extract(value,'$.accountId') account_id,json_extract(value,'$.role') role,json_extract(value,'$.verifiedAt') verified_at,coalesce(json_extract(value,'$.paused'),0) paused FROM json_each(?))
+ INSERT INTO workspace_memberships(workspace_id,account_id,role,paused,verified_at,joined_at,via)
+ SELECT ?,r.account_id,r.role,r.paused,r.verified_at,coalesce(m.joined_at,e.created_at),coalesce(m.via,e.via)
  FROM roster r LEFT JOIN workspace_memberships m ON m.workspace_id=? AND m.account_id=r.account_id
  LEFT JOIN workspace_member_events e ON e.id=(SELECT id FROM workspace_member_events
  WHERE workspace_id=? AND kind='joined' AND subject_account_id=r.account_id ORDER BY created_at DESC,id DESC LIMIT 1)
- WHERE true ON CONFLICT(workspace_id,account_id) DO UPDATE SET role=excluded.role,paused=excluded.paused`)
+ WHERE true ON CONFLICT(workspace_id,account_id) DO UPDATE SET role=excluded.role,paused=excluded.paused,verified_at=excluded.verified_at`)
       .bind(members, id, id, id),
+  );
+  statements.push(
+    db
+      .prepare(
+        "UPDATE workspace_lark_apps SET enabled_at=? WHERE workspace_id=? AND connection_id=?",
+      )
+      .bind(grants.verification?.enabledAt ?? null, id, grants.verification?.connectionId ?? ""),
   );
   await db.batch(statements);
   return verifiedRepairState(db, grants);

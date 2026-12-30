@@ -35,6 +35,13 @@ import { z } from "zod";
 
 import type { ApiEnv } from "./api.ts";
 import type { Database } from "./database.ts";
+import {
+  enableVerification,
+  verificationReview,
+  verificationAccess,
+  verificationTarget,
+  reconcileMember,
+} from "./lark-verification.ts";
 import { PREFLIGHT, rateLimitedResponse } from "./workspaces-api-shared.ts";
 
 interface Context {
@@ -52,10 +59,11 @@ const unavailable = () => new Response(null, { status: 404 });
 
 export async function handleLark(context: Context): Promise<Response | undefined> {
   const { request, url, env, accounts, config, db } = context;
-  const match = /^\/v1\/workspaces\/([^/]+)\/lark$/.exec(url.pathname);
+  const match = /^\/v1\/workspaces\/([^/]+)\/lark(\/verification)?$/.exec(url.pathname);
+  const access = url.pathname === "/v1/lark/access";
   const browser = url.pathname === LARK_CALLBACK_PATH || url.pathname === LARK_AUTHORIZE_PATH;
   const login = url.pathname === LARK_LOGIN_PATH || url.pathname === LARK_DECISION_PATH;
-  if (!match && !browser && !login) return;
+  if (!match && !browser && !login && !access) return;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS" && !browser) {
     return cors.preflight(request, { ...PREFLIGHT, methods: "GET, POST, PUT, PATCH, DELETE" });
@@ -85,6 +93,10 @@ export async function handleLark(context: Context): Promise<Response | undefined
       );
     return !!row;
   };
+  const verified = async (target: string, accountId: string) => {
+    if (await verificationTarget(db, target, accountId))
+      await reconcileMember(env, target, accountId, Date.now());
+  };
   if (login) {
     if (request.method !== "POST") return unavailable();
     if (url.pathname === LARK_DECISION_PATH) {
@@ -101,12 +113,34 @@ export async function handleLark(context: Context): Promise<Response | undefined
         action === "link" ? await accounts.authenticateRecentAppSession(request) : undefined;
       if (action === "link" && !account)
         return cors.apply(request, json({ error: "session_required" }, 401));
-      const result = await decideLark(db, accounts, pending, browser, action, account, connected);
+      const result = await decideLark(
+        db,
+        accounts,
+        pending,
+        browser,
+        action,
+        account,
+        connected,
+        verified,
+      );
       return cors.apply(request, result ? json(result) : json({ error: "expired" }, 409));
+    }
+    const data = await readJsonBody(request, 1024);
+    const verification = z
+      .strictObject({ workspaceId: workspaceIdSchema, browser: larkProofSchema })
+      .safeParse(data);
+    if (verification.success) {
+      const account = await accounts.authenticateAppSession(request);
+      if (!account) return cors.apply(request, unavailable());
+      const { workspaceId, browser } = verification.data;
+      const connection = await verificationTarget(db, workspaceId, account);
+      const result =
+        connection && (await startLarkLogin(db, config, workspaceId, connection, browser, account));
+      return cors.apply(request, result ? json(result) : unavailable());
     }
     const input = z
       .strictObject({ token: invitationTokenSchema, browser: larkProofSchema.optional() })
-      .safeParse(await readJsonBody(request, 1024));
+      .safeParse(data);
     if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
     const target = await larkTarget(db, input.data.token);
     if (!input.data.browser) return cors.apply(request, json({ available: !!target }));
@@ -121,15 +155,33 @@ export async function handleLark(context: Context): Promise<Response | undefined
     if (request.method !== "GET") return unavailable();
     return url.pathname === LARK_AUTHORIZE_PATH
       ? launchLark(db, config, url)
-      : finishLark(db, config, request, url, stillOwner, accounts, connected);
+      : finishLark(db, config, request, url, stillOwner, accounts, connected, verified);
   }
   const result = await authenticateForPolicy(accounts, request, SESSION_OR_JWT_CREDENTIAL, {
     appSessionOnly: true,
   });
+  if (access && result.ok && request.method === "GET")
+    return cors.apply(
+      request,
+      json({ workspaces: await verificationAccess(db, result.account.accountId) }),
+    );
   const id = workspaceIdSchema.safeParse(match?.[1]);
   if (!result.ok || !id.success) return unavailable();
   const owner = result.account.accountId;
   if (!(await stillOwner(owner, id.data))) return cors.apply(request, unavailable());
+  if (match?.[2]) {
+    if (request.method === "GET") {
+      const review = await verificationReview(db, id.data);
+      return cors.apply(request, review ? json(review) : unavailable());
+    }
+    if (request.method !== "PUT") return unavailable();
+    const input = z
+      .strictObject({ pending: z.array(z.string().min(1)) })
+      .safeParse(await readJsonBody(request, 65536));
+    if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
+    const saved = await enableVerification(env, id.data, owner, input.data.pending);
+    return cors.apply(request, saved ? json(saved) : json({ error: "review_changed" }, 409));
+  }
   return cors.apply(request, await settings(context, owner, id.data));
 }
 
@@ -192,6 +244,7 @@ async function settings({ request, url, db, config }: Context, owner: string, ta
           db
             .select({
               workspaceId: workspaces.id,
+              enabledAt: sql<null>`NULL`.as("enabled_at"),
               connectionId: sql<string>`${attempt}`.as("connection_id"),
             })
             .from(workspaces)

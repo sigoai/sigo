@@ -38,6 +38,7 @@ export async function finishLogin(
   row: Attempt,
   connection: string,
   result: LarkFailure | { openId: string; tenantKey: string },
+  verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<URLSearchParams> {
   const failed = new URLSearchParams({ lark: "failed" });
   const [app] = await db.select().from(apps).where(eq(apps.id, connection));
@@ -71,6 +72,19 @@ export async function finishLogin(
       .returning({ id: attempts.id });
     return saved ? new URLSearchParams({ lark: "choice", pending, company: app.company }) : failed;
   }
+  if (row.owner && row.owner !== identity.accountId)
+    return new URLSearchParams({ lark: "identity_taken" });
+  await db
+    .update(identities)
+    .set({ tenantKey: result.tenantKey })
+    .where(
+      and(
+        eq(identities.region, row.region),
+        eq(identities.appId, row.appId),
+        eq(identities.openId, result.openId),
+        eq(identities.accountId, identity.accountId),
+      ),
+    );
   const [claimed] = await db
     .delete(attempts)
     .where(
@@ -82,6 +96,8 @@ export async function finishLogin(
     )
     .returning({ id: attempts.id });
   if (!claimed) return failed;
+  await verified(row.target, identity.accountId);
+  if (row.owner) return new URLSearchParams({ lark: "verified" });
   return new URLSearchParams({ handoff: await handoff(db, service, identity.accountId) });
 }
 
@@ -93,6 +109,7 @@ export async function decideLark(
   action: "create" | "link" | "switch",
   account: string | undefined,
   connected: (target: string, connection: string) => Promise<boolean>,
+  verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<
   { handoff: string } | { linked: true } | { conflict: string; pending: string } | undefined
 > {
@@ -108,6 +125,7 @@ export async function decideLark(
     !row.openId ||
     !row.tenantKey ||
     !row.company ||
+    (row.owner && (action !== "link" || row.owner !== account)) ||
     !(await connected(row.target, row.connection))
   )
     return;
@@ -124,7 +142,10 @@ export async function decideLark(
       .delete(attempts)
       .where(and(active, accountAcceptsRegistration(db, existing.accountId)))
       .returning({ id: attempts.id });
-    if (claimed) return { handoff: await handoff(db, service, existing.accountId) };
+    if (claimed) {
+      await verified(row.target, existing.accountId);
+      return { handoff: await handoff(db, service, existing.accountId) };
+    }
     return;
   }
   if (row.failure || (action === "link" && !account)) return;
@@ -139,6 +160,7 @@ export async function decideLark(
           region: attempts.region,
           appId: attempts.appId,
           openId: sql<string>`${row.openId}`.as("open_id"),
+          tenantKey: sql<string>`${row.tenantKey}`.as("tenant_key"),
           accountId: sql<string>`${accountId}`.as("account_id"),
         })
         .from(attempts)
@@ -183,6 +205,7 @@ export async function decideLark(
         )[2]
       : (await db.batch([insert, consume]))[1];
   if (claimed.length) {
+    await verified(row.target, accountId);
     return action === "create"
       ? { handoff: await handoff(db, service, accountId) }
       : { linked: true };

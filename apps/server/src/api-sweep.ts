@@ -9,6 +9,7 @@ import type { ApiEnv } from "./api.ts";
 import { openDatabase } from "./database.ts";
 import { sweepExplainerDepartures } from "./explainer-departures.ts";
 import { sweepExplainerReports } from "./explainer-report-store.ts";
+import { sweepVerification } from "./lark-verification.ts";
 import { readApns } from "./live-activity.ts";
 import { recoverMembershipAlerts } from "./workspace-store-membership-alerts.ts";
 import { createWorkspaceStorePort } from "./workspace-store.ts";
@@ -32,6 +33,7 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
   const results = await Promise.allSettled([
     logFailure("Membership alerts", recoverMembershipAlerts(db, env, scheduledTime)),
     logFailure("Lark setup sweep", pruneLarkAttempts(db)),
+    logFailure("Lark verification", sweepVerification(env, scheduledTime)),
     // Workspace purge cascades to the binding. Retire its encrypted app credentials too.
     logFailure(
       "Lark connection sweep",

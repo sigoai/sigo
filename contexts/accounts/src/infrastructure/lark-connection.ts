@@ -85,6 +85,7 @@ export async function confirmLarkSetup(
             region: attempts.region,
             appId: attempts.appId,
             openId: sql<string>`${row.openId}`.as("open_id"),
+            tenantKey: sql<string>`${row.tenantKey}`.as("tenant_key"),
             accountId: attempts.owner,
           })
           .from(attempts)

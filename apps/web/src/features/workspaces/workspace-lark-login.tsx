@@ -38,6 +38,7 @@ export function WorkspaceLarkLogin({
   onBack,
 }: Props) {
   const [existing, setExisting] = useState(false);
+  const [newConflict, setNewConflict] = useState<LarkResult>();
 
   const mismatch = result?.lark === "mismatch" ? result : undefined;
   const name = "workspace" in state ? state.workspace.name : "this Workspace";
@@ -52,19 +53,20 @@ export function WorkspaceLarkLogin({
       if (!pending) throw new Error("expired");
       if (action === "switch") await signOut(service);
       const response = await decideLark(service, pending, action);
-      if ("handoff" in response) {
-        const target = new URL("/", pageOrigin());
-        target.searchParams.set("service", service.origin);
-        target.hash = new URLSearchParams({ handoff: response.handoff }).toString();
-        leaveApp(target.href);
-      } else {
-        throw new Error("failed");
+      if ("lark" in response) {
+        setNewConflict(response);
+        return;
       }
+      const target = new URL("/", pageOrigin());
+      target.searchParams.set("service", service.origin);
+      target.hash = new URLSearchParams({ handoff: response.handoff }).toString();
+      leaveApp(target.href);
     },
   });
   const expired = begin.error?.message === "expired";
-  const choice = !expired && result?.lark === "choice" ? result : undefined;
-  const conflict = !expired && result?.lark === "conflict" ? result : undefined;
+  const current = newConflict ?? result;
+  const choice = !expired && current?.lark === "choice" ? current : undefined;
+  const conflict = !expired && current?.lark === "conflict" ? current : undefined;
   const error = begin.error?.message ?? result?.lark;
   const problem =
     error === "cancelled"
@@ -135,9 +137,8 @@ export function WorkspaceLarkLogin({
                   leftIcon={PROVIDERS[provider].icon}
                   onClick={() => {
                     saveReturnPath(service, path);
-                    linkLark(service);
                     const url = new URL(signInHref(service, provider));
-                    url.searchParams.set("lark", "link");
+                    linkLark(service, url);
                     leaveApp(url.href);
                   }}
                 >

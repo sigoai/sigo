@@ -93,10 +93,24 @@ test("A colleague signs in from an Invite link with I already use Sigo", async (
   await signInFromLink(page, context, "I already use Sigo");
 });
 
+test("An abandoned Lark link cannot attach to a later GitHub sign-in", async ({
+  page,
+  context,
+}) => {
+  await signInFromLink(page, context, "abandon");
+});
+
+test("A competing Create account can switch with the replacement proof", async ({
+  page,
+  context,
+}) => {
+  await signInFromLink(page, context, "conflict");
+});
+
 async function signInFromLink(
   page: Page,
   context: BrowserContext,
-  choice: "Create account" | "I already use Sigo",
+  choice: "Create account" | "I already use Sigo" | "abandon" | "conflict",
 ) {
   test.setTimeout(60000);
   const web = startAccountWebHost();
@@ -173,18 +187,50 @@ async function signInFromLink(
     );
     await page.goto(url);
     await expect(page.getByRole("button", { name: "Continue with Lark" })).toBeVisible();
-    await recordDesignShot(page, {
-      board: choice === "Create account" ? "WebLarkNarrow" : "WebLarkLogin",
-      state: { state: "link" },
-      theme: "light",
-    });
+    const board = choice === "Create account" ? "WebLarkNarrow" : "WebLarkLogin";
+    const capture = choice === "Create account" || choice === "I already use Sigo";
+    if (capture) await recordDesignShot(page, { board, state: { state: "link" }, theme: "light" });
     await page.getByRole("button", { name: "Continue with Lark" }).click();
     await expect(page.getByRole("heading", { name: "New to Sigo?" })).toBeVisible();
-    await recordDesignShot(page, {
-      board: choice === "Create account" ? "WebLarkNarrow" : "WebLarkLogin",
-      state: { state: "choice" },
-      theme: "light",
-    });
+    if (capture)
+      await recordDesignShot(page, { board, state: { state: "choice" }, theme: "light" });
+    if (choice === "abandon") {
+      await page.getByRole("button", { name: "I already use Sigo" }).click();
+      await page.route("**/v1/web/sign-in/github?*", (route) =>
+        route.fulfill({ contentType: "text/html", body: "Provider sign-in" }),
+      );
+      await page.getByRole("button", { name: "Continue with GitHub" }).click();
+      await expect(page.getByText("Provider sign-in")).toBeVisible();
+      await page.unroute("**/v1/web/sign-in/github?*");
+      await page.goto(new URL("/v1/web/sign-in/github", service.origin).href);
+      await expect(page.getByRole("button", { name: "Join Payments" })).toBeVisible();
+      await page.goto(url);
+      await page.evaluate(() => localStorage.clear());
+      await page.reload();
+      await page.getByRole("button", { name: "Continue with Lark" }).click();
+      await expect(page.getByRole("heading", { name: "New to Sigo?" })).toBeVisible();
+      return;
+    }
+    if (choice === "conflict") {
+      const other = await context.newPage();
+      await other.goto(url);
+      await other.getByRole("button", { name: "Continue with Lark" }).click();
+      await other.getByRole("button", { name: "Create account" }).click();
+      await expect(other.getByRole("button", { name: "Join Payments" })).toBeVisible();
+      await other.evaluate(() => localStorage.clear());
+      await other.close();
+      await page.getByRole("button", { name: "Create account" }).click();
+      await expect(page.getByRole("heading", { name: "Lark is already linked" })).toBeVisible();
+      await expect(
+        page.getByText("Switch to Lark to continue to Payments.", { exact: false }),
+      ).toBeVisible();
+      await recordDesignShot(page, { board, state: { state: "conflict" }, theme: "light" });
+      await page.reload();
+      await page.getByRole("button", { name: "Switch account" }).click();
+      await expect(page.getByRole("button", { name: "Join Payments" })).toBeVisible();
+      expect(page.url()).toBe(url);
+      return;
+    }
     await page.getByRole("button", { name: choice }).click();
     if (choice === "I already use Sigo") {
       await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();

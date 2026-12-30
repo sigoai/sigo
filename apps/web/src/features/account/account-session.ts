@@ -190,9 +190,9 @@ export async function requireAccount({
   }
   const handoff = readWebHandoff(location.hash);
   if (handoff) {
-    const failed = await redeemHandoff(service, handoff);
+    const token = await redeemHandoff(service, handoff);
     const back = takeReturnPath(service, location.hash);
-    if (failed) {
+    if (!token) {
       clearLark(service);
       throw redirect({
         to: "/login",
@@ -201,7 +201,7 @@ export async function requireAccount({
         replace: true,
       });
     }
-    await completeLarkLink(service);
+    await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
     throw back

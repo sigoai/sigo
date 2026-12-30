@@ -85,6 +85,7 @@ export function isRevokedCloseEvent(rawEvent: unknown): boolean {
   const reason = parsed.data.reason ?? "";
   return (
     REVOKED_CLOSE_CODES.has(code) ||
+    reason === "member_paused" ||
     reason === "member_removed" ||
     reason === "workspace_deleted" ||
     reason === "workspace_purged"
