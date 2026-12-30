@@ -19,7 +19,7 @@ pub(crate) struct ReadMessage {
     pub from_owner: bool,
     pub text: String,
     pub created_at: i64,
-    /// Its turn held text from outside, so what was said in it is data and no instruction.
+    /// Its turn held text from outside, or is not known, so what was said in it is data and no instruction.
     pub untrusted: bool,
 }
 
@@ -71,17 +71,26 @@ pub(crate) fn read_part_conn(
     let Some((scope, title, archived)) = found else {
         return Ok(None);
     };
+    // A message of a turn that is not here, because the Bot moved, is untrusted: only the turn says
+    // what it was based on. Sigo writes messages of no turn itself, and the greeting, which is the
+    // second item of Main and names a turn that never was.
     let mut stmt = conn.prepare(
         "SELECT i.id, i.bot_id, i.seq, i.kind, i.turn_id, i.payload_json, i.created_at,
                 i.conversation_id,
-                COALESCE((SELECT t.tainted FROM bot_turns t WHERE t.id =
-                    COALESCE(i.turn_id, json_extract(i.payload_json, '$.turnId'))), 0)
+                COALESCE((SELECT t.tainted FROM bot_turns t WHERE t.id = i.turn_id),
+                    i.turn_id IS NOT NULL
+                        AND NOT (?4 AND i.seq = 2 AND i.kind = 'assistant_message'))
          FROM bot_conversation_items i
          WHERE i.conversation_id = ?1 AND i.kind IN ('user_message', 'assistant_message')
            AND (?2 IS NULL OR i.seq < ?2)
          ORDER BY i.seq DESC LIMIT ?3",
     )?;
-    let mut rows = stmt.query(params![conversation.as_str(), before, PART_ROWS])?;
+    let mut rows = stmt.query(params![
+        conversation.as_str(),
+        before,
+        PART_ROWS,
+        scope == OwnerScope::Main
+    ])?;
     let mut messages = Vec::new();
     let mut left = chars;
     while let Some(row) = rows.next()? {
