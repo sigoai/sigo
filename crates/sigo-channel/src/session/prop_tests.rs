@@ -182,6 +182,21 @@ fn local_pair(
     (sessions, gates, audit)
 }
 
+#[tokio::test]
+async fn resetting_unopened_streams_releases_their_pending_frames() {
+    let ([client, host], _, _) = local_pair(0, 1024, SessionOptions::default());
+    for _ in 0..MAX_STREAMS * 2 {
+        client
+            .open_stream(&StreamOptions::new(StreamPriority::Bulk))
+            .unwrap()
+            .reset();
+    }
+    assert_eq!(client.active_stream_count(), 0);
+    assert_eq!(client.inner.state.lock_unpoisoned().openings.len(), 0);
+    client.close("test complete");
+    host.close("test complete");
+}
+
 fn simulate<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
