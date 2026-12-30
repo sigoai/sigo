@@ -113,7 +113,7 @@ export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {
   );
 }
 
-/** Says each reply of the Main conversation once it is whole. */
+/** Says each reply of the conversation on the page once it is whole. */
 export function BotReplyAnnouncement({
   conversation,
   conversationId,

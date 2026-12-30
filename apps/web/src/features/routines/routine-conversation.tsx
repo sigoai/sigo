@@ -21,6 +21,7 @@ import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-im
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
+import { newOperationId } from "../bots/bots-api.ts";
 import { MessageSight } from "../bots/message-sight.tsx";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
@@ -64,7 +65,7 @@ export function RoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, newOperationId: () => "web_" + crypto.randomUUID() },
+    { online, newOperationId },
   );
   const blocked =
     block === "quota"

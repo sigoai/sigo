@@ -40,12 +40,13 @@ function BotRoutePage() {
           id: conversation,
           go: (id, how = "push") =>
             void navigate({
-              search: ({ conversation: _open, ...rest }) => ({
+              search: ({ conversation: _open, decision: asked, ...rest }) => ({
                 ...rest,
+                ...(how === "card" && { decision: asked }),
                 ...(id !== undefined && { conversation: id }),
               }),
               state: true,
-              replace: how === "replace",
+              replace: how !== "push",
             }),
         }}
         request={{

@@ -41,8 +41,8 @@ interface UseBotChatHandlersOptions {
   readonly routines: BotChatRoutines;
   readonly navigate: ReturnType<typeof useNavigate>;
   readonly timelineRef: { readonly current: BotTimelineHandle | null };
-  readonly composerRef: { readonly current: HTMLTextAreaElement | null };
-  readonly setComposerDraft: (value: string) => void;
+  /** Writes the draft of the conversation that is open now, also after the owner went to another. */
+  readonly setComposerDraft: (next: string | ((current: string) => string)) => void;
   readonly setClaimedWebhookUrl: (
     value: { readonly title: string; readonly url: string; readonly copied: boolean } | null,
   ) => void;
@@ -76,7 +76,6 @@ export function useBotChatHandlers({
   routines,
   navigate,
   timelineRef,
-  composerRef,
   setComposerDraft,
   setClaimedWebhookUrl,
 }: UseBotChatHandlersOptions): BotChatHandlers {
@@ -87,9 +86,9 @@ export function useBotChatHandlers({
     });
   }
 
-  /** Words that did not arrive go back to the field, unless something else was written there since. */
+  /** Words that did not arrive go back to where they were written, unless something else stands there since. */
   function giveBack(text: string | undefined) {
-    if (text && !composerRef.current?.value.trim()) setComposerDraft(text);
+    if (text) setComposerDraft((current) => (current.trim() ? current : text));
   }
 
   function handleReplyCard(cardId: string, text: string) {
@@ -105,6 +104,7 @@ export function useBotChatHandlers({
   }
 
   function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
+    // Callbacks of `mutate` are dropped once another conversation is open. The promise is not.
     return messageOutcome(owner.send.mutateAsync(message), (error) => {
       giveBack(message.text);
       // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).

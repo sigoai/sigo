@@ -1,5 +1,6 @@
 // What a Bot's chat opens over itself: a live preview, one Outside conversation, and the changes of a result.
 import type { ReviewChangesRef } from "@sigo/bots/headless";
+import { Text } from "react-native";
 
 import { BotOutsidePage } from "./bot-outside-conversation.tsx";
 import { LivePreviewModal } from "./live-preview-sheet.tsx";
@@ -54,5 +55,15 @@ export function BotChatOverlays({
         />
       )}
     </>
+  );
+}
+
+/** What a link could not show, in plain text above the message field. */
+export function BotChatNotice({ text }: { readonly text: string | undefined }) {
+  if (text === undefined) return null;
+  return (
+    <Text accessibilityLiveRegion="polite" className="px-5 pb-1.5 text-body text-fg-muted">
+      {text}
+    </Text>
   );
 }

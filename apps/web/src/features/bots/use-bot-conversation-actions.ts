@@ -1,5 +1,5 @@
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotConversationSummary } from "@sigo/bots/contract";
+import { changedConversationName, type BotConversationSummary } from "@sigo/bots/contract";
 import {
   botConversationChangeProblem,
   useBotConversationChanges,
@@ -52,8 +52,8 @@ export function useBotConversationActions(
     named(name) {
       const old = sides.find(({ id }) => id === renaming?.id);
       setRenaming(undefined);
-      const title = name?.trim();
-      if (!old || !title || title === old.title) return;
+      const title = old && changedConversationName(name, old.title);
+      if (!old || title === undefined) return;
       rename.mutate({ conversationId: old.id, title }, { onError: failed });
     },
     archive: (id) => archive.mutate(id, { onError: failed }),

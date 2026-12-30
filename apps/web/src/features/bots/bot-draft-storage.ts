@@ -1,5 +1,10 @@
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
-import { createPersistedStore, createStore, type PersistedStore } from "@sigo/state";
+import {
+  createPersistedStore,
+  createStore,
+  type ManagedStore,
+  type PersistedStore,
+} from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -22,6 +27,15 @@ const BOT_DRAFT_STORAGE_PREFIXES = ["sigo:bot-draft:v1:", "sigo:bot-draft:v2:"];
 
 const stores = new Map<string, PersistedStore<string>>();
 const NO_DRAFT = createStore(() => "");
+
+/** The scopes whose drafts were forgotten, in order. A page that was drawn before that stores nothing more. */
+const forgotten: BotDraftScope[] = [];
+const timesForgotten = (origin: string, environmentId: string) =>
+  forgotten.filter(
+    (scope) =>
+      scope.origin === origin &&
+      (scope.kind === "service" || scope.environmentId === environmentId),
+  ).length;
 
 function draftStore(
   account: PaletteAccount,
@@ -72,28 +86,61 @@ function writeDraft(store: PersistedStore<string>, value: string): void {
   }
 }
 
+/** A new draft, or what becomes of the one that is there when the words arrive. */
+type NextDraft = string | ((current: string) => string);
+
+/** The unsent messages of a Bot's page. `write` and `move` also reach a conversation that is not open. */
+export interface BotPageDrafts {
+  readonly storeOf: (conversation: string | undefined) => PersistedStore<string> | undefined;
+  /** What was typed on this page, by conversation. It wins over what is stored. */
+  readonly typed: ManagedStore<Readonly<Record<string, string>>>;
+  readonly write: (conversation: string | undefined, next: NextDraft) => void;
+  readonly move: (from: string, to: string) => void;
+}
+
+/** Main has no name in the address, and no ID is empty. */
+const placeOf = (conversation: string | undefined) => conversation ?? "";
+
+/** The drafts of the page of one Bot. Another Bot is another page. */
+export function useBotDrafts(environmentId: string, botId: string): BotPageDrafts {
+  const account = usePaletteAccount();
+  const [typed] = useState(() => createStore<Readonly<Record<string, string>>>(() => ({})));
+  const storeOf = (conversation: string | undefined) =>
+    account && draftStore(account, environmentId, botId, conversation);
+  const drawn = account && timesForgotten(account.origin, environmentId);
+  const read = (conversation: string | undefined) =>
+    typed.getState()[placeOf(conversation)] ?? storeOf(conversation)?.getState() ?? "";
+  function write(conversation: string | undefined, next: NextDraft) {
+    const text = typeof next === "string" ? next : next(read(conversation));
+    typed.setState({ [placeOf(conversation)]: text });
+    // Words can come back from a message that failed after the sign-out.
+    if (!account || timesForgotten(account.origin, environmentId) !== drawn) return;
+    writeDraft(draftStore(account, environmentId, botId, conversation), text);
+  }
+  return {
+    storeOf,
+    typed,
+    write,
+    move(from, to) {
+      const words = read(from);
+      write(from, "");
+      if (words) write(to, words);
+    },
+  };
+}
+
 /**
  * The unsent message of one conversation of a Bot and its setter: of the Main conversation when no
  * conversation is named. Typed text wins over the stored draft while the account loads.
  */
 export function useBotDraft(
-  environmentId: string,
-  botId: string,
+  { storeOf, typed, write }: BotPageDrafts,
   conversation?: string,
-): readonly [draft: string, setDraft: (value: string) => void] {
-  const account = usePaletteAccount();
-  const store = account ? draftStore(account, environmentId, botId, conversation) : undefined;
-  const stored = useStore(store ?? NO_DRAFT, (value) => value);
-  // What was typed belongs to the conversation it was typed in.
-  const place = JSON.stringify([environmentId, botId, conversation ?? null]);
-  const [typed, setTyped] = useState<{ readonly place: string; readonly text: string }>();
-  return [
-    typed?.place === place ? typed.text : stored,
-    (value) => {
-      setTyped({ place, text: value });
-      if (store) writeDraft(store, value);
-    },
-  ];
+): readonly [draft: string, setDraft: (next: NextDraft) => void] {
+  const stored = useStore(storeOf(conversation) ?? NO_DRAFT, (value) => value);
+  const words = useStore(typed, (all) => all[placeOf(conversation)]);
+  // The setter stays with the conversation that it was made for.
+  return [words ?? stored, (next) => write(conversation, next)];
 }
 
 /**
@@ -136,6 +183,7 @@ export type BotDraftScope =
 
 /** Removes the drafts a sign-out or Environment revocation no longer allows on this device. */
 export function forgetBotDrafts(scope: BotDraftScope): void {
+  forgotten.push(scope);
   forgetBotWorkOf(scope.kind === "environment" ? scope.environmentId : undefined);
   const prefixes = BOT_DRAFT_STORAGE_PREFIXES.map(
     (version) => version + paletteOriginKey(scope.origin),

@@ -17,6 +17,8 @@ export interface MobileBotDetail {
   readonly name?: string | undefined;
   /** The conversation that this page took the place of no longer exists, and the page says so. */
   readonly conversationGone?: boolean | undefined;
+  /** `Show in chat` of this Task was pressed. Another press is another object. */
+  readonly task?: { readonly id: string } | undefined;
 }
 
 /** The list of a Bot's conversations with its owner, above its Main conversation (rule T23). */

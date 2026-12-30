@@ -1,4 +1,9 @@
-import { formatBotRelativeTime, partitionSidebarBots, type BotSummary } from "@sigo/bots/contract";
+import {
+  WAITING_BOT_CONVERSATION,
+  formatBotRelativeTime,
+  partitionSidebarBots,
+  type BotSummary,
+} from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
 import { Link } from "@tanstack/react-router";
 import { EyeOff, Pause, Plus } from "lucide-react";
@@ -52,7 +57,12 @@ function BotRow({
 
   return (
     <Link
-      {...botLink(bot.environmentId, bot.id)}
+      // Its count says that something waits, so the row leads to it (decision 0238).
+      {...botLink(
+        bot.environmentId,
+        bot.id,
+        bot.needsYouCount > 0 ? WAITING_BOT_CONVERSATION : undefined,
+      )}
       data-slot="bot-row"
       data-bot-id={bot.id}
       data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}

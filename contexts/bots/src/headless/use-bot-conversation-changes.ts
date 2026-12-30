@@ -74,6 +74,8 @@ export function useBotConversationChanges(
       }),
       conversation,
     );
+  const summaryOf = (conversationId: string) =>
+    conversation.store.getState().live.conversationList.find(({ id }) => id === conversationId);
   /** Changes the name that the list shows, where the list still shows `from`. */
   const retitle = (
     id: string,
@@ -100,14 +102,16 @@ export function useBotConversationChanges(
     },
     // The new name shows at once, and the old one comes back when the computer did not take it.
     onMutate({ conversationId, title }) {
-      const before = conversation.store
-        .getState()
-        .live.conversationList.find(({ id }) => id === conversationId);
-      if (before) retitle(conversationId, before.title, { title, titleSource: "owner" });
-      return before;
+      const before = summaryOf(conversationId);
+      if (!before) return undefined;
+      retitle(conversationId, before.title, { title, titleSource: "owner" });
+      const { title: old, titleSource } = before;
+      return { shown: summaryOf(conversationId), old: { title: old, titleSource } };
     },
-    onError(_error, { conversationId, title }, before) {
-      if (before && current()) retitle(conversationId, title, before);
+    // Only a reply was lost when the stream brought this conversation since: that is its name.
+    onError(_error, { conversationId, title }, change) {
+      if (change && current() && summaryOf(conversationId) === change.shown)
+        retitle(conversationId, title, change.old);
     },
     onSuccess(changed) {
       if (current()) listed(changed);

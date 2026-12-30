@@ -6,6 +6,7 @@ import {
   nameBotConversation,
   openBotConversation,
   openBotConversations,
+  showLocalTask,
 } from "./mobile-navigation-bots.ts";
 import {
   clearMobileNavigationEnvironment,
@@ -395,6 +396,17 @@ describe("mobile-navigation", () => {
       expect(
         leaveGoneBotConversation(pushed, topMobileDetail(pushed)?.key ?? "").stack,
       ).toMatchObject([{ kind: "bot", ref, conversationGone: true }]);
+    });
+
+    it("shows a Task in Main, below this page or above one that a notification opened", () => {
+      const shown = showLocalTask(inSide, topMobileDetail(inSide)?.key ?? "", "task-1");
+      expect(shown.stack).toEqual([{ ...inMain.stack[0], task: { id: "task-1" } }]);
+      const pushed = openBotConversation(onBots, { ref, conversation: "side_a" });
+      const over = showLocalTask(pushed, topMobileDetail(pushed)?.key ?? "", "task-1");
+      expect(over.stack).toMatchObject([
+        { kind: "bot-conversation", conversation: "side_a" },
+        { kind: "bot", ref, task: { id: "task-1" } },
+      ]);
     });
 
     it("leaves every page of a computer that is revoked", () => {

@@ -17,7 +17,7 @@ import { BotChatFailed, BotChatLoading } from "./bot-chat-gate.tsx";
 import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { BotConversationsPage } from "./bot-conversations-page.tsx";
-import { useBotDraft } from "./bot-draft-storage.ts";
+import { useBotDraft, useBotDrafts } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
 import {
   BOT_HOME_TITLES,
@@ -113,26 +113,28 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   // Model readiness stays current on its own: app focus refreshes host runtime discovery (ADR-0057).
   useDiscoveryRefreshOnFocus(environmentId, canReadLive);
   const { skills } = useBotSkills(environmentId, botId, canReadLive);
-  const thread = useBotPageConversation(
+  const drafts = useBotDrafts(environmentId, botId);
+  const standing = useBotPageConversation(
     environmentId,
     botId,
     decision,
     controller,
     address ?? { id: ownConversation, go: setOwnConversation },
-    localTasks.cards,
+    drafts,
+    localTasks,
   );
-  const { routine, setRoutine, conversations, open, owner } = thread;
+  const { routine, setRoutine, conversations, open, owner } = standing;
   const { bot, documents, decisionCards } = view;
   // A Side conversation, or a new one, stands in the place of the Main conversation.
   const aside = open !== undefined && open.kind !== "main";
   const { items, activeTurn } = aside ? (owner.content ?? { items: [], activeTurn: null }) : view;
-  const [composerDraft, setComposerDraft] = useBotDraft(environmentId, botId, thread.draftOf);
+  const [composerDraft, setComposerDraft] = useBotDraft(drafts, standing.draftOf);
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
-  const pageFailure = failure ?? thread.linkFailure;
+  const pageFailure = failure ?? standing.linkFailure;
   const botFailed = !isLoading && (Boolean(pageFailure) || !bot);
   const home = useBotHome(bot !== undefined, request, aside);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
-  const linked = decisionTarget(thread.decision, cardsById, localTasks, !canReadLive);
+  const linked = decisionTarget(standing.decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
     botId,
@@ -150,10 +152,9 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     activeTurn,
     conversation: controller,
     owner,
-    routines: thread,
+    routines: standing,
     navigate,
     timelineRef,
-    composerRef,
     setComposerDraft,
     setClaimedWebhookUrl,
   });
@@ -168,15 +169,15 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     tab: botHomeTab(home.view),
     onOpenChange: home.setOpen,
     onOpenTab: (tab: BotHomeTab) => home.show({ page: tab }),
-    notRead: thread.list.notRead,
+    notRead: standing.list.notRead,
     panelHost,
   };
-  if (botFailed || isLoading || !bot || !open || thread.resolving) {
+  if (botFailed || isLoading || !bot || !open || standing.resolving) {
     return (
       <BotPageGate
         page={page}
         failure={botFailed ? { of: pageFailure } : undefined}
-        onRetry={thread.linkFailure && !failure ? thread.retryLink : retry}
+        onRetry={standing.linkFailure && !failure ? standing.retryLink : retry}
       />
     );
   }
@@ -199,11 +200,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   });
   const nobodyWroteYet = isFirstPage(
     { responsibility: bot.responsibility, items, activeTurn, hasEarlierMessages },
-    thread,
+    standing,
     localTasks,
   );
   const asks = waitingAsks(
-    aside ? thread.sideCards : thread.mainCards,
+    aside ? standing.sideCards : standing.mainCards,
     aside ? [] : localTasks.cards,
     { answering: activeTurn !== null, taskId, linked: linked?.key },
   );
@@ -236,8 +237,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             muted={isPaused || isQuotaExhausted || isLocalOffline}
             routine={routine?.name}
             side={open}
-            changes={thread.changes}
-            onBack={() => (routine ? setRoutine(undefined) : thread.show(undefined))}
+            changes={standing.changes}
+            onBack={() => (routine ? setRoutine(undefined) : standing.show(undefined))}
           />
         }
         homeLabel={`${bot.name}: ${BOT_HOME_TITLES[botHomeTab(home.view)]}`}
@@ -248,11 +249,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               conversations={
                 <BotConversationsPage
                   botName={bot.name}
-                  view={thread.list}
+                  view={standing.list}
                   composing={!routine && open.kind === "new"}
-                  changes={thread.changes}
-                  onOpen={({ id }) => thread.show(id)}
-                  onNew={() => thread.show(NEW_BOT_CONVERSATION)}
+                  changes={standing.changes}
+                  onOpen={({ id }) => standing.show(id)}
+                  onNew={() => standing.show(NEW_BOT_CONVERSATION)}
                 />
               }
               view={home.view}
@@ -324,19 +325,19 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         ) : (
           <BotPageConversation
             open={open}
-            field={thread.draftOf}
+            field={standing.draftOf}
             bot={bot}
             environmentId={environmentId}
             reach={{ target: controller.target, online: canReadLive, computerName }}
             stream={{
-              notice: aside ? undefined : (thread.goneNotice ?? linked?.notice),
+              notice: aside ? undefined : (standing.goneNotice ?? linked?.notice),
               shows:
                 open.kind === "new" ? "new" : aside ? "side" : nobodyWroteYet ? "first" : "main",
               timelineRef,
               linked: linked?.key,
               items,
               activeTurn,
-              waits: thread.waits,
+              waits: standing.waits,
               conversation,
               cardsById,
               earlier: {
@@ -380,7 +381,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               skills,
               draft: composerDraft,
               onDraftChange: setComposerDraft,
-              archived: thread.archived,
+              archived: standing.archived,
               changesTo,
               onChangesTo: setChangesTo,
               onSend: handlers.handleSend,
@@ -409,7 +410,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         canReadLive={canReadLive}
         replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
-        changes={thread.changes}
+        changes={standing.changes}
         onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationOpenChange={(open) => {
           if (!open) setMigrationDirection(null);

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import type {
   BotConversationContent,
@@ -6,10 +6,12 @@ import type {
   BotConversationStore,
 } from "../client.ts";
 import {
+  NEW_BOT_CONVERSATION,
+  cardsOfConversation,
+  conversationOfCard,
   mainConversationSummary,
   openBotConversation,
   type BotConversationSummary,
-  type BotDecisionCardView,
   type OpenBotConversation,
 } from "../contract.ts";
 import type { BotActionTarget } from "./bot-actions.ts";
@@ -23,13 +25,21 @@ import {
 } from "./use-owner-conversation.ts";
 
 export interface OpenConversation {
-  /** Undefined until the Bot is here, which names its Main conversation. */
+  /**
+   * Undefined until the Bot is here, which names its Main conversation. While it is `unknown`,
+   * nothing is shown of another conversation and nothing can be sent.
+   */
   readonly open: OpenBotConversation | undefined;
   readonly owner: OwnerConversation;
   /** Main and the Side conversations, also before the stream lists them. */
   readonly list: readonly BotConversationSummary[];
   /** The conversations in which the Bot answers now. */
   readonly working: readonly string[];
+  /**
+   * The conversations whose unsent words stay. Undefined until the stream answers: a list from
+   * before may lack a conversation, and nothing is forgotten on a guess.
+   */
+  readonly kept: readonly string[] | undefined;
 }
 
 /**
@@ -53,6 +63,7 @@ export function useOpenConversation(
     reading,
     newOperationId,
     newUuid,
+    moveDraft,
     onOpened,
   }: {
     readonly online: boolean;
@@ -60,25 +71,35 @@ export function useOpenConversation(
     readonly reading: boolean;
     readonly newOperationId: () => string;
     readonly newUuid: () => string;
-    /** The first message of a new conversation arrived, and the conversation has this ID. */
+    /** What was typed since the first message left belongs to the conversation that it opened. */
+    readonly moveDraft: (from: string, to: string) => void;
+    /** The new conversation has this ID now. Not called when the owner went elsewhere meanwhile. */
     readonly onOpened: (conversationId: string) => void;
   },
 ): OpenConversation {
   const { bot, conversationList } = view;
   const mainId = bot?.ownerConversationId;
   const { working, held } = useBotConversationActivity(conversation, requested);
-  let open = mainId
-    ? openBotConversation(requested, { mainId, list: conversationList, held })
-    : undefined;
+  let open = openBotConversation(requested, { mainId, list: conversationList, held });
   // A list from before may lack a conversation that was begun since. Until the stream answers, only
   // a computer that is known to be away says that there is none.
   if (open?.kind === "gone" && !streaming && !target.avoidWake)
     open = { kind: "unknown", id: open.id };
   const [newId, setNewId] = useState(() => `side_${newUuid()}`);
 
-  let place: OwnerConversationPlace = { id: mainId, source: "bot" };
-  if (open?.kind === "side") place = { id: open.id, source: "own" };
-  else if (open?.kind === "new") place = { id: newId, source: "new" };
+  // An answer can come after the owner went to another conversation, or left the page.
+  const stands = useRef<string>(undefined);
+  useEffect(() => {
+    stands.current = requested;
+    return () => {
+      stands.current = undefined;
+    };
+  }, [requested]);
+
+  let place: OwnerConversationPlace = { id: undefined, source: "own" };
+  if (!open || open.kind === "main") place = { id: mainId, source: "bot" };
+  else if (open.kind === "side") place = { id: open.id, source: "own" };
+  else if (open.kind === "new") place = { id: newId, source: "new" };
   // What this device keeps of the conversation, for when the computer is away.
   const kept =
     open?.kind === "side" && read?.source === "snapshot"
@@ -93,7 +114,8 @@ export function useOpenConversation(
     saved,
     onOpened(id) {
       setNewId(`side_${newUuid()}`);
-      onOpened(id);
+      moveDraft(NEW_BOT_CONVERSATION, id);
+      if (stands.current === NEW_BOT_CONVERSATION) onOpened(id);
     },
   });
   return {
@@ -101,13 +123,34 @@ export function useOpenConversation(
     owner,
     list: conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)],
     working,
+    kept:
+      streaming && conversationList.length
+        ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
+        : undefined,
   };
 }
+
+/** Leaves a conversation that the Bot does not have, or no longer has. */
+export function useLeaveGoneConversation(
+  open: OpenBotConversation | undefined,
+  /** The conversation that this page deleted, so the owner needs no word that it is gone. */
+  deleted: string | undefined,
+  leave: (byOwner: boolean) => void,
+): void {
+  const gone = open?.kind === "gone" ? open.id : undefined;
+  const byOwner = gone === deleted;
+  const onGone = useEffectEvent(leave);
+  useEffect(() => {
+    if (gone !== undefined) onGone(byOwner);
+  }, [gone, byOwner]);
+}
+
+type CardsView = Parameters<typeof cardsOfConversation>[1];
 
 /** The conversations of the list in which something waits for the owner. */
 export function waitingConversations(
   { list, working }: Pick<OpenConversation, "list" | "working">,
-  cardsOf: (conversationId: string) => readonly BotDecisionCardView[],
+  view: CardsView,
   /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
   taskCards: readonly LocalTaskCard[],
 ): ReadonlySet<string> {
@@ -115,10 +158,23 @@ export function waitingConversations(
     list
       .filter(
         ({ id, scope }) =>
-          waitingAsks(cardsOf(id), scope === "main" ? taskCards : [], {
+          waitingAsks(cardsOfConversation(id, view), scope === "main" ? taskCards : [], {
             answering: working.includes(id),
           }).length > 0,
       )
       .map(({ id }) => id),
+  );
+}
+
+/** The conversation in which something waits longest for the owner: Main when nothing does. */
+export function longestWaitingConversation(
+  view: CardsView,
+  /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
+  taskCards: readonly LocalTaskCard[],
+): string | undefined {
+  const [first] = waitingAsks(view.decisionCards, taskCards, { answering: false });
+  return (
+    (first?.from === "bot" ? conversationOfCard(first.card, view) : undefined) ??
+    view.bot?.ownerConversationId
   );
 }

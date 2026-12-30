@@ -14,6 +14,7 @@ import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts"
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
+import type { BotChatScreenProps } from "./bot-chat-props.ts";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
@@ -114,11 +115,11 @@ afterEach(() => {
 const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
 /** The chat of a Bot with these Tasks, whose card is there long enough to take a tap. */
-async function open(tasks: readonly LocalTask[]) {
+async function open(tasks: readonly LocalTask[], page: Partial<BotChatScreenProps> = {}) {
   const queries = createTestQueryClient();
   queries.setQueryData(botQueryKeys.localTasks("env", "iris"), { tasks, proposals: [] });
   const onOpenTerminal = vi.fn<(terminal: TerminalReference, title?: string) => void>();
-  const root = render(
+  const screen = (over: Partial<BotChatScreenProps>) => (
     <QueryClientProvider client={queries}>
       <SheetPresenceProvider>
         <BotChatScreen
@@ -131,14 +132,17 @@ async function open(tasks: readonly LocalTask[]) {
           now={62_000}
           routes={botRoutes()}
           onOpenTerminal={onOpenTerminal}
+          {...over}
         />
       </SheetPresenceProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const root = render(screen(page));
   await wait(NEW_CARD_MS + 20);
   const field = () => byTestID(root, "chat-field-input").props;
   return {
     root,
+    become: (over: Partial<BotChatScreenProps>) => act(() => root.render(screen(over))),
     onOpenTerminal,
     field,
     text: () => textOf(root.container),
@@ -338,6 +342,19 @@ it("shows the ask of the Task that the person comes from first", async () => {
   await chat.press("Show in chat");
   expect(shows(chat.root, "failed-question-card")).toBe(false);
   expect(chat.text()).toContain("Which color?");
+});
+
+it("leads from a Side conversation to Main, which shows what the Task asks first", async () => {
+  const routes = botRoutes();
+  const side = await open([asks(), failed]);
+  await side.press("Task asks. Needs your answer");
+  side.become({ conversation: "side_a", routes });
+  await side.press("Show in chat");
+  expect(routes.showTask).toHaveBeenCalledExactlyOnceWith("asks");
+
+  const main = await open([asks(), failed], { task: { id: "asks" } });
+  expect(shows(main.root, "failed-question-card")).toBe(false);
+  expect(main.text()).toContain("Which color?");
 });
 
 it("offers the terminal of an agent that can only be answered there, when this phone knows it", async () => {

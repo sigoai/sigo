@@ -4,6 +4,7 @@
 import {
   conversationRowLabel,
   conversationTime,
+  oneConversationLine,
   type BotConversationRow,
 } from "@sigo/bots/contract";
 import { useState } from "react";
@@ -111,7 +112,7 @@ export function BotConversationsScreen({
         {unfolded && archived.map((entry) => row(entry, true))}
         {rows.length === 1 && archived.length === 0 && (
           <Text className="px-5 pt-2.5 text-body text-fg-muted">
-            {`A new conversation keeps a subject apart. ${conv.state.bot.name} still knows its rules and what it remembers.`}
+            {oneConversationLine(conv.state.bot.name)}
           </Text>
         )}
       </ScrollView>

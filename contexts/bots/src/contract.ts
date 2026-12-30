@@ -376,6 +376,8 @@ export {
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
 export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
+export * from "./contract/conversation-cards.ts";
+export * from "./contract/conversation-copy.ts";
 export {
   archiveBotConversationResponseSchema,
   botConversationTargetSchema,
@@ -386,16 +388,6 @@ export {
   type DeleteBotConversationResponse,
   type RenameBotConversationRequest,
 } from "./contract/conversation-change-schemas.ts";
-export {
-  NEW_BOT_CONVERSATION,
-  botConversationListView,
-  conversationRowLabel,
-  conversationTime,
-  openBotConversation,
-  type BotConversationListView,
-  type BotConversationMark,
-  type BotConversationRow,
-  type OpenBotConversation,
-} from "./contract/conversation-list-view.ts";
+export * from "./contract/conversation-list-view.ts";
 export type { MessageSource } from "./contract/message-source.ts";
 export { outsideMessages, type OutsideMessage } from "./contract/outside-messages.ts";

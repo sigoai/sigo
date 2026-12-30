@@ -1,4 +1,4 @@
-import { BOT_IDEAS, type BotSummary } from "@sigo/bots/contract";
+import { BOT_IDEAS, newConversationCopy, type BotSummary } from "@sigo/bots/contract";
 import type { ReactNode } from "react";
 
 import { BotAvatar, BotIdeas, thinScrollPointer } from "../../ui/index.ts";
@@ -58,12 +58,10 @@ export function BotFirstPage({
  * the message is sent, so leaving this page leaves nothing behind.
  */
 export function BotNewConversationPage({ bot }: { readonly bot: FirstPageBot }) {
+  const { title, text } = newConversationCopy(bot.name);
   return (
-    <FirstPage slot="bot-new-conversation" bot={bot} title="What is this one about?">
-      <p className="m-0 mt-1 text-body-xl text-pretty text-fg-muted">
-        {bot.name} keeps it apart from your other conversations. It still knows its rules and what
-        it remembers.
-      </p>
+    <FirstPage slot="bot-new-conversation" bot={bot} title={title}>
+      <p className="m-0 mt-1 text-body-xl text-pretty text-fg-muted">{text}</p>
     </FirstPage>
   );
 }

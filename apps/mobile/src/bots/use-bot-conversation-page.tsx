@@ -1,7 +1,8 @@
 // What a page of a Bot's chat adds for the conversation that it shows (decision 0238): its bar, the menu of a Side
 // conversation, and the ways to the other pages.
 import { NEW_BOT_CONVERSATION, type BotSummary } from "@sigo/bots/contract";
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useLeaveGoneConversation } from "@sigo/bots/headless";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { useBotChatHeader } from "./bot-chat-title.tsx";
 import { useBotConversationMenu } from "./bot-conversation-changes.tsx";
@@ -17,6 +18,8 @@ export interface BotConversationRoutes {
   readonly moveTo: (conversationId: string) => void;
   /** The Bot has no such conversation: its Main conversation says so. */
   readonly gone: () => void;
+  /** `Show in chat` on a Task: what it asks and its results are in the Main conversation. */
+  readonly showTask: (taskId: string) => void;
   readonly leave: () => void;
 }
 
@@ -48,6 +51,8 @@ export function useBotConversationPage({
   readonly onProblem: (text: string | null) => void;
 }): {
   readonly barInset: number;
+  /** Nothing says yet where a message would go, so none can be written. */
+  readonly unknown: boolean;
   /** The next message brings this conversation back to the list. */
   readonly archived: boolean;
   readonly sheets: ReactNode;
@@ -89,13 +94,25 @@ export function useBotConversationPage({
     },
     scrolled,
   });
-  const gone = open?.kind === "gone" && menu.deleting !== open.id;
-  const follow = useEffectEvent(() => {
-    if (gone) routes.gone();
-    else if (cardSide) routes.moveTo(cardSide);
+  // The sheet that deleted a conversation leaves its page once it is closed.
+  useLeaveGoneConversation(open, menu.deleting, (byOwner) => {
+    if (!byOwner) routes.gone();
   });
+  const follow = useEffectEvent(routes.moveTo);
   useEffect(() => {
-    if (gone || cardSide) follow();
-  }, [gone, cardSide]);
-  return { barInset, archived, sheets: menu.sheets };
+    if (cardSide) follow(cardSide);
+  }, [cardSide]);
+  const unknown = open?.kind === "unknown" || open?.kind === "gone";
+  return { barInset, unknown, archived, sheets: menu.sheets };
+}
+
+/** The Task that the person went to, here or with `Show in chat` on another page of the Bot. */
+export function useShownTask(asked: { readonly id: string } | undefined) {
+  const [last, setLast] = useState(asked);
+  const [taskId, setTaskId] = useState(asked?.id);
+  if (asked !== last) {
+    setLast(asked);
+    if (asked) setTaskId(asked.id);
+  }
+  return [taskId, setTaskId] as const;
 }

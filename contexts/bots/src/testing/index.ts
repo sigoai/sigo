@@ -8,3 +8,5 @@ export {
 } from "./scripted-bot-responder.ts";
 
 export { newBotCard } from "../proposal-fixtures.ts";
+
+export { createBotComputer, sideConversation, type TestBotComputer } from "./bot-computer.ts";

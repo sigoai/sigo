@@ -1,6 +1,8 @@
 import type { answerDecisionCard, BotConversationStore } from "@sigo/bots/client";
 import {
   botConversationListView,
+  cardsOfConversation,
+  conversationOfCard,
   type BotConversationListView,
   type BotDecisionAnswer,
   type BotDecisionCardView,
@@ -104,6 +106,7 @@ export function useBotConversation({
   active,
   avoidWake = false,
   requested,
+  moveDraft,
   onOpened,
   decision,
   reading,
@@ -116,6 +119,8 @@ export function useBotConversation({
   readonly active: boolean;
   /** The Side conversation of this page, or `NEW_BOT_CONVERSATION`. None is Main. */
   readonly requested?: string | undefined;
+  /** What was typed since the first message left belongs to the conversation that it opened. */
+  readonly moveDraft?: ((from: string, to: string) => void) | undefined;
   /** The first message of a new conversation arrived, and the conversation has this ID. */
   readonly onOpened?: ((conversationId: string) => void) | undefined;
   readonly decision?: string | undefined;
@@ -154,14 +159,12 @@ export function useBotConversation({
     refetchInterval: 15000,
   });
   const reports = useRoutineConversations(target, botId, live, list.data?.routines);
-  const { bot, decisionCards, conversationList } = conversation.view;
+  const { bot, decisionCards } = conversation.view;
   const mainId = bot?.ownerConversationId;
-  const linked = decisionCards.find(({ id }) => id === decision)?.conversationId;
-  const cardSide =
-    requested === undefined
-      ? conversationList.find(({ id, scope }) => scope === "side" && id === linked)?.id
-      : undefined;
-  const thread = useOpenConversation(target, botId, conversation, requested, {
+  const linked = decisionCards.find(({ id }) => id === decision);
+  const cardIn = linked && conversationOfCard(linked, conversation.view);
+  const cardSide = requested === undefined && cardIn !== mainId ? cardIn : undefined;
+  const standing = useOpenConversation(target, botId, conversation, requested, {
     online: readOnlySource === "live",
     newOperationId: randomUUID,
     newUuid: randomUUID,
@@ -172,23 +175,12 @@ export function useBotConversation({
       // Main is not read on the way to the conversation of a linked card, and until the stream
       // answers nothing says that there is none.
       (requested !== undefined || !decision || (conversation.online && !cardSide)),
+    moveDraft: (from, to) => moveDraft?.(from, to),
     onOpened: (id) => onOpened?.(id),
   });
-  const { open, owner, list: conversations, working } = thread;
-  useForgetDeletedBotDrafts(
-    { serviceOrigin: service.origin, environmentId, botId },
-    // A list from before the stream answered may lack a conversation, so it forgets nothing.
-    conversation.online && conversationList.length
-      ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
-      : undefined,
-  );
+  const { open, owner, list: conversations, working } = standing;
+  useForgetDeletedBotDrafts({ serviceOrigin: service.origin, environmentId, botId }, standing.kept);
   const aside = requested !== undefined && open?.kind !== "main";
-  const sides = new Set(conversations.flatMap(({ id, scope }) => (scope === "side" ? [id] : [])));
-  /** What is asked outside of the Side conversations is asked in Main. */
-  const cardsOf = (id: string) =>
-    decisionCards.filter((card) =>
-      sides.has(id) ? card.conversationId === id : !sides.has(card.conversationId),
-    );
   const side = open?.kind === "side" ? open : undefined;
 
   return {
@@ -201,14 +193,12 @@ export function useBotConversation({
       : conversation.view,
     open,
     loadingConversation: aside && open?.kind !== "new" && !owner.content,
-    cards: aside
-      ? decisionCards.filter((card) => card.conversationId === side?.id)
-      : cardsOf(mainId ?? ""),
+    cards: cardsOfConversation(aside ? side?.id : mainId, conversation.view),
     cardSide,
     waits: readOnlySource === "live" ? side?.summary?.waitingTurn : undefined,
     conversations: botConversationListView(conversations, {
       openId: side?.id ?? (reading ? mainId : undefined),
-      waiting: waitingConversations(thread, cardsOf, localTasks.cards),
+      waiting: waitingConversations(standing, conversation.view, localTasks.cards),
       working: new Set(working),
     }),
     working,

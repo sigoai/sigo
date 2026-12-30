@@ -37,6 +37,17 @@ import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 /** What keeps the Bot from working, whatever is written to it. */
 export type BotBlock = "quota" | "offline" | "paused";
 
+/** The first thing that keeps the Bot from work. */
+export function botBlock(is: {
+  readonly quotaExhausted: boolean;
+  readonly offline: boolean;
+  readonly paused: boolean;
+}): BotBlock | undefined {
+  if (is.quotaExhausted) return "quota";
+  if (is.offline) return "offline";
+  return is.paused ? "paused" : undefined;
+}
+
 export interface BotChatTopProps {
   readonly bot: BotSummary;
   readonly target: BotActionTarget | undefined;

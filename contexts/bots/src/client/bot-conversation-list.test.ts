@@ -263,6 +263,54 @@ test("the stream keeps the list of conversations in order as each of them change
   expect(list()).toEqual([mainId, "side_c", "side_b", "side_a"]);
 });
 
+test("a snapshot after a reconnect takes away what was deleted meanwhile, and nothing else", () => {
+  const conversation = createBotConversationStore(botId);
+  const snapshot = (conversations: readonly BotConversationSummary[]) =>
+    conversation.apply({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: "env",
+      bots: [bot],
+      conversation: {
+        bot,
+        outsideConversations: [],
+        documents: [],
+        decisionCards: [],
+        activeTurns: [],
+        conversations,
+      },
+    });
+  const said = (conversationId: string) =>
+    conversation.apply(
+      botStreamEventSchema.parse({
+        kind: "conversation_item",
+        revision: 2,
+        botId,
+        conversationId,
+        item: {
+          id: `item_${conversationId}`,
+          botId,
+          conversationId,
+          seq: 1,
+          createdAt: 1,
+          kind: "user_message",
+          text: "Hello",
+          source: { kind: "trusted_device" },
+          turnId: "turn_1",
+        },
+      }),
+    );
+  snapshot([mainSummary, summary("side_gone", 7), summary("side_kept", 5)]);
+  // A Routine conversation is in no list, and one that was just opened is not in it yet.
+  const held = [mainId, "side_gone", "side_kept", "routine_morning", "side_new"];
+  for (const id of held) said(id);
+  conversation.disconnect();
+  snapshot([mainSummary, summary("side_kept", 5)]);
+  expect(Object.keys(conversation.store.getState().live.conversations)).toEqual(
+    held.filter((id) => id !== "side_gone"),
+  );
+});
+
 test("a Bot read from the snapshot it saved lists Main and its Side conversations", () => {
   const side = summary("side_saved", 7, { unread: false, readSeq: 4 });
   const saved = { ...bot, lastMessagePreview: "Hello", lastMessageSeq: 5, readSeq: 4 };

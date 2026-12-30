@@ -108,6 +108,8 @@ export {
   type OutsideWindow,
 } from "./use-outside-conversation.ts";
 export {
+  longestWaitingConversation,
+  useLeaveGoneConversation,
   useOpenConversation,
   waitingConversations,
   type OpenConversation,
