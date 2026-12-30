@@ -41,7 +41,7 @@ impl SimDriver {
 
     /// A conversation with a message of the owner and the turn that answers it, as the first
     /// message of a Side conversation leaves them in one transaction.
-    fn seed_running_turn(&self, conversation: &str, turn: &str, side: bool) {
+    pub(super) fn seed_running_turn(&self, conversation: &str, turn: &str, side: bool) {
         if side {
             self.inspect
                 .execute(

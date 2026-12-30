@@ -12,6 +12,7 @@ mod lark_recovery;
 mod lark_topics;
 mod notices;
 mod routines;
+mod slots;
 mod topics;
 
 use super::{

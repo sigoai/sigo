@@ -5,6 +5,7 @@ import {
   type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
+  type BotTurnWait,
 } from "@sigo/bots/contract";
 import { Reply } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
@@ -17,6 +18,7 @@ import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
+import { BotTurnWaits, waitingMessageId } from "./bot-turn-waits.tsx";
 
 interface BotChatTimelineProps {
   /** The result that a link led to. */
@@ -27,6 +29,8 @@ interface BotChatTimelineProps {
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
+  /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
+  readonly waits?: BotTurnWait | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -55,6 +59,7 @@ export function BotChatTimeline({
   taskCards,
   routines,
   activeTurn,
+  waits,
   conversation,
   bot,
   cardsById,
@@ -64,6 +69,7 @@ export function BotChatTimeline({
   onLoadEarlier,
   onOpenOutside,
 }: BotChatTimelineProps) {
+  const waitsUnder = waitingMessageId(items, activeTurn, waits);
   const timeline = [
     ...items,
     ...(routines?.conversations ?? []).flatMap((selection) =>
@@ -153,7 +159,7 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "user_message") {
-          return (
+          const message = (
             <div key={item.id} className="flex max-w-[78%] flex-col gap-1 self-end">
               <div
                 data-slot="bot-user-message"
@@ -176,6 +182,8 @@ export function BotChatTimeline({
               )}
             </div>
           );
+          if (!waits || item.id !== waitsUnder) return message;
+          return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
         }
         if (item.kind === "activity_summary") {
           // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).

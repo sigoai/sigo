@@ -1,5 +1,6 @@
 use super::helpers::append_item_with_id_tx;
 use super::machine::load_main_state;
+use super::slots::{StartedBy, must_wait};
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
@@ -17,27 +18,6 @@ use sigo_types::id::{
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
     Ok(load_main_state(conn, bot_id)?.is_some_and(|state| state.context_tainted()))
-}
-
-pub(super) fn owner_idle(conn: &Connection, bot: &BotId) -> Result<bool, StoreError> {
-    Ok(!conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope = 'main' AND t.status IN ('running','compacting'))",
-        [bot.as_str()], |row| row.get::<_, bool>(0),
-    )?)
-}
-
-/// One of the four slots belongs to Main, even while it is idle.
-const MAX_CONCURRENT_TURNS: u32 = 4;
-const SHARED_SLOTS: u32 = MAX_CONCURRENT_TURNS - 1;
-
-pub(super) fn shared_slots(conn: &Connection, bot: &BotId) -> Result<u32, StoreError> {
-    let used: u32 = conn.query_row(
-        "SELECT COUNT(*) FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main'
-         AND status IN ('running', 'compacting')",
-        [bot.as_str()],
-        |row| row.get(0),
-    )?;
-    Ok(SHARED_SLOTS.saturating_sub(used))
 }
 
 /// A steered operation owns an item but no second turn. Keep operation IDs private and
@@ -144,43 +124,6 @@ pub(super) fn insert_quiet_turn_tx(
 }
 
 impl TurnStore {
-    /// Claim the oldest waiting conversations in arrival order, including equal clock readings.
-    pub(crate) async fn claim_waiting(
-        &self,
-        bot: &BotId,
-        now: i64,
-    ) -> Result<Vec<TurnRecord>, StoreError> {
-        let bot = bot.clone();
-        self.sqlite.write_async(move |conn| {
-            let tx = conn.transaction()?;
-            let slots = shared_slots(&tx, &bot)?;
-            let owner_idle = owner_idle(&tx, &bot)?;
-            let mut ids: Vec<TurnId> = {
-                let mut stmt = tx.prepare(
-                    "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id
-                     JOIN bot_conversations c ON c.id = t.conversation_id
-                     WHERE t.bot_id = ?1 AND b.status = 'active' AND c.ended = 0 AND t.status = 'queued' AND c.scope IS NOT 'main'
-                     ORDER BY t.rowid LIMIT ?2")?;
-                stmt.query_map(params![bot.as_str(), slots], |row| row_id(row, 0))?.collect::<Result<_, _>>()?
-            };
-            if owner_idle {
-                let owner = tx.query_row(
-                    "SELECT t.id FROM bot_turns t JOIN bot_bots b ON b.id = t.bot_id JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope = 'main'
-                     AND b.status = 'active' AND t.status = 'queued' ORDER BY t.rowid LIMIT 1",
-                    [bot.as_str()], |row| row_id(row, 0),
-                ).optional()?;
-                ids.extend(owner);
-            }
-            let mut turns = Vec::new();
-            for id in ids {
-                tx.execute("UPDATE bot_turns SET status = 'running', started_at = ?1, updated_at = ?1 WHERE id = ?2", params![now, id.as_str()])?;
-                turns.extend(query_turn_by_id(&tx, &id)?);
-            }
-            tx.commit()?;
-            Ok(turns)
-        }).await
-    }
-
     /// A CLI can have side effects of its own. Once disabled or consumed, the retry
     /// stays disabled even if a later step uses HTTP.
     pub(crate) async fn record_model_step(
@@ -444,10 +387,9 @@ impl TurnStore {
                         params![effective_tainted, input.taint_source, input.now_ms, turn_id.as_str(), conversation.as_str(), now.joined_by(input.reply)],
                     )?;
                 } else {
-                    let queued = !main && (shared_slots(&tx, &input.bot_id)? == 0 || tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id WHERE t.bot_id = ?1 AND c.scope IS NOT 'main' AND status = 'queued')",
-                        [input.bot_id.as_str()], |row| row.get::<_, bool>(0)
-                    )?);
+                    // A Routine hit is refused while any turn waits, and asks again.
+                    let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
+                    let queued = !main && must_wait(&tx, &input.bot_id, by)?;
                     if routine.is_some() && (queued || !sigo_routines::admit_turn_tx(
                         &tx, &input.bot_id, &turn_id, input.now_ms,
                         |previous, replace| super::routine::parked_decision(&tx, &input.bot_id, previous, replace, input.now_ms),
@@ -623,7 +565,7 @@ impl TurnStore {
                 return Ok(QuietTurnOutcome::Busy);
             }
             // A Side conversation shares the three slots beside the one of Main.
-            let no_slot = side && shared_slots(&tx, bot_id)? == 0;
+            let no_slot = side && must_wait(&tx, bot_id, StartedBy::Owner)?;
             let status = if busy || no_slot || bot.status != "active" {
                 crate::turn_machine::TurnStatus::Queued
             } else {

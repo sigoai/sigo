@@ -356,14 +356,17 @@ export {
   BOT_CONVERSATION_TITLE_SOURCES,
   botConversationListSchema,
   botConversationSummarySchema,
+  botTurnWaitSchema,
   listBotConversationsResponseSchema,
   mainConversationSummary,
   sortBotConversations,
   upsertBotConversation,
   type BotConversationSummary,
   type BotConversationTitleSource,
+  type BotTurnWait,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
+export { botTurnWaitLine } from "./contract/turn-wait.ts";
 export {
   NEW_BOT_CONVERSATION,
   botConversationListView,

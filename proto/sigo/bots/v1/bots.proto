@@ -243,6 +243,20 @@ message BotConversationSummary {
   int64 last_activity_at = 9 [jstype = JS_NUMBER];
   // When the owner archived it. Absent while it is in the list. A new message clears it.
   optional int64 archived_at = 10 [jstype = JS_NUMBER];
+  // The turn of this conversation that waits for one of the three slots that every conversation
+  // but Main shares. Absent while none waits for a slot. `conversation_updated` follows it.
+  optional BotTurnWait waiting_turn = 11;
+}
+
+// What a turn waits for while the three shared slots of its Bot are taken.
+message BotTurnWait {
+  // The turn that waits. The message that started it names the same turn.
+  string turn_id = 1;
+  // How many turns hold the slots in another conversation with the owner: a Side or a Routine
+  // conversation.
+  uint32 busy_owner_conversations = 2;
+  // How many hold them in an Outside conversation.
+  uint32 busy_outside_conversations = 3;
 }
 
 message UpdateBotRequest {

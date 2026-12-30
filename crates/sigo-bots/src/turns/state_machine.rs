@@ -36,27 +36,6 @@ impl TurnEngine {
             .ok_or_else(|| io::Error::other("Conversation unavailable").into())
     }
 
-    pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
-        Box::pin(async move {
-            if self.active_turns_token.is_cancelled() {
-                return;
-            }
-            match self
-                .core
-                .turn_store
-                .claim_waiting(bot_id, self.core.now_ms())
-                .await
-            {
-                Ok(turns) => {
-                    for turn in turns {
-                        self.spawn_turn(turn, None).await;
-                    }
-                }
-                Err(error) => tracing::error!(%bot_id, %error, "Could not start waiting turns"),
-            }
-        })
-    }
-
     pub(super) async fn spawn_turn(
         &self,
         turn: TurnRecord,

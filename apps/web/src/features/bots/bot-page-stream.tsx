@@ -4,6 +4,7 @@ import type {
   BotConversationItem,
   BotDecisionCardView,
   BotSummary,
+  BotTurnWait,
 } from "@sigo/bots/contract";
 import type { ComponentProps, RefObject } from "react";
 
@@ -28,6 +29,7 @@ export function BotPageStream({
   linked,
   items,
   activeTurn,
+  waits,
   conversation,
   bot,
   cardsById,
@@ -49,6 +51,8 @@ export function BotPageStream({
   readonly linked: string | undefined;
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** What the turn of a Side conversation waits for, while the shared slots of the Bot are taken. */
+  readonly waits: BotTurnWait | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: BotSummary;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -96,6 +100,7 @@ export function BotPageStream({
             )
           }
           activeTurn={activeTurn}
+          waits={waits}
           conversation={conversation}
           bot={bot}
           cardsById={cardsById}
