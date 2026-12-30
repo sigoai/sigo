@@ -4,12 +4,10 @@ mod permission;
 mod tools;
 
 pub(crate) use permission::{EVERY_MATCH, change_file, claude_permission_entry, text_change_hunks};
-use tools::{
-    build_tool_call_entry, build_tool_result_entry, parse_claude_plan_result,
-    parse_claude_todo_plan,
-};
+use tools::{build_tool_call_entry, build_tool_result_entry, parse_claude_plan_result};
 pub(crate) use tools::{
     cut_output, first_string_value, input_lines, kept_hunks, parse_ask_input, parse_ask_question,
+    parse_todo_plan,
 };
 
 use sigo_types::id::{CliSessionId, ProviderToolId};
@@ -514,8 +512,11 @@ pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> Line {
                 .and_then(Value::as_object)
                 .unwrap_or(&empty_map);
             if name == "TodoWrite" {
-                if let Some(plan) = parse_claude_todo_plan(id, input_map, at.clone()) {
-                    entries.push(plan);
+                if let Some(plan) = input_map
+                    .get("todos")
+                    .and_then(|todos| parse_todo_plan(id, todos, at.clone()))
+                {
+                    entries.push(Entry::Plan(plan));
                 }
             } else if !CLAUDE_PLAN_TOOLS.contains(&name) {
                 entries.push(build_tool_call_entry(

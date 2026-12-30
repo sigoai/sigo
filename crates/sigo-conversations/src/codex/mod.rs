@@ -20,16 +20,18 @@ use crate::adapter::{
     Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
     Settings, TerminalFacts, Unreadable, VersionRange,
 };
-use crate::hooks::codex_permission_path;
-use crate::hooks::read_permission_report;
+use crate::claude::transcript::parse_todo_plan;
+use crate::hooks::{codex_permission_path, codex_plan_path, read_permission_report};
 use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window, seconds};
 use crate::log::Source;
 use crate::look::{Field, ScreenFacts};
+use crate::model::PlanEntry;
 use crate::paint::Screen;
 use crate::proc_files::open_files_for_pid;
 use crate::words;
 use crate::{CODEX_APP, CODEX_CHAT_LABEL};
+use sigo_types::time::{UnixMs, format_rfc3339_millis};
 
 pub(crate) static ADAPTER: Adapter = Adapter {
     app: CODEX_APP,
@@ -80,9 +82,9 @@ fn find(
         .pid
         .and_then(|pid| open_files_for_pid(pid).ok())
         .unwrap_or_default();
-    let permission = terminal
-        .label(CODEX_CHAT_LABEL)
-        .and_then(|token| codex_permission_path(&paths.reports, token));
+    let token = terminal.label(CODEX_CHAT_LABEL);
+    let permission = token.and_then(|token| codex_permission_path(&paths.reports, token));
+    let plan = token.and_then(|token| codex_plan_path(&paths.reports, token));
     let rollout = sessions
         .and_then(|sessions| newest_rollout(open, &sessions))
         .or_else(|| reported_rollout(permission.as_deref()?));
@@ -113,6 +115,8 @@ fn find(
     }
     let mut watch = vec![path.clone()];
     watch.extend(permission.clone());
+    watch.extend(plan.clone());
+    let plan = plan.and_then(|report| reported_plan(&report, &path));
     Found::Open(Box::new(Conversation {
         id: meta.id,
         started_at: 0,
@@ -132,9 +136,25 @@ fn find(
                 read_permission_report(path, |json, at| codex_permission_entry(json, session, at))
             },
         }),
+        plan,
         subagents: None,
         watch,
     }))
+}
+
+/// The newest plan, when this conversation made it: after `/new` the file still has the one of the conversation before.
+fn reported_plan(report: &Path, rollout: &Path) -> Option<PlanEntry> {
+    let made = fs::metadata(report).ok()?.modified().ok()?;
+    let report: Value = serde_json::from_str(&fs::read_to_string(report).ok()?).ok()?;
+    let from = Path::new(report.get("transcript_path")?.as_str()?);
+    if from.file_name() != rollout.file_name() {
+        return None;
+    }
+    parse_todo_plan(
+        "codex-plan".to_owned(),
+        report.pointer("/tool_input/plan")?,
+        Some(format_rfc3339_millis(UnixMs(words::system_ms(made)))),
+    )
 }
 
 fn reported_rollout(report: &Path) -> Option<PathBuf> {
@@ -553,6 +573,25 @@ mod tests {
         );
         assert_eq!(
             settings.change("effort", "max", &tokio_util::sync::CancellationToken::new()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_plan_counts_in_the_conversation_that_made_it() {
+        let dir = TestDir::new();
+        let report = dir.join("plan.json");
+        fs::write(
+            &report,
+            r#"{"hook_event_name":"PostToolUse","transcript_path":"/s/rollout-a.jsonl","tool_name":"update_plan","tool_input":{"plan":[{"step":"Read","status":"completed"},{"step":"Test","status":"in_progress"}]}}"#,
+        )
+        .unwrap();
+        let plan = reported_plan(&report, Path::new("/s/rollout-a.jsonl")).unwrap();
+        assert!(plan.replace && plan.at.is_some());
+        let steps: Vec<_> = plan.tasks.iter().map(|task| task.text.as_deref()).collect();
+        assert_eq!(steps, [Some("Read"), Some("Test")]);
+        assert_eq!(
+            reported_plan(&report, Path::new("/s/rollout-b.jsonl")),
             None
         );
     }

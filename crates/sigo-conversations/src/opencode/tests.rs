@@ -7,7 +7,9 @@ use super::*;
 use crate::log::tests::TestDir;
 use crate::log::{Change as LogChange, Log};
 use crate::look::{List, Look};
-use crate::model::{Entry, MessageKind, NoticeTone, PermissionEntry, ToolKind, ToolResultStatus};
+use crate::model::{
+    Entry, MessageKind, NoticeTone, PermissionEntry, PlanTaskStatus, ToolKind, ToolResultStatus,
+};
 
 const RECORDED: &str =
     include_str!("../../tests/fixtures/conversations/opencode/2.5.1/session.sql");
@@ -197,6 +199,41 @@ fn records_change_in_place_and_an_undo_takes_messages_back() {
     data.run("UPDATE session_v2 SET revert = '{\"messageID\":\"msg_u\"}';");
     assert_eq!(log.read_new().unwrap(), LogChange::StartedOver);
     assert_eq!(log.entries().len(), before);
+}
+
+#[test]
+fn a_finished_todo_call_is_the_plan_and_no_step() {
+    let data = Data::new();
+    let before = data.log().entries().len();
+    data.run(&format!(
+        "INSERT INTO session_message VALUES ('msg_plan', '{SESSION}', 'assistant', 200, 1, '{{\"content\":[]}}');"
+    ));
+    let todo = |ordinal: u32, status: &str| {
+        data.run(&format!(
+            r#"INSERT INTO session_part VALUES ('msg_plan', '{SESSION}', {ordinal}, 'tool', '{{"type":"tool","id":"call_{ordinal}","name":"todowrite","state":{{"status":"{status}","input":{{"todos":[{{"content":"Read","status":"completed"}},{{"content":"Rewrite","status":"cancelled"}},{{"content":"Test","status":"in_progress"}}]}},"content":[]}},"time":{{"created":5}}}}');"#
+        ));
+    };
+    todo(0, "running");
+    assert_eq!(data.log().entries().len(), before);
+    todo(1, "completed");
+    let log = data.log();
+    assert_eq!(log.entries().len(), before + 1);
+    let Some(Entry::Plan(plan)) = log.entries().last() else {
+        panic!("it is a plan");
+    };
+    assert!(plan.replace);
+    let tasks: Vec<_> = plan
+        .tasks
+        .iter()
+        .map(|task| (task.text.as_deref().unwrap(), task.status))
+        .collect();
+    assert_eq!(
+        tasks,
+        [
+            ("Read", PlanTaskStatus::Completed),
+            ("Test", PlanTaskStatus::InProgress)
+        ]
+    );
 }
 
 #[test]

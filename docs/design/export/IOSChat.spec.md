@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:94a90d7147decddf`
+- Source hash: `sha256:befecd0799b6c017`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -436,12 +436,13 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“Working”
       - each `{{beside}}` as `r`
         - button aria-expanded=“{{r.open}}” type=“button”
+          - if `{{r.runs}}`
           - “{{r.name}}”
-          - if `{{r.now}}` “{{r.now}}”
+          - if `{{r.count}}` “{{r.count}}”
           - svg
         - each `{{r.items}}` as `k`
           - if `{{k.done}}`
-            - svg
+            - svg role=“img” aria-label=“Done”
           - if `{{k.runs}}`
             - span role=“img” aria-label=“Working”
           - if `{{k.waits}}`
@@ -564,6 +565,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Looks good”
 - “Try again”
 - “Working”
+- “Done”
 - “Show the options”
 - “Add”
 - “Photo library”
@@ -744,11 +746,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “$caveman:caveman”
 - “Hide the list”
 - “Show the list, 2 more need you”
+- “Plan”
+- “Running the full check”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”
 - “Run the full check”
 - “Tick acceptance in SIGO-13”
-- “Running the full check”
 - “Explore: which screens have no Android test”
 - “Review: read the pairing page again”
 - “Files”

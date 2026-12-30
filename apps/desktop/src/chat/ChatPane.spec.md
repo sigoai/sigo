@@ -48,6 +48,7 @@ None. There is no Detailed view any more.
 - `fill-faint`: the changed files and an opened step
 - `fill-hover`: a line under the pointer
 - `line-focus`: keyboard focus
+- `line-control`: the ring of a step that waits or is in progress
 - `line-hair`: a divider
 - `surface-popover`: `New messages`
 - `radius-bubble`: a message
@@ -57,7 +58,7 @@ None. There is no Detailed view any more.
 
 - Loading, notices and problems are `role="status"`. Every control has a role and a name.
 - `1` to `9` answer the question, or say one of the two things after a finished turn, while the message is empty and this pane has the keyboard, from 600 ms after they came up (rules A7 and A17). A held key counts once.
-- With reduced motion the light over the words stands still.
+- With reduced motion the light over the words and the ring of the step in progress stand still.
 
 ## Do not
 

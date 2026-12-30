@@ -9,7 +9,7 @@ use sigo_types::time::{UnixMs, format_rfc3339_millis};
 
 use super::store::{Record, open_calls};
 use crate::claude::transcript::{
-    EVERY_MATCH, change_file, cut_output, kept_hunks, parse_ask_input,
+    EVERY_MATCH, change_file, cut_output, kept_hunks, parse_ask_input, parse_todo_plan,
 };
 use crate::constants::truncate_chars;
 use crate::look::{List, Look, same_words};
@@ -191,6 +191,10 @@ fn tool_part(
     let state = part.get("state")?;
     let input = state.get("input")?.as_object()?;
     let name = text(part, "/name");
+    if name == "todowrite" {
+        let plan = parse_todo_plan(id, input.get("todos")?, at)?;
+        return (text(state, "/status") == "completed").then(|| vec![Entry::Plan(plan)]);
+    }
     let result_id = format!("{id}:result");
     let mut entries = vec![Entry::ToolCall(ToolCallEntry {
         id,

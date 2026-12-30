@@ -177,10 +177,10 @@ describe("the conversation", () => {
     expect(textOf(byTestID(renderer, "chat-working"))).toBe("Running pnpm check2m");
     expect(all(renderer)).toContain("Then open a pull request.Waits for this turn to end");
     expect(textOf(byTestID(renderer, "chat-work"))).toBe(
-      "2 of 4 doneRunning the full check1 agent in the background",
+      "Running the full check2 of 41 agent in the background",
     );
-    await press(renderer, "2 of 4 done, Running the full check");
-    expect(textOf(byTestID(renderer, "chat-work"))).toContain("Verify on a device");
+    await press(renderer, "Running the full check, 2 of 4 done");
+    expect(textOf(byTestID(renderer, "chat-work"))).toMatch(/^Plan2 of 4.*Verify on a device/);
 
     stop.mockResolvedValueOnce(refusal("Claude Code is still working."));
     await act(async () => byTestID(renderer, "chat-field-stop").props.onPress());

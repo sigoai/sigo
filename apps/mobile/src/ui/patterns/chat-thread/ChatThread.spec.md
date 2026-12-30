@@ -66,7 +66,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 - `surface-modal`: the way back to the latest message
 - `line-hair`: hairlines, and the line across of a notice
 - `line-glass`: edge of the bottom card on iOS
-- `line-control`: a task that has not started
+- `line-control`: the ring of a step that waits or is in progress
 - `fill-strong`: what the person said, `Change something…`
 - `fill-regular`: Stop, keys of a panel, pictures, settings, `Try again` for the commands
 - `fill-primary`: Send, the first action
@@ -95,7 +95,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 - Problems are polite live regions. The skeleton is a progress bar named `Loading the conversation`.
 - Send says `Send 2 answers`. While a picture is on its way it says so.
 - The microphone says `Dictate`, and `Stop dictating` with `selected` while it listens.
-- The light in `WorkingText` stands still with reduced motion.
+- The light in `WorkingText` and the ring of the step in progress stand still with reduced motion.
 
 ## Do not
 

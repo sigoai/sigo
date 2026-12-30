@@ -149,17 +149,19 @@ fn parse_plan_status(s: &str) -> Option<PlanTaskStatus> {
     }
 }
 
-pub(super) fn parse_claude_todo_plan(
-    id: String,
-    input: &Map<String, Value>,
-    at: Option<String>,
-) -> Option<Entry> {
-    let todos = input.get("todos")?.as_array()?;
+/// The whole list of tasks: `content` in Claude Code and `OpenCode`, `step` in Codex.
+pub(crate) fn parse_todo_plan(id: String, todos: &Value, at: Option<String>) -> Option<PlanEntry> {
+    let todos = todos.as_array()?;
     let mut tasks = Vec::new();
     for (index, item) in todos.iter().take(PLAN_MAX_TASKS).enumerate() {
         let obj = item.as_object()?;
-        let content = obj.get("content")?.as_str()?;
-        let status = parse_plan_status(obj.get("status")?.as_str()?)?;
+        let content = obj.get("content").or(obj.get("step"))?.as_str()?;
+        let status = obj.get("status")?.as_str()?;
+        // OpenCode keeps a task that it gave up in the list.
+        if status == "cancelled" {
+            continue;
+        }
+        let status = parse_plan_status(status)?;
         let active = obj
             .get("activeForm")
             .and_then(Value::as_str)
@@ -171,12 +173,12 @@ pub(super) fn parse_claude_todo_plan(
             status,
         });
     }
-    Some(Entry::Plan(PlanEntry {
+    Some(PlanEntry {
         id,
         replace: true,
         tasks,
         at,
-    }))
+    })
 }
 
 pub(super) fn parse_claude_plan_result(

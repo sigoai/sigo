@@ -13,6 +13,9 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+@keyframes ct-turn{to{transform:rotate(360deg)}}
+.ct-turn{animation:ct-turn 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.ct-turn{animation:none}}
 .ct-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
@@ -112,13 +115,13 @@ body{margin:0}
     </sc-if>
     <!-- One card for what is asked now and for the message: whatever needs the person stands right above the field that answers it, on the same left edge, and nothing else at the bottom has a frame -->
     <div style="{{s.card}}">
-      <!-- What goes on besides the text: the steps of this turn, and agents in the background. One line each; the one that is open shows its list. A time and the arrow follow the words they belong to -->
+      <!-- What goes on besides the text: the plan of the agent, and agents in the background (decision 0251). One line each; the one that is open shows its list. Closed, the plan is the step in progress with a ring that turns; open, or between two steps, it is `Plan`. How many are done stands at the end of the line -->
       <sc-if value="{{side}}" hint-placeholder-val="{{ false }}">
         <section aria-label="Working" style="{{s.side}}">
           <sc-for list="{{side}}" as="b" hint-placeholder-count="2">
-            <button type="button" class="ct-quiet" aria-expanded="{{b.open}}" style="{{s.sideRow}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{b.name}}</span><sc-if value="{{b.now}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.now}}</span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+            <button type="button" class="ct-quiet" aria-expanded="{{b.open}}" style="{{s.sideRow}}"><sc-if value="{{b.runs}}" hint-placeholder-val="{{ true }}"><span style="width: 16px; flex: none; display: grid; place-items: center"><span aria-hidden="true" class="ct-turn" style="box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--line-control); border-top-color: var(--fg); border-radius: var(--radius-capsule)"></span></span></sc-if><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--fg)">{{b.name}}</span><sc-if value="{{b.count}}" hint-placeholder-val="{{ true }}"><span style="flex: none; margin-left: auto; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{b.count}}</span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
             <sc-for list="{{b.items}}" as="i" hint-placeholder-count="0">
-              <div style="{{i.style}}"><span style="width: 30px; flex: none; display: grid; place-items: center"><sc-if value="{{i.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{i.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Working" style="width: 7px; height: 7px; border-radius: var(--radius-capsule); background: var(--fg)"></span></sc-if><sc-if value="{{i.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule)"></span></sc-if></span><span style="min-width: 0">{{i.text}}</span><span style="{{i.noteStyle}}">{{i.note}}</span></div>
+              <div style="{{i.style}}"><span style="width: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{i.done}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--surface-float)" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><circle cx="12" cy="12" r="10.500" fill="var(--fg-subtle)" stroke="none"></circle><path d="m7.500 12.500 3 3 6-6.500"></path></svg></sc-if><sc-if value="{{i.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Working" class="ct-turn" style="box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule); border-top-color: var(--fg)"></span></sc-if><sc-if value="{{i.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="box-sizing: border-box; width: 14px; height: 14px; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule)"></span></sc-if></span><span style="{{i.textStyle}}">{{i.text}}</span><span style="{{i.noteStyle}}">{{i.note}}</span></div>
             </sc-for>
           </sc-for>
         </section>
@@ -193,11 +196,11 @@ class Component extends DCLogic {
       unsent: ['The terminal has text that was not sent', '“also run the tests on Android”', 'Send mine instead', 'Edit that text']
     }[state];
     const item = (text, mode, note, bad) => ({ text, note: note ?? '', done: mode === 'done', runs: mode === 'runs', waits: mode === 'waits', noteStyle: 'flex: none; font-variant-numeric: tabular-nums; color: ' + (bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
-      style: 'min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 0; color: ' + (mode === 'runs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' });
-    const group = (name, now, items) => ({ name, now: items ? '' : now, items: items ?? [], open: String(!!items), chevron: 'flex: none; color: var(--fg-subtle); transform: rotate(' + (items ? 90 : 0) + 'deg);' });
+      style: 'min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: ' + (mode === 'runs' ? 'var(--fg)' : mode === 'done' ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', textStyle: 'min-width: 0;' + (mode === 'runs' ? ' font-weight: 500;' : '') });
+    const group = (name, now, count, items) => ({ name: items || !now ? name : now, runs: !!now && !items, count, items: items ?? [], open: String(!!items), chevron: 'flex: none; color: var(--fg-subtle); transform: rotate(' + (items ? 90 : 0) + 'deg);' });
     const side = !busy ? null : [
-      group('2 of 4 done', 'Running the full check', state === 'plan' ? [item('Merge SIGO-19 to SIGO-22', 'done'), item('Review the code and the spec', 'done'), item('Run the full check', 'runs', '1m'), item('Tick acceptance in SIGO-13', 'waits')] : null),
-      ...(state === 'agents' ? [group('2 agents in the background', '', [item('Explore: which screens have no Android test', 'runs', '2m'), item('Review: read the pairing page again', '', 'Failed', true)])] : [])
+      group('Plan', 'Running the full check', '2 of 4', state === 'plan' ? [item('Merge SIGO-19 to SIGO-22', 'done'), item('Review the code and the spec', 'done'), item('Run the full check', 'runs', '1m'), item('Tick acceptance in SIGO-13', 'waits')] : null),
+      ...(state === 'agents' ? [group('2 agents in the background', '', '', [item('Explore: which screens have no Android test', 'runs', '2m'), item('Review: read the pairing page again', '', 'Failed', true)])] : [])
     ];
     const waiting = { question: 'options', described: 'question', notSent: 'notSent', answeredElsewhere: 'options', answerFailed: 'notSent', older: 'options' }[state] ?? (['longOptions', 'many', 'several', 'longList', 'permission'].includes(state) ? state : '');
     const talker = state === 'password' ? 'agy' : state === 'longList' ? 'codex' : 'claude';

@@ -101,6 +101,7 @@ fn find(terminal: &TerminalFacts, paths: &AdapterPaths, stops: &CancellationToke
             table: None,
         },
         permission: None,
+        plan: None,
         subagents: None,
         watch: vec![path, paths.agy_home.join("presence")],
     }))
