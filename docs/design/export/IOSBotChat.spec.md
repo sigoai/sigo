@@ -28,7 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
+| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 0 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelProblem | ios | partial | 0 |
@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=freshDone | ios | partial | 0 |
 | platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | partial | 0 |
 | platform=android, state=reconnect / turnOn / connect | android | partial | 0 |
-| platform=android, state=guardrail / question | android | partial | 1 |
+| platform=android, state=guardrail / question | android | partial | 0 |
 | platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | ios | partial | 0 |
 | platform=ios, state=asks | ios | partial | 0 |
 | platform=ios, state=waits | ios | partial | 0 |
@@ -63,8 +63,14 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=model / modelProblem | android | not-started | 0 |
 | platform=android, state=fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed | android | not-started | 0 |
 | platform=android, state=freshDone | android | not-started | 0 |
-| platform=ios, state=unread / conversationsOne / conversations / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | ios | not-started | 0 |
-| platform=android, state=unread / conversationsOne / conversations / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | android | not-started | 0 |
+| platform=ios, state=unread | ios | partial | 1 |
+| platform=ios, state=conversationsOne / conversations / conversationsUnread / conversationsArchived / conversationsMenu | ios | partial | 0 |
+| platform=ios, state=new / side / sideWaits / sideArchived | ios | partial | 0 |
+| platform=ios, state=sideMenu / sideRename / sideDelete | ios | partial | 1 |
+| platform=android, state=unread | android | partial | 0 |
+| platform=android, state=conversationsOne / conversations / conversationsUnread / conversationsArchived / conversationsMenu | android | partial | 1 |
+| platform=android, state=new / side / sideWaits / sideArchived | android | partial | 0 |
+| platform=android, state=sideMenu / sideRename / sideDelete | android | partial | 2 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
