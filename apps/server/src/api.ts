@@ -55,6 +55,7 @@ export interface ApiEnv
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
+  SIGO_LARK_ENABLED?: string;
   // Account service (accounts context): account routes are unavailable when secrets or origin are missing.
   BETTER_AUTH_SECRET?: string;
   SIGO_SERVICE_ORIGIN?: string;

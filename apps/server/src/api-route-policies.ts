@@ -72,6 +72,17 @@ export const API_ROUTE_POLICIES = {
     pattern: "POST /v1/account/environments/:id/grant",
     policy: SESSION_OR_PAT,
   },
+  lark: {
+    pattern: "/v1/workspaces/:id/lark, /v1/lark/authorize, /api/auth/callback/lark",
+    policy: {
+      kind: "sub_router",
+      routes: {
+        "GET /v1/lark/authorize": PUBLIC,
+        "GET /api/auth/callback/lark": PUBLIC,
+        "GET|POST|PUT|PATCH|DELETE /v1/workspaces/:id/lark": APP_SESSION_OR_JWT,
+      },
+    },
+  },
   account_service: {
     pattern:
       "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /v1/{desktop,cli}/sign-in-requests*, /v1/account/sessions*, /api/auth/*",

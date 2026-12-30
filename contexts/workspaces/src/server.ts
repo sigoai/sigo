@@ -130,3 +130,4 @@ export {
   readWorkspacePurge,
   queueLateWorkspacePurge,
 } from "./infrastructure/workspace-purge-store.ts";
+export { liveOwnedWorkspaceExists } from "./infrastructure/transfer-shared.ts";

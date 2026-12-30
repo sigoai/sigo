@@ -44,3 +44,13 @@ export {
 export { type RateLimitRule } from "./infrastructure/rate-limit.ts";
 export { readPublicSigningKeys } from "./infrastructure/signing-keys.ts";
 export { pruneDesktopSignInRequests } from "./infrastructure/desktop-sign-in-request.ts";
+export {
+  restartLarkSetup,
+  startLarkSetup,
+  launchLark,
+  finishLark,
+  larkSetupStatus,
+  cancelLarkSetup,
+  pruneLarkAttempts,
+} from "./infrastructure/lark-attempt.ts";
+export { confirmLarkSetup, larkApp, replaceLarkSecret } from "./infrastructure/lark-connection.ts";

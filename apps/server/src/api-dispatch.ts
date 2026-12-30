@@ -83,6 +83,7 @@ import {
   handleWebhookRouteAction,
 } from "./webhook-api.ts";
 import { workspaceFileArchive } from "./workspace-files.ts";
+import { handleLark } from "./workspaces-api-lark.ts";
 import { handleWorkspacesApi } from "./workspaces-api.ts";
 
 // Ordered API dispatch tables binding every Service HTTP/WS route to its declared credential policy in `API_ROUTE_POLICIES`.
@@ -203,6 +204,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
     const grantFor = readBootstrapGrantPath(url.pathname);
     return grantFor ? handleBootstrapGrant(request, grantFor, accounts, config, db) : undefined;
   }),
+  accountRoute("lark", handleLark),
   accountRoute("account_service", ({ request, accounts }) => accounts.handle(request)),
   accountRoute("account_environments", ({ request, url, env, db, accounts, config }, relay) => {
     if (!isAccountEnvironmentPath(url.pathname)) return undefined;

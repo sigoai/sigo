@@ -1,6 +1,9 @@
-import { pruneDesktopSignInRequests } from "@sigo/accounts/server";
+import { larkApps } from "@sigo/accounts/schema";
+import { pruneDesktopSignInRequests, pruneLarkAttempts } from "@sigo/accounts/server";
 import { sweepAccountPushReceipts, sweepLiveActivities } from "@sigo/notifications/gateway";
+import { workspaceLarkApps } from "@sigo/workspaces/schema";
 import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
+import { notInArray } from "drizzle-orm";
 
 import type { ApiEnv } from "./api.ts";
 import { openDatabase } from "./database.ts";
@@ -28,6 +31,21 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
     logFailure("Membership alerts", recoverMembershipAlerts(db, env, scheduledTime)),
+    logFailure("Lark setup sweep", pruneLarkAttempts(db)),
+    // Workspace purge cascades to the binding. Retire its encrypted app credentials too.
+    logFailure(
+      "Lark connection sweep",
+      db
+        .delete(larkApps)
+        .where(
+          notInArray(
+            larkApps.id,
+            db.select({ id: workspaceLarkApps.connectionId }).from(workspaceLarkApps),
+          ),
+        )
+        .run()
+        .then(() => undefined),
+    ),
     logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
     logFailure(
       "Account push receipts",

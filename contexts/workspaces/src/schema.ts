@@ -11,6 +11,7 @@ export {
   workspaceOwnershipTransfers,
   workspaces,
 } from "./infrastructure/schema.ts";
+export { workspaceLarkApps } from "./infrastructure/lark-schema.ts";
 export {
   workspacePurges,
   workspaceCleanupDeliveries,

@@ -1,0 +1,61 @@
+import { z } from "zod";
+
+export const LARK_CALLBACK_PATH = "/api/auth/callback/lark";
+export const LARK_AUTHORIZE_PATH = "/v1/lark/authorize";
+
+export const larkCredentialsSchema: z.ZodObject<{ appId: z.ZodString; secret: z.ZodString }> =
+  z.strictObject({
+    appId: z
+      .string()
+      .trim()
+      .regex(/^cli_[a-zA-Z0-9_-]{1,100}$/),
+    secret: z.string().min(1).max(512),
+  });
+export const larkCompanySchema: z.ZodString = z.string().trim().min(1).max(256);
+export const larkConfirmSchema: z.ZodObject<{ attempt: z.ZodUUID; company: z.ZodString }> =
+  z.strictObject({
+    attempt: z.uuid(),
+    company: larkCompanySchema,
+  });
+export const larkLaunchSchema: z.ZodObject<{ attempt: z.ZodUUID; launch: z.ZodURL }> = z.object({
+  attempt: z.uuid(),
+  launch: z.url(),
+});
+export const larkSettingsSchema: z.ZodObject<{
+  callback: z.ZodURL;
+  app: z.ZodNullable<z.ZodObject<{ appId: z.ZodString; company: z.ZodString }>>;
+}> = z.object({
+  callback: z.url(),
+  app: z.object({ appId: z.string(), company: larkCompanySchema }).nullable(),
+});
+export const larkFailureSchema: z.ZodEnum<{
+  bad_id: "bad_id";
+  bad_secret: "bad_secret";
+  disabled: "disabled";
+  unpublished: "unpublished";
+  callback: "callback";
+  cancelled: "cancelled";
+  expired: "expired";
+  failed: "failed";
+  identity_taken: "identity_taken";
+}> = z.enum([
+  "bad_id",
+  "bad_secret",
+  "disabled",
+  "unpublished",
+  "callback",
+  "cancelled",
+  "expired",
+  "failed",
+  "identity_taken",
+]);
+export type LarkFailure = z.infer<typeof larkFailureSchema>;
+export const larkStatusSchema: z.ZodObject<{
+  status: z.ZodEnum<{ waiting: "waiting"; company: "company"; failed: "failed" }>;
+  company: z.ZodNullable<z.ZodString>;
+  error: z.ZodNullable<typeof larkFailureSchema>;
+}> = z.object({
+  status: z.enum(["waiting", "company", "failed"]),
+  company: larkCompanySchema.nullable(),
+  error: larkFailureSchema.nullable(),
+});

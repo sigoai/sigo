@@ -19356,8 +19356,37 @@
         "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "company"
+          },
+          "what": "When Lark only supplies the tenant key, the Owner enters the company name shown on Lark's consent page",
+          "reason": "The company name is a display label. The tenant key stays authoritative without requesting additional permissions.",
+          "ticket": "SIGO-1559"
+        },
+        {
+          "state": {
+            "state": "connected|saved"
+          },
+          "what": "Only company, App ID, App Secret replacement and the departure notice appear",
+          "reason": "Workspace address, verification, automatic joining and app changes have their own delivery tickets.",
+          "ticket": "SIGO-1559"
+        },
+        {
+          "state": {
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+          },
+          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
+          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
+          "ticket": "SIGO-1559"
+        }
+      ]
     },
     {
       "board": "DeskLarkSetup",
@@ -19366,8 +19395,37 @@
         "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#An Owner connects a Lark app after confirming the company",
+      "exceptions": [
+        {
+          "state": {
+            "state": "company"
+          },
+          "what": "When Lark only supplies the tenant key, the Owner enters the company name shown on Lark's consent page",
+          "reason": "The company name is a display label. The tenant key stays authoritative without requesting additional permissions.",
+          "ticket": "SIGO-1559"
+        },
+        {
+          "state": {
+            "state": "connected|saved"
+          },
+          "what": "Only company, App ID, App Secret replacement and the departure notice appear",
+          "reason": "Workspace address, verification, automatic joining and app changes have their own delivery tickets.",
+          "ticket": "SIGO-1559"
+        },
+        {
+          "state": {
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+          },
+          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
+          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
+          "ticket": "SIGO-1559"
+        }
+      ]
     },
     {
       "board": "DeskSignInMethods",
