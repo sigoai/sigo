@@ -8,7 +8,8 @@
         "$TURBO_EXTENDS$",
         "build",
         "@sigo/relay-worker#build",
-        "@sigo/explainer-public#build"
+        "@sigo/explainer-public#build",
+        "@sigo/self-host#build"
       ]
     }
   }
