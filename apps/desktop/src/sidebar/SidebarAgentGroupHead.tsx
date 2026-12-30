@@ -5,7 +5,7 @@ import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
 
 /**
  * The name of a group of agents. All of it folds the group and opens it again. The heads look
- * alike, whatever the state, and an empty one has nothing to fold (decision 0195).
+ * alike, whatever the state (decision 0195).
  */
 export function SidebarAgentGroupHead(props: {
   readonly group: Accessor<SidebarAgentGroup>;
@@ -14,10 +14,7 @@ export function SidebarAgentGroupHead(props: {
   readonly onMenu: (group: SidebarAgentGroup, at: Point) => void;
 }) {
   const group = props.group;
-  const empty = computed(() => group().count === 0);
-  const fold = (open: boolean) => {
-    if (!empty()) props.onFold(group().key, open);
-  };
+  const fold = (open: boolean) => props.onFold(group().key, open);
   const toggle = () => fold(!props.open());
   const tail = computed(() => (props.open() ? null : group().tail));
   const label = () => {
@@ -30,11 +27,11 @@ export function SidebarAgentGroupHead(props: {
   return (
     <View
       testID={`sidebar-fold-${group().key}`}
-      role={empty() ? "text" : "button"}
+      role="button"
       accessible={true}
-      focusable={!empty()}
+      focusable={true}
       accessibilityLabel={label()}
-      accessibilityState={empty() ? {} : { expanded: props.open() }}
+      accessibilityState={{ expanded: props.open() }}
       class="h-[26px] shrink-0 pl-[9px] pr-2.5 flex-row items-center gap-1.5 rounded-(--radius-row) cursor-default select-none"
       onPress={toggle}
       onContextMenu={(event) => props.onMenu(group(), event.pagePosition)}
@@ -59,9 +56,7 @@ export function SidebarAgentGroupHead(props: {
           />
         )}
       </If>
-      <If when={!empty()}>
-        <Icon name={props.open() ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
-      </If>
+      <Icon name={props.open() ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
     </View>
   );
 }

@@ -59,7 +59,6 @@ body{margin:0}
           <sc-if value="{{g.hasHead}}" hint-placeholder-val="{{ true }}">
             <div class="tree-head" style="{{g.headStyle}}">
               <!-- An empty state keeps its place, so nothing moves when the first agent comes. There is nothing to fold -->
-              <sc-if value="{{g.none}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; display: flex; gap: 6px"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="font-variant-numeric: tabular-nums; color: var(--fg-subtle)">0</span></span></sc-if>
               <sc-if value="{{g.folds}}" hint-placeholder-val="{{ false }}"><button type="button" class="tree-fold" aria-expanded="{{g.expanded}}" style="flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left"><span style="{{g.labelStyle}}">{{g.label}}</span><span style="flex: 1; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{g.count}}</span><sc-if value="{{g.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{g.tailLabel}}" style="flex: none; {{g.tailColor}}"><svg width="50" height="14" viewBox="0 0 50 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{g.tail}}"></path></svg></span></sc-if><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{g.foldIcon}}"></path></svg></button></sc-if>
               <sc-if value="{{g.title}}" hint-placeholder-val="{{ true }}"><span style="flex: 1; display: flex; gap: 6px">{{g.title}}<span style="font-weight: 400; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.total}}</span><sc-if value="{{g.note}}" hint-placeholder-val="{{ false }}"><span style="font-weight: 500">{{g.note}}</span></sc-if></span></sc-if>
               <sc-if value="{{g.filter}}" hint-placeholder-val="{{ false }}">
@@ -77,7 +76,7 @@ body{margin:0}
               <sc-if value="{{g.problemNote}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted); text-wrap: pretty">{{g.problemNote}}</p></sc-if>
             </div>
           </sc-if>
-          <!-- An empty group says what it holds; its + fills it, so no row repeats that (decision 0186) -->
+          <!-- An empty group says what it holds (decision 0186) -->
           <sc-if value="{{g.says}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 2px 9px 4px; font-size: 12px; line-height: 18px; color: var(--fg-subtle); text-wrap: pretty">{{g.says}}</p></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="4">
             <div style="{{r.wrapStyle}}">
@@ -631,11 +630,14 @@ class Component extends DCLogic {
     const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, seed, tone, on]) => ({ name, bot: [seed, tone], off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
     if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
     const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
+    // Without a Bot its first row makes one, in the place and the shape of a Bot, and the + of the group comes with the first Bot. Signed out it leads to signing in (decision 0254)
+    const noBots = !botsProblem && !botRows.filter(() => lists('')).length;
+    if (noBots) botRows.splice(0, botRows.length, { ...row('New Bot', { icon: icons.plus, quiet: true, tip: hasAccount ? 'New Bot' : 'New Bot, sign in first', href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html' }), iconSize: 12, iconStyle: 'width: 18px; height: 18px; margin: 0 -1px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); color: var(--fg-subtle);' });
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
     // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces (inbox.waiting)
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
-    // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. Done shows only while an agent is in it; the others stay, and an empty one says 0 and has nothing to fold (decision 0231). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
+    // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. A group shows only while an agent is in it (decision 0254). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
@@ -652,23 +654,22 @@ class Component extends DCLogic {
     const stateOf = ([name, o]) => snoozed.has(name) ? 'Snoozed' : { needs: 'Needs you', done: 'Done', work: 'Working' }[o.kind] ?? 'Idle';
     const places = [...computers.flatMap(([, , spaces]) => spaces), ...bots.map((b) => b.name)];
     const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
-    const always = ['Needs you', 'Working', 'Idle'];
     const list = 'flex: none; display: flex; flex-direction: column; gap: 1px; margin-top: 12px;';
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
-    const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', tail: '', none: false, labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, addPopup: null, filter: '', filterDot: '', headStyle: head + '26px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
+    // The name of a section stands 6px over what it holds and 18px under the section before; inside a section, a computer and its Spaces or a state and its agents, rows are 1px apart (decision 0254)
+    const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, addPopup: null, filter: '', filterDot: '', headStyle: head + '26px; margin-bottom: 5px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
       const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) : folded.has(label);
-      const none = !members.length;
-      return group('', shut ? [] : members.flatMap(agentRow), { folds: !none, none, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
-        labelStyle: 'font-weight: 400; color: var(--fg-subtle);', headStyle: head.replace('0 4px 0 9px', '0 10px 0 9px') + '26px;', style: list.replace('12px', i ? '4px' : '0') });
+      return group('', shut ? [] : members.flatMap(agentRow), { folds: true, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
+        labelStyle: 'font-weight: 400; color: var(--fg-subtle);', headStyle: head.replace('0 4px 0 9px', '0 10px 0 9px') + '26px;', style: list.replace('12px', i ? '4px' : '1px') });
     };
     const pinnedTasks = listed.filter(([name]) => pins.has(name));
     const box = ' position: relative; display: flex; flex-direction: column;', scroll = 'min-height: 0; box-sizing: border-box; overflow: hidden;', fade = (h) => ' mask-image: linear-gradient(to bottom, var(--fg) calc(100% - ' + h + 'px), transparent);';
     const regions = [
-      { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 12px;' + fade(12), groups: [
+      { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 18px;' + fade(12), groups: [
         // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        group('Bots', botRows.filter(() => lists('')), { ...botsProblem, says: botRows.length && lists('') || botsProblem ? '' : 'They work while you are away.', addLabel: hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
-        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html',
+        group('Bots', botRows.filter(() => noBots || lists('')), { ...botsProblem, addLabel: noBots ? '' : hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
+        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: 'New Space or computer', addHref: 'DeskAddMachine.dc.html', style: list.replace('12px', '18px'),
           // Its native menu is in DeskSidebarMenus. The dot says that somebody waits where the list does not reach
           filter: canFilter ? 'Filter by computer: ' + (only === 'MacBook Pro' ? 'This computer' : only || 'All computers') : '', filterDot: waitElsewhere ? waitElsewhere + (waitElsewhere === 1 ? ' needs you' : ' need you') + ' on other computers' : '' })
       ] },
@@ -680,7 +681,7 @@ class Component extends DCLogic {
       : { thumb: tabsMode === 'many' || tabsMode === 'list' ? 132 : 0, style: 'flex: 1 1 0; min-height: 40%;' + box, listStyle: 'flex: 1; ' + scroll + fade(24), groups: [
         // The button opens a menu, Group by, with State and Space (DeskSidebarMenus); its icon is the one of the choice
         group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Group by: Space' : 'Group by: State', addIcon: agentSort === 'space' ? icons.dots : icons.states, addPopup: 'menu', style: list.replace('12px', '0') }),
-        ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', parked]].filter(([label, members]) => members.length || (agentSort !== 'space' && always.includes(label))).map(stateGroup)
+        ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', parked]].filter(([label, members]) => members.length).map(stateGroup)
       ] }
     ];
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';

@@ -9,6 +9,8 @@ date: 2026-12-28
 
 > 2026-12-28, asked for by the owner after using the desktop app.
 
+> Partly superseded by [0254](./0254-the-sidebar-shows-only-what-is-there.md) (2026-12-30): no state stays with `0`.
+
 ## Background
 
 - **`Idle` opened and folded by itself.** It was open only while the agent in front was in it, so choosing another Space made the list below jump. Neither the earlier desktop app nor Herdr App did that.

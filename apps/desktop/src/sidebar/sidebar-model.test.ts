@@ -525,16 +525,12 @@ test("sidebar agents: a folded group has the tail, and only a person opens Idle"
   }
 });
 
-test("sidebar agents: all states but Done stay while nobody is in them, but not without any agent", () => {
+test("sidebar agents: a state shows only while an agent is in it", () => {
   const spaces = makeSpaces({ "space-1": [terminal("t1")] });
   const inbox = inboxOf([entry("t1", "In progress")]);
   const counts = (list: ReturnType<typeof groups>) =>
     list.map((group) => [group.label, group.count, group.tail]);
-  expect(counts(groups(spaces, inbox))).toEqual([
-    ["Needs you", 0, null],
-    ["Working", 1, null],
-    ["Idle", 0, null],
-  ]);
+  expect(counts(groups(spaces, inbox))).toEqual([["Working", 1, null]]);
   expect(counts(groups(spaces, inbox, { sort: "space" }))).toEqual([["sigo", 1, null]]);
   expect(buildAgentGroups([], { sort: "need", nowMs: 0 })).toEqual([]);
 });
@@ -556,7 +552,6 @@ test("sidebar agents: what a closed tab left over is the last group, folded and 
     ["Pinned", 1],
     ["Needs you", 1],
     ["Done", 1],
-    ["Working", 0],
     ["Idle", 1],
     ["Without a tab", 2],
   ]);
@@ -649,8 +644,6 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
   const bots = makeFixtureBotsSlice("localOffline", "off", false, false, false);
   const listed = groups(spaces, inbox, {}, bots);
   expect(listed.map((group) => [group.label, group.count, group.tail])).toEqual([
-    ["Needs you", 0, null],
-    ["Working", 0, null],
     ["Idle", 1, null],
   ]);
   expect(countNeedsYou(inbox)).toBe(0);
