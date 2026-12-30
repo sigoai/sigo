@@ -169,7 +169,10 @@ async function operate(env: OperatorBindings, s: Statement, check: () => Promise
     changedMembers: point.grants.members.filter(
       (member) =>
         !current.members.some(
-          (now) => now.accountId === member.accountId && now.role === member.role,
+          (now) =>
+            now.accountId === member.accountId &&
+            now.role === member.role &&
+            now.paused === member.paused,
         ),
     ).length,
     addedMembers: current.members.filter(

@@ -29,19 +29,21 @@ export async function applyVerifiedRoster(
   push?: WorkspaceRosterSnapshot,
 ) {
   if (push && push.rosterVersion !== current.rosterVersion) return false;
+  const members = [...current.members, ...(current.paused ?? [])];
   const names = push
-    ? new Map(push.members.map((m) => [m.accountId, m.name]))
+    ? new Map([...push.members, ...(push.paused ?? [])].map((m) => [m.accountId, m.name]))
     : new Map(
         (
           await readAccountProfiles(
             openDatabase(db),
-            current.members.map((m) => m.accountId),
+            members.map((m) => m.accountId),
           )
         ).map((p) => [p.id, p.name]),
       );
   return kernel.applyRosterSnapshot(
     {
       ...current,
+      paused: current.paused?.map((m) => ({ ...m, name: names.get(m.accountId) })) ?? [],
       members: current.members.map(({ accountId, role }) => ({
         accountId,
         role,
@@ -52,7 +54,7 @@ export async function applyVerifiedRoster(
   );
 }
 
-const memberSchema = z.object({ account_id: z.string(), role: z.string() });
+const memberSchema = z.object({ account_id: z.string(), role: z.string(), paused: z.number() });
 
 /** An equal version alone cannot attest a restored roster. */
 export function assertVerifiedRoster(
@@ -61,9 +63,10 @@ export function assertVerifiedRoster(
   current: WorkspaceRosterSnapshot,
   expectedRosterVersion = 0,
 ) {
-  const roles = new Map(current.members.map((m) => [m.accountId, m.role]));
+  const roles = new Map<string, string>(current.members.map((m) => [m.accountId, m.role]));
+  for (const m of current.paused ?? []) roles.set(m.accountId, "paused");
   const local = store
-    .all("SELECT account_id,role FROM ws_roster")
+    .all("SELECT account_id,role,paused FROM ws_roster")
     .map((row) => memberSchema.parse(row));
   if (
     kernel.getWorkspaceId() !== current.workspaceId ||
@@ -72,7 +75,11 @@ export function assertVerifiedRoster(
     current.rosterVersion < expectedRosterVersion ||
     kernel.isDeleted() !== (current.deletedAt !== null) ||
     local.length !== roles.size ||
-    local.some((m) => roles.get(m.account_id) !== m.role)
+    local.some(
+      (m) =>
+        roles.get(m.account_id) !== (m.paused === 1 && m.role === "member" ? "paused" : m.role) ||
+        (m.paused !== 0 && m.paused !== 1),
+    )
   )
     throw new WorkspaceStoreError("NOT_FOUND", "Workspace roster differs from current grants.");
 }
@@ -88,15 +95,17 @@ export async function installCandidateRoster(
   if (kernel.getRosterVersion() === 0) {
     if (store.all("SELECT 1 FROM ws_roster LIMIT 1").length)
       throw new Error("Historical candidate roster");
+    const members = [...snapshot.members, ...(snapshot.paused ?? [])];
     const profiles = await readAccountProfiles(
       openDatabase(db),
-      snapshot.members.map((m) => m.accountId),
+      members.map((m) => m.accountId),
     );
     const names = new Map(profiles.map((p) => [p.id, p.name]));
-    if (names.size !== snapshot.members.length) throw new Error("Missing candidate accounts");
+    if (names.size !== members.length) throw new Error("Missing candidate accounts");
     await kernel.applyRosterSnapshot(
       {
         ...snapshot,
+        paused: snapshot.paused?.map((m) => ({ ...m, name: names.get(m.accountId) })) ?? [],
         members: snapshot.members.map((m) => ({ ...m, name: names.get(m.accountId) })),
       },
       { init: false },

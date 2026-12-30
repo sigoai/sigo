@@ -130,7 +130,7 @@ export async function setWorkspaceMemberRole(
   );
   const updateMembership = db
     .update(workspaceMemberships)
-    .set({ role: nextRole })
+    .set({ role: nextRole, paused: 0 })
     .where(
       and(
         eq(workspaceMemberships.workspaceId, workspaceId),

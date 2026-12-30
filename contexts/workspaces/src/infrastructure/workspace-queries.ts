@@ -91,6 +91,7 @@ function workspaceView(db: WorkspacesDatabase, accountId: string) {
       and(
         eq(workspaceMemberships.workspaceId, workspaces.id),
         eq(workspaceMemberships.accountId, accountId),
+        eq(workspaceMemberships.paused, 0),
       ),
     );
 }
@@ -254,6 +255,7 @@ export async function findWorkspacesByKeyOrAlias(
         and(
           eq(workspaceMemberships.workspaceId, workspaces.id),
           eq(workspaceMemberships.accountId, accountId),
+          eq(workspaceMemberships.paused, 0),
         ),
       )
       .where(and(eq(workspaces.key, normalizedKey), isNull(workspaces.deletedAt)))
@@ -272,6 +274,7 @@ export async function findWorkspacesByKeyOrAlias(
         and(
           eq(workspaceMemberships.workspaceId, workspaces.id),
           eq(workspaceMemberships.accountId, accountId),
+          eq(workspaceMemberships.paused, 0),
         ),
       )
       .where(and(eq(workspaceKeyAliases.key, normalizedKey), isNull(workspaces.deletedAt)))

@@ -64,6 +64,7 @@ export async function runAdmissionBatch(
           workspaceId: sql`${workspaceId}`.as("workspace_id"),
           accountId: sql`${accountId}`.as("account_id"),
           role: sql`${role}`.as("role"),
+          paused: sql`0`.as("paused"),
           joinedAt: sql`${now}`.as("joined_at"),
           invitedBy: sql`${invitedBy}`.as("invited_by"),
           via: sql`${via}`.as("via"),

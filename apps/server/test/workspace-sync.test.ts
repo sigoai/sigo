@@ -5,17 +5,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  collabRoomPath,
+  COLLAB_ROOM_PROTOCOL,
+  formatTaskDescriptionRoomId,
+  workspaceAttachmentPath,
+  workspaceAttachmentUploadPath,
+  workspaceAttachmentUploadResponseSchema,
+} from "@sigo/collab/schema";
+import {
+  createFollowers,
+  followersCollectionDescriptor,
+  setFollowingOptimistically,
+} from "@sigo/comments/client";
+import {
   createTaskOptimistically,
   deleteTaskOptimistically,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
 import { CREATE_TASK_MUTATION, createTaskResultSchema } from "@sigo/tasks/contract";
 import {
+  createProjectOptimistically,
+  projectsCollectionDescriptor,
   openWorkspaceSyncSession,
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncWebSocket,
 } from "@sigo/workspaces/client";
 import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncPath,
   workspaceSyncRpcBasePath,
@@ -24,7 +40,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount, seedSigningKey, signWithTestKey } from "./accounts.ts";
+import { grantRpc } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
+import { getWorkspace, headers, listMembers } from "./workspace-members-helpers.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
 let activeService: TestService | undefined;
@@ -484,6 +502,190 @@ describe("WorkspaceStore sync protocol (Seam 1)", () => {
     } finally {
       guestSession.close();
       jwtSession.close();
+    }
+  });
+
+  it("revokes a paused Member's live and reconnecting sessions while preserving membership", async () => {
+    const service = await startService();
+    activeService = service;
+    const d1 = await service.d1();
+    const owner = await createTestAccount(d1);
+    const member = await createTestAccount(d1, { name: "Leen" });
+    const { id } = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Roster",
+      key: "RST",
+    });
+    await addWorkspaceMember(d1, id, member);
+    const pause = (applied: boolean, subject = member.accountId) =>
+      grantRpc(d1, id, "setMemberPaused", { subject, applied });
+    const reasons: string[] = [];
+    const connect = () =>
+      openWorkspaceSyncSession({
+        workspaceId: id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => member.sessionToken,
+        collections: [
+          tasksCollectionDescriptor,
+          projectsCollectionDescriptor,
+          followersCollectionDescriptor,
+        ],
+        connectWebSocket: createMiniflareConnector(service),
+        fetch: createMiniflareFetch(service),
+        onAccessRevoked: (reason) => reasons.push(reason),
+      });
+    const session = connect();
+    try {
+      await session.ready;
+      const task = await createTaskOptimistically(session, {
+        title: "Before pause",
+        assignee: { kind: "member", accountId: member.accountId },
+      }).confirmed;
+      const project = await createProjectOptimistically(
+        session,
+        {
+          id: crypto.randomUUID(),
+          name: "Payments",
+          leadAccountId: member.accountId,
+        },
+        member.accountId,
+      ).confirmed;
+      await setFollowingOptimistically(session, {
+        subject: { kind: "task", id: task.id },
+        following: true,
+        accountId: member.accountId,
+      });
+      const events = () =>
+        service
+          .fetch(`/v1/workspaces/${id}/members/events`, {
+            headers: headers(owner.sessionToken),
+          })
+          .then((res) => res.json());
+      const before = await events();
+      const room = () =>
+        service.dispatchApi(collabRoomPath(id, formatTaskDescriptionRoomId(task.id)), {
+          headers: {
+            Upgrade: "websocket",
+            "Sec-WebSocket-Protocol": `${COLLAB_ROOM_PROTOCOL}, ${member.sessionToken}`,
+          },
+        });
+      const { webSocket } = await room();
+      if (!webSocket) throw new Error("Missing collaboration room");
+      webSocket.accept();
+      const closed = new Promise<string>((resolve) =>
+        webSocket.addEventListener("close", (e) => resolve(e.reason)),
+      );
+      const file = await service.dispatchApi(workspaceAttachmentUploadPath(id), {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${member.sessionToken}`,
+          "Content-Type": "text/plain",
+          "Content-Length": "4",
+        },
+        body: "test",
+      });
+      const { id: attachmentId } = workspaceAttachmentUploadResponseSchema.parse(await file.json());
+      const download = () =>
+        service.fetch(workspaceAttachmentPath(id, attachmentId), {
+          headers: headers(member.sessionToken),
+        });
+      expect((await download()).status).toBe(200);
+      expect(await pause(true, owner.accountId)).toBe("false");
+      expect(await pause(true)).toBe("true");
+      await expect.poll(() => session.getStatus()).toBe("revoked");
+      await expect(closed).resolves.toBe("member_paused");
+      expect((await room()).status).toBe(404);
+      expect((await download()).status).toBe(404);
+      const pull = (version: number) =>
+        service.fetch(workspaceSyncRpcBasePath(id) + "/pull", {
+          method: "POST",
+          headers: {
+            ...headers(member.sessionToken),
+            [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+            "x-sigo-recovery-generation": "1",
+          },
+          body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 1 } }),
+        });
+      expect(await (await pull(7)).json()).toMatchObject({
+        json: { code: "MEMBER_PAUSED", status: 404 },
+      });
+      expect(await (await pull(6)).json()).toMatchObject({
+        json: { code: "NOT_FOUND", status: 404 },
+      });
+      expect(reasons).toEqual(["member_paused"]);
+      expect(session.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
+      const denied = await getWorkspace(service, member, id);
+      expect(denied.status).toBe(404);
+      expect(await denied.json()).toMatchObject({ code: "MEMBER_PAUSED" });
+      expect((await listMembers(service, member, id)).status).toBe(404);
+      expect(await (await listMembers(service, owner, id)).json()).toContainEqual(
+        expect.objectContaining({ accountId: member.accountId, name: "Leen", role: "member" }),
+      );
+      const offline = connect();
+      try {
+        await expect.poll(() => offline.getStatus()).toBe("revoked");
+        expect(reasons).toEqual(["member_paused", "member_paused"]);
+      } finally {
+        offline.close();
+      }
+      const observer = openWorkspaceSyncSession({
+        workspaceId: id,
+        serviceOrigin: service.origin.origin,
+        getToken: () => owner.sessionToken,
+        collections: [tasksCollectionDescriptor, projectsCollectionDescriptor],
+        connectWebSocket: createMiniflareConnector(service),
+        fetch: createMiniflareFetch(service),
+      });
+      try {
+        await observer.ready;
+        expect(observer.getCollection(tasksCollectionDescriptor).get(task.id)).toMatchObject({
+          assignee: { kind: "member", accountId: member.accountId },
+        });
+        expect(await pause(false)).toBe("true");
+        const restored = connect();
+        try {
+          await restored.ready;
+          expect(await events()).toEqual(before);
+          expect(
+            restored.getCollection(projectsCollectionDescriptor).get(project.id),
+          ).toMatchObject({
+            leadAccountId: member.accountId,
+          });
+          const followers = createFollowers(restored, { kind: "task", id: task.id });
+          const unsubscribe = followers.subscribe(() => undefined);
+          try {
+            await expect
+              .poll(() => followers.getState().accountIds.has(member.accountId))
+              .toBe(true);
+          } finally {
+            unsubscribe();
+          }
+          expect(restored.getCollection(tasksCollectionDescriptor).get(task.id)).toMatchObject({
+            assignee: { kind: "member", accountId: member.accountId },
+          });
+        } finally {
+          restored.close();
+        }
+        expect(await pause(true)).toBe("true");
+        const removed = await service.fetch(`/v1/workspaces/${id}/members/${member.accountId}`, {
+          method: "DELETE",
+          headers: headers(owner.sessionToken),
+        });
+        expect(removed.status).toBe(200);
+        await expect
+          .poll(() => observer.getCollection(tasksCollectionDescriptor).get(task.id)?.assignee)
+          .toBeNull();
+        await expect
+          .poll(
+            () =>
+              observer.getCollection(projectsCollectionDescriptor).get(project.id)?.leadAccountId,
+          )
+          .toBeNull();
+        expect(await pause(false)).toBe("false");
+      } finally {
+        observer.close();
+      }
+    } finally {
+      session.close();
     }
   });
 

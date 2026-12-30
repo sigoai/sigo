@@ -37,7 +37,7 @@ export async function readGrants(binding: D1Database, id: string) {
       .from(workspaces)
       .where(eq(workspaces.id, id)),
     db
-      .select({ accountId: members.accountId, role: members.role })
+      .select({ accountId: members.accountId, role: members.role, paused: members.paused })
       .from(members)
       .where(eq(members.workspaceId, id))
       .orderBy(members.accountId),
@@ -70,13 +70,19 @@ export async function readGrants(binding: D1Database, id: string) {
   if (
     roster.filter((m) => m.role === "owner").length !== 1 ||
     !roster.some((m) => m.role === "owner" && m.accountId === workspace.owner) ||
-    roster.some((m) => !["owner", "member", "guest"].includes(m.role))
+    roster.some(
+      (m) =>
+        !["owner", "member", "guest"].includes(m.role) ||
+        (m.paused !== 0 && (m.paused !== 1 || m.role !== "member")),
+    )
   )
     throw new Error("Invalid Workspace ownership");
   return {
     id,
     ...workspace,
-    members: roster,
+    members: roster.map(({ accountId, role, paused }) =>
+      paused ? { accountId, role, paused: true as const } : { accountId, role },
+    ),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
         id: rest.id,
@@ -105,7 +111,9 @@ export const beforeSchema = z.object({
   rosterVersion: z.int(),
   deletedAt: z.number().nullable(),
   membersCanInvite: z.boolean(),
-  members: z.array(z.object({ accountId: z.string(), role: z.string() })),
+  members: z.array(
+    z.object({ accountId: z.string(), role: z.string(), paused: z.literal(true).optional() }),
+  ),
   invitations: z.array(
     z.object({
       id: z.string(),
@@ -220,6 +228,28 @@ export function validChange(
     )
   )
     return false;
+  const paused = new Set(before.members.filter((m) => m.paused).map((m) => m.accountId));
+  if (operation === "pauseMember" || operation === "resumeMember") {
+    if (
+      !subject ||
+      actor !== null ||
+      !before.members.some((m) => m.accountId === subject && m.role === "member")
+    )
+      return false;
+    const shouldPause = operation === "pauseMember";
+    const expectedState = {
+      ...z.looseObject({}).parse(JSON.parse(state)),
+      rosterVersion: before.rosterVersion + 1,
+      members: before.members.map((m) =>
+        m.accountId !== subject
+          ? m
+          : { accountId: m.accountId, role: m.role, ...(shouldPause && { paused: true }) },
+      ),
+    };
+    return (
+      paused.has(subject) !== shouldPause && JSON.stringify(expectedState) === JSON.stringify(next)
+    );
+  }
   const expected = new Map(before.members.map((m) => [m.accountId, m.role]));
   if (
     operation === "acceptWorkspaceTransfer" &&
@@ -234,6 +264,7 @@ export function validChange(
       .tuple([z.string(), z.enum(["member", "guest"])])
       .parse(JSON.parse(subject));
     if (expected.has(id)) expected.set(id, role);
+    if (role === "guest") paused.delete(id);
   }
   if (operation === "removeWorkspaceMember" && subject && actor === before.owner)
     expected.delete(subject);
@@ -253,6 +284,8 @@ export function validChange(
   }
   return (
     expected.size === next.members.length &&
-    next.members.every((m) => expected.get(m.accountId) === m.role)
+    next.members.every(
+      (m) => expected.get(m.accountId) === m.role && paused.has(m.accountId) === Boolean(m.paused),
+    )
   );
 }

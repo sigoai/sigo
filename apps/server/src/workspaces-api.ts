@@ -117,6 +117,8 @@ export async function handleWorkspacesApi(
     if (!session) return cors.apply(request, new Response(null, { status: 401 }));
     const journal = deps.grants.getByName(id);
     const roster = await journal.roster(id);
+    if (roster?.paused?.some((m) => m.accountId === session.accountId))
+      return cors.apply(request, Response.json({ error: "member_paused" }, { status: 404 }));
     if (
       !roster ||
       roster.deletedAt !== null ||
@@ -180,7 +182,11 @@ export async function handleWorkspacesApi(
       grants: (id) => {
         const journal = deps.grants.getByName(id);
         return {
-          current: (workspace) => journal.current(workspace),
+          current: async (workspace, accountId) => {
+            const roster = await journal.roster(workspace);
+            if (!roster) return false;
+            return roster.paused?.some((m) => m.accountId === accountId) ? "paused" : true;
+          },
           begin: (workspace, operation, actor, subject) =>
             journal.begin(
               workspace,

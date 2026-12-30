@@ -54,7 +54,8 @@ export async function applyRosterSnapshotToStore(
       string,
       { readonly role: WorkspaceRole; readonly name: string | null }
     >();
-    for (const member of snapshot.members) {
+    const paused = new Set(snapshot.paused?.map((member) => member.accountId));
+    for (const member of [...snapshot.members, ...(snapshot.paused ?? [])]) {
       const prevName = prevMembers.get(member.accountId)?.name ?? null;
       nextMembers.set(member.accountId, {
         role: member.role,
@@ -117,11 +118,12 @@ export async function applyRosterSnapshotToStore(
     tx.run("DELETE FROM ws_roster");
     for (const [accountId, member] of nextMembers) {
       tx.run(
-        "INSERT INTO ws_roster (account_id, role, display_name, updated_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO ws_roster (account_id, role, display_name, updated_at, paused) VALUES (?, ?, ?, ?, ?)",
         accountId,
         member.role,
         member.name,
         now,
+        Number(paused.has(accountId)),
       );
     }
 
@@ -131,6 +133,7 @@ export async function applyRosterSnapshotToStore(
       becameRestored: wasDeleted && !isDeleted,
       keyChanged: !isCold && previousKey !== snapshot.workspaceKey,
       nextMembers,
+      paused,
       joined,
       removed,
       roleChanged,
@@ -166,6 +169,13 @@ export async function applyRosterSnapshotToStore(
     }
   }
 
+  for (const accountId of diff.paused) {
+    await runtime.onCloseMemberSockets?.(accountId, "member_paused");
+    for (const mod of runtime.modules) {
+      await mod.hooks?.onMemberPaused?.(hookCtx, { accountId });
+    }
+  }
+
   for (const member of diff.removed) {
     await runtime.onCloseMemberSockets?.(member.accountId, "member_removed");
     for (const mod of runtime.modules) {
@@ -181,6 +191,7 @@ export async function applyRosterSnapshotToStore(
 
   if (diff.keyChanged || diff.joined.length || diff.removed.length || diff.roleChanged.length) {
     for (const [accountId, member] of diff.nextMembers) {
+      if (diff.paused.has(accountId)) continue;
       runtime.onBroadcastRosterUpdated?.(accountId, {
         workspaceKey: snapshot.workspaceKey,
         role: member.role,

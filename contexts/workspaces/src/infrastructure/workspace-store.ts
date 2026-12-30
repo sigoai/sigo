@@ -116,6 +116,7 @@ async function createWorkspaceOnce(
         workspaceId: workspaces.id,
         accountId: sql`${accountId}`.as("account_id"),
         role: sql`'owner'`.as("role"),
+        paused: sql`0`.as("paused"),
         joinedAt: sql`${now}`.as("joined_at"),
         invitedBy: sql`null`.as("invited_by"),
         via: sql`'created'`.as("via"),

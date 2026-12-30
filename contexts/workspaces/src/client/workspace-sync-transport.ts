@@ -112,7 +112,12 @@ export function createWorkspaceSyncTransport(
         },
       );
       const response = await (options.fetch ?? globalThis.fetch)(request);
-      if (response.status === 404) return "revoked";
+      if (response.status === 404) {
+        const denied = z
+          .object({ error: z.literal("member_paused") })
+          .safeParse(await response.json().catch(() => null));
+        return denied.success ? "member_paused" : "revoked";
+      }
       if (!response.ok) throw new Error("Could not confirm Workspace access. Reconnect to retry.");
       const status = workspaceRecoveryStatusSchema.parse(await response.json());
       options.onRecoveryStatus?.(status);
@@ -163,6 +168,7 @@ export function createWorkspaceSyncTransport(
       try {
         await createHttpClient().pull({ sinceSeq, withoutDeferred: true });
       } catch (error) {
+        if (error instanceof ORPCError && error.code === "MEMBER_PAUSED") return "member_paused";
         if (error instanceof ORPCError && error.code === "NOT_FOUND") return "member_removed";
         if (error instanceof SyncUpgradeRequiredError) throw error;
       }

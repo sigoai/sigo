@@ -22,7 +22,7 @@ export function readWorkspaceAccess(
     throw new WorkspaceStoreError("NOT_FOUND", "Workspace not found.");
   }
   const member = tx.get(
-    "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
+    "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ? AND paused = 0",
     accountId,
   );
   if (!member) {

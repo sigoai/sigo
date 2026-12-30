@@ -16,6 +16,7 @@ export interface WorkspaceRosterSnapshot {
   readonly rosterVersion: number;
   readonly deletedAt: number | null;
   readonly members: readonly WorkspaceRosterMember[];
+  readonly paused?: readonly WorkspaceRosterMember[];
 }
 
 export interface WorkspaceStorePort {

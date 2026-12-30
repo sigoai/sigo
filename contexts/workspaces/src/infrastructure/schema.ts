@@ -17,17 +17,13 @@ import {
   type SQLiteBooleanBuilderInitial,
   type SQLiteIntegerBuilderInitial,
   type SQLiteTableWithColumns,
-  type SQLiteTextBuilderInitial,
+  type SQLiteTextBuilderInitial as TextBuilder,
 } from "drizzle-orm/sqlite-core";
 
 // Tables owned by `@sigo/workspaces` in the shared Cloud D1 database (ADR-0045).
 // Explicit snake_case columns; timestamps are epoch-millisecond integers; explicit types satisfy isolatedDeclarations.
 
-type Text<N extends string> = SQLiteTextBuilderInitial<
-  N,
-  [string, ...string[]],
-  number | undefined
->;
+type Text<N extends string> = TextBuilder<N, [string, ...string[]], number | undefined>;
 type Int<N extends string> = SQLiteIntegerBuilderInitial<N>;
 type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLiteTableWithColumns<{
   name: N;
@@ -79,9 +75,8 @@ export const workspaces: Table<
 );
 
 /**
- * Active members of a Workspace, the Owner included (ADR-0052); leaving or removal deletes the row. The partial unique index
- * allows exactly one Owner per Workspace. `via` records how the person joined and `invited_by` who let them in (null for
- * the creator and for Invite link joins).
+ * Membership survives a pause. Leaving or removal deletes the row. Each Workspace has one Owner.
+ * `via` records how the person joined and `invited_by` who let them in (null for creation and Invite links).
  */
 export const workspaceMemberships: Table<
   "workspace_memberships",
@@ -89,6 +84,7 @@ export const workspaceMemberships: Table<
     workspaceId: NotNull<Text<"workspace_id">>;
     accountId: NotNull<Text<"account_id">>;
     role: NotNull<Text<"role">>;
+    paused: HasDefault<NotNull<Int<"paused">>>;
     joinedAt: NotNull<Int<"joined_at">>;
     invitedBy: Text<"invited_by">;
     via: NotNull<Text<"via">>;
@@ -99,6 +95,7 @@ export const workspaceMemberships: Table<
     workspaceId: text("workspace_id").notNull(),
     accountId: text("account_id").notNull(),
     role: text("role").notNull(),
+    paused: integer("paused").notNull().default(0),
     joinedAt: integer("joined_at").notNull(),
     invitedBy: text("invited_by"),
     via: text("via").notNull(),

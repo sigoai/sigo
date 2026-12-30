@@ -209,8 +209,8 @@ export async function refreshGeneration(runtime: SyncSessionRuntime): Promise<vo
   if (!recovery || recovery.resetting || runtime.closed || runtime.revoked) return;
   const generation = await recovery.authorize();
   if (runtime.closed || runtime.revoked || recovery.resetting) return;
-  if (generation === "revoked") {
-    await runtime.handleRevoked("member_removed");
+  if (typeof generation === "string") {
+    await runtime.handleRevoked(generation === "revoked" ? "member_removed" : generation);
     return;
   }
   if (generation <= recovery.generation) return;

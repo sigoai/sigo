@@ -10,7 +10,7 @@ import {
 import type { WorkspacesContext } from "./router-context.ts";
 
 export interface WorkspaceGrantPort {
-  current(id: string): Promise<unknown>;
+  current(id: string, accountId?: string): Promise<boolean | "paused">;
   begin(
     id: string,
     operation: string,
@@ -61,7 +61,11 @@ export async function requireGrants(
   context: WorkspacesContext,
   id: string | undefined,
 ): Promise<void> {
-  if (id && !(await context.grants(id).current(id))) throw new ORPCError("NOT_FOUND");
+  if (!id) return;
+  const current = await context.grants(id).current(id, context.accountId);
+  if (!current) throw new ORPCError("NOT_FOUND");
+  if (current === "paused")
+    throw new ORPCError("MEMBER_PAUSED", { status: 404, message: "Workspace access paused." });
 }
 
 export async function verifiedRows<T>(
@@ -71,9 +75,9 @@ export async function verifiedRows<T>(
 ): Promise<T[]> {
   const { grants } = context;
   const allowed = await Promise.all(
-    rows.map((row) => grants(workspace(row)).current(workspace(row))),
+    rows.map((row) => grants(workspace(row)).current(workspace(row), context.accountId)),
   );
-  return rows.filter((_, i) => allowed[i]);
+  return rows.filter((_, i) => allowed[i] === true);
 }
 
 // An exception leaves a pending intent. Only a known outcome may release the fence.

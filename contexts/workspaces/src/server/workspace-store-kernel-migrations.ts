@@ -121,5 +121,10 @@ export const WORKSPACE_STORE_KERNEL_MIGRATIONS: NamespaceMigrationSet = {
     },
     { version: 15, ...dropHistoryBeforeContract(6) },
     { version: 16, ...dropHistoryBeforeContract(7) },
+    {
+      version: 17,
+      name: "pause_workspace_members",
+      sql: "ALTER TABLE ws_roster ADD COLUMN paused INTEGER NOT NULL DEFAULT 0 CHECK (paused = 0 OR (paused = 1 AND role = 'member'));",
+    },
   ],
 };

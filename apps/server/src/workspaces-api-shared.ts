@@ -64,7 +64,7 @@ export function invitationEmailSender(
 }
 
 export function rpcErrorResponse(
-  code: "UNAUTHORIZED" | "NOT_FOUND",
+  code: "UNAUTHORIZED" | "NOT_FOUND" | "MEMBER_PAUSED",
   status: 401 | 404,
   message: string,
 ): Response {

@@ -1,4 +1,3 @@
-import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import type { WorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -9,6 +8,7 @@ import { accounts } from "./schema.ts";
 import { WorkspaceBarrier } from "./workspace-barrier.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";
 import { fingerprint, WorkspaceGrantLog } from "./workspace-grant-log.ts";
+import { changeMemberPause, snapshotOf } from "./workspace-grant-pause.ts";
 import {
   installSchema,
   type GrantInstall,
@@ -19,7 +19,13 @@ import {
   repairSchema,
   type GrantRepair,
 } from "./workspace-grant-repair.ts";
-import { digest, isBaseline, readGrants, validChange } from "./workspace-grant-state.ts";
+import {
+  beforeSchema,
+  digest,
+  isBaseline,
+  readGrants,
+  validChange,
+} from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
   type RecoveryBindings,
@@ -167,16 +173,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       await this.env.WORKSPACE_STORE.getByName(candidate.bindingId).installRecoveryRoster(
         input.operationId,
         input.digest,
-        {
-          workspaceId: id,
-          workspaceKey: current.key,
-          rosterVersion: current.rosterVersion,
-          deletedAt: current.deletedAt,
-          members: current.members.map(({ accountId, role }) => ({
-            accountId,
-            role: workspaceRoleSchema.parse(role),
-          })),
-        },
+        snapshotOf(current),
       );
       await this.ctx.storage.put(
         "installed-grants",
@@ -283,18 +280,20 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   }
 
   async roster(id: string): Promise<WorkspaceRosterSnapshot | null> {
-    const grants = await this.current(id);
-    if (!grants) return null;
-    return {
-      workspaceId: id,
-      workspaceKey: grants.key,
-      rosterVersion: grants.rosterVersion,
-      deletedAt: grants.deletedAt,
-      members: grants.members.map(({ accountId, role }) => ({
-        accountId,
-        role: workspaceRoleSchema.parse(role),
-      })),
-    };
+    return this.current(id).then((grants) => (grants ? snapshotOf(grants) : null));
+  }
+
+  /** Internal verification transition. Retry the same intent across a lost D1 reply. */
+  async setMemberPaused(id: string, accountId: string, paused: boolean) {
+    const snapshot = await this.ctx.blockConcurrencyWhile(() =>
+      changeMemberPause(id, accountId, paused, this.log, this.ctx.storage, this.env),
+    );
+    if (!snapshot) return false;
+    // A roster push calls back into this journal. Release the input gate first.
+    const route = await this.recovery(id, { type: "status" });
+    if (route?.phase !== "open") throw new Error("Workspace unavailable");
+    await this.env.WORKSPACE_STORE.getByName(route.bindingId).pushRoster(snapshot);
+    return true;
   }
 
   current(id: string) {
@@ -367,6 +366,13 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       if (operation === "create" || isBaseline(operation)) {
         if (last || (operation === "create") !== (state === "null")) return null;
       } else if (!last || last.state !== state) return null;
+      if (
+        actor &&
+        operation !== "purge" &&
+        state !== "null" &&
+        beforeSchema.parse(JSON.parse(state)).members.some((m) => m.accountId === actor && m.paused)
+      )
+        return null;
       const token = crypto.randomUUID();
       await this.log.append(id, last, {
         event: "intent",

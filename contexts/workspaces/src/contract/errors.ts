@@ -12,6 +12,7 @@ import { workspaceSchema } from "./workspace.ts";
  */
 export const WORKSPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
+  memberPaused: "MEMBER_PAUSED",
   keyTaken: "WORKSPACE_KEY_TAKEN",
   limitReached: "WORKSPACE_LIMIT_REACHED",
   memberLimitReached: "WORKSPACE_MEMBER_LIMIT_REACHED",
@@ -40,6 +41,7 @@ export const WORKSPACE_ERROR_CODES = {
 } as const;
 
 export type WorkspaceErrorMap = {
+  MEMBER_PAUSED: ErrorMapItem<Schema<unknown, unknown>>;
   NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
   WORKSPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
   WORKSPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
@@ -70,6 +72,7 @@ export type WorkspaceErrorMap = {
 
 export const workspaceErrors: WorkspaceErrorMap = {
   NOT_FOUND: { status: 404, message: "Workspace not found" },
+  MEMBER_PAUSED: { status: 404, message: "Workspace access paused." },
   WORKSPACE_KEY_TAKEN: {
     status: 409,
     message: "Workspace key is already used by another of your Workspaces",

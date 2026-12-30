@@ -96,6 +96,17 @@ export async function importTables(
   storage.transactionSync(() => {
     const local = "SELECT namespace,version,name FROM schema_migrations";
     const source = "SELECT namespace,version,name FROM " + staging + "schema_migrations";
+    // The candidate always builds ws_roster from current grants. A point taken
+    // before the pause column can use that migration without importing old rows.
+    if (!roomId && sql.exec(local + " EXCEPT " + source).toArray().length === 1) {
+      sql.exec(
+        "INSERT INTO " +
+          staging +
+          "schema_migrations SELECT * FROM schema_migrations WHERE namespace='workspace-store' AND version=17 AND name='pause_workspace_members' AND NOT EXISTS (SELECT 1 FROM " +
+          staging +
+          "schema_migrations WHERE namespace='workspace-store' AND version>=17)",
+      );
+    }
     if (
       sql.exec(local + " EXCEPT " + source).toArray().length ||
       sql.exec(source + " EXCEPT " + local).toArray().length ||
