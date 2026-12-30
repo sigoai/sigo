@@ -9,7 +9,9 @@ import { MESSAGE_SYNC, YPS_CUSTOM_PREFIX } from "./client-support.ts";
 import {
   bindCollabWorkspace,
   clearAllCollabStorage,
+  hasLocalCollabDocument,
   openCollabDocument,
+  createIndexedDbCollabPersistence,
   type CollabConnectWebSocket,
   type CollabPersistenceError,
   type CollabPersistencePort,
@@ -18,6 +20,7 @@ import {
 } from "./client.ts";
 import {
   COLLAB_MAX_STATE_BYTES,
+  COLLAB_XML_FRAGMENT_NAME,
   COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
   formatDocumentBodyRoomId,
 } from "./schema.ts";
@@ -145,6 +148,309 @@ function createInMemoryYjsServerSocket(serverDoc: Y.Doc): FakeSocketController {
 }
 
 describe("@sigo/collab/client sync and persistence status", () => {
+  it.each([
+    { code: 4403, reason: "member_removed" },
+    { code: 4404, reason: "room_purged" },
+  ])(
+    "does not recreate a deleted local document on destroy after $reason",
+    async ({ code, reason }) => {
+      const server = new Y.Doc();
+      const socket = createInMemoryYjsServerSocket(server);
+      const workspaceId = "ws-removed";
+      const roomId = formatDocumentBodyRoomId("doc-removed");
+      const session = openCollabDocument({
+        workspaceId,
+        roomId,
+        serviceOrigin: "https://api.test",
+        getToken: () => "token",
+        connectWebSocket: async () => socket.socket,
+      });
+      try {
+        await session.synced;
+        session.appendParagraph("Retired document");
+        await session.flushPersistence();
+        expect(await hasLocalCollabDocument(workspaceId, roomId)).toBe(true);
+        socket.emitClose(code, reason);
+        expect(session.getStatus()).toBe("revoked");
+        expect(await session.flushPersistence()).toBe(false);
+        await session.destroy();
+        await expect.poll(() => hasLocalCollabDocument(workspaceId, roomId)).toBe(false);
+      } finally {
+        await session.destroy();
+        server.destroy();
+      }
+    },
+  );
+
+  it("does not acknowledge a reset as saved by merging the rejected edit back from another tab", async () => {
+    const server = new Y.Doc();
+    const socket = createInMemoryYjsServerSocket(server);
+    const options = {
+      workspaceId: "ws-reset",
+      roomId: formatDocumentBodyRoomId("doc-reset"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+    };
+    const editor = openCollabDocument({ ...options, connectWebSocket: async () => socket.socket });
+    const peer = openCollabDocument({ ...options, online: false });
+    try {
+      await Promise.all([editor.synced, peer.localReady]);
+      socket.emitMessage(
+        YPS_CUSTOM_PREFIX + JSON.stringify({ type: "role_changed", readOnly: true }),
+      );
+      await expect.poll(() => editor.isReadOnly()).toBe(true);
+      socket.setSendError(new Error("Read only"));
+      editor.appendParagraph("Rejected");
+      socket.emitMessage(
+        YPS_CUSTOM_PREFIX +
+          JSON.stringify({ type: "error", code: "read_only", message: "Read only" }),
+      );
+      await editor.flushPersistence();
+      peer.appendParagraph("Other tab");
+      await peer.flushPersistence();
+      socket.setSendError(null);
+      socket.emitMessage(
+        YPS_CUSTOM_PREFIX + JSON.stringify({ type: "role_changed", readOnly: false }),
+      );
+      await expect.poll(() => editor.getMarkdown()).not.toContain("Rejected");
+      expect(await editor.flushPersistence()).toBe(false);
+      expect(editor.getSaveError()).not.toBeNull();
+    } finally {
+      await Promise.all([editor.destroy(), peer.destroy()]);
+      server.destroy();
+    }
+  });
+
+  it("keeps both edits when two offline tabs write to the same local document", async () => {
+    const options = {
+      workspaceId: "ws-tabs",
+      roomId: formatDocumentBodyRoomId("doc-tabs"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+    };
+    const first = openCollabDocument(options);
+    const second = openCollabDocument(options);
+    try {
+      await Promise.all([first.localReady, second.localReady]);
+      first.appendParagraph("First tab");
+      await first.flushPersistence();
+      second.appendParagraph("Second tab");
+      await second.flushPersistence();
+    } finally {
+      await Promise.all([first.destroy(), second.destroy()]);
+    }
+    const reopened = openCollabDocument(options);
+    try {
+      await reopened.localReady;
+      const text = reopened.document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).toString();
+      expect(text).toContain("Second tab");
+      expect(text).toContain("First tab");
+    } finally {
+      await reopened.destroy();
+    }
+  });
+
+  it("keeps simultaneous offline edits when three tabs save together and one edits again", async () => {
+    const options = {
+      workspaceId: "ws-simultaneous",
+      roomId: formatDocumentBodyRoomId("doc-simultaneous"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+    };
+    const first = openCollabDocument(options);
+    const second = openCollabDocument(options);
+    const third = openCollabDocument(options);
+    try {
+      await Promise.all([first.localReady, second.localReady, third.localReady]);
+      first.appendParagraph("First tab");
+      second.appendParagraph("Second tab");
+      third.appendParagraph("Third tab");
+      await Promise.all([
+        first.flushPersistence(),
+        second.flushPersistence(),
+        third.flushPersistence(),
+      ]);
+      first.appendParagraph("Another edit");
+      await first.flushPersistence();
+      expect(first.getSyncState().saveError).toBeNull();
+      expect(second.getSyncState().saveError).toBeNull();
+      expect(third.getSyncState().saveError).toBeNull();
+    } finally {
+      await Promise.all([first.destroy(), second.destroy(), third.destroy()]);
+    }
+    const reopened = openCollabDocument(options);
+    try {
+      await reopened.localReady;
+      const text = reopened.document.getXmlFragment(COLLAB_XML_FRAGMENT_NAME).toString();
+      expect(text).toContain("First tab");
+      expect(text).toContain("Second tab");
+      expect(text).toContain("Another edit");
+      expect(text).toContain("Third tab");
+    } finally {
+      await reopened.destroy();
+    }
+  });
+
+  it("does not recreate a document deleted while another tab is open", async () => {
+    const persistence = createIndexedDbCollabPersistence();
+    const workspaceId = "ws-deleted";
+    const roomId = formatDocumentBodyRoomId("doc-deleted");
+    const session = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+      persistence,
+    });
+    try {
+      await session.localReady;
+      session.appendParagraph("Before");
+      expect(await session.flushPersistence()).toBe(true);
+      await persistence.deleteDocument(workspaceId, roomId);
+      session.appendParagraph("After");
+      expect(await session.flushPersistence()).toBe(false);
+    } finally {
+      await session.destroy();
+    }
+    expect(await persistence.loadRecord!(workspaceId, roomId)).toBeNull();
+  });
+
+  it("does not replace a newer generation on disk with an edit based on an older one", async () => {
+    const persistence = createIndexedDbCollabPersistence();
+    const options = {
+      workspaceId: "ws-newer",
+      roomId: formatDocumentBodyRoomId("doc-newer"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+      persistence,
+    };
+    const session = openCollabDocument(options);
+    const updated = new Y.Doc();
+    try {
+      await session.localReady;
+      session.appendParagraph("Before");
+      await session.flushPersistence();
+      const state = Y.encodeStateAsUpdate(updated);
+      await persistence.saveRecord!(options.workspaceId, options.roomId, { state, generation: 2 });
+      session.appendParagraph("After");
+      await session.flushPersistence();
+      expect(session.getSyncState().saveError).not.toBeNull();
+      expect(await persistence.loadRecord!(options.workspaceId, options.roomId)).toEqual({
+        state,
+        generation: 2,
+      });
+    } finally {
+      await session.destroy();
+      updated.destroy();
+    }
+  });
+
+  it("persists edits that arrive while closing the editor with a blocked save", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const persistence = createFailingPersistence({ shouldFail: () => null });
+    const session = openCollabDocument({
+      workspaceId: "ws-close",
+      roomId: formatDocumentBodyRoomId("doc-close"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+      persistence: {
+        ...persistence,
+        async saveRecord(workspaceId, roomId, record) {
+          started.resolve();
+          await release.promise;
+          await persistence.saveRecord?.(workspaceId, roomId, record);
+        },
+      },
+    });
+    await session.localReady;
+    session.appendParagraph("First");
+    const closing = session.destroy();
+    await started.promise;
+    session.appendParagraph("Last");
+    const expected = Y.encodeStateAsUpdate(session.document);
+    release.resolve();
+    await closing;
+    expect(persistence.savedStates.at(-1)).toEqual(expected);
+  });
+
+  it("writes only the latest full snapshot while a previous save is blocked", async () => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const persistence = createFailingPersistence({ shouldFail: () => null });
+    const session = openCollabDocument({
+      workspaceId: "ws-burst",
+      roomId: formatDocumentBodyRoomId("doc-burst"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+      persistence: {
+        ...persistence,
+        async saveRecord(workspaceId, roomId, record) {
+          started.resolve();
+          await release.promise;
+          await persistence.saveRecord?.(workspaceId, roomId, record);
+        },
+      },
+    });
+    try {
+      await session.localReady;
+      session.appendParagraph("First");
+      await started.promise;
+      for (let index = 0; index < 100; index++) session.appendParagraph(String(index));
+      const flushed = session.flushPersistence();
+      release.resolve();
+      await flushed;
+      expect(persistence.savedStates).toHaveLength(2);
+      expect(persistence.savedStates.at(-1)).toEqual(Y.encodeStateAsUpdate(session.document));
+    } finally {
+      release.resolve();
+      await session.destroy();
+    }
+  });
+
+  it("keeps the recovery base isolated from local edits and persistence buffers", async () => {
+    const initial = new Y.Doc();
+    initial.getText("content").insert(0, "Saved remotely");
+    const base = Y.encodeStateAsUpdate(initial);
+    initial.destroy();
+    const bases: Uint8Array[] = [];
+    const session = openCollabDocument({
+      workspaceId: "ws-base",
+      roomId: formatDocumentBodyRoomId("doc-base"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "token",
+      online: false,
+      persistence: {
+        ...createFailingPersistence({ shouldFail: () => null }),
+        async loadRecord() {
+          return { state: base, syncedBase: base, generation: 1 };
+        },
+        async saveRecord(_workspaceId, _roomId, record) {
+          if (record.syncedBase) {
+            bases.push(record.syncedBase.slice());
+            record.syncedBase.fill(0);
+          }
+        },
+      },
+    });
+    try {
+      await session.localReady;
+      session.appendParagraph("First");
+      await session.flushPersistence();
+      session.appendParagraph("Second");
+      await session.flushPersistence();
+      expect(bases).toEqual([base, base]);
+    } finally {
+      await session.destroy();
+    }
+  });
+
   it("surfaces local persistence QuotaExceededError as saveError and recovers on retrySave", async () => {
     let injectedError: Error | null = Object.assign(new Error("Storage quota exceeded"), {
       name: "QuotaExceededError",
@@ -167,7 +473,7 @@ describe("@sigo/collab/client sync and persistence status", () => {
       expect(session.getSaveError()).toBeNull();
 
       session.appendParagraph("Unsaved local note");
-      await session.flushPersistence();
+      expect(await session.flushPersistence()).toBe(false);
 
       expect(session.getSaveError()).toEqual({
         code: "quota_exceeded",
@@ -190,6 +496,44 @@ describe("@sigo/collab/client sync and persistence status", () => {
       expect(persistence.savedStates.length).toBeGreaterThanOrEqual(1);
     } finally {
       await session.destroy();
+    }
+  });
+
+  it.each(["offline", "retry"])("replaces an unfinished handshake on %s", async (action) => {
+    const server = new Y.Doc();
+    const stale = createInMemoryYjsServerSocket(server);
+    const current = createInMemoryYjsServerSocket(server);
+    const opening = Promise.withResolvers<CollabWebSocket>();
+    let attempts = 0;
+    const session = openCollabDocument({
+      workspaceId: "ws-handshake",
+      roomId: formatDocumentBodyRoomId("doc-handshake"),
+      serviceOrigin: "https://api.test",
+      getToken: () => "test-token",
+      persistence: false,
+      reconnect: false,
+      connectWebSocket: async () => (++attempts === 1 ? opening.promise : current.socket),
+    });
+    try {
+      await expect.poll(() => attempts).toBe(1);
+      session.appendParagraph("Written during the handshake");
+      if (action === "offline") {
+        session.setOnline(false);
+        session.setOnline(true);
+      } else {
+        await session.retrySync();
+      }
+      await expect.poll(() => session.getStatus()).toBe("synced");
+      expect(session.getPendingChangesCount()).toBe(0);
+      opening.resolve(stale.socket);
+      await expect.poll(() => stale.socket.readyState).toBe(3);
+      expect(current.socket.readyState).toBe(1);
+      expect(session.getStatus()).toBe("synced");
+      expect(attempts).toBe(2);
+    } finally {
+      opening.resolve(stale.socket);
+      await session.destroy();
+      server.destroy();
     }
   });
 

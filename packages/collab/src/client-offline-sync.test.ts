@@ -18,6 +18,7 @@ import {
   COLLAB_MAX_STATE_BYTES,
   collabRoomSyncRequestSchema,
   formatDocumentBodyRoomId,
+  markdownToYjsState,
   yjsStateToMarkdown,
 } from "./schema.ts";
 import { CollabRoomStorage } from "./server.ts";
@@ -194,6 +195,54 @@ describe("incremental state-vector offline collab sync & compaction replay (SIGO
     // Delta should be smaller than re-downloading the entire snapshot.
     expect(Buffer.from(deltaPayload, "base64").byteLength).toBeLessThan(fullBeforeSize);
   });
+
+  it.each(["edit", "delete"])(
+    "preserves a concurrent local %s during a download",
+    async (change) => {
+      const workspaceId = "ws-local-change";
+      const roomId = formatDocumentBodyRoomId(crypto.randomUUID());
+      const persistence = createIndexedDbCollabPersistence(`sigo-collab-${crypto.randomUUID()}`);
+      const state = markdownToYjsState("Before");
+      await persistence.saveRecord!(workspaceId, roomId, {
+        state,
+        generation: 1,
+        syncedBase: state,
+      });
+      const edited = markdownToYjsState("Unsynced edit");
+      const fetchImpl: typeof fetch = async () => {
+        if (change === "edit") {
+          await persistence.saveRecord!(workspaceId, roomId, {
+            state: edited,
+            generation: 1,
+            syncedBase: state,
+          });
+        } else {
+          await persistence.deleteDocument(workspaceId, roomId);
+        }
+        return Response.json({
+          kind: "delta",
+          changed: true,
+          generation: 1,
+          pushed: false,
+          update: Buffer.from(markdownToYjsState("Remote edit")).toString("base64"),
+        });
+      };
+
+      await expect(
+        syncOfflineCollabDocument({
+          workspaceId,
+          roomId,
+          serviceOrigin: "https://api.sigo.test",
+          getToken: () => "tok-leen",
+          persistence,
+          fetchImpl,
+        }),
+      ).rejects.toMatchObject({ code: "local_change" });
+      expect(await persistence.load(workspaceId, roomId)).toEqual(
+        change === "edit" ? edited : null,
+      );
+    },
+  );
 
   it("never persists partial state when a download is interrupted or fails", async () => {
     const workspaceId = "ws-interrupted";

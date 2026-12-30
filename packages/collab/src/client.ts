@@ -57,7 +57,21 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
         };
 
   let bundle = createCollabDocBundle(new Y.Doc(), field, options.extraUndoFields);
-  let syncedBaseDoc = new Y.Doc();
+  // Local edits only change the active document. Re-encode the recovery base
+  // after its own transactions, including hydration and remote updates.
+  let encodedBase: Uint8Array | undefined;
+  const trackSyncedBase = (doc: Y.Doc) => {
+    encodedBase = undefined;
+    doc.on("afterTransaction", () => {
+      encodedBase = undefined;
+    });
+    return doc;
+  };
+  let syncedBaseDoc = trackSyncedBase(new Y.Doc());
+  const getSyncedBase = () => {
+    encodedBase ??= Y.encodeStateAsUpdate(syncedBaseDoc);
+    return encodedBase;
+  };
   const clientSessionId = resolveClientSessionId(bundle.doc.clientID);
   if (options.user) bundle.awareness.setLocalStateField("user", options.user);
 
@@ -103,13 +117,14 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     roomId: options.roomId,
     getGeneration: () => currentGeneration,
     getSyncedBase: () => {
-      const bytes = Y.encodeStateAsUpdate(syncedBaseDoc);
+      const bytes = getSyncedBase();
       return bytes.byteLength > 2 ? bytes : null;
     },
     getLocalEditSeq: () => syncState.getLocalEditSeq(),
     isSynced: () => status === "synced",
     isRecovering: () => pendingRecovery !== null,
-    isDestroyed: () => destroyed,
+    // A revoked room is being erased, including when the editor next flushes on unmount.
+    isDestroyed: () => destroyed || status === "revoked",
     socket: () => connectionManager?.getActiveSocket() ?? null,
     notify,
     notifyAwareness: awarenessListeners.notify,
@@ -147,7 +162,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
     if (!pendingRecovery) {
       pendingRecovery = {
         targetGeneration: serverGeneration ?? fallbackNext,
-        baseState: Y.encodeStateAsUpdate(syncedBaseDoc),
+        baseState: getSyncedBase(),
       };
       return;
     }
@@ -222,7 +237,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       sync,
     });
     const oldSyncedBase = syncedBaseDoc;
-    syncedBaseDoc = recoverySyncedBase;
+    syncedBaseDoc = trackSyncedBase(recoverySyncedBase);
     currentGeneration = targetGeneration;
     pendingRecovery = null;
     connectionManager?.resetStaleRetries();
@@ -270,7 +285,7 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
 
   const localReady = (async () => {
     if (persistence) {
-      const hydratedGeneration = await hydrateLocalCollabDoc({
+      const loaded = await hydrateLocalCollabDoc({
         persistence,
         workspaceId: options.workspaceId,
         roomId: options.roomId,
@@ -279,8 +294,9 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
         syncState,
         isDestroyed: () => destroyed,
       });
-      if (hydratedGeneration !== null) {
-        currentGeneration = hydratedGeneration;
+      if (loaded) {
+        sync.rememberLoaded(loaded);
+        currentGeneration = loaded.generation ?? COLLAB_INITIAL_GENERATION;
       }
     }
     if (desiredOnline && !destroyed) {
@@ -371,20 +387,16 @@ export function openCollabDocument(options: OpenCollabDocumentOptions): CollabDo
       await localReady;
       if (!destroyed) await connectionManager.retrySocket();
     },
-    async retrySave() {
-      return destroyed ? false : sync.persistNow();
-    },
-    async flushPersistence() {
-      await sync.flush();
-    },
+    retrySave: sync.persistNow,
+    flushPersistence: sync.persistNow,
     async destroy() {
       if (destroyed) return;
-      await sync.flush();
+      desiredOnline = false;
+      connectionManager.disconnectSocket();
+      await sync.persistBeforeClose();
       binding?.controller.signal.removeEventListener("abort", invalidate);
       if (destroyed) return;
       destroyed = true;
-      desiredOnline = false;
-      connectionManager.disconnectSocket();
       disposeCollabResources(bundle, syncedBaseDoc, sync);
       failSynced("closed");
       setStatus("closed");
