@@ -99,7 +99,7 @@ impl TurnEngine {
             return self.propose_bot(bot_id, turn_id, args, tainted, kind).await;
         }
         if tool_name == super::questions::ASK_OWNER {
-            return self.ask_owner(bot_id, turn_id, args).await;
+            return self.ask_owner(bot_id, turn_id, args, kind).await;
         }
         if tool_name == super::proposals::PROPOSE_TASK {
             return Box::pin(self.propose_task(bot_id, turn_id, args, kind)).await;
