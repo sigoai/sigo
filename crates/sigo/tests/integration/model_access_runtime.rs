@@ -15,6 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::model_access::v1::{
     ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
@@ -41,8 +42,17 @@ struct DaemonGuard {
 
 impl Drop for DaemonGuard {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // Let the daemon reap its runtime before nextest checks the inherited handles.
+        let _ = signal_process(self.child.id(), Signal::Terminate);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !matches!(self.child.try_wait(), Ok(Some(_))) {
+            if Instant::now() >= deadline {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
         let _ = fs::remove_dir_all(&self.state_dir);
     }
 }
