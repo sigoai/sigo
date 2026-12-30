@@ -17,6 +17,22 @@ service BotsService {
   // The conversations of a Bot with its owner that a list shows: Main first, then the Side
   // conversations by their last message, the archived ones at the end.
   rpc ListBotConversations(ListBotConversationsRequest) returns (ListBotConversationsResponse);
+  // The owner names a Side conversation, and the Bot never replaces that name. An empty name
+  // keeps the old one. Refused for every conversation that is not a Side conversation.
+  rpc RenameBotConversation(RenameBotConversationRequest) returns (RenameBotConversationResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // The owner puts a Side conversation away. It is still listed and read, and a new message
+  // brings it back; no call does. Refused for every conversation that is not a Side conversation.
+  rpc ArchiveBotConversation(ArchiveBotConversationRequest) returns (ArchiveBotConversationResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
+  // Removes a Side conversation with its messages and its cards, and stops the turn that runs in
+  // it. Its Tasks stay. Refused for every conversation that is not a Side conversation.
+  rpc DeleteBotConversation(DeleteBotConversationRequest) returns (DeleteBotConversationResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
   rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -243,6 +259,40 @@ message BotConversationSummary {
   int64 last_activity_at = 9 [jstype = JS_NUMBER];
   // When the owner archived it. Absent while it is in the list. A new message clears it.
   optional int64 archived_at = 10 [jstype = JS_NUMBER];
+}
+
+message RenameBotConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2;
+  // Blank keeps the name the conversation has.
+  string title = 3;
+}
+
+message RenameBotConversationResponse {
+  BotConversationSummary conversation = 1;
+}
+
+message ArchiveBotConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2;
+}
+
+message ArchiveBotConversationResponse {
+  BotConversationSummary conversation = 1;
+  // An archived conversation no longer counts for the Bot's unread.
+  BotSummary bot = 2;
+}
+
+message DeleteBotConversationRequest {
+  string bot_id = 1;
+  string conversation_id = 2;
+}
+
+message DeleteBotConversationResponse {
+  // False when the Bot has no such conversation any more, as after the same call before.
+  bool deleted = 1;
+  // `needs_you_count` and `unread` no longer count the conversation.
+  BotSummary bot = 2;
 }
 
 message UpdateBotRequest {
