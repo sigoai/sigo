@@ -61,6 +61,28 @@ pub enum ChatTarget<'a> {
     Opens(&'a ConversationId),
 }
 
+/// Something that the owner wrote in a chat app.
+pub struct ChatMessage<'a> {
+    /// The chat app, as the owner reads it.
+    pub label: &'a str,
+    pub text: &'a str,
+    /// Somebody else's words that they passed on, which any of their conversations takes.
+    pub quote: Option<&'a str>,
+    pub attachments: MessageAttachments,
+}
+
+impl<'a> ChatMessage<'a> {
+    /// The owner's own words alone.
+    pub fn new(label: &'a str, text: &'a str) -> Self {
+        Self {
+            label,
+            text,
+            quote: None,
+            attachments: MessageAttachments::default(),
+        }
+    }
+}
+
 /// Something said in an Outside conversation.
 #[derive(Clone, Copy)]
 pub struct OutsideMessage<'a> {
@@ -482,18 +504,20 @@ impl OwnerMessages {
     }
 
     /// The owner wrote in a chat app. This is an owner message with chat provenance, never another
-    /// Routine turn. `quote` is what they passed on of somebody else's words, which any of their
-    /// conversations takes.
+    /// Routine turn.
     pub async fn send(
         &self,
         bot: BotId,
         operation: OperationId,
-        label: &str,
-        text: &str,
-        quote: Option<&str>,
+        message: ChatMessage<'_>,
         target: ChatTarget<'_>,
-        attachments: MessageAttachments,
     ) -> Result<TurnId, DomainError> {
+        let ChatMessage {
+            label,
+            text,
+            quote,
+            attachments,
+        } = message;
         let text = text.trim();
         let source = chat_source(label.trim(), text, quote, 32_000, &attachments)?;
         let target = match target {

@@ -18,6 +18,16 @@ pub enum DirectSource<'a> {
     Opens(&'a ConversationId),
 }
 
+/// What the owner wrote in the direct chat. Without words, it needs at least one file that was kept.
+pub struct DirectMessage<'a> {
+    pub operation: OperationId,
+    pub text: &'a str,
+    /// The words are somebody else's, which the owner passed on.
+    pub forwarded: bool,
+    pub attached: Attached,
+    pub source: DirectSource<'a>,
+}
+
 /// A picture or a file that arrived for a message. The message is sent after it.
 pub struct ArrivedFile<'a> {
     /// That of the message. With the position it makes a repeat find what was kept before.
@@ -117,17 +127,12 @@ pub trait Host: GroupHost + Send + Sync {
         conversation: Option<&'a ConversationId>,
         file: ArrivedFile<'a>,
     ) -> BoxFuture<'a, std::result::Result<AttachmentId, DomainError>>;
-    /// Gives the Bot what its owner wrote in the direct chat. With `forwarded` the words are
-    /// somebody else's, which the owner passed on. Without words, a message needs at least one file that was kept.
+    /// Gives the Bot what its owner wrote in the direct chat.
     fn send<'a>(
         &'a self,
         bot: &'a BotId,
         app: App,
-        operation: OperationId,
-        text: &'a str,
-        forwarded: bool,
-        attached: Attached,
-        source: DirectSource<'a>,
+        message: DirectMessage<'a>,
     ) -> BoxFuture<'a, std::result::Result<TurnId, DomainError>>;
     /// `None` for a turn that this computer does not have.
     fn direct_reply<'a>(

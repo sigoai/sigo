@@ -33,9 +33,9 @@ pub use account::App;
 pub use error::Error;
 pub use groups::Overheard;
 pub use host::{
-    Admission, Answer, ArrivedFile, Attached, DirectReply, DirectSource, FailureCause, GroupAccess,
-    GroupHost, GroupReply, GroupRequest, GroupTurn, Host, NothingArrived, Proposal, SkipReason,
-    Skipped, TurnFailure, Withdrawn,
+    Admission, Answer, ArrivedFile, Attached, DirectMessage, DirectReply, DirectSource,
+    FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host,
+    NothingArrived, Proposal, SkipReason, Skipped, TurnFailure, Withdrawn,
 };
 pub use lark::Lark;
 pub use moving::Held;

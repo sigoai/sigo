@@ -27,8 +27,8 @@ mod messaging;
 mod new_bot;
 mod owner_messages;
 pub use owner_messages::{
-    ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError,
-    OutsideMessage, OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
+    ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource,
+    OutsideError, OutsideMessage, OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
 };
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};

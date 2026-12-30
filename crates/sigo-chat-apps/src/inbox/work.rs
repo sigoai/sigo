@@ -23,7 +23,7 @@ use super::{
 #[cfg(feature = "test-support")]
 use crate::test_support::Boundary;
 use crate::{
-    Connection, Context, DirectSource, Error, Result, SkipReason,
+    Connection, Context, DirectMessage, DirectSource, Error, Result, SkipReason,
     backoff::Backoff,
     groups::Asked,
     ids::{ChatId, EventId},
@@ -413,17 +413,14 @@ impl Context {
                 Target::Opens(id) => DirectSource::Opens(id),
                 Target::Main => DirectSource::Main,
             };
-            let (bot, app, said) = (&connection.bot, connection.app, &words.text);
-            let (operation, forwarded) = (operation.clone(), words.forwarded);
-            let sent = self.host.send(
-                bot,
-                app,
-                operation,
-                said,
-                forwarded,
-                attached.clone(),
+            let message = DirectMessage {
+                operation: operation.clone(),
+                text: &words.text,
+                forwarded: words.forwarded,
+                attached: attached.clone(),
                 source,
-            );
+            };
+            let sent = self.host.send(&connection.bot, connection.app, message);
             match sent.await {
                 Ok(turn) => {
                     #[cfg(feature = "test-support")]

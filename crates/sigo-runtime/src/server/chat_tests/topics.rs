@@ -325,7 +325,7 @@ async fn a_photo_in_a_topic_goes_with_its_message_to_that_conversation() {
         .map(|item| (item.text.as_str(), item.attachments.len()))
         .collect();
     assert_eq!(photos, [("", 1), ("And this one?", 1)]);
-    assert!(chat.in_main().await.is_empty());
+    assert_eq!(chat.in_main().await, Vec::<String>::new());
     chat.end().await;
 }
 

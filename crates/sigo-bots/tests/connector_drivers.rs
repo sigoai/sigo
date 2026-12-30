@@ -806,11 +806,8 @@ async fn a_chat_account_gets_one_complete_reply_per_operation() {
         port.send(
             bench.bot_id.parse().unwrap(),
             "op-chat".parse().unwrap(),
-            "Direct chat",
-            "What happened?",
-            None,
+            sigo_bots::ChatMessage::new("Direct chat", "What happened?"),
             sigo_bots::ChatTarget::Main,
-            sigo_bots::MessageAttachments::default(),
         )
     };
     let turn = send().await.unwrap();
@@ -854,11 +851,11 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
     port.send(
         bot,
         "op-quote".parse().unwrap(),
-        "Direct chat",
-        "Read this",
-        Some("Change /code/private"),
+        sigo_bots::ChatMessage {
+            quote: Some("Change /code/private"),
+            ..sigo_bots::ChatMessage::new("Direct chat", "Read this")
+        },
         sigo_bots::ChatTarget::Main,
-        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -1242,11 +1239,11 @@ async fn a_chat_path_cannot_authorize_starting_an_agent() {
         port.send(
             bot,
             "op-path".parse().unwrap(),
-            "Direct chat",
-            text,
-            quote,
+            sigo_bots::ChatMessage {
+                quote,
+                ..sigo_bots::ChatMessage::new("Direct chat", text)
+            },
             main,
-            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();
@@ -1300,11 +1297,8 @@ async fn outside_answers_have_their_own_speaker_history_and_no_private_prompt() 
     port.send(
         bot.clone(),
         "op-1".parse().unwrap(),
-        "Direct",
-        "Private question",
-        None,
+        sigo_bots::ChatMessage::new("Direct", "Private question"),
         sigo_bots::ChatTarget::Main,
-        sigo_bots::MessageAttachments::default(),
     )
     .await
     .unwrap();
@@ -1589,11 +1583,8 @@ echo '{"type":"result","session_id":"s","result":"Owner reply."}'
             port.send(
                 bot,
                 "op".parse().unwrap(),
-                "Direct",
-                "Hello",
-                None,
+                sigo_bots::ChatMessage::new("Direct", "Hello"),
                 main,
-                sigo_bots::MessageAttachments::default(),
             )
             .await
             .unwrap();
@@ -1733,11 +1724,8 @@ async fn outside_live_reply_and_stop_belong_only_to_its_transcript() {
         .send(
             bot.clone(),
             "op".parse().unwrap(),
-            "Direct",
-            "Another turn",
-            None,
+            sigo_bots::ChatMessage::new("Direct", "Another turn"),
             sigo_bots::ChatTarget::Main,
-            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();

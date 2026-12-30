@@ -4,14 +4,14 @@ use super::{
 };
 use crate::state_publisher::notices::one_line;
 use sigo_bots::{
-    ChatTarget, MessageAttachments, OutsideAccess, OutsideError, OutsideMessage, OutsideReply,
-    Overheard, OwnerMessages, SkippedAttachment, SkippedReason, StageAttachment,
+    ChatMessage, ChatTarget, MessageAttachments, OutsideAccess, OutsideError, OutsideMessage,
+    OutsideReply, Overheard, OwnerMessages, SkippedAttachment, SkippedReason, StageAttachment,
 };
 use sigo_chat_apps::{
-    Admission, Answer, App, ArrivedFile, Attached, ChatApps, Clients, DirectReply, DirectSource,
-    Error, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn, Host, Lark,
-    NothingArrived, Proposal, Question, QuestionKind, QuestionState, SkipReason, Skipped, Telegram,
-    TurnFailure, Withdrawn,
+    Admission, Answer, App, ArrivedFile, Attached, ChatApps, Clients, DirectMessage, DirectReply,
+    DirectSource, Error, FailureCause, GroupAccess, GroupHost, GroupReply, GroupRequest, GroupTurn,
+    Host, Lark, NothingArrived, Proposal, Question, QuestionKind, QuestionState, SkipReason,
+    Skipped, Telegram, TurnFailure, Withdrawn,
 };
 use sigo_service_client::RuntimeRelay;
 use sigo_types::id::ConversationId;
@@ -435,11 +435,7 @@ impl Host for Ports {
         &'a self,
         bot: &'a BotId,
         app: App,
-        operation: OperationId,
-        text: &'a str,
-        forwarded: bool,
-        attached: Attached,
-        source: DirectSource<'a>,
+        message: DirectMessage<'a>,
     ) -> BoxFuture<'a, Result<TurnId, DomainError>> {
         Box::pin(async move {
             let messages = self
@@ -448,27 +444,25 @@ impl Host for Ports {
                 .ok_or_else(missing_bots)?
                 .turns
                 .owner_messages();
-            let target = match source {
+            let target = match message.source {
                 DirectSource::Main => ChatTarget::Main,
                 DirectSource::Conversation(conversation) => ChatTarget::Known(conversation),
                 DirectSource::Opens(conversation) => ChatTarget::Opens(conversation),
             };
             // Words that the owner passed on are not their own, so the Bot reads them as a quote.
-            let (body, quote) = if forwarded {
-                ("Forwarded message", Some(text))
+            let (body, quote) = if message.forwarded {
+                ("Forwarded message", Some(message.text))
             } else {
-                (text, None)
+                (message.text, None)
+            };
+            let said = ChatMessage {
+                label: app.label(),
+                text: body,
+                quote,
+                attachments: message_attachments(message.attached),
             };
             messages
-                .send(
-                    bot.clone(),
-                    operation,
-                    app.label(),
-                    body,
-                    quote,
-                    target,
-                    message_attachments(attached),
-                )
+                .send(bot.clone(), message.operation, said, target)
                 .await
         })
     }

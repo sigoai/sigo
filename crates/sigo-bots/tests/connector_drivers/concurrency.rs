@@ -69,11 +69,8 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
         .send(
             bot.clone(),
             "op".parse().unwrap(),
-            "Direct",
-            "Owner",
-            None,
+            sigo_bots::ChatMessage::new("Direct", "Owner"),
             main,
-            sigo_bots::MessageAttachments::default(),
         )
         .await
         .unwrap();
@@ -128,11 +125,8 @@ async fn three_groups_leave_room_for_owner_and_waiters_start_in_order_after_resu
         port.send(
             bot.clone(),
             "new".parse().unwrap(),
-            "Direct",
-            "Paused",
-            None,
+            sigo_bots::ChatMessage::new("Direct", "Paused"),
             sigo_bots::ChatTarget::Main,
-            sigo_bots::MessageAttachments::default(),
         )
         .await
         .is_err()
