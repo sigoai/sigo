@@ -187,6 +187,10 @@ export const BOT_TURN_FAILURE_CODES = [
   "idle_timeout",
   "model_access",
   "model_error",
+  "auth_failed",
+  "unexpected_tool",
+  "invalid_key",
+  "out_of_credit",
   "limit_reached",
   "interrupted",
 ] as const;

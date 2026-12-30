@@ -145,6 +145,28 @@ const mainReply = {
 };
 const main = { items: snapshot.items, activeTurn: null };
 
+test.each(["auth_failed", "unexpected_tool", "invalid_key", "out_of_credit"])(
+  "keeps a Bot readable live and offline after the model reports %s",
+  async (failureCode) => {
+    const error = {
+      ...card,
+      kind: "error",
+      payload: { cause: "model", title: "Model stopped", summary: "No reply.", failureCode },
+    };
+    const target = targetForSnapshot();
+    target.unary.mockResolvedValueOnce({ ...botReply, decisionCardsJson: [JSON.stringify(error)] });
+    const options = botDetailQueryOptions(target, botId, false, () => true);
+    await expect(createTestQueryClient().fetchQuery(options)).resolves.toMatchObject({
+      source: "live",
+      conversation: { decisionCards: [error] },
+      main,
+    });
+    expect(parseBotReadSnapshot({ ...snapshot, decisionCards: [error] }).decisionCards).toEqual([
+      error,
+    ]);
+  },
+);
+
 test("classifies an old response before parsing legacy reply fields", async () => {
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
