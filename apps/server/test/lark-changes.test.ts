@@ -151,6 +151,9 @@ test("Replacement keeps the original app until confirmation and gives Members a 
   expect((await signIn()).has("handoff")).toBe(true);
   const started = Date.now();
   expect((await request(owner, settings, "PUT", confirm)).status).toBe(200);
+  expect(await (await request(member, "/v1/account/sign-in-methods")).json()).toMatchObject({
+    methods: [],
+  });
   expect((await request(owner, settings, "PUT", confirm)).status).toBe(409);
   expect(await (await request(owner, settings)).json()).toMatchObject({
     app: { appId: "cli_next", company: "Acme" },
@@ -225,6 +228,46 @@ test("Removal shows the people at risk, warns them and can be cancelled until th
   expect(await (await request(member, "/v1/lark/access")).json()).toEqual({ workspaces: [] });
   expect(await (await request(owner, methods)).json()).toMatchObject({ ending: [] });
   expect((await request(owner, "/v1/lark/login", "POST", { address, browser })).status).toBe(404);
+});
+
+test("Sign-in and automatic joining stop at the removal deadline before the sweep", async () => {
+  const { owner, connection } = await workspace();
+  await request(owner, verification, "PATCH", { autoJoin: true });
+  const link = await request(owner, path + "/invite-link", "PUT", { enabled: true });
+  const { token } = z.object({ token: z.string() }).parse(await link.json());
+  const login = (body: object) => request(owner, "/v1/lark/login", "POST", body);
+  const launch = await login({ address, browser });
+  lark.setUser("ou_colleague");
+  const choice = await signIn();
+  const removed = await request(owner, changes, "POST", {
+    action: "remove",
+    connection,
+    atRisk: 1,
+  });
+  expect(removed.status).toBe(200);
+  expect(await (await login({ token })).json()).toEqual({ available: true });
+  const db = await service.d1();
+  await db
+    .prepare("UPDATE workspace_lark_apps SET remove_at = ? WHERE workspace_id = ?")
+    .bind(Date.now(), id)
+    .run();
+  expect(await (await login({ token })).json()).toEqual({ available: false });
+  expect(await (await login({ address })).json()).toEqual({ available: false });
+  expect((await login({ workspaceId: id, browser })).status).toBe(404);
+  expect((await authorize(launch)).status).toBe(400);
+  const decision = await request(owner, "/v1/lark/decision", "POST", {
+    pending: choice.get("pending"),
+    browser,
+    action: "create",
+  });
+  expect(decision.status).toBe(409);
+  expect(await (await request(owner, "/v1/account/sign-in-methods")).json()).toMatchObject({
+    ending: [],
+    methods: [],
+  });
+  expect(await (await request(owner, verification)).json()).toMatchObject({
+    members: [{ status: "pending" }],
+  });
 });
 
 test("Removing one binding leaves another Workspace using the same app available", async () => {

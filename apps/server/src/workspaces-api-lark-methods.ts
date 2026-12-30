@@ -1,3 +1,4 @@
+import { larkAvailable } from "@sigo/workspaces/server";
 import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "./database.ts";
@@ -16,7 +17,13 @@ export function larkSignInTargets(db: Database, account: string) {
     .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
     .innerJoin(workspaceLarkApps, eq(workspaceLarkApps.workspaceId, workspaces.id))
     .innerJoin(larkApps, eq(larkApps.id, workspaceLarkApps.connectionId))
-    .where(and(eq(workspaceMemberships.accountId, account), isNull(workspaces.deletedAt)))
+    .where(
+      and(
+        eq(workspaceMemberships.accountId, account),
+        isNull(workspaces.deletedAt),
+        larkAvailable(),
+      ),
+    )
     .orderBy(workspaces.name)
     .all();
 }
@@ -54,6 +61,7 @@ export async function endingLarkMethods(db: Database, account: string, providers
       and(
         isNull(workspaces.deletedAt),
         sql`${workspaceLarkApps.removeAt} is not null`,
+        larkAvailable(),
         sql`exists (${larkRisk(sql`${workspaceLarkApps.connectionId}`, providers, account)})`,
       ),
     );

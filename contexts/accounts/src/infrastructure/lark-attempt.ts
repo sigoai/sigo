@@ -223,6 +223,8 @@ export async function finishLark(
           code: Number(url.searchParams.get("error_code")),
         });
   if (row.intent === "login" && row.connection && config.webOrigin) {
+    // The app may have retired during the provider exchange.
+    if (!(await connected(row.target, row.connection))) return invalid();
     const target = new URL("/", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);
     target.hash = (

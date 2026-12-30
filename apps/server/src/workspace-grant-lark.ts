@@ -1,5 +1,5 @@
 import { freshSession, prepareLarkSetup } from "@sigo/accounts/server";
-import { LARK_GRACE_MS as grace } from "@sigo/workspaces/server";
+import { LARK_GRACE_MS as grace, larkAvailable } from "@sigo/workspaces/server";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { z } from "zod";
@@ -298,7 +298,7 @@ export async function changeVerification(
               eq(bindings.connectionId, connectionId ?? ""),
               sql`enabled_at IS ${current.verification?.enabledAt ?? null}`,
               eq(bindings.autoJoin, Number(!!current.verification?.autoJoin)),
-              replacement ? isNull(bindings.removeAt) : undefined,
+              replacement ? isNull(bindings.removeAt) : larkAvailable(),
             ),
           ),
     checked,

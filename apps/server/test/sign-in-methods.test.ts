@@ -305,6 +305,9 @@ test("A deleted Workspace's app cannot be the only reason to remove a working si
       })
     ).status,
   ).toBe(200);
+  expect(await (await request(account.sessionToken)).json()).toMatchObject({
+    methods: [{ provider: "github" }],
+  });
   const result = await request(account.sessionToken, "DELETE", {
     id: data.methods.find((item) => item.provider === "github")?.id,
     impacts: [],

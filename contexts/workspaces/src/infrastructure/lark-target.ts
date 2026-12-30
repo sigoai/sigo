@@ -2,6 +2,7 @@ import { and, eq, gt, isNull, or } from "drizzle-orm";
 
 import { isInviteLinkToken } from "../contract.ts";
 import { hashInvitationToken } from "../domain/invitation-token.ts";
+import { larkAvailable } from "./lark-admission.ts";
 import { workspaceLarkApps } from "./lark-schema.ts";
 import { workspaceInviteLinks, workspaceInvitations, workspaces } from "./schema.ts";
 import type { WorkspacesDatabase } from "./workspace-queries.ts";
@@ -26,6 +27,7 @@ export async function larkTarget(
     .where(
       and(
         isNull(workspaces.deletedAt),
+        larkAvailable(),
         eq(source.tokenHash, hash),
         link ? eq(workspaceInviteLinks.enabled, true) : eq(workspaceInvitations.status, "pending"),
         or(isNull(source.expiresAt), gt(source.expiresAt, now)),

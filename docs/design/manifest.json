@@ -19865,6 +19865,14 @@
           "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
           "reason": "The Owner can review current settings and reverse the scheduled change in place.",
           "ticket": "SIGO-1567"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The replacement confirmation describes the seven-day period starting at confirmation.",
+          "reason": "The Service sets the exact deadline when it saves the new app.",
+          "ticket": "SIGO-1567"
         }
       ]
     },
@@ -19933,6 +19941,14 @@
           },
           "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
           "reason": "The Owner can review current settings and reverse the scheduled change in place.",
+          "ticket": "SIGO-1567"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The replacement confirmation describes the seven-day period starting at confirmation.",
+          "reason": "The Service sets the exact deadline when it saves the new app.",
           "ticket": "SIGO-1567"
         }
       ]

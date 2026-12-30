@@ -31,6 +31,7 @@ import {
   claimWorkspaceAddress,
   findWorkspace,
   larkAddressTarget,
+  larkAvailable,
   larkTarget,
   liveOwnedWorkspaceExists,
   resolveTargetWorkspaceId,
@@ -99,6 +100,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
         and(
           eq(workspaces.id, target),
           eq(bindings.connectionId, connection),
+          larkAvailable(),
           isNull(workspaces.deletedAt),
         ),
       );

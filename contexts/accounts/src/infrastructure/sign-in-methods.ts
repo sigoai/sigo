@@ -83,15 +83,16 @@ async function list(
         .from(larkApps)
         .where(and(eq(larkApps.appId, appId), eq(larkApps.region, region), hooks.active?.()))
         .limit(1);
+      if (!app) return;
       const id = await digest(JSON.stringify([region, appId, openId]));
       const impacts = (await hooks.impacts?.(account, region, appId)) ?? [];
-      methods.push({ id, provider: "lark", ...(app && { company: app.company }), impacts });
+      methods.push({ id, provider: "lark", company: app.company, impacts });
       return { id, identity };
     }),
   );
   return {
     methods,
-    larkMethods,
+    larkMethods: larkMethods.filter((method) => method !== undefined),
     providers,
     lark: ((await hooks.targets?.(account)) ?? [])
       .filter(

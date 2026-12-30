@@ -254,6 +254,9 @@ export function SignInMethods({ service }: { service: URL }) {
           then.
         </p>
       ))}
+      {!methods.methods.length && !methods.ending?.length && (
+        <p role="alert">Add a sign-in method to keep access to your account.</p>
+      )}
       {onlyLark && add && (
         <SettingsRow
           label="Add another way to sign in"

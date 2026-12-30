@@ -62,12 +62,13 @@ function Suggestion({ service }: { service: URL }) {
       </Dialog>
     );
   if (
-    !methods.available.length ||
-    methods.methods.length !== 1 ||
-    methods.methods[0]?.provider !== "lark"
+    (!methods.available.length && !methods.lark.length && !methods.larkAddress) ||
+    methods.methods.length > 1 ||
+    (methods.methods.length === 1 && methods.methods[0]?.provider !== "lark")
   )
     return null;
-  const key = "sigo:sign-in-suggestion:" + JSON.stringify([service.origin, account]);
+  const key =
+    "sigo:sign-in-suggestion:" + JSON.stringify([service.origin, account, methods.methods[0]?.id]);
   try {
     if (localStorage.getItem(key) === "1") return null;
   } catch {
@@ -89,8 +90,14 @@ function Suggestion({ service }: { service: URL }) {
       }}
     >
       <DialogContent>
-        <DialogTitle>Add another way to sign in</DialogTitle>
-        <DialogDescription>{recommendation(methods.methods[0]?.company)}</DialogDescription>
+        <DialogTitle>
+          {methods.methods.length ? "Add another way to sign in" : "Add a way to sign in"}
+        </DialogTitle>
+        <DialogDescription>
+          {methods.methods.length
+            ? recommendation(methods.methods[0]?.company)
+            : "Add a sign-in method to keep access to your account."}
+        </DialogDescription>
         <DialogFooter>
           <Button variant="secondary" onClick={dismiss}>
             Skip

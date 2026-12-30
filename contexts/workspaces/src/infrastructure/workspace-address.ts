@@ -1,5 +1,6 @@
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 
+import { larkAvailable } from "./lark-admission.ts";
 import { workspaceAddresses, workspaceLarkApps } from "./lark-schema.ts";
 import { workspaces } from "./schema.ts";
 import { liveOwnedWorkspaceExists } from "./transfer-shared.ts";
@@ -61,6 +62,8 @@ export async function larkAddressTarget(
     .from(workspaceAddresses)
     .innerJoin(workspaces, eq(workspaces.id, workspaceAddresses.workspaceId))
     .innerJoin(workspaceLarkApps, eq(workspaceLarkApps.workspaceId, workspaces.id))
-    .where(and(eq(workspaceAddresses.address, address), isNull(workspaces.deletedAt)));
+    .where(
+      and(eq(workspaceAddresses.address, address), isNull(workspaces.deletedAt), larkAvailable()),
+    );
   return row;
 }
