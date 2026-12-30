@@ -303,6 +303,39 @@ describe("BotsListScreen and iPad BotsSidebarSection (IOSBotsList / IPadSplit)",
     expect(onRetry).toHaveBeenCalledTimes(2);
   });
 
+  it("says by the weight of its name that a conversation of the Bot is not read, with no dot", () => {
+    const root = createRoot();
+    const entry = (id: string, unread: boolean): AccountBotEntry => ({
+      environmentId: "env-mac",
+      environmentName: "MacBook",
+      online: true,
+      bot: sampleBot(id, { unread, needsYouCount: 0 }),
+    });
+    act(() =>
+      root.render(
+        <BotsListScreen
+          entries={[entry("iris", true), entry("pr", false)]}
+          prefs={{ muted: [], pinned: [] }}
+          now={3000}
+          status="ready"
+          onRetry={vi.fn()}
+          onOpenBot={vi.fn()}
+          onNewBot={vi.fn()}
+          onToggleMute={vi.fn()}
+          onTogglePin={vi.fn()}
+        />,
+      ),
+    );
+    expect(byTestId(root, "bot-row-name-iris").props.className).toContain("font-bold");
+    expect(byTestId(root, "bot-row-iris").props.accessibilityLabel).toContain("Unread");
+    expect(byTestId(root, "bot-row-name-pr").props.className).not.toContain("font-bold");
+    expect(byTestId(root, "bot-row-pr").props.accessibilityLabel).not.toContain("Unread");
+    expect(
+      root.container.queryAll((node) => String(node.props.className).includes("bg-status-done")),
+    ).toEqual([]);
+    act(() => root.unmount());
+  });
+
   it("renders Bot rows with amber pending counts, desaturated offline rows, and swipe-left Mute/Pin ONLY", () => {
     const entries: AccountBotEntry[] = [
       {

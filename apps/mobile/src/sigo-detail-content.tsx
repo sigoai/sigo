@@ -6,7 +6,7 @@ import { lazy, Suspense, use } from "react";
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
 import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
-import { backItem } from "./page-header/page-header.ts";
+import type { PageHeaderButton } from "./page-header/page-header.ts";
 import {
   BotConversationsScreenHost,
   BotDetailScreenHost,
@@ -57,6 +57,14 @@ export interface DetailContentProps {
     next: (previous: TerminalReference | undefined) => TerminalReference | undefined,
   ) => void;
 }
+
+/** The right column of a wide screen has no system Back; a page that was pushed there brings this one. */
+const columnBack = (onPress: () => void): PageHeaderButton => ({
+  kind: "button",
+  icon: "chevron-back",
+  accessibilityLabel: "Back",
+  onPress,
+});
 
 export function DetailContent(props: DetailContentProps) {
   const {
@@ -121,9 +129,7 @@ export function DetailContent(props: DetailContentProps) {
     };
     // On a wide screen these pages stand in the right column, which has no Back of its own (decision 0238).
     const back = split && entry.kind !== "bot" && (
-      <PageHeaderDeclaration
-        header={{ left: [backItem({ title: "Back", onPress: onPopDetail })] }}
-      />
+      <PageHeaderDeclaration header={{ left: [columnBack(onPopDetail)] }} />
     );
     if (entry.kind === "bot-conversations")
       return (
@@ -169,14 +175,7 @@ export function DetailContent(props: DetailContentProps) {
           <PageHeaderDeclaration
             header={{
               ...header,
-              left: [
-                {
-                  kind: "button",
-                  icon: "chevron-back",
-                  accessibilityLabel: "Back",
-                  onPress: onPopDetail,
-                },
-              ],
+              left: [columnBack(onPopDetail)],
             }}
           />
         )}
