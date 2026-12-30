@@ -524,6 +524,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 36,
+        name: "workspace_recovery",
+        sql: include_str!("../../../sigo-attempts/src/workspace_recovery.sql"),
+    },
+    Migration {
+        version: 37,
         name: "side_conversations",
         sql: include_str!("side_conversations.sql"),
     },

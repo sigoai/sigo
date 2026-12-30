@@ -1,9 +1,8 @@
 import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
-import type { BotSummary, CreateBotRequest, TaskComputerView } from "@sigo/bots/contract";
+import type { BotSummary, CreateBotRequest } from "@sigo/bots/contract";
 import {
   createBotOnEnvironment,
   useAccountBotQueries,
-  type AccountLocalTask,
   type BotListStatus,
 } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
@@ -13,22 +12,12 @@ import { randomUUID } from "expo-crypto";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { botComputerOnline, useMobileCloudUsage } from "./bot-computer.ts";
-import type { AccountBotEntry } from "./bot-preferences.ts";
+import type { AccountBotEntry } from "./bot-rows.ts";
 import { mobileCloudOptions } from "./cloud-snapshots.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 
-/** A Local Task that waits, and the computer that keeps it. */
-export interface WaitingLocalTask {
-  readonly task: AccountLocalTask;
-  readonly computer: TaskComputerView;
-  /** The computer cannot be reached, so nothing can be answered now. */
-  readonly offline: boolean;
-}
-
 export interface AccountBotsSnapshot {
   readonly entries: readonly AccountBotEntry[];
-  /** The longest wait first. */
-  readonly localTasks: readonly WaitingLocalTask[];
   readonly cloudUsage: CloudUsageSummary | undefined;
   readonly status: BotListStatus;
   readonly retry: () => void;
@@ -77,12 +66,10 @@ export function useAccountBots(
       avoidWake: computer.id !== currentEnvironmentId || !online,
     });
   });
-  const {
-    catalogs,
-    localTasks: waiting,
-    status,
-    retry,
-  } = useAccountBotQueries(targets, active && computers !== undefined);
+  const { catalogs, status, retry } = useAccountBotQueries(
+    targets,
+    active && computers !== undefined,
+  );
 
   const entries = targets.flatMap((target, index) => {
     const catalog = catalogs[index]?.data;
@@ -98,28 +85,12 @@ export function useAccountBots(
       bot,
     }));
   });
-  const localTasks = waiting.flatMap((task): readonly WaitingLocalTask[] => {
-    const index = targets.findIndex(({ environmentId }) => environmentId === task.environmentId);
-    const target = targets[index];
-    if (!target) return [];
-    const connected = !target.avoidWake;
-    return [
-      {
-        task,
-        computer: cloudById.has(target.environmentId)
-          ? { kind: "cloud" }
-          : { kind: "own", name: target.name },
-        offline: !target.online || (connected && catalogs[index]?.data?.source === "snapshot"),
-      },
-    ];
-  });
   const refresh = () => {
     void usage.refetch();
     for (const catalog of catalogs) void catalog.refetch();
   };
   return {
     entries,
-    localTasks,
     cloudUsage,
     ...(computers
       ? { status, retry }

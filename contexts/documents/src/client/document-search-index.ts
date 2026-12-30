@@ -37,6 +37,7 @@ const VACUUM_DIRT_COUNT = 50;
 const VACUUM_DIRT_FACTOR = 0.25;
 
 export interface CreateWorkspaceDocumentSearchIndexOptions {
+  readonly cacheScope?: string;
   readonly workspaceId: string;
   /** Pass `null` for an in-memory-only index (e.g., unit tests without IndexedDB). */
   readonly persistence?: DocumentSearchIndexPersistencePort | null | undefined;
@@ -150,6 +151,7 @@ export function createWorkspaceDocumentSearchIndex(
         if (disposed || writeGen !== generation) return;
         const serializedIndex = JSON.stringify(miniSearch.toJSON());
         await persistence.save({
+          cacheScope: options.cacheScope,
           workspaceId,
           schemaVersion: DOCUMENT_SEARCH_INDEX_SCHEMA_VERSION,
           serializedIndex,
@@ -188,7 +190,10 @@ export function createWorkspaceDocumentSearchIndex(
         hydrated = true;
         return;
       }
-      if (saved.schemaVersion !== DOCUMENT_SEARCH_INDEX_SCHEMA_VERSION) {
+      if (
+        saved.cacheScope !== options.cacheScope ||
+        saved.schemaVersion !== DOCUMENT_SEARCH_INDEX_SCHEMA_VERSION
+      ) {
         hydrated = true;
         return;
       }

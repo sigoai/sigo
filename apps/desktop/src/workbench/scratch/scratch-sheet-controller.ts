@@ -60,7 +60,7 @@ function createScratchSheetStyles(
     dimmed: input.view.dimmed,
     canOpenAsPane: input.view.canOpenAsPane,
     sheetRect: input.gridState.sheetRect,
-    resizing: input.resize.resizing,
+    drag: input.resize.drag,
     handleHovered: input.handleHovered,
     handleFocused: input.handleFocused,
     slideY: input.slideY,
@@ -107,7 +107,6 @@ function createScratchSheetShellModel(props: ScratchSheetProps) {
     ...(props.sidebarCollapsed ? { sidebarCollapsed: props.sidebarCollapsed } : {}),
     viewport: signals.viewport,
     display: view.display,
-    dragHeight: resize.dragHeight,
     pendingHeight: resize.pendingHeight,
   });
   const styles = createScratchSheetStyles(props, {

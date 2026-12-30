@@ -9,6 +9,9 @@ interface TerminalViewportScrollProps {
 
 const trackWidth = 50;
 
+/** Beside the text, inside what scrolls (board IOSTerminal): a drag may start there as well. */
+export const TERMINAL_MARGIN = 16;
+
 function clampOffset(offset: number, overflow: number) {
   return Math.max(0, Math.min(offset, overflow));
 }
@@ -27,7 +30,7 @@ export function TerminalViewportScroll({ grid, onLayout, children }: TerminalVie
     frame.width > 0 &&
     frame.height >= 36 &&
     overflow > 0 &&
-    grid.cols * grid.cellWidth > frame.width;
+    grid.cols * grid.cellWidth > frame.width - 2 * TERMINAL_MARGIN;
   const edge = position <= 1 ? "left" : overflow - position <= 1 ? "right" : "middle";
   const thumbWidth = visible ? Math.max(2, (frame.width / contentWidth) * trackWidth) : 0;
 
@@ -36,6 +39,8 @@ export function TerminalViewportScroll({ grid, onLayout, children }: TerminalVie
       <ScrollView
         style={styles.scroll}
         horizontal
+        // Text that fits stays where it is, also under a drag that is not quite straight.
+        scrollEnabled={overflow > 1}
         nestedScrollEnabled
         pinchGestureEnabled={false}
         onLayout={(event) => {

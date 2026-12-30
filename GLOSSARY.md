@@ -424,7 +424,7 @@ A Workspace member or Guest who hears about a subject (a Task or Document). Its 
 _Avoid_: Subscriber, watcher
 
 **Update**:
-Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention is the only update that waits for the person. It reaches them even after they stop following the subject.
+Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention waits for the person, and reaches them even after they stop following the subject. An assignment by somebody else waits until the person sees the Task, it is no longer theirs, or it is gone. A mention takes precedence when both wait on one Task ([ADR-0125](./docs/adr/0125-what-waits-for-a-person-reaches-the-phone.md)).
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:
@@ -620,7 +620,7 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 ### Bots
 
 **Bot**:
-A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation**, any number of **Side conversations** and a **Routine conversation** for each started hit. **Task conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation**, any number of **Side conversations**, and a **Routine conversation** for each started hit. **Task conversations** are proposed. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
@@ -660,7 +660,7 @@ The reply of a Bot turn that is still working, shown as it grows on every device
 _Avoid_: Partial, draft, typing, streaming message
 
 **Attachment**:
-An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0123](./docs/adr/0123-a-bot-conversation-takes-images-and-files.md), not implemented yet).
+An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
 _Avoid_: Material, upload, media, resource, file (for both kinds)
 
 **Soul**:
@@ -716,7 +716,11 @@ A structured prompt on the Task it is about, or in the **Bot conversation** it c
 _Avoid_: Approval, proposal, Error card (as a kind), request card (reserved for terminal `Request`)
 
 **Settings card**:
-An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, or migrate environments ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
+An inline configuration card in a bot conversation used to connect services, bind repositories, configure routines, migrate environments, or create a Bot (a **Bot proposal**) ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). One that the bot asks for in the middle of its work, for a service that it cannot use, holds that work and makes the bot `Needs you` until the service works or the owner says `Not now` ([ADR-0110](./docs/adr/0110-connectors.md)).
+
+**Bot proposal**:
+A **Settings card** on which a Bot offers its owner another Bot, with its responsibility, when it starts, and everything it may use. Nothing exists until the owner chooses `Create`, and the new Bot gets no more than the card shows ([Design Decision 0241](./docs/design/decisions/0241-a-bot-proposes-a-bot.md), not implemented yet).
+_Avoid_: Bot offer, Bot template, clone, sub-bot, child bot
 
 **Delivery evidence**:
 What shows that an **Attempt**'s work meets its Task: a summary, each **Acceptance checklist** item with its result, test and CI results, QA screenshots or recordings, a live preview, and a read-only diff. A Bot checks it before presenting a **Delivery revision**, and the part copied out of the computer with that revision is **Published evidence**.
@@ -771,7 +775,7 @@ The definition of an external service type integrated with bots (such as GitHub,
 _Avoid_: Plugin, integration, app
 
 **Connection**:
-One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
+One sign-in to a connector, stored inside an environment and shared by the bots on it. A bot's model is told its connections and finds their tools by searching; it never gets a connector's list of tools. A bot uses a connection only through its own **connection grant** (`off`, `read`, or `write`): a new bot is granted none, except what the **Bot proposal** it was created from showed, and a bot uses at most one connection of a connector at a time. One external account may have several connections that differ in what the owner allowed when signing in. User-facing UI labels these **`Connectors`** ([Design Decision 0218](./docs/design/decisions/0218-connectors.md), [ADR-0110](./docs/adr/0110-connectors.md)).
 _Avoid_: Connector (when referring to a specific authorized account), raw token
 
 **Chat app**:

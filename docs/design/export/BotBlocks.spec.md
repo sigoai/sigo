@@ -31,9 +31,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | web | not-started | 0 |
 | platform=desk, block=waitsTurn | web | partial | 0 |
 | platform=ios, block=tasks / task / taskWaits / taskAgain / tasksStuck | ios | partial | 1 |
-| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | ios | not-started | 0 |
+| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | ios | not-started | 0 |
+| platform=ios, block=waitsTurn | ios | partial | 0 |
 | platform=android, block=tasks / task / taskWaits / taskAgain / tasksStuck | android | partial | 1 |
-| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | android | not-started | 0 |
+| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | android | not-started | 0 |
+| platform=android, block=waitsTurn | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/BotBlocks/`, 2×, not committed):
 

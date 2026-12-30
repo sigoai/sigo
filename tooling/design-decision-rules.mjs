@@ -184,10 +184,12 @@ function isDotElement(element) {
 /**
  * The one unread mark that is a dot (design decision 0238): in the list of a Bot's conversations,
  * and at the word `Conversations`, a conversation that was answered and not opened since has the
- * dot of Done. Only this file may draw it, and only as `<StatusDot status="done" />`.
+ * dot of Done. Only this file of each client may draw it, and only as `<StatusDot status="done" />`.
  */
-export const CONVERSATION_UNREAD_MARK_FILE =
-  "apps/web/src/features/bots/bot-conversation-unread-mark.tsx";
+export const CONVERSATION_UNREAD_MARK_FILES = [
+  "apps/web/src/features/bots/bot-conversation-unread-mark.tsx",
+  "apps/mobile/src/bots/bot-conversation-unread-mark.tsx",
+];
 
 function isDoneStatusDot(element) {
   if (nameOf(element.openingElement.name) !== "StatusDot") return false;
@@ -204,8 +206,9 @@ const unreadDotRule = {
   },
   create(context) {
     if (!designRuleScope(context.cwd, context.filename)) return {};
-    const conversationMark =
-      repoPath(context.cwd, context.filename) === CONVERSATION_UNREAD_MARK_FILE;
+    const conversationMark = CONVERSATION_UNREAD_MARK_FILES.includes(
+      repoPath(context.cwd, context.filename),
+    );
     return {
       JSXElement(node) {
         if (!isDotElement(node)) return;

@@ -1,3 +1,4 @@
+import { collabScopeKey } from "@sigo/collab/client";
 import { taskAssigneeSchema } from "@sigo/tasks/contract";
 import {
   DEFAULT_TASK_STATUSES,
@@ -13,6 +14,7 @@ import {
   clearWorkspaceTaskCommentDrafts,
 } from "./task-comment-drafts.ts";
 import { clearDescriptionConversionIntents } from "./task-description-conversion-storage.ts";
+import { recoveryPrefix } from "./workspace-recovery-floor.ts";
 
 // Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
 // Stored in browser `localStorage` under `sigo:new-task-draft:v1:*`, `sigo:workspace-sync-index:v1:*`, and
@@ -133,6 +135,7 @@ export function clearNewTaskDraft(
 }
 
 export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: string): void {
+  clearTaskDraftsByPrefix(recoveryPrefix(serviceOrigin, workspaceId));
   clearDescriptionConversionIntents(serviceOrigin, workspaceId);
   clearWorkspaceTaskCommentDrafts(serviceOrigin, workspaceId);
   clearNewTaskDraft(serviceOrigin, workspaceId);
@@ -141,6 +144,7 @@ export function clearWorkspaceTaskDrafts(serviceOrigin: string, workspaceId: str
 }
 
 export function clearAllTaskDrafts(serviceOrigin: string): void {
+  clearTaskDraftsByPrefix(recoveryPrefix(serviceOrigin));
   clearDescriptionConversionIntents(serviceOrigin);
   clearAllTaskCommentDrafts(serviceOrigin);
   clearTaskDraftsByPrefix(`${NEW_TASK_DRAFT_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:`);
@@ -248,7 +252,7 @@ export function clearCachedWorkspaces(serviceOrigin: string): void {
 }
 
 export function pendingNewTaskCollabKey(serviceOrigin: string, workspaceId: string): string {
-  return `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+  return `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}:${encodeURIComponent(collabScopeKey(workspaceId))}`;
 }
 
 /** Reads Task IDs whose locally created New Task Yjs descriptions have not yet uploaded to `CollabRoom`. */
@@ -308,7 +312,11 @@ export function removePendingNewTaskCollabId(
 /** Clears the persisted pending New Task Yjs upload queue for a single Workspace. */
 export function clearPendingNewTaskCollabIds(serviceOrigin: string, workspaceId: string): void {
   try {
-    localStorage.removeItem(pendingNewTaskCollabKey(serviceOrigin, workspaceId));
+    const prefix = `${PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX}${encodeURIComponent(serviceOrigin)}:${encodeURIComponent(workspaceId)}`;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key === prefix || key?.startsWith(prefix + ":")) localStorage.removeItem(key);
+    }
   } catch {
     // Storage unavailable.
   }

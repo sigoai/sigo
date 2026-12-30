@@ -17,8 +17,6 @@ export interface DeskMainStageProps {
   readonly leadInset: Accessor<number>;
   /** The window is too narrow for a split. */
   readonly onePane: Accessor<boolean>;
-  /** Out of focus behind an open file. */
-  readonly blurred?: Accessor<boolean>;
   readonly webPeekActive: Accessor<boolean>;
   readonly hiddenWorkbenchRailWidth: Accessor<number>;
 }
@@ -71,7 +69,6 @@ export function DeskMainStage(props: DeskMainStageProps) {
       testID="desk-main-stage"
       class="relative flex-1 overflow-hidden bg-surface-ground"
       style={{
-        filter: props.blurred?.() ? "blur(8px)" : "none",
         marginLeft: props.besideSidebar() ? -CARD_GAP : 0,
       }}
     >

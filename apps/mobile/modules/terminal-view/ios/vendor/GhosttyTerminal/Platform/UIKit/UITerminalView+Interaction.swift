@@ -537,11 +537,15 @@
                     "touch scroll changed translation=\(String(format: "%.2f", translation.x))x\(String(format: "%.2f", translation.y))"
                 )
 
-                let scrollMods = TerminalScrollModifiers(precision: true)
-                surface?.sendMouseScroll(
+                let point = gesture.location(in: self)
+                touchScrollPoint = CGPoint(
+                    x: min(max(point.x, 0), bounds.width - 1),
+                    y: min(max(point.y, 0), bounds.height - 1)
+                )
+                sendTouchScroll(
                     x: Double(translation.x * touchScrollMultiplier),
                     y: Double(translation.y * touchScrollMultiplier),
-                    mods: scrollMods.rawValue
+                    mods: TerminalScrollModifiers(precision: true)
                 )
 
             case .ended:
@@ -602,12 +606,19 @@
                 "momentum frame velocity=\(String(format: "%.2f", momentumVelocity.x))x\(String(format: "%.2f", momentumVelocity.y)) delta=\(String(format: "%.2f", deltaX))x\(String(format: "%.2f", deltaY))"
             )
 
-            let mods = TerminalScrollModifiers(precision: true, momentum: .changed)
-            surface?.sendMouseScroll(
+            sendTouchScroll(
                 x: Double(deltaX),
                 y: Double(deltaY),
-                mods: mods.rawValue
+                mods: TerminalScrollModifiers(precision: true, momentum: .changed)
             )
+        }
+
+        func sendTouchScroll(x: Double, y: Double, mods: TerminalScrollModifiers) {
+            if scrollsProgram {
+                surface?.sendProgramScroll(y: y, at: touchScrollPoint, mods: mods.rawValue)
+            } else {
+                surface?.sendMouseScroll(x: x, y: y, mods: mods.rawValue)
+            }
         }
 
         func stopMomentumScrolling(sendTerminalEndEvent: Bool = true) {

@@ -67,18 +67,6 @@ impl SigoShell {
         root().is_ok()
     }
 
-    /// Whether macOS is asked to Reduce transparency. Windows then dim, never blur (Decision 0167).
-    pub fn reduce_transparency() -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            appkit::reduce_transparency()
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
-    }
-
     /// Asks for files or folders and returns their paths, empty when the person cancels.
     #[cfg_attr(
         not(target_os = "macos"),

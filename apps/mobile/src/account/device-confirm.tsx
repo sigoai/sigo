@@ -16,7 +16,7 @@ type Step =
   | { kind: "confirm"; code: string; error?: string }
   | { kind: "done"; approved: boolean };
 
-const SESSION_EXPIRED = "Sign-in expired. Go back to My computers and sign in again.";
+const SESSION_EXPIRED = "Your sign-in expired. Go back and sign in again.";
 
 /** Prompt for a failed request: expired sessions require signing in again; other errors (network, timeout, service failure) show `fallback`. */
 function failureMessage(error: unknown, fallback: string): string {
@@ -105,11 +105,11 @@ export function DeviceConfirmScreen({
           title={step.approved ? "Confirmed" : "Denied"}
         >
           {step.approved
-            ? "Return to your terminal and sigo computer link --device-code will finish automatically. The computer will appear in My computers once online."
+            ? "Return to your terminal and sigo computer link --device-code will finish automatically. The computer shows up here once it is online."
             : "This computer will not be linked to your account."}
         </IconHero>
         <Button full size="large" variant="secondary" onPress={onDone}>
-          Back to My computers
+          Back to Settings
         </Button>
       </SpacesScrollView>
     );

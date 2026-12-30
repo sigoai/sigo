@@ -1,9 +1,10 @@
-// Everything at the bottom of a chat (IOSChat, decision 0199): one card with what is asked now, or what goes on, or
-// what is wrong, a hairline, and the message field. What a finished turn or an answer leads to stands above it.
+// Everything at the bottom of a chat (IOSChat, decisions 0199 and 0234): one card with what is asked now, or what goes
+// on, or what is wrong, and the message field. What an answer leads to stands above it; the result of a turn takes the
+// place of the field until the person decides.
 import type { ChatConnection, ChatState } from "@sigo/conversations/client";
 import type { ChatAnswered, ChatPanel, ChatRequest } from "@sigo/daemon-protocol";
 import { useEffect, useState, type ReactNode } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { ScrollView, useWindowDimensions, View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,7 +18,7 @@ import {
   useChatBottomInset,
 } from "./ChatBottomCard.tsx";
 import { ChatCommandPicker } from "./ChatCommandPicker.tsx";
-import { ChatField, ChatFieldAttach } from "./ChatField.tsx";
+import { ChatField, ChatFieldAttach, ChatFieldMic } from "./ChatField.tsx";
 import { ChatNote } from "./ChatNote.tsx";
 import { ChatPanelView } from "./ChatPanelView.tsx";
 import { ChatPicker } from "./ChatPicker.tsx";
@@ -34,6 +35,19 @@ const OVER_COMMANDS = 56 + 8 + 10;
 const LONG_WAIT_MS = 8000;
 /** How long an answer from another device stays on the card (rule A13). */
 const ANSWERED_MS = 60_000;
+
+/** A question with more options than this scrolls them, so a hairline ends the list. */
+const FITTING_OPTIONS = 4;
+
+/** Speech into the message field: one tap starts it and the next one ends it. It never sends. */
+export interface ChatDictation {
+  readonly recording: boolean;
+  /** What is heard so far, or what it waits for. */
+  readonly words: string;
+  /** Why it did not start. */
+  readonly problem: string;
+  readonly onToggle: () => void;
+}
 
 /** The height between the page's header and the card, `card` high. */
 function useRoomOverCard(card: number): number {
@@ -67,15 +81,27 @@ export interface ChatBottomProps extends ChatOpening {
   /** The way back to the end, and what a finished turn or an answer leads to. */
   readonly jump: { readonly unread: number; readonly onPress: () => void } | undefined;
   readonly nextStep: ReactNode;
+  /** What the last turn did, in place of the message field. */
+  readonly result: ReactNode;
+  /** The field came back to be written in. */
+  readonly writes: boolean;
+  /** Left out where this device cannot dictate. */
+  readonly dictation: ChatDictation | undefined;
 }
 
 export function ChatBottom(props: ChatBottomProps) {
-  const { state, compose, picks, pictures, jump, nextStep, onFieldFocus } = props;
+  const { state, compose, picks, pictures, jump, onFieldFocus, panel, writes } = props;
   const typing = useKeyboardState((keyboard) => keyboard.isVisible);
   const { padding } = useChatBottomInset();
   const [cardHeight, setCardHeight] = useState(0);
   const room = useRoomOverCard(cardHeight);
-  const upper = useUpperPart(props, typing);
+  const { part: upper, waits = false, divider } = useUpperPart(props, typing);
+  const result = !upper && !typing && props.result;
+  const picking = picks.files.length > 0 || picks.commands !== undefined;
+  const nextStep = !typing && !result && props.nextStep;
+  // The Bot's own screen takes what is typed letter by letter, and a picture waits for Send.
+  const speech = panel || pictures?.items.length ? undefined : props.dictation;
+  const recording = speech?.recording === true;
   const field = state ? state.mayType && hasField(state) : takesMessages(props.connection);
   if (!field && !upper) return <View style={{ height: padding }} />;
   return (
@@ -83,30 +109,38 @@ export function ChatBottom(props: ChatBottomProps) {
       jump={jump && <JumpToLatest {...jump} />}
       over={
         <>
-          {!typing && nextStep}
+          {nextStep}
           {picks.files.length > 0 && <ChatPicker picks={picks.files} />}
           {picks.commands && <ChatCommandPicker menu={picks.commands} room={room} />}
         </>
       }
-      upper={upper}
-      problem={compose.problem}
+      light={waits && !picking && !nextStep}
+      upper={upper ?? (result || null)}
+      divider={divider}
+      problem={compose.problem || speech?.problem}
       onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
     >
-      {field && (
+      {field && !result && (
         <ChatField
           value={compose.value}
-          onChangeText={compose.setValue}
+          onChangeText={(text) => {
+            // Who starts to write is done with speaking.
+            if (recording) speech?.onToggle();
+            compose.setValue(text);
+          }}
+          autoFocus={writes}
           selection={picks.selection}
           onSelectionChange={({ nativeEvent }) => picks.onSelection(nativeEvent.selection.end)}
           onFocusChange={onFieldFocus}
           placeholder={compose.placeholder}
-          example={compose.example}
+          example={recording ? speech?.words : compose.example}
+          whenEmpty={speech && <ChatFieldMic recording={recording} onPress={speech.onToggle} />}
           onSend={compose.submit}
           ticked={compose.ticked}
           onStop={compose.stop}
           canSend={compose.canSend}
           waiting={compose.waiting}
-          secret={props.panel?.secret}
+          secret={panel?.secret}
           leading={
             pictures && compose.takesPictures ? (
               <ChatFieldAttach onPress={pictures.add} />
@@ -132,16 +166,26 @@ function takesMessages(connection: ChatConnection): boolean {
   return connection !== "ended";
 }
 
-/** What stands above the hairline: one thing, the one that needs the person first. */
-function useUpperPart(props: ChatBottomProps, typing: boolean): ReactNode {
+interface UpperPart {
+  readonly part: ReactNode;
+  /** The person has to answer here, so the light is over the card. */
+  readonly waits?: boolean;
+  readonly divider?: boolean;
+}
+
+const note = (part: ReactNode): UpperPart => ({ part });
+
+/** What stands over the message field: one thing, the one that needs the person first. */
+function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
   const { state, connection, computer, offline, agentName, request, answering, panel } = props;
   const { compose, chat, onHome, onOpenChanges, answeredHere, numbers } = props;
+  const { height, fontScale } = useWindowDimensions();
   const waitsLong = useAfter(LONG_WAIT_MS, connection === "waiting" ? "waiting" : undefined);
   const answered = useRecentAnswer(state, answeredHere);
   const { unsent } = compose;
 
   if (unsent)
-    return (
+    return note(
       <ChatNote
         title="The terminal has text that was not sent"
         text={`\u201c${unsent.text}\u201d`}
@@ -149,50 +193,77 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): ReactNode {
           { label: "Send mine instead", primary: true, onPress: unsent.replace },
           { label: "Edit that text", onPress: unsent.edit },
         ]}
-      />
+      />,
     );
   if (offline && connection !== "live")
-    return (
+    return note(
       <ChatNote
         title={`${computer} is offline`}
         text="Its agents keep running. Your message stays here until you can send it."
-      />
+      />,
     );
   if (connection === "failed")
-    return (
+    return note(
       <ChatNote
         title="This conversation did not load"
         text=""
         buttons={chat && [{ label: "Try again", onPress: chat.retry }]}
-      />
+      />,
     );
   if (waitsLong)
-    return (
+    return note(
       <ChatNote
         title={`Still waiting for ${computer}`}
         text="It may be asleep or have a weak connection. The chat opens as soon as it replies."
-        buttons={onHome && [{ label: "Back to Home", onPress: onHome }]}
-      />
+        buttons={onHome && [{ label: "Back to Terminals", onPress: onHome }]}
+      />,
     );
-  if (request)
-    return typing && answering.question ? (
-      <FoldedQuestion text={answering.question.text} />
-    ) : (
-      <RequestCard request={request} answering={answering} numbers={numbers} />
-    );
-  if (panel) return <ChatPanelView panel={panel} agentName={agentName} press={pressOf(props)} />;
-  if (answered) return <AnsweredRequest answered={answered} />;
-  if (typing || !state) return null;
+  if (request) {
+    const { question } = answering;
+    if (typing && question) return { part: <FoldedQuestion text={question.text} />, waits: true };
+    const count = question?.options.length ?? 0;
+    return {
+      part:
+        fontScale > 1.5 ? (
+          // With text this large the question alone can fill the screen, so all of it scrolls.
+          <ScrollView
+            testID="chat-large-question"
+            style={{ maxHeight: height / 2 }}
+            keyboardShouldPersistTaps="always"
+            alwaysBounceVertical={false}
+          >
+            <RequestCard
+              request={request}
+              answering={answering}
+              numbers={numbers}
+              scrolls={false}
+            />
+          </ScrollView>
+        ) : (
+          <RequestCard request={request} answering={answering} numbers={numbers} />
+        ),
+      waits: true,
+      // The blocks of a few options part it from the field without a line.
+      divider: question?.several === true || count === 0 || count > FITTING_OPTIONS,
+    };
+  }
+  if (panel)
+    return {
+      part: <ChatPanelView panel={panel} agentName={agentName} press={pressOf(props)} />,
+      waits: panel.secret,
+    };
+  if (answered) return { part: <AnsweredRequest answered={answered} />, divider: false };
+  if (typing || !state) return { part: null };
   const { tasks, background } = state.status;
-  if (!tasks && !background) return null;
-  return (
+  if (!tasks && !background) return { part: null };
+  return note(
     <ChatWork
       tasks={tasks}
       background={background}
       clock={state.clock}
       chat={chat}
       onOpenChanges={onOpenChanges}
-    />
+    />,
   );
 }
 

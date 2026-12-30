@@ -559,7 +559,7 @@ fn list_skills_conn(conn: &Connection) -> rusqlite::Result<Vec<StoredSkillRow>> 
     Ok(rows)
 }
 
-fn get_skill_by_id_conn(
+pub(crate) fn get_skill_by_id_conn(
     conn: &Connection,
     skill_id: &SkillId,
 ) -> rusqlite::Result<Option<StoredSkillRow>> {
@@ -571,7 +571,7 @@ fn get_skill_by_id_conn(
     .optional()
 }
 
-fn get_skill_by_slug_conn(
+pub(crate) fn get_skill_by_slug_conn(
     conn: &Connection,
     slug: &str,
 ) -> rusqlite::Result<Option<StoredSkillRow>> {
@@ -607,7 +607,7 @@ fn list_versions_conn(
     Ok(rows)
 }
 
-fn set_bot_binding_conn(
+pub(crate) fn set_bot_binding_conn(
     conn: &Connection,
     bot_id: &BotId,
     skill_ref: &str,

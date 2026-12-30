@@ -7,6 +7,7 @@ import type { FreshStart } from "@sigo/bots/headless";
 import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { vi } from "vitest";
 
+import type { BotConversationRoutes } from "../bots/use-bot-conversation-page.tsx";
 import type { BotConversationActions } from "../bots/use-bot-conversation.ts";
 import { noLocalTasks } from "./no-local-tasks.ts";
 
@@ -79,11 +80,13 @@ export function flashListMock() {
 /** The parts of the UI index that the Bot pages take. All but the sheet, whose content is always there, are real. */
 export async function uiMock() {
   const parts = await Promise.all([
+    import("../ui/foundation/columnWidth.ts"),
     import("../ui/infra/confirm-destructive/useConfirmDestructive.ts"),
     import("../ui/infra/sheet/useSheet.ts"),
     import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx"),
     import("../ui/patterns/callout/Callout.tsx"),
     import("../ui/patterns/local-task-rows/LocalTaskRows.tsx"),
+    import("../ui/patterns/page-title/PageTitle.tsx"),
     import("../ui/patterns/review-card/AgentRequestCard.tsx"),
     import("../ui/patterns/review-card/FailedQuestionCard.tsx"),
     import("../ui/patterns/settings-group/SettingsGroup.tsx"),
@@ -254,6 +257,11 @@ export const freshStart: FreshStart = {
 
 export type FakeConversation = Omit<BotConversationActions, "liveConversation">;
 
+/** The ways to the other pages of the Bot, none of which is taken here. */
+export function botRoutes(): BotConversationRoutes {
+  return { openList: vi.fn(), opened: vi.fn(), moveTo: vi.fn(), gone: vi.fn(), leave: vi.fn() };
+}
+
 /** A conversation whose computer takes everything. */
 export function botConversation({
   state,
@@ -273,6 +281,10 @@ export function botConversation({
       deleted: false,
       ...state,
     },
+    outsideTarget: noLocalTasks().target,
+    cards: state?.decisionCards ?? [],
+    conversations: { rows: [], archived: [], notRead: 0 },
+    working: [],
     loading: false,
     failure: null,
     retry: vi.fn(),

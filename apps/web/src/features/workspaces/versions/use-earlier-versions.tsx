@@ -68,7 +68,14 @@ export function useEarlierVersions(
     syncStatus,
     session,
   } = useWorkspaceTasksSession();
-  const api = { serviceOrigin, workspaceId: workspace.id, roomId, getToken: getAuthToken };
+  const recoveryGeneration = session.getRecoveryGeneration?.() ?? 1;
+  const api = {
+    recoveryGeneration,
+    serviceOrigin,
+    workspaceId: workspace.id,
+    roomId,
+    getToken: getAuthToken,
+  };
   const queryClient = useQueryClient();
   const key = queryKeys.service(
     serviceOrigin,
@@ -77,6 +84,7 @@ export function useEarlierVersions(
     "collab-rooms",
     roomId,
     "revisions",
+    String(recoveryGeneration),
   );
   const [open, setOpen] = useState(false);
   const [overlay, setOverlay] = useState(false);

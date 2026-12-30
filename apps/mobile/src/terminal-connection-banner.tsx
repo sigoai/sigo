@@ -1,12 +1,8 @@
-import { Text, View } from "react-native";
-
 import type {
   TerminalConnectionIssue,
   TerminalFailureScope,
 } from "./environment/connection-scope.ts";
-import { useThemeColors } from "./platform/theme/useThemeColors.ts";
-import { Button } from "./ui/primitives/button/Button.tsx";
-import { Icon } from "./ui/primitives/icon/Icon.tsx";
+import { TerminalNote } from "./ui/index.ts";
 
 /** Three terminal connection failure causes: stream disconnected, failed to open, or terminal itself no longer exists. Copy must remain distinct. */
 export type TerminalConnectionKind = "disconnected" | "failed" | "unavailable";
@@ -28,7 +24,6 @@ export function lastFrameClock(at: number): string {
 interface BannerCopy {
   title: string;
   retry: string;
-  icon: "cloud-offline-outline" | "alert-circle-outline" | "warning-outline";
   detail: (lastFrameAt: number | undefined) => string;
 }
 
@@ -36,7 +31,6 @@ const COPY: Record<TerminalConnectionKind, BannerCopy> = {
   disconnected: {
     title: "Could not reconnect",
     retry: "Retry",
-    icon: "cloud-offline-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
         ? "No terminal frame received yet."
@@ -45,7 +39,6 @@ const COPY: Record<TerminalConnectionKind, BannerCopy> = {
   failed: {
     title: "Could not open terminal",
     retry: "Retry",
-    icon: "alert-circle-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
         ? "Initial connection failed; no previous frame to show."
@@ -54,7 +47,6 @@ const COPY: Record<TerminalConnectionKind, BannerCopy> = {
   unavailable: {
     title: "Terminal link unavailable",
     retry: "Check again",
-    icon: "warning-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
         ? "This terminal may have closed or been removed on the computer."
@@ -71,7 +63,6 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
     return {
       title: "Could not reconnect",
       retry: "Retry",
-      icon: "cloud-offline-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
           ? "Connection to the relay or computer was lost; no terminal frame received yet."
@@ -82,7 +73,6 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
     return {
       title: coreUnreachable ? "Local core unreachable" : "Could not reconnect",
       retry: "Retry",
-      icon: "warning-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
           ? "Waiting for the local core; no terminal frame received yet."
@@ -94,7 +84,6 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
     return {
       title: "Remote machine identity changed",
       retry: "Retry",
-      icon: "alert-circle-outline",
       detail: (lastFrameAt) =>
         lastFrameAt === undefined
           ? `${name}'s remote core identity changed from before. This computer and other remote machines are unaffected.`
@@ -104,7 +93,6 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
   return {
     title: "Remote machine disconnected, reconnecting",
     retry: "Retry",
-    icon: "cloud-offline-outline",
     detail: (lastFrameAt) =>
       lastFrameAt === undefined
         ? `${name} is temporarily unreachable. This computer and other remote machines are unaffected.`
@@ -112,17 +100,38 @@ function resolveScopedCopy(issue: TerminalBannerIssue): BannerCopy {
   };
 }
 
+/** Why nothing arrives, when this device knows it without asking the terminal. */
+export type TerminalReach = "no-internet" | "computer-offline";
+
+/** "a moment ago", "12 minutes ago", "3 hours ago", "2 days ago". */
+export function agoWords(at: number, now: number): string {
+  const minutes = Math.floor((now - at) / 60_000);
+  if (minutes < 1) return "a moment ago";
+  const [count, unit] =
+    minutes < 60
+      ? [minutes, "minute"]
+      : minutes < 24 * 60
+        ? [Math.floor(minutes / 60), "hour"]
+        : [Math.floor(minutes / (24 * 60)), "day"];
+  return `${String(count)} ${unit}${count === 1 ? "" : "s"} ago`;
+}
+
 /**
- * Connection interrupted banner (IOSStateReconnect / SIGO-263):
- * - Distinguishes four scopes: environment transport loss, local core unreachable, machine target offline/identity mismatch, and single-pane stream interruption;
- * - Keeps the last frame during interruption with the real update time; unavailable terminals use distinct copy instead of posing as a normal reconnect;
- * - Waits for a fresh first frame after recovery so the user verifies the latest screen before sending under implicit take-control rules.
+ * The connection to a terminal is gone (IOSTerminal `reconnecting`, `noConnection`, `offline`; SIGO-263): a note over
+ * its last lines, above the keys.
+ * - What this device knows by itself comes first: no internet, or a computer that is off.
+ * - The rest says which of four things stopped: the transport, the local core, a Remote machine, or this one terminal.
+ * - The last frame stays, and the note says how old it is.
  */
 export function TerminalConnectionBanner({
   issue,
   lastFrameAt,
   reconnecting = false,
   retryExhausted = false,
+  reach,
+  computer,
+  agent,
+  now,
   onRetry,
   onSpaces,
 }: {
@@ -133,56 +142,58 @@ export function TerminalConnectionBanner({
   reconnecting?: boolean | undefined;
   /** Terminal unavailability was already re-checked once: do not offer another retry to avoid futile actions. */
   retryExhausted?: boolean | undefined;
+  reach?: TerminalReach | undefined;
+  /** The name of the computer that the terminal runs on. */
+  computer?: string | undefined;
+  /** The name of the agent in it; left out for a shell. */
+  agent?: string | undefined;
+  now: number;
   onRetry: () => void;
-  /** Prefer returning to Computers when a terminal is unavailable or machine identity mismatches; omitted on iPad where sidebar stays visible. */
+  /** The way out of a terminal that cannot be opened any more; left out where the list stays beside it. */
   onSpaces?: (() => void) | undefined;
 }) {
-  const colors = useThemeColors();
   const { kind, identityMismatch = false } = issue;
-  const copy = resolveScopedCopy(issue);
-  const busy = reconnecting && !identityMismatch;
-  const returnToSpaces = (kind === "unavailable" || identityMismatch) && onSpaces !== undefined;
-  const action = returnToSpaces
-    ? { label: "Back to Spaces", onPress: onSpaces }
-    : identityMismatch || (kind === "unavailable" && retryExhausted)
-      ? undefined
-      : { label: copy.retry, onPress: onRetry };
-  if (busy)
+  const testID = "terminal-connection-banner";
+  const seen = lastFrameAt === undefined ? "" : agoWords(lastFrameAt, now);
+  const lost = kind === "unavailable" || identityMismatch;
+  if (!lost && reach === "no-internet")
     return (
-      <View
-        accessibilityRole="text"
-        accessibilityLiveRegion="polite"
-        accessibilityState={{ busy: true }}
-        testID="terminal-connection-banner"
-        className="mx-4 mb-2.5 mt-1.5 rounded-banner bg-surface-card px-banner-pad py-3"
-      >
-        <Text className="text-body font-semibold text-fg-muted">Reconnecting…</Text>
-      </View>
+      <TerminalNote
+        testID={testID}
+        title="No internet connection"
+        text={`${seen && `This is from ${seen}. `}${agent ?? "The terminal"} keeps running, and your message stays here.`}
+      />
     );
+  if (!lost && reach === "computer-offline")
+    return (
+      <TerminalNote
+        testID={testID}
+        title={`${computer ?? "The computer"} is offline`}
+        text={`Its agents keep running.${seen && ` This is how it looked ${seen}.`}`}
+      />
+    );
+  if (reconnecting && !identityMismatch)
+    return (
+      <TerminalNote
+        busy
+        testID={testID}
+        title={`Connecting to ${computer ?? "the computer"}…`}
+        text={`${seen && `This is how it looked ${seen}. `}Your message stays here.`}
+      />
+    );
+  const copy = resolveScopedCopy(issue);
+  const action =
+    lost && onSpaces
+      ? { label: "Back to Terminals", onPress: onSpaces }
+      : identityMismatch || (kind === "unavailable" && retryExhausted)
+        ? undefined
+        : { label: copy.retry, onPress: onRetry };
   return (
-    <View
-      accessibilityRole="alert"
-      testID="terminal-connection-banner"
-      className="mx-4 mb-2.5 mt-1.5 flex-row items-center gap-3 rounded-banner bg-fill-diff-removed px-banner-pad py-3"
-    >
-      <Icon name={copy.icon} size={22} color={colors.danger} />
-      <View className="flex-1">
-        <Text className="text-body font-semibold text-fg">{copy.title}</Text>
-        <Text testID="terminal-connection-detail" className="text-label text-fg-muted">
-          {copy.detail(lastFrameAt)}
-        </Text>
-      </View>
-      {action === undefined ? null : (
-        <Button
-          testID="terminal-connection-banner-button"
-          size="regular"
-          variant="secondary"
-          accessibilityLabel={action.label}
-          onPress={action.onPress}
-        >
-          {action.label}
-        </Button>
-      )}
-    </View>
+    <TerminalNote
+      testID={testID}
+      title={copy.title}
+      text={copy.detail(lastFrameAt)}
+      action={action}
+    />
   );
 }

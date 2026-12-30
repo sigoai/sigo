@@ -55,7 +55,7 @@ npx wrangler secret bulk /secure/path/sigo.env
 npm run deploy                            # Apply D1 migrations and redeploy
 ```
 
-To upgrade later, pull the updated directory and run `npm run deploy`. Migrations are forward-only; `npx wrangler rollback` rolls back Worker code without reverting D1 migrations.
+For an installation with a Workspaces schema predating migration 0038, follow the [reviewed upgrade procedure](https://github.com/sigoai/sigo/blob/main/docs/self-host.md#existing-workspace-upgrades) before deploying. The default deployment stops on this schema. For later upgrades pull the updated directory and run `npm run deploy`. Migrations are forward-only. Never roll back to a Worker that lacks Workspace isolation.
 
 ## Post-deploy verification
 
@@ -88,3 +88,7 @@ Apply the D1 migrations on the Service. See the [operator runbook](https://githu
 
 - Sign in with Apple, GitHub, or Google on the mobile sign-in screen is only available for the official service; on a self-hosted service, the phone signs in by scanning `Add phone` on a signed-in computer. See `docs/self-host.md` in the upstream repository for the security rationale.
 - Docker and non-Cloudflare deployments are not currently supported.
+
+## Workspace recovery
+
+**Protection unverified.** The default bundle has no independent backup, recovery operator or drill scheduler. It provides no hosted recovery time guarantee. Before enabling recovery, follow the [self-host checklist](https://github.com/sigoai/sigo/blob/main/docs/self-host.md#workspace-recovery) and verify all four remote drill profiles against your deployment.

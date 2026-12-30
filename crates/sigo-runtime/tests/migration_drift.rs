@@ -192,6 +192,42 @@ fn assert_drift(err: &RpcError, namespace: &str) {
     assert!(message.contains("sigo daemon stop && mkdir"), "{message}");
 }
 
+#[tokio::test]
+async fn a_failed_preset_skill_binding_rolls_back_new_bot_and_its_materials() {
+    let state = StateDir::new();
+    let runtime = Runtime::start(&state.0);
+    let bots = BotsServiceClient::new(runtime.rpc.clone());
+    let list = || bots.list_bots(&ListBotsRequest {}, RpcCallOptions::default());
+    assert_eq!(list().await.unwrap().bots, vec![]);
+    state.sql(
+        "CREATE TRIGGER fail_binding AFTER INSERT ON skill_bot_bindings
+         BEGIN SELECT RAISE(ABORT, 'binding failed'); END;",
+    );
+    let request = CreateBotRequest {
+        name: "Sentinel".to_owned(),
+        preset: "issue-to-pr".to_owned(),
+        avatar: Some(BotAvatar { seed: 5, tone: 2 }),
+        responsibility: "Watch.".to_owned(),
+        runtime: "local".to_owned(),
+        agent_driver: "claude-code".to_owned(),
+        imports: None,
+    };
+    let result = bots.create_bot(&request, RpcCallOptions::default()).await;
+    assert!(result.is_err());
+    assert_eq!(list().await.unwrap().bots, vec![]);
+    let materials = state.0.join("bots");
+    assert!(!materials.exists() || materials.read_dir().unwrap().next().is_none());
+
+    state.sql("DROP TRIGGER fail_binding");
+    let created = bots
+        .create_bot(&request, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(list().await.unwrap().bots.len(), 1);
+    assert_eq!(created.documents.len(), 2);
+    runtime.stop().await;
+}
+
 /// A Runtime state directory with one Bot and one Routine that is due.
 async fn state_with_a_bot_and_a_due_routine() -> (StateDir, String, String) {
     let state = StateDir::new();

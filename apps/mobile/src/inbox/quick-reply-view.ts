@@ -1,10 +1,10 @@
 import {
   inboxGroupOf,
   type ControlHolder,
+  type ExtendedInboxMarkAction,
   type InboxAgent,
   type InboxEntry,
   type InboxGroup,
-  type InboxMarkAction,
   type QuickReplyInput,
   type QuickReplyKey,
   type StaleRequest,
@@ -13,23 +13,31 @@ import {
 import type { IconName } from "../ui/index.ts";
 import { elapsedSpan, formatElapsedSpan } from "./inbox-view.ts";
 
-export type QuickReplyMenuAction = InboxMarkAction | "space";
+export type QuickReplyMenuAction = ExtendedInboxMarkAction | "space";
 
-export function quickReplyMenuItems(
-  entry: InboxEntry,
-): { key: QuickReplyMenuAction; label: string; icon: IconName; warn?: boolean }[] {
-  const items: { key: QuickReplyMenuAction; label: string; icon: IconName; warn?: boolean }[] = [];
-  if (!entry.mark.read)
-    items.push({ key: "read", label: "Mark as read", icon: "checkmark-circle-outline" });
-  if (entry.mark.snoozedUntil === null)
-    items.push({ key: "snooze", label: "Remind in 1 hour", icon: "time-outline" });
-  items.push({ key: "space", label: "Show in Spaces", icon: "browsers-outline" });
-  items.push(
-    entry.mark.muted
-      ? { key: "unmute", label: "Unmute this terminal", icon: "notifications-outline" }
-      : { key: "mute", label: "Mute this terminal", icon: "notifications-off-outline", warn: true },
-  );
-  return items;
+export interface QuickReplyMenuItem {
+  readonly key: QuickReplyMenuAction;
+  readonly label: string;
+  readonly icon: IconName;
+}
+
+/** What a held row offers besides an answer: none of it does harm (IOSQuickReply, IOSInbox `menu`). */
+export function quickReplyMenuItems({ group, mark }: InboxEntry): QuickReplyMenuItem[] {
+  return [
+    ...(group === "done" && !mark.read
+      ? [{ key: "read", label: "Mark as read", icon: "checkmark-circle-outline" } as const]
+      : []),
+    mark.pinned
+      ? { key: "unpin", label: "Unpin", icon: "pin" }
+      : { key: "pin", label: "Pin", icon: "pin-outline" },
+    ...(group === "attention" && mark.snoozedUntil === null
+      ? [{ key: "snooze", label: "Remind in 1 hour", icon: "time-outline" } as const]
+      : []),
+    mark.muted
+      ? { key: "unmute", label: "Unmute", icon: "notifications-outline" }
+      : { key: "mute", label: "Mute", icon: "notifications-off-outline" },
+    { key: "space", label: "Show its Space", icon: "browsers-outline" },
+  ];
 }
 
 // Copy for Stale request (IOSStateStale).

@@ -8,7 +8,7 @@ import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
 export interface TaskRowNews {
   readonly text: string;
   readonly at: number;
-  readonly mentionsYou: boolean;
+  readonly needsYou: boolean;
 }
 
 /** What is new on a Task, in one line. */
@@ -79,11 +79,11 @@ export function TaskRowEnd({
   return (
     <span className="grid size-3 flex-none place-items-center">
       {/* Red says that somebody waits, here as everywhere. What is only new has no mark. */}
-      {news.mentionsYou && (
+      {news.needsYou && (
         <span
           role="img"
-          aria-label="Mentions you"
-          title="Mentions you"
+          aria-label="Needs you"
+          title="Needs you"
           className="size-1.75 rounded-capsule bg-status-attention"
         />
       )}

@@ -18,6 +18,7 @@ export const documentOfflineDownloadStateSchema: z.ZodEnum<{
 export type DocumentOfflineDownloadState = z.infer<typeof documentOfflineDownloadStateSchema>;
 
 export interface DocumentOfflineReasonRecord {
+  readonly cacheScope?: string | undefined;
   readonly key: string;
   readonly workspaceId: string;
   readonly documentId: string;
@@ -29,6 +30,7 @@ export interface DocumentOfflineReasonRecord {
 }
 
 const documentOfflineReasonRecordSchema = z.object({
+  cacheScope: z.string().optional(),
   key: z.string().min(1),
   workspaceId: z.string().min(1),
   documentId: z.string().min(1),

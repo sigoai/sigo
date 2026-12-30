@@ -257,7 +257,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 8: Tasks and Attempts have their own service, and terminals carry the Task Assignee (ADR-0114).
 /// - 9: a Bot has a chat account on each chat app, connected with that app's credential (ADR-0119).
 /// - 10: Routines share their Bot model and have no model selection of their own (ADR-0122).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[10];
+/// - 11: typed new_bot proposals and answers (decision 0241).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[11];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
 /// - 7: `GetBotConversation` is the one read of a conversation of any kind. `GetBot` and the
@@ -418,7 +419,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in 1..=9 {
+        for older in 1..=10 {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)

@@ -1,19 +1,25 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  leaveGoneBotConversation,
+  moveBotToConversation,
+  nameBotConversation,
+  openBotConversation,
+  openBotConversations,
+} from "./mobile-navigation-bots.ts";
+import {
   clearMobileNavigationEnvironment,
   clearMobileNavigationService,
   dismissMobileDetail,
-  hasMobileDetail,
   initialMobileNavigation,
+  openBotFromBot,
   openBotFromHome,
   openBotFromPush,
-  openSpaceFromHome,
+  openChangesFromHome,
   openTerminalDeepLink,
   openTerminalChanges,
   openTerminalFromBot,
   openTerminalFromHome,
-  openTerminalFromSpace,
   popMobileNavigation,
   resetMobileNavigationToTab,
   selectMobileTab,
@@ -32,6 +38,17 @@ function makeLink(environmentId: string, address: string) {
 }
 
 describe("mobile-navigation", () => {
+  it("returns to the proposing Bot after opening the new Bot and its terminal", () => {
+    const iris = openBotFromHome(initialMobileNavigation(undefined), {
+      ref: { environmentId: "env-1", botId: "iris" },
+    });
+    const nova = openBotFromBot(iris, { ref: { environmentId: "env-1", botId: "nova" } });
+    expect(topMobileDetail(nova)).toMatchObject({ kind: "bot", ref: { botId: "nova" } });
+    const terminal = openTerminalFromBot(nova, { link: makeLink("env-1", "t1") });
+    expect(popMobileNavigation(terminal)).toEqual(nova);
+    expect(popMobileNavigation(nova)).toEqual(iris);
+  });
+
   it("pushes Changes above the same terminal and restores it on Back", () => {
     const link = makeLink("env-1", "t1");
     const terminal = initialMobileNavigation({ kind: "terminal", link });
@@ -44,53 +61,49 @@ describe("mobile-navigation", () => {
     expect(popMobileNavigation(changes).stack[0]).toBe(terminal.stack[0]);
     expect(clearMobileNavigationEnvironment(changes, "env-1").stack).toEqual(terminal.stack);
   });
-  it("starts cleanly at Inbox with an empty detail stack on normal launch", () => {
+  it("starts cleanly at Terminals with an empty detail stack on normal launch", () => {
     const state = initialMobileNavigation(undefined);
     expect(state).toEqual({ tab: "inbox", stack: [] });
-    expect(hasMobileDetail(state)).toBe(false);
+    expect(state.stack).toEqual([]);
     expect(topMobileDetail(state)).toBeUndefined();
     expect(popMobileNavigation(state)).toBe(state);
   });
 
-  it("opens a terminal deep link on launch with Inbox as the pop destination", () => {
+  it("opens a terminal deep link on launch with Terminals as the pop destination", () => {
     const link = makeLink("env-1", "t1");
     const launched = initialMobileNavigation({ kind: "terminal", link });
 
     expect(launched.tab).toBe("inbox");
-    expect(hasMobileDetail(launched)).toBe(true);
+    expect(launched.stack).not.toEqual([]);
     expect(topMobileDetail(launched)).toMatchObject({
       kind: "terminal",
       link,
-      fromInbox: false,
     });
 
     const popped = popMobileNavigation(launched);
     expect(popped).toEqual({ tab: "inbox", stack: [] });
   });
 
-  it("returns to Computers when popping a terminal opened from Computers", () => {
+  it("goes back to the tab that a terminal was opened from", () => {
     const link = makeLink("env-1", "t1");
-    const onSpaces = selectMobileTab(initialMobileNavigation(undefined), "spaces");
-    const inTerminal = openTerminalFromHome(onSpaces, {
+    const onTasks = selectMobileTab(initialMobileNavigation(undefined), "tasks");
+    const inTerminal = openTerminalFromHome(onTasks, {
       link,
-      fromInbox: false,
-      originTab: "spaces",
       title: "zsh",
       place: { folder: "sigo", computer: "MacBook" },
     });
 
-    expect(inTerminal.tab).toBe("spaces");
+    expect(inTerminal.tab).toBe("tasks");
     expect(inTerminal.stack).toHaveLength(1);
     expect(topMobileDetail(inTerminal)).toMatchObject({
       kind: "terminal",
       link,
-      fromInbox: false,
       title: "zsh",
       place: { folder: "sigo", computer: "MacBook" },
     });
 
     const popped = popMobileNavigation(inTerminal);
-    expect(popped).toEqual({ tab: "spaces", stack: [] });
+    expect(popped).toEqual({ tab: "tasks", stack: [] });
   });
 
   it("pops Bots -> Bot conversation -> Terminal back to the Bot conversation and then to Bots", () => {
@@ -116,7 +129,6 @@ describe("mobile-navigation", () => {
       kind: "terminal",
       link,
       title: "Claude Code",
-      fromInbox: false,
     });
 
     const backToBot = popMobileNavigation(inTerminal);
@@ -131,12 +143,10 @@ describe("mobile-navigation", () => {
     expect(backToBots).toEqual({ tab: "bots", stack: [] });
   });
 
-  it("returns to Inbox when popping a terminal opened from Inbox, Queue, or Bot decision card", () => {
+  it("returns to Terminals when popping a terminal opened from there", () => {
     const link = makeLink("env-1", "t-inbox");
     const inTerminal = openTerminalFromHome(initialMobileNavigation(undefined), {
       link,
-      fromInbox: true,
-      originTab: "inbox",
       title: "Agent task",
     });
 
@@ -144,7 +154,6 @@ describe("mobile-navigation", () => {
     expect(topMobileDetail(inTerminal)).toMatchObject({
       kind: "terminal",
       link,
-      fromInbox: true,
       title: "Agent task",
     });
 
@@ -167,19 +176,18 @@ describe("mobile-navigation", () => {
     expect(topMobileDetail(next)).toMatchObject({
       kind: "terminal",
       link: incoming,
-      fromInbox: false,
     });
     expect(popMobileNavigation(next)).toEqual({ tab: "inbox", stack: [] });
   });
 
   it("resets the detail stack on incoming bot push and sets root tab to Bots", () => {
     const link = makeLink("env-1", "t1");
-    const onSpaceTerminal = openTerminalFromHome(
-      selectMobileTab(initialMobileNavigation(undefined), "spaces"),
-      { link, fromInbox: false, originTab: "spaces" },
+    const onTaskTerminal = openTerminalFromHome(
+      selectMobileTab(initialMobileNavigation(undefined), "tasks"),
+      { link },
     );
 
-    const next = openBotFromPush(onSpaceTerminal, {
+    const next = openBotFromPush(onTaskTerminal, {
       ref: { environmentId: "env-2", botId: "bot-9" },
     });
 
@@ -192,7 +200,7 @@ describe("mobile-navigation", () => {
     expect(popMobileNavigation(next)).toEqual({ tab: "bots", stack: [] });
   });
 
-  it("resets the detail stack when explicitly jumping to Inbox or Spaces", () => {
+  it("resets the detail stack when explicitly jumping to a tab", () => {
     const link = makeLink("env-1", "t1");
     const deep = openTerminalFromBot(
       openBotFromHome(selectMobileTab(initialMobileNavigation(undefined), "bots"), {
@@ -202,7 +210,7 @@ describe("mobile-navigation", () => {
     );
 
     expect(resetMobileNavigationToTab(deep, "inbox")).toEqual({ tab: "inbox", stack: [] });
-    expect(resetMobileNavigationToTab(deep, "spaces")).toEqual({ tab: "spaces", stack: [] });
+    expect(resetMobileNavigationToTab(deep, "tasks")).toEqual({ tab: "tasks", stack: [] });
   });
 
   it("dismisses a detail entry idempotently by key for native interactive pop syncing", () => {
@@ -248,13 +256,9 @@ describe("mobile-navigation", () => {
     const duplicate = makeLink("env-1", "t1");
     const opened = openTerminalFromHome(initialMobileNavigation(undefined), {
       link: first,
-      fromInbox: true,
-      originTab: "inbox",
     });
     const reopened = openTerminalFromHome(opened, {
       link: duplicate,
-      fromInbox: true,
-      originTab: "inbox",
     });
     const top = topMobileDetail(reopened);
     expect(top?.kind).toBe("terminal");
@@ -265,16 +269,12 @@ describe("mobile-navigation", () => {
     const link = makeLink("env-1", "t-repush");
     const firstTerminal = openTerminalFromHome(initialMobileNavigation(undefined), {
       link,
-      fromInbox: true,
-      originTab: "inbox",
     });
     const firstTerminalKey = topMobileDetail(firstTerminal)!.key;
 
     const poppedTerminal = popMobileNavigation(firstTerminal);
     const secondTerminal = openTerminalFromHome(poppedTerminal, {
       link,
-      fromInbox: true,
-      originTab: "inbox",
     });
     const secondTerminalKey = topMobileDetail(secondTerminal)!.key;
 
@@ -303,14 +303,10 @@ describe("mobile-navigation", () => {
     const first = makeLink("env-1", "t-update");
     const opened = openTerminalFromHome(initialMobileNavigation(undefined), {
       link: first,
-      fromInbox: true,
-      originTab: "inbox",
       title: "Old title",
     });
     const refreshed = openTerminalFromHome(opened, {
       link: makeLink("env-1", "t-update"),
-      fromInbox: true,
-      originTab: "inbox",
       title: "New title",
     });
     expect(topMobileDetail(refreshed)?.key).toBe(topMobileDetail(opened)?.key);
@@ -324,47 +320,85 @@ describe("mobile-navigation", () => {
     expect(topMobileDetail(botRefreshed)?.key).toBe(topMobileDetail(botOpened)?.key);
   });
 
-  it("keeps the page of what no Space shows apart from the Spaces of its computer", () => {
-    const outside = { environmentId: "env-1", computerName: "MacBook Pro", outside: true } as const;
-    const space = {
-      environmentId: "env-1",
-      computerName: "MacBook Pro",
-      coreId: "core-1",
-      spaceId: "sp-13",
-      spaceName: "sigo-13",
-    };
-    const opened = openSpaceFromHome(initialMobileNavigation(undefined), outside);
-    const again = openSpaceFromHome(opened, outside);
-    const other = openSpaceFromHome(opened, space);
-    expect(topMobileDetail(again)?.key).toBe(topMobileDetail(opened)?.key);
-    expect(topMobileDetail(other)?.key).not.toBe(topMobileDetail(opened)?.key);
+  it("opens the changes of a Space over the list, and drops them with their computer", () => {
+    const link = makeLink("env-1", "t1");
+    const opened = openChangesFromHome(initialMobileNavigation(undefined), link, "sigo");
+    expect(opened.stack).toHaveLength(1);
+    expect(topMobileDetail(opened)).toMatchObject({ kind: "changes", link, title: "sigo" });
+    expect(clearMobileNavigationEnvironment(opened, "env-1").stack).toEqual([]);
   });
 
-  it("pops Spaces -> Space detail -> Terminal back to Space detail and clears revoked Spaces", () => {
-    const target = {
-      environmentId: "env-1",
-      computerName: "MacBook Pro",
-      coreId: "core-1",
-      spaceId: "sp-13",
-      spaceName: "sigo-13",
-      branch: "feat/sigo-13",
-    };
-    const inSpace = openSpaceFromHome(initialMobileNavigation(undefined), target);
-    expect(inSpace.tab).toBe("spaces");
-    expect(inSpace.stack).toHaveLength(1);
-    expect(topMobileDetail(inSpace)).toMatchObject({ kind: "space", target });
-
+  it("opens one page of changes, also for one file", () => {
     const link = makeLink("env-1", "t1");
-    const inTerminal = openTerminalFromSpace(inSpace, { link, title: "claude" });
-    expect(inTerminal.stack).toHaveLength(2);
-    expect(inTerminal.stack[0]?.kind).toBe("space");
-    expect(inTerminal.stack[1]?.kind).toBe("terminal");
+    const terminal = initialMobileNavigation({ kind: "terminal", link });
+    const file = openTerminalChanges(terminal, "Terminal title", "src/a.ts");
+    expect(file.stack).toHaveLength(2);
+    expect(topMobileDetail(file)).toMatchObject({ kind: "changes", path: "src/a.ts" });
+  });
 
-    const backToSpace = popMobileNavigation(inTerminal);
-    expect(backToSpace.stack).toHaveLength(1);
-    expect(topMobileDetail(backToSpace)?.kind).toBe("space");
+  describe("the conversations of a Bot", () => {
+    const ref = { environmentId: "env-1", botId: "bot-1" };
+    const onBots = selectMobileTab(initialMobileNavigation(undefined), "bots");
+    const inMain = openBotFromHome(onBots, { ref });
+    const inList = openBotConversations(inMain);
+    const inSide = openBotConversation(inList, { ref, conversation: "side_a" });
+    const kinds = (state: typeof inMain) => state.stack.map(({ kind }) => kind);
 
-    const cleared = clearMobileNavigationEnvironment(backToSpace, "env-1");
-    expect(cleared.stack).toEqual([]);
+    it("goes back from a conversation to the list, to Main and to the Bots", () => {
+      expect(kinds(inSide)).toEqual(["bot", "bot-conversations", "bot-conversation"]);
+      const toList = popMobileNavigation(inSide);
+      expect(topMobileDetail(toList)?.kind).toBe("bot-conversations");
+      const toMain = popMobileNavigation(toList);
+      expect(toMain.stack).toEqual(inMain.stack);
+      expect(popMobileNavigation(toMain)).toEqual({ tab: "bots", stack: [] });
+    });
+
+    it("keeps the page of a new conversation when its first message names it", () => {
+      const inNew = openBotConversation(inList, { ref, conversation: "new" });
+      const key = topMobileDetail(inNew)?.key ?? "";
+      const named = nameBotConversation(inNew, key, "side_b");
+      expect(topMobileDetail(named)).toMatchObject({ key, conversation: "side_b" });
+      expect(topMobileDetail(popMobileNavigation(named))?.kind).toBe("bot-conversations");
+    });
+
+    it("leads back from a pushed conversation to where the person was", () => {
+      const link = makeLink("env-1", "t1");
+      const inTerminal = openTerminalFromHome(onBots, { link });
+      const pushed = openBotConversation(inTerminal, { ref, conversation: "side_a" });
+      expect(popMobileNavigation(pushed)).toEqual(inTerminal);
+      // The same conversation is not stacked on itself.
+      const again = openBotConversation(pushed, { ref, conversation: "side_a", decision: "c1" });
+      expect(again.stack).toHaveLength(2);
+      expect(topMobileDetail(again)).toMatchObject({
+        key: topMobileDetail(pushed)?.key,
+        decision: "c1",
+      });
+    });
+
+    it("keeps a conversation under the terminal that it opens", () => {
+      const opened = openTerminalFromBot(inSide, { link: makeLink("env-1", "t1") });
+      expect(popMobileNavigation(opened)).toEqual(inSide);
+    });
+
+    it("puts the conversation of a linked card in the place of Main", () => {
+      const linked = openBotFromHome(onBots, { ref, decision: "c1" });
+      const moved = moveBotToConversation(linked, linked.stack[0]?.key ?? "", "side_a");
+      expect(moved.stack).toMatchObject([
+        { kind: "bot-conversation", ref, conversation: "side_a", decision: "c1" },
+      ]);
+    });
+
+    it("shows Main in place of a conversation that is gone", () => {
+      const left = leaveGoneBotConversation(inSide, topMobileDetail(inSide)?.key ?? "");
+      expect(left.stack).toEqual([{ ...inMain.stack[0], conversationGone: true }]);
+      const pushed = openBotConversation(onBots, { ref, conversation: "side_a" });
+      expect(
+        leaveGoneBotConversation(pushed, topMobileDetail(pushed)?.key ?? "").stack,
+      ).toMatchObject([{ kind: "bot", ref, conversationGone: true }]);
+    });
+
+    it("leaves every page of a computer that is revoked", () => {
+      expect(clearMobileNavigationEnvironment(inSide, "env-1").stack).toEqual([]);
+    });
   });
 });

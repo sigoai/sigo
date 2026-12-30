@@ -19,6 +19,11 @@
       "types": "./src/headless/index.ts",
       "import": "./dist/headless/index.js"
     },
+    "./proposal-fixtures": {
+      "@sigo/source": "./src/proposal-fixtures.ts",
+      "types": "./src/proposal-fixtures.ts",
+      "import": "./dist/proposal-fixtures.js"
+    },
     "./testing": {
       "@sigo/source": "./src/testing/index.ts",
       "types": "./src/testing/index.ts",

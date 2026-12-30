@@ -5,7 +5,7 @@ import { AccessRefused } from "../environment/join.ts";
 import type { ComputerRefusal } from "../environment/open-computer.ts";
 import { reconnectMobileEnvironment } from "../environment/relay.ts";
 import { Callout } from "../ui/index.ts";
-import { refusalMessages } from "./computer-screen.tsx";
+import { refusalMessages } from "./refusal-messages.ts";
 
 /** Why a computer in Spaces refuses this phone, and one checked reconnect after its owner restored access. */
 export function ComputerRefused({

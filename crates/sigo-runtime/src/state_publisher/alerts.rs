@@ -3,7 +3,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::Value;
 use sigo_bots::DecisionCardView;
 use sigo_routines::PushableRoutineReport;
-use sigo_types::id::{BotId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId};
+use sigo_types::id::{
+    BotId, ConversationId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId,
+};
 
 use super::Bot;
 
@@ -25,6 +27,8 @@ pub(super) struct Alert {
     pub(super) environment_id: EnvironmentId,
     pub(super) bot_id: BotId,
     pub(super) bot_name: String,
+    /// The Side conversation that the card is in. A card in any other conversation names none.
+    pub(super) conversation_id: Option<ConversationId>,
     pub(super) card_version: u64,
     pub(super) task_id: Option<TaskId>,
     pub(super) task_number: Option<u64>,
@@ -72,6 +76,7 @@ fn parse_push_category(kind: &str) -> Option<&'static str> {
         // The phone needs no category for it: like a guardrail it is urgent, and it cannot be answered
         // from the lock screen.
         "guardrail" | "connector" => Some("guardrail"),
+        "new_bot" => Some("new_bot"),
         "delivery" => Some("delivery"),
         "error" => Some("error"),
         "question" => Some("question"),
@@ -183,6 +188,7 @@ pub(super) fn pairing(
         environment_id: environment.clone(),
         bot_id: bot.id.clone(),
         bot_name: bot.name.clone(),
+        conversation_id: None,
         card_version: 1,
         task_id: None,
         task_number: None,
@@ -203,6 +209,7 @@ pub(super) fn build_alerts(
     environment_id: &EnvironmentId,
     bots: &HashMap<&BotId, &Bot>,
     cards: &[DecisionCardView],
+    side_conversations: &HashSet<ConversationId>,
     tasks: &[ShownTask],
     reports: &[PushableRoutineReport],
 ) -> Vec<Alert> {
@@ -217,17 +224,25 @@ pub(super) fn build_alerts(
         let payload = &card.payload;
         let task_number = card.task_number.map(u64::from);
         let connector = (card.kind == "connector").then(|| connector_alert_text(payload));
-        let (message, tail) = connector.unwrap_or_else(|| {
+        let (message, tail) = if card.kind == "new_bot" {
             (
-                format_card_subtitle(category, payload, task_number),
-                format_card_tail(category, payload),
+                "A Bot proposal is waiting for you in Sigo.".to_owned(),
+                Vec::new(),
             )
-        });
+        } else {
+            connector.unwrap_or_else(|| {
+                (
+                    format_card_subtitle(category, payload, task_number),
+                    format_card_tail(category, payload),
+                )
+            })
+        };
         alerts.push(Alert {
             category,
             environment_id: environment_id.clone(),
             bot_id: card.bot_id.clone(),
             bot_name: bot.name.clone(),
+            conversation_id: side_conversations.get(&card.conversation_id).cloned(),
             source: AlertSource::Decision(card.id.clone()),
             card_version: u64::from(card.version.max(1)),
             task_id: card.task_id.clone(),
@@ -260,6 +275,7 @@ pub(super) fn build_alerts(
             environment_id: environment_id.clone(),
             bot_id: output.bot_id.clone(),
             bot_name: bot.name.clone(),
+            conversation_id: None,
             source,
             card_version: 1,
             task_id: None,
@@ -295,6 +311,7 @@ fn build_task_alerts(
                 environment_id: environment_id.clone(),
                 bot_id: task.bot_id.clone(),
                 bot_name: bot.name.clone(),
+                conversation_id: None,
                 card_version: 1,
                 task_id: Some(task.id.clone()),
                 task_number: None,
@@ -344,7 +361,7 @@ pub(super) fn build_live_activity(
     }
 
     for card in cards {
-        if card.status != "pending" {
+        if card.status != "pending" || card.kind == "new_bot" {
             continue;
         }
         let Some(category) = parse_push_category(&card.kind) else {

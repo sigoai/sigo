@@ -6,6 +6,10 @@ use super::{
 };
 use sigo_types::id::SkillId;
 
+// A proposal opts out of the usual global defaults, including Skills added later.
+// This policy travels with the Bot's other bindings on migration.
+pub(super) const STORED_SKILLS_DEFAULT: &str = "skill:*";
+
 pub(super) fn validate_references(references: &[SkillReferenceFile]) -> Result<(), SkillError> {
     if references.len() > MAX_SKILL_REFERENCE_FILES {
         return Err(SkillError::InvalidRequest(format!(
@@ -137,7 +141,9 @@ pub(super) fn to_stored_summary(
     let ref_key = format!("skill:{}", row.id);
     let enabled_for_bot = match bot_bindings.and_then(|m| m.get(&ref_key).copied()) {
         Some(explicit) => explicit,
-        None => row.enabled,
+        None => bot_bindings
+            .and_then(|m| m.get(STORED_SKILLS_DEFAULT).copied())
+            .unwrap_or(row.enabled),
     };
     SkillSummary {
         id: row.id.clone(),

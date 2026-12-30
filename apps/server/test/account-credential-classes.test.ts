@@ -698,6 +698,7 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
       headers: {
         Upgrade: "websocket",
         Origin: DESKTOP_WEB_SURFACE_ORIGIN,
+        "x-sigo-recovery-generation": "1",
         "Sec-WebSocket-Protocol": `${WORKSPACE_SYNC_PROTOCOL}, ${jwt}`,
       },
     });
@@ -736,6 +737,7 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
             headers: {
               Upgrade: "websocket",
               Origin: badOrigin,
+              "x-sigo-recovery-generation": "1",
               "Sec-WebSocket-Protocol": `${WORKSPACE_SYNC_PROTOCOL}, ${jwt}`,
             },
           })

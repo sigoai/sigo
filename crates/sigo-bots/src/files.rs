@@ -48,6 +48,41 @@ impl BotFileStore {
         Ok(self.bot_directory(bot_id).join(file_name))
     }
 
+    /// The SQLite writer has reserved this Bot ID. Replace any files left by an interrupted creation.
+    pub(crate) fn prepare_initial_documents(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<(), sigo_store::StoreError> {
+        sigo_store::ensure_private_dir(&self.root_dir)?;
+        sigo_store::ensure_private_dir(&self.bot_directory(bot_id))
+    }
+
+    pub(crate) fn write_initial_documents(
+        &self,
+        bot_id: &BotId,
+        soul: &str,
+        memory: &str,
+    ) -> Result<(), sigo_store::StoreError> {
+        sigo_platform::private_file::write_private_file(
+            &self.document_path(bot_id, "soul")?,
+            soul.as_bytes(),
+        )?;
+        sigo_platform::private_file::write_private_file(
+            &self.document_path(bot_id, "memory")?,
+            memory.as_bytes(),
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn discard_initial_documents(&self, bot_id: &BotId) {
+        let dir = self.bot_directory(bot_id);
+        if let Err(error) = std::fs::remove_dir_all(dir)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(%bot_id, %error, "Could not remove the failed Bot's documents");
+        }
+    }
+
     pub(crate) async fn read_document(
         &self,
         bot_id: &BotId,

@@ -125,6 +125,7 @@ export function useBotChatHandlers({
         onSuccess(res) {
           if (!res.ok) {
             giveBack(words);
+            if (card.kind === "new_bot" && res.reason === "invalid_answer") return;
             if (res.reason === "expired") {
               toast.error("This request has expired.");
             } else if (res.reason === "conflict" && res.detail) {

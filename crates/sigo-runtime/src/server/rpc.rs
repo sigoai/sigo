@@ -76,7 +76,15 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                 "Invalid Task or agent identity.",
             )
         };
+        if request.recovery_generation <= 0 {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                codes::INVALID_REQUEST,
+                "Update the Computer service and refresh the Task.",
+            ));
+        }
         let start = sigo_bots::WorkspaceStart {
+            recovery_generation: request.recovery_generation,
             service: request.service,
             account: request.account_id.parse().map_err(invalid)?,
             workspace: request.workspace_id.parse().map_err(invalid)?,

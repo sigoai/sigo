@@ -684,6 +684,7 @@ pub async fn run_edit(
     let mut decisions: BTreeMap<u64, DocumentConflictDecision> = BTreeMap::new();
     loop {
         let input = SaveDocumentEditInput {
+            recovery_generation: snapshot.recovery_generation,
             base: snapshot.base.clone(),
             markdown: markdown.clone(),
             decisions: decisions.values().cloned().collect(),

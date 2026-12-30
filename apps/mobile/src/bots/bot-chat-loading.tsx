@@ -67,7 +67,7 @@ export function BotChatFailure({
   readonly onRetry: () => void;
 }) {
   return (
-    <View className="flex-1 items-center justify-center gap-3 bg-surface-grouped p-6">
+    <View className="flex-1 items-center justify-center gap-3 bg-surface-canvas p-6">
       <Text accessibilityRole="header" className="text-center text-title font-semibold text-fg">
         {failure.title}
       </Text>

@@ -157,6 +157,10 @@ describe("Bot push categories and Live Activity contract (SIGO-378)", () => {
       },
     });
     expect(parsed.bot?.category).toBe("guardrail");
+    // A computer older than SIGO-1485 names no conversation.
+    expect(parsed.bot?.conversationId).toBeUndefined();
+    const inSide = { ...parsed, bot: { ...parsed.bot, conversationId: "side_refunds" } };
+    expect(pushContentSchema.parse(inSide).bot?.conversationId).toBe("side_refunds");
     expect(pushAlertText(parsed)).toEqual({
       title: "Iris",
       body: "#43 Add index to orders table · Guardrail\nAn index migration needs to run on production and is awaiting your approval. Open Sigo to review, then approve.",

@@ -10,7 +10,9 @@ import { useElevations } from "../../../platform/theme/elevation.ts";
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations } from "../../foundation/motionTokens.ts";
+import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { TabLight } from "../../primitives/tab-light/TabLight.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
 const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
@@ -24,10 +26,20 @@ export function useChatBottomInset() {
   return { padding, behindKeyboard: padding - KEYBOARD_GAP };
 }
 
+/** The edge and the shadow of a card that floats over the conversation. */
+export function useFloatingCard() {
+  const { overlay } = useElevations();
+  return useMobilePlatform() === "ios"
+    ? { edge: "border-[0.5px] border-line-glass", shadow: { boxShadow: overlay } }
+    : { edge: "", shadow: undefined };
+}
+
 export function ChatBottomCard({
   jump,
   over,
+  light = false,
   upper,
+  divider = true,
   problem = "",
   padding: given,
   onLayout,
@@ -37,7 +49,11 @@ export function ChatBottomCard({
   readonly jump?: ReactNode;
   /** What stands above the card. */
   readonly over?: ReactNode;
+  /** The light over the card, while it waits for the person (rule T19). Not together with `over`. */
+  readonly light?: boolean | undefined;
   readonly upper: ReactNode;
+  /** The hairline over the message field; false where the blocks over it already part from it. */
+  readonly divider?: boolean | undefined;
   readonly problem?: string | undefined;
   /** The room under the card, for a page that already ends above the safe area. */
   readonly padding?: number | undefined;
@@ -47,24 +63,24 @@ export function ChatBottomCard({
 }) {
   const inset = useChatBottomInset();
   const { bottomCard } = useChatLook();
-  const { overlay } = useElevations();
-  const ios = useMobilePlatform() === "ios";
+  const { edge, shadow } = useFloatingCard();
   return (
-    <View className="bg-surface-grouped">
+    <View className="bg-surface-canvas">
       {jump}
       <View
-        className="w-full max-w-[744px] gap-[10px] self-center px-[16px] pt-[8px]"
+        className={`${READING_COLUMN} gap-[10px] px-[16px] ${light ? "pt-[22px]" : "pt-[8px]"}`}
         style={{ paddingBottom: given ?? inset.padding }}
       >
         {over}
         <View
           testID="chat-card"
           onLayout={onLayout}
-          className={`bg-surface-card ${bottomCard} ${ios ? "border-[0.5px] border-line-glass" : ""}`}
-          style={ios ? { boxShadow: overlay } : undefined}
+          className={`bg-surface-card ${bottomCard} ${edge}`}
+          style={shadow}
         >
+          {light && <TabLight />}
           {upper}
-          {upper && children && <View className="mx-[18px] h-[0.5px] bg-line-hair" />}
+          {upper && children && divider && <View className="mx-[18px] h-[0.5px] bg-line-hair" />}
           {problem !== "" && (
             <Text
               accessibilityLiveRegion="polite"
@@ -102,9 +118,11 @@ export function FoldedQuestion({ text }: { readonly text: string }) {
 
 export function JumpToLatest({
   unread = 0,
+  label = "Jump to latest",
   onPress,
 }: {
   readonly unread?: number | undefined;
+  readonly label?: string | undefined;
   readonly onPress: () => void;
 }) {
   const colors = useThemeColors();
@@ -121,7 +139,7 @@ export function JumpToLatest({
       <Pressable
         testID="chat-jump"
         accessibilityRole="button"
-        accessibilityLabel={words || "Jump to latest"}
+        accessibilityLabel={words || label}
         onPress={onPress}
         className={`h-[44px] flex-row items-center justify-center gap-[8px] rounded-full bg-surface-modal active:opacity-70 ${words === "" ? "w-[44px]" : "px-[18px]"}`}
         style={{ boxShadow: overlay }}

@@ -3,7 +3,7 @@
 # Desktop · Add phone (DeskAddPhone)
 
 - Source: [DeskAddPhone.dc.html](../DeskAddPhone.dc.html)
-- Source hash: `sha256:c685269713de04a2`
+- Source hash: `sha256:067e2e8d9b33fac8`
 - Page title: Desktop · Add phone
 - Group: Desktop / Web
 - Preview size: 1440 × 900

@@ -3,6 +3,13 @@ import { MARK_UPDATES_READ_MUTATION, UNDO_MARK_UPDATES_READ_MUTATION } from "./c
 import { readFollowers } from "./server/followers.ts";
 import { handleSetFollowing } from "./server/following.ts";
 import { handleMarkUpdatesRead, handleUndoMarkUpdatesRead } from "./server/updates-reading.ts";
+export {
+  sendDueAlerts,
+  stopWorkspaceAlerts,
+  waitingAlertMigrations,
+  type SendAlert,
+  type WaitingAlert,
+} from "./server/waiting-alerts.ts";
 export { markMentionSummary } from "./server/mention-outbox.ts";
 export { followSubject, forgetFollower } from "./server/followers.ts";
 export {
@@ -10,12 +17,14 @@ export {
   setUpdatesHidden,
   recordTaskChangeNews,
   readUpdates,
+  readSubjectUnread,
   forgetUpdates,
 } from "./server/updates.ts";
 export {
   markAllMentionSummaries,
   publishMentionSummaries,
   type PublishMentionSummaries,
+  type DescribeSubject,
   type MentionSummary,
 } from "./server/mention-summary.ts";
 import type { WorkspaceMutationHandler, WorkspaceSnapshotReader } from "@sigo/workspaces/server";
@@ -44,6 +53,7 @@ import { handleSetCommentThreadResolution } from "./server/comment-thread-resolu
 import type { CommentSubjects, CommentContext } from "./server/subject.ts";
 export { recordCommentMentions } from "./server/comment-mentions.ts";
 export type { CommentSubjects, DocumentComments } from "./server/subject.ts";
+export { getDocumentThread } from "./server/document-thread.ts";
 export { purgeDiscussion, readDiscussion } from "./server/comment-store.ts";
 export { forgetDeletedComments } from "./server/comment-changes.ts";
 export { COMMENT_MIGRATIONS } from "./server/migrations.ts";

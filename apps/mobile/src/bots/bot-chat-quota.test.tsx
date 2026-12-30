@@ -1,5 +1,10 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import type { BotConversationItem, BotModelReadiness } from "@sigo/bots/contract";
+import type { BotConversationItem, BotModelReadiness, NewBotCard } from "@sigo/bots/contract";
+import { newBotCard } from "@sigo/bots/testing";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import type { CodingPlanReadiness } from "@sigo/model-access/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +15,7 @@ import {
   questionCard,
   sampleBot,
   type FakeConversation,
+  botRoutes,
 } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
@@ -34,9 +40,22 @@ vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
-  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
+  // Its sheet stays closed here.
   Sheet: () => null,
 }));
+const computer = vi.hoisted(() => ({ plans: [] as CodingPlanReadiness[] }));
+const target = {
+  snapshots: { readPresence: vi.fn(), readConversation: vi.fn(), readArchivePage: vi.fn() },
+  environmentKey: "env-key",
+  environmentId: "env-mac",
+  rpc: createFakeRpcClient(() => ({
+    environmentId: "env-mac",
+    credentials: [],
+    detectedClis: [],
+    codingPlans: computer.plans,
+    quotaWindows: [],
+  })),
+};
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
 }));
@@ -71,6 +90,7 @@ const { buildLivePreviewRedeemUrl } = await import("./live-preview-sheet.tsx");
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
+  computer.plans = [];
   vi.useRealTimers();
   botDrafts.clearAll();
   live.reset();
@@ -81,27 +101,31 @@ async function open(
   first: Parameters<typeof botConversation>[0],
   props: Partial<Parameters<typeof BotChatScreen>[0]> = {},
 ) {
-  conversation.current = botConversation(first);
+  conversation.current = botConversation({ outsideTarget: target, ...first });
+  const client = createTestQueryClient();
   const chat = (more: typeof props = {}) => (
-    <BotChatScreen
-      service={new URL("https://relay.example")}
-      environmentId="env-mac"
-      environmentName="MacBook Pro"
-      online
-      botId="iris"
-      active
-      now={2_000}
-      onOpenTerminal={vi.fn()}
-      {...props}
-      {...more}
-    />
+    <QueryClientProvider client={client}>
+      <BotChatScreen
+        service={new URL("https://relay.example")}
+        environmentId="env-mac"
+        environmentName="MacBook Pro"
+        online
+        botId="iris"
+        active
+        now={2_000}
+        routes={botRoutes()}
+        onOpenTerminal={vi.fn()}
+        {...props}
+        {...more}
+      />
+    </QueryClientProvider>
   );
   const root = render(chat());
   await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));
   return { root, show: (more: typeof props) => act(() => root.render(chat(more))) };
 }
 
-const reply: BotConversationItem = {
+const reply: Extract<BotConversationItem, { kind: "assistant_message" }> = {
   id: "m1",
   botId: "iris",
   conversationId: "iris",
@@ -313,6 +337,33 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     act(() => root.unmount());
   });
 
+  it("has the light over the card while it asks, and leads on once it is answered here", async () => {
+    const asked = { items: [reply], decisionCards: [approvalCard("card-a")] };
+    const settled = { items: [reply], decisionCards: [] };
+    const next = { name: "Android wrap-up", question: "Move on?", left: 2, onOpen: vi.fn() };
+    const { root, show } = await open({ state: asked }, { next, onHome: vi.fn() });
+    const over = () => [shows(root, "tab-light"), shows(root, "chat-next")];
+    expect(over()).toEqual([true, false]);
+
+    // Answered on another device: nothing here led to it.
+    conversation.current = botConversation({ state: settled });
+    show({});
+    expect(over()).toEqual([false, false]);
+
+    conversation.current = botConversation({ state: asked });
+    show({});
+    await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));
+    await press(root, "Approve");
+    conversation.current = botConversation({ state: settled });
+    show({});
+    expect(over()).toEqual([false, true]);
+
+    type(root, "One more thing");
+    await press(root, "Send");
+    expect(over()).toEqual([false, false]);
+    act(() => root.unmount());
+  });
+
   it("says when an answer was not delivered, and gives its words back", async () => {
     const answerCard = vi.fn(offline);
     const { root } = await open({
@@ -379,6 +430,232 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     });
     await press(root, "Approve");
     expect(textOf(root.container)).toContain(text);
+    act(() => root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
+  it("requires the whole job before Create and sends the owner's changes as a message", async () => {
+    const responsibility = "Read the pull requests. ".repeat(30) + "Never merge.";
+    const card = { ...newBotCard, payload: { ...newBotCard.payload, responsibility } };
+    const { root } = await open({
+      state: { items: [reply, cardItem(card.id)], decisionCards: [card] },
+    });
+    expect(textOf(byTestID(root, "chat-card"))).toContain("Cut here.");
+    expect(textOf(root.container)).not.toContain("Never merge.");
+    expect(byTestID(root, "bot-proposal-create").props.disabled).toBe(true);
+    expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Or say what to change");
+    type(root, "Only on Mondays");
+    await press(root, "Send");
+    expect(conversation.current.sendMessage).toHaveBeenCalledWith("Only on Mondays");
+    expect(conversation.current.answerCard).not.toHaveBeenCalled();
+    await press(root, "Show full text");
+    expect(textOf(root.container)).toContain(responsibility);
+    await press(root, "Create");
+    expect(conversation.current.answerCard).toHaveBeenCalledWith(card.id, 1, {
+      decision: "create",
+      fullTextOpened: true,
+    });
+    act(() => root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), a Bot proposal in the conversation", () => {
+  beforeEach(() => {
+    const clock = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
+    return () => clock.mockRestore();
+  });
+
+  it.each([
+    ["iPhone", undefined, "Starts Weekdays at 17:00"],
+    ["MacBook Pro", undefined, "on MacBook Pro"],
+    ["iPhone", "GitHub", "Needs you to sign in to GitHub"],
+  ] as const)(
+    "opens the created Bot from its line on %s",
+    async (answeredBy, needsSignIn, note) => {
+      const onOpenBot = vi.fn();
+      const card: NewBotCard = {
+        ...newBotCard,
+        status: "answered",
+        answeredBy,
+        answer: {
+          decision: "created",
+          botId: "bot_2",
+          modelId: null,
+          ...(needsSignIn && { needsSignIn }),
+        },
+      };
+      const { root } = await open(
+        {
+          state: { items: [reply, cardItem(card.id)], decisionCards: [card] },
+        },
+        { onOpenBot },
+      );
+      expect(textOf(byTestID(root, "bot-chat-timeline"))).toContain("Created Nova");
+      expect(shows(root, "bot-proposal-card")).toBe(false);
+      await press(root, `Created Nova, ${note}`);
+      expect(onOpenBot).toHaveBeenCalledWith("bot_2");
+      act(() => root.unmount());
+    },
+  );
+});
+
+describe("BotChatScreen (IOSBotChat), choices on a Bot proposal", () => {
+  beforeEach(() => {
+    const clock = vi.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(-480);
+    return () => clock.mockRestore();
+  });
+
+  it("keeps the named plan on Create when that plan is no longer ready", async () => {
+    computer.plans = [
+      {
+        codingPlan: "claude-code",
+        displayName: "Claude Code",
+        readiness: { state: "ready", codingPlan: "claude-code", fix: null, checkedAt: 1 },
+      },
+    ];
+    const card = { ...newBotCard, payload: { ...newBotCard.payload, modelId: "codex" } };
+    const { root } = await open({
+      state: { items: [reply, cardItem(card.id)], decisionCards: [card] },
+    });
+    expect(byTestID(root, "bot-proposal-model").props.options).toEqual([
+      { label: "Claude Code", value: "claude-code" },
+    ]);
+    await press(root, "Create");
+    expect(conversation.current.answerCard).toHaveBeenCalledWith(card.id, 1, {
+      decision: "create",
+      modelId: "codex",
+    });
+    act(() => root.unmount());
+  });
+
+  it("shows the complete grants and uses the model picked from the ready plans", async () => {
+    computer.plans = [
+      {
+        codingPlan: "claude-code",
+        displayName: "Claude Code",
+        readiness: { state: "ready", codingPlan: "claude-code", fix: null, checkedAt: 1 },
+      },
+      {
+        codingPlan: "codex",
+        displayName: "Codex",
+        readiness: { state: "ready", codingPlan: "codex", fix: null, checkedAt: 1 },
+      },
+    ];
+    const card: NewBotCard = {
+      ...newBotCard,
+      payload: {
+        ...newBotCard.payload,
+        outsideText: true,
+        uses: [
+          ...newBotCard.payload.uses,
+          {
+            connectorId: "linear",
+            service: "Linear",
+            account: "Payments",
+            level: "write",
+            signIn: true,
+          },
+        ],
+      },
+    };
+    const { root } = await open({
+      state: { items: [reply, cardItem(card.id)], decisionCards: [card] },
+    });
+    const proposal = byTestID(root, "bot-proposal-card");
+    expect(textOf(proposal)).toContain("had read text from outside Sigo");
+    expect(
+      proposal.queryAll((node) => node.props.accessibilityRole === "header")[0]?.children,
+    ).toEqual(["Create Nova?"]);
+    expect(
+      proposal
+        .queryAll((node) => node.props.accessible === true)
+        .map((node) => node.props.accessibilityLabel),
+    ).toEqual([
+      "Starts: Weekdays at 17:00",
+      "Uses: GitHub Read only",
+      "Uses: Linear Payments Read and write · Sign in after creating",
+      "Skills: PR acceptance",
+      "Computer: MacBook Pro",
+    ]);
+    const picker = byTestID(root, "bot-proposal-model");
+    expect(picker.props.accessibilityLabel).toBe("Model: Claude Code");
+    act(() => picker.props.onSelect("codex"));
+    expect(byTestID(root, "bot-proposal-model").props.accessibilityLabel).toBe("Model: Codex");
+    await press(root, "Create");
+    expect(conversation.current.answerCard).toHaveBeenCalledWith(card.id, 1, {
+      decision: "create",
+      modelId: "codex",
+    });
+    act(() => root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), proposal outcomes", () => {
+  const state = { items: [reply, cardItem(newBotCard.id)], decisionCards: [newBotCard] };
+  it("keeps the proposal after a failed Create, and lets the owner decline it", async () => {
+    const { root } = await open({
+      state,
+      answerCard: vi.fn(
+        async () => ({ ok: false, reason: "invalid_answer", detail: "The disk is full." }) as const,
+      ),
+    });
+    expect(textOf(root.container)).toContain("None is ready");
+    await press(root, "Create");
+    expect(textOf(root.container)).toContain("The disk is full.");
+    await press(root, "Try again");
+    await press(root, "Not now");
+    expect(conversation.current.answerCard).toHaveBeenLastCalledWith(newBotCard.id, 1, {
+      decision: "not_now",
+    });
+    act(() => root.unmount());
+  });
+
+  it("holds both answers during creation and when the computer is offline", async () => {
+    const { root, show } = await open({ state, answeringCardId: newBotCard.id });
+    expect(textOf(root.container)).toContain("Creating");
+    expect(byTestID(root, "bot-proposal-create").props.disabled).toBe(true);
+    show({ online: false });
+    expect(textOf(root.container)).toContain("Computer offline");
+    expect(byTestID(root, "bot-proposal-create").props.disabled).toBe(true);
+    expect(
+      root.container.queryAll((node) => node.props.disabled === true && textOf(node) === "Not now"),
+    ).toHaveLength(1);
+    act(() => root.unmount());
+  });
+
+  it.each([
+    ["superseded", "Changed the proposal of Nova"],
+    ["answered", "Did not create Nova"],
+  ] as const)("shows a %s proposal as text without another action", async (status, words) => {
+    const card: NewBotCard = {
+      ...newBotCard,
+      status,
+      ...(status === "answered" && { answer: { decision: "not_now" } as const }),
+    };
+    const { root } = await open({ state: { ...state, decisionCards: [card] } });
+    expect(textOf(byTestID(root, "bot-chat-timeline"))).toContain(words);
+    expect(shows(root, "bot-proposal-card")).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it("shows the new Bot's first message when the job is already known", async () => {
+    const { root } = await open({
+      state: {
+        bot: sampleBot({ name: "Nova", responsibility: newBotCard.payload.responsibility }),
+        items: [
+          {
+            ...reply,
+            kind: "assistant_message",
+            parts: [
+              { id: "intro", kind: "text", text: "I tell you which pull requests wait for you." },
+            ],
+          },
+        ],
+      },
+    });
+    expect(textOf(root.container)).toContain("I tell you which pull requests wait for you.");
+    expect(textOf(root.container)).not.toContain("What should Nova do?");
     act(() => root.unmount());
   });
 });

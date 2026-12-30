@@ -1,15 +1,17 @@
-// Mobile detail content: Space, Bot, and terminal detail pages for the phone stack and iPad detail column.
-import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
+// Mobile detail content: Bot, terminal and Changes pages for the phone stack and the column of what is open.
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import {
+  sameTerminalReference,
+  type InboxEntry,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
-import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
-import {
-  BotDetailScreenHost,
-  detailPageHeader,
-  SpaceDetailScreenHost,
-} from "./sigo-detail-pages.tsx";
+import { showComputer } from "./inbox/terminals-space-store.ts";
+import { isBotPage, type MobileDetailEntry } from "./mobile-navigation.ts";
+import { BotConversationsScreenHost, BotDetailScreenHost } from "./sigo-detail-pages.tsx";
+import type { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
@@ -21,6 +23,8 @@ const MobileExplainerScreen = lazy(async () => ({
 export interface DetailContentProps {
   readonly entry: MobileDetailEntry;
   readonly isTop: boolean;
+  /** Its terminal is under it, and not only the list. */
+  readonly overTerminal: boolean;
   readonly entryVisible: boolean;
   readonly service: URL | undefined;
   readonly split: boolean;
@@ -32,22 +36,19 @@ export interface DetailContentProps {
   readonly headerHidden: boolean;
   readonly onPopDetail: () => void;
   readonly onGoToInbox: () => void;
-  readonly onGoToSpaces: () => void;
   readonly terminalDetails: {
     readonly openChanges: (title: string, path?: string) => void;
-    readonly openDiff: (path: string) => void;
     readonly selectPane: (
       reference: TerminalReference,
       title: string,
       place?: TerminalPlace,
     ) => void;
   };
+  readonly botPages: ReturnType<typeof useMobileNavigationActions>["botPages"];
+  readonly onOpenBot: (id: string, environmentId: string) => void;
+  /** Opens the agent that waits next. */
+  readonly onNext: (entry: InboxEntry) => void;
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
-  readonly onOpenSpaceTerminal: (
-    reference: TerminalReference,
-    title: string | undefined,
-    place: TerminalPlace | undefined,
-  ) => void;
   readonly onViewing: (
     next: (previous: TerminalReference | undefined) => TerminalReference | undefined,
   ) => void;
@@ -57,6 +58,7 @@ export function DetailContent(props: DetailContentProps) {
   const {
     entry,
     isTop,
+    overTerminal,
     entryVisible,
     service,
     split,
@@ -68,10 +70,10 @@ export function DetailContent(props: DetailContentProps) {
     headerHidden,
     onPopDetail,
     onGoToInbox,
-    onGoToSpaces,
     terminalDetails,
+    botPages,
+    onNext,
     onOpenBotTerminal,
-    onOpenSpaceTerminal,
     onViewing,
   } = props;
 
@@ -83,69 +85,61 @@ export function DetailContent(props: DetailContentProps) {
         <MobileExplainerScreen
           service={explainerService}
           target={entry.target}
-          onBack={split ? onPopDetail : undefined}
           onCloseReview={onPopDetail}
-          openTerminal={(reference) => onOpenSpaceTerminal(reference, undefined, undefined)}
+          openTerminal={(reference) => onOpenBotTerminal(reference)}
         />
       </Suspense>
     ) : null;
   }
-  if (entry.kind === "space") {
+  if (isBotPage(entry)) {
     if (!service) return null;
-    return (
-      <SpaceDetailScreenHost
-        service={service}
-        target={entry.target}
-        active={foregroundActive && entryVisible}
-        networkEpoch={networkEpoch}
-        onBack={onPopDetail}
-        onOpenTerminal={(reference, title, place) => onOpenSpaceTerminal(reference, title, place)}
-      />
-    );
-  }
-  if (entry.kind === "bot") {
-    if (!service) return null;
+    const { ref, key } = entry;
+    const page = {
+      service,
+      environmentId: ref.environmentId,
+      botId: ref.botId,
+      active: foregroundActive && entryVisible,
+      now,
+    };
+    if (entry.kind === "bot-conversations")
+      return (
+        <BotConversationsScreenHost
+          {...page}
+          onOpenMain={onPopDetail}
+          onOpen={(conversation) => botPages.open(ref, conversation)}
+          onNew={() => botPages.open(ref, NEW_BOT_CONVERSATION)}
+        />
+      );
     return (
       <BotDetailScreenHost
-        service={service}
-        environmentId={entry.ref.environmentId}
-        botId={entry.ref.botId}
-        initialOutside={entry.ref.outsideId}
+        {...page}
+        {...(entry.kind === "bot"
+          ? { initialOutside: ref.outsideId, conversationGone: entry.conversationGone }
+          : { conversation: entry.conversation })}
+        routes={{
+          openList: botPages.openList,
+          opened: (conversation) => botPages.opened(key, conversation),
+          moveTo: (conversation) => botPages.moveTo(key, conversation),
+          gone: () => botPages.gone(key),
+          leave: () => botPages.leave(key),
+        }}
         decision={entry.decision}
         botName={entry.name}
-        active={foregroundActive && entryVisible}
-        tablet={split}
-        now={now}
         onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
+        onOpenBot={(id) => props.onOpenBot(id, ref.environmentId)}
         onDeleted={onPopDetail}
+        onHome={split ? undefined : onGoToInbox}
+        onNext={onNext}
       />
     );
   }
   if (entry.kind === "changes") {
-    const header = detailPageHeader(entry);
     return (
-      <>
-        {split && (
-          <PageHeaderDeclaration
-            header={{
-              ...header,
-              left: [
-                {
-                  kind: "button",
-                  icon: "chevron-back",
-                  accessibilityLabel: "Back",
-                  onPress: onPopDetail,
-                },
-              ],
-            }}
-          />
-        )}
-        <TerminalChangesScreen
-          entry={entry}
-          active={foregroundActive && isTop}
-          onFile={terminalDetails.openDiff}
-        />
-      </>
+      <TerminalChangesScreen
+        entry={entry}
+        active={foregroundActive && isTop}
+        onBack={overTerminal ? onPopDetail : undefined}
+      />
     );
   }
   return (
@@ -156,7 +150,6 @@ export function DetailContent(props: DetailContentProps) {
       active={foregroundActive && isTop && !pushPending}
       resume={resume}
       networkEpoch={networkEpoch}
-      fromInbox={entry.fromInbox}
       onViewing={(viewing) =>
         onViewing((previous) =>
           viewing
@@ -170,9 +163,13 @@ export function DetailContent(props: DetailContentProps) {
       headerHidden={headerHidden}
       visible={entryVisible}
       onInbox={onGoToInbox}
-      onSpaces={onGoToSpaces}
+      onSpaces={() => {
+        showComputer(entry.link.environmentId);
+        onGoToInbox();
+      }}
       onOpenChanges={terminalDetails.openChanges}
       onSelectPane={terminalDetails.selectPane}
+      onNext={onNext}
       now={now}
     />
   );

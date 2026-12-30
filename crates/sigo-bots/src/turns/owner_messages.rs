@@ -369,17 +369,22 @@ impl OwnerMessages {
         let text = text.trim();
         let source = chat_source(label, text, None, 4_000)?;
         let answer = serde_json::json!({"kind": "text", "text": sigo_routines::scrub_webhook_tokens(text).0});
-        match self
-            .0
-            .settle_decision(bot_id, card_id, expected_version, answer, label, source)
-            .await
-            .map_err(IntoDomainError::into_domain_error)?
+        match Box::pin(self.0.settle_decision(
+            bot_id,
+            card_id,
+            expected_version,
+            answer,
+            label,
+            source,
+        ))
+        .await
+        .map_err(IntoDomainError::into_domain_error)?
         {
             super::decisions::CardAnswer::Answered { turn, .. } => Ok(turn),
-            super::decisions::CardAnswer::Rejected { reason, .. } => Err(DomainError::new(
+            super::decisions::CardAnswer::Rejected { reason, detail, .. } => Err(DomainError::new(
                 ErrorKind::FailedPrecondition,
                 reason,
-                "Read the current question in Sigo.",
+                detail.unwrap_or_else(|| "Read the current question in Sigo.".to_owned()),
             )),
         }
     }

@@ -51,7 +51,6 @@ const offline = async () => {
 
 const NO_TASKS: readonly LocalTask[] = [];
 
-/** The column of an iPad, which holds the same pages as the sheet of a phone. */
 function open(props: Partial<BotHomeProps> = {}) {
   const queries = createTestQueryClient();
   const place = {
@@ -67,10 +66,9 @@ function open(props: Partial<BotHomeProps> = {}) {
   const onWrite = vi.fn();
   let home: BotHomeController | undefined;
   function Home({ tasks = NO_TASKS, ...more }: Partial<BotHomeProps>) {
-    home = useBotHome(true);
+    home = useBotHome();
     return (
       <BotHome
-        tablet
         home={home}
         now={62_000}
         tasks={tasks}
@@ -245,7 +243,7 @@ describe("BotHome (IOSBotChat), its pages", () => {
     nativeSheetFake.autoSettle = false;
     let home: BotHomeController | undefined;
     function Phone() {
-      home = useBotHome(false);
+      home = useBotHome();
       return (
         <Sheet controller={home.sheet} testID="home">
           {null}

@@ -47,6 +47,7 @@ export function botReadState(
 ): BotConversationsState {
   return {
     ...initialBotConversationsState(read.conversation),
+    conversationList: read.conversationList ?? [],
     conversations: { [read.conversation.bot.ownerConversationId]: read.main },
   };
 }
@@ -59,6 +60,7 @@ export function asBotRead(state: BotConversationsState): BotConversationRead | u
       source: "live",
       conversation,
       main: botConversationContent(state, conversation.bot.ownerConversationId),
+      ...(state.conversationList.length > 0 && { conversationList: state.conversationList }),
     }
   );
 }

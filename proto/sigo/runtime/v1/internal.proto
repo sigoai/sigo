@@ -57,6 +57,7 @@ message StartWorkspaceTaskRequest {
   string terminal_id = 10;
   string conversation_id = 11;
   optional string active_work_id = 12;
+  int64 recovery_generation = 13 [jstype = JS_NUMBER];
 }
 
 message StartWorkspaceTaskResponse {
@@ -73,6 +74,8 @@ message QueueWorkspaceWorkRequest {
   string mutation_id = 4;
   string mutation_type = 5;
   string payload_json = 6;
+  int64 recovery_generation = 7 [jstype = JS_NUMBER];
+  int64 first_attempt_at = 8 [jstype = JS_NUMBER];
 }
 
 message QueueWorkspaceWorkResponse {}
@@ -330,6 +333,9 @@ message RuntimeBotPushAlert {
   uint64 created_at = 14;
   bool resolved = 15;
   optional uint64 expires_at_ms = 16;
+  // The Side conversation that the card is in. Absent when it is in another conversation, which
+  // `card_id` leads to.
+  optional string conversation_id = 17;
 }
 
 message RuntimeBotPushAlertList {

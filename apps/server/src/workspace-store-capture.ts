@@ -1,0 +1,266 @@
+import { parseCollabRoomId } from "@sigo/collab/schema";
+import type { WorkspaceRoomRecord } from "@sigo/workspaces/server";
+import { z } from "zod";
+
+import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
+import { captureRegistry } from "./workspace-grant-repair.ts";
+import { readGrants } from "./workspace-grant-state.ts";
+import { captureRoute, type RecoveryBindings } from "./workspace-recovery.ts";
+
+const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
+const table = z.object({ name: identifier, rows: z.int().nonnegative() });
+export type CaptureRequest = { pointId: string; deadline: number };
+
+// Only a periodic point has a timeout. Never clear an incident fence or an admission.
+// A failed cut is discarded and the scheduler starts a new operation with a fresh id.
+export async function boundedCapture<T>(
+  run: (deadline: number) => Promise<T>,
+  deadline = Date.now() + 1000,
+): Promise<T | null> {
+  if (Date.now() >= deadline) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), deadline - Date.now());
+  });
+  try {
+    const result = await Promise.race([timeout, run(deadline)]);
+    return Date.now() < deadline ? result : null;
+  } catch {
+    return null;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+// Pin SQL rows locally without moving the body through the Worker or relying on ws_changes.
+// One slot per object. A newer point invalidates every outstanding page token atomically.
+function pinTables(storage: DurableObjectStorage, request: CaptureRequest, scope: "ws" | "collab") {
+  const { sql } = storage;
+  const prefix = scope + "_capture_";
+  const index = prefix + "index";
+  return storage.transactionSync(() => {
+    if (Date.now() >= request.deadline) throw new Error("Capture expired");
+    const old = sql
+      .exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB ?", prefix + "row_*")
+      .toArray();
+    for (const row of old) sql.exec("DROP TABLE " + identifier.parse(row.name));
+    sql.exec("DELETE FROM " + index);
+    const source = sql
+      .exec(
+        `SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB '_*' AND name NOT GLOB 'sqlite_*'
+     AND name NOT GLOB 'document_search*' AND name NOT GLOB ? ORDER BY name`,
+        prefix + "*",
+      )
+      .toArray();
+    const tables = source.map((row) => {
+      const name = identifier.parse(row.name);
+      // Empty collections still belong in the manifest. Avoid schema changes for them.
+      const entry = table.parse({
+        name,
+        rows: sql.exec("SELECT count(*) AS n FROM " + name).one().n,
+      });
+      if (entry.rows)
+        sql.exec("CREATE TABLE " + prefix + "row_" + name + " AS SELECT * FROM " + name);
+      sql.exec("INSERT INTO " + index + " VALUES(?,?,?)", request.pointId, name, entry.rows);
+      return entry;
+    });
+    if (Date.now() >= request.deadline) throw new Error("Capture expired");
+    return tables;
+  });
+}
+
+export function readSlice(
+  storage: DurableObjectStorage,
+  scope: "ws" | "collab",
+  pointId: string,
+  name: string,
+  offset: number,
+) {
+  const prefix = scope + "_capture_";
+  const sql = storage.sql;
+  const entry = sql
+    .exec(
+      "SELECT rows FROM " + prefix + "index WHERE point_id=? AND name=?",
+      z.uuid().parse(pointId),
+      identifier.parse(name),
+    )
+    .toArray()[0];
+  if (!entry) throw new Error("Recovery slice unavailable");
+  const start = z.int().nonnegative().parse(offset);
+  if (entry.rows === 0 && start === 0) return [];
+  const page = sql
+    .exec(
+      "SELECT * FROM " + prefix + "row_" + name + " WHERE rowid>? ORDER BY rowid LIMIT 8",
+      start,
+    )
+    .toArray();
+  if (page.length !== Math.min(8, Number(entry.rows) - start))
+    throw new Error("Incomplete recovery slice");
+  return page;
+}
+
+export function pinStore(
+  storage: DurableObjectStorage,
+  request: CaptureRequest,
+  registry: readonly WorkspaceRoomRecord[],
+) {
+  const sql = storage.sql;
+  const entities = sql
+    .exec(`SELECT 'task-description:'||id roomId FROM tasks
+ UNION ALL SELECT 'project-brief:'||id FROM projects
+ UNION ALL SELECT 'document-body:'||id FROM documents ORDER BY roomId`)
+    .toArray()
+    .map((row) => z.string().parse(row.roomId));
+  const known = new Map(registry.map((room) => [room.roomId, room]));
+  const rooms = entities.map((roomId) => {
+    const entry = known.get(roomId);
+    if (!entry) return { roomId, state: "uninitialized" as const };
+    const parsed = parseCollabRoomId(roomId);
+    if (!parsed || entry.entityId !== parsed.entityId || entry.entityType !== parsed.entityType)
+      throw new Error("Room identity mismatch");
+    known.delete(roomId);
+    return {
+      roomId,
+      state: entry.isOpen ? ("open" as const) : ("closed" as const),
+      generation: entry.generation,
+    };
+  });
+  if (known.size) throw new Error("Orphaned Workspace room");
+  return { tables: pinTables(storage, request, "ws"), rooms };
+}
+
+export function pinRoom(storage: DurableObjectStorage, request: CaptureRequest) {
+  const sql = storage.sql;
+  if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name='collab_meta'").toArray().length)
+    return null;
+  const meta = new Map(
+    sql
+      .exec(
+        "SELECT key,value FROM collab_meta WHERE key IN ('seeded','generation','schema_version','prepared_task_edit')",
+      )
+      .toArray()
+      .map((row) => [row.key, row.value]),
+  );
+  if (
+    meta.has("prepared_task_edit") ||
+    sql.exec("SELECT 1 FROM collab_description_conversions WHERE phase='prepared'").toArray().length
+  )
+    throw new Error("Pending room edit");
+  const generation = z.coerce
+    .number()
+    .int()
+    .positive()
+    .parse(meta.get("generation") ?? 1);
+  const schemaVersion = z.coerce
+    .number()
+    .int()
+    .positive()
+    .parse(meta.get("schema_version") ?? 1);
+  const snap = sql.exec("SELECT compacted_seq FROM collab_snapshot WHERE id=1").toArray()[0];
+  const snapshotSeq = z
+    .int()
+    .nonnegative()
+    .parse(snap?.compacted_seq ?? 0);
+  const tail = sql
+    .exec("SELECT count(*) n,min(seq) first,max(seq) last FROM collab_update_log")
+    .one();
+  const issued =
+    sql.exec("SELECT seq FROM sqlite_sequence WHERE name='collab_update_log'").toArray()[0]?.seq ??
+    0;
+  const tailSeq = z
+    .int()
+    .nonnegative()
+    .parse(tail.last ?? snapshotSeq);
+  if (
+    issued !== tailSeq ||
+    (tail.n && tail.first !== snapshotSeq + 1) ||
+    tailSeq - snapshotSeq !== tail.n ||
+    (!snap && !tail.n && (meta.has("seeded") || generation > 1))
+  )
+    throw new Error("Missing room state");
+  sql.exec(
+    "CREATE TABLE IF NOT EXISTS collab_capture_index(point_id TEXT NOT NULL,name TEXT PRIMARY KEY,rows INTEGER NOT NULL)",
+  );
+  return {
+    generation,
+    schemaVersion,
+    snapshotSeq,
+    tailSeq,
+    tables: pinTables(storage, request, "collab"),
+  };
+}
+
+export class MissingSourceRoom extends Error {}
+
+export async function pinRooms(
+  env: RecoveryBindings,
+  bindingId: string,
+  request: CaptureRequest,
+  inventory: ReturnType<typeof pinStore>["rooms"],
+  routed: Set<string>,
+) {
+  return Promise.all(
+    inventory.map(async (room) => {
+      if (room.state === "uninitialized" && !routed.has(room.roomId)) return room;
+      const pinned = await env.COLLAB_ROOM.getByName(
+        bindingId + "/" + room.roomId,
+      ).pinRecoverySlice(request);
+      if (room.state === "uninitialized" && !pinned) return room;
+      if (!pinned) throw new MissingSourceRoom();
+      if (room.generation !== pinned.generation)
+        throw new Error("Incomplete Workspace room registry");
+      return { ...room, ...pinned };
+    }),
+  );
+}
+
+export async function captureUnderBarrier(
+  storage: DurableObjectStorage,
+  env: RecoveryBindings,
+  log: WorkspaceGrantLog,
+  id: string,
+  deadline: number,
+  fence?: { phase: "frozen" | "smoke"; operationId: string },
+) {
+  const route = await captureRoute(storage, env, id, fence);
+  if (!route) return null;
+  const last = await log.latest(id);
+  if (last?.event !== "commit") return null;
+  const grants = await readGrants(env.DB, id);
+  if (!grants || JSON.stringify(grants) !== last.state) return null;
+  const registry = await captureRegistry(env.DB, id);
+  const pointId = crypto.randomUUID();
+  const capturedAt = Date.now();
+  const store = await env.WORKSPACE_STORE.getByName(route.bindingId).pinRecoverySlice(
+    { pointId, deadline },
+    id,
+    grants.rosterVersion - Number(route.phase === "frozen"),
+  );
+  const routed = new Set(
+    storage.sql
+      .exec<{ room: string }>("SELECT room FROM routed_rooms WHERE binding=?", route.bindingId)
+      .toArray()
+      .map((row) => row.room),
+  );
+  if (Date.now() >= deadline) return null;
+  const rooms = await pinRooms(env, route.bindingId, { pointId, deadline }, store.rooms, routed);
+  if (
+    JSON.stringify(await readGrants(env.DB, id)) !== last.state ||
+    JSON.stringify(await captureRoute(storage, env, id, fence)) !== JSON.stringify(route) ||
+    Date.now() >= deadline
+  )
+    return null;
+  return {
+    ...route,
+    format: 1 as const,
+    tables: store.tables,
+    rooms,
+    pointId,
+    capturedAt,
+    grantHash: last.hash,
+    rosterVersion: grants.rosterVersion,
+    version: grants.version,
+    grants,
+    registry,
+  };
+}

@@ -1,11 +1,10 @@
-import { isOutsideTarget, type SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
-// UI-decoupled mobile navigation stack (SIGO-615): Root Tabs (Inbox / Bots / Spaces) with
-// pushed Bot, Space, terminal, and Changes detail screens.
+// UI-decoupled mobile navigation stack (SIGO-615): the tabs (Terminals / Bots / Tasks, and Search on iOS) with
+// pushed Bot, terminal, and Changes detail screens.
 // Each detail entry carries a stable `key` so native ScreenStack Push/Pop transitions (SIGO-616)
 // can render `state.stack` directly without reshaping state.
 
@@ -16,12 +15,26 @@ export interface MobileBotDetail {
   readonly decision?: string | undefined;
   /** What a notification calls the Bot, for the page before the Bot is read. */
   readonly name?: string | undefined;
+  /** The conversation that this page took the place of no longer exists, and the page says so. */
+  readonly conversationGone?: boolean | undefined;
 }
 
-export interface MobileSpaceDetail {
-  readonly kind: "space";
+/** The list of a Bot's conversations with its owner, above its Main conversation (rule T23). */
+export interface MobileBotConversationsDetail {
+  readonly kind: "bot-conversations";
   readonly key: string;
-  readonly target: SpacePageTarget;
+  readonly ref: SelectedBotRef;
+}
+
+/** One Side conversation of a Bot, or `New conversation` before its first message. */
+export interface MobileBotConversationDetail {
+  readonly kind: "bot-conversation";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
+  readonly decision?: string | undefined;
+  readonly name?: string | undefined;
 }
 
 export interface MobileTerminalDetail {
@@ -30,7 +43,6 @@ export interface MobileTerminalDetail {
   readonly link: TerminalLink;
   readonly title: string | undefined;
   readonly place: TerminalPlace | undefined;
-  readonly fromInbox: boolean;
 }
 
 export interface MobileChangesDetail {
@@ -45,9 +57,14 @@ export type MobileExplainerDetail =
   | { readonly kind: "explainer"; readonly key: string; readonly target: MobileExplainerTarget }
   | { readonly kind: "explainer-list"; readonly key: string; readonly target?: undefined };
 
-export type MobileDetailEntry =
+/** Every page of a Bot. */
+export type MobileBotPage =
   | MobileBotDetail
-  | MobileSpaceDetail
+  | MobileBotConversationsDetail
+  | MobileBotConversationDetail;
+
+export type MobileDetailEntry =
+  | MobileBotPage
   | MobileTerminalDetail
   | MobileChangesDetail
   | MobileExplainerDetail;
@@ -57,10 +74,8 @@ export interface MobileNavigationState {
   readonly stack: readonly MobileDetailEntry[];
 }
 
-export interface OpenTerminalFromHomeInput {
+export interface OpenTerminalInput {
   readonly link: TerminalLink;
-  readonly fromInbox: boolean;
-  readonly originTab?: HomeTab | undefined;
   readonly title?: string | undefined;
   readonly place?: TerminalPlace | undefined;
 }
@@ -71,53 +86,34 @@ export interface OpenBotInput {
   readonly name?: string | undefined;
 }
 
-export interface OpenTerminalFromBotInput {
-  readonly link: TerminalLink;
-  readonly title?: string | undefined;
-  readonly place?: TerminalPlace | undefined;
+export interface OpenBotConversationInput extends OpenBotInput {
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
 }
 
 let nextDetailKey = 0;
 
-function allocateDetailKey(
-  prefix: "bot" | "space" | "terminal" | "explainer",
+export function allocateDetailKey(
+  prefix: "bot" | "bot-conversations" | "bot-conversation" | "terminal" | "changes" | "explainer",
   identity: string,
 ): string {
   nextDetailKey += 1;
   return `${prefix}:${nextDetailKey}:${identity}`;
 }
 
-function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
+export function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
 }
 
-function sameSpaceTarget(a: SpacePageTarget, b: SpacePageTarget): boolean {
-  if (a.environmentId !== b.environmentId) return false;
-  if (isOutsideTarget(a) || isOutsideTarget(b)) return isOutsideTarget(a) && isOutsideTarget(b);
-  return a.coreId === b.coreId && a.spaceId === b.spaceId;
+export function isBotPage(entry: MobileDetailEntry | undefined): entry is MobileBotPage {
+  return (
+    entry?.kind === "bot" ||
+    entry?.kind === "bot-conversations" ||
+    entry?.kind === "bot-conversation"
+  );
 }
 
-function spaceEntry(
-  existing: MobileSpaceDetail | undefined,
-  target: SpacePageTarget,
-): MobileSpaceDetail {
-  const key =
-    existing && sameSpaceTarget(existing.target, target)
-      ? existing.key
-      : allocateDetailKey(
-          "space",
-          isOutsideTarget(target)
-            ? `${target.environmentId}:outside`
-            : `${target.environmentId}:${target.coreId}:${target.spaceId}`,
-        );
-  return {
-    kind: "space",
-    key,
-    target,
-  };
-}
-
-function botEntry(
+export function botEntry(
   existing: MobileBotDetail | undefined,
   { ref, name, decision }: OpenBotInput,
 ): MobileBotDetail {
@@ -137,7 +133,6 @@ function botEntry(
 function terminalEntry(
   existing: MobileTerminalDetail | undefined,
   link: TerminalLink,
-  fromInbox: boolean,
   title: string | undefined,
   place: TerminalPlace | undefined,
 ): MobileTerminalDetail {
@@ -152,7 +147,6 @@ function terminalEntry(
     link: stableLink,
     title,
     place,
-    fromInbox,
   };
 }
 
@@ -166,17 +160,13 @@ function singleBotDetail(state: MobileNavigationState): MobileBotDetail | undefi
   return state.stack.length === 1 && state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
 }
 
-function singleSpaceDetail(state: MobileNavigationState): MobileSpaceDetail | undefined {
-  return state.stack.length === 1 && state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
-}
-
 export function initialMobileNavigation(
   destination: MobileDestination | undefined,
 ): MobileNavigationState {
   if (destination?.kind === "terminal") {
     return {
       tab: "inbox",
-      stack: [terminalEntry(undefined, destination.link, false, undefined, undefined)],
+      stack: [terminalEntry(undefined, destination.link, undefined, undefined)],
     };
   }
   if (destination?.kind === "lost_connector_sign_in") return { tab: "bots", stack: [] };
@@ -203,10 +193,6 @@ export function topMobileDetail(state: MobileNavigationState): MobileDetailEntry
   return state.stack.at(-1);
 }
 
-export function hasMobileDetail(state: MobileNavigationState): boolean {
-  return state.stack.length > 0;
-}
-
 export function selectMobileTab(state: MobileNavigationState, tab: HomeTab): MobileNavigationState {
   if (state.tab === tab) return state;
   return { ...state, tab };
@@ -214,17 +200,11 @@ export function selectMobileTab(state: MobileNavigationState, tab: HomeTab): Mob
 
 export function openTerminalFromHome(
   state: MobileNavigationState,
-  input: OpenTerminalFromHomeInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
-  const entry = terminalEntry(
-    singleTerminalDetail(state),
-    input.link,
-    input.fromInbox,
-    input.title,
-    input.place,
-  );
+  const entry = terminalEntry(singleTerminalDetail(state), input.link, input.title, input.place);
   return {
-    tab: input.originTab ?? state.tab,
+    tab: state.tab,
     stack: [entry],
   };
 }
@@ -239,59 +219,41 @@ export function openBotFromHome(
   };
 }
 
-export function openSpaceFromHome(
+/** Back from a created Bot returns to the conversation that proposed it. */
+export function openBotFromBot(
   state: MobileNavigationState,
-  target: SpacePageTarget,
+  input: OpenBotInput,
 ): MobileNavigationState {
-  return {
-    tab: "spaces",
-    stack: [spaceEntry(singleSpaceDetail(state), target)],
-  };
+  const current = topMobileDetail(state);
+  if (current?.kind !== "bot") return state;
+  if (sameBotRef(current.ref, input.ref)) return state;
+  return { ...state, stack: [...state.stack, botEntry(undefined, input)] };
 }
 
-export function openTerminalFromSpace(
+/** The changed files of a Space, followed through one of its terminals. */
+export function openChangesFromHome(
   state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
+  link: TerminalLink,
+  title: string,
 ): MobileNavigationState {
-  const space = state.stack[0]?.kind === "space" ? state.stack[0] : undefined;
-  const existingTerminal = space
-    ? state.stack[1]?.kind === "terminal"
-      ? state.stack[1]
-      : undefined
-    : singleTerminalDetail(state);
-  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
-  if (space) {
-    return {
-      tab: state.tab,
-      stack: [space, entry],
-    };
-  }
   return {
     tab: state.tab,
-    stack: [entry],
+    stack: [{ kind: "changes", key: allocateDetailKey("changes", link.href), link, title }],
   };
 }
 
+/** Any page of a Bot stays under the terminal that it opens. */
 export function openTerminalFromBot(
   state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
-  const bot = state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
-  const existingTerminal = bot
-    ? state.stack[1]?.kind === "terminal"
-      ? state.stack[1]
-      : undefined
-    : singleTerminalDetail(state);
-  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
-  if (bot) {
-    return {
-      tab: state.tab,
-      stack: [bot, entry],
-    };
-  }
+  const top = topMobileDetail(state);
+  const existingTerminal = top?.kind === "terminal" ? top : undefined;
+  const stack = existingTerminal ? state.stack.slice(0, -1) : state.stack;
+  const entry = terminalEntry(existingTerminal, input.link, input.title, input.place);
   return {
     tab: state.tab,
-    stack: [entry],
+    stack: isBotPage(stack.at(-1)) ? [...stack, entry] : [entry],
   };
 }
 
@@ -303,9 +265,11 @@ export function popMobileNavigation(state: MobileNavigationState): MobileNavigat
   };
 }
 
+/** `path`: the file to show first. */
 export function openTerminalChanges(
   state: MobileNavigationState,
   title: string,
+  path?: string,
 ): MobileNavigationState {
   const terminal = topMobileDetail(state);
   if (terminal?.kind !== "terminal") return state;
@@ -313,27 +277,21 @@ export function openTerminalChanges(
     ...state,
     stack: [
       ...state.stack,
-      { kind: "changes", key: `${terminal.key}:changes`, link: terminal.link, title },
+      {
+        kind: "changes",
+        key: `${terminal.key}:changes`,
+        link: terminal.link,
+        title,
+        ...(path !== undefined && { path }),
+      },
     ],
   };
-}
-
-export function openTerminalDiff(
-  state: MobileNavigationState,
-  path: string,
-): MobileNavigationState {
-  const changes = topMobileDetail(state);
-  if (changes?.kind !== "changes") return state;
-  const stack = changes.path === undefined ? state.stack : state.stack.slice(0, -1);
-  const list = stack.at(-1);
-  if (list?.kind !== "changes") return state;
-  return { ...state, stack: [...stack, { ...list, key: `${list.key}:file`, path }] };
 }
 
 /** Select another pane without replacing the page that led to the current terminal. */
 export function switchTerminalPane(
   state: MobileNavigationState,
-  input: OpenTerminalFromBotInput,
+  input: OpenTerminalInput,
 ): MobileNavigationState {
   const terminal = topMobileDetail(state);
   if (terminal?.kind !== "terminal") return state;
@@ -341,17 +299,17 @@ export function switchTerminalPane(
     ...state,
     stack: [
       ...state.stack.slice(0, -1),
-      terminalEntry(terminal, input.link, false, input.title, input.place),
+      terminalEntry(terminal, input.link, input.title, input.place),
     ],
   };
 }
 
-/** Reset detail stack to a terminal deep link with Inbox as the pop root. */
+/** Reset detail stack to a terminal deep link with Terminals as the pop root. */
 export function openTerminalDeepLink(
   state: MobileNavigationState,
   link: TerminalLink,
 ): MobileNavigationState {
-  const entry = terminalEntry(singleTerminalDetail(state), link, false, undefined, undefined);
+  const entry = terminalEntry(singleTerminalDetail(state), link, undefined, undefined);
   return {
     tab: "inbox",
     stack: [entry],
@@ -369,7 +327,7 @@ export function openBotFromPush(
   };
 }
 
-/** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
+/** Clear the detail stack and switch to the target root tab (e.g. the banner "Back to Terminals", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
   tab: HomeTab,
@@ -400,15 +358,14 @@ export function clearMobileNavigationService(state: MobileNavigationState): Mobi
   return { tab: "inbox", stack: [] };
 }
 
-/** Remove Bot and Space detail screens for a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
+/** Remove the Bot and Changes screens of a revoked Environment while leaving TerminalScreen mounted to display its refusal UI. */
 export function clearMobileNavigationEnvironment(
   state: MobileNavigationState,
   environmentId: string,
 ): MobileNavigationState {
   const next = state.stack.filter(
     (entry) =>
-      !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
-      !(entry.kind === "space" && entry.target.environmentId === environmentId) &&
+      !(isBotPage(entry) && entry.ref.environmentId === environmentId) &&
       !(entry.kind === "changes" && entry.link.environmentId === environmentId),
   );
   if (next.length === state.stack.length) return state;
@@ -419,9 +376,10 @@ export function clearMobileNavigationEnvironment(
 }
 
 const ROOT_TITLE: Record<HomeTab, string> = {
-  inbox: "Inbox",
+  inbox: "Terminals",
   bots: "Bots",
-  spaces: "Spaces",
+  tasks: "Tasks",
+  search: "Search",
 };
 
 /** Title of the root tab page; native stacks use it as the system back title of the first pushed detail. */

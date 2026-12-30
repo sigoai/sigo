@@ -20,7 +20,7 @@ body{margin:0}
   <dc-import name="PhoneTerminals" theme="{{theme}}" platform="ios" state="{{state}}" scroll="{{scroll}}" hint-size="390px,844px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["open","idleOpen","calm","people","mentions","space","spaceMenu","spaceEmpty","outside","offline","spaceOffline","noConnection","loading","waitingLong","empty","menu","swiped","answered","invitation","accessRequest","explainerRequest","askNotify","long"],"default":"open"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';

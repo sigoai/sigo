@@ -170,6 +170,18 @@ impl RoutinesPort for SignedWebhookRoutine {
         Box::pin(async move { unreachable!("no proposal is made") })
     }
 
+    fn insert_bot_proposal_tx(
+        &self,
+        _: &rusqlite::Transaction<'_>,
+        _: &BotId,
+        _: RoutineTrigger,
+        _: &str,
+        _: &str,
+        _: i64,
+    ) -> Result<(), StoreError> {
+        unreachable!("snapshot fixture")
+    }
+
     fn import_migration_routines_tx(
         &self,
         tx: &Connection,

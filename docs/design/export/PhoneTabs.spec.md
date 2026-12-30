@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, tab=terminals / bots / tasks, side=false | ios | not-started | 0 |
-| platform=android, tab=terminals / bots / tasks, side=false | android | not-started | 0 |
+| platform=ios, tab=terminals / bots / tasks, side=false | ios | partial | 0 |
+| platform=android, tab=terminals / bots / tasks, side=false | android | partial | 0 |
 | platform=ios, tab=terminals / bots / tasks, side=true | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render PhoneTabs` into `docs/design/export/PhoneTabs/`, 2×, not committed):

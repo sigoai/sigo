@@ -105,7 +105,8 @@ export function BotChatTop(props: BotChatTopProps) {
         ]}
       />
     );
-  if (ask) return <Ask key={ask.key} {...props} ask={ask} />;
+  if (ask && !(props.proposal && ask.from === "bot" && ask.card.kind === "new_bot"))
+    return <Ask key={ask.key} {...props} ask={ask} />;
   if (props.proposal) return <LendProposalCard {...props.proposal} />;
   if (block === "offline") {
     const waits = props.offlineQueuedCount;

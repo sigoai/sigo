@@ -114,7 +114,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
     values: family("modal"),
   },
   "surface-sidebar": {
-    usage: "Sidebar surface (desktop panel, iPad sidebar).",
+    usage: "Sidebar surface (desktop panel).",
     values: modes(
       [WEB.dark.sidebar, WEB.light.sidebar],
       [IOS.dark.sidebar, IOS.light.sidebar],
@@ -194,9 +194,8 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
     values: same(ref("line")),
   },
   "fill-selected": {
-    usage:
-      "Neutral selected-row fill (desktop, iPhone). The iPad sidebar selection uses accent-dim instead.",
-    avoid: "Not for the iPad sidebar selection (accent-dim) or for hover (fill-hover).",
+    usage: "Neutral selected-row fill, and the row that is open beside the list on a wide screen.",
+    avoid: "Not for hover (fill-hover).",
     values: modes(
       [WEB.dark.selected, WEB.light.selected],
       [IOS.dark.selected, IOS.light.selected],
@@ -237,7 +236,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   },
   accent: {
     usage:
-      "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status.",
+      "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status.",
     avoid:
       "Not for agent status (use status-*) or destructive actions (use danger). It has no hue, so a link also needs an underline and a selected state also needs a fill or weight.",
     values: family("accent"),
@@ -260,7 +259,7 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
     contrast: { on: ["accent"], role: "text" },
   },
   "accent-dim": {
-    usage: "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container.",
+    usage: "Accent tinted fill: selected chip, Android primary-container.",
     values: family("accentDim"),
   },
   "fg-on-accent-dim": {

@@ -1,0 +1,137 @@
+// Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
+import type { BotSummary } from "@sigo/bots/contract";
+import { useRef, useState } from "react";
+import { View, type TextInputInstance } from "react-native";
+
+import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
+import {
+  useVoiceDictation,
+  type VoiceDictationBackend,
+} from "../../../dictation/voice-dictation.ts";
+import { AgentMark, BotAvatar, PageTitle } from "../../../ui/index.ts";
+import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
+import { FIXED_NOW, noop } from "../fixtures.ts";
+import type { GalleryEntry } from "../gallery-types.ts";
+import { GALLERY_BOT_GUARDRAIL } from "./chat-fixtures.tsx";
+import { galleryBot } from "./feature-bots-fixtures.ts";
+
+const IRIS: BotSummary = galleryBot("Iris", 1, { runtime: "cloud" });
+
+const MICROPHONE: VoiceDictationBackend = {
+  isAvailable: () => true,
+  start: () => Promise.resolve(),
+  stop: () => Promise.resolve("Wait for the release"),
+  cancel: () => Promise.resolve(),
+};
+
+const TOP = {
+  bot: IRIS,
+  target: undefined,
+  proposal: undefined,
+  askProblem: undefined,
+  busy: false,
+  block: undefined,
+  live: true,
+  offline: false,
+  environmentName: "Cloud computer",
+  queuedEvents: 0,
+  resetTimeLabel: undefined,
+  modelReadiness: undefined,
+  signingIn: false,
+  connectorCards: { render: () => <View />, sheet: <View /> },
+  now: FIXED_NOW,
+  hasTerminal: () => false,
+  onAnswer: noop,
+  onOpenTerminal: noop,
+  onOpenSettings: noop,
+  onOpenModel: noop,
+  onOpenOutside: noop,
+  onSignIn: noop,
+  onResume: noop,
+  onViewPlans: undefined,
+  onMoveBackToLocal: undefined,
+  onMoveToCloud: undefined,
+} satisfies BotChatComposerProps["top"];
+
+const ASKS = [
+  { key: "ask", since: FIXED_NOW, from: "bot", card: GALLERY_BOT_GUARDRAIL },
+] satisfies BotChatComposerProps["asks"];
+
+const STATES: Readonly<
+  Record<string, Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>>
+> = {
+  first: {},
+  guardrail: { asks: ASKS },
+  typing: { draft: "Keep the old page for tests" },
+  working: { onStop: noop },
+  next: {
+    after: (
+      <AfterAnswer
+        next={{
+          name: "Fix the login test",
+          question: "Run this command?",
+          left: 2,
+          mark: <AgentMark agent="claude" size={30} />,
+          onOpen: noop,
+        }}
+        onHome={noop}
+      />
+    ),
+  },
+};
+
+const NO_ASKS: BotChatComposerProps["asks"] = [];
+
+function Bottom({
+  asks = NO_ASKS,
+  draft: first = "",
+  onStop,
+  after,
+}: Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>) {
+  const [draft, setDraft] = useState(first);
+  const input = useRef<TextInputInstance>(null);
+  const voice = useVoiceDictation({ backend: MICROPHONE, onTranscript: setDraft });
+  return (
+    <BotChatComposer
+      botName="Iris"
+      top={TOP}
+      asks={asks}
+      tasks={{ answer: () => undefined, outcomeOf: () => ({ state: "arrived" }) }}
+      inputRef={input}
+      draft={draft}
+      onDraftChange={setDraft}
+      changesTo={undefined}
+      onChangesTo={noop}
+      onSend={noop}
+      onReplyCard={noop}
+      sending={false}
+      onStop={onStop}
+      stopping={false}
+      voice={voice}
+      connecting={false}
+      problem={undefined}
+      freshNotice={null}
+      onJump={undefined}
+      after={after}
+    />
+  );
+}
+
+export const botChatGalleryEntry: GalleryEntry = {
+  component: "BotChatComposer",
+  states: Object.entries(STATES).map(([state, props]) => ({
+    label: `state=${state}`,
+    render: () => (
+      <View className="gap-[24px] pt-[40px]">
+        <View className="px-[20px]">
+          <PageTitle
+            mark={<BotAvatar seed={IRIS.avatar.seed} tone={IRIS.avatar.tone} size="bar" />}
+            title="Iris"
+            subtitle="Cloud computer"
+          />
+        </View>
+        <Bottom {...props} />
+      </View>
+    ),
+  })),
+};

@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0236 Settings on the phone have the pages of Desktop, and on a wide screen its window
 
-> 2026-12-29. The owner asked for another pass over the settings of [0234](./0234-the-phone-starts-with-terminals.md), iPad and iPhone Duo included. The layout was drawn by the agent and confirmed by the owner the same day. No app code yet. Boards: [`IOSSettings`](../IOSSettings.dc.html), [`IOSModels`](../IOSModels.dc.html), and the state `settings` of [`IPadSplit`](../IPadSplit.dc.html), [`IPadPortrait`](../IPadPortrait.dc.html), [`DuoOpen`](../DuoOpen.dc.html) and [`DuoClosed`](../DuoClosed.dc.html).
+> 2026-12-29. The owner asked for another pass over the settings of [0234](./0234-the-phone-starts-with-terminals.md), iPad and iPhone Duo included. The layout was drawn by the agent and confirmed by the owner the same day. Built on 2026-12-29, without the list of devices. Boards: [`IOSSettings`](../IOSSettings.dc.html), [`IOSModels`](../IOSModels.dc.html), and the state `settings` of [`IPadSplit`](../IPadSplit.dc.html), [`IPadPortrait`](../IPadPortrait.dc.html), [`DuoOpen`](../DuoOpen.dc.html) and [`DuoClosed`](../DuoClosed.dc.html).
 
 ## Background
 

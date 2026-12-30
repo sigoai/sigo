@@ -2,7 +2,11 @@
 import { fromBase64, toBase64 } from "lib0/buffer";
 import * as Y from "yjs";
 
-import { computeDeleteSetDigest, hasMissingServerStructs } from "./offline-sync-digest.ts";
+import {
+  collabStateDigest,
+  computeDeleteSetDigest,
+  hasMissingServerStructs,
+} from "./offline-sync-digest.ts";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "./room-support.ts";
 import {
   COLLAB_SCHEMA_VERSION,
@@ -65,6 +69,17 @@ export async function syncOfflineRoomState(
   const parsed = collabRoomSyncRequestSchema.safeParse(rawInput);
   if (!parsed.success) {
     return { ok: false, code: "invalid_request", message: "Invalid offline sync request." };
+  }
+  const { reapply } = parsed.data;
+  if (
+    (parsed.data.accountId !== undefined && parsed.data.accountId !== accountId) ||
+    (reapply && (!parsed.data.update || !parsed.data.generation || !parsed.data.accountId))
+  ) {
+    return {
+      ok: false,
+      code: "invalid_request",
+      message: "Reopen the room with your current Account.",
+    };
   }
   const identity = host.resolveIdentity();
   if (!identity || host.isPurged()) {
@@ -163,8 +178,31 @@ export async function syncOfflineRoomState(
           message: "Description edits cannot sync yet.",
         };
       }
+      if (reapply) {
+        const reviewed = Y.encodeStateAsUpdate(liveDoc);
+        const digest = await collabStateDigest(reviewed);
+        const current = await host.admitMember(identity, accountId);
+        if (!current.allowed || host.isPurged())
+          return { ok: false, code: "not_found", message: "Room not found." };
+        if (current.role === "guest")
+          return { ok: false, code: "read_only", message: "Guests cannot edit this body." };
+        if (
+          host.collabStorage.hasReappliedDraft(accountId, reapply.draftDigest) ||
+          host.currentGeneration() !== clientGeneration ||
+          host.getDocument() !== liveDoc ||
+          digest !== reapply.expectedDigest ||
+          toBase64(reviewed) !== toBase64(Y.encodeStateAsUpdate(liveDoc))
+        ) {
+          return {
+            ok: false,
+            code: "invalid_request",
+            message: "The room changed. Review the draft again.",
+          };
+        }
+      }
       const now = host.now();
       host.collabStorage.appendUpdate({
+        ...(reapply && { reapply }),
         update: checked.normalizedUpdate,
         actorAccountId: accountId,
         ...(admission.displayName !== undefined && { actorName: admission.displayName }),

@@ -11,7 +11,7 @@ import { taskRowSchema, TASKS_COLLECTION, type TaskRow } from "../contract.ts";
 import { tasksCollectionDescriptor } from "./task-collections.ts";
 
 /** Answers the oRPC `sync` request with `events`, as a Service speaking another contract would. */
-function syncSocket(events: readonly unknown[]): WorkspaceSyncWebSocket {
+function syncSocket(events: readonly object[]): WorkspaceSyncWebSocket {
   const socket = new EventTarget();
   let readyState = 1;
   return Object.assign(socket, {
@@ -24,7 +24,10 @@ function syncSocket(events: readonly unknown[]): WorkspaceSyncWebSocket {
         socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(body) }));
       queueMicrotask(() => {
         reply({ i, p: { s: 200, h: { "content-type": "text/event-stream" } } });
-        for (const json of events) reply({ i, t: 3, p: { e: "message", d: { json } } });
+        for (const event of events) {
+          const json = { ...event, recoveryGeneration: 1 };
+          reply({ i, t: 3, p: { e: "message", d: { json } } });
+        }
       });
     },
     close() {
@@ -76,6 +79,7 @@ function open(
     indexedDB: null,
     broadcastChannel: null,
     autoReconnect: false,
+    fetch: async () => Response.json({ version: 1, phase: "open", recoveryGeneration: 1 }),
     connectWebSocket: async () => syncSocket(snapshot(items)),
     onProtocolError,
   });

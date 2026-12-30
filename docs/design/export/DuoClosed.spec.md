@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=terminals / question / terminal / bots / tasks / compose / settings | ios | not-started | 0 |
+| state=terminals / question / terminal / bots / tasks / compose / settings | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render DuoClosed` into `docs/design/export/DuoClosed/`, 2×, not committed):
 

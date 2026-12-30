@@ -1,4 +1,7 @@
-use crate::{host_service::HostService, login_item::LoginItemSnapshot};
+use crate::{
+    host_service::{CommandIssue, HostService},
+    login_item::LoginItemSnapshot,
+};
 use sigo_environment_client::{
     CoreHealthKind, CoreHealthSnapshot, CorePowerStatus, CoreStateSnapshot, DegradedCapabilityInfo,
     EnvironmentConnectionSnapshot,
@@ -15,6 +18,7 @@ pub struct Surface {
 pub struct Snapshot {
     pub surface: Surface,
     pub service: HostService,
+    pub command_issue: CommandIssue,
     pub action_error: String,
     pub action_in_flight: bool,
     pub daemon_pid: u64,
@@ -44,6 +48,7 @@ impl Snapshot {
         Self {
             surface,
             service: HostService::Loading,
+            command_issue: CommandIssue::None,
             action_error: String::new(),
             action_in_flight: false,
             daemon_pid: 0,

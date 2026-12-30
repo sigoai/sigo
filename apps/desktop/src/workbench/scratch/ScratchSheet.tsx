@@ -58,8 +58,8 @@ export function ScratchSheet(props: ScratchSheetProps) {
               tooltip={<Tooltip>Drag to resize</Tooltip>}
               class="absolute top-0 left-0 right-0 z-20 h-[8px] items-center justify-center bg-surface-modal"
               style={model.handleStyle()}
+              pan={{ y: model.panY }}
               onPanStart={model.handlePanStart}
-              onMouseMove={model.handleMouseMove}
               onPanEnd={model.handlePanEnd}
               onMouseEnter={() => model.handleHovered.set(true)}
               onMouseLeave={() => model.handleHovered.set(false)}

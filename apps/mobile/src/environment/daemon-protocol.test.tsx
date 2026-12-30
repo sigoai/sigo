@@ -59,11 +59,6 @@ vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => ({ id: "relay:https://example.test|env-1" }),
 }));
 
-vi.mock("../account/computer-tree-rows.tsx", () => ({
-  OutsideTreeRow: "OutsideTreeRow",
-  SpaceTreeRow: "SpaceTreeRow",
-}));
-
 vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");
   return {
@@ -110,13 +105,13 @@ describe("mobile Protobuf daemon protocol", () => {
   it("negotiates hello over local mux cleanly", async () => {
     const pair = await openProtoMuxPair((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => ({
-        protocolVersion: 10,
+        protocolVersion: 11,
         appVersion: "2.0.0",
         features: [],
         daemon: {
           environmentId: "env-mobile",
           appVersion: "2.0.0",
-          protocolVersions: [10],
+          protocolVersions: [11],
           features: [],
           pid: 888,
           startedAtMs: 1_790_000_000_000,
@@ -129,7 +124,7 @@ describe("mobile Protobuf daemon protocol", () => {
     try {
       await expect(
         negotiateMobileDaemonHello(pair.clientSession, AbortSignal.timeout(5_000)),
-      ).resolves.toEqual({ kind: "compatible", protocolVersion: 10, features: [] });
+      ).resolves.toEqual({ kind: "compatible", protocolVersion: 11, features: [] });
     } finally {
       pair.close();
     }

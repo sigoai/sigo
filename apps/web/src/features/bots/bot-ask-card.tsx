@@ -6,6 +6,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
 import { ConnectorCardInChat } from "../connectors/connector-card-in-chat.tsx";
 import { AutomationCardBody } from "../routines/automation-card-body.tsx";
+import { BotProposalInChat } from "./bot-proposal-in-chat.tsx";
 
 /** What a Bot itself asks: open at the bottom of its conversation, and one line in the text once it is settled. */
 export function BotAskCard({
@@ -35,6 +36,19 @@ export function BotAskCard({
 }) {
   const now = useNow();
   const when = formatBotRelativeTime(card.settledAt ?? card.createdAt, now);
+  if (card.kind === "new_bot")
+    return (
+      <BotProposalInChat
+        card={card}
+        environmentId={environmentId}
+        botName={bot.name}
+        device={THIS_DEVICE}
+        pending={pending}
+        offline={offlineComputer !== undefined}
+        problem={problem}
+        onAnswer={onAnswer}
+      />
+    );
   if (card.kind === "connector")
     return (
       <ConnectorCardInChat

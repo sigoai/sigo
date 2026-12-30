@@ -32,6 +32,30 @@ export interface BotConversationListView {
   readonly notRead: number;
 }
 
+const DAY = 86_400_000;
+const DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+/** `now`, `26m`, `2h`, `1d`, and from a week on the day: `Dec 18`. */
+export function conversationTime(at: number, now: number): string {
+  const ago = Math.max(0, now - at);
+  if (ago < 60_000) return "now";
+  if (ago < 3_600_000) return `${Math.floor(ago / 60_000)}m`;
+  if (ago < DAY) return `${Math.floor(ago / 3_600_000)}h`;
+  if (ago < 7 * DAY) return `${Math.floor(ago / DAY)}d`;
+  return DATE.format(at);
+}
+
+const MARK_NAMES = { needs: "Needs you", working: "Working", unread: "Not read" } as const;
+
+/** What a screen reader hears for a row: its name, how its newest message begins, and its one mark. */
+export function conversationRowLabel(
+  { name, preview, mark }: BotConversationRow,
+  archived: boolean,
+): string {
+  const state = mark ? MARK_NAMES[mark] : archived ? "Archived" : undefined;
+  return [name, preview, state].filter(Boolean).join(". ");
+}
+
 /** The list of a Bot's conversations as Bot home shows it. `list` is in the order of the list. */
 export function botConversationListView(
   list: readonly BotConversationSummary[],

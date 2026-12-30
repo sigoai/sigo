@@ -23,6 +23,8 @@ export interface TerminalSurface {
   focusObservedInput(): Promise<boolean>;
   /** Puts it away again. */
   blurObservedInput(): Promise<void>;
+  /** Leaves the history for the last line (iOS). */
+  scrollToEnd?(): Promise<void>;
 }
 
 export const nativeResizeTimeoutMs = 5000;
@@ -168,11 +170,16 @@ export const NativeTerminal = requireNativeView<{
   ref: Ref<TerminalSurface>;
   onResize: (event: { nativeEvent: GridMetrics }) => void;
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
-  onInput: (event: { nativeEvent: { data: string } }) => void;
+  /** `scroll`: from a drag, while the view takes no keys (iOS). */
+  onInput: (event: { nativeEvent: { data: string; scroll?: boolean } }) => void;
   /** Ctrl and Alt locked on the key bar; the native view applies them to the next key typed into it. */
   modifiers: { ctrl: boolean; alt: boolean };
   /** The next key was typed and carried the locked modifiers. */
   onModifiersUsed: () => void;
+  /** Whether a drag may scroll a full-screen program, which only the device in control does (iOS, ADR-0096). */
+  scrollsProgram: boolean;
+  /** The history is on screen, or the last line again (iOS). */
+  onScrolledUp: (event: { nativeEvent: { scrolledUp: boolean } }) => void;
   /** Rows from the top of the screen to the cursor or the last text, on every change (iOS). */
   onContentRows: (event: { nativeEvent: { rows: number } }) => void;
   /** Screen and input modes from the native parser: once after the first write, then on every change. */

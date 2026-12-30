@@ -330,6 +330,7 @@ export {
 export * from "./contract/agent-request-view.ts";
 export * from "./contract/answering-view.ts";
 export * from "./contract/decision-card-view.ts";
+export * from "./contract/new-bot.ts";
 export * from "./contract/failed-question-view.ts";
 export * from "./contract/review-view.ts";
 export {
@@ -366,7 +367,7 @@ export {
   type BotTurnWait,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
-export { botTurnWaitLine } from "./contract/turn-wait.ts";
+export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
 export {
   archiveBotConversationResponseSchema,
   botConversationTargetSchema,
@@ -380,6 +381,8 @@ export {
 export {
   NEW_BOT_CONVERSATION,
   botConversationListView,
+  conversationRowLabel,
+  conversationTime,
   openBotConversation,
   type BotConversationListView,
   type BotConversationMark,

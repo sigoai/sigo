@@ -1,7 +1,9 @@
 //! Process signals, liveness, and kernel-reported identity.
 
 use std::io;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
+use std::process::Command;
 
 /// Signals that Sigo sends to processes it supervises.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,6 +66,30 @@ pub fn lead_own_process_group() -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Starts `command` in a session of its own, without the terminal of this process. The child leads a
+/// process group with its own id.
+pub fn detach_from_terminal(command: &mut Command) {
+    // SAFETY: `lead_own_session` runs between `fork` and `exec`. It calls only `setsid`, which is
+    // async-signal-safe, and reads `errno`; it allocates nothing and takes no lock.
+    unsafe {
+        command.pre_exec(lead_own_session);
+    }
+}
+
+fn lead_own_session() -> io::Result<()> {
+    // SAFETY: `setsid` takes no arguments and accesses no memory of this process.
+    if unsafe { libc::setsid() } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// The path of this executable without symlinks. On macOS `std::env::current_exe` returns the
+/// symlink that started it, which names the selected runtime and not this one.
+pub fn current_executable() -> io::Result<PathBuf> {
+    std::env::current_exe()?.canonicalize()
 }
 
 /// Reports whether `pid` exists, including zombies and processes of other users.

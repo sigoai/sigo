@@ -131,7 +131,12 @@ async function openTaskTab() {
           .applyOptimisticUpsert("said", reply);
         updates.applyOptimisticUpsert(
           "news",
-          makeUpdate({ id: TASK.id, firstCommentId: reply.id, through: 9, mentionedAt: 1 }),
+          makeUpdate({
+            id: TASK.id,
+            firstCommentId: reply.id,
+            through: 9,
+            waiting: { reason: "mention", since: 1 },
+          }),
         );
       }),
   };

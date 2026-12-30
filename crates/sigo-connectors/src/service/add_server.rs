@@ -183,6 +183,7 @@ impl ConnectorsServiceState {
             bot_id,
             level: None,
             default_level: GrantLevel::Write,
+            from_proposal: false,
         });
         let plan = self.plan.added_servers().await;
         let places = plan.as_ref().map(|plan| plan.servers);

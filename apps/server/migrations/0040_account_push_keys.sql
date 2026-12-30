@@ -1,0 +1,1 @@
+ALTER TABLE `account_push_tokens` ADD `encryption_key` text;

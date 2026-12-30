@@ -208,14 +208,14 @@ function ShellFrame({
     inFront.kind === "computer" ? params.botId : undefined,
   );
   const onSearch = () => paletteController.open();
-  const { items: workspaceItems, mentions = [] } = useAccountWorkspaceInbox(true);
+  const { items: workspaceItems, waiting = [] } = useAccountWorkspaceInbox(true);
   const localTasks = useShellLocalTasks(
     service,
     bots.localTasks,
     (id) => listed?.find((item) => item.id === id)?.name,
   );
   const needsYou =
-    workspaceItems.length + mentions.length + inbox.needsYou + bots.localTasks.length > 0;
+    workspaceItems.length + waiting.length + inbox.needsYou + bots.localTasks.length > 0;
 
   return (
     <ShellInbox inbox={inbox} onNewBot={bots.onNewBotOn}>

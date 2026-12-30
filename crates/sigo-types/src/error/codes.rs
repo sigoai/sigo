@@ -23,9 +23,6 @@ pub const CANCELLED: &str = "cancelled";
 pub const CARRIER_SERVICE_DENIED: &str = "carrier_service_denied";
 pub const CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";
 pub const CLOUD_WAKE_FAILED: &str = "cloud_wake_failed";
-pub const COMMAND_INSTALL_FAILED: &str = "command_install_failed";
-pub const COMMAND_PATH_INVALID: &str = "command_path_invalid";
-pub const COMMAND_PATH_OCCUPIED: &str = "command_path_occupied";
 pub const COMPUTER_LINK_REQUIRED: &str = "computer_link_required";
 pub const COMPUTER_OFFLINE: &str = "computer_offline";
 pub const COMPUTER_VERSION_UNKNOWN: &str = "computer_version_unknown";
@@ -179,9 +176,6 @@ pub const ALL: &[&str] = &[
     CARRIER_SERVICE_DENIED,
     CHECKOUT_SKILL_READ_ONLY,
     CLOUD_WAKE_FAILED,
-    COMMAND_INSTALL_FAILED,
-    COMMAND_PATH_INVALID,
-    COMMAND_PATH_OCCUPIED,
     COMPUTER_LINK_REQUIRED,
     COMPUTER_OFFLINE,
     COMPUTER_VERSION_UNKNOWN,

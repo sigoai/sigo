@@ -211,6 +211,11 @@ impl DecisionCardView {
             && field("allowFreeText").and_then(Value::as_bool) != Some(false)
     }
 
+    /// A question asked by a Bot turn in Main. Standalone notices do not start a turn.
+    pub(crate) fn is_owner_question(&self) -> bool {
+        self.turn_id.is_some() && self.takes_typing()
+    }
+
     /// The choices of a Question, without those that ask for words.
     pub fn choices(&self) -> Vec<&str> {
         self.options()

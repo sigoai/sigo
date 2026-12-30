@@ -165,6 +165,15 @@ async fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     store
 }
 
+async fn authorize(listener: &TcpListener, generation: i64) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut buffer = [0; 4096];
+    let read = stream.read(&mut buffer).await.unwrap();
+    assert!(String::from_utf8_lossy(&buffer[..read]).contains("/recovery "));
+    let body = json!({"version":1,"phase":"open","recoveryGeneration":generation}).to_string();
+    stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
+}
+
 /// Answers one HTTP request with `status` and `body`, returning the service origin and the request.
 async fn serve_http_once(
     status: &'static str,
@@ -173,6 +182,7 @@ async fn serve_http_once(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(async move {
+        authorize(&listener, 1).await;
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut request = Vec::new();
         let mut buffer = [0_u8; 4096];
@@ -208,11 +218,11 @@ async fn an_unreadable_pull_fails_and_keeps_the_last_valid_rows() {
     let row = renamed.as_object_mut().unwrap();
     row.remove("manualOrderKey");
     let snapshot = json!({ "json": {
-        "mode": "snapshot", "seq": 2, "workspaceKey": "PAY", "role": "owner",
+        "recoveryGeneration":1, "mode": "snapshot", "seq": 2, "workspaceKey": "PAY", "role": "owner",
         "collections": [{ "collection": "tasks", "items": [renamed.clone()] }]
     }});
     let delta = json!({ "json": {
-        "mode": "delta", "seq": 2, "workspaceKey": "PAY", "role": "owner",
+        "recoveryGeneration":1, "mode": "delta", "seq": 2, "workspaceKey": "PAY", "role": "owner",
         "changes": [{
             "seq": 2, "collection": "tasks", "op": "upsert", "entityId": "task-1",
             "payload": renamed, "actorAccountId": null, "createdAt": 1
@@ -242,7 +252,7 @@ async fn a_pulled_snapshot_serves_the_task_list_and_never_replaces_a_newer_whole
     let mut newer = valid_row(TASKS_COLLECTION);
     newer["title"] = json!("From the pull");
     let snapshot = json!({ "json": {
-        "mode": "snapshot", "seq": 2, "workspaceKey": "PAY", "role": "owner",
+        "recoveryGeneration":1, "mode": "snapshot", "seq": 2, "workspaceKey": "PAY", "role": "owner",
         "collections": [{ "collection": "tasks", "items": [newer] }]
     }})
     .to_string();
@@ -280,8 +290,12 @@ async fn a_pulled_snapshot_serves_the_task_list_and_never_replaces_a_newer_whole
     let pulling = credential(origin);
     let store = seeded_store(&pulling.scope).await;
     let client = ServiceClient::new(ServiceOrigin::parse(&pulling.scope.service).unwrap()).unwrap();
+    client
+        .workspace_generation("fixture-bearer", &workspace_id)
+        .await
+        .unwrap();
     let response = client
-        .pull_workspace_streaming("fixture-bearer", &workspace_id, 0)
+        .pull_workspace_streaming("fixture-bearer", &workspace_id, 0, 1)
         .await
         .unwrap();
     server.await.unwrap();
@@ -308,6 +322,7 @@ async fn refuse_websockets(frame: Option<String>) -> (String, Arc<AtomicUsize>) 
     let attempts = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&attempts);
     tokio::spawn(async move {
+        authorize(&listener, 1).await;
         while let Ok((stream, _)) = listener.accept().await {
             counter.fetch_add(1, Ordering::SeqCst);
             let select =
@@ -396,6 +411,8 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
         "sigo-sync-contract: {WORKSPACE_SYNC_CONTRACT_VERSION}\r\n"
     )));
 
+    assert!(request.contains("x-sigo-recovery-generation: 1"));
+    assert!(request.contains("\"recoverygeneration\":1"));
     let (origin, server) = serve_http_once("426 Upgrade Required", refusal).await;
     let sending = credential(origin);
     let store = seeded_store(&sending.scope).await;
@@ -472,6 +489,13 @@ async fn serve_updated_service() -> (String, Arc<AtomicUsize>) {
                     "canInvite": true, "createdAt": 1, "updatedAt": 1
                 }]);
                 ("200 OK", workspace)
+            } else if request[..read].starts_with(b"GET /v1/workspaces/")
+                && String::from_utf8_lossy(&request[..read]).contains("/recovery ")
+            {
+                (
+                    "200 OK",
+                    json!({"version":1,"phase":"open","recoveryGeneration":1}),
+                )
             } else {
                 counter.fetch_add(1, Ordering::SeqCst);
                 let refusal = json!({ "type": "upgrade_required", "requiredVersion": 9 });
@@ -515,9 +539,9 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     manager.handle_catalog(credential.clone()).await.unwrap();
     assert_eq!(manager.contract_mismatch(&origin), None);
 
-    // The first write discovers the mismatch. It is withdrawn, because it was reported as failed.
+    // Preserve the refused request for review without another automatic attempt.
     let error = manager
-        .handle_mutate(query(), Ok(mutate()), true)
+        .handle_mutate(query(), Ok(mutate()), true, 1)
         .await
         .unwrap_err();
     assert_eq!(error.code, "sync_contract_mismatch");
@@ -526,10 +550,44 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
         required_version: Some(9),
     };
     assert_eq!(manager.contract_mismatch(&origin), Some(expected));
+    assert_eq!(
+        manager
+            .handle_list_unsent(credential.clone())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
 
+    // A legacy Runtime can lose the Host reply and hand off the same work twice.
+    let work = ReplicaMutation {
+        mutation_id: uuid::Uuid::new_v4().to_string().parse().unwrap(),
+        mutation_type: "tasks.startWork".into(),
+        payload: json!({"taskId":"task-a","environmentId":"computer","agentName":"Agent","startedAt":1}),
+    };
+    for _ in 0..2 {
+        manager
+            .queue_work(
+                &origin,
+                &"acct-1".parse().unwrap(),
+                &WORKSPACE_ID.parse().unwrap(),
+                work.clone(),
+                0,
+                0,
+            )
+            .await
+            .unwrap();
+    }
+    let paused = manager
+        .handle_list_unsent(credential.clone())
+        .await
+        .unwrap();
+    assert_eq!(paused.len(), 2);
+    assert_eq!(paused[1].state, "unknown");
+    assert_eq!(paused[1].mutation, work);
     let attempts = refused.load(Ordering::SeqCst);
     let error = manager
-        .handle_mutate(query(), Ok(mutate()), false)
+        .handle_mutate(query(), Ok(mutate()), false, 1)
         .await
         .unwrap_err();
     assert_eq!(error.code, "sync_contract_mismatch");
@@ -558,4 +616,54 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
     );
     store.close().await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn a_sender_after_restart_checks_the_generation_before_posting() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let credential = credential(format!("http://{}", listener.local_addr().unwrap()));
+    let store = seeded_store(&credential.scope).await;
+    let ws = WORKSPACE_ID.parse().unwrap();
+    store
+        .enqueue(
+            &credential.scope,
+            &ws,
+            ReplicaMutation {
+                mutation_id: "unknown".parse().unwrap(),
+                mutation_type: "tasks.update".into(),
+                payload: json!({"id":"task-1","title":"Keep this"}),
+            },
+        )
+        .await
+        .unwrap();
+    let entry = store
+        .next_mutation(&credential.scope)
+        .await
+        .unwrap()
+        .unwrap();
+    store
+        .begin_attempt(&credential.scope, &entry)
+        .await
+        .unwrap();
+    let sender = run_workspace_outbox(
+        store.clone(),
+        credential.clone(),
+        CancellationToken::new(),
+        Arc::new(Notify::new()),
+        async || true,
+    );
+    let (result, ()) = tokio::join!(
+        tokio::time::timeout(Duration::from_secs(4), sender),
+        authorize(&listener, 2)
+    );
+    result.unwrap().unwrap();
+    assert_eq!(
+        store.unsent_changes(&credential.scope).await.unwrap()[0].state,
+        "unknown"
+    );
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), listener.accept())
+            .await
+            .is_err()
+    );
 }

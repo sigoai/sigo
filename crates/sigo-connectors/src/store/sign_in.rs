@@ -19,6 +19,9 @@ pub(crate) struct SignInRequest {
     pub connector_id: ConnectorId,
     pub bot_id: Option<BotId>,
     pub grant_level: Option<GrantLevel>,
+    /// A callback must never fall back to the usual default after the owner settles the card.
+    #[serde(default)]
+    pub from_proposal: bool,
     pub reconnect: Option<ConnectionId>,
 }
 

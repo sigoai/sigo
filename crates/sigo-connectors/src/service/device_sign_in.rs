@@ -44,6 +44,7 @@ impl ConnectorsServiceState {
         &self,
         request: SignInRequest,
     ) -> Result<DeviceSignInStart, ConnectorsError> {
+        let request = self.prepare_sign_in(request).await?;
         let entry = self.require_catalog_entry(&request.connector_id)?;
         let service = entry
             .device_sign_in

@@ -3,32 +3,28 @@ import { useChat } from "@sigo/conversations/headless";
 import type { ProjectedTerminalProgram } from "@sigo/environment/contract";
 import { chatFileSearch, chatImageReadBytes } from "@sigo/files/client";
 import { useStore } from "@sigo/state/react";
-import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useEffectEvent } from "react";
+import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
+import { useEffect, useEffectEvent, useState, type Dispatch, type SetStateAction } from "react";
 import { Platform } from "react-native";
 import { fromByteArray } from "react-native-quick-base64";
 
 import { chatClientFor, computerName } from "./chat-client.ts";
+import { mergeDictatedDraft, useVoiceDictation } from "./dictation/voice-dictation.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { filesClientFor } from "./files-channel.ts";
 import { onHardwareDigit, useHardwareKeyboard } from "./hardware-keyboard.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
-import {
-  folderName,
-  nextWaiting,
-  terminalPlace,
-  tileLetter,
-  tileName,
-} from "./inbox/inbox-view.ts";
+import { folderName } from "./inbox/inbox-view.ts";
+import { useTerminalEntry } from "./lending/lending-context.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useChatPictures } from "./terminal-chat-pictures.tsx";
 import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
-import type { TerminalPlace } from "./terminal-link.ts";
-import { ChatThread, InitialTile, initialTileTone } from "./ui/index.ts";
+import { useResultVerdict } from "./terminal-result.ts";
+import { ChatThread, type ChatDictation, type ChatNext } from "./ui/index.ts";
 
 // Chat of an agent's terminal on a phone and a tablet: the state from the computer's ChatService (ADR-0102), and what
-// only this device has: the draft, the pictures for it, and what else waits for the person.
+// only this device has: the draft, the pictures and the speech for it, and what else waits for the person.
 
 /** How many of the newest rows come first. */
 const PHONE_ROWS = 30;
@@ -48,6 +44,38 @@ export function hasChatSource(program: ProjectedTerminalProgram | undefined): bo
   return chatAgentOf(program) !== undefined;
 }
 
+/** Speech for the draft; undefined where this device cannot dictate. */
+function useChatDictation(setDraft: Dispatch<SetStateAction<string>>): ChatDictation | undefined {
+  const voice = useVoiceDictation({
+    onTranscript: (text) => setDraft((draft) => mergeDictatedDraft(draft, text)),
+  });
+  if (!voice.available) return undefined;
+  const { partial, listening, download } = voice;
+  const recording = voice.phase === "recording";
+  return {
+    recording,
+    words:
+      partial ||
+      (listening
+        ? "Listening\u2026"
+        : download
+          ? `Downloading ${download.language} speech\u2026 ${String(download.percent)}%`
+          : "Getting ready\u2026"),
+    problem: voice.notice ?? "",
+    onToggle: () => void (recording ? voice.release() : voice.pressIn()),
+  };
+}
+
+/**
+ * Whether the turn that ended last is new to the person. Opening the page marks it as read, so the turn that was
+ * still unread here is remembered while the page is open.
+ */
+function useNewResult(entry: InboxEntry | undefined): boolean {
+  const [turn, setTurn] = useState<number>();
+  if (entry?.group === "done" && entry.turn !== turn) setTurn(entry.turn);
+  return turn !== undefined && entry?.turn === turn;
+}
+
 export function TerminalChat({
   environment,
   reference,
@@ -59,7 +87,7 @@ export function TerminalChat({
   now,
   pageHeader,
   onOpenChanges,
-  onOpenTerminal,
+  next,
   onHome,
   onViewing,
 }: {
@@ -77,12 +105,8 @@ export function TerminalChat({
   /** Native bar description (title, place subtitle, and More), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onOpenChanges?: ((file?: string) => void) | undefined;
-  /** Opens another terminal that waits for the person. */
-  readonly onOpenTerminal: (
-    reference: TerminalReference,
-    title: string,
-    place?: TerminalPlace,
-  ) => void;
+  /** Another agent that waits for the person. */
+  readonly next?: ChatNext | undefined;
   readonly onHome: () => void;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
   readonly onViewing?: ((viewing: boolean) => void) | undefined;
@@ -99,7 +123,10 @@ export function TerminalChat({
   });
   const inboxes = useStore(accountInboxesStore, (stored) => stored);
   const own = inboxes.find(({ computer }) => computer.id === reference.environmentId);
-  const waiting = nextWaiting(inboxes, reference);
+  const entry = useTerminalEntry(reference);
+  const newResult = useNewResult(entry);
+  const verdict = useResultVerdict(entry);
+  const dictation = useChatDictation(setDraft);
   const keyboard = useHardwareKeyboard();
 
   const viewing = active && snapshot.state !== undefined;
@@ -131,26 +158,11 @@ export function TerminalChat({
         }}
         searchFiles={chatFileSearch(filesClientFor(environment), reference, cwd ?? undefined)}
         onOpenChanges={onOpenChanges}
-        next={
-          waiting && {
-            name: waiting.title,
-            question: waiting.permission?.question ?? waiting.message ?? "",
-            mark: (
-              <InitialTile letter={tileLetter(waiting)} tone={initialTileTone(tileName(waiting))} />
-            ),
-            onOpen: () =>
-              onOpenTerminal(
-                waiting.reference,
-                waiting.title,
-                terminalPlace(
-                  waiting,
-                  inboxes.find(({ computer }) => computer.id === waiting.reference.environmentId)
-                    ?.computer.name,
-                ),
-              ),
-          }
-        }
-        // On a tablet, Home stays beside the conversation.
+        next={next}
+        newResult={newResult}
+        verdict={verdict}
+        dictation={dictation}
+        // On a tablet, the list of terminals stays beside the conversation.
         onHome={tablet ? undefined : onHome}
         numberKeys={tablet && keyboard && Platform.OS === "ios" ? onHardwareDigit : undefined}
       />

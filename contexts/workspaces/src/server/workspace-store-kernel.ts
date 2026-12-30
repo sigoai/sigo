@@ -98,6 +98,11 @@ export class WorkspaceStoreKernel {
     this.sync = new SyncStore({
       store: this.store,
       schema: WORKSPACE_STORE_KERNEL_MIGRATIONS,
+      receiptScope: {
+        generation: options.recoveryGeneration ?? (() => 1),
+        conflict: () =>
+          new WorkspaceStoreError("INVALID_MUTATION", "This mutation ID is already in use."),
+      },
       migrations: this.modules.flatMap((module) => module.migrations ?? []),
       now: this.now,
       alarmScheduler: options.alarmScheduler,
@@ -400,8 +405,13 @@ export class WorkspaceStoreKernel {
   }
 
   /** Permanently purges the Workspace's DO storage after invoking `onWorkspacePurged` hooks. */
-  async purgeWorkspace(): Promise<void> {
-    await purgeKernelWorkspace(this.runtime);
+  async purgeWorkspace(workspaceId: string): Promise<void> {
+    await purgeKernelWorkspace(this.runtime, workspaceId);
+    this.resetAfterErasure();
+  }
+
+  /** A retired binding can receive permanent cleanup before the warm instance exits. */
+  resetAfterErasure(): void {
     this.sync.resetMigrationState();
   }
 

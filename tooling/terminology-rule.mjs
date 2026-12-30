@@ -54,7 +54,14 @@ const WORKSPACE_HOME = [
   /^apps\/web\/src\/features\/explainers\/use-workspace-explainer-source-count\.ts$/,
   /^apps\/mobile\/src\/workspaces\//,
   /^apps\/server\/src\/workspaces-api(?:-.+)?\.ts$/,
+  /^apps\/server\/src\/workspace-(?:branch-erasure|erasure|redaction|rewrite)\.ts$/,
+  /^apps\/server\/src\/workspace-backup(?:-files|-scheduler|-worker)?\.ts$/,
+  /^apps\/server\/src\/workspace-file(?:s|-archive|-archive-worker)\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
+  /^apps\/server\/src\/workspace-(?:admission|barrier|ledger|recovery|recovery-notice|route-schema)\.ts$/,
+  /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair)\.ts$/,
+  /^apps\/server\/src\/workspace-operator(?:-workflow)?\.ts$/,
+  /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-sync-(?:contract|steps)\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,
@@ -99,7 +106,7 @@ const WORKSPACE_CONSUMERS = [
   // Palette Favorites drop a departed Workspace's entries (SIGO-741).
   /^apps\/web\/src\/features\/preferences\/palette-favorites\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,
-  /^apps\/mobile\/src\/(?:app-signals|mobile-launch|push-notifications)\.ts$/,
+  /^apps\/mobile\/src\/(?:android-push|app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:ask|screen|search|discussion|interactions|share-sheet)\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
   /^apps\/mobile\/src\/account\/account-home\.tsx$/,
@@ -203,7 +210,7 @@ export function stringViolation(path, text) {
       // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
       if (
         pattern.source === "\\bProjects\\b" &&
-        /^apps\/web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
+        /^apps\/(?:web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)|mobile\/src\/inbox\/person-ask\.ts$)/.test(
           path,
         )
       )

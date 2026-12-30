@@ -1,17 +1,9 @@
-import type { BotConversationContent } from "@sigo/bots/client";
-import {
-  NEW_BOT_CONVERSATION,
-  botConversationListView,
-  mainConversationSummary,
-  openBotConversation,
-} from "@sigo/bots/contract";
+import { NEW_BOT_CONVERSATION, botConversationListView } from "@sigo/bots/contract";
 import {
   freshStartOf,
-  useBotConversationActivity,
-  useOwnerConversation,
-  waitingAsks,
+  useOpenConversation,
+  waitingConversations,
   type LocalTaskCard,
-  type OwnerConversationPlace,
 } from "@sigo/bots/headless";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -28,8 +20,6 @@ export interface BotConversationAddress {
   /** `replace` leaves no step for Back, for an address that names nothing to go back to. */
   readonly go: (id: string | undefined, how?: "push" | "replace") => void;
 }
-
-const newConversationId = () => `side_${crypto.randomUUID()}`;
 
 /**
  * Which conversation stands on the Bot's page: its Main conversation, a Side conversation, a new one, or the
@@ -48,7 +38,6 @@ export function useBotPageConversation(
   const {
     view: { bot, decisionCards, outsideConversations, conversationList },
     failure,
-    read,
   } = controller;
   const mainId = bot?.ownerConversationId;
   const routines = useBotRoutines(environmentId, botId, online);
@@ -101,12 +90,15 @@ export function useBotPageConversation(
 
   // The link of a card names no conversation, so the card's own stands here before the address says so.
   const requested = address.id ?? (decision ? cardSide : undefined);
-  const { working, held } = useBotConversationActivity(controller.conversation, requested);
-  const list = conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)];
-  const open = mainId
-    ? openBotConversation(requested, { mainId, list: conversationList, held })
-    : undefined;
-  const [newId, setNewId] = useState(newConversationId);
+  const thread = useOpenConversation(controller.target, botId, controller, requested, {
+    online,
+    // The Routine conversation marks itself. Main and a Side conversation advance only their own sequence.
+    reading: !failure && !routine && !unresolved,
+    newOperationId,
+    newUuid: () => crypto.randomUUID(),
+    onOpened: (id) => address.go(id, "replace"),
+  });
+  const { open, owner, list, working } = thread;
   const changes = useBotConversationActions(controller.target, botId, controller.conversation, {
     online,
     list: conversationList,
@@ -116,7 +108,8 @@ export function useBotPageConversation(
   useForgetDeletedBotDrafts(
     environmentId,
     botId,
-    online && conversationList.length
+    // A list from before the stream answered may lack a conversation, so it forgets nothing.
+    controller.online && conversationList.length
       ? [...conversationList.map(({ id }) => id), requested]
       : undefined,
   );
@@ -133,27 +126,7 @@ export function useBotPageConversation(
     if (cardSide && decision) go(cardSide, "replace");
   }, [cardSide, decision]);
 
-  let place: OwnerConversationPlace = { id: mainId, source: "bot" };
-  if (open?.kind === "side") place = { id: open.id, source: "own" };
-  else if (open?.kind === "new") place = { id: newId, source: "new" };
   const side = open?.kind === "side" ? open : undefined;
-  // What this device keeps of the conversation, for when the computer is away.
-  const kept =
-    side && read?.source === "snapshot"
-      ? read.snapshot.sideConversations.find(({ id }) => id === side.id)
-      : undefined;
-  const saved: BotConversationContent | undefined = kept && { items: kept.items, activeTurn: null };
-  const owner = useOwnerConversation(controller.target, botId, controller.conversation, place, {
-    online,
-    newOperationId,
-    // The Routine conversation marks itself. Main and a Side conversation advance only their own sequence.
-    reading: !failure && !routine && !unresolved && (open?.kind === "main" || side !== undefined),
-    saved,
-    onOpened(id) {
-      setNewId(newConversationId());
-      address.go(id, "replace");
-    },
-  });
 
   const cardsOf = (conversationId: string) =>
     decisionCards.filter(
@@ -162,16 +135,7 @@ export function useBotPageConversation(
         (conversationId === mainId &&
           outsideConversations.some((outside) => outside.id === entry.conversationId)),
     );
-  const waiting = new Set(
-    list
-      .filter(
-        ({ id }) =>
-          waitingAsks(cardsOf(id), id === mainId ? taskCards : [], {
-            answering: working.includes(id),
-          }).length > 0,
-      )
-      .map(({ id }) => id),
-  );
+  const waiting = waitingConversations(thread, cardsOf, taskCards);
   // `Start fresh` in Settings is about the conversation that is open beside it.
   const fresh = routine ? undefined : side?.id;
   const freshStart = freshStartOf(

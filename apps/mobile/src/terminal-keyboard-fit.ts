@@ -42,8 +42,8 @@ export function keyboardFitGrid(options: {
 }
 
 /**
- * How far a terminal taller than its frame moves up, in points: just enough for its last text and the cursor to stay
- * above the keyboard. A short screen, such as a new shell, stays at the top. `contentHeight` is undefined where the
+ * How far a terminal moves up, in points: just enough for its last text and the cursor to stay above the keyboard and
+ * above what lies over its end. A short screen, such as a new shell, stays at the top. `contentHeight` is undefined where the
  * device does not report it; the terminal then sits on the bottom edge.
  */
 export function keyboardLift(options: {

@@ -13,7 +13,6 @@ import {
   sendBotMessage,
   stopBotTurn,
   type BotConversationContent,
-  type BotConversationRead,
   type BotConversationStore,
 } from "../client.ts";
 import type {
@@ -81,6 +80,7 @@ export function useOwnerConversation(
     online,
     newOperationId,
     reading = true,
+    main,
     saved,
     onOpened,
   }: {
@@ -88,6 +88,8 @@ export function useOwnerConversation(
     readonly newOperationId: () => string;
     /** Whether the owner looks at this conversation now. */
     readonly reading?: boolean;
+    /** The Main conversation, from the read of the Bot that its page makes. */
+    readonly main?: BotConversationContent | undefined;
     /** What this device keeps of the conversation, for when the computer is away. */
     readonly saved?: BotConversationContent | undefined;
     /** The first message of a new conversation arrived, and the conversation has this ID. */
@@ -104,16 +106,8 @@ export function useOwnerConversation(
     retry: false,
     refetchInterval: (query) => (query.state.data?.activeTurn ? 2000 : 15000),
   });
-  // The read of the Bot is made by its page. Here it is only looked at.
-  const withBot = useQuery<BotConversationRead>({
-    queryKey: [
-      ...botQueryKeys.detail(environmentKey, botId),
-      target.avoidWake ? "snapshot" : "live",
-    ],
-    enabled: false,
-  });
   let read: BotConversationContent | undefined;
-  if (source === "bot") read = withBot.data?.main;
+  if (source === "bot") read = main;
   else if (source === "own") read = online ? own.data : saved;
   const content = useBotConversationContent(conversation, id ?? "", read);
 

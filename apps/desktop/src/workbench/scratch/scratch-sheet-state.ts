@@ -1,4 +1,4 @@
-import { type Accessor, type AnimatedValue, computed, type Signal } from "nsh";
+import { type Accessor, type AnimatedNode, type AnimatedValue, computed, type Signal } from "nsh";
 import type { PaneSummarySnapshot, ScratchSnapshot } from "sigo-native";
 
 import {
@@ -96,7 +96,6 @@ export function createScratchSheetGridState(input: {
   readonly sidebarCollapsed?: Accessor<boolean>;
   readonly viewport: Accessor<{ readonly width: number; readonly height: number }>;
   readonly display: Accessor<ScratchSnapshot>;
-  readonly dragHeight: Accessor<number | null>;
   readonly pendingHeight: Accessor<number | null>;
 }): ScratchSheetGridState {
   const grid = computed<ScratchStageBounds | undefined>(() => {
@@ -116,7 +115,7 @@ export function createScratchSheetGridState(input: {
       grid: bounds,
       zoomed,
       snapshot: input.display(),
-      dragHeightPx: input.dragHeight() ?? input.pendingHeight(),
+      dragHeightPx: input.pendingHeight(),
     });
   };
   const sheetRect = computed(() => rectAt(input.display().zoomed));
@@ -152,7 +151,7 @@ export function createScratchSheetStyleState(input: {
   readonly dimmed: Accessor<boolean>;
   readonly canOpenAsPane: Accessor<boolean>;
   readonly sheetRect: Accessor<ScratchSheetRect | undefined>;
-  readonly resizing: Accessor<boolean>;
+  readonly drag: Accessor<{ offset: AnimatedNode; tail: number } | null>;
   readonly handleHovered: Accessor<boolean>;
   readonly handleFocused: Accessor<boolean>;
   readonly slideY: AnimatedValue;
@@ -160,31 +159,33 @@ export function createScratchSheetStyleState(input: {
   readonly zoomTail: Accessor<number | null>;
 }): ScratchSheetStyleState {
   const handleActive = computed(
-    () => input.resizing() || input.handleHovered() || input.handleFocused(),
+    () => input.drag() !== null || input.handleHovered() || input.handleFocused(),
   );
+  const tailHeight = computed(() => input.drag()?.tail ?? input.zoomTail());
   // A size change moves the sheet past its bottom edge. Cut it there and keep the side shadows.
   const clipStyle = computed<Record<string, unknown>>(() => {
     const rect = input.sheetRect();
-    const clipped = input.zoomTail() !== null && rect !== undefined;
+    const clipped = tailHeight() !== null && rect !== undefined;
     return {
       pointerEvents: "box-none" as const,
       bottom: clipped ? Math.max(0, input.viewport().height - rect.top - rect.height) : 0,
       overflow: clipped ? ("hidden" as const) : ("visible" as const),
     };
   });
-  const tailStyle = computed<Record<string, unknown>>(() => ({ height: input.zoomTail() ?? 0 }));
+  const tailStyle = computed<Record<string, unknown>>(() => ({ height: tailHeight() ?? 0 }));
   const contentStyle = computed(() => scratchSheetContentStyle(input.dimmed(), input.exiting()));
   const sheetStyle = computed<Record<string, unknown>>(() => {
     const rect = input.sheetRect();
     const visible = input.present() && rect !== undefined;
+    const drag = input.drag();
     return {
       ...(rect
         ? {
             left: rect.left,
             top: rect.top,
             width: rect.width,
-            height: rect.height + (input.zoomTail() ?? 0),
-            translate: [0, input.slideY] as [number, number | typeof input.slideY],
+            height: rect.height + (tailHeight() ?? 0),
+            translate: [0, drag ? input.slideY.add(drag.offset) : input.slideY],
           }
         : {}),
       display: visible ? ("flex" as const) : ("none" as const),

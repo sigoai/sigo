@@ -1,6 +1,8 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem } from "@sigo/bots/contract";
 import { DOMAIN_CODES, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { AccessibilityInfo } from "react-native";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,8 +11,15 @@ import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, stackItemHeader } from "../page-header/testing.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, native, sampleBot, type FakeConversation } from "../test/bot-chat.tsx";
+import {
+  botConversation,
+  native,
+  sampleBot,
+  type FakeConversation,
+  botRoutes,
+} from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
@@ -31,8 +40,7 @@ vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
-  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
-  Sheet: () => null,
+  Sheet: (await import("../ui/infra/sheet/Sheet.tsx")).Sheet,
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
@@ -73,20 +81,26 @@ afterEach(() => {
 
 type Props = Parameters<typeof BotChatScreen>[0];
 
+const queries = createTestQueryClient();
 const chat = (props: Partial<Props> = {}) => (
-  <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
-    <BotChatScreen
-      service={new URL("https://relay.example")}
-      environmentId="env-mac"
-      environmentName="MacBook"
-      online
-      botId="iris"
-      active
-      now={3000}
-      onOpenTerminal={vi.fn()}
-      {...props}
-    />
-  </PageStack>
+  <QueryClientProvider client={queries}>
+    <SheetPresenceProvider>
+      <PageStack screenId="bot-iris" header={{ title: "Bot", hideBackButton: true }}>
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-mac"
+          environmentName="MacBook"
+          online
+          botId="iris"
+          active
+          now={3000}
+          routes={botRoutes()}
+          onOpenTerminal={vi.fn()}
+          {...props}
+        />
+      </PageStack>
+    </SheetPresenceProvider>
+  </QueryClientProvider>
 );
 
 /** Opens the chat; `show` draws what the conversation became. */
@@ -428,10 +442,9 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
       stop: vi.fn(async () => "Also open a task for Chrome"),
       cancel: vi.fn(async () => undefined),
     };
-    const { root, conversation: conv } = open(
-      { state: { items: [history], activeTurn: answering } },
-      { voiceBackend },
-    );
+    const { root, conversation: conv } = open({ state: { items: [history] } }, { voiceBackend });
+    // Nothing is written, so it is in the place of Send (decision 0234).
+    expect(shows(root, "chat-field-send")).toBe(false);
     const mic = () => byTestID(root, "bot-chat-mic").props;
     const hint = () => textOf(byTestID(root, "bot-voice-recording-hint"));
     await act(async () => mic().onPressIn({ nativeEvent: { pageY: 500 } }));
@@ -443,8 +456,7 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(conv.sendMessage).not.toHaveBeenCalled();
     expect(field(root).value).toBe("Also open a task for Chrome");
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(true);
-    // Something to send takes the place of Stop.
-    expect(shows(root, "chat-field-stop")).toBe(false);
+    expect(shows(root, "bot-chat-mic")).toBe(false);
 
     await press(root, "Send");
     expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith("Also open a task for Chrome");
@@ -515,26 +527,21 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     act(() => more.onPress());
   }
 
-  it("opens and closes them in the right column of an iPad", async () => {
-    const { root } = open({ state: { items: [history] } }, { tablet: true });
-    expect(shows(root, "ipad-bot-home-column")).toBe(false);
-    pressMore(root);
-    // An empty list leads back to the message field.
+  it("opens them in a sheet, and leads from an empty list back to the message field", async () => {
+    const { root } = open({ state: { items: [history] } });
+    expect(shows(root, "bot-home")).toBe(false);
+    await act(async () => pressMore(root));
     await press(root, "Write to Iris");
     expect(native.focus).toHaveBeenCalledOnce();
-    pressMore(root);
-    expect(shows(root, "ipad-bot-home-column")).toBe(false);
+    expect(shows(root, "bot-home")).toBe(false);
     act(() => root.unmount());
   });
 
   it("throws the draft away with the Bot, and leaves", async () => {
     const onDeleted = vi.fn();
-    const { root, conversation: conv } = open(
-      { state: { items: [history] } },
-      { tablet: true, onDeleted },
-    );
+    const { root, conversation: conv } = open({ state: { items: [history] } }, { onDeleted });
     type(root, "Hello");
-    pressMore(root);
+    await act(async () => pressMore(root));
     await press(root, "Settings");
     const [settings] = root.container.queryAll((node) => node.type === "BotHomeSettings");
     await act(async () => settings?.props.onDeleteBot());
@@ -545,8 +552,6 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
   });
 });
 it("opens the matching Routine report from a push even when Main is empty", async () => {
-  const { createTestQueryClient } = await import("@sigo/state/testing");
-  const { QueryClientProvider } = await import("@tanstack/react-query");
   const { createFakeRpcClient } = await import("@sigo/daemon-protocol/testing");
   const { outsideTarget } = await import("../test/bot-outside.ts");
   const call = vi.fn(() => ({ items: [] }));

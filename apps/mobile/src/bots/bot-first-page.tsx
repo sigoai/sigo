@@ -5,6 +5,27 @@ import { Pressable, Text, View } from "react-native";
 import { BotAvatar } from "../ui/index.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 
+/**
+ * `New conversation` before its first message (IOSBotChat `new`, decision 0238). Nothing is stored until the message is
+ * sent, so leaving this page leaves nothing behind.
+ */
+export function BotNewConversationPage({ bot }: { readonly bot: Pick<BotSummary, "name"> }) {
+  const { heavy } = useChatLook();
+  return (
+    <View
+      testID="bot-new-conversation-page"
+      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+    >
+      <Text accessibilityRole="header" className={`text-display-sm text-fg ${heavy}`}>
+        What is this one about?
+      </Text>
+      <Text className="text-title text-fg-muted">
+        {`${bot.name} keeps it apart from your other conversations. It still knows its rules and what it remembers.`}
+      </Text>
+    </View>
+  );
+}
+
 export function BotFirstPage({
   bot,
   onPick,
@@ -17,7 +38,7 @@ export function BotFirstPage({
   return (
     <View
       testID="bot-first-page"
-      className="w-full max-w-[720px] flex-1 justify-end gap-2 self-center px-5 pb-4"
+      className="w-full max-w-[680px] flex-1 justify-end gap-2 self-center px-5 pb-4"
     >
       <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="lg" />
       <Text accessibilityRole="header" className={`mt-2 text-display-sm text-fg ${heavy}`}>
