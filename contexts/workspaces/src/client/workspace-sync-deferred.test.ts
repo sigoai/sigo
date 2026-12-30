@@ -12,6 +12,7 @@ import {
   type WorkspaceSyncConnectWebSocket,
   type WorkspaceSyncProgress,
 } from "./workspace-sync-client.ts";
+import { createIndexedDbWorkspaceStorage } from "./workspace-sync-idb.ts";
 
 // Collections that a first view does not need arrive after it is ready. They are stored on the device,
 // and a session holds only the partitions that are open (ADR-0112).
@@ -443,6 +444,52 @@ it("has the partition of the first page in its first frame", async () => {
   await linked.session.localReady;
   expect(linked.session.getPartition("one").isLoaded()).toBe(true);
   expect(linked.notes("one")).toEqual(["one"]);
+});
+
+it("waits for the first partition when its page already opened it during hydration", async () => {
+  const f = await openWorkspace();
+  const first = f.open();
+  await expect.poll(() => first.session.getStatus()).toBe("synced");
+  await first.session.waitForOutboxIdle();
+  first.session.close();
+  f.harness.setOnline(false);
+  const store = createIndexedDbWorkspaceStorage({
+    workspaceId: "ws",
+    serviceOrigin: "https://api.test",
+    indexedDB: f.indexedDB,
+  });
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const linked = f.open({
+    storage: {
+      ...store,
+      partitions: {
+        ...store.partitions,
+        async readPartition(partition, collections) {
+          started.resolve();
+          await release.promise;
+          return store.partitions.readPartition(partition, collections);
+        },
+      },
+    },
+    startAt: () => {
+      linked.session.getPartition("one").open();
+      return "one";
+    },
+  });
+  onTestFinished(() => {
+    release.resolve();
+    store.close();
+  });
+  const firstFrame = new Promise<string[]>((resolve) => {
+    linked.session.getCollection(itemsDescriptor).subscribe(() => resolve(linked.notes("one")));
+  });
+  await started.promise;
+  await Promise.resolve();
+  release.resolve();
+  expect(await firstFrame).toEqual(["one"]);
+  await linked.session.localReady;
+  expect(linked.session.getPartition("one").isLoaded()).toBe(true);
 });
 
 it("finds the partition of a row that it does not hold", async () => {

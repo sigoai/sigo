@@ -204,8 +204,9 @@ function readNavigatorLocks(): WebLockManagerLike | null {
   const requestFn: unknown = Reflect.get(locks, "request");
   if (typeof requestFn !== "function") return null;
   return {
-    request(name, options, callback) {
-      return Promise.resolve(Reflect.apply(requestFn, locks, [name, options, callback]));
+    async request(name, options, callback): Promise<unknown> {
+      const result: unknown = Reflect.apply(requestFn, locks, [name, options, callback]);
+      return result;
     },
   };
 }
@@ -226,7 +227,7 @@ export function createSyncTabCoordinator(
         : createDefaultBroadcastChannel(options.channelName);
 
   // Only use browser Web Locks when using the real browser BroadcastChannel (keeps Node/custom-channel unit tests deterministic).
-  const webLocks = options.broadcastChannelFactory === undefined ? readNavigatorLocks() : null;
+  let webLocks = options.broadcastChannelFactory === undefined ? readNavigatorLocks() : null;
   const webLockName = `sigo:sync-leader:${options.channelName}`;
   const webLockAbort = new AbortController();
   let releaseHeldWebLock: (() => void) | null = null;
@@ -267,8 +268,7 @@ export function createSyncTabCoordinator(
     }
   }
 
-  function startWebLockElection(): Promise<boolean> {
-    if (!webLocks) return tryClaim(false);
+  function startWebLockElection(locks: WebLockManagerLike): Promise<boolean> {
     return new Promise<boolean>((resolveStart) => {
       let settled = false;
       const finishStart = (won: boolean) => {
@@ -277,46 +277,37 @@ export function createSyncTabCoordinator(
         resolveStart(won);
       };
 
-      // Probe immediately with `ifAvailable` so a reloaded tab reclaims leadership in 0 ms
-      // while a genuine follower tab resolves immediately without blocking startup.
-      void webLocks
+      const hold = async () => {
+        if (disposed) return;
+        holdsWebLock = true;
+        const holdPromise = new Promise<void>((resolveRelease) => {
+          releaseHeldWebLock = resolveRelease;
+        });
+        await tryClaim(true);
+        finishStart(leader);
+        await holdPromise;
+        holdsWebLock = false;
+        releaseHeldWebLock = null;
+      };
+
+      // A denied lock request is different from a busy lock. Use the lease election
+      // if this browser exposes Web Locks but does not allow this page to use them.
+      const fallback = async () => {
+        if (disposed) return finishStart(false);
+        webLocks = null;
+        finishStart(await tryClaim());
+      };
+
+      void locks
         .request(webLockName, { ifAvailable: true }, async (lock) => {
-          if (!lock || disposed) {
-            finishStart(false);
-            return;
-          }
-          holdsWebLock = true;
-          const holdPromise = new Promise<void>((resolveRelease) => {
-            releaseHeldWebLock = resolveRelease;
-          });
-          await tryClaim(true);
-          finishStart(leader);
-          await holdPromise;
-          holdsWebLock = false;
-          releaseHeldWebLock = null;
+          if (!lock || disposed) return finishStart(false);
+          await hold();
         })
-        .catch(() => {
-          finishStart(false);
-        })
+        .catch(fallback)
         .finally(() => {
-          // If we did not win immediately, wait in the browser lock queue so we take over
-          // the instant the leader tab closes, reloads, or crashes.
-          if (disposed || holdsWebLock) return;
-          void webLocks
-            .request(webLockName, { signal: webLockAbort.signal }, async () => {
-              if (disposed) return;
-              holdsWebLock = true;
-              const holdPromise = new Promise<void>((resolveRelease) => {
-                releaseHeldWebLock = resolveRelease;
-              });
-              await tryClaim(true);
-              await holdPromise;
-              holdsWebLock = false;
-              releaseHeldWebLock = null;
-            })
-            .catch(() => {
-              // Aborted cleanly on dispose.
-            });
+          // A follower waits in the browser queue for the next handover.
+          if (disposed || holdsWebLock || !webLocks) return;
+          void locks.request(webLockName, { signal: webLockAbort.signal }, hold).catch(fallback);
         });
     });
   }
@@ -332,8 +323,9 @@ export function createSyncTabCoordinator(
       } catch {
         // Ignore transient renewal error while DB may be closing on revocation.
       }
-    } else if (!webLocks) {
-      await tryClaim();
+    } else if (!webLocks || holdsWebLock) {
+      // A displaced IDB lease does not release the Web Lock. Its owner must reclaim it.
+      await tryClaim(holdsWebLock);
     }
   }
 
@@ -343,7 +335,7 @@ export function createSyncTabCoordinator(
     if (!parsed.success) return;
     if (parsed.data.senderId === tabId) return;
     if (parsed.data.type === "leader_released") {
-      if (!leader) {
+      if (!leader && !webLocks) {
         void tryClaim();
       }
       return;
@@ -367,7 +359,7 @@ export function createSyncTabCoordinator(
   return {
     tabId,
     async start(): Promise<boolean> {
-      const won = webLocks ? await startWebLockElection() : await tryClaim();
+      const won = webLocks ? await startWebLockElection(webLocks) : await tryClaim();
       if (disposed) return false;
       timer = setInterval(() => {
         void tick();

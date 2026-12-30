@@ -1,5 +1,6 @@
 import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { disconnect } from "./sync-transport.ts";
 
 // Protocol errors: synced data that does not match the contract this client reads (ADR-0090).
 
@@ -30,14 +31,7 @@ export function failProtocol(runtime: SyncSessionRuntime, error: SyncRowError): 
   runtime.clearTimers();
   runtime.snapshotBuffer = null;
   runtime.snapshotSeenIds = null;
-  const socket = runtime.activeSocket;
-  runtime.activeSocket = null;
-  runtime.activeRpcClient = null;
+  disconnect(runtime, "protocol_error");
   runtime.reportProtocolError(error, "service");
   runtime.rejectReady(error);
-  try {
-    socket?.close(1000, "protocol_error");
-  } catch {
-    // Ignore close errors on an already-closing socket.
-  }
 }

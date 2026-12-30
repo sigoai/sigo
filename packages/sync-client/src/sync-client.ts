@@ -38,6 +38,7 @@ import {
 import { finishRemoval } from "./sync-session-removal.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import {
+  disconnect,
   DEFAULT_RECONNECT_BASE_MS,
   DEFAULT_RECONNECT_MAX_MS,
   untilLost,
@@ -192,14 +193,8 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
             void runtime.hydrateFromStorage().then(() => {
               void runtime.connectLeaderSocket();
             });
-          } else if (runtime.activeSocket) {
-            try {
-              runtime.activeSocket.close(1000, "leadership_lost");
-            } catch {
-              // Ignore close errors.
-            }
-            runtime.activeSocket = null;
-            runtime.activeRpcClient = null;
+          } else {
+            disconnect(runtime, "leadership_lost");
           }
         },
       });
@@ -218,21 +213,9 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
   const handleBrowserOffline = () => {
     if (runtime.closed || runtime.revoked || !runtime.leader) return;
     runtime.clearTimers();
-    const staleSocket = runtime.activeSocket;
-    runtime.activeSocket = null;
-    runtime.activeRpcClient = null;
+    // A pending handshake or a dead socket can take minutes to report a failure.
+    disconnect(runtime, "offline");
     runtime.setStatus("disconnected");
-    if (staleSocket) {
-      // Its close event can take minutes on a dead network: free the next attempt now.
-      runtime.networkLoss.abort();
-      runtime.networkLoss = new AbortController();
-      runtime.connecting = false;
-      try {
-        staleSocket.close(1000, "offline");
-      } catch {
-        // Ignore close errors when the browser drops network connectivity.
-      }
-    }
   };
   const maybeTarget = globalThis as {
     readonly addEventListener?: ((type: string, listener: () => void) => void) | undefined;
@@ -335,10 +318,11 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     },
     mutateOverHttp,
     async query(input: SyncQueryInput): Promise<unknown> {
-      if (runtime.activeRpcClient) {
+      const { connection } = runtime;
+      if (connection?.client) {
         const response = await untilLost(
-          runtime.activeRpcClient.query(input),
-          runtime.networkLoss.signal,
+          connection.client.query(input),
+          connection.controller.signal,
         );
         return response.result;
       }
@@ -350,13 +334,16 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       runtime.clearTimers();
       runtime.reconnectAttempt = 0;
       runtime.halt = null;
-      if (runtime.activeSocket && runtime.status === "synced") {
+      if (runtime.connection?.socket && runtime.status === "synced") {
+        // The retry timer was cleared above. A temporary storage error resetting
+        // delays must still leave the outbox with a drain attempt.
         void outboxStore
           .resetRetryDelays()
-          .then(() => runtime.drainOutbox())
-          .catch(() => undefined);
+          .catch(() => undefined)
+          .then(() => runtime.drainOutbox());
         return;
       }
+      disconnect(runtime, "reconnect");
       void runtime.connectLeaderSocket();
     },
     waitForOutboxIdle(): Promise<void> {
@@ -402,15 +389,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       runtime.idleWaiters.clear();
       releasePartitions(runtime);
 
-      if (runtime.activeSocket) {
-        try {
-          runtime.activeSocket.close(1000, "client_closed");
-        } catch {
-          // Ignore close errors on an already-terminated socket.
-        }
-        runtime.activeSocket = null;
-        runtime.activeRpcClient = null;
-      }
+      disconnect(runtime, "client_closed");
       const coordinatorToDispose = runtime.tabCoordinator;
       runtime.tabCoordinator = null;
       finishRemoval(runtime);

@@ -1,4 +1,5 @@
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { disconnect } from "./sync-transport.ts";
 
 /** The Service refused this client's contract version (ADR-0090). */
 export class SyncUpgradeRequiredError extends Error {
@@ -36,15 +37,8 @@ export function requireUpgrade(runtime: SyncSessionRuntime, error: SyncUpgradeRe
     runtime.halt = "upgrade_required";
     runtime.clearTimers();
   }
-  const socket = runtime.activeSocket;
-  runtime.activeSocket = null;
-  runtime.activeRpcClient = null;
+  disconnect(runtime, "upgrade_required");
   runtime.setStatus(behind ? "service-behind" : "upgrade-required");
   runtime.rejectReady(error);
-  try {
-    socket?.close(1000, "upgrade_required");
-  } catch {
-    // Ignore close errors on a socket the Service is already closing.
-  }
   if (behind) runtime.scheduleReconnect();
 }
