@@ -97,6 +97,7 @@ export const larkMessages: Record<LarkFailure | "offline", string> = {
   expired: "The sign-in link expired. Start again to get a new one.",
   failed: "Lark could not sign you in. Check that the app is enabled and try again.",
   offline: "Check your connection and try again.",
+  sign_in_again: "Sign in to Sigo again, then restart Lark setup.",
   identity_taken:
     "This Lark identity belongs to another Account. Sign in with a different Lark account.",
 };
