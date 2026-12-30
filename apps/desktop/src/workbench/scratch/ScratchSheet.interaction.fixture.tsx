@@ -189,6 +189,12 @@ function InteractionHarness() {
             />
           </View>
         </View>
+        <View
+          class="absolute left-[800px] top-[534px] size-1"
+          onMouseMove={() => actionLog.set("stage-hovered")}
+        >
+          <View testID="fixture-stage-probe" class="size-1" style={{ pointerEvents: "none" }} />
+        </View>
         <ScratchSheet
           scratch={scratchSnap}
           snapshot={fixtureShellSignals(shellSnap)}
