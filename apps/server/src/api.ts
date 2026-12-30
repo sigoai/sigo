@@ -31,6 +31,7 @@ import type { RelayControlPort } from "./relay-control.ts";
 import { withResourcePolicy } from "./responses.ts";
 import type { WorkspaceFileBindings } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
+import { larkSignInTargets } from "./workspaces-api-lark-methods.ts";
 
 export { API_ROUTE_POLICIES, type ApiRouteId } from "./api-route-policies.ts";
 export { sweepApi } from "./api-sweep.ts";
@@ -122,6 +123,11 @@ function buildApiContext(
               accountId,
             ),
           beforeDeleteAccount: (accountId) => purgeAccountData(db, env, relay, accountId),
+          ...(env.SIGO_LARK_ENABLED === "true" && {
+            signInMethods: {
+              targets: (accountId) => larkSignInTargets(db, accountId),
+            },
+          }),
         },
         { waitUntil: options.waitUntil },
       )

@@ -98,7 +98,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
       const { pending, browser, action } = input.data;
       const account =
-        action === "link" ? await accounts.authenticateAppSession(request) : undefined;
+        action === "link" ? await accounts.authenticateRecentAppSession(request) : undefined;
       if (action === "link" && !account)
         return cors.apply(request, json({ error: "session_required" }, 401));
       const result = await decideLark(db, accounts, pending, browser, action, account, connected);

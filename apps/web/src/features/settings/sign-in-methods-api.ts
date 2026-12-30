@@ -1,0 +1,65 @@
+import {
+  SIGN_IN_METHODS_PATH,
+  signInMethodsSchema,
+  type AccountProvider,
+  type SignInMethodsList,
+} from "@sigo/accounts/contract";
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+
+import { readAccountBearerToken } from "../account/account-api.ts";
+import { useBrowserAccountSession } from "../account/account-session.ts";
+import { leaveApp } from "../account/page-location.ts";
+
+export type Method = SignInMethodsList["methods"][number];
+
+async function request(service: URL, method: string, body?: object, signal?: AbortSignal) {
+  const token = readAccountBearerToken(service);
+  if (!token) throw new Error("session_required");
+  const response = await fetch(new URL(SIGN_IN_METHODS_PATH, service), {
+    method,
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    redirect: "error",
+    ...(signal && { signal }),
+    ...(body && { body: JSON.stringify(body) }),
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const error = z.object({ code: z.string() }).safeParse(await response.json());
+    throw new Error(error.data?.code ?? "failed");
+  }
+  return response;
+}
+
+export function useMethods(service: URL, suggest = false) {
+  const session = useBrowserAccountSession(service);
+  const user = session.data?.user;
+  const query = useQuery({
+    queryKey: ["sign-in-methods", service.origin, user?.id],
+    queryFn: async ({ signal }) => {
+      const response = await request(service, "GET", undefined, signal);
+      return response && signInMethodsSchema.parse(await response.json());
+    },
+    enabled: !!user && (!suggest || !user.email),
+    retry: false,
+    refetchOnMount: "always",
+  });
+  return { query, account: user?.id };
+}
+
+export async function addMethod(service: URL, provider: AccountProvider) {
+  const response = await request(service, "POST", { provider });
+  if (!response) throw new Error("failed");
+  const { launch } = z.object({ launch: z.url() }).parse(await response.json());
+  const target = new URL(launch);
+  if (target.origin !== service.origin) throw new Error("failed");
+  leaveApp(target.href);
+}
+
+export async function removeMethod(service: URL, method: Method) {
+  const response = await request(service, "DELETE", {
+    id: method.id,
+    impacts: method.impacts.map((item) => item.id),
+  });
+  if (!response || response.status !== 204) throw new Error("failed");
+}

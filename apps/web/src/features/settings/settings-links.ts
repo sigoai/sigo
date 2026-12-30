@@ -14,6 +14,7 @@ export const settingsSectionSchema = z.enum([
   "appearance",
   "keyboard",
   "account",
+  "methods",
   "plan",
   "models",
   "connectors",
@@ -27,6 +28,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> 
   appearance: "Appearance",
   keyboard: "Shortcuts",
   account: "Account and devices",
+  methods: "Sign-in methods",
   plan: "Plan and usage",
   models: "Models",
   connectors: "Connectors",
@@ -84,6 +86,7 @@ export function defaultSection(shell: ShellTraits): SettingsSection {
 
 /** Falls back to the default section if the requested section does not belong to this shell. */
 export function resolveSection(requested: SettingsSection, shell: ShellTraits): SettingsSection {
+  if (requested === "methods") return requested;
   return settingsSections(shell).includes(requested) ? requested : defaultSection(shell);
 }
 
@@ -105,6 +108,11 @@ export function closeSettingsLink() {
   return {
     to: ".",
     state: true,
-    search: ({ settings: _closed, ...rest }: Record<string, unknown>) => rest,
+    search: ({
+      settings: _closed,
+      methodResult: _result,
+      methodProvider: _provider,
+      ...rest
+    }: Record<string, unknown>) => rest,
   } as const;
 }
