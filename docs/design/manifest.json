@@ -19350,6 +19350,104 @@
       ]
     },
     {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "desktop",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "web",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "desktop",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "web",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "ios",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "android",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "ios",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "android",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskLarkAccess",
       "state": {
         "platform": "desktop",

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Workspace settings · Lark</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface, without boxes: a hairline between two rows of a group, space between groups, one line beside the pages (rule D9) */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* On Web, Settings is a dialog, and what is behind it is dimmed. On macOS it is a window of its own, and the main window stays sharp (decision 0210) */
+.web .set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px;box-shadow:inset -1px 0 0 var(--line)}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 2px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:40px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:52px}
+.set-kit .set-row + .set-row{box-shadow:inset 0 1px 0 var(--line)}
+.set-kit .set-row.go:hover,.set-kit .set-row.go:hover + .set-row{box-shadow:none}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .bad{color:var(--danger)}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
+.set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
+.set-mono{font-family:var(--font-mono);font-size:12px}
+/* What the Workspace pages add to the kit: wider lists, a name at the top of the pages, forms and questions after rules D1 to D8 */
+.set-behind>.set-veil{z-index:60}
+.set-window.wide{width:880px}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{height:28px;border-radius:var(--radius-capsule)}
+.set-kit .set-btn.quiet{height:28px;margin:0;padding:0 12px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font-weight:500}
+.ws-name{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;margin-bottom:6px;color:var(--fg);font-weight:600;white-space:nowrap}
+.ws-tile{width:18px;height:18px;margin:0 -1px;flex:none;display:grid;place-items:center;border-radius:var(--radius-tile);background:var(--tile-1);color:var(--fg-on-tile-1);font-size:10px;line-height:1;font-weight:700}
+.ws-nav{display:flex;flex-direction:column;gap:2px}
+.set-kit .ws-item{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:var(--radius-row);color:var(--fg-muted)}
+.ws-item svg{color:var(--fg-subtle)}
+.set-kit .ws-item[aria-current=page]{background:var(--fill-selected);color:var(--fg)}
+.ws-item[aria-current=page] svg{color:var(--fg)}
+.set-kit .instructions{color:var(--fg-muted);line-height:20px}
+.set-kit .callback{overflow-wrap:anywhere;user-select:all}
+.set-kit .set-field + .set-field{margin-top:14px}
+.set-kit .set-actions .set-btn{height:32px}
+.set-kit .set-note .set-sub{line-height:20px}
+.set-page>sc-if,.set-group>sc-if{display:contents}
+</style>
+</helmet>
+<!-- Only the Owner sees Lark. The callback uses this server's API origin. No app takes effect until the Owner signs in and confirms the company.
+     The secret is masked while typed, cleared on save and never returned. A failed replacement leaves the old secret in use. -->
+
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
+  </div>
+  <section class="set-window set-kit" role="dialog" aria-modal="{{modal}}" aria-label="Payments settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Workspace settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="set-corner">Workspace</div></sc-if>
+      <div class="ws-name"><span class="ws-tile" aria-hidden="true">P</span>Payments</div>
+      <nav class="ws-nav" aria-label="Workspace settings">
+          <a href="DeskWorkspaceGeneral.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"></path></svg>General</a>
+          <a href="DeskWorkspaceMembers.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Members</a>
+          <a href="DeskWorkspaceStatuses.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2"></path></svg>Statuses</a>
+          <a href="DeskWorkspaceLabels.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42zM7.5 7.5h.01"></path></svg>Labels</a>
+        <a href="DeskLarkSetup.dc.html" aria-current="page" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4l18 7-8 3-3 7zM3 4l10 10"></path></svg>Lark</a>
+      </nav>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <h1>Lark</h1>
+
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-icon end" style="margin-left: 9px" aria-label="Close Workspace settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+
+        <sc-if value="{{connected}}" hint-placeholder-val="{{ false }}">
+          <section class="set-group" aria-label="Lark app">
+            <div class="set-row"><span class="set-text">Company</span><span class="set-value">Acme</span></div>
+            <div class="set-row"><span class="set-text">Workspace address</span><button type="button" class="set-btn">acme</button></div>
+            <div class="set-row"><span class="set-text">App ID</span><span class="set-value set-mono">cli_a7d2b96c</span></div>
+            <div class="set-row"><span class="set-text">App Secret</span><button type="button" class="set-btn">Replace App Secret…</button></div>
+          </section>
+          <section class="set-group" aria-label="Access">
+            <div class="set-row"><span class="set-text">Lark verification</span><button type="button" class="set-btn">Turn on verification…</button></div>
+            <div class="set-row"><span class="set-text">Company members join automatically</span><button type="button" role="switch" class="set-sw" aria-label="Company members join automatically" aria-checked="false"></button></div>
+            <p class="set-help">Leaving Acme does not end access. Remove people from Members when they leave.</p>
+          </section>
+          <section class="set-group" aria-label="Change app">
+            <div class="set-row"><span class="set-text">Lark app</span><button type="button" class="set-btn">Replace Lark app…</button><button type="button" class="set-btn bad">Remove Lark app…</button></div>
+          </section>
+          <sc-if value="{{saved}}" hint-placeholder-val="{{ false }}"><p role="status">App Secret replaced.</p></sc-if>
+        </sc-if>
+        <sc-if value="{{form}}" hint-placeholder-val="{{ true }}">
+          <p class="instructions">Create a Lark app with no permissions, or use an existing app, even a Bot's. Sigo stores the App Secret, so it can act as that app.</p>
+          <section class="set-group" aria-label="Redirect URL">
+            <div class="set-row two"><span class="set-text">Redirect URL<span class="set-sub callback set-mono">{{callback}}</span></span><button type="button" class="set-btn">{{copy}}</button></div>
+            <p class="set-help">Add this URL to the app in Lark before signing in. If you see 20029, check the URL and wait a minute before trying again.</p>
+          </section>
+          <div>
+            <div class="set-field"><label class="set-label" for="app-id">App ID</label><span class="set-input {{idFocus}}"><input id="app-id" value="{{appId}}" aria-invalid="{{badId}}" aria-describedby="{{idDescription}}"></span>
+              <sc-if value="{{idError}}" hint-placeholder-val="{{ false }}"><p class="set-help bad" id="id-error" role="alert">{{idError}}</p></sc-if>
+            </div>
+            <div class="set-field"><label class="set-label" for="secret">App Secret</label><span class="set-input {{secretFocus}}"><input id="secret" type="password" value="{{secret}}" aria-invalid="{{badSecret}}" aria-describedby="{{secretDescription}}"></span>
+              <sc-if value="{{secretError}}" hint-placeholder-val="{{ false }}"><p class="set-help bad" id="secret-error" role="alert">{{secretError}}</p></sc-if>
+            </div>
+          </div>
+          <p class="set-help">Sign in as the Owner to confirm the company. Until then, nobody can use this app to sign in.</p>
+        </sc-if>
+        <sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}">
+          <div class="set-note"><span class="set-text">Finish in your browser<span class="set-sub">Sign in with your company account in Lark. Come back here to confirm the company.</span></span></div>
+          <p class="set-help">The app stays off until you confirm.</p>
+        </sc-if>
+        <sc-if value="{{confirm}}" hint-placeholder-val="{{ false }}">
+          <div class="set-note"><span class="set-text">Connect Acme to Payments?<span class="set-sub">People at Acme will be able to sign in with Lark. Publish the app in Lark so your colleagues can use it.</span></span></div>
+          <p class="set-help">Leaving Acme does not end access. Remove people from Members when they leave.</p>
+        </sc-if>
+        <sc-if value="{{replace}}" hint-placeholder-val="{{ false }}">
+          <div class="set-field"><label class="set-label" for="new-secret">New App Secret</label><span class="set-input focus"><input id="new-secret" type="password" value="{{secret}}"></span>
+            <sc-if value="{{secretError}}" hint-placeholder-val="{{ false }}"><p class="set-help bad" role="alert">{{secretError}}</p></sc-if>
+            <p class="set-help">The current secret stays in use until Lark accepts the new one. You cannot see it again after saving.</p>
+          </div>
+        </sc-if>
+        <sc-if value="{{error}}" hint-placeholder-val="{{ false }}"><p role="alert" class="bad">{{error}}</p></sc-if>
+        <sc-if value="{{action}}" hint-placeholder-val="{{ true }}">
+          <div class="set-actions">
+            <sc-if value="{{cancel}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-btn">Cancel</button></sc-if>
+            <button type="button" class="set-btn main" aria-disabled="{{disabled}}">{{action}}</button>
+          </div>
+        </sc-if>
+      </main>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","copied","filling","checking","badId","badSecret","callback","disabled","unpublished","waiting","cancelled","expired","failed","offline","company","connected","replace","rejected","saved","selfHosted"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'empty';
+    const is = (...names) => names.includes(state);
+
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
+    const frame = {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
+      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : ''
+    };
+    const connected = is('connected', 'saved');
+    const waiting = is('waiting', 'cancelled', 'expired');
+    const confirm = is('company');
+    const replace = is('replace', 'rejected');
+    const form = !connected && !waiting && !confirm && !replace;
+    const blank = is('empty', 'copied', 'selfHosted');
+    const error = {
+      callback: 'Lark needs the redirect URL. Add it in Lark, wait a minute and try again.',
+      disabled: 'The app is off. Ask an administrator to enable it in Lark, then try again.',
+      unpublished: 'Your colleagues cannot use this app yet. Publish it in Lark, then try again.',
+      cancelled: 'Sign-in was cancelled. Open the browser again to confirm your company.',
+      expired: 'The sign-in link expired. Start again to get a new one.',
+      failed: 'Lark could not sign you in. Check that the app is enabled and try again.',
+      offline: 'You are offline. Reconnect and try again.'
+    }[state] ?? '';
+    const idError = is('badId') ? 'Lark could not find this app. Check the App ID in Lark.' : '';
+    const secretError = is('badSecret', 'rejected') ? 'Lark rejected this App Secret. Copy the current one from Lark and try again.' : '';
+    return {
+      ...frame, connected, waiting, confirm, replace, form, saved: is('saved'),
+      callback: (is('selfHosted') ? 'https://sigo.example.com' : 'https://api.sigo.sh') + '/api/auth/callback/lark',
+      copy: is('copied') ? 'Copied' : 'Copy URL',
+      appId: blank ? '' : 'cli_a7d2b96c', secret: blank ? '' : '••••••••••••',
+      idFocus: blank || idError ? 'focus' : '', secretFocus: is('filling') || secretError ? 'focus' : '',
+      idError, secretError, idDescription: idError ? 'id-error' : '', secretDescription: secretError ? 'secret-error' : '', badId: String(!!idError), badSecret: String(!!secretError), error,
+      cancel: waiting || replace || confirm,
+      disabled: String(blank || is('checking')),
+      action: connected ? '' : replace ? 'Save App Secret' : confirm ? 'Connect Acme' :
+        waiting ? is('expired') ? 'Start again' : 'Open browser again' : is('checking') ? 'Checking…' : 'Continue with Lark'
+    };
+  }
+}
+</script>
+</body>
+</html>
