@@ -1,15 +1,29 @@
-import { type Accessor, View } from "nsh";
+import { type Accessor, type JSX, View } from "nsh";
 import { ResizablePanel, ResizablePanelGroup } from "nsh/base";
 
 import { CARD_CLASS } from "../ui/index.ts";
 import {
   CARD_GAP,
   FILES_MIN_WIDTH,
+  MIN_STAGE_WIDTH_FOR_PUSH,
   PANES_TOP,
   type RightRailPresentation,
 } from "./narrow-window.ts";
 import { PageVeil } from "./PageVeil.tsx";
 import type { DeskShellRightRailSlot } from "./slots.ts";
+
+/** Width of `ResizablePanelGroup`'s own 1pt boundary slot between two visible panels. */
+const HANDLE_WIDTH = 1;
+/** Leading space inside the Files panel so the 1pt handle sits in the middle of `CARD_GAP`. */
+const HANDLE_TRAILING_GAP = CARD_GAP / 2 - HANDLE_WIDTH;
+/** Total non-card width inside the inline Files panel: leading half-gap plus outer right margin. */
+const INLINE_RAIL_CHROME = HANDLE_TRAILING_GAP + CARD_GAP;
+/** Minimum width of the main stage panel so panes never shrink below `MIN_STAGE_WIDTH_FOR_PUSH`. */
+const STAGE_MIN_WIDTH = MIN_STAGE_WIDTH_FOR_PUSH + CARD_GAP + CARD_GAP / 2;
+/** Resize indicator matching Bot home (`.bot-page-resize`): 2px pill visible on hover, focus, or drag. */
+const HANDLE_CLASS =
+  "w-[2px] rounded-(--radius-capsule) bg-line-focus opacity-0 group-hover:opacity-70 group-active:opacity-70 group-focus-visible:opacity-70";
+const HANDLE_INSET = 12;
 
 export interface DeskRightRailHostProps {
   readonly mode: Accessor<RightRailPresentation>;
@@ -17,18 +31,23 @@ export interface DeskRightRailHostProps {
   readonly maxWidth: Accessor<number>;
   /** The edge was let go at `width`. */
   readonly onResize: (width: number) => void;
+  /** The sidebar is open beside the stage, so the stage reaches over its trailing gap. */
+  readonly besideSidebar?: Accessor<boolean>;
   /** Left edge of the page, for the veil over it. */
   readonly pageLeft: Accessor<number>;
   readonly onClose: () => void;
   readonly slot?: DeskShellRightRailSlot;
+  /** Main stage rendered beside the inline Files card inside one `ResizablePanelGroup`. */
+  readonly children: JSX.Element;
 }
 
 /**
  * The Files card beside the panes, below the tabs, so the button that opened it also closes it. In
- * a narrow window it lies over the panes (decisions 0159 and 0179, rule M15).
+ * a narrow window it lies over the panes (decisions 0159, 0179 and 0222, rule M15).
  *
- * Its left edge can be dragged. Meanwhile only the card moves, over the room that is kept for it,
- * so a program in a pane hears of one new size, when the edge is let go.
+ * Inline, the main stage and the Files card share one `ResizablePanelGroup` so dragging the divider
+ * resizes both sides frame-by-frame in native layout (matching Bot home), then commits the final
+ * width on release.
  */
 export function DeskRightRailHost(props: DeskRightRailHostProps) {
   const card = (mode: "inline" | "overlay") => (
@@ -41,57 +60,87 @@ export function DeskRightRailHost(props: DeskRightRailHostProps) {
       {props.slot?.content?.({ mode: () => mode, onClose: props.onClose })}
     </View>
   );
-  const resizable = (mode: "inline" | "overlay") => (
-    <ResizablePanelGroup
-      handleAccessibilityLabel="Resize Files"
-      handleClass="w-[2px] my-3 rounded-(--radius-capsule) group-hover:bg-line-control group-active:bg-accent group-focus-visible:bg-accent"
-      style={{ pointerEvents: "box-none" }}
-    >
-      <ResizablePanel style={{ pointerEvents: "none" }} />
-      {/* The edge that is dragged is in the middle of the gap. */}
-      <ResizablePanel
-        fixed
-        size={props.width() + CARD_GAP / 2}
-        minSize={FILES_MIN_WIDTH + CARD_GAP / 2}
-        maxSize={props.maxWidth() + CARD_GAP / 2}
-        style={{ paddingLeft: CARD_GAP / 2 }}
-        onResize={({ size }) => props.onResize(Math.round(size - CARD_GAP / 2))}
-      >
-        {card(mode)}
-      </ResizablePanel>
-    </ResizablePanelGroup>
-  );
+
   return (
     <>
-      {() => {
-        const mode = props.mode();
-        if (mode === "closed") return null;
-        return (
-          <>
-            <If when={mode === "inline"}>
-              <View class="shrink-0" style={{ width: props.width() + CARD_GAP }} />
-            </If>
-            <View
-              testID={`desk-right-rail-${mode}`}
-              class="absolute right-0 bottom-0 z-30 pr-2 pb-2"
-              style={{ top: PANES_TOP, left: props.pageLeft(), pointerEvents: "box-none" }}
-              onKeyDown={(event) => {
-                if (mode === "overlay" && event.key === "Escape") props.onClose();
-              }}
+      <View
+        class="relative flex-1 overflow-hidden"
+        style={{ marginLeft: props.besideSidebar?.() ? -CARD_GAP : 0 }}
+      >
+        <ResizablePanelGroup
+          handleAccessibilityLabel="Resize Files"
+          handleClass={HANDLE_CLASS}
+          handleStyle={{
+            marginTop: PANES_TOP + HANDLE_INSET,
+            marginBottom: CARD_GAP + HANDLE_INSET,
+          }}
+        >
+          <ResizablePanel minSize={STAGE_MIN_WIDTH}>{props.children}</ResizablePanel>
+          <ResizablePanel
+            visible={props.mode() === "inline"}
+            fixed
+            size={props.width() + INLINE_RAIL_CHROME}
+            minSize={FILES_MIN_WIDTH + INLINE_RAIL_CHROME}
+            maxSize={props.maxWidth() + INLINE_RAIL_CHROME}
+            onResize={({ size }) => props.onResize(Math.round(size - INLINE_RAIL_CHROME))}
+          >
+            {() =>
+              props.mode() === "inline" ? (
+                <View
+                  testID="desk-right-rail-inline"
+                  class="size-full"
+                  style={{
+                    paddingTop: PANES_TOP,
+                    paddingLeft: HANDLE_TRAILING_GAP,
+                    paddingRight: CARD_GAP,
+                    paddingBottom: CARD_GAP,
+                  }}
+                >
+                  {card("inline")}
+                </View>
+              ) : null
+            }
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      </View>
+
+      {() =>
+        props.mode() === "overlay" ? (
+          <View
+            testID="desk-right-rail-overlay"
+            class="absolute right-0 bottom-0 z-30 pr-2 pb-2"
+            style={{ top: PANES_TOP, left: props.pageLeft(), pointerEvents: "box-none" }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") props.onClose();
+            }}
+          >
+            <PageVeil
+              testID="desk-right-rail-veil"
+              label="Close Files"
+              class="top-0 left-0 right-2 bottom-2"
+              onPress={props.onClose}
+            />
+            <ResizablePanelGroup
+              handleAccessibilityLabel="Resize Files"
+              handleClass={HANDLE_CLASS}
+              handleStyle={{ marginTop: HANDLE_INSET, marginBottom: HANDLE_INSET }}
+              style={{ pointerEvents: "box-none" }}
             >
-              <If when={mode === "overlay"}>
-                <PageVeil
-                  testID="desk-right-rail-veil"
-                  label="Close Files"
-                  class="top-0 left-0 right-2 bottom-2"
-                  onPress={props.onClose}
-                />
-              </If>
-              {resizable(mode)}
-            </View>
-          </>
-        );
-      }}
+              <ResizablePanel style={{ pointerEvents: "none" }} />
+              <ResizablePanel
+                fixed
+                size={props.width() + HANDLE_TRAILING_GAP}
+                minSize={FILES_MIN_WIDTH + HANDLE_TRAILING_GAP}
+                maxSize={props.maxWidth() + HANDLE_TRAILING_GAP}
+                style={{ paddingLeft: HANDLE_TRAILING_GAP }}
+                onResize={({ size }) => props.onResize(Math.round(size - HANDLE_TRAILING_GAP))}
+              >
+                {card("overlay")}
+              </ResizablePanel>
+            </ResizablePanelGroup>
+          </View>
+        ) : null
+      }
     </>
   );
 }

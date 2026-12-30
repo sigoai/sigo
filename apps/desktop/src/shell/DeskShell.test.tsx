@@ -243,19 +243,33 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   await app.waitFor("id:desk-right-rail-inline");
 });
 
-test("the left edge of Files can be dragged, and the panes follow when it is let go", async () => {
+test("the left edge of Files resizes both cards live while dragging and remembers the width", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
   await app.press("id:btn-width-1440");
   await app.press("id:btn-toggle-files");
   await app.waitFor("id:desk-right-rail-inline");
-  const card = () => app.layout("id:desk-right-rail-card")?.width ?? 0;
-  const panes = () => app.layout("id:desktop-workbench-stage-host")?.width ?? 0;
+  const cardLayout = () => app.layout("id:desk-right-rail-card");
+  const panesLayout = () => app.layout("id:desktop-workbench-stage-host");
+  const card = () => cardLayout()?.width ?? 0;
+  const panes = () => panesLayout()?.width ?? 0;
+  const gap = () => {
+    const p = panesLayout();
+    const c = cardLayout();
+    return p && c ? Math.round(c.x - (p.x + p.width)) : -1;
+  };
   const [cardBefore, panesBefore] = [card(), panes()];
   expect(cardBefore).toBe(FILES_WIDTH);
+  expect(gap()).toBe(8);
 
-  await app.drag("label:Resize Files", { x: -60, y: 0 });
+  // Mid-drag (before release): both Files and the panes resize together and keep the 8px gap.
+  await app.dragAndHold("label:Resize Files", { x: -60, y: 0 });
   await app.waitUntil(() => card() === cardBefore + 60);
-  await app.waitUntil(() => panes() === panesBefore - 60);
+  expect(panes()).toBe(panesBefore - 60);
+  expect(gap()).toBe(8);
+  await app.drop();
+  await app.waitUntil(() => card() === cardBefore + 60 && panes() === panesBefore - 60);
+  expect(gap()).toBe(8);
+
   // It stays this wide when it is opened again, and stops before the page gets too small.
   await app.press("id:btn-toggle-files");
   await app.waitUntil(() => !app.shows("id:desk-right-rail-inline"));
@@ -264,6 +278,7 @@ test("the left edge of Files can be dragged, and the panes follow when it is let
   expect(card()).toBe(cardBefore + 60);
   await app.drag("label:Resize Files", { x: 400, y: 0 });
   await app.waitUntil(() => card() === FILES_MIN_WIDTH);
+  expect(gap()).toBe(8);
 });
 
 test("Files and Changes above the cards open the card, change its view and close it", async () => {
