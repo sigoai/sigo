@@ -48,8 +48,10 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     };
     let purpose = req.purpose().into();
 
-    let (op_tx, mut op_rx, _op_guard) =
-        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
+    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(FilesOperationId::from_wire(
+        &req.operation_id,
+        caller.session_id(),
+    ));
     let deadline_at = crate::numeric::instant_in(FILES_FILE_READ_DEADLINE);
 
     let prepared = {
@@ -239,8 +241,10 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
             FilesError::limit_exceeded("Too many active Files watch subscriptions.").into_trailer()
         })?;
 
-    let (op_tx, mut op_rx, _op_guard) =
-        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
+    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(FilesOperationId::from_wire(
+        &req.operation_id,
+        caller.session_id(),
+    ));
     let mut start_cancel = op_rx.clone();
     let (managed, mut watch_sub, mut agent_sub) = {
         let start_fut = manager.watch_root(&root, session_id, &mut start_cancel);
@@ -419,8 +423,10 @@ pub(super) async fn handle_watch_changes_stream<C: WorkbenchCall>(
             FilesError::limit_exceeded("Too many active Files change subscriptions.").into_trailer()
         })?;
 
-    let (_op_tx, mut op_rx, _op_guard) =
-        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
+    let (_op_tx, mut op_rx, _op_guard) = manager.register_operation(FilesOperationId::from_wire(
+        &req.operation_id,
+        caller.session_id(),
+    ));
     let (_managed, mut sub) = manager
         .watch_changes(&root, session_id)
         .map_err(FilesError::into_trailer)?;
@@ -486,8 +492,10 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
 
     let root = req.root.parse().map_err(FilesError::into_trailer)?;
 
-    let (op_tx, mut op_rx, _op_guard) =
-        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
+    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(FilesOperationId::from_wire(
+        &req.operation_id,
+        caller.session_id(),
+    ));
     let deadline_at = crate::numeric::instant_in(FILES_DIFF_DEADLINE);
 
     let mut diff_cancel = op_rx.clone();
@@ -577,8 +585,10 @@ pub(super) async fn handle_search_stream<C: WorkbenchCall>(
     let root = req.root.parse().map_err(FilesError::into_trailer)?;
     let limit = req.has_limit.then_some(req.limit);
 
-    let (op_tx, mut op_rx, _op_guard) =
-        manager.register_operation(FilesOperationId::from_wire(&req.operation_id));
+    let (op_tx, mut op_rx, _op_guard) = manager.register_operation(FilesOperationId::from_wire(
+        &req.operation_id,
+        caller.session_id(),
+    ));
     let deadline_at = crate::numeric::instant_in(FILES_SEARCH_DEADLINE);
 
     let mut search_cancel = op_rx.clone();

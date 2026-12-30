@@ -73,7 +73,7 @@ async fn run_cancellable<T, F>(
     state: &ExplainerDeps,
     caller: &SessionCaller,
     ctx: &sigo_rpc::RpcContext,
-    operation: Option<sigo_files::FilesOperationId>,
+    operation_id: &str,
     deadline: Duration,
     make_fut: F,
 ) -> Result<T, Trailer>
@@ -86,6 +86,8 @@ where
     if let Some(relay) = caller.relay_context() {
         relay.record_activity(&state.host.access);
     }
+    let operation =
+        sigo_files::FilesOperationId::from_wire(operation_id, caller.workbench_session());
     let (op_tx, op_rx, _guard) = state.host.files.register_operation(operation);
     let fut = make_fut(op_rx);
     tokio::pin!(fut);
@@ -141,7 +143,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             &session_caller,
             caller.call(),
-            sigo_files::FilesOperationId::from_wire(&request.operation_id),
+            &request.operation_id,
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -250,7 +252,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            sigo_files::FilesOperationId::from_wire(&request.operation_id),
+            &request.operation_id,
             DEADLINE,
             move |_cancel| {
                 Box::pin(async move {
@@ -299,7 +301,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            sigo_files::FilesOperationId::from_wire(&request.operation_id),
+            &request.operation_id,
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -366,7 +368,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
             &self.state,
             caller.caller(),
             caller.call(),
-            sigo_files::FilesOperationId::from_wire(&request.operation_id),
+            &request.operation_id,
             DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {

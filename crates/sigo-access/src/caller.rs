@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use sigo_channel::limits::POINT_SIZE;
 use sigo_types::error::{DomainError, ErrorKind, codes};
-use sigo_types::id::DeviceId;
+use sigo_types::id::{DeviceId, WorkbenchSession};
 use sigo_types::peer::PeerCredentials;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
@@ -332,6 +332,14 @@ pub enum SessionCaller {
 }
 
 impl SessionCaller {
+    /// The authenticated owner of Workbench state, independent of client-supplied identifiers.
+    pub fn workbench_session(&self) -> WorkbenchSession {
+        match self {
+            Self::Relay(relay) => WorkbenchSession::Relay(relay.device_id.clone()),
+            Self::Local(_) => WorkbenchSession::Local,
+        }
+    }
+
     pub fn is_local_owner(&self) -> bool {
         matches!(self, Self::Local(peer) if peer.is_local_owner)
     }
