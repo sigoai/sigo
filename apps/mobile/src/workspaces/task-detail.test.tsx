@@ -20,7 +20,7 @@ import {
   documentResult,
   documentSubject,
   documentTarget,
-  DocumentNotification,
+  taskPage,
 } from "./testing/task-detail-fixture.tsx";
 const dismiss = vi.hoisted(() => vi.fn());
 const platform = vi.hoisted(() => ({ OS: "ios" }));
@@ -114,6 +114,48 @@ vi.mock("./workspaces-api.ts", () => ({
     },
   }),
 }));
+
+it("a reply to a retired task query cannot overwrite the newer offline snapshot", async () => {
+  const read = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<AbortSignal>();
+  let first = true;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (!request.url.endsWith("/query")) return Response.json({ json: { result: [] } });
+    if (first) {
+      first = false;
+      started.resolve(request.signal);
+      return read.promise;
+    }
+    return Response.json({ json: { recoveryGeneration: 1, result } });
+  });
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const render = (commentId: string) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Page commentId={commentId} />
+        </QueryClientProvider>,
+      ),
+    );
+  const saved = () => database.prepare("SELECT encoded FROM task_snapshot").get()?.encoded;
+  try {
+    await render("mention");
+    const signal = await started.promise;
+    await render("later");
+    await vi.waitFor(() => expect(saved()).toContain("Pay suppliers"));
+    const earlier = { ...result, task: { ...result.task, title: "Earlier title" } };
+    await act(async () => {
+      read.resolve(Response.json({ json: { recoveryGeneration: 1, result: earlier } }));
+    });
+    expect(saved()).toContain("Pay suppliers");
+    expect(signal.aborted).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("opens at the mention, reads only the shown boundary and retries the same reply after a lost answer", async () => {
   const calls: unknown[] = [];
@@ -359,41 +401,6 @@ it("returns from the Android Task to the same page and queues a reply offline", 
     client.clear();
   }
 });
-
-function taskPage(commentId: string | null = target.commentId, document = false) {
-  const root = createRoot();
-  const client = createTestQueryClient();
-  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
-  const text = () =>
-    root.container
-      .queryAll((node) => node.type === "Text")
-      .flatMap((node) => node.children)
-      .join(" ");
-  return {
-    byId,
-    text,
-    nodes: root.container,
-    async open() {
-      await act(async () =>
-        root.render(
-          <QueryClientProvider client={client}>
-            {document ? <DocumentNotification /> : <Page commentId={commentId} />}
-          </QueryClientProvider>,
-        ),
-      );
-      if (document) await act(async () => byId("tap-document")?.props.onPress());
-    },
-    close() {
-      act(() => root.unmount());
-      client.clear();
-    },
-    async send(value: string) {
-      await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
-      act(() => byId("reply-input")?.props.onChangeText(value));
-      await act(async () => byId("reply-send")?.props.onPress());
-    },
-  };
-}
 
 it("renders authorized Workspace images and opens only safe links", async () => {
   const path = "/v1/workspaces/payments/attachments/image123";

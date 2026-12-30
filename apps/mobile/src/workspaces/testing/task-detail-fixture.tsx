@@ -1,5 +1,9 @@
 import { pushContentSchema } from "@sigo/notifications/contract";
-import { createElement } from "react";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, createElement } from "react";
+import { createRoot } from "test-renderer";
+import { expect, vi } from "vitest";
 
 import { useTaskPush } from "../mobile-push.ts";
 import { TaskSession } from "../task-session.tsx";
@@ -163,4 +167,39 @@ export function DocumentNotification() {
       {route.page()}
     </>
   );
+}
+
+export function taskPage(commentId: string | null = target.commentId, document = false) {
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
+  const text = () =>
+    root.container
+      .queryAll((node) => node.type === "Text")
+      .flatMap((node) => node.children)
+      .join(" ");
+  return {
+    byId,
+    text,
+    nodes: root.container,
+    async open() {
+      await act(async () =>
+        root.render(
+          <QueryClientProvider client={client}>
+            {document ? <DocumentNotification /> : <Page commentId={commentId} />}
+          </QueryClientProvider>,
+        ),
+      );
+      if (document) await act(async () => byId("tap-document")?.props.onPress());
+    },
+    close() {
+      act(() => root.unmount());
+      client.clear();
+    },
+    async send(value: string) {
+      await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
+      act(() => byId("reply-input")?.props.onChangeText(value));
+      await act(async () => byId("reply-send")?.props.onPress());
+    },
+  };
 }
