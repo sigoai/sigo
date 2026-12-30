@@ -5,7 +5,6 @@
 //! deletes the conversation. A session of the owner's own is never in this list.
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -15,6 +14,7 @@ use sigo_store::{SqliteStore, StoreError, row_id};
 use sigo_types::id::{AttachmentId, CliSessionId, ConversationId};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
+use tokio::fs;
 
 use crate::attachments::PicturesSeen;
 use crate::turns::adapters::agent_display_name;
@@ -44,26 +44,27 @@ impl CliSessionFolders {
     }
 
     /// Deletes the files of the session `id`. Whether there was one, and all of them are gone.
-    fn delete(&self, adapter: &str, id: &CliSessionId) -> io::Result<bool> {
+    async fn delete(&self, adapter: &str, id: &CliSessionId) -> io::Result<bool> {
         // Both name a session with a UUID. Anything else could be a path or fit another file.
         let id = id.as_str();
         if id.len() != 36 || uuid::Uuid::try_parse(id).is_err() {
             return Ok(false);
         }
-        let mut files = Vec::new();
-        match (adapter, &self.claude_code, &self.codex) {
+        let files = match (adapter, &self.claude_code, &self.codex) {
             (CLAUDE_CODE, Some(root), _) => {
-                files_below(root, 1, &|name| name == format!("{id}.jsonl"), &mut files);
+                files_below(root, 1, |name| name == format!("{id}.jsonl")).await
             }
             (CODEX, _, Some(root)) => {
                 let end = format!("-{id}.jsonl");
-                let is_it = |name: &str| name.starts_with("rollout-") && name.ends_with(&end);
-                files_below(root, 3, &is_it, &mut files);
+                files_below(root, 3, |name| {
+                    name.starts_with("rollout-") && name.ends_with(&end)
+                })
+                .await
             }
-            _ => {}
-        }
+            _ => Vec::new(),
+        };
         for file in &files {
-            fs::remove_file(file)?;
+            fs::remove_file(file).await?;
         }
         Ok(!files.is_empty())
     }
@@ -71,19 +72,28 @@ impl CliSessionFolders {
 
 /// The regular files exactly `depth` folders below `root` whose names fit. It follows no link, also
 /// when `root` is one, and passes over what it may not read.
-fn files_below(root: &Path, depth: u32, fits: &dyn Fn(&str) -> bool, found: &mut Vec<PathBuf>) {
-    if !fs::symlink_metadata(root).is_ok_and(|root| root.is_dir()) {
-        return;
-    }
-    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
-        if depth > 0 {
-            files_below(&entry.path(), depth - 1, fits, found);
-        } else if entry.file_type().is_ok_and(|kind| kind.is_file())
-            && entry.file_name().to_str().is_some_and(fits)
-        {
-            found.push(entry.path());
+async fn files_below(root: &Path, depth: usize, fits: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![(root.to_owned(), depth)];
+    while let Some((folder, depth)) = folders.pop() {
+        let is_folder = fs::symlink_metadata(&folder).await;
+        if !is_folder.is_ok_and(|folder| folder.is_dir()) {
+            continue;
+        }
+        let Ok(mut entries) = fs::read_dir(&folder).await else {
+            continue;
+        };
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if depth > 0 {
+                folders.push((entry.path(), depth - 1));
+            } else if entry.file_type().await.is_ok_and(|kind| kind.is_file())
+                && entry.file_name().to_str().is_some_and(&fits)
+            {
+                found.push(entry.path());
+            }
         }
     }
+    found
 }
 
 /// Which sessions the turns began.
@@ -209,10 +219,7 @@ impl Sweeper<'_> {
             if self.sessions.in_use.lock_unpoisoned().contains(&session) {
                 continue;
             }
-            let (folders, of) = (self.sessions.folders.clone(), adapter.clone());
-            let id = session.clone();
-            let deleted = tokio::task::spawn_blocking(move || folders.delete(&of, &id)).await;
-            let deleted = deleted.map_err(io::Error::other).flatten();
+            let deleted = self.sessions.folders.delete(&adapter, &session).await;
             if !matches!(deleted, Ok(true)) {
                 left.push(Left {
                     conversation,
@@ -319,6 +326,7 @@ impl Drop for UsedSessions<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
@@ -349,8 +357,9 @@ mod tests {
             path
         }
 
-        fn delete(&self, adapter: &str, id: &str) -> bool {
-            self.folders.delete(adapter, &id.parse().unwrap()).unwrap()
+        async fn delete(&self, adapter: &str, id: &str) -> bool {
+            let id = id.parse().unwrap();
+            self.folders.delete(adapter, &id).await.unwrap()
         }
     }
 
@@ -360,8 +369,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_the_files_of_the_session_are_deleted() {
+    #[tokio::test]
+    async fn only_the_files_of_the_session_are_deleted() {
         let home = Home::new();
         // A session that went on in another directory has a file for each.
         let gone = [
@@ -385,25 +394,25 @@ mod tests {
             home.write("history.jsonl"),
         ];
         // The one of the other CLI is not touched.
-        assert!(home.delete(CLAUDE_CODE, MINE));
+        assert!(home.delete(CLAUDE_CODE, MINE).await);
         assert!(!gone[0].exists() && !gone[1].exists() && gone[2].exists());
-        assert!(home.delete(CODEX, MINE));
+        assert!(home.delete(CODEX, MINE).await);
         assert!(!gone[2].exists());
         assert!(stay.iter().all(|path| path.exists()));
 
-        assert!(!home.delete(CLAUDE_CODE, MINE));
+        assert!(!home.delete(CLAUDE_CODE, MINE).await);
         for id in ["", "s", "../../history", "*", &MINE[1..]] {
             if let Ok(id) = id.parse() {
-                assert!(!home.folders.delete(CLAUDE_CODE, &id).unwrap());
-                assert!(!home.folders.delete(CODEX, &id).unwrap());
+                assert!(!home.folders.delete(CLAUDE_CODE, &id).await.unwrap());
+                assert!(!home.folders.delete(CODEX, &id).await.unwrap());
             }
         }
-        assert!(!home.delete("antigravity-acp", OWNERS));
+        assert!(!home.delete("antigravity-acp", OWNERS).await);
         assert!(stay.iter().all(|path| path.exists()));
     }
 
-    #[test]
-    fn no_link_is_followed() {
+    #[tokio::test]
+    async fn no_link_is_followed() {
         let home = Home::new();
         let elsewhere = home.write(&format!("elsewhere/{MINE}.jsonl"));
         let folder = elsewhere.parent().unwrap();
@@ -411,7 +420,7 @@ mod tests {
         symlink(folder, home.dir.join("projects/link")).unwrap();
         let link = home.dir.join(format!("projects/-tmp-one/{MINE}.jsonl"));
         symlink(&elsewhere, &link).unwrap();
-        assert!(!home.delete(CLAUDE_CODE, MINE));
+        assert!(!home.delete(CLAUDE_CODE, MINE).await);
         assert!(elsewhere.exists() && link.is_symlink());
 
         // Nor when the folder of all sessions is one.
@@ -420,17 +429,25 @@ mod tests {
             codex: None,
         };
         symlink(&home.dir, home.dir.join("link")).unwrap();
-        assert!(!folders.delete(CLAUDE_CODE, &MINE.parse().unwrap()).unwrap());
+        assert!(
+            !folders
+                .delete(CLAUDE_CODE, &MINE.parse().unwrap())
+                .await
+                .unwrap()
+        );
         assert!(elsewhere.exists());
     }
 
-    #[test]
-    fn a_file_that_cannot_be_deleted_is_an_error() {
+    #[tokio::test]
+    async fn a_file_that_cannot_be_deleted_is_an_error() {
         let home = Home::new();
         let file = home.write(&format!("projects/-tmp-one/{MINE}.jsonl"));
         let folder = file.parent().unwrap();
         fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
-        let deleted = home.folders.delete(CLAUDE_CODE, &MINE.parse().unwrap());
+        let deleted = home
+            .folders
+            .delete(CLAUDE_CODE, &MINE.parse().unwrap())
+            .await;
         fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
         assert!(deleted.is_err() && file.exists());
     }
