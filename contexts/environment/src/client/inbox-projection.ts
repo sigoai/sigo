@@ -3,6 +3,7 @@ import { createStore } from "@sigo/state";
 import { pauseWithWake, withJitter } from "./stream-recovery.ts";
 
 const RESUBSCRIBE_MS = 3_000;
+const FIRST_INBOX_TIMEOUT_MS = 15_000;
 const MAX_REFUSED_WAIT_MS = 5 * 60_000;
 
 export interface InboxProjection<T> {
@@ -151,13 +152,18 @@ export class InboxProjectionStore<T> {
       while (!signal.aborted) {
         const cycle = new AbortController();
         this.#cycle = cycle;
-        const reading = AbortSignal.any([signal, cycle.signal]);
+        // A connection may stay open without ever delivering its first Inbox.
+        // Only the initial snapshot has a deadline. A live Inbox can be quiet indefinitely.
+        const initial = new AbortController();
+        const reading = AbortSignal.any([signal, cycle.signal, initial.signal]);
+        const timer = setTimeout(() => initial.abort(), FIRST_INBOX_TIMEOUT_MS);
         const snapshotOnly = this.#options.snapshotOnly?.() ?? false;
         let updated = false;
         let refused: string | undefined;
         try {
           for await (const inbox of this.#options.follow(reading)) {
             if (reading.aborted) break;
+            if (!updated) clearTimeout(timer);
             if (!this.getState().connected) this.#token = Symbol();
             this.#state.setState({
               inbox,
@@ -170,10 +176,13 @@ export class InboxProjectionStore<T> {
             refusedWait = refusedRetryMs;
           }
         } catch (error) {
-          if (reading.aborted) continue;
-          refused = this.#options.refusalOf?.(error);
+          if (!reading.aborted) refused = this.#options.refusalOf?.(error);
+        } finally {
+          clearTimeout(timer);
         }
-        if (reading.aborted) continue;
+        // A mode change or a stop supersedes this read. A timeout is a normal failure
+        // and follows the existing backoff without discarding the cached Inbox.
+        if (signal.aborted || cycle.signal.aborted) continue;
         if (!snapshotOnly || !updated) {
           const current = this.getState();
           if (refused && refusedWait === undefined) this.#controller = undefined;

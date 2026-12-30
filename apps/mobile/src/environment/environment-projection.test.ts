@@ -6,6 +6,7 @@ import type {
 import { TopicUnavailable } from "@sigo/relay/channel-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as storage from "../security/offline-snapshot.ts";
 import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import {
@@ -139,6 +140,30 @@ describe("MobileEnvironmentProjectionStore", () => {
   afterEach(() => {
     resetEnvironmentProjectionStores();
     vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("keeps the offline snapshot when the first reader is cancelled during storage access", async () => {
+    const pending = Promise.withResolvers<{ value: unknown; savedAt: number }>();
+    const read = vi.fn(() => pending.promise);
+    vi.spyOn(storage, "mobileOfflineSnapshot").mockReturnValue({
+      read,
+      save: vi.fn(),
+      remove: vi.fn(),
+    });
+    const topic = vi.fn<EnvironmentConnection["topic"]>(async function* () {});
+    const store = createMobileProjectionStore(fakeConnection({ topic }));
+    const release = store.retain();
+    try {
+      store.retry();
+      expect(read).toHaveBeenCalledTimes(1);
+      const savedAt = Date.now();
+      pending.resolve({ value: snapshotEvent(), savedAt });
+      await vi.waitFor(() => expect(topic).toHaveBeenCalledTimes(1), UNTIL);
+      expect(store.getSnapshot().offlineSnapshotAt).toBe(savedAt);
+    } finally {
+      release();
+    }
   });
 
   it("接收首帧快照与增量 delta/status/heartbeat", async () => {
