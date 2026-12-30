@@ -1243,6 +1243,7 @@ mod tests {
                                 readiness: None,
                                 quota_windows: vec![],
                                 coding_plan_choices: vec![],
+                                bot_sees_images: None,
                             }
                             .encode_to_vec())
                         }
