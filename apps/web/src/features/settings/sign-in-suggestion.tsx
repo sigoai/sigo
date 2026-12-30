@@ -1,5 +1,8 @@
+import { createPersistedStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { z } from "zod";
 
 import {
   Button,
@@ -10,8 +13,17 @@ import {
   DialogTitle,
 } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { settingsLink } from "./settings-links.ts";
 import { useMethods } from "./sign-in-methods-api.ts";
+
+const dismissed = createPersistedStore({
+  key: { name: "sigo:sign-in-suggestion", medium: "localStorage", retention: "device" },
+  schema: z.record(z.string(), z.literal(true)),
+  defaultValue: {},
+  storage: localPreferenceStorage,
+  register: true,
+});
 
 export function recommendation(company?: string) {
   return (
@@ -33,6 +45,8 @@ function Suggestion({ service }: { service: URL }) {
   const [skipped, setSkipped] = useState(false);
   const methods = query.data;
   const ending = methods?.ending ?? [];
+  const key = JSON.stringify([service.origin, account, methods?.methods[0]?.id]);
+  const seen = useStore(dismissed, (entries) => entries[key]);
   if (!account || !methods || skipped) return null;
   if (ending.length)
     return (
@@ -67,17 +81,12 @@ function Suggestion({ service }: { service: URL }) {
     (methods.methods.length === 1 && methods.methods[0]?.provider !== "lark")
   )
     return null;
-  const key =
-    "sigo:sign-in-suggestion:" + JSON.stringify([service.origin, account, methods.methods[0]?.id]);
-  try {
-    if (localStorage.getItem(key) === "1") return null;
-  } catch {
-    // Private browsing may disable storage. The current page still supports Skip.
-  }
+  if (seen) return null;
   function dismiss() {
     setSkipped(true);
     try {
-      localStorage.setItem(key, "1");
+      dismissed.rehydrate();
+      dismissed.setState({ ...dismissed.getState(), [key]: true });
     } catch {
       // The in-memory dismissal lasts until the next page load.
     }

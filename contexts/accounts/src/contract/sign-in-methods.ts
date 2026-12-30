@@ -42,3 +42,9 @@ export const removeMethodSchema: z.ZodObject<{
   id: z.ZodString;
   impacts: z.ZodArray<z.ZodString>;
 }> = z.strictObject({ id: z.string().min(1), impacts: z.array(z.string().min(1)) });
+
+export const methodLaunchSchema: z.ZodObject<{ launch: z.ZodURL }> = z.object({ launch: z.url() });
+export const addMethodSchema: z.ZodObject<{
+  provider: typeof accountProviderSchema;
+  mobile: z.ZodOptional<z.ZodLiteral<true>>;
+}> = z.strictObject({ provider: accountProviderSchema, mobile: z.literal(true).optional() });

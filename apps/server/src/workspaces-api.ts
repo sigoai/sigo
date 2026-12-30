@@ -30,6 +30,7 @@ import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
 import { handleSearchDocumentsApi } from "./workspaces-api-documents.ts";
+import { larkSettings } from "./workspaces-api-lark-settings.ts";
 import { handleResolveProjectApi } from "./workspaces-api-projects.ts";
 import {
   invitationEmailSender,
@@ -55,6 +56,7 @@ export async function handleWorkspacesApi(
   request: Request,
   deps: {
     db: Database;
+    larkEnabled: boolean;
     accounts: AccountService;
     config: AccountServiceConfig;
     entitlement: WorkspaceEntitlement;
@@ -200,6 +202,12 @@ export async function handleWorkspacesApi(
         };
       },
       accountId: (await accounts.authenticate(request))?.accountId,
+      ...(deps.larkEnabled && {
+        lark: async (owner: string) => {
+          if ((await accounts.authenticateAppSession(request)) !== owner) return;
+          return larkSettings({ request, db, accounts, config, grants: deps.grants }, owner);
+        },
+      }),
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       memberProfilesByEmails: (emails) => readAccountProfilesByEmails(db, emails),

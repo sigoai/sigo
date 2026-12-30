@@ -252,6 +252,7 @@ export const SERVICE_API_ROUTES: readonly ServiceApiRoute[] = [
     ({ request, url, env, db, accounts, config, workspaceEntitlement, email }) => {
       if (!isWorkspacesPath(url.pathname)) return undefined;
       return handleWorkspacesApi(request, {
+        larkEnabled: env.SIGO_LARK_ENABLED === "true",
         db,
         accounts,
         config,

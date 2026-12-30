@@ -2,45 +2,40 @@ import {
   LARK_LOGIN_PATH,
   LARK_DECISION_PATH,
   larkProofSchema,
+  larkCallbackSchema as result,
+  LARK_AUTHORIZE_PATH,
   larkLaunchSchema,
 } from "@sigo/accounts/contract";
-import { workspaceIdSchema } from "@sigo/workspaces/contract";
+import {
+  workspaceIdSchema,
+  larkDecisionResultSchema,
+  type LarkTarget,
+} from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "./account-api.ts";
 import { rememberLarkAddress, rememberedAddressSchema } from "./lark-address.ts";
-import { leaveApp } from "./page-location.ts";
+import { leaveApp, pageOrigin } from "./page-location.ts";
+import { signOut } from "./sign-out.ts";
 
-const decision = z.union([
-  z.object({ handoff: z.string(), workspace: workspaceIdSchema }),
-  z.object({ mobile: z.uuid(), workspace: workspaceIdSchema }),
-  z.object({ linked: z.literal(true), workspace: workspaceIdSchema.optional() }),
-  z.object({ conflict: z.string(), pending: larkProofSchema }),
-]);
-const result = z.discriminatedUnion("lark", [
-  z.object({ lark: z.literal("choice"), pending: larkProofSchema, company: z.string() }),
-  z.object({ lark: z.literal("mismatch"), company: z.string() }),
-  z.object({ lark: z.enum(["cancelled", "failed", "verified", "identity_taken"]) }),
-]);
+export class LarkProblem extends Error {
+  readonly code: string;
+  constructor(code: "expired" | "unavailable" | "sign_in_again" | "limited" | "failed") {
+    super(code);
+    this.code = code;
+  }
+}
+
 const flow = z.object({
   browser: larkProofSchema,
   mobile: z.uuid().optional(),
   path: z.string(),
   address: rememberedAddressSchema.optional(),
-  result: z
-    .union([
-      result,
-      z.object({ lark: z.literal("conflict"), name: z.string(), pending: larkProofSchema }),
-      z.object({ lark: z.literal("expired") }),
-    ])
-    .optional(),
+  result: z.union([result, z.object({ lark: z.literal("expired") })]).optional(),
   linkAttempt: larkProofSchema.optional(),
   existingLark: z.boolean().optional(),
 });
-export type LarkResult =
-  | z.infer<typeof result>
-  | { lark: "conflict"; name: string; pending: string }
-  | { lark: "expired" };
+export type LarkResult = z.infer<typeof result> | { lark: "expired" };
 
 function key(service: URL) {
   return "sigo-lark:" + service.origin;
@@ -72,7 +67,7 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
     body: JSON.stringify(body),
   });
   if (!response.ok)
-    throw new Error(
+    throw new LarkProblem(
       response.status === 404 && "address" in body
         ? "unavailable"
         : response.status === 403
@@ -105,21 +100,18 @@ export function startLark(service: URL, token: string, path: string) {
 export async function linkVerification(service: URL, pending: string) {
   const saved = read(service);
   const bearer = readAccountBearerToken(service);
-  if (!saved || !bearer) throw new Error("expired");
-  return submitDecision(service, saved.browser, pending, "link", bearer);
+  if (!saved || !bearer) throw new LarkProblem("expired");
+  const response = await submitDecision(service, saved.browser, pending, "link", bearer);
+  return "conflict" in response ? saveConflict(service, saved, response) : response;
 }
 
-export async function launchLark(
-  service: URL,
-  target: Record<string, string | boolean>,
-  path: string,
-  bearer?: string,
-) {
+export async function launchLark(service: URL, target: LarkTarget, path: string, bearer?: string) {
   const browser = randomProof();
   const response = await post(service, LARK_LOGIN_PATH, { ...target, browser }, bearer);
   const { launch } = larkLaunchSchema.parse(response);
   const url = new URL(launch);
-  if (url.origin !== service.origin) throw new Error("failed");
+  if (url.origin !== service.origin || url.pathname !== LARK_AUTHORIZE_PATH)
+    throw new LarkProblem("failed");
   const address =
     "address" in target && !target.link
       ? rememberedAddressSchema.parse({
@@ -179,17 +171,18 @@ export function larkAddressFlow(service: URL, path?: string) {
 
 export async function linkWithExistingLark(service: URL, address: string) {
   const saved = read(service);
-  if (saved?.result?.lark !== "choice") throw new Error("expired");
+  if (saved?.result?.lark !== "choice") throw new LarkProblem("expired");
   const response = await post(service, LARK_LOGIN_PATH, { address, browser: randomProof() });
   const url = new URL(larkLaunchSchema.parse(response).launch);
-  if (url.origin !== service.origin) throw new Error("failed");
+  if (url.origin !== service.origin || url.pathname !== LARK_AUTHORIZE_PATH)
+    throw new LarkProblem("failed");
   sessionStorage.setItem(key(service), JSON.stringify({ ...saved, existingLark: true }));
   return url.href;
 }
 
 export function linkLark(service: URL, url: URL) {
   const saved = read(service);
-  if (saved?.result?.lark !== "choice") throw new Error("expired");
+  if (saved?.result?.lark !== "choice") throw new LarkProblem("expired");
   const linkAttempt = randomProof();
   sessionStorage.setItem(key(service), JSON.stringify({ ...saved, linkAttempt }));
   url.searchParams.set("lark", "link");
@@ -275,9 +268,20 @@ function saveConflict(
   return result;
 }
 
+export async function switchLarkAccount(service: URL, pending: string) {
+  const response = await decideLark(service, pending, "switch");
+  if (!response || !("handoff" in response)) throw new LarkProblem("failed");
+  await signOut(service);
+  clearLark(service);
+  const target = new URL("/", pageOrigin());
+  target.searchParams.set("service", service.origin);
+  target.hash = new URLSearchParams(response).toString();
+  leaveApp(target.href);
+}
+
 export async function decideLark(service: URL, pending: string, action: "create" | "switch") {
   const saved = read(service);
-  if (!saved) throw new Error("expired");
+  if (!saved) throw new LarkProblem("expired");
   const response = await submitDecision(service, saved.browser, pending, action);
   if ("conflict" in response) return saveConflict(service, saved, response);
   if ("mobile" in response) {
@@ -286,7 +290,7 @@ export async function decideLark(service: URL, pending: string, action: "create"
     return;
   }
   if ("handoff" in response) return response;
-  throw new Error("failed");
+  throw new LarkProblem("failed");
 }
 
 async function submitDecision(
@@ -297,5 +301,5 @@ async function submitDecision(
   bearer?: string,
 ) {
   const response = await post(service, LARK_DECISION_PATH, { pending, browser, action }, bearer);
-  return decision.parse(response);
+  return larkDecisionResultSchema.parse(response);
 }

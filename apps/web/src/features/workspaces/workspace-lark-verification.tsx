@@ -1,4 +1,9 @@
-import { workspacesQueryKeys } from "@sigo/workspaces/headless";
+import { larkAccessListSchema as accessSchema, type LarkReview } from "@sigo/workspaces/contract";
+import {
+  createWorkspacesApi,
+  workspacesQueryKeys,
+  workspaceErrorCode,
+} from "@sigo/workspaces/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
@@ -19,36 +24,16 @@ import {
 import { readAccountBearerToken } from "../account/account-api.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope, useAccountTransport } from "../account/account-transport.ts";
-import { clearLark, launchLark, linkVerification, larkResult } from "../account/lark-login.ts";
-import { leaveApp, openBeside } from "../account/page-location.ts";
+import {
+  clearLark,
+  launchLark,
+  linkVerification,
+  larkResult,
+  switchLarkAccount,
+} from "../account/lark-login.ts";
+import { leaveApp, openBeside, pageRouteOr, reloadPage } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { startCompanyLark } from "./workspace-lark-authorization.ts";
-
-const reviewSchema = z.object({
-  enabled: z.boolean(),
-  autoJoin: z.boolean(),
-  deadline: z.int().nullable(),
-  members: z.array(
-    z.object({
-      accountId: z.string(),
-      name: z.string(),
-      deadline: z.int().optional(),
-      status: z.enum(["verified", "pending", "paused"]),
-    }),
-  ),
-});
-const accessSchema = z.object({
-  workspaces: z.array(
-    z.object({
-      id: z.uuid(),
-      name: z.string(),
-      company: z.string(),
-      deadline: z.int(),
-      status: z.enum(["pending", "paused"]),
-      removed: z.boolean(),
-    }),
-  ),
-});
 
 export function formatDeadline(time: number) {
   return new Date(time).toLocaleString(undefined, {
@@ -63,48 +48,32 @@ export function useVerificationReview(id: string, owner: boolean) {
   const transport = useAccountTransport();
   const { service } = useAccountScope();
   const account = useBrowserAccountSession(service).data?.user.id;
-  const endpoint = "/v1/workspaces/" + encodeURIComponent(id) + "/lark/verification";
+  const api = transport && createWorkspacesApi(transport);
   const query = useQuery({
-    queryKey: ["service", transport?.origin, "workspaces", id, "lark-verification", account],
-    enabled: owner && !!transport && !!account,
+    ...api?.utils.lark.review.queryOptions({ input: { id } }),
+    queryKey: ["service", transport?.origin, "workspaces", "lark", "review", id, account],
+    enabled: owner && !!api && !!account,
     retry: false,
     refetchInterval: 30000,
     queryFn: async ({ signal }) => {
-      if (!transport) return null;
-      const response = await transport.fetch(
-        new Request(new URL(endpoint, transport.origin), { signal }),
-      );
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error("Retry loading verification");
-      return reviewSchema.parse(await response.json());
+      if (!api) return null;
+      return api.client.lark.review({ id }, { signal }).catch((error: unknown) => {
+        if (workspaceErrorCode(error) !== "NOT_FOUND") throw error;
+        return null;
+      });
     },
   });
   const enable = useMutation({
     mutationFn: async (pending: string[]) => {
-      if (!transport) throw new Error("Reconnect and try again");
-      const response = await transport.fetch(
-        new Request(new URL(endpoint, transport.origin), {
-          method: "PUT",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ pending }),
-        }),
-      );
-      if (!response.ok) throw new Error("Review the current Members and try again.");
+      if (!api) throw new Error("Reconnect and try again");
+      return api.client.lark.enable({ id, pending });
     },
     onSettled: () => query.refetch(),
   });
   const automatic = useMutation({
     mutationFn: async (autoJoin: boolean) => {
-      if (!transport) throw new Error("Reconnect and try again");
-      const response = await transport.fetch(
-        new Request(new URL(endpoint, transport.origin), {
-          method: "PATCH",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ autoJoin }),
-        }),
-      );
-      if (!response.ok) throw new Error("Review the setting and try again.");
-      return reviewSchema.parse(await response.json());
+      if (!api) throw new Error("Reconnect and try again");
+      return api.client.lark.automatic({ id, autoJoin });
     },
     onSettled: () => query.refetch(),
   });
@@ -114,7 +83,7 @@ export function useVerificationReview(id: string, owner: boolean) {
 export function VerificationSettings({ id, company }: { id: string; company: string }) {
   const { query, enable, automatic } = useVerificationReview(id, true);
   const [confirm, setConfirm] = useState(false);
-  const [review, setReview] = useState<z.infer<typeof reviewSchema> | undefined>();
+  const [review, setReview] = useState<LarkReview | undefined>();
   if (query.isError)
     return <Button onClick={() => void query.refetch()}>Retry loading verification</Button>;
   if (!query.data) return null;
@@ -274,15 +243,15 @@ export function VerificationNotice({
   access: z.infer<typeof accessSchema>["workspaces"][number];
 }) {
   const desktop = useDesktopHost();
-  const { action, result, choice } = useLarkVerification(access.id);
+  const { action, result, choice, conflict } = useLarkVerification(access.id);
   const paused = access.status === "paused";
   const deadline = formatDeadline(access.deadline);
   const problem = action.isError
     ? "Check your connection and continue with Lark again."
     : result?.lark === "cancelled"
       ? "You cancelled verification. Continue with Lark to try again."
-      : result?.lark === "identity_taken"
-        ? "This Lark identity belongs to another Account. Try another Lark account."
+      : result?.lark === "conflict"
+        ? "This Lark account belongs to " + result.name + ". Switch to that account to use it."
         : result?.lark === "mismatch"
           ? "Use your " + access.company + " account in Lark."
           : result?.lark === "failed"
@@ -331,9 +300,11 @@ export function VerificationNotice({
       <Button disabled={action.isPending} onClick={() => action.mutate()}>
         {action.isPending
           ? "Checking with Lark..."
-          : choice && !action.isError
-            ? "Link Lark and verify"
-            : "Continue with Lark"}
+          : conflict && !action.isError
+            ? "Switch account"
+            : choice && !action.isError
+              ? "Link Lark and verify"
+              : "Continue with Lark"}
       </Button>
     </section>
   );
@@ -343,9 +314,10 @@ export function useLarkVerification(workspaceId: string, origin?: URL, token?: s
   const scope = useAccountScope();
   const useSystemBrowser = useDesktopHost();
   const service = origin ?? scope.service;
-  const path = window.location.pathname + window.location.search;
+  const path = pageRouteOr();
   const result = service && larkResult(service, path);
   const choice = result?.lark === "choice" ? result : undefined;
+  const conflict = result?.lark === "conflict" ? result : undefined;
   const action = useMutation({
     mutationFn: async () => {
       if (!service) throw new Error("Reconnect");
@@ -355,14 +327,15 @@ export function useLarkVerification(workspaceId: string, origin?: URL, token?: s
         openBeside(url.href);
         return;
       }
+      if (conflict && !action.isError) return switchLarkAccount(service, conflict.pending);
       if (choice && !action.isError) {
         const response = await linkVerification(service, choice.pending);
         if ("linked" in response) {
           clearLark(service);
-          window.location.reload();
+          reloadPage();
           return;
         }
-        throw new Error("Lark belongs to another Account");
+        return;
       }
       if (token) {
         const bearer = readAccountBearerToken(service);
@@ -373,5 +346,5 @@ export function useLarkVerification(workspaceId: string, origin?: URL, token?: s
       leaveApp(await startCompanyLark(service, workspaceId, path));
     },
   });
-  return { action, result, choice };
+  return { action, result, choice, conflict };
 }

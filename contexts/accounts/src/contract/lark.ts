@@ -74,3 +74,40 @@ export const larkReplacementSchema: z.ZodObject<
 export const larkReplacementConfirmSchema: z.ZodObject<
   typeof larkConfirmSchema.shape & { replace: z.ZodUUID }
 > = larkConfirmSchema.extend({ replace: z.uuid() });
+
+export const larkDecisionSchema: z.ZodObject<{
+  pending: typeof larkProofSchema;
+  browser: typeof larkProofSchema;
+  action: z.ZodEnum<{ create: "create"; link: "link"; switch: "switch" }>;
+}> = z.strictObject({
+  pending: larkProofSchema,
+  browser: larkProofSchema,
+  action: z.enum(["create", "link", "switch"]),
+});
+
+export const larkMobileClaimSchema: z.ZodObject<{ attempt: z.ZodUUID }> = z.strictObject({
+  attempt: z.uuid(),
+});
+export const larkCallbackSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      lark: z.ZodLiteral<"choice">;
+      pending: typeof larkProofSchema;
+      company: z.ZodString;
+    }>,
+    z.ZodObject<{
+      lark: z.ZodLiteral<"conflict">;
+      pending: typeof larkProofSchema;
+      name: z.ZodString;
+    }>,
+    z.ZodObject<{ lark: z.ZodLiteral<"mismatch">; company: z.ZodString }>,
+    z.ZodObject<{
+      lark: z.ZodEnum<{ cancelled: "cancelled"; failed: "failed"; verified: "verified" }>;
+    }>,
+  ]
+> = z.discriminatedUnion("lark", [
+  z.object({ lark: z.literal("choice"), pending: larkProofSchema, company: z.string() }),
+  z.object({ lark: z.literal("conflict"), pending: larkProofSchema, name: z.string() }),
+  z.object({ lark: z.literal("mismatch"), company: z.string() }),
+  z.object({ lark: z.enum(["cancelled", "failed", "verified"]) }),
+]);

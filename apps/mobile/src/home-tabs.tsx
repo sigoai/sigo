@@ -2,7 +2,7 @@ import { remoteEnvironmentKey } from "@sigo/state";
 import { useShallow, useStore } from "@sigo/state/react";
 import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
 import type { AccountsActions } from "./account/accounts-sheet.tsx";
@@ -181,7 +181,11 @@ export function HomeTabs({
   usePushPreferenceSync(service, inboxes);
   /** The page of Settings to open with; the sheet lies over the mounted tabs, so they keep their state. */
   const [settings, setSettings] = useState<SettingsPage>();
-  useLarkSuggestion(service, accounts.user?.id, () => setSettings("methods"));
+  useLarkSuggestion(
+    service,
+    accounts.user?.id,
+    useCallback(() => setSettings("methods"), [setSettings]),
+  );
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   /** What was written for a new agent. It stays when its sheet is closed. */

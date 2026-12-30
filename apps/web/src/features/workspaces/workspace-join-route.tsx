@@ -269,12 +269,20 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       actionError={
         verification.action.isError
           ? "Could not verify with Lark. Try again or ask the Owner to check the app."
-          : actionError
+          : verification.conflict
+            ? "This Lark account belongs to " +
+              verification.conflict.name +
+              ". Switch to that account to use it."
+            : actionError
       }
       {...(verify &&
         isSignedInViewer &&
         (isDeadToken || workspaceId) && {
-          verification: verification.choice ? "Link Lark and verify" : "Continue with Lark",
+          verification: verification.conflict
+            ? "Switch account"
+            : verification.choice
+              ? "Link Lark and verify"
+              : "Continue with Lark",
         })}
       {...(accessRequestPendingId !== undefined && { accessRequestPendingId })}
       onRequestAccess={() => {

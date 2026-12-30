@@ -22,9 +22,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=signedOut / invitation / otherAccount / upgrade / ended | web | implemented | 0 |
+| state=signedOut / invitation / otherAccount / upgrade / ended | web | partial | 1 |
 | state=link | web | implemented | 0 |
-| state=signedOut / invitation / otherAccount / upgrade / ended | desktop | implemented | 0 |
+| state=signedOut / invitation / otherAccount / upgrade / ended | desktop | partial | 1 |
 | state=link | desktop | implemented | 0 |
 | state=joining / failed / asked | desktop | not-started | 0 |
 | state=joining / failed / asked | web | not-started | 0 |

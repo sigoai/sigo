@@ -16,10 +16,17 @@ import {
   SettingsRow,
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { clearLark, larkResult, linkVerification } from "../account/lark-login.ts";
+import {
+  clearLark,
+  larkResult,
+  linkVerification,
+  LarkProblem,
+  switchLarkAccount,
+} from "../account/lark-login.ts";
 import { settingsLink } from "./settings-links.ts";
 import {
   addMethod,
+  MethodProblem,
   removeMethod,
   useMethods,
   type Method,
@@ -178,22 +185,25 @@ export function SignInMethods({ service }: { service: URL }) {
   const session = useBrowserAccountSession(service);
   const navigate = useNavigate();
   const path = useLocation({ select: (item) => item.pathname + item.searchStr });
-  const lark = larkResult(service, path);
+  const switchAccount = useMutation({
+    mutationFn: (pending: string) => switchLarkAccount(service, pending),
+  });
   const larkLink = useMutation({
     mutationFn: (pending: string) => linkVerification(service, pending),
     retry: false,
     onSuccess: async (result) => {
-      clearLark(service);
       if ("linked" in result) {
+        clearLark(service);
         setMessage("Lark added.");
         await query.refetch();
-      } else setError(errors.identity_taken);
+      }
     },
     onError: () => {
       clearLark(service);
       setError("Lark sign-in expired. Add the method again.");
     },
   });
+  const lark = larkResult(service, path);
   const result = useSearch({ strict: false, select: (search) => search.methodResult });
   const provider = useSearch({ strict: false, select: (search) => search.methodProvider });
   const [selection, setSelection] = useState<"add" | Method>();
@@ -215,7 +225,9 @@ export function SignInMethods({ service }: { service: URL }) {
     },
     onError: (reason) => {
       setSelection(undefined);
-      setError(errors[reason.message] ?? "Check your connection and try again.");
+      const code =
+        reason instanceof MethodProblem || reason instanceof LarkProblem ? reason.code : undefined;
+      setError((code && errors[code]) || "Check your connection and try again.");
       void query.refetch();
     },
   });
@@ -317,11 +329,20 @@ export function SignInMethods({ service }: { service: URL }) {
       {lark?.lark === "verified" && <p role="status">Lark added.</p>}
       {lark && lark.lark !== "choice" && lark.lark !== "verified" && (
         <p role="alert" className="text-body text-danger">
-          {lark.lark === "identity_taken" || lark.lark === "conflict"
-            ? errors.identity_taken
+          {lark.lark === "conflict"
+            ? "This Lark account belongs to " + lark.name + ". Switch to that account to use it."
             : "Lark sign-in stopped. Add the method again."}
         </p>
       )}
+      {lark?.lark === "conflict" && (
+        <Button
+          loading={switchAccount.isPending}
+          onClick={() => switchAccount.mutate(lark.pending)}
+        >
+          Switch account
+        </Button>
+      )}
+      {switchAccount.isError && <p role="alert">Sign in with Lark again to switch accounts.</p>}
       {error && (
         <p role="alert" className="text-body text-danger">
           {error}

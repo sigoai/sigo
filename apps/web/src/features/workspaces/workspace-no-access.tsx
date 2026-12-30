@@ -368,14 +368,22 @@ export function WorkspaceNoAccessRequest({
       message={message}
       submitting={createRequest.isPending || verification.action.isPending}
       {...(verify && {
-        verification: verification.choice ? "Link Lark and verify" : "Continue with Lark",
+        verification: verification.conflict
+          ? "Switch account"
+          : verification.choice
+            ? "Link Lark and verify"
+            : "Continue with Lark",
       })}
       withdrawing={withdrawRequest.isPending}
       switching={switchAccount.isPending}
       error={
         verification.action.isError
           ? "Could not verify with Lark. Try again or ask the Owner to check the app."
-          : error
+          : verification.conflict
+            ? "This Lark account belongs to " +
+              verification.conflict.name +
+              ". Switch to that account to use it."
+            : error
       }
       onMessageChange={setMessage}
       onSubmit={handleSubmit}

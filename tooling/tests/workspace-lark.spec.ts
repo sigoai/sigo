@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { fakeLark } from "../../apps/server/test/fake-lark.ts";
 import { startService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
@@ -132,8 +132,20 @@ async function signInFromLink(
     const owner = await createTestAccount(db);
     const existing = await createTestAccount(db, {
       name: "Ada Lovelace",
-      email: "ada@example.test",
+      email: DEFAULT_GITHUB_USER.email,
     });
+    await db
+      .prepare(
+        "INSERT INTO account_identities (id, account_id, provider_id, provider_account_id, created_at, updated_at) VALUES (?, ?, 'github', ?, ?, ?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        existing.accountId,
+        String(DEFAULT_GITHUB_USER.id),
+        Date.now(),
+        Date.now(),
+      )
+      .run();
     const id = crypto.randomUUID();
     await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
     const headers = {

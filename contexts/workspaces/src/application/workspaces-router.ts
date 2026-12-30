@@ -10,6 +10,7 @@ import { sessionRequired, type WorkspacesContext } from "./router-context.ts";
 import { inboxAndTransferRoutes } from "./router-inbox-transfer-routes.ts";
 import { invitationRoutes } from "./router-invitation-routes.ts";
 import { inviteLinkRoutes } from "./router-invite-link-routes.ts";
+import { larkRoutes } from "./router-lark-routes.ts";
 import { memberRoutes } from "./router-member-routes.ts";
 import { workspaceLifecycleRoutes } from "./router-workspace-routes.ts";
 import { WORKSPACES_OPENAPI_PATH, workspacesOpenAPIDocument } from "./workspaces-openapi.ts";
@@ -27,6 +28,7 @@ export type { WorkspacesContext } from "./router-context.ts";
 const os = implement(workspacesContract).$context<WorkspacesContext>();
 
 export const workspacesRouter: Router<WorkspacesContract, WorkspacesContext> = os.router({
+  lark: larkRoutes,
   ...workspaceLifecycleRoutes,
   ...memberRoutes,
   ...invitationRoutes,

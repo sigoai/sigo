@@ -9,6 +9,7 @@ import { saveReturnPath } from "../account/account-session.ts";
 import { useLastLarkAddress } from "../account/lark-address.ts";
 import {
   clearLark,
+  LarkProblem,
   decideLark,
   linkLark,
   linkWithExistingLark,
@@ -67,7 +68,7 @@ export function WorkspaceLarkLogin({
         return;
       }
       const pending = choice?.pending ?? conflict?.pending;
-      if (!pending) throw new Error("expired");
+      if (!pending) throw new LarkProblem("expired");
       if (action === "switch") await signOut(service);
       const response = await decideLark(service, pending, action);
       if (!response) return;
@@ -84,11 +85,12 @@ export function WorkspaceLarkLogin({
       leaveApp(target.href);
     },
   });
-  const expired = begin.error?.message === "expired";
+  const code = begin.error instanceof LarkProblem ? begin.error.code : undefined;
+  const expired = code === "expired";
   const current = newConflict ?? result;
   const choice = !expired && current?.lark === "choice" ? current : undefined;
   const conflict = !expired && current?.lark === "conflict" ? current : undefined;
-  const error = begin.error?.message ?? result?.lark;
+  const error = code ?? result?.lark;
   const enteringAddress = !token && !choice && !mismatch && !conflict;
   const problem =
     error === "unavailable"

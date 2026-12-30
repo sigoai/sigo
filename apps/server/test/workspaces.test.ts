@@ -342,6 +342,7 @@ describe("Workspace API: OpenAPI document", () => {
       .toSorted();
     assert.deepEqual(routes, [
       "DELETE /workspaces/{id}",
+      "DELETE /workspaces/{id}/lark",
       "DELETE /workspaces/{id}/members/{accountId}",
       "GET /workspaces",
       "GET /workspaces/collaborators",
@@ -351,10 +352,15 @@ describe("Workspace API: OpenAPI document", () => {
       "GET /workspaces/{id}/access-requests",
       "GET /workspaces/{id}/invitations",
       "GET /workspaces/{id}/invite-link",
+      "GET /workspaces/{id}/lark",
+      "GET /workspaces/{id}/lark/changes",
+      "GET /workspaces/{id}/lark/verification",
       "GET /workspaces/{id}/members",
       "GET /workspaces/{id}/members/events",
       "GET /workspaces/{id}/members/{accountId}/impact",
       "GET /workspaces/{id}/transfer",
+      "PATCH /workspaces/{id}/lark",
+      "PATCH /workspaces/{id}/lark/verification",
       "POST /workspaces",
       "POST /workspaces/access-requests",
       "POST /workspaces/access-requests/status",
@@ -372,6 +378,8 @@ describe("Workspace API: OpenAPI document", () => {
       "POST /workspaces/{id}/invitations/{invitationId}/resend",
       "POST /workspaces/{id}/invitations/{invitationId}/revoke",
       "POST /workspaces/{id}/invite-link/reset",
+      "POST /workspaces/{id}/lark",
+      "POST /workspaces/{id}/lark/changes",
       "POST /workspaces/{id}/leave",
       "POST /workspaces/{id}/restore",
       "POST /workspaces/{id}/transfer",
@@ -380,6 +388,9 @@ describe("Workspace API: OpenAPI document", () => {
       "POST /workspaces/{id}/transfer/decline",
       "PUT /workspaces/{id}",
       "PUT /workspaces/{id}/invite-link",
+      "PUT /workspaces/{id}/lark",
+      "PUT /workspaces/{id}/lark/address",
+      "PUT /workspaces/{id}/lark/verification",
       "PUT /workspaces/{id}/members/{accountId}/role",
     ]);
   });

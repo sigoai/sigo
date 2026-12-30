@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import {
   accountProviderSchema,
+  addMethodSchema,
   isAllowedWebOrigin,
   SIGN_IN_METHODS_PATH,
   MOBILE_SCHEME,
@@ -32,9 +33,7 @@ export async function startMethod(
   session: string,
   available: AccountProvider[],
 ): Promise<Response> {
-  const input = z
-    .strictObject({ provider: accountProviderSchema, mobile: z.literal(true).optional() })
-    .safeParse(await readJsonBody(request, 1024));
+  const input = addMethodSchema.safeParse(await readJsonBody(request, 1024));
   const origin = request.headers.get("origin") ?? (input.data?.mobile ? phone : null);
   if (
     !origin ||

@@ -512,6 +512,19 @@ test("Only an Owner can enable automatic joining, and removal requires a fresh i
     ).status,
   ).toBe(200);
   expect((await request(colleague, path)).status).toBe(200);
+  expect((await request(colleague, path + "/leave", "POST")).status).toBe(200);
+  expect((await request(colleague, path)).status).toBe(404);
+  expect(
+    (
+      await authorize(
+        await request(colleague, "/v1/lark/login", "POST", {
+          address: "payments",
+          browser,
+        }),
+      )
+    ).status,
+  ).toBe(302);
+  expect((await request(colleague, path)).status).toBe(200);
   expect(await (await toggle(owner, false)).json()).toMatchObject({ autoJoin: false });
 });
 

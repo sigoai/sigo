@@ -53,7 +53,7 @@ export async function staysSignedIn(service: URL, id: string): Promise<boolean> 
  * Puts another account in use; the one in use until now stays signed in on the phone. What the phone holds of that one
  * is erased as when it signs out (ADR-0054). Only its session and its device keys stay.
  */
-async function switchAccount(
+export async function switchAccount(
   queries: QueryClient,
   { service, next }: { readonly service: URL; readonly next: NextAccount },
 ): Promise<void> {

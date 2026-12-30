@@ -139,3 +139,4 @@ export {
   workspaceAddress,
 } from "./infrastructure/workspace-address.ts";
 export { larkTarget } from "./infrastructure/lark-target.ts";
+export type { LarkPort } from "./application/router-lark-routes.ts";

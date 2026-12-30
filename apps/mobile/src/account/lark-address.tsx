@@ -6,8 +6,9 @@ import { Text, View } from "react-native";
 import { lastLarkAddressStore } from "../storage/preferences-storage.ts";
 import { Button, Input, Sheet, useSheet } from "../ui/index.ts";
 import { readStoredBearer } from "./account-client.ts";
-import { LarkProblem, signInWithLark, verifyWithLark } from "./lark-login.ts";
+import { LarkProblem, signInWithLark } from "./lark-login.ts";
 import { dropSession, type NextAccount } from "./switch-account.ts";
+import { useVerifyWithLark } from "./use-verify-with-lark.ts";
 
 // IOSLarkLogin. Keep the entered address while the system browser is open.
 export function LarkAddress({
@@ -21,6 +22,7 @@ export function LarkAddress({
   onSignIn?: (next: NextAccount) => void;
   onLinked?: () => void;
 }) {
+  const verifyWithLark = useVerifyWithLark();
   const [remembered] = useState(() => lastLarkAddressStore.getState()[service.origin]);
   const [address, setAddress] = useState(remembered?.address ?? "");
   const parsed = workspaceAddressSchema.safeParse(address);

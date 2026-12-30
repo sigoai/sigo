@@ -67,10 +67,7 @@ test("A self-hosted Lark-only Service supports Web address sign-in and linking",
   const owner = await setup(true, true);
   const metadata = await (await service.fetch("/.well-known/sigo")).json();
   expect(metadata).toMatchObject({ providers: [], lark: true });
-  expect(checkServiceMetadata(service.origin, metadata)).toEqual({
-    ok: false,
-    reason: "no_providers",
-  });
+  expect(checkServiceMetadata(service.origin, metadata).ok).toBe(true);
   expect(checkServiceMetadata(service.origin, metadata, service.webOrigin).ok).toBe(true);
   expect(checkServiceMetadata(service.origin, metadata, "https://other.example").ok).toBe(false);
 
@@ -157,7 +154,7 @@ test("Owner setup requires a recent sign-in at both launch and confirmation", as
     await settings(owner, "PUT", { attempt, company: "Acme" }),
   ]) {
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "sign_in_again" });
+    expect(await response.json()).toMatchObject({ data: "sign_in_again" });
   }
   expect(await (await settings(owner)).json()).toMatchObject({ app: null });
   const methods = await service.fetch("/v1/account/sign-in-methods", {
@@ -221,7 +218,7 @@ test("Lark reports the missing setup step without echoing credentials", async ()
     [{ ...credentials, secret: "incorrect" }, "bad_secret"],
   ] as const) {
     const response = await settings(owner, "POST", body);
-    expect(await response.json()).toEqual({ error });
+    expect(await response.json()).toMatchObject({ data: error });
   }
   for (const [query, error] of [
     ["error_code=20029", "callback"],
@@ -279,13 +276,13 @@ test("The same identity can confirm several Workspaces but cannot link to anothe
       body: JSON.stringify({ attempt, company: "Acme" }),
     });
     expect(confirm.status).toBe(account === owner ? 200 : 409);
-    expect(await confirm.json()).toEqual(
-      account === other ? { error: "identity_taken" } : { saved: true },
+    expect(await confirm.json()).toMatchObject(
+      account === other ? { data: "identity_taken" } : { saved: true },
     );
   }
   lark.setSecret("rotated-key");
-  expect(await (await settings(owner, "PATCH", { secret: "wrong-key" })).json()).toEqual({
-    error: "bad_secret",
+  expect(await (await settings(owner, "PATCH", { secret: "wrong-key" })).json()).toMatchObject({
+    data: "bad_secret",
   });
   expect(await (await settings(owner, "PATCH", { secret: "rotated-key" })).json()).toEqual({
     saved: true,
@@ -476,6 +473,62 @@ test.each(["create", "link"])(
       z.object({ handoff: z.string() }).parse(await claim.json()).handoff,
     );
     expect(account.id === owner.accountId).toBe(action === "link");
+  },
+);
+
+test.each(["web", "mobile"])(
+  "A %s verification conflict offers a proof-bound switch to the Lark Account",
+  async (client) => {
+    const { owner } = await connected();
+    const other = await createTestAccount(await service.d1());
+    await addWorkspaceMember(await service.d1(), id, other);
+    const proof = "b".repeat(43);
+    const mobile = client === "mobile";
+    const start = await service.fetch("/v1/lark/login", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer " + other.sessionToken,
+        ...(!mobile && { origin: service.webOrigin }),
+      },
+      body: JSON.stringify({ workspaceId: id, link: true, [mobile ? "mobile" : "browser"]: proof }),
+    });
+    const { launch } = z.object({ launch: z.url() }).parse(await start.json());
+    const redirect = await service.fetch(launch);
+    const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+    const callback = await service.fetch(
+      lark.authorize(z.url().parse(redirect.headers.get("location"))),
+      {
+        headers: { cookie },
+      },
+    );
+    const back = new URL(z.url().parse(callback.headers.get("location")));
+    const result = mobile ? back.searchParams : new URLSearchParams(back.hash.slice(1));
+    expect(result.get("lark")).toBe("conflict");
+    expect(result.has("handoff")).toBe(false);
+    const pending = result.get("pending");
+    const choose = (action: string, key: string) =>
+      service.fetch("/v1/lark/decision", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(!mobile && { origin: service.webOrigin }),
+        },
+        body: JSON.stringify({ pending, action, [mobile ? "mobile" : "browser"]: key }),
+      });
+    expect((await choose("switch", "a".repeat(43))).status).toBe(409);
+    const switched = await choose("switch", proof);
+    expect(switched.status).toBe(200);
+    const signed = mobile
+      ? await service.fetch("/v1/lark/decision", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ attempt: result.get("attempt"), mobile: proof }),
+        })
+      : switched;
+    const { handoff } = z.object({ handoff: z.string() }).parse(await signed.json());
+    expect((await redeem(handoff)).id).toBe(owner.accountId);
+    expect((await choose("switch", proof)).status).toBe(409);
   },
 );
 

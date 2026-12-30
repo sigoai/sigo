@@ -2,89 +2,74 @@ import {
   LARK_AUTHORIZE_PATH,
   larkFailureSchema,
   larkLaunchSchema,
-  larkSettingsSchema,
   larkStatusSchema,
   type LarkFailure,
 } from "@sigo/accounts/contract";
-import { workspaceAddressSchema } from "@sigo/workspaces/contract";
+import {
+  createWorkspacesApi,
+  workspaceErrorCode,
+  type WorkspacesClient,
+} from "@sigo/workspaces/headless";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { useAccountTransport, type AccountTransport } from "../account/account-transport.ts";
 
-function endpoint(transport: AccountTransport, id: string, attempt?: string) {
-  const url = new URL("/v1/workspaces/" + encodeURIComponent(id) + "/lark", transport.origin);
-  if (attempt) url.searchParams.set("attempt", attempt);
-  return url;
-}
-
 export function useWorkspaceLark(id: string, owner: boolean) {
   const transport = useAccountTransport();
+  const api = transport && createWorkspacesApi(transport);
   const query = useQuery({
+    ...api?.utils.lark.read.queryOptions({ input: { id } }),
     queryKey: ["service", transport?.origin, "workspaces", id, "lark"],
-    enabled: owner && !!transport,
+    enabled: owner && !!api,
     retry: false,
     queryFn: async ({ signal }) => {
-      if (!transport) return null;
-      const response = await transport.fetch(new Request(endpoint(transport, id), { signal }));
-      if (response.status === 404) return null;
-      if (!response.ok) throw new Error("Lark settings unavailable");
-      return larkSettingsSchema
-        .extend({ address: workspaceAddressSchema.optional() })
-        .parse(await response.json());
+      if (!api) return null;
+      const result = await api.client.lark.read({ id }, { signal }).catch((error: unknown) => {
+        if (workspaceErrorCode(error) !== "NOT_FOUND") throw error;
+        return null;
+      });
+      return result && "callback" in result ? result : null;
     },
   });
   return { transport, query };
 }
 
 export function useLarkStatus(transport: AccountTransport, id: string, attempt: string) {
+  const api = createWorkspacesApi(transport);
   return useQuery({
-    queryKey: ["service", transport.origin, "workspaces", id, "lark", attempt],
-    queryFn: async ({ signal }) => {
-      const response = await transport.fetch(
-        new Request(endpoint(transport, id, attempt), { signal }),
-      );
-      return larkStatusSchema.parse(await response.json());
-    },
+    ...api.utils.lark.read.queryOptions({ input: { id, attempt } }),
+    select: (data) => larkStatusSchema.parse(data),
     retry: false,
     gcTime: 0,
-    refetchInterval: ({ state }) => (state.data?.status === "waiting" ? 2000 : false),
+    refetchInterval: ({ state }) =>
+      state.data && "status" in state.data && state.data.status === "waiting" ? 2000 : false,
   });
 }
 
 export async function writeLark(
   transport: AccountTransport,
-  id: string,
-  method: "POST" | "PATCH" | "PUT",
-  body: object,
+  operation: (
+    api: WorkspacesClient["lark"],
+  ) => Promise<{ saved: true } | z.infer<typeof larkLaunchSchema>>,
 ) {
   try {
-    const response = await transport.fetch(
-      new Request(endpoint(transport, id), {
-        method,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    );
-    const data: unknown = await response.json();
-    if (!response.ok) return z.object({ error: larkFailureSchema }).parse(data).error;
-    if (method === "POST") {
-      const started = larkLaunchSchema.parse(data);
-      const url = new URL(started.launch);
+    const result = await operation(createWorkspacesApi(transport).client.lark);
+    if ("launch" in result) {
+      const url = new URL(result.launch);
       if (url.origin !== transport.origin || url.pathname !== LARK_AUTHORIZE_PATH) return "failed";
-      return started;
     }
-    return z.object({ saved: z.literal(true) }).parse(data);
-  } catch {
+    return result;
+  } catch (error) {
+    if (workspaceErrorCode(error) && error instanceof Error && "data" in error) {
+      return larkFailureSchema.safeParse(error.data).data ?? "failed";
+    }
     return "offline";
   }
 }
 
 export async function cancelLark(transport: AccountTransport, id: string, attempt: string) {
-  const response = await transport.fetch(
-    new Request(endpoint(transport, id, attempt), { method: "DELETE" }),
-  );
-  if (!response.ok) throw new Error("Lark cancellation failed");
+  await createWorkspacesApi(transport).client.lark.cancel({ id, attempt });
 }
 
 export const larkMessages: Record<LarkFailure | "offline", string> = {

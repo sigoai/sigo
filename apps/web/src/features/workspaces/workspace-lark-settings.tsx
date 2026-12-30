@@ -91,7 +91,7 @@ function Waiting({
     mutationFn: async (company: string | null) => {
       if (company === "") {
         const tab = desktop ? undefined : openTab("Opening Lark");
-        const result = await writeLark(transport, id, "POST", { attempt });
+        const result = await writeLark(transport, (api) => api.start({ id, attempt }));
         if (typeof result === "string") {
           tab?.close();
           return result;
@@ -104,11 +104,14 @@ function Waiting({
         return;
       }
       if (company === null) return cancelLark(transport, id, attempt);
-      const result = await writeLark(transport, id, "PUT", {
-        attempt,
-        company,
-        ...(replacement && { replace: replacement.connection }),
-      });
+      const result = await writeLark(transport, (api) =>
+        api.confirm({
+          id,
+          attempt,
+          company,
+          ...(replacement && { replace: replacement.connection }),
+        }),
+      );
       if (typeof result === "string") return result;
       refresh();
     },
@@ -205,7 +208,7 @@ export function WorkspaceLarkSettings(props: Props) {
     props.refresh();
     void changes.refetch();
     void client.invalidateQueries({
-      queryKey: ["service", props.transport.origin, "workspaces", props.id, "lark-verification"],
+      queryKey: ["service", props.transport.origin, "workspaces", "lark", "review"],
     });
   };
   const closeReplacement = () => {
