@@ -41,7 +41,7 @@ export interface BotMutations {
   readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
-  readonly startFresh: ActionMutation<typeof startCleanBotContext, void>;
+  readonly startFresh: ActionMutation<typeof startCleanBotContext, string | undefined>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
   readonly replyDecision: ActionMutation<
     BotActions["reply"],
@@ -132,9 +132,10 @@ export function useBotMutations(
     }),
     startFresh: useMutation({
       ...policy,
-      mutationFn() {
+      mutationFn(side: string | undefined) {
         requireLive();
-        return startCleanBotContext(rpc, botId, ownerConversationId(), mutationSignal?.(20_000));
+        const conversationId = side ?? ownerConversationId();
+        return startCleanBotContext(rpc, botId, conversationId, mutationSignal?.(20_000));
       },
     }),
     answerDecision: useMutation({

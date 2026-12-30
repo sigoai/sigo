@@ -628,7 +628,7 @@ A conversation between a bot and its owner. A Bot has one **Main conversation** 
 _Avoid_: Thread (comments and chat apps have threads), bot session, chat room, home conversation (**Bot home** is the panel beside it)
 
 **Main conversation**:
-The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's direct chat in a **Chat app**. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
+The **Bot conversation** that exists with the Bot and never ends, for what spans Tasks and for what has no other place: taking in work, plans, reports, settings cards, and the owner's **Direct chat** outside of its topics. The Bot page opens on it, so the owner never has to choose where to speak. Writing what the owner says here about a Task back to that Task is proposed ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Home conversation, default thread, general chat
 
 **Side conversation**:

@@ -58,16 +58,26 @@ export function freshStartNotice(problem: FreshStartProblem, botName: string): s
   }
 }
 
+/** Which conversation the Bot forgets. */
+export type FreshStartPlace = "main" | "side" | "outside";
+
 /** The words of the question and its result, the same on every client. */
 export function freshStartCopy(
   botName: string,
-  outside = false,
+  place: FreshStartPlace = "main",
 ): {
   readonly title: string;
   readonly consequence: string;
   readonly done: string;
 } {
-  if (outside) {
+  if (place === "side") {
+    return {
+      title: "Start fresh in this conversation?",
+      consequence: `${botName} forgets for good what was said here, but you still see the messages, and its other conversations stay as they are.`,
+      done: `${botName} starts fresh here with your next message.`,
+    };
+  }
+  if (place === "outside") {
     return {
       title: "Start fresh in this conversation?",
       consequence: `${botName} forgets for good what was said here, but you still see the messages, and nothing changes in the chat app.`,
@@ -92,11 +102,15 @@ export interface FreshStart {
   readonly start: (onDone: () => void) => void;
 }
 
-/** The state behind the question "Start fresh?", the same on every client. */
+/**
+ * The state behind the question "Start fresh?", the same on every client. `side` is the Side conversation
+ * that `view` is about; none is the Main conversation.
+ */
 export function freshStartOf(
   mutation: BotMutations["startFresh"],
   view: Parameters<typeof freshStartWait>[0],
   connected: boolean,
+  side?: string,
 ): FreshStart {
   const wait = freshStartWait(view, connected);
   return {
@@ -105,7 +119,7 @@ export function freshStartOf(
     waiting: wait !== null,
     reset: mutation.reset,
     start(onDone) {
-      if (wait === null && !mutation.isPending) mutation.mutate(undefined, { onSuccess: onDone });
+      if (wait === null && !mutation.isPending) mutation.mutate(side, { onSuccess: onDone });
     },
   };
 }

@@ -199,10 +199,30 @@ test("Return keeps the new name, which shows in the row and in the title before 
   fireEvent.change(field(), { target: { value: "  \u9000\u6b3e " } });
   fireEvent.keyDown(field(), { key: "Enter", isComposing: true });
   expect(renames(calls)).toEqual([]);
-  fireEvent.keyDown(field(), { key: "Enter" });
+  // This Return is used up: the row that gets the keyboard back would take it as a press.
+  expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(false);
   await waitFor(() => expect(title()).toHaveTextContent("\u9000\u6b3e"));
   expect(row(/^\u9000\u6b3e/)).toHaveFocus();
   expect(renames(calls)).toEqual(["\u9000\u6b3e"]);
+});
+
+test("the name stays a field when the owner was writing a message before the menu opened", async () => {
+  show();
+  render(<textarea aria-label="Message Iris" />);
+  const message = screen.getByRole("textbox", { name: "Message Iris" });
+  // WebKit leaves the keyboard in the message field when a row is pressed.
+  message.focus();
+  fireEvent.contextMenu(row(/^Refunds/));
+  await choose("Rename\u2026");
+  // The menu gives the keyboard back a moment after it is gone.
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(field()).toHaveFocus();
+
+  fireEvent.keyDown(field(), { key: "Escape" });
+  message.focus();
+  fireEvent.contextMenu(row(/^Refunds/));
+  fireEvent.keyDown(await menu(), { key: "Escape" });
+  await waitFor(() => expect(message).toHaveFocus());
 });
 
 test.each([

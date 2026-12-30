@@ -47,6 +47,7 @@ export {
   freshStartOf,
   freshStartWait,
   type FreshStart,
+  type FreshStartPlace,
   type FreshStartProblem,
   type FreshStartWait,
 } from "./fresh-start.ts";

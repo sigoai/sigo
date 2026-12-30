@@ -142,7 +142,7 @@ The boards come first and decide the rest.
 ## Open
 
 - **Topics in a private chat on Telegram (SIGO-1483).** The owner turns on topics in private chats for the bot in BotFather, and lets people make topics there (`has_topics_enabled` of Bot API 9.3, `allows_users_to_create_topics` of Bot API 9.4). Sigo turns nothing on and says so in setup. Without them the private chat is the main conversation. Read in the Bot API reference and the source of Orca on 2026-12-30, built against a fake Telegram, and not tried with a real bot: [ADR-0119](./0119-lark-as-a-chat-app.md#topics-of-the-private-chat-on-telegram-in-practice-sigo-1483) lists what is left to try.
-- **Whether a change of `MEMORY.md` ends the warm session of every conversation of a coding plan.** A changed prompt drops the cursor of a conversation today. To be measured once several conversations run.
+- **What it costs that a change of `MEMORY.md` ends the warm session of every conversation of a coding plan.** It does end them: a changed prompt drops the cursor of a conversation, and `MEMORY.md` is in the prompt of each. The cost of the cold starts is not measured, because that needs a real coding plan.
 - **Whether four slots are enough when each Task has a conversation.** Decided with Task conversations.
 - **How reliably a real model names a conversation in its first answer.** Only a scripted provider and a scripted coding plan CLI called the tool. Not measured.
 - **Whether a side conversation of a coding plan should run its steps beside those of another conversation.** Today one step runs at a time for a Bot. To be decided with the measurement above.

@@ -38,6 +38,14 @@ interface MenuItem {
 }
 
 /**
+ * For a menu that closed: leaves the keyboard to the field or the question that its item opened. They have it by now,
+ * and the menu may be gone before it learns of them, so the page itself is asked.
+ */
+export function keepFocusOfOpened(event: Event) {
+  if (document.activeElement !== document.body) event.preventDefault();
+}
+
+/**
  * The one menu of a Side conversation, from its row and from its name in the title row (DeskBotChat board,
  * `panel=conversationsMenu` and `state=sideMenu`). `Delete…` cannot be taken back, so it is last, after a line.
  */
@@ -95,7 +103,10 @@ export function BotConversationNameField({
   const field = useRef<HTMLInputElement>(null);
   // Return takes the field away, and a browser may tell the field that it lost the keyboard after that.
   const ended = useRef(false);
-  useLayoutEffect(() => field.current?.select(), []);
+  useLayoutEffect(() => {
+    field.current?.focus();
+    field.current?.select();
+  }, []);
   const end = (value: string | undefined, byKey: boolean) => {
     if (ended.current) return;
     ended.current = true;
@@ -113,8 +124,10 @@ export function BotConversationNameField({
         event.stopPropagation();
         // The input method owns the Return that chooses a candidate.
         if (isComposingKey(event.nativeEvent)) return;
-        if (event.key === "Enter") end(event.currentTarget.value, true);
-        if (event.key === "Escape") end(undefined, true);
+        if (event.key !== "Enter" && event.key !== "Escape") return;
+        // The name gets the keyboard back now, and its button would take the rest of this key as a press.
+        event.preventDefault();
+        end(event.key === "Enter" ? event.currentTarget.value : undefined, true);
       }}
       className={cn(
         "-mx-1.5 box-border h-7 min-w-0 rounded-row border-0 bg-fill-faint px-2 text-body text-fg ring-2 ring-line-focus outline-none ring-inset",

@@ -1,5 +1,5 @@
 import { NEW_BOT_CONVERSATION, localTaskHome } from "@sigo/bots/contract";
-import { decisionTarget, freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
+import { decisionTarget, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
@@ -290,7 +290,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               onUpdateAutonomy={handlers.handleUpdateAutonomy}
               onDelete={handlers.handleDelete}
               onOpenMigration={(direction) => setMigrationDirection(direction)}
-              freshStart={freshStartOf(controller.startFresh, view, canReadLive)}
+              freshStart={standing.freshStart}
+              freshStartPlace={standing.freshStartPlace}
             />
           ) : (
             home.open && <BotHomeSkeleton />
