@@ -373,9 +373,10 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             if actual == expected {
                 return;
             }
-            if Instant::now() >= deadline {
-                panic!("Expected both session cursors {expected:?}, found {actual:?}");
-            }
+            assert!(
+                Instant::now() < deadline,
+                "Expected both session cursors {expected:?}, found {actual:?}"
+            );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     };
