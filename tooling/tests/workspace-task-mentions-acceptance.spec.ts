@@ -213,7 +213,7 @@ test("a mention reaches every device once, is read on all of them, and nobody el
     await laptop.getByRole("button", { name: "More Views, 1 new" }).click();
     await laptop.getByRole("menuitem", { name: "Updates, 1 new" }).click();
     for (const page of [desk, laptop]) {
-      await expect(groups(page)).toHaveText(["Needs you1"]);
+      await expect(groups(page)).toHaveText(["Mentions you1"]);
       await expect(rows(page)).toContainText([`${CLICK}Mei: @Leen 可以合并了吗？`]);
     }
     await expectFitsAndIsNamed(laptop.getByRole("region", { name: "Task groups" }));
@@ -251,7 +251,7 @@ test("a mention reaches every device once, is read on all of them, and nobody el
     await laptop.context().setOffline(false);
     await expect(updatesTab(laptop)).toHaveAccessibleName("Updates, 2 new", { timeout: 20_000 });
     for (const page of [desk, laptop]) {
-      await expect(groups(page)).toHaveText(["Needs you1", "New1"]);
+      await expect(groups(page)).toHaveText(["Mentions you1", "New1"]);
       await expect(rows(page)).toContainText([
         `${REFUND}Mei: @Leen and this one?`,
         `${CLICK}Mei: The build is green.`,
@@ -274,7 +274,7 @@ test("a mention reaches every device once, is read on all of them, and nobody el
     await expect(updatesTab(mei)).toHaveCount(0);
     const all = received.join("\n");
     expect(all).toContain("可以合并了吗？");
-    for (const word of ["comment_updates", '"waiting":{"reason":', "firstCommentId", "through"])
+    for (const word of ["comment_updates", "mentionedAt", "firstCommentId", "through"])
       expect(all).not.toContain(word);
 
     // The answer ends it, on both devices and after a new start.

@@ -18,7 +18,6 @@ import { uuidv7 } from "../domain/uuidv7.ts";
 import { checkInviteAccess, countDailyInvitations, emailSchema } from "./invitation-access.ts";
 import { findNeedsUpgradeEmails } from "./invitation-check.ts";
 import type { InvitationStoreDeps, InvitationStoreRefusal } from "./invitation-store-types.ts";
-import { enqueueMembershipAlert } from "./membership-alerts.ts";
 import { workspaceInvitations, workspaceMemberEvents, workspaceMemberships } from "./schema.ts";
 import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
 
@@ -128,7 +127,7 @@ export async function createInvitations(
   ];
   const [upgradeEmails, recipientProfiles] = await Promise.all([
     findNeedsUpgradeEmails(db, deps, candidateEmails, input.role),
-    deps.memberProfilesByEmails && candidateEmails.length > 0
+    deps.notifyInvitationPush && deps.memberProfilesByEmails && candidateEmails.length > 0
       ? deps.memberProfilesByEmails(candidateEmails)
       : Promise.resolve([]),
   ]);
@@ -198,7 +197,6 @@ export async function createInvitations(
     }
 
     let invitationId: string;
-    const accountId = verifiedRecipientByEmail.get(normalized);
     let resent = false;
     let previousSnapshot: InvitationSnapshot | undefined;
 
@@ -255,11 +253,6 @@ export async function createInvitations(
               ),
             ),
         ),
-        enqueueMembershipAlert(db, write, input.id, accountId, {
-          id: invitationId,
-          tokenHash,
-          revision: eventId,
-        }),
       ]);
       if (updated.length === 0) {
         const [stillAllowed] = await db
@@ -328,14 +321,9 @@ export async function createInvitations(
             ),
           ),
       );
-      const alert = enqueueMembershipAlert(db, write, input.id, accountId, {
-        id: invitationId,
-        tokenHash,
-        revision: eventId,
-      });
       const inserted = retireExpired
-        ? (await db.batch([retireExpired, insertInvitation, insertEvent, alert]))[1]
-        : (await db.batch([insertInvitation, insertEvent, alert]))[0];
+        ? (await db.batch([retireExpired, insertInvitation, insertEvent]))[1]
+        : (await db.batch([insertInvitation, insertEvent]))[0];
       if (inserted.length === 0) {
         const [stillAllowed] = await db
           .select({ allowed: sql<number>`${write.accountNotDeleting}` })
@@ -385,6 +373,18 @@ export async function createInvitations(
       }
       results.push({ email: normalized, status: "failed", invitation, needsUpgrade });
       continue;
+    }
+
+    const recipientAccountId = verifiedRecipientByEmail.get(normalized);
+    if (recipientAccountId && deps.notifyInvitationPush) {
+      await deps.notifyInvitationPush({
+        recipientAccountId,
+        workspaceId: input.id,
+        workspaceName: checked.access.workspaceName,
+        inviterName,
+        role: input.role,
+        invitationId,
+      });
     }
 
     results.push({

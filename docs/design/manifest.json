@@ -3788,58 +3788,6 @@
       "status": "not-started"
     },
     {
-      "board": "IOSTaskDetail",
-      "state": {
-        "platform": "ios",
-        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSTaskDetail",
-      "state": {
-        "platform": "android",
-        "state": "mention|assignment|loading|sending|offline|refused|unavailable|commentDeleted|taskDeleted|memberRemoved|update|document|textRemoved|detached|documentOffline|documentDeleted|documentForbidden"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/workspaces/task-detail.tsx#TaskDetail"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSLockScreen",
-      "state": {
-        "state": "mention|assignment|assignments|handled|private",
-        "platform": "ios"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/push-notifications.ts#decodePush"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSLockScreen",
-      "state": {
-        "state": "mention|assignment|assignments|handled|private",
-        "platform": "android"
-      },
-      "platform": "android",
-      "target": {
-        "component": "apps/mobile/src/push-notifications.ts#decodePush"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
       "board": "IOSLockScreen",
       "state": {
         "platform": "ios",
@@ -16048,7 +15996,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
       },
       "status": "partial",
       "fixture": "manual:verify-desktop",
@@ -16076,45 +16024,12 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
-        "state": "assignment",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "assignment",
-            "platform": "desktop"
-          },
-          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
-          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
-          "ticket": "SIGO-1538"
-        },
-        {
-          "state": {
-            "state": "assignment",
-            "platform": "desktop"
-          },
-          "what": "An assignment in a Workspace that is not open ends its first line with the name of that Workspace",
-          "reason": "`Open` leads to another Workspace, so the card says to which.",
-          "ticket": "SIGO-1538"
-        }
-      ]
-    },
-    {
-      "board": "DeskWorkspaceWaiting",
-      "state": {
         "state": "document-mention",
         "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
       },
       "status": "partial",
       "fixture": "manual:verify-desktop",
@@ -16147,7 +16062,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
@@ -16175,45 +16090,12 @@
     {
       "board": "DeskWorkspaceWaiting",
       "state": {
-        "state": "assignment",
-        "platform": "web"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
-      },
-      "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Workspaces and waits in one card until opened or withdrawn",
-      "exceptions": [
-        {
-          "state": {
-            "state": "assignment",
-            "platform": "web"
-          },
-          "what": "The card floats over a Task list only. On an open Task and on Projects, Documents and Explainers it stands below the page, which gives it the room",
-          "reason": "Nothing that is read or written may lie under it, and the comment field ends a Task page (P1).",
-          "ticket": "SIGO-1538"
-        },
-        {
-          "state": {
-            "state": "assignment",
-            "platform": "web"
-          },
-          "what": "An assignment in a Workspace that is not open ends its first line with the name of that Workspace",
-          "reason": "`Open` leads to another Workspace, so the card says to which.",
-          "ticket": "SIGO-1538"
-        }
-      ]
-    },
-    {
-      "board": "DeskWorkspaceWaiting",
-      "state": {
         "state": "document-mention",
         "platform": "web"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
+        "component": "apps/web/src/features/workspaces/waiting-mention-card.tsx#WaitingMentionCard"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/workspace-document-waiting.spec.ts#a Guest opens a Document mention and returns from the linked Task",

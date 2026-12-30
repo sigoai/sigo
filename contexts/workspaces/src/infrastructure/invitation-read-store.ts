@@ -17,7 +17,6 @@ import { uuidv7 } from "../domain/uuidv7.ts";
 import { checkInviteAccess, countDailyInvitations } from "./invitation-access.ts";
 import { findNeedsUpgradeEmails } from "./invitation-check.ts";
 import type { InvitationStoreDeps, InvitationStoreRefusal } from "./invitation-store-types.ts";
-import { enqueueMembershipAlert } from "./membership-alerts.ts";
 import { workspaceInvitations, workspaceMemberEvents } from "./schema.ts";
 import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
 
@@ -213,10 +212,6 @@ export async function resendInvitation(
   const expiresAt = write.now + INVITATION_TTL_MS;
   const eventId = uuidv7(write.now);
 
-  const matched = await deps.memberProfilesByEmails?.([row.email]);
-  const recipient = matched?.find(
-    (profile) => profile.emailVerified && normalizeInvitationEmail(profile.email) === row.email,
-  );
   const [updated] = await db.batch([
     db
       .update(workspaceInvitations)
@@ -256,11 +251,6 @@ export async function resendInvitation(
           ),
         ),
     ),
-    enqueueMembershipAlert(db, write, input.id, recipient?.id, {
-      id: row.id,
-      tokenHash,
-      revision: eventId,
-    }),
   ]);
 
   if (updated.length === 0) {
@@ -312,6 +302,23 @@ export async function resendInvitation(
       reason:
         delivery === "rate_limited" ? "invitation_rate_limited" : "invitation_delivery_failed",
     };
+  }
+
+  if (deps.notifyInvitationPush && deps.memberProfilesByEmails) {
+    const matched = await deps.memberProfilesByEmails([row.email]);
+    const recipient = matched.find(
+      (profile) => profile.emailVerified && normalizeInvitationEmail(profile.email) === row.email,
+    );
+    if (recipient) {
+      await deps.notifyInvitationPush({
+        recipientAccountId: recipient.id,
+        workspaceId: row.workspaceId,
+        workspaceName: checked.access.workspaceName,
+        inviterName: senderName,
+        role,
+        invitationId: row.id,
+      });
+    }
   }
 
   return {

@@ -3,8 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import { roleRefusal } from "../domain/workspace-roles.ts";
 import { viewerRole, type MemberProfiles } from "./member-store.ts";
-import { enqueueMembershipAlert } from "./membership-alerts.ts";
-import { workspaceOwnershipTransfers } from "./schema.ts";
+import { workspaceOwnershipTransfers, workspaces } from "./schema.ts";
 import {
   activeRoleExists,
   formatTransfer,
@@ -16,6 +15,7 @@ import type {
   CancelWorkspaceTransferResult,
   CreateWorkspaceTransferResult,
   GetWorkspaceTransferResult,
+  SendWorkspaceTransferPush,
   TransferStoreRefusal,
 } from "./transfer-types.ts";
 import type { WorkspacesDatabase, WriteContext } from "./workspace-queries.ts";
@@ -63,6 +63,7 @@ export async function createWorkspaceTransfer(
   profiles: MemberProfiles,
   write: WriteContext,
   input: { readonly id: string; readonly toAccountId: string },
+  notifyTransferPush?: SendWorkspaceTransferPush,
 ): Promise<CreateWorkspaceTransferResult> {
   const { accountId: ownerAccountId, now, accountNotDeleting } = write;
   const { id: workspaceId, toAccountId } = input;
@@ -122,10 +123,7 @@ export async function createWorkspaceTransfer(
 
   let inserted;
   try {
-    [inserted] = await db.batch([
-      insertTransfer,
-      enqueueMembershipAlert(db, write, workspaceId, toAccountId, { id: transferId }),
-    ]);
+    inserted = await insertTransfer;
   } catch (error) {
     // Only a concurrent transfer creation racing past the guard can trip the pending unique index.
     const raced = await diagnose();
@@ -136,6 +134,21 @@ export async function createWorkspaceTransfer(
   const created = inserted[0];
   if (created) {
     const transfer = await formatTransfer(profiles, created);
+    if (notifyTransferPush) {
+      const [workspaceRow] = await db
+        .select({ name: workspaces.name })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId));
+      if (workspaceRow) {
+        await notifyTransferPush({
+          recipientAccountId: transfer.toAccountId,
+          workspaceId: transfer.workspaceId,
+          workspaceName: workspaceRow.name,
+          fromName: transfer.fromName,
+          transferId: transfer.id,
+        });
+      }
+    }
     return { ok: true, transfer };
   }
 

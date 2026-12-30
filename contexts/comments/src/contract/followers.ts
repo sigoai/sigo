@@ -1,10 +1,6 @@
 import { z } from "zod";
 
-import {
-  commentSubjectInputSchema,
-  commentSubjectSchema,
-  type CommentSubject,
-} from "./comments.ts";
+import { commentSubjectSchema, type CommentSubject } from "./comments.ts";
 
 // Who follows a subject (ADR-0112, decision 0215). Members and Guests see it, and hear about the subject.
 
@@ -33,7 +29,7 @@ export function followerId(subject: CommentSubject, accountId: string): string {
 export const setFollowingInputSchema: z.ZodObject<
   { subject: typeof commentSubjectSchema; following: z.ZodBoolean },
   z.core.$strict
-> = z.strictObject({ subject: commentSubjectInputSchema, following: z.boolean() });
+> = z.strictObject({ subject: commentSubjectSchema, following: z.boolean() });
 export type SetFollowingInput = z.infer<typeof setFollowingInputSchema>;
 
 export const setFollowingResultSchema: z.ZodObject<{ following: z.ZodBoolean }> = z.object({

@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 import { latestDesktopTag } from "./environment-protocol.mjs";
 import { diffSyncContracts, sortKeys } from "./sync-contract-diff.mjs";
-import { publishedMobileBuilds, syncContractRangeAt } from "./sync-contract-range.mjs";
+import { syncContractRangeAt } from "./sync-contract-range.mjs";
 import { checkSyncSteps } from "./sync-contract-steps.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -168,7 +168,6 @@ async function main() {
       steps,
       contractOf: (version) =>
         JSON.parse(readFileSync(path.join(REPO_ROOT, CONTRACT_DIR, `v${version}.json`), "utf8")),
-      mobile: publishedMobileBuilds(REPO_ROOT),
       desktop: {
         version: tag.slice("desktop-v".length),
         contract: syncContractRangeAt(REPO_ROOT, tag).version,

@@ -3,10 +3,9 @@ import type { BatchItem } from "drizzle-orm/batch";
 
 import {
   waitingMentionSchema,
-  waitingSummarySchema,
   workspaceColorSchema,
-  type WaitingSummary,
-  type WorkspaceInboxWaiting,
+  type WaitingMention,
+  type WorkspaceInboxMention,
 } from "../contract.ts";
 import type { AccountInboxDeps } from "./inbox-types.ts";
 import { workspaceMemberships, workspaceMentionSummaries, workspaces } from "./schema.ts";
@@ -25,10 +24,10 @@ export async function writeMentionSummaries(
   summaries: readonly {
     readonly accountId: string;
     readonly revision: number;
-    readonly waiting: WaitingSummary | null;
+    readonly mention: WaitingMention | null;
   }[],
 ): Promise<void> {
-  const [first, ...rest] = summaries.map(({ accountId, revision, waiting }) =>
+  const [first, ...rest] = summaries.map(({ accountId, revision, mention }) =>
     db
       .insert(workspaceMentionSummaries)
       .select(
@@ -37,7 +36,7 @@ export async function writeMentionSummaries(
             workspaceId: workspaceMemberships.workspaceId,
             accountId: workspaceMemberships.accountId,
             revision: sql`${revision}`.as("revision"),
-            mention: sql`${waiting && JSON.stringify(waiting)}`.as("mention"),
+            mention: sql`${mention && JSON.stringify(mention)}`.as("mention"),
           })
           .from(workspaceMemberships)
           .innerJoin(workspaces, eq(workspaces.id, workspaceMemberships.workspaceId))
@@ -51,7 +50,7 @@ export async function writeMentionSummaries(
       )
       .onConflictDoUpdate({
         target: [workspaceMentionSummaries.workspaceId, workspaceMentionSummaries.accountId],
-        set: { revision, mention: waiting && JSON.stringify(waiting) },
+        set: { revision, mention: mention && JSON.stringify(mention) },
         setWhere: lte(workspaceMentionSummaries.revision, revision),
       }),
   );
@@ -75,16 +74,12 @@ export function forgetMentionsOfDeleted(
     .where(inArray(workspaceMentionSummaries.workspaceId, deleted));
 }
 
-function taskDisplay(task: { id: string; title: string; number: number }, key: string) {
-  return { kind: "task" as const, id: task.id, title: task.title, key: `${key}-${task.number}` };
-}
-
-/** Who waits for this person, the longest wait first. */
-export async function listWaiting(
+/** Who waits for this person, one for each Workspace, the longest wait first. */
+export async function listWaitingMentions(
   db: WorkspacesDatabase,
   { memberProfiles: profiles, refreshMentionSummary }: AccountInboxDeps,
   accountId: string,
-): Promise<{ groups: WorkspaceInboxWaiting[]; complete: boolean }> {
+): Promise<WorkspaceInboxMention[]> {
   const rows = await db
     .select({
       id: workspaces.id,
@@ -109,11 +104,10 @@ export async function listWaiting(
         isNull(workspaces.deletedAt),
       ),
     );
-  if (rows.length === 0) return { groups: [], complete: true };
+  if (rows.length === 0) return [];
   // The Inbox may be the first reader after an upgrade. Wake only stores with
   // unreadable summaries and let their alarms republish from authoritative rows.
   const repairs: Promise<void>[] = [];
-  let complete = true;
   const waiting = rows.flatMap(({ mention, ...workspace }) => {
     let value: unknown;
     try {
@@ -121,56 +115,34 @@ export async function listWaiting(
     } catch {
       // Invalid JSON is also a cache miss.
     }
-    const parsed = waitingSummarySchema.safeParse(value);
-    if (parsed.success && parsed.data.items.length === Math.min(parsed.data.total, 50)) {
-      return [{ workspace, summary: parsed.data }];
-    }
-    complete = false;
+    const parsed = waitingMentionSchema.safeParse(value);
+    if (parsed.success) return [{ workspace, mention: parsed.data }];
     if (refreshMentionSummary) repairs.push(refreshMentionSummary(workspace.id, accountId));
-    // Old single-mention copies can still supply the desktop card while the store republishes.
-    const legacy = waitingMentionSchema.safeParse(value);
-    return legacy.success ? [{ workspace, summary: { total: 1, items: [legacy.data] } }] : [];
+    return [];
   });
   // A store outage must not hide other Workspaces. The next read retries it.
   if (repairs.length) await Promise.allSettled(repairs);
-  if (waiting.length === 0) return { groups: [], complete };
-  const actorIds = waiting.flatMap(({ summary }) => summary.items.map(({ actorId }) => actorId));
-  const people = await profiles([...new Set(actorIds)]);
+  if (!waiting.length) return [];
+  const people = await profiles([...new Set(waiting.map(({ mention }) => mention.actorId))]);
   const nameById = new Map(people.map(({ id, name }) => [id, name]));
-  const groups = waiting
-    .map(({ workspace: { id, name, key, color }, summary }) => {
-      const workspace = { id, name, color: workspaceColorSchema.parse(color) };
-      return {
-        workspace,
-        total: summary.total,
-        items: summary.items.map((item) => {
-          const { subject, actorId } = item;
-          const shared = {
-            workspace,
-            actorName: nameById.get(actorId) ?? null,
-            via: item.via,
-            at: item.at,
-            since: item.since,
-          };
-          if (item.commentId === null) {
-            return {
-              ...shared,
-              reason: "assignment" as const,
-              subject: taskDisplay(item.subject, key),
-              commentId: null,
-              excerpt: "" as const,
-            };
-          }
-          return {
-            ...shared,
-            reason: "mention" as const,
-            subject: subject.kind === "task" ? taskDisplay(subject, key) : subject,
-            commentId: item.commentId,
-            excerpt: item.excerpt,
-          };
-        }),
-      };
-    })
-    .sort((a, b) => (a.items[0]?.since ?? 0) - (b.items[0]?.since ?? 0));
-  return { groups, complete };
+  return waiting
+    .map(({ workspace: { id, name, key, color }, mention }) => ({
+      workspace: { id, name, color: workspaceColorSchema.parse(color) },
+      subject:
+        mention.subject.kind === "task"
+          ? {
+              kind: "task" as const,
+              id: mention.subject.id,
+              title: mention.subject.title,
+              key: `${key}-${mention.subject.number}`,
+            }
+          : mention.subject,
+      commentId: mention.commentId,
+      actorName: nameById.get(mention.actorId) ?? null,
+      via: mention.via,
+      excerpt: mention.excerpt,
+      at: mention.at,
+      since: mention.since,
+    }))
+    .sort((a, b) => a.since - b.since);
 }

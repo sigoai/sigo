@@ -144,7 +144,7 @@ class Component extends DCLogic {
       done: [{ who: 'codex', name: 'Remove unused icons', space: 'acme-app', right: '3h' }],
       runs: [{ who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', space: 'sigo', runs: true }]
     };
-    const long = is('long'), calm = is('calm', 'offline'), who = is('mentions') ? [...mentions, people[0]] : is('people') || asks[state] ? people : [];
+    const long = is('long'), calm = is('calm', 'offline'), who = is('people') || asks[state] ? people : [];
     // lent: what a Bot does with the first agent, whose terminal it looks after (decision 0209). It needs nobody meanwhile
     const lent = this.props.lent ? { ...sigo, needs: false, right: '', space: '', line: this.props.lent, runs: true } : is('answered') ? { ...sigo, needs: false, right: '', runs: true } : null;
     const waits = this.props.lent ? [] : is('mentions') ? who : [...(lent ? [slow] : calm ? [] : [sigo, slow]), ...who, ...(long ? more.needs : [])];

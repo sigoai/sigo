@@ -13,8 +13,10 @@ export type {
   CreateWorkspaceTransferResult,
   DeclineWorkspaceTransferResult,
   GetWorkspaceTransferResult,
+  SendWorkspaceTransferPush,
   TransferStoreDeps,
   TransferStoreRefusal,
+  WorkspaceTransferPushInput,
 } from "./transfer-types.ts";
 export {
   cancelWorkspaceTransfer,

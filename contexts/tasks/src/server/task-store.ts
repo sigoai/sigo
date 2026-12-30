@@ -1,17 +1,11 @@
-import { COMMENT_UPDATES_COLLECTION, GET_DOCUMENT_THREAD_QUERY } from "@sigo/comments/contract";
+import { COMMENT_UPDATES_COLLECTION } from "@sigo/comments/contract";
 import {
   COMMENT_MIGRATIONS,
-  getDocumentThread,
-  waitingAlertMigrations,
-  sendDueAlerts,
-  stopWorkspaceAlerts,
-  type SendAlert,
   forgetDeletedComments,
   readUpdates,
   markAllMentionSummaries,
   publishMentionSummaries,
   type PublishMentionSummaries,
-  type DescribeSubject,
 } from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
@@ -207,26 +201,17 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 export function createTasksWorkspaceModule({
   documentComments,
   resolveEnvironment,
-  sendAlert = () => Promise.resolve(),
   publishMentions = () => Promise.resolve(),
 }: {
   readonly documentComments?: import("@sigo/comments/server").DocumentComments;
   readonly resolveEnvironment?: ResolveEnvironment;
-  readonly sendAlert?: SendAlert;
   /** Copies who waits for whom to where the account Inbox reads it. */
   readonly publishMentions?: PublishMentionSummaries | undefined;
 } = {}): WorkspaceContentModule {
-  const describe: DescribeSubject = (tx, subject) => {
-    if (subject.kind === "document") return documentComments?.describe(tx, subject.id) ?? null;
-    const task = readStoredTask(tx, subject.id);
-    return task && task.deleted_at === null
-      ? { kind: "task", id: task.id, number: task.number, title: task.title }
-      : null;
-  };
   return {
     name: "tasks",
     syncContract: TASKS_SYNC_CONTRACT,
-    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS, waitingAlertMigrations],
+    migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS],
     prepareMutations: {
       [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
       [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
@@ -278,8 +263,6 @@ export function createTasksWorkspaceModule({
       [LIST_PROJECT_TASK_COMPLETIONS_QUERY]: handleProjectCompletionsQuery,
       [GET_DELETED_TASK_INFO_QUERY]: handleGetDeletedInfoQuery,
       [GET_TASK_CONTEXT_QUERY]: handleGetTaskContextQuery,
-      [GET_DOCUMENT_THREAD_QUERY]: (ctx, payload) =>
-        getDocumentThread(ctx, payload, documentComments),
       [RESOLVE_TASK_BY_NUMBER_QUERY]: handleResolveByNumberQuery,
       [SEARCH_TASKS_QUERY]: handleSearchTasksQuery,
       [SEARCH_TASK_LABELS_QUERY]: handleSearchTaskLabelsQuery,
@@ -387,7 +370,6 @@ export function createTasksWorkspaceModule({
           await ctx.runSystemTransaction((txCtx) => clearAssignments(txCtx, event, true));
         }
       },
-      onWorkspaceDeleted: stopWorkspaceAlerts,
       onWorkspaceRestored: markAllMentionSummaries,
     },
     onClearProjectReferences: (ctx, projectId) => {
@@ -404,8 +386,11 @@ export function createTasksWorkspaceModule({
       }
     },
     async onAlarm(ctx) {
-      await publishMentionSummaries(ctx, publishMentions, describe);
-      await sendDueAlerts(ctx, sendAlert, describe);
+      await publishMentionSummaries(ctx, publishMentions, (tx, subject) => {
+        if (subject.kind === "document") return documentComments?.describe(tx, subject.id) ?? null;
+        const task = readStoredTask(tx, subject.id);
+        return task ? { kind: "task", id: task.id, number: task.number, title: task.title } : null;
+      });
       await purgeExpiredTaskLabels(ctx);
       await purgeExpiredTaskBatches(ctx);
       await forgetDeletedComments(ctx);

@@ -105,26 +105,20 @@ export function readComments(tx: SqliteExecutor): CommentRow[] {
 }
 
 /** The threads of one subject with their comments, oldest first. */
-export function readDiscussion(
-  tx: SqliteExecutor,
-  subject: CommentSubject,
-  threadId?: string,
-): CommentThreadView[] {
+export function readDiscussion(tx: SqliteExecutor, subject: CommentSubject): CommentThreadView[] {
   const threads = tx
     .all(
-      `SELECT ${THREAD_COLUMNS} FROM comment_threads WHERE subject_kind = ? AND subject_id = ? AND ${THREAD_IS_SHOWN} ${threadId ? "AND id=?" : ""}`,
+      `SELECT ${THREAD_COLUMNS} FROM comment_threads WHERE subject_kind = ? AND subject_id = ? AND ${THREAD_IS_SHOWN}`,
       subject.kind,
       subject.id,
-      ...(threadId ? [threadId] : []),
     )
     .map((raw) => storedThreadSchema.parse(raw));
   const comments = tx
     .all(
       `SELECT ${COMMENT_COLUMNS} FROM ${COMMENTS_WITH_SUBJECT}
-       WHERE subject_kind = ? AND subject_id = ? AND ${COMMENT_IS_SHOWN} ${threadId ? "AND thread_id=?" : ""}`,
+       WHERE subject_kind = ? AND subject_id = ? AND ${COMMENT_IS_SHOWN}`,
       subject.kind,
       subject.id,
-      ...(threadId ? [threadId] : []),
     )
     .map(parseComment);
   return groupCommentThreads(threads, comments);

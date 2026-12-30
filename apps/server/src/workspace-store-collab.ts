@@ -40,15 +40,13 @@ import {
 } from "./collab-rooms-module.ts";
 import { hasWriter } from "./workspace-admission.ts";
 import { eraseRetired } from "./workspace-branch-erasure.ts";
-import { isBaseline } from "./workspace-grant-state.ts";
 import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
 import { rebuildStore } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
 import { scrubStore } from "./workspace-redaction.ts";
 import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
-import { applyVerifiedRoster, assertVerifiedRoster } from "./workspace-store-roster.ts";
-import type { TaskNumbers } from "./workspace-store-task-numbers.ts";
+import { applyVerifiedRoster } from "./workspace-store-roster.ts";
 
 // Collab admission, body-settled snapshot + attachment sync, attachment upload registration,
 // and revision recording helpers for `WorkspaceStore` (ADR-0060, ADR-0069).
@@ -58,7 +56,6 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     return hasWriter(this.ctx, ticket);
   }
 
-  protected abstract readonly numbers: TaskNumbers;
   protected abstract readonly attachmentRefs: CollabAttachmentRefStore;
   protected abstract now(): number;
   protected abstract ensureMigrated(): Promise<void>;
@@ -95,18 +92,13 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     if (this.ctx.id.name !== id || (await this.ctx.storage.get("sealed-operation")))
       throw new Error("Wrong baseline binding");
     const evidence = await this.env.WORKSPACE_GRANTS.getByName(id).evidence(id);
-    if (evidence?.sequence !== 2 || evidence.phase !== "commit") return;
-    if (evidence.operation !== "create" && !isBaseline(evidence.operation)) return;
+    if (evidence?.sequence !== 2 || evidence.phase !== "commit" || evidence.operation !== "create")
+      return;
     const current = await this.env.WORKSPACE_GRANTS.getByName(id).roster(id);
     if (!current) throw new Error("Unverified baseline roster");
     await this.ensureMigrated();
-    if (isBaseline(evidence.operation)) {
-      // An imported store may have issued numbers before the grant journal existed.
-      assertVerifiedRoster(this.kernel, this.store, current);
-      if (this.numbers.taskNumber() > 0) await this.numbers.reserveTasks();
-    } else if (this.kernel.getRosterVersion() === 0) {
+    if (this.kernel.getRosterVersion() === 0)
       await applyVerifiedRoster(this.kernel, this.env.DB, current);
-    }
   }
 
   async pinRecoverySlice(request: CaptureRequest, workspaceId: string, rosterVersion: number) {

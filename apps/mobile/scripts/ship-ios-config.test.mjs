@@ -1,8 +1,3 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { describe, expect, test } from "vitest";
 
 import {
@@ -10,7 +5,6 @@ import {
   developerDirOverride,
   parseShipArgs,
   shipEnv,
-  submitAndTag,
   submitArgs,
   submitIos,
 } from "./ship-ios-config.mjs";
@@ -166,35 +160,4 @@ describe("eas invocation", () => {
       "--non-interactive",
     ]);
   });
-});
-
-test("only an accepted upload tags its build commit, once, and publishes the tag for CI", () => {
-  const cwd = mkdtempSync(join(tmpdir(), "sigo-ios-upload-"));
-  const git = (...args) =>
-    execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  try {
-    git("init", "-q");
-    git("init", "-q", "--bare", "origin.git");
-    git("remote", "add", "origin", "origin.git");
-    git("config", "user.name", "Test");
-    git("config", "user.email", "test@example.com");
-    git("commit", "--allow-empty", "-m", "build");
-    const commit = git("rev-parse", "HEAD");
-    const build = { cwd, commit, path: "sigo.ipa", version: "0.1.0", build: "52" };
-    expect(() =>
-      submitAndTag(build, () => {
-        throw new Error("Rejected");
-      }),
-    ).toThrow("Rejected");
-    expect(git("tag")).toBe("");
-    const submit = (args) => expect(args).toEqual(submitArgs({ path: "sigo.ipa" }));
-    submitAndTag(build, submit);
-    submitAndTag(build, submit);
-    expect(git("tag")).toBe("mobile-v0.1.0-52");
-    expect(git("cat-file", "-t", "mobile-v0.1.0-52")).toBe("tag");
-    expect(git("rev-list", "-1", "mobile-v0.1.0-52")).toBe(commit);
-    expect(git("--git-dir=origin.git", "tag")).toBe("mobile-v0.1.0-52");
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
 });

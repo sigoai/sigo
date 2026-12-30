@@ -14,7 +14,6 @@ import {
 import { followSubject } from "./followers.ts";
 import { markMentionSummary } from "./mention-outbox.ts";
 import type { CommentContext } from "./subject.ts";
-import { scheduleAlert, stopAlert } from "./waiting-alerts.ts";
 
 // What is new for whom (ADR-0112). A row is written to the change log for its person only, and nobody
 // else is told that it is theirs (ADR-0113).
@@ -35,11 +34,7 @@ const itemSchema = z.object({
 type Item = z.infer<typeof itemSchema>;
 
 const accountSchema = z.object({ account_id: z.string() });
-const touchedSchema = z.object({
-  subject_key: z.string(),
-  is_mention: z.number(),
-  kind: itemSchema.shape.kind,
-});
+const touchedSchema = z.object({ subject_key: z.string(), is_mention: z.number() });
 
 /** A comment that names somebody still does so, and nobody took it away. */
 const IS_MENTION = `(i.is_mention = 1 AND EXISTS (
@@ -69,27 +64,20 @@ function newsOf(item: Item): UpdateNews {
     : { kind: item.kind, ...by };
 }
 
-function reasonOf(item: Item) {
-  if (item.mentions === 1) return "mention";
-  return item.kind === "owner" ? "assignment" : null;
-}
-
 /** One row for each person and subject from their unread items. */
 function rowsOf(raw: readonly Record<string, unknown>[]) {
   const rows: { readonly accountId: string; readonly update: SubjectUpdate }[] = [];
   let latest: Item | undefined;
   let through = 0;
-  let since = 0;
+  let mentionedAt: number | null = null;
   let firstCommentId: string | null = null;
   function finish() {
     if (!latest) return;
     const { account_id: accountId, subject_key: id, at } = latest;
     const news = newsOf(latest);
-    const reason = reasonOf(latest);
-    const waiting: SubjectUpdate["waiting"] = reason ? { reason, since } : null;
     rows.push({
       accountId,
-      update: { id, subject: subjectFromKey(id), waiting, news, at, firstCommentId, through },
+      update: { id, subject: subjectFromKey(id), mentionedAt, news, at, firstCommentId, through },
     });
   }
   for (const value of raw) {
@@ -98,20 +86,18 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
       finish();
       latest = undefined;
       through = 0;
-      since = 0;
+      mentionedAt = null;
       firstCommentId = null;
     }
-    // A mention takes precedence over an assignment. Ordinary news cannot displace either.
-    const reason = reasonOf(item);
-    const previous = latest && reasonOf(latest);
-    if (!latest || reason === previous) {
-      since = latest ? Math.min(since, item.at) : item.at;
-      if (!latest || item.seq > latest.seq) latest = item;
-    } else if (reason === "mention" || (reason === "assignment" && !previous)) {
+    // A mention stands before anything that came after it.
+    if (
+      !latest ||
+      item.mentions > latest.mentions ||
+      (item.mentions === latest.mentions && item.seq > latest.seq)
+    )
       latest = item;
-      since = item.at;
-    }
     through = Math.max(through, item.seq);
+    if (item.mentions === 1) mentionedAt = Math.min(mentionedAt ?? item.at, item.at);
     if (item.kind === "comment") firstCommentId ??= item.comment_id;
   }
   finish();
@@ -121,34 +107,6 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
 /** What is new for `accountId`, and nobody else's. */
 export function readUpdates(tx: SqliteExecutor, accountId: string): SubjectUpdate[] {
   return rowsOf(tx.all(unreadItemsSql("i.account_id = ?"), accountId)).map(({ update }) => update);
-}
-
-export function readSubjectUnread(
-  tx: SqliteExecutor,
-  accountId: string,
-  subject: CommentSubject,
-  threadId?: string,
-): {
-  firstCommentId: string | null;
-  through: number;
-  comments: { id: string; through: number }[];
-} | null {
-  const items = tx.all(
-    unreadItemsSql(
-      "i.account_id = ? AND i.subject_key = ?" + (threadId ? " AND c.thread_id = ?" : ""),
-    ),
-    accountId,
-    subjectKey(subject),
-    ...(threadId ? [threadId] : []),
-  );
-  const update = rowsOf(items)[0]?.update;
-  if (!update) return null;
-  const comments = items
-    .map((item) => itemSchema.parse(item))
-    .filter(({ kind }) => kind === "comment")
-    .map(({ comment_id: id, seq: through }) => ({ id, through }))
-    .sort((a, b) => a.through - b.through);
-  return { firstCommentId: update.firstCommentId, through: update.through, comments };
 }
 
 function readUpdatesOfSubject(tx: SqliteExecutor, key: string): ReadonlyMap<string, SubjectUpdate> {
@@ -200,13 +158,12 @@ function emitUpdates(
     if (JSON.stringify(update) === JSON.stringify(known)) continue;
     emitUpdate(ctx, accountId, key, update);
     if (isWaiting(known) || isWaiting(update)) markMentionSummary(ctx, accountId);
-    if (isWaiting(known) && !isWaiting(update)) stopAlert(ctx, accountId, key);
   }
 }
 
-const isWaiting = (update: SubjectUpdate | undefined) => update?.waiting != null;
+const isWaiting = (update: SubjectUpdate | undefined) => typeof update?.mentionedAt === "number";
 
-/** The waiting summary names its subject, so a new title is for everyone who is waited for there. */
+/** The summary of a mention names its subject, so a new title is for everyone who is waited for there. */
 export function announceSubjectTitle(ctx: Emitting, subject: CommentSubject): void {
   const key = subjectKey(subject);
   for (const [accountId, update] of readUpdatesOfSubject(ctx.tx, key))
@@ -245,7 +202,6 @@ function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | nul
     item.knownStatusId ?? null,
     ctx.now,
   );
-  if (item.isMention || kind === "owner") scheduleAlert(ctx, accountId, key);
 }
 
 function dropItem(
@@ -386,7 +342,6 @@ export function emitUpdatesOf(
   ctx: Emitting,
   accountId: string,
   rawItems: readonly Record<string, unknown>[],
-  deviceId?: string,
 ): void {
   const touched = rawItems.map((raw) => touchedSchema.parse(raw));
   const keys = [...new Set(touched.map(({ subject_key }) => subject_key))];
@@ -396,19 +351,14 @@ export function emitUpdatesOf(
     JSON.stringify(keys),
   );
   const left = new Map(rowsOf(rows).map(({ update }) => [update.id, update]));
-  for (const key of keys) {
-    const update = left.get(key);
-    emitUpdate(ctx, accountId, key, update);
-    if (!isWaiting(update)) stopAlert(ctx, accountId, key, deviceId);
-  }
-  if (touched.some(({ is_mention, kind }) => is_mention === 1 || kind === "owner"))
-    markMentionSummary(ctx, accountId);
+  for (const key of keys) emitUpdate(ctx, accountId, key, left.get(key));
+  if (touched.some(({ is_mention }) => is_mention === 1)) markMentionSummary(ctx, accountId);
 }
 
 /** Nothing waits for a person who left, also when they come back. */
 export function forgetUpdates(ctx: WorkspaceSystemTxContext, accountId: string): void {
   const forgotten = ctx.tx.all(
-    "DELETE FROM comment_update_items WHERE account_id = ? RETURNING subject_key, is_mention, kind",
+    "DELETE FROM comment_update_items WHERE account_id = ? RETURNING subject_key, is_mention",
     accountId,
   );
   emitUpdatesOf(ctx, accountId, forgotten);

@@ -23,7 +23,7 @@ import type { InboxVerification } from "./inbox/use-inbox-verification.ts";
 import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
-import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
+import { readMobileLink, resolveMobileLaunch, type MobileDestination } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
   openBotFromPush,
@@ -47,7 +47,7 @@ import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
 import { useOpenFirstWaiting } from "./split/first-waiting.ts";
 import { useSplitLayout } from "./split/use-split-layout.ts";
 import { terminalLink, type TerminalPlace } from "./terminal-link.ts";
-import { openMobilePush, useTaskPush } from "./workspaces/mobile-push.ts";
+import { openMobilePush } from "./workspaces/mobile-push.ts";
 import { useWorkspaceJoin } from "./workspaces/use-workspace-join.ts";
 import { WorkspaceJoinOverlay } from "./workspaces/workspace-join-overlay.tsx";
 import type { MobileJoinViewerSummary } from "./workspaces/workspace-join-state.ts";
@@ -73,24 +73,26 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   const now = useNow();
   const [viewed, setViewed] = useState<TerminalReference>();
   const [verification, setVerification] = useState<InboxVerification>();
-  const [activeWorkspace, setActiveWorkspace] = useState<Readonly<{ id: string; name: string }>>();
+  const [activeWorkspace, setActiveWorkspace] = useState<{
+    readonly id: string;
+    readonly name: string;
+  }>();
   const [viewerInfo, setViewerInfo] = useState<{
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
   }>();
   const { switchTo } = useSwitchAccount();
   const push = usePushResponses(foreground.active, openPush);
-  const { service, choose } = useServiceChoice();
-  const task = useTaskPush(service, foreground.active, signedIn);
-  const join = useWorkspaceJoin(destination, { service, choose });
+  const serviceChoice = useServiceChoice();
+  const service = serviceChoice.service;
+  const join = useWorkspaceJoin(destination, serviceChoice);
   /** Counts the pairings: each one starts the home again. */
   const [paired, setPaired] = useState(0);
   const pairing = usePhonePairing(
     destination?.kind === "pair" ? destination.code : undefined,
-    { service, choose },
+    serviceChoice,
     (computer, switched) => {
       if (switched) {
-        task.openTask(undefined);
         setActiveWorkspace(undefined);
         join.reset();
         setViewerInfo(undefined);
@@ -103,9 +105,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   const serviceOrigin = service?.origin;
-  const [pendingDecision, setPendingDecision] = useState(
-    destination?.kind === "decision" ? destination : undefined,
-  );
+  const [pendingDecision, setPendingDecision] = useState<
+    Extract<MobileDestination, { kind: "decision" }> | undefined
+  >(destination?.kind === "decision" ? destination : undefined);
   useEffect(() => {
     if (!signedIn || !serviceOrigin || !pendingDecision) return;
     const controller = new AbortController();
@@ -175,28 +177,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     if (nextSignedIn) join.resumeAfterSignIn();
   }
 
-  async function openPush(push: PushInbox) {
-    // Mentions reach the account in use only (decision 0243).
-    if (task.open(push, service, choose)) return;
-    const computer = push.bot?.environmentId ?? push.environmentId;
-    // It can belong to an account that is not in use now (decision 0243).
-    const owner =
-      computer === undefined
-        ? undefined
-        : await parkedOwner(push.service, computer).catch(() => undefined);
-    if (owner) {
-      try {
-        await switchTo({ service: push.service, next: owner });
-        task.openTask(undefined);
-      } catch {
-        Alert.alert(`Could not switch to ${owner.name}`, "Choose the account in Settings.");
-        return;
-      }
-    }
+  function openPush(push: PushInbox) {
     openMobilePush(push, {
       service,
       accountCache,
-      chooseService: choose,
+      chooseService: serviceChoice.choose,
       goToInbox,
       dismissDetailOverlays,
       setNav,
@@ -268,7 +253,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       activeContainer={activeWorkspace}
       onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
       onScan={() => pairing.show()}
-      onChangeService={choose}
+      onChangeService={serviceChoice.choose}
       onSignedIn={handleSignedIn}
       onViewerChange={setViewerInfo}
       onContainerJoined={(container) =>
@@ -279,7 +264,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         setActiveWorkspace(undefined);
         join.open({ kind: "removed", workspaceName: containerName });
       }}
-      onOpenTask={task.openTask}
       onOpenBot={selectBotFromHome}
       onOpenChanges={(reference, title) =>
         selectChangesFromHome(terminalLink(service!, reference.environmentId, reference), title)
@@ -357,7 +341,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           : undefined
       }
     >
-      {task.page()}
       <LendingHost
         service={signedIn ? service : undefined}
         places={{

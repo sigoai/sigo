@@ -46,9 +46,6 @@ export function diffSyncContracts(base, next) {
   diffEntries(base.collections, next.collections, "collections", report, (a, b, path) =>
     diffSchema(a, b, path, "outgoing", report),
   );
-  diffEntries(base.queries ?? {}, next.queries ?? {}, "queries", report, (a, b, path) =>
-    diffSchema(a, b, path, "outgoing", report),
-  );
   for (const section of ["mutations", "rpc"]) {
     diffEntries(base[section], next[section], section, report, (a, b, path) => {
       // Released clients let a Guest write offline what this once allowed.

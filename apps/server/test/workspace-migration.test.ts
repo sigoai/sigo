@@ -179,35 +179,3 @@ describe("Workspace rename migration", () => {
     }
   });
 });
-
-test("keeps keyed phones and removes keyless registrations on upgrade", async () => {
-  const mf = new Miniflare({
-    modules: true,
-    script: "export default { fetch() { return new Response(null); } };",
-    d1Databases: { DB: randomUUID() },
-  });
-  try {
-    const d1 = await mf.getD1Database("DB");
-    const files = migrationFiles();
-    const at = files.findIndex((file) => file.includes("0043_sealed_account_push"));
-    assert.ok(at > 0);
-    await applyMigrations(d1, files.slice(0, at));
-    const key = Buffer.alloc(32).toString("base64");
-    await d1
-      .prepare(`INSERT INTO account_push_tokens
-      (account_id, device, token, platform, registered_at, encryption_key, gateway_credential)
-      VALUES ('mei', 'old', 'old', 'ios', 1, NULL, NULL),
-             ('mei', 'keyed', 'new', 'android', 2, ?, 'gateway')`)
-      .bind(key)
-      .run();
-    await applyMigrations(d1, files.slice(at));
-    const phones = await d1
-      .prepare("SELECT device, encryption_key, gateway_credential FROM account_push_tokens")
-      .all();
-    assert.deepEqual(phones.results, [
-      { device: "keyed", encryption_key: key, gateway_credential: "gateway" },
-    ]);
-  } finally {
-    await mf.dispose();
-  }
-});

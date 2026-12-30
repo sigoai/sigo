@@ -44,7 +44,6 @@ import {
   type SheetController,
   type SideMenuMethods,
 } from "./ui/index.ts";
-import type { TaskTarget } from "./workspaces/task-waiting.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
@@ -84,7 +83,6 @@ export function HomeTabs({
   onExpired,
   activeWorkspace,
   onWorkspaceJoined,
-  onOpenTask,
   onOpenWorkspaceJoin,
   onActiveWorkspaceRemoved,
 }: {
@@ -120,7 +118,6 @@ export function HomeTabs({
   /** Currently active Workspace in this mobile session; triggers removed state when access is revoked. */
   activeWorkspace?: { readonly id: string; readonly name: string } | undefined;
   onWorkspaceJoined?: ((workspace: Workspace) => void) | undefined;
-  onOpenTask?: ((target: TaskTarget) => void) | undefined;
   onOpenWorkspaceJoin?: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   onActiveWorkspaceRemoved?: ((workspaceName: string) => void) | undefined;
 }) {
@@ -173,7 +170,6 @@ export function HomeTabs({
   const now = useNow();
   const {
     items: workspaceItems,
-    waiting,
     notifications: workspaceNotifications,
     handlers: workspaceHandlers,
     refetch: refetchContainers,
@@ -183,7 +179,6 @@ export function HomeTabs({
     now,
     activeContainer: activeWorkspace,
     onJoined: onWorkspaceJoined,
-    onOpenTask,
     onOpenJoin: onOpenWorkspaceJoin,
     onRemoved: onActiveWorkspaceRemoved,
   });
@@ -262,7 +257,6 @@ export function HomeTabs({
     computers: own,
     computersState,
     people: workspaceItems,
-    waitingCount: waiting.count,
     notifications: workspaceNotifications,
     readAt,
     now,
@@ -309,8 +303,7 @@ export function HomeTabs({
           counts={{
             inbox:
               accountInboxView(inboxes, { kind: "all" }).attention +
-              workspaceItems.length +
-              waiting.count,
+              workspaceItems.length,
             bots: botsThatWait(accountBots.entries),
           }}
           pages={{
@@ -336,7 +329,6 @@ export function HomeTabs({
                 split={split}
                 onSearch={onSearch}
                 workspaceItems={workspaceItems}
-                workspaceWaiting={waiting}
                 workspaceNotifications={workspaceNotifications}
                 workspaceHandlers={workspaceHandlers}
               />

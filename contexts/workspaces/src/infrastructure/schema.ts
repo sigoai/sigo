@@ -430,35 +430,4 @@ export const workspaceOwnershipTransfers: Table<
   ],
 );
 
-/** Durable delivery state for D1 membership actions. The invitation or transfer remains authoritative. */
-export const workspaceMembershipAlerts: Table<
-  "workspace_membership_alerts",
-  {
-    id: NotNull<Text<"id">>;
-    accountId: NotNull<Text<"account_id">>;
-    workspaceId: NotNull<Text<"workspace_id">>;
-    kind: NotNull<Text<"kind">>;
-    revision: NotNull<Text<"revision">>;
-    createdAt: NotNull<Int<"created_at">>;
-    due: Int<"due">;
-    attempts: HasDefault<NotNull<Int<"attempts">>>;
-  }
-> = sqliteTable(
-  "workspace_membership_alerts",
-  {
-    id: text("id").notNull(),
-    accountId: text("account_id").notNull(),
-    workspaceId: text("workspace_id").notNull(),
-    kind: text("kind").notNull(),
-    revision: text("revision").notNull(),
-    createdAt: integer("created_at").notNull(),
-    due: integer("due"),
-    attempts: integer("attempts").notNull().default(0),
-  },
-  (table) => [
-    primaryKey({ columns: [table.id, table.accountId] }),
-    index("workspace_membership_alerts_workspace_idx").on(table.workspaceId),
-    index("workspace_membership_alerts_due_idx").on(table.due),
-  ],
-);
 export type { Int, Text, Table };

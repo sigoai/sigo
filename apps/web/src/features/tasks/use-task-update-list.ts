@@ -52,7 +52,7 @@ export function useTaskUpdateList(session: WorkspaceSyncSession): readonly Updat
   }
   return listed.sort(
     ({ update: a }, { update: b }) =>
-      Number(a.waiting === null) - Number(b.waiting === null) ||
+      Number(a.mentionedAt === null) - Number(b.mentionedAt === null) ||
       b.at - a.at ||
       b.through - a.through,
   );

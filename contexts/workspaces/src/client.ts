@@ -1,4 +1,3 @@
-export { SyncUpgradeRequiredError } from "@sigo/sync-client";
 export { createWorkspaceHttpClient } from "./client/workspace-http-client.ts";
 export {
   definePartitionedWorkspaceCollection,

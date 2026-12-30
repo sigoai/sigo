@@ -47,7 +47,14 @@ function deletedView(db: WorkspacesDatabase, ownerAccountId: string, where: SQL 
     );
 }
 
-type DeletedRow = Awaited<ReturnType<typeof deletedView>>[number];
+interface DeletedRow {
+  readonly id: string;
+  readonly name: string;
+  readonly key: string;
+  readonly color: string;
+  readonly memberCount: number;
+  readonly deletedAt: number | null;
+}
 
 function toDeletedWorkspace(row: DeletedRow): DeletedWorkspace {
   const { deletedAt } = row;

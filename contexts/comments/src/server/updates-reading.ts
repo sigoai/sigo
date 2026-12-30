@@ -10,35 +10,24 @@ const READ_ITEMS_KEPT_MS = 24 * 60 * 60 * 1000;
 
 /** A person has seen what was new on these subjects, up to `through`. What came after stays unread. */
 export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknown): null {
-  const { subjects, through, deviceId, commentIds, heading } = parse(
-    markUpdatesReadInputSchema,
-    raw,
-  );
+  const { subjects, through } = parse(markUpdatesReadInputSchema, raw);
   ctx.tx.run(
     "DELETE FROM comment_update_items WHERE account_id = ? AND read_at < ?",
     ctx.actorAccountId,
     ctx.now - READ_ITEMS_KEPT_MS,
   );
-  const selected = commentIds ? "comment_id IN (SELECT value FROM json_each(?))" : "0";
-  const filter = heading
-    ? `AND (kind <> 'comment' OR ${selected})`
-    : commentIds
-      ? `AND ${selected}`
-      : "";
   const read = ctx.tx.all(
     `UPDATE comment_update_items SET read_by = ?, read_at = ?
      WHERE account_id = ? AND read_by IS NULL AND seq <= ?
        AND subject_key IN (SELECT value FROM json_each(?))
-     ${filter}
-     RETURNING subject_key, is_mention, kind`,
+     RETURNING subject_key, is_mention`,
     ctx.mutationId,
     ctx.now,
     ctx.actorAccountId,
     through,
     JSON.stringify(subjects.map(subjectKey)),
-    ...(commentIds ? [JSON.stringify(commentIds)] : []),
   );
-  emitUpdatesOf(ctx, ctx.actorAccountId, read, deviceId);
+  emitUpdatesOf(ctx, ctx.actorAccountId, read);
   return null;
 }
 
@@ -47,7 +36,7 @@ export function handleUndoMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: un
   const { operationId } = parse(undoMarkUpdatesReadInputSchema, raw);
   const unread = ctx.tx.all(
     `UPDATE comment_update_items SET read_by = NULL, read_at = NULL
-     WHERE account_id = ? AND read_by = ? RETURNING subject_key, is_mention, kind`,
+     WHERE account_id = ? AND read_by = ? RETURNING subject_key, is_mention`,
     ctx.actorAccountId,
     operationId,
   );

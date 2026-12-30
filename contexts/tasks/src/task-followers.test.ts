@@ -345,25 +345,18 @@ it("keeps followers and unread mentions across the subject migration and republi
     snapshot.collections.find((row) => row.collection === name)?.items;
   const subject = { kind: "task", id: "task" };
   expect(items("comment_followers")).toMatchObject([{ subject, accountId: "ada" }]);
-  expect(items("comment_updates")).toMatchObject([
-    { subject, through: 42, waiting: { reason: "mention", since: 2 } },
-  ]);
+  expect(items("comment_updates")).toMatchObject([{ subject, through: 42, mentionedAt: 2 }]);
   await kernel.onAlarm();
   expect(published).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({ accountId: "bea", revision: 8, waiting: null }),
+      expect.objectContaining({ accountId: "bea", revision: 8, mention: null }),
       expect.objectContaining({
         accountId: "ada",
         revision: 9,
-        waiting: {
-          total: 1,
-          items: [
-            expect.objectContaining({
-              subject: { ...subject, title: "Pay", number: 1 },
-              commentId: "reply",
-            }),
-          ],
-        },
+        mention: expect.objectContaining({
+          subject: { ...subject, title: "Pay", number: 1 },
+          commentId: "reply",
+        }),
       }),
     ]),
   );

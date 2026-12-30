@@ -41,8 +41,13 @@ export {
   type InvitationEmailDeliveryInput,
   type InvitationEmailDeliveryStatus,
   type SendInvitationEmail,
+  type SendWorkspaceInvitationPush,
+  type WorkspaceInvitationPushInput,
 } from "./infrastructure/invitation-store.ts";
-export { deliverMembershipAlerts } from "./infrastructure/membership-alerts.ts";
+export type {
+  SendWorkspaceTransferPush,
+  WorkspaceTransferPushInput,
+} from "./infrastructure/transfer-store.ts";
 export {
   admitMember,
   checkCanJoinWorkspace,

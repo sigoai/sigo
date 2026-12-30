@@ -1,14 +1,12 @@
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 // Push notification routing: switch service, then open Workspace join, Inbox, Bot conversation, or terminal verification.
 import type { QueryClient } from "@tanstack/react-query";
-import { lazy, createElement, Suspense, useState } from "react";
 
 import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
 import type { InboxVerification } from "../inbox/use-inbox-verification.ts";
 import { openBotConversation } from "../mobile-navigation-bots.ts";
 import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
-import type { TaskTarget } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 
 export function openMobilePush(
@@ -26,8 +24,8 @@ export function openMobilePush(
 ) {
   const { service: pushService, environmentId, target, reply, bot, workspace } = push;
   if (deps.service?.origin !== pushService.origin && !deps.chooseService(pushService)) return;
-  if (workspace || (push.task?.taskId === null && !push.task.documentId)) {
-    if (workspace?.kind === "workspace_invitation") {
+  if (workspace) {
+    if (workspace.kind === "workspace_invitation") {
       deps.openWorkspaceJoin(
         {
           kind: "invitationId",
@@ -66,37 +64,4 @@ export function openMobilePush(
   deps.setVerification(
     target && environmentId ? { environmentId, target, ...(reply && { reply }) } : undefined,
   );
-}
-
-const TaskSession = lazy(async () => ({
-  default: (await import("./task-session.tsx")).TaskSession,
-}));
-
-export function useTaskPush(service: URL | undefined, active: boolean, signedIn?: boolean) {
-  const [target, setTarget] = useState<TaskTarget>();
-  function open(push: PushInbox, service: URL | undefined, choose: (service: URL) => boolean) {
-    if (!push.task) return false;
-    if (push.task.taskId === null && !push.task.documentId) {
-      setTarget(undefined);
-      return false;
-    }
-    if (service?.origin === push.service.origin || choose(push.service)) setTarget(push.task);
-    return true;
-  }
-  function page() {
-    if (!service) return null;
-    return createElement(
-      Suspense,
-      { fallback: null },
-      createElement(TaskSession, {
-        key: service.origin,
-        service,
-        target: target?.service === service.origin ? target : undefined,
-        active,
-        signedIn,
-        onClose: () => setTarget(undefined),
-      }),
-    );
-  }
-  return { open, openTask: setTarget, page };
 }

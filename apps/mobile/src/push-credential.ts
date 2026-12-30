@@ -19,7 +19,7 @@ import { liveActivityKey } from "./live-activity-key.ts";
 
 // Custom service via official gateway (ADR-0007, SIGO-83): only the official app holds the APNs key for sh.sigo.app.
 // When signed in to a custom service, the official app registers a push installation on the official gateway and obtains
-// a push credential per computer and another for Account alerts, passing each to its sender.
+// a push credential per computer, passing it along with the push registration to that computer.
 // On iPhones supporting Live Activities, the installation ID is the Live Activity installation ID (the Widget uses it
 // to locate the display key); other devices generate one separately. The installation secret stays on-device; the gateway stores only its hash.
 
@@ -81,20 +81,20 @@ async function call(
 }
 
 /**
- * Obtain an official gateway credential for one computer or Account registration.
- * Returns undefined when there is no gateway to contact and null when issuance fails.
- * Computers can use their original path. Account registration waits for the credential.
+ * Obtain an official gateway credential for a push registration (one computer).
+ * Returns undefined when signed in to the official service, when no official service is configured in this build,
+ * or when issuance fails: push still registers, and the computer sends via its original path (custom gateway or direct Expo).
  */
 export async function gatewayCredentialFor(
   service: URL,
   request: PushCredentialRequest,
-  signal?: AbortSignal,
-): Promise<GatewayCredential | null | undefined> {
+  signal: AbortSignal,
+): Promise<GatewayCredential | undefined> {
   const gateway = gatewayFor(service);
   if (!gateway) return;
   try {
     const own = await installation(true);
-    if (!own) return null;
+    if (!own) return;
     const response = await call(
       gateway,
       pushInstallationPath(own.id, "credentials"),
@@ -105,13 +105,15 @@ export async function gatewayCredentialFor(
     );
     if (!response.ok) {
       await response.body?.cancel();
-      return null;
+      return;
     }
     const issued = pushCredentialIssuedSchema.safeParse(await response.json());
-    return issued.success ? { gateway: gateway.origin, credential: issued.data.credential } : null;
+    return issued.success
+      ? { gateway: gateway.origin, credential: issued.data.credential }
+      : undefined;
   } catch (error) {
-    if (signal?.aborted) throw error;
-    return null;
+    if (signal.aborted) throw error;
+    return;
   }
 }
 
@@ -132,7 +134,7 @@ export async function registerLiveActivityWithGateway(
 }
 
 /**
- * Sign out of a custom service account: delete the push installation on the official gateway so Account and computer credentials
+ * Sign out of a custom service account: delete the push installation on the official gateway so credentials held by all computers
  * become invalid, and rotate the local installation secret on this device.
  * Failure does not block sign-out (credentials can only send sealed reminders to this phone and will be replaced on next registration).
  */

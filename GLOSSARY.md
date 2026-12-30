@@ -432,7 +432,7 @@ A Workspace member or Guest who hears about a subject (a Task or Document). Its 
 _Avoid_: Subscriber, watcher
 
 **Update**:
-Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention waits for the person, and reaches them even after they stop following the subject. An assignment by somebody else waits until the person sees the Task, it is no longer theirs, or it is gone. A mention takes precedence when both wait on one Task ([ADR-0125](./docs/adr/0125-what-waits-for-a-person-reaches-the-phone.md)).
+Something new on a subject (a Task or Document), unread until the person reads it on any device. A mention waits for the person, and reaches them even after they stop following the subject. An assignment by somebody else is to wait for them as well ([ADR-0125](./docs/adr/0125-what-waits-for-a-person-reaches-the-phone.md), not implemented yet: today only a mention does).
 _Avoid_: Notification (as the name of the unread item), Inbox item
 
 **Task status**:

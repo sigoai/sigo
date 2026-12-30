@@ -1,1 +1,0 @@
-ALTER TABLE `account_push_tokens` ADD `gateway_credential` text;

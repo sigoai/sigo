@@ -101,7 +101,7 @@ it("tells followers of a comment, and not the person who wrote it", async () => 
   const expected = {
     id: "task:task",
     subject: { kind: "task", id: "task" },
-    waiting: null,
+    mentionedAt: null,
     at: 4_000,
     firstCommentId: "why",
     through: expect.any(Number),
@@ -125,7 +125,7 @@ it("tells a person what their own coding agent wrote for them", async () => {
   await f.comment("ada", "done", `${naming("ada")} the refund works`, { via: "Codex" });
   expect(await f.updates("ada")).toMatchObject([
     {
-      waiting: { reason: "mention", since: expect.any(Number) },
+      mentionedAt: expect.any(Number),
       news: { actorId: "ada", via: "Codex", excerpt: "@ada the refund works" },
     },
   ]);
@@ -169,16 +169,8 @@ it("tells the person who gets a Task, until it is taken from them", async () => 
     patch: { assignee: { kind: "member", accountId: "bea" } },
   });
   expect(await f.updates("bea")).toMatchObject([
-    {
-      id: "task:given",
-      waiting: { reason: "assignment", since: 3_000 },
-      news: { kind: "owner", actorId: "ada" },
-    },
-    {
-      id: "task:task",
-      waiting: { reason: "assignment", since: 4_000 },
-      news: { kind: "owner", actorId: "ada" },
-    },
+    { id: "task:given", news: { kind: "owner", actorId: "ada" } },
+    { id: "task:task", news: { kind: "owner", actorId: "ada" } },
   ]);
   await f.mutate("ada", "tasks.update", {
     id: "task",
@@ -192,27 +184,6 @@ it("tells the person who gets a Task, until it is taken from them", async () => 
   });
   expect(await f.updates("bea")).toMatchObject([{ id: "task:given" }]);
   expect(await f.updates("cem")).toEqual([]);
-});
-
-it("keeps an assignment ahead of ordinary news until read or unassigned", async () => {
-  const f = await openWorkspace();
-  const assignee = { kind: "member", accountId: "bea" };
-  await f.mutate("ada", "tasks.update", { id: "task", assignee });
-  await f.comment("cem", "why");
-  const assigned = {
-    waiting: { reason: "assignment", since: 3_000 },
-    news: { kind: "owner", actorId: "ada" },
-  };
-  expect(await f.updates("bea")).toMatchObject([assigned]);
-  await f.comment("cem", "you", naming("bea"));
-  expect(await f.updates("bea")).toMatchObject([{ waiting: { reason: "mention", since: 5_000 } }]);
-  await f.reply("bea", "answer", "you");
-  expect(await f.updates("bea")).toMatchObject([assigned]);
-  await f.mutate("ada", "tasks.update", { id: "task", assignee: null });
-  expect(await f.updates("bea")).toMatchObject([{ waiting: null, news: { commentId: "why" } }]);
-  await f.read("bea");
-  await f.mutate("bea", "tasks.update", { id: "task", assignee, via: "Codex" });
-  expect(await f.updates("bea")).toEqual([]);
 });
 
 it("tells somebody who stopped following only that they are named", async () => {
@@ -229,11 +200,7 @@ it("tells somebody who stopped following only that they are named", async () => 
   expect(await f.updates("bea")).toEqual([]);
   await f.comment("cem", "you", naming("ada"));
   expect(await f.updates("ada")).toMatchObject([
-    {
-      waiting: { reason: "mention", since: expect.any(Number) },
-      firstCommentId: "you",
-      news: { commentId: "you" },
-    },
+    { mentionedAt: expect.any(Number), firstCommentId: "you", news: { commentId: "you" } },
   ]);
   expect(await f.updates("bea")).toEqual([]);
 });
@@ -248,15 +215,12 @@ it("tells of an edit only the people it names for the first time", async () => {
   expect(await f.updates("cem")).toEqual([]);
   expect(await f.updates("bea")).toEqual([]);
   expect(await f.updates("gus")).toMatchObject([
-    {
-      waiting: { reason: "mention", since: expect.any(Number) },
-      news: { excerpt: "@cem @gus @bea" },
-    },
+    { mentionedAt: expect.any(Number), news: { excerpt: "@cem @gus @bea" } },
   ]);
   // Without the name it is no mention any more, and they had read the comment.
   await f.mutate("bea", "comments.edit", { id: "why", body: "Never mind" });
   expect(await f.updates("gus")).toMatchObject([
-    { waiting: null, news: { excerpt: "Never mind" } },
+    { mentionedAt: null, news: { excerpt: "Never mind" } },
   ]);
 });
 
@@ -270,7 +234,7 @@ it("puts a mention before what came later, and starts at the first new comment o
   await f.mutate("bea", "tasks.update", { id: "task", statusId: "status_in_progress" });
   expect(await f.updates("ada")).toMatchObject([
     {
-      waiting: { reason: "mention", since: expect.any(Number) },
+      mentionedAt: expect.any(Number),
       news: { commentId: "in-second" },
       firstCommentId: "in-first",
     },
@@ -283,7 +247,7 @@ it("says since when somebody waits, and shows the latest that they wrote", async
   await f.reply("bea", "still", "why", naming("ada"));
   await f.reply("bea", "plain", "why", "Never mind the tone");
   expect(await f.updates("ada")).toMatchObject([
-    { waiting: { reason: "mention", since: 3_000 }, at: 4_000, news: { commentId: "still" } },
+    { mentionedAt: 3_000, at: 4_000, news: { commentId: "still" } },
   ]);
 });
 
@@ -292,12 +256,10 @@ it("settles a thread for the person who replies to it, and not for their agent",
   await f.comment("bea", "why", naming("ada"));
   await f.comment("cem", "other");
   await f.reply("ada", "by-agent", "why", "Working on it", { via: "Codex" });
-  expect(await f.updates("ada")).toMatchObject([
-    { waiting: { reason: "mention", since: expect.any(Number) } },
-  ]);
+  expect(await f.updates("ada")).toMatchObject([{ mentionedAt: expect.any(Number) }]);
   await f.reply("ada", "because", "why");
   expect(await f.updates("ada")).toMatchObject([
-    { waiting: null, firstCommentId: "other", news: { commentId: "other" } },
+    { mentionedAt: null, firstCommentId: "other", news: { commentId: "other" } },
   ]);
 });
 
@@ -489,7 +451,7 @@ it("reads a row without Zod as the contract does", () => {
   const row = {
     id: "task:task",
     subject: { kind: "task", id: "task" },
-    waiting: null,
+    mentionedAt: null,
     at: 0,
     firstCommentId: null,
     through: 1,
@@ -507,7 +469,7 @@ it("reads a row without Zod as the contract does", () => {
     { ...row, at: 1.5, news: comment },
     { ...row, at: 2 ** 53, news: comment },
     { ...row, firstCommentId: 1, news: comment },
-    { ...row, waiting: false, news: comment },
+    { ...row, mentionedAt: false, news: comment },
     { ...row, news: { ...comment, excerpt: null } },
     { ...row, news: { ...comment, via: undefined } },
     { ...row, news: { kind: "status", actorName: null, via: null } },

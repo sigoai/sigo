@@ -1,4 +1,4 @@
-import { readDiscussion, readSubjectUnread } from "@sigo/comments/server";
+import { readDiscussion } from "@sigo/comments/server";
 import {
   WorkspaceStoreError,
   readActiveProject,
@@ -146,7 +146,6 @@ export function handleGetTaskContextQuery(
   if (record.deleted_at !== null) return null;
   const projectId = projectForTask(ctx.store, record);
   return {
-    unread: readSubjectUnread(ctx.store, ctx.actorAccountId, { kind: "task", id: record.id }),
     task: toTaskRow(record, ctx.workspaceKey, projectId),
     status: readStatusById(ctx.store, record.status_id),
     commentThreads: readDiscussion(ctx.store, { kind: "task", id: record.id }),

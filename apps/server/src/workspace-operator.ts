@@ -7,23 +7,66 @@ import { canonicalFileKey, fileIdentity } from "./workspace-files.ts";
 import { eligible } from "./workspace-grant-repair.ts";
 import { beforeSchema, digest, readGrants } from "./workspace-grant-state.ts";
 import type { WorkspaceGrants } from "./workspace-grants.ts";
-import {
-  checkScope,
-  envelope,
-  identity,
-  segment,
-  statementSchema,
-  type Statement,
-} from "./workspace-operator-schema.ts";
 import { advance, cutReport } from "./workspace-operator-workflow.ts";
 import type { RecoveryBindings } from "./workspace-recovery.ts";
 
 export interface OperatorBindings extends BackupBindings, FileSources, RecoveryBindings {
-  SIGO_RELEASE_SHA?: string;
   WORKSPACE_GRANTS: DurableObjectNamespace<WorkspaceGrants>;
   OPERATORS: R2Bucket;
   AUDIT: R2Bucket;
 }
+
+const segment = z.string().regex(/^[\w-]{1,128}$/);
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const scope = z.strictObject({
+  environment: segment,
+  workspaceId: segment,
+  incidentId: z.uuid(),
+  operationId: z.uuid(),
+  operator: segment,
+  issuedAt: z.int().positive(),
+  expiresAt: z.int().positive(),
+  pointId: z.uuid(),
+});
+const migration = scope.omit({ pointId: true });
+const approved = scope.extend({
+  approver: segment,
+  pointDigest: hash,
+  diffDigest: hash,
+  bindingId: z.string().regex(/^[\w~-]{1,180}$/),
+  recoveryGeneration: z.int().positive(),
+  grantHash: hash,
+});
+const statementSchema = z.discriminatedUnion("action", [
+  migration.extend({ action: z.literal("proposal") }),
+  migration.extend({ action: z.literal("baseline"), approver: segment, grantDigest: hash }),
+  scope.extend({ action: z.literal("status") }),
+  approved.extend({ action: z.literal("file"), key: z.string().min(1) }),
+  approved.extend({
+    action: z.literal("view"),
+    table: z.string().regex(/^[a-z][a-z0-9_]*$/),
+    offset: z.int().nonnegative(),
+    roomId: z.string().optional(),
+  }),
+  approved.extend({
+    action: z.enum(["switch", "undo", "reselect"]),
+    cutDigest: hash.optional(),
+    acceptSourceLoss: z.literal(true).optional(),
+    supersedes: z.uuid().optional(),
+    step: z.enum(["freeze", "seal", "preserve", "build", "switch", "open"]),
+  }),
+]);
+type Statement = z.infer<typeof statementSchema>;
+export type Change = Extract<Statement, { action: "switch" | "undo" | "reselect" }>;
+const envelope = z.strictObject({
+  statement: z.string().max(4096),
+  signature: z.base64(),
+  approval: z.base64().optional(),
+});
+const identity = z.strictObject({
+  role: z.enum(["operator", "approver"]),
+  publicKey: z.base64url(),
+});
 
 async function verify(
   env: OperatorBindings,
@@ -36,19 +79,12 @@ async function verify(
   if (!principal || !signature) throw new Error("Missing signature");
   const object = await env.OPERATORS.get([env.ENVIRONMENT, s.workspaceId, principal].join("/"));
   const key = identity.parse(await object?.json());
-  if (role === "approver" && s.action === "verified-baseline") {
-    if (
-      key.role !== "baseline-verifier" ||
-      s.candidate !== env.SIGO_RELEASE_SHA ||
-      key.statementDigest !== (await digest(body.statement))
-    )
-      throw new Error("Unverified Workspace enrollment");
-  } else if (key.role !== role) throw new Error("Wrong role");
+  if (key.role !== role) throw new Error("Wrong role");
   const publicKey = await crypto.subtle.importKey(
     "jwk",
     { kty: "OKP", crv: "Ed25519", x: key.publicKey },
     "Ed25519",
-    true,
+    false,
     ["verify"],
   );
   if (
@@ -60,11 +96,16 @@ async function verify(
     ))
   )
     throw new Error("Invalid signature");
-  return z.object({ x: z.base64url() }).parse(await crypto.subtle.exportKey("jwk", publicKey)).x;
+  return key.publicKey;
 }
 
 async function authorize(env: OperatorBindings, body: z.infer<typeof envelope>, s: Statement) {
-  checkScope(s, env.ENVIRONMENT, Date.now());
+  if (
+    s.environment !== env.ENVIRONMENT ||
+    s.issuedAt > Date.now() ||
+    s.expiresAt - s.issuedAt > 600000
+  )
+    throw new Error("Invalid scope");
   const operator = await verify(env, s, body, "operator");
   if (
     s.action !== "status" &&
@@ -88,10 +129,6 @@ async function audit(env: OperatorBindings, event: string, s?: Statement, operat
           approver: await digest(s.approver),
         }),
         ...("grantDigest" in s && { grantDigest: s.grantDigest }),
-        ...(s.action === "verified-baseline" && {
-          candidate: s.candidate,
-          exportDigest: s.exportDigest,
-        }),
         ...("pointDigest" in s && {
           pointDigest: s.pointDigest,
           diffDigest: s.diffDigest,
@@ -119,33 +156,14 @@ async function audit(env: OperatorBindings, event: string, s?: Statement, operat
 async function operate(env: OperatorBindings, s: Statement, check: () => Promise<void>) {
   const id = s.workspaceId;
   const journal = env.WORKSPACE_GRANTS.getByName(id);
-  if (s.action === "proposal" || s.action === "baseline" || s.action === "verified-baseline") {
+  if (s.action === "proposal" || s.action === "baseline") {
     const proposal = await journal.proposal(id);
     if (!proposal || !(await eligible(env.DB, proposal.state)))
       throw new Error("Invalid Workspace grants");
     await check();
     if (s.action === "proposal") return { grantDigest: proposal.digest };
     if (proposal.digest !== s.grantDigest) throw new Error("Reviewed grants changed");
-    // A retry may renew signatures, but cannot substitute a different export or operation.
-    const subject =
-      s.action === "verified-baseline"
-        ? JSON.stringify([
-            s.grantDigest,
-            await digest(
-              JSON.stringify([
-                s.environment,
-                id,
-                s.incidentId,
-                s.operationId,
-                s.operator,
-                s.approver,
-                s.candidate,
-                s.exportDigest,
-              ]),
-            ),
-          ])
-        : s.grantDigest;
-    const token = await journal.begin(id, s.action, null, subject);
+    const token = await journal.begin(id, "baseline", null, s.grantDigest);
     if (!token || token === "busy") throw new Error("Workspace already certified");
     await check();
     await journal.finish(id, token, true, s.grantDigest);

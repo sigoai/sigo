@@ -9,7 +9,6 @@ import {
 } from "@sigo/workspaces/server";
 
 import { COMMENT_SUBJECTS_STEP } from "./workspace-sync-step-v4.ts";
-import { WAITING_STEP } from "./workspace-sync-step-v6.ts";
 
 /**
  * How the Service serves clients of each older contract version, the oldest first (ADR-0090). A
@@ -18,9 +17,8 @@ import { WAITING_STEP } from "./workspace-sync-step-v6.ts";
  */
 export const WORKSPACE_SYNC_STEPS: readonly SyncContractStep[] = [
   COMMENT_SUBJECTS_STEP,
-  // v5 differs from v6 only in its recovery envelope.
+  // v5 only differs in its envelope. The router omits stamps on the original binding.
   { from: 5, collections: {}, mutations: {} },
-  WAITING_STEP,
 ];
 
 const adapters = new Map<number, WorkspaceSyncAdapter>();

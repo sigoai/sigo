@@ -9,13 +9,11 @@ const parsed = (schema, value) => z.fromJSONSchema(schema).safeParse(value).succ
 
 /** Entries of `section` that differ in a way older clients cannot read or write. */
 function brokenEntries(base, next, section) {
-  const empty = { events: {}, collections: {}, mutations: {}, rpc: {}, queries: {} };
-  return Object.keys(base[section] ?? {}).filter((name) => {
+  const empty = { events: {}, collections: {}, mutations: {}, rpc: {} };
+  return Object.keys(base[section]).filter((name) => {
     const only = (contract) => ({
       ...empty,
-      [section]: Object.hasOwn(contract[section] ?? {}, name)
-        ? { [name]: contract[section][name] }
-        : {},
+      [section]: Object.hasOwn(contract[section], name) ? { [name]: contract[section][name] } : {},
     });
     return diffSyncContracts(only(base), only(next)).breaking.length > 0;
   });
@@ -58,19 +56,6 @@ function checkMutation(name, step, older, next, fail) {
   return undefined;
 }
 
-function checkQuery(name, conversion, base, next, fail) {
-  const older = base.queries?.[name];
-  const newer = next.queries?.[name];
-  if (!older || !newer) return fail(`cannot convert queries.${name} without both result schemas`);
-  if (!conversion.examples?.length) return fail(`has no examples for queries.${name}`);
-  for (const [index, result] of conversion.examples.entries()) {
-    const at = `query ${name}, example ${index}`;
-    if (!parsed(newer, result)) fail(`${at}: result is no result of v${next.version}`);
-    if (!parsed(older, conversion.resultToOlder(result)))
-      fail(`${at}: resultToOlder returns no result of v${base.version}`);
-  }
-}
-
 function checkStep(step, base, next, problems) {
   const fail = (reason) => void problems.push(`The step from v${step.from} ${reason}.`);
   for (const section of ["events", "rpc"])
@@ -82,15 +67,10 @@ function checkStep(step, base, next, problems) {
   const converted = {
     collections: Object.entries(step.collections).map(([name, { olderName }]) => olderName ?? name),
     mutations: Object.keys(step.mutations),
-    queries: Object.keys(step.queries ?? {}),
   };
-  for (const section of ["collections", "mutations", "queries"])
+  for (const section of ["collections", "mutations"])
     for (const name of brokenEntries(base, next, section))
       if (!converted[section].includes(name)) fail(`does not convert ${section}.${name}`);
-  for (const [name, conversion] of Object.entries(step.queries ?? {})) {
-    // Before ADR-0125 query results were not exported.
-    if (base.queries?.[name] || conversion.examples) checkQuery(name, conversion, base, next, fail);
-  }
   for (const name of Object.keys(step.collections)) checkCollection(name, step, base, next, fail);
   for (const name of Object.keys(step.mutations))
     checkMutation(name, step, base.mutations[name], next, fail);
@@ -103,22 +83,15 @@ function checkStep(step, base, next, problems) {
  * @param {readonly object[]} input.steps `WORKSPACE_SYNC_STEPS`
  * @param {(version: number) => object} input.contractOf exported contract of a version
  * @param {{ version: string, contract: number }} input.desktop the newest Desktop release
- * @param {readonly { tag: string, contract: number }[]} [input.mobile] supported Mobile builds
  * @returns {string[]} one line for each problem
  */
-export function checkSyncSteps({ version, oldest, steps, contractOf, desktop, mobile = [] }) {
+export function checkSyncSteps({ version, oldest, steps, contractOf, desktop }) {
   if (oldest > version) return [`The oldest served version v${oldest} is newer than v${version}.`];
   const problems = [];
   if (desktop.contract < oldest)
     problems.push(
       `Desktop ${desktop.version} speaks v${desktop.contract}, but the Service would only serve v${oldest} and newer.`,
     );
-  for (const build of mobile) {
-    if (build.contract < oldest)
-      problems.push(
-        `Mobile ${build.tag} speaks v${build.contract}, but the Service would only serve v${oldest} and newer.`,
-      );
-  }
   const expected = Array.from({ length: version - oldest }, (_, index) => oldest + index);
   const actual = steps.map(({ from }) => from);
   if (expected.join() !== actual.join())

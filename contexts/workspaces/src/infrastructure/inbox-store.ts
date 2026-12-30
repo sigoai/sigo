@@ -13,7 +13,7 @@ import {
 } from "./inbox-items.ts";
 import { listUnreadNotifications } from "./inbox-notifications.ts";
 import type { AccountInboxDeps } from "./inbox-types.ts";
-import { listWaiting } from "./mention-summary-store.ts";
+import { listWaitingMentions } from "./mention-summary-store.ts";
 import { accountNotifications } from "./schema.ts";
 import type { WorkspacesDatabase } from "./workspace-queries.ts";
 
@@ -36,12 +36,12 @@ export async function listAccountWorkspaceInbox(
   now: number,
 ): Promise<WorkspaceInboxOutput> {
   const [caller] = await deps.memberProfiles([accountId]);
-  const [invitations, accessRequests, transfers, notifications, waiting] = await Promise.all([
+  const [invitations, accessRequests, transfers, notifications, mentions] = await Promise.all([
     listPendingInvitationsForInbox(db, deps, accountId, caller, now),
     listPendingAccessRequestsForInbox(db, deps.memberProfiles, accountId),
     listPendingTransfersForInbox(db, deps, accountId),
     listUnreadNotifications(db, deps.memberProfiles, accountId),
-    listWaiting(db, deps, accountId),
+    listWaitingMentions(db, deps, accountId),
   ]);
 
   const items: WorkspaceInboxItem[] = sortInboxItems([
@@ -49,21 +49,7 @@ export async function listAccountWorkspaceInbox(
     ...accessRequests,
     ...transfers,
   ]);
-  const mentions = waiting.groups
-    .flatMap(({ items }) => {
-      const first = items.find(({ reason }) => reason === "mention");
-      if (first?.reason !== "mention") return [];
-      const { reason: _, ...mention } = first;
-      return [mention];
-    })
-    .sort((a, b) => a.since - b.since);
-  return {
-    items,
-    notifications,
-    // A partial list cannot safely settle notifications on the phone.
-    ...(waiting.complete && { waiting: waiting.groups }),
-    ...(mentions.length > 0 && { waitingMentions: mentions }),
-  };
+  return { items, notifications, ...(mentions.length > 0 && { waitingMentions: mentions }) };
 }
 
 export type MarkNotificationReadResult =

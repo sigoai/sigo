@@ -5,7 +5,6 @@ export {
   workspaceInviteLinks,
   workspaceKeyAliases,
   workspaceMemberEvents,
-  workspaceMembershipAlerts,
   workspaceMemberships,
   workspaceMentionSummaries,
   workspaceOwnershipTransfers,

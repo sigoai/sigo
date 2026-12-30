@@ -127,7 +127,7 @@ export function TaskListItemRow({
         item.update && {
           text: taskNewsText(item.update.news, shared.memberNameById, status?.name),
           at: item.update.at,
-          needsYou: item.update.waiting !== null,
+          mentionsYou: item.update.mentionedAt !== null,
         }
       }
       project={
@@ -316,12 +316,12 @@ function DocumentUpdate({
   const news = {
     at: update.at,
     text: taskNewsText(update.news, shared.memberNameById, undefined),
-    needsYou: update.waiting !== null,
+    mentionsYou: update.mentionedAt !== null,
   };
   return (
     <Link
       {...documentLink(workspace.id, document.id, update.firstCommentId ?? undefined)}
-      aria-label={title + ", Document, " + news.text + (news.needsYou ? ", needs you" : "")}
+      aria-label={title + ", Document, " + news.text + (news.mentionsYou ? ", needs you" : "")}
       data-slot="document-update"
       onFocus={() => rowState.select(update.id)}
       className={cn(

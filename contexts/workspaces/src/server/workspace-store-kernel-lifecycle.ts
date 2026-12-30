@@ -144,9 +144,8 @@ export async function handleKernelAlarm(runtime: WorkspaceStoreKernelRuntime): P
 
   const hookCtx = runtime.createHookContext(now);
   for (const target of purgeRetries) await dispatchEntityPurge(runtime, hookCtx, target);
-  const dueOwners = new Set(dueRows.map((row) => row.owner));
   for (const mod of runtime.modules) {
-    await mod.onAlarm?.(hookCtx, dueOwners);
+    await mod.onAlarm?.(hookCtx);
   }
 
   await runtime.sync.syncDurableAlarm();

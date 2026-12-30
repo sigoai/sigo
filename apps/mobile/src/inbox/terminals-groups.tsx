@@ -12,11 +12,9 @@ import { compactElapsed } from "../account/pane-geometry.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, PersonMark } from "../ui/index.ts";
 import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
-import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import { entryKey } from "./inbox-view.ts";
 import {
   workspaceNotificationSummary,
-  WorkspaceWaitingRows,
   type WorkspaceInboxHandlers,
 } from "./inbox-workspace-rows.tsx";
 import { notificationName, personAsk } from "./person-ask.ts";
@@ -37,7 +35,6 @@ export function TerminalsGroups({
   approvals,
   onApprovalDecision,
   people,
-  workspaceWaiting,
   onPerson,
   notifications,
   handlers,
@@ -51,7 +48,6 @@ export function TerminalsGroups({
     decision: OperationApprovalDecision,
   ) => Promise<OperationApproval>;
   readonly people: readonly WorkspaceInboxItem[];
-  readonly workspaceWaiting: TaskWaiting | undefined;
   readonly onPerson: (item: WorkspaceInboxItem) => void;
   readonly notifications: readonly AccountNotification[];
   readonly handlers: WorkspaceInboxHandlers | undefined;
@@ -63,7 +59,7 @@ export function TerminalsGroups({
         const rows = view.sections.find((section) => section.group === group)?.rows ?? [];
         const extra =
           group === "attention"
-            ? approvals.length + people.length + (workspaceWaiting?.count ?? 0)
+            ? approvals.length + people.length
             : group === "done"
               ? notifications.length
               : 0;
@@ -88,14 +84,6 @@ export function TerminalsGroups({
                       />
                     ))}
                   </View>
-                )}
-                {workspaceWaiting && handlers?.onOpenTask && (
-                  <WorkspaceWaitingRows
-                    waiting={workspaceWaiting}
-                    service={context.service}
-                    now={handlers.now}
-                    onOpen={handlers.onOpenTask}
-                  />
                 )}
                 {people.map((item) => (
                   <PersonRow

@@ -38,7 +38,6 @@ export interface MobileHomeProps {
   readonly onContainerJoined: (container: { readonly id: string; readonly name: string }) => void;
   readonly onOpenContainerJoin: ComponentProps<typeof AccountHome>["onOpenWorkspaceJoin"];
   readonly onContainerRemoved: ComponentProps<typeof AccountHome>["onActiveWorkspaceRemoved"];
-  readonly onOpenTask: ComponentProps<typeof AccountHome>["onOpenTask"];
   readonly onOpenBot: (ref: SelectedBotRef) => void;
   readonly onOpenChanges: ComponentProps<typeof AccountHome>["onOpenChanges"];
   readonly onOpenTerminal: (
@@ -97,7 +96,6 @@ export function MobileHome(props: MobileHomeProps) {
         onOpenJoin: props.onOpenContainerJoin,
         onRemoved: props.onContainerRemoved,
       })}
-      onOpenTask={props.onOpenTask}
       onOpenBot={props.onOpenBot}
       onOpenChanges={props.onOpenChanges}
       onOpenTerminal={props.onOpenTerminal}

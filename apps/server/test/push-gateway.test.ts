@@ -716,12 +716,7 @@ test("only a development build of the app receives from a development Environmen
         Authorization: `Bearer ${account.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        token: TOKEN,
-        platform: "ios",
-        encryptionKey: randomBytes(32).toString("base64"),
-        ...build,
-      }),
+      body: JSON.stringify({ token: TOKEN, platform: "ios", ...build }),
     });
 
   // The app has not said which build it is.

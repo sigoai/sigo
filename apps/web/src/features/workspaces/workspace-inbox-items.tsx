@@ -5,7 +5,7 @@ import {
   type Workspace,
   type WorkspaceInboxAccessRequestItem,
   type WorkspaceInboxItem,
-  type WorkspaceInboxWaitingItem,
+  type WorkspaceInboxMention,
   type WorkspaceInboxOwnershipTransferItem,
   type WorkspaceInviteRole,
   type TransferAcceptedNotification,
@@ -34,7 +34,6 @@ import {
   EMPTY_WORKSPACE_INBOX_ITEMS,
   WorkspaceInboxItemRow,
   WorkspaceNotificationRow,
-  waitingGroups,
 } from "./workspace-inbox-rows.tsx";
 import {
   ReceiveTransferDialog,
@@ -54,12 +53,18 @@ export {
   type WorkspaceNotificationRowProps,
 } from "./workspace-inbox-rows.tsx";
 
+// Account-level Workspace Inbox items (`DeskInboxWorkspaceItems`, decision 0105, ADR-0052, SIGO-586, SIGO-589, SIGO-591).
+// Actionable items render in Inbox `Needs you` (invitations, access requests, and ownership transfers).
+// Informational notifications render as single lines in Inbox `Done` and clear when read.
+
+const NO_MENTIONS: readonly WorkspaceInboxMention[] = [];
+
 export interface AccountWorkspaceInboxState {
   readonly api: WorkspacesApi | undefined;
   readonly items: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
   /** Who waits in each Workspace, the longest wait first. Undefined until the Inbox was read. */
-  readonly waiting: readonly WorkspaceInboxWaitingItem[] | undefined;
+  readonly mentions: readonly WorkspaceInboxMention[] | undefined;
 }
 
 /**
@@ -88,7 +93,7 @@ export function useAccountWorkspaceInbox(enabled = true): AccountWorkspaceInboxS
     api,
     items: query.data?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS,
     notifications: query.data?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS,
-    waiting: query.data && waitingGroups(query.data).flatMap(({ items }) => items),
+    mentions: query.data && (query.data.waitingMentions ?? NO_MENTIONS),
   };
 }
 

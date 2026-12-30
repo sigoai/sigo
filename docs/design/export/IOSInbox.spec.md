@@ -39,8 +39,6 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | state=calm, scroll=top | light | `IOSInbox/state-calm__scroll-top.light.png` |
 | state=people, scroll=top | dark | `IOSInbox/state-people__scroll-top.dark.png` |
 | state=people, scroll=top | light | `IOSInbox/state-people__scroll-top.light.png` |
-| state=mentions, scroll=top | dark | `IOSInbox/state-mentions__scroll-top.dark.png` |
-| state=mentions, scroll=top | light | `IOSInbox/state-mentions__scroll-top.light.png` |
 | state=space, scroll=top | dark | `IOSInbox/state-space__scroll-top.dark.png` |
 | state=space, scroll=top | light | `IOSInbox/state-space__scroll-top.light.png` |
 | state=offline, scroll=top | dark | `IOSInbox/state-offline__scroll-top.dark.png` |

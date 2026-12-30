@@ -15,21 +15,15 @@ async function discussion() {
   const store = openNodeSqliteStore(":memory:");
   onTestFinished(() => store.close());
   const published = new Map<string, WaitingMention | null>();
-  const alerts: unknown[] = [];
-  let now = Date.now();
   const kernel = new WorkspaceStoreKernel({
-    now: () => now,
     verifyOutgoing: true,
     store,
     modules: [
       createProjectsWorkspaceModule(),
       createTasksWorkspaceModule({
         documentComments,
-        sendAlert: async (alert) => {
-          alerts.push(alert);
-        },
         publishMentions: async (_, summaries) => {
-          for (const row of summaries) published.set(row.accountId, row.waiting?.items[0] ?? null);
+          for (const row of summaries) published.set(row.accountId, row.mention);
         },
       }),
       createWorkspaceDocumentsModule(),
@@ -46,10 +40,8 @@ async function discussion() {
       { accountId: "mei", role: "member", name: "Mei" },
     ],
   });
-  const send = (type: string, payload: unknown, accountId = "ada") => {
-    now += 1;
-    return kernel.executeMutation({ type, payload, accountId, mutationId: crypto.randomUUID() });
-  };
+  const send = (type: string, payload: unknown, accountId = "ada") =>
+    kernel.executeMutation({ type, payload, accountId, mutationId: crypto.randomUUID() });
   const documentId = createDocumentId(Date.now());
   const subject = { kind: "document", id: documentId };
   const anchor = {
@@ -67,115 +59,14 @@ async function discussion() {
     if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
     return snapshot.collections.find((c) => c.collection === "comment_updates")?.items;
   }
-  const advance = async (ms: number) => {
-    now += ms;
-    await kernel.onAlarm();
-  };
-  return { kernel, published, subject, post, send, updates, advance, alerts };
+  return { kernel, published, subject, post, send, updates };
 }
-
-it("alerts only on named comments, with the current title, and withdraws on a phone read", async () => {
-  const { kernel, subject, post, send, advance, alerts } = await discussion();
-  await post(guest);
-  await advance(9999);
-  expect(alerts).toEqual([]);
-  await kernel.applyEntityBodySnapshot({
-    entityId: subject.id,
-    entityType: "document",
-    bodyKind: "body",
-    title: "New title",
-    markdown: "Edited",
-    plainText: "Edited",
-    blockCount: 1,
-    wordCount: 1,
-    lastEditedBy: "ada",
-    lastEditedAt: 200,
-  });
-  await advance(1);
-  expect(alerts).toMatchObject([
-    {
-      accountId: "bob",
-      documentId: subject.id,
-      taskId: null,
-      commentId: "a",
-      state: "blocked",
-      author: "Ada",
-      title: "Ada in New title",
-      text: "@Bob",
-    },
-  ]);
-  await send("documents.move", { id: subject.id, parentId: null, sortKey: "a0" });
-  await send("comments.edit", { id: "a", body: guest + " edited" });
-  await advance(10000);
-  expect(alerts).toHaveLength(1);
-  const deviceId = crypto.randomUUID();
-  await send(
-    "comments.markUpdatesRead",
-    { subjects: [subject], through: 1000, commentIds: ["a"], deviceId },
-    "bob",
-  );
-  await advance(1);
-  expect(alerts).toMatchObject([{}, { state: "handled", documentId: subject.id, deviceId }]);
-});
-
-it("reads only the requested Document thread and leaves earlier mentions in other threads unread", async () => {
-  const { kernel, subject, post, send, updates } = await discussion();
-  await post(guest);
-  await send("comments.post", {
-    subject,
-    id: "other",
-    body: "Terms",
-    anchor: {
-      start: "AAEA",
-      end: "AAEB",
-      blockId: "p",
-      generation: 1,
-      quote: "Payment",
-      state: "detached",
-    },
-  });
-  await send("comments.post", { id: "reply", threadId: "other", body: guest });
-  const query = (accountId: string) =>
-    kernel.query({
-      type: "comments.getDocumentThread",
-      accountId,
-      payload: { documentId: subject.id, commentId: "reply" },
-    });
-  const result = await query("bob");
-  expect(result).toMatchObject({
-    document: { id: subject.id, title: "Notes" },
-    anchor: { quote: "Payment", state: "detached" },
-    commentThreads: [{ id: "other", comments: [{ id: "other" }, { id: "reply" }] }],
-    unread: { comments: [{ id: "other" }, { id: "reply", through: expect.any(Number) }] },
-  });
-  expect(await query("ada")).toMatchObject({ unread: null });
-  const through = 1000;
-  await send(
-    "comments.markUpdatesRead",
-    { subjects: [subject], through, commentIds: ["other", "reply"] },
-    "bob",
-  );
-  expect(await query("bob")).toMatchObject({ unread: null });
-  expect(await updates("bob")).toMatchObject([{ news: { commentId: "a" } }]);
-  await send(
-    "comments.markUpdatesRead",
-    { subjects: [subject], through, commentIds: ["a"] },
-    "bob",
-  );
-  expect(await updates("bob")).toEqual([]);
-  await send("documents.delete", { id: subject.id });
-  expect(await query("bob")).toBeNull();
-});
 
 it("publishes a Guest's private Document mention for the Inbox until they answer", async () => {
   const { kernel, published, subject, post, send, updates } = await discussion();
   await post(`${guest} ${owner} Please check`);
   expect(await updates("bob")).toMatchObject([
-    {
-      subject,
-      waiting: { reason: "mention", since: expect.any(Number) },
-      news: { commentId: "a" },
-    },
+    { subject, mentionedAt: expect.any(Number), news: { commentId: "a" } },
   ]);
   expect(await updates("ada")).toEqual([]);
   expect(await updates("mei")).toEqual([]);
@@ -265,7 +156,9 @@ it("delivers one private update to the creator, commenters and mentioned followe
     },
     "mei",
   );
-  expect(await updates("ada")).toMatchObject([{ subject, firstCommentId: "root", waiting: null }]);
+  expect(await updates("ada")).toMatchObject([
+    { subject, firstCommentId: "root", mentionedAt: null },
+  ]);
   expect(await updates("mei")).toEqual([]);
   await reply("next", "Details", "ada");
   expect(await updates("ada")).toEqual([]);
@@ -278,11 +171,7 @@ it("delivers one private update to the creator, commenters and mentioned followe
   expect(await updates("bob")).toEqual([]);
   await reply("direct", guest, "ada");
   expect(await updates("bob")).toMatchObject([
-    {
-      subject,
-      firstCommentId: "direct",
-      waiting: { reason: "mention", since: expect.any(Number) },
-    },
+    { subject, firstCommentId: "direct", mentionedAt: expect.any(Number) },
   ]);
   await reply("dismiss", "Received", "bob");
   await reply("later", "Notes", "mei");

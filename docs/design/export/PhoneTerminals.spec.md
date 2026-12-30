@@ -54,10 +54,6 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=people, scroll=top | light | `PhoneTerminals/platform-ios__state-people__scroll-top.light.png` |
 | platform=ios, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.dark.png` |
 | platform=ios, state=people, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-people__scroll-scrolled.light.png` |
-| platform=ios, state=mentions, scroll=top | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-top.dark.png` |
-| platform=ios, state=mentions, scroll=top | light | `PhoneTerminals/platform-ios__state-mentions__scroll-top.light.png` |
-| platform=ios, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.dark.png` |
-| platform=ios, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-mentions__scroll-scrolled.light.png` |
 | platform=ios, state=space, scroll=top | dark | `PhoneTerminals/platform-ios__state-space__scroll-top.dark.png` |
 | platform=ios, state=space, scroll=top | light | `PhoneTerminals/platform-ios__state-space__scroll-top.light.png` |
 | platform=ios, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-space__scroll-scrolled.dark.png` |
@@ -154,10 +150,6 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=people, scroll=top | light | `PhoneTerminals/platform-android__state-people__scroll-top.light.png` |
 | platform=android, state=people, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-people__scroll-scrolled.dark.png` |
 | platform=android, state=people, scroll=scrolled | light | `PhoneTerminals/platform-android__state-people__scroll-scrolled.light.png` |
-| platform=android, state=mentions, scroll=top | dark | `PhoneTerminals/platform-android__state-mentions__scroll-top.dark.png` |
-| platform=android, state=mentions, scroll=top | light | `PhoneTerminals/platform-android__state-mentions__scroll-top.light.png` |
-| platform=android, state=mentions, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.dark.png` |
-| platform=android, state=mentions, scroll=scrolled | light | `PhoneTerminals/platform-android__state-mentions__scroll-scrolled.light.png` |
 | platform=android, state=space, scroll=top | dark | `PhoneTerminals/platform-android__state-space__scroll-top.dark.png` |
 | platform=android, state=space, scroll=top | light | `PhoneTerminals/platform-android__state-space__scroll-top.light.png` |
 | platform=android, state=space, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-space__scroll-scrolled.dark.png` |

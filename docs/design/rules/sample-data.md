@@ -172,7 +172,7 @@ Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 ## Comments and updates
 
 - On `Checkout runbook`, three open threads: Leen asks `Does this cover Apple Pay too?` (2d), Mei `Should going back come first?` (5m) and Mei `@zio-314 can you check this in Safari 17.2?` (20m). That mention waits in Workspaces and in `Updates` until zio-314 opens it here and answers `It works there too.` (now). A guest is not mentioned and sees two; the end of the Document shows two others, whose text is gone.
-- `Updates` has 6: `PAY-41` (12m) and `Checkout runbook` (20m) mention you and Mei gave you `PAY-46` (35m); `PAY-39` (1h), `Incident log` (2h, Ana: `The second outage of Dec 9 is missing.`) and `PAY-38` (3h) are new.
+- `Updates` has 6: `PAY-41` (12m) and `Checkout runbook` (20m) mention you; `PAY-46` (35m), `PAY-39` (1h), `Incident log` (2h, Ana: `The second outage of Dec 9 is missing.`) and `PAY-38` (3h) are new.
 
 ## Codes, dates and versions
 

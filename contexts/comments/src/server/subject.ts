@@ -7,11 +7,6 @@ export interface DocumentComments {
     tx: import("@sigo/sqlite-store").SqliteExecutor,
     id: string,
   ): { kind: "document"; id: string; title: string } | null;
-  anchor(
-    tx: import("@sigo/sqlite-store").SqliteExecutor,
-    documentId: string,
-    threadId: string,
-  ): DocumentCommentAnchor | null;
   requireLive(ctx: WorkspaceMutationContext, id: string): { title: string; identifier: string };
   started(
     ctx: WorkspaceMutationContext,

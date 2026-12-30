@@ -1,22 +1,22 @@
-import type { WorkspaceInboxWaitingItem } from "@sigo/workspaces/contract";
+import type { WorkspaceInboxMention } from "@sigo/workspaces/contract";
 import { useId, type Ref } from "react";
 
 import { Avatar, AvatarFallback, Button } from "../../ui/index.ts";
 import { formatTaskUpdatedTime } from "../tasks/index.ts";
 
 /**
- * Somebody waits for the person (DeskWorkspaceWaiting board, `mention` and `assignment`; rule M14): who, where, since when,
+ * Somebody waits for the person (DeskWorkspaceWaiting board, `mention`; rule M14): who, where, since when,
  * and their words. `Open` goes to the discussion, which settles it; `Later` only closes the card.
  */
-export function WaitingCard({
-  item,
+export function WaitingMentionCard({
+  mention,
   elsewhere,
   now,
   onOpen,
   onLater,
   ref,
 }: {
-  readonly item: WorkspaceInboxWaitingItem;
+  readonly mention: WorkspaceInboxMention;
   /** It is in a Workspace that is not the open one, so the card names it. */
   readonly elsewhere: boolean;
   readonly now: number;
@@ -25,7 +25,7 @@ export function WaitingCard({
   readonly ref?: Ref<HTMLElement> | undefined;
 }) {
   const titleId = useId();
-  const { workspace, subject, actorName, via, excerpt, at } = item;
+  const { workspace, subject, actorName, via, excerpt, at } = mention;
   const name = actorName ?? "Former member";
   return (
     <section
@@ -43,9 +43,7 @@ export function WaitingCard({
         </Avatar>
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium text-fg">{via === null ? name : `${name} via ${via}`}</span>{" "}
-          {item.reason === "assignment"
-            ? `gave you ${item.subject.key}`
-            : `mentioned you in ${subject.kind === "task" ? subject.key : "a Document"}`}
+          mentioned you in {subject.kind === "task" ? subject.key : "a Document"}
           {elsewhere && ` · ${workspace.name}`}
         </span>
         <time dateTime={new Date(at).toISOString()} className="flex-none text-label tabular-nums">

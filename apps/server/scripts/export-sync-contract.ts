@@ -29,7 +29,6 @@ export interface ExportedSyncContract {
   readonly version: number;
   readonly events: Record<string, JsonSchema>;
   readonly collections: Record<string, JsonSchema>;
-  readonly queries: Record<string, JsonSchema>;
   readonly mutations: Record<string, OperationContract>;
   readonly rpc: Record<string, OperationContract>;
 }
@@ -54,16 +53,11 @@ export function exportWorkspaceSyncContract(): {
   };
 } {
   const collections: Record<string, JsonSchema> = {};
-  const queries: Record<string, JsonSchema> = {};
   const mutations: Record<string, OperationContract> = {};
   for (const part of WORKSPACE_SYNC_CONTRACT_PARTS) {
     for (const [name, row] of Object.entries(part.collections)) {
       if (collections[name]) throw new Error(`Duplicate sync collection: ${name}`);
       collections[name] = toJsonSchema(row);
-    }
-    for (const [type, result] of Object.entries(part.queries ?? {})) {
-      if (queries[type]) throw new Error(`Duplicate sync query: ${type}`);
-      queries[type] = toJsonSchema(result);
     }
     for (const [type, mutation] of Object.entries(part.mutations)) {
       const { input, attribution, result, minimumRole } = mutation;
@@ -92,7 +86,6 @@ export function exportWorkspaceSyncContract(): {
         ]),
       ),
       collections,
-      queries,
       mutations,
       rpc: {
         pull: {

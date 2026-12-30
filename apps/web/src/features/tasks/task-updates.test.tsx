@@ -39,18 +39,12 @@ const UPDATES = [
     at: NOW - 60 * MINUTE,
     news: { via: "Codex", excerpt: "Partial refunds keep the fee." },
   }),
-  makeUpdate({
-    id: "apple",
-    at: NOW - 35 * MINUTE,
-    through: 2,
-    waiting: { reason: "assignment", since: NOW - 35 * MINUTE },
-    news: { kind: "owner" },
-  }),
+  makeUpdate({ id: "apple", at: NOW - 35 * MINUTE, through: 2, news: { kind: "status" } }),
   makeUpdate({
     id: "safari",
     at: NOW - 90 * MINUTE,
     through: 3,
-    waiting: { reason: "mention", since: NOW - 90 * MINUTE },
+    mentionedAt: NOW - 90 * MINUTE,
     news: { excerpt: "@Zio does that settle it?" },
   }),
   // Its Task is not on this device.
@@ -76,26 +70,26 @@ const rows = () =>
   [...document.querySelectorAll("[data-slot='task-row']")].map((row) => row.textContent);
 
 it.each(["owner", "guest"] as const)(
-  "lists what is new for a %s, who waits for them first, then the newest",
+  "lists what is new for a %s, who mentions them first, then the newest",
   async (role) => {
     const { user, onOpenTask } = await open(UPDATES, role);
     // The number is the number of rows, so what is not here does not count.
     await user.click(tab(/^Updates, 3 new$/));
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual([
-      "Needs you2",
-      "New1",
+      "Mentions you1",
+      "New2",
     ]);
     expect(rows()).toEqual([
-      "PAY-46Apple Pay on web checkoutMei gave it to you35m",
       "PAY-41Fix Safari pay clickMei: @Zio does that settle it?1h",
+      "PAY-46Apple Pay on web checkoutMei moved it to Todo35m",
       "PAY-39Refund flowMei via Codex: Partial refunds keep the fee.1h",
     ]);
-    expect(screen.getAllByRole("img", { name: "Needs you" })).toHaveLength(2);
+    expect(screen.getAllByRole("img", { name: "Mentions you" })).toHaveLength(1);
     // One order, and nothing to arrange.
     expect(screen.queryByRole("button", { name: "Filter" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Layout" })).toBeNull();
     await user.keyboard("j{Enter}");
-    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ id: "safari" }));
+    expect(onOpenTask).toHaveBeenCalledWith(expect.objectContaining({ id: "apple" }));
   },
 );
 
@@ -107,7 +101,7 @@ it("reads everything at once and takes it back", async () => {
     expect.objectContaining({
       type: "comments.markUpdatesRead",
       payload: {
-        subjects: ["apple", "safari", "refund"].map((id) => ({ kind: "task", id })),
+        subjects: ["safari", "apple", "refund"].map((id) => ({ kind: "task", id })),
         through: 3,
       },
     }),
@@ -144,7 +138,7 @@ it("writes the title of an unread Task bold in the list and on the board, withou
   expect(title("Fix Safari pay click")).toHaveClass("font-semibold");
   expect(title("Nothing happened here")).not.toHaveClass("font-semibold");
   expect(screen.getByRole("link", { name: /^PAY-41 .*has updates$/ })).toBeVisible();
-  expect(screen.queryByRole("img", { name: "Needs you" })).toBeNull();
+  expect(screen.queryByRole("img", { name: "Mentions you" })).toBeNull();
 
   await user.click(screen.getByRole("radio", { name: "Kanban" }));
   await waitFor(() => expect(title("Fix Safari pay click")).toHaveClass("font-bold"));

@@ -15,9 +15,7 @@ import { useEffect, useEffectEvent } from "react";
 import { Alert } from "react-native";
 
 import type { WorkspaceInboxHandlers } from "../inbox/inbox-workspace-rows.tsx";
-import { taskWaiting } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
-import { clearStaleWorkspacePresented } from "./workspace-notifications.ts";
 import { mobileWorkspacesApi } from "./workspaces-api.ts";
 
 const EMPTY_ITEMS: readonly WorkspaceInboxItem[] = [];
@@ -29,7 +27,6 @@ export function useContainerInbox({
   now,
   activeContainer,
   onJoined,
-  onOpenTask,
   onOpenJoin,
   onRemoved,
 }: {
@@ -38,19 +35,11 @@ export function useContainerInbox({
   readonly now: number;
   readonly activeContainer: { readonly id: string; readonly name: string } | undefined;
   readonly onJoined: ((container: Workspace) => void) | undefined;
-  readonly onOpenTask?: WorkspaceInboxHandlers["onOpenTask"];
   readonly onOpenJoin: ((target: MobileWorkspaceJoinTarget) => void) | undefined;
   readonly onRemoved: ((containerName: string) => void) | undefined;
 }) {
   const api = mobileWorkspacesApi(service);
   const inbox = useWorkspaceInbox(api, { enabled: active });
-  const reconcile = useEffectEvent(() => {
-    if (!active || !inbox.isFetchedAfterMount || !inbox.isSuccess || inbox.isFetching) return;
-    void clearStaleWorkspacePresented(service, inbox.data).catch(() => undefined);
-  });
-  useEffect(() => {
-    reconcile();
-  }, [inbox.dataUpdatedAt]);
   const containers = useWorkspaces(api);
   const acceptInvitation = useAcceptInvitation(api);
   const declineInvitation = useDeclineInvitation(api);
@@ -85,7 +74,6 @@ export function useContainerInbox({
   }, [activeContainer, notifications, containers.data, containers.isFetching]);
   const handlers: WorkspaceInboxHandlers = {
     now,
-    onOpenTask,
     onOpenInvitation: (item) =>
       onOpenJoin?.({
         kind: "invitationId",
@@ -143,7 +131,6 @@ export function useContainerInbox({
 
   return {
     items,
-    waiting: taskWaiting(inbox.data?.waiting ?? []),
     notifications,
     handlers,
     refetch: () => void inbox.refetch(),

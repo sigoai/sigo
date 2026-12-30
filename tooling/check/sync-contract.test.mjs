@@ -6,8 +6,6 @@ import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { diffSyncContracts } from "./sync-contract-diff.mjs";
-import { publishedMobileBuilds } from "./sync-contract-range.mjs";
-import { checkSyncSteps } from "./sync-contract-steps.mjs";
 import {
   checkSyncContract,
   CONTRACT_DIR,
@@ -96,17 +94,6 @@ describe("check:sync-contract", () => {
     expect(check(root, next, { baseline: new Map([[2, next]]) })).toEqual({ status: 0, lines: [] });
   });
 
-  test("guards an exported Task result against a same-version change", () => {
-    const before = contract();
-    before.queries = { "tasks.getContext": nullable(object({ title: string })) };
-    const root = repository(before);
-    const next = structuredClone(before);
-    next.queries["tasks.getContext"].anyOf[0].properties.summary = string;
-    expect(check(root, next).status).toBe(0);
-    next.queries["tasks.getContext"].anyOf[0].properties.title = { type: "number" };
-    expect(check(root, next).status).toBe(1);
-  });
-
   test("fails a removed field while the version stays the same, without touching the file", () => {
     const root = repository();
     const before = readFileSync(file(root, 2), "utf8");
@@ -152,46 +139,6 @@ describe("check:sync-contract", () => {
     const root = repository(next);
     expect(check(root, next).status).toBe(1);
     expect(check(root, contract(1)).lines.at(-1)).toContain("lower than v2 on main");
-  });
-
-  test("protects each Mobile upload in the last 90 days and the newest even after expiry", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "sigo-sync-mobile-"));
-    roots.push(root);
-    const git = (date, ...args) =>
-      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
-        cwd: root,
-        env: { ...process.env, GIT_COMMITTER_DATE: date },
-        stdio: "pipe",
-      });
-    git(undefined, "init", "-q", "-b", "main");
-    const file = path.join(root, "contexts/workspaces/src/contract/sync-contract-version.ts");
-    mkdirSync(path.dirname(file), { recursive: true });
-    const upload = (tag, date, version) => {
-      writeFileSync(file, `export const WORKSPACE_SYNC_CONTRACT_VERSION = ${version};`);
-      git(undefined, "add", file);
-      git(undefined, "commit", "-q", "-m", tag);
-      git(date, "tag", "-a", tag, "-m", tag);
-    };
-    const check = (now) =>
-      checkSyncSteps({
-        version: 3,
-        oldest: 3,
-        steps: [],
-        desktop: { version: "0.1.36", contract: 3 },
-        mobile: publishedMobileBuilds(root, Date.parse(now)),
-      });
-    expect(check("2026-04-01")).toEqual([]);
-    upload("mobile-v1.0.0-1", "2025-12-31T23:59:59Z", 1);
-    upload("mobile-v1.0.0-2", "2026-01-01T00:00:00Z", 2);
-    upload("mobile-v1.0.1-3", "2026-02-01T00:00:00Z", 3);
-    expect(check("2026-04-01")).toEqual([
-      "Mobile mobile-v1.0.0-2 speaks v2, but the Service would only serve v3 and newer.",
-    ]);
-    expect(check("2026-06-01")).toEqual([]);
-    upload("mobile-v1.0.1-4", "2026-03-01T00:00:00Z", 2);
-    expect(check("2026-07-01")).toEqual([
-      "Mobile mobile-v1.0.1-4 speaks v2, but the Service would only serve v3 and newer.",
-    ]);
   });
 
   test("reads the contracts at the branch point with main", () => {

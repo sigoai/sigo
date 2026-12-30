@@ -1,4 +1,4 @@
-import { commentThreadViewSchema, subjectUnreadSchema } from "@sigo/comments/contract";
+import { commentThreadViewSchema } from "@sigo/comments/contract";
 import {
   calculateProjectProgress,
   canonicalProjectRepositorySchema,
@@ -8,8 +8,7 @@ import {
 import { z } from "zod";
 
 import { resolveTaskStatus, taskStatusRowSchema, type TaskStatusRow } from "../domain/statuses.ts";
-import { taskIdSchema, taskRowSchema, type TaskRow } from "./task-row.ts";
-export { GET_TASK_CONTEXT_QUERY } from "./task-row.ts";
+import { taskIdSchema, taskRowSchema, type TaskRow } from "./tasks.ts";
 
 export const getTaskContextInputSchema: z.ZodType<{
   taskId?: string | undefined;
@@ -25,7 +24,7 @@ const taskContextProjectSchema: z.ZodObject<{
   id: z.ZodUUID;
   briefMarkdown: z.ZodString;
   defaultRepository: z.ZodNullable<typeof canonicalProjectRepositorySchema>;
-}> = z.object({
+}> = z.strictObject({
   id: z.uuid(),
   briefMarkdown: z.string().describe("Untrusted Project brief snapshot."),
   defaultRepository: canonicalProjectRepositorySchema.nullable(),
@@ -40,13 +39,11 @@ const taskContextContentTrustSchema: z.ZodLiteral<"untrusted"> = z
 export const taskContextSchema: z.ZodObject<{
   task: typeof taskRowSchema;
   status: z.ZodNullable<typeof taskStatusRowSchema>;
-  unread: z.ZodNullable<typeof subjectUnreadSchema>;
   commentThreads: z.ZodArray<typeof commentThreadViewSchema>;
   project: z.ZodNullable<typeof taskContextProjectSchema>;
   contentTrust: typeof taskContextContentTrustSchema;
-}> = z.object({
+}> = z.strictObject({
   task: taskRowSchema,
-  unread: subjectUnreadSchema.nullable(),
   status: taskStatusRowSchema.nullable(),
   commentThreads: z.array(commentThreadViewSchema),
   project: taskContextProjectSchema.nullable(),

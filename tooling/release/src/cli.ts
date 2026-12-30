@@ -18,7 +18,6 @@ import { z } from "zod";
 
 import { digestSchema, githubIdSchema, packArtifact, withVerifiedArtifact } from "./artifact.ts";
 import { authorize, readAuthorization } from "./authorization.ts";
-import { inspectWorkspaceCoverage } from "./cloudflare.ts";
 import { deploy } from "./deploy.ts";
 import { setOutput } from "./output.ts";
 import { shaSchema, releaseEnvironmentSchema } from "./plan.ts";
@@ -92,16 +91,13 @@ async function main() {
     case "rollback":
       await rollback(releaseEnvironmentSchema.parse(values.env));
       return;
-    case "inspect-coverage":
-      await inspectWorkspaceCoverage();
-      return;
     case "baseline":
       if (values.env !== "production") throw new Error("The baseline query is for production");
       console.log(JSON.stringify((await productionSnapshot()).snapshot));
       return;
     default:
       throw new Error(
-        "usage: cli.ts <authorize|pack-artifact|verify-artifact|deploy|rollback|baseline|inspect-coverage>",
+        "usage: cli.ts <authorize|pack-artifact|verify-artifact|deploy|rollback|baseline>",
       );
   }
 }

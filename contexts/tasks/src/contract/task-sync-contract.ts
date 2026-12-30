@@ -1,9 +1,4 @@
-import {
-  COMMENT_COLLECTIONS,
-  commentMutations,
-  GET_DOCUMENT_THREAD_QUERY,
-  documentThreadSchema,
-} from "@sigo/comments/contract";
+import { COMMENT_COLLECTIONS, commentMutations } from "@sigo/comments/contract";
 import type { WorkspaceSyncContractPart } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
@@ -22,7 +17,6 @@ import {
   taskBulkUpdateResultSchema,
   undoTaskBulkInputSchema,
 } from "./task-bulk.ts";
-import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "./task-context.ts";
 import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
@@ -142,10 +136,6 @@ const taskViewLifecycle = { input: taskViewIdInputSchema, attribution, result: z
 
 /** Task rows and mutations in the Workspace sync contract. */
 export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
-  queries: {
-    [GET_TASK_CONTEXT_QUERY]: taskContextSchema.nullable(),
-    [GET_DOCUMENT_THREAD_QUERY]: documentThreadSchema.nullable(),
-  },
   collections: {
     [TASKS_COLLECTION]: taskRowSchema,
     [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,

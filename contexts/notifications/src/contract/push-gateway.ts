@@ -51,6 +51,14 @@ export const pushGatewayRegistrationSchema: z.ZodObject<{
 }> = pushRegistrationSchema.pick({ token: true, platform: true }).strict();
 export type PushGatewayRegistration = z.infer<typeof pushGatewayRegistrationSchema>;
 
+/** `PUT account-devices/<device>`: a development build of the app adds `development`, and may then receive from development Environments. */
+export const accountPushRegistrationSchema: z.ZodObject<{
+  token: z.ZodString;
+  platform: z.ZodEnum<{ ios: "ios"; android: "android" }>;
+  development: z.ZodDefault<z.ZodBoolean>;
+}> = pushGatewayRegistrationSchema.extend({ development: z.boolean().default(false) });
+export type AccountPushRegistration = z.input<typeof accountPushRegistrationSchema>;
+
 /**
  * Expo Push message sent to the gateway (without `to`): accepts only environment-sealed alerts with placeholder visible copy,
  * preventing the gateway from being abused to forward plaintext.
@@ -67,7 +75,6 @@ export const sealedPushMessageSchema: z.ZodObject<{
     }>
   >;
   mutableContent: z.ZodOptional<z.ZodLiteral<true>>;
-  sound: z.ZodOptional<z.ZodLiteral<"default">>;
   interruptionLevel: z.ZodOptional<
     z.ZodEnum<{ "time-sensitive": "time-sensitive"; active: "active"; passive: "passive" }>
   >;
@@ -84,18 +91,16 @@ export const sealedPushMessageSchema: z.ZodObject<{
       .min(0)
       .max(28 * 24 * 60 * 60),
     priority: z.enum(["high", "normal"]),
-    data: pushEnvelopeSchema.strict(),
+    data: pushEnvelopeSchema,
     title: z.literal(PUSH_PLACEHOLDER.title).optional(),
     body: z.enum(PUSH_PLACEHOLDER_BODIES).optional(),
     mutableContent: z.literal(true).optional(),
-    sound: z.literal("default").optional(),
     interruptionLevel: z.enum(["time-sensitive", "active", "passive"]).optional(),
     badge: z.number().int().min(0).max(9999).optional(),
     categoryId: z.enum([PUSH_REQUEST_CATEGORY, PUSH_BOT_QUESTION_CATEGORY]).optional(),
     collapseId: z
       .string()
-      // Workspace alerts use a padded SHA-256 digest. Preserve their replacement key across routes.
-      .regex(/^(?:[A-Za-z0-9_-]{1,64}|[A-Za-z0-9+/]{43}=)$/)
+      .regex(/^[A-Za-z0-9_-]{1,64}$/)
       .optional(),
   })
   .strict();

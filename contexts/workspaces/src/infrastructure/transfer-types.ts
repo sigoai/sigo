@@ -4,6 +4,16 @@ import type { MemberProfiles } from "./member-store.ts";
 
 // Result and dependency shapes for ownership transfer reads and writes.
 
+export interface WorkspaceTransferPushInput {
+  readonly recipientAccountId: string;
+  readonly workspaceId: string;
+  readonly workspaceName: string;
+  readonly fromName: string;
+  readonly transferId: string;
+}
+
+export type SendWorkspaceTransferPush = (input: WorkspaceTransferPushInput) => Promise<void>;
+
 export interface TransferStoreDeps {
   readonly memberProfiles: MemberProfiles;
   readonly entitlement: WorkspaceEntitlement;

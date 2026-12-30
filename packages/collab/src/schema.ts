@@ -44,6 +44,12 @@ import { Toggle, ToggleSummary } from "./toggle-extension.ts";
 /** Default Yjs XmlFragment name matching Tiptap Collaboration's default field. */
 export const COLLAB_XML_FRAGMENT_NAME: string = "default";
 
+/** Maximum Yjs document state size per collaborative rich-text body (512 KB, ADR-0060). */
+export const COLLAB_MAX_STATE_BYTES: number = 512 * 1024;
+
+/** Approaching-limit warning threshold (~78% of 512 KB = 400 KB, SIGO-798). */
+export const COLLAB_SIZE_WARNING_THRESHOLD_BYTES: number = 400 * 1024;
+
 /** WebSocket subprotocol negotiated on `/v1/workspaces/:id/rooms/:roomId`. */
 export const COLLAB_ROOM_PROTOCOL: string = "sigo-collab-room.v1";
 
@@ -56,6 +62,9 @@ export const COLLAB_SNAPSHOT_DEBOUNCE_MS: number = 2_000;
 /** Revision body size above which JSON is stored in R2 under `workspaces/<id>/revisions/`. */
 export const COLLAB_REVISION_R2_THRESHOLD_BYTES: number = 32 * 1024;
 
+/** Maximum size in bytes of one Workspace attachment, of any type (25 MB, ADR-0112). */
+export const COLLAB_ATTACHMENT_MAX_BYTES: number = 25 * 1024 * 1024;
+
 /** Weekly interval between `collab_attachment_refs` mark-and-sweep alarms (7 days, ADR-0069). */
 export const COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS: number = 7 * 24 * 60 * 60 * 1000;
 
@@ -65,12 +74,14 @@ export const COLLAB_ATTACHMENT_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
 /** Grace period after upload so newly uploaded images awaiting `BodySettled` are never marked unreferenced. */
 export const COLLAB_ATTACHMENT_UPLOAD_GRACE_MS: number = 10 * 60 * 1000;
 
-export {
-  COLLAB_ATTACHMENT_MAX_BYTES,
-  COLLAB_MAX_STATE_BYTES,
-  COLLAB_SIZE_WARNING_THRESHOLD_BYTES,
-  INLINE_ATTACHMENT_TYPES,
-} from "./schema-limits.ts";
+/** The raster images that are shown in the page. Everything else, SVG too, is only ever a download. */
+export const INLINE_ATTACHMENT_TYPES: readonly [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+] = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
 export {
   COLLAB_ROOM_SYNC_MAX_REQUEST_BYTES,

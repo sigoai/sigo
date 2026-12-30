@@ -53,7 +53,7 @@ export default {
     });
   },
 
-  scheduled(controller, env, context) {
-    context.waitUntil(sweepApi(env, controller.scheduledTime));
+  scheduled(_controller, env, context) {
+    context.waitUntil(sweepApi(env));
   },
 } satisfies ExportedHandler<Env>;

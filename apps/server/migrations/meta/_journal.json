@@ -281,34 +281,6 @@
       "when": 1798566851756,
       "tag": "0039_workspace_recovery_notices",
       "breakpoints": true
-    },
-    {
-      "idx": 40,
-      "version": "6",
-      "when": 1798566851757,
-      "tag": "0040_account_push_keys",
-      "breakpoints": true
-    },
-    {
-      "idx": 41,
-      "version": "6",
-      "when": 1798566851758,
-      "tag": "0041_account_push_deliveries",
-      "breakpoints": true
-    },
-    {
-      "idx": 42,
-      "version": "6",
-      "when": 1798566851759,
-      "tag": "0042_account_push_gateway",
-      "breakpoints": true
-    },
-    {
-      "idx": 43,
-      "version": "6",
-      "when": 1798566851760,
-      "tag": "0043_sealed_account_push",
-      "breakpoints": true
     }
   ]
 }

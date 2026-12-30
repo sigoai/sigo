@@ -12,8 +12,7 @@ import type {
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Icon, InitialTile, PersonMark } from "../ui/index.ts";
-import type { TaskWaiting, TaskTarget } from "../workspaces/task-waiting.ts";
+import { Icon, InitialTile } from "../ui/index.ts";
 import { workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 import { AccessRequestCard, InvitationCard, TransferCard } from "./inbox-workspace-cards.tsx";
@@ -25,7 +24,6 @@ import { RowShape } from "./terminal-row.tsx";
 
 export interface WorkspaceInboxHandlers {
   readonly now: number;
-  readonly onOpenTask?: ((target: TaskTarget) => void) | undefined;
   readonly onOpenInvitation: (item: WorkspaceInboxInvitationItem) => void;
   readonly onAcceptInvitation: (item: WorkspaceInboxInvitationItem) => Promise<void>;
   readonly onDeclineInvitation: (item: WorkspaceInboxInvitationItem) => Promise<void>;
@@ -38,63 +36,6 @@ export interface WorkspaceInboxHandlers {
   readonly onDeclineTransfer: (item: WorkspaceInboxOwnershipTransferItem) => Promise<void>;
   readonly onMarkNotificationRead: (notification: AccountNotification) => void;
   readonly onOpenRemoved: (workspaceName: string) => void;
-}
-
-export function WorkspaceWaitingRows({
-  waiting,
-  service,
-  now,
-  onOpen,
-}: {
-  readonly waiting: TaskWaiting;
-  readonly service: URL;
-  readonly now: number;
-  readonly onOpen: (target: TaskTarget) => void;
-}) {
-  return (
-    <View>
-      {waiting.overflow.map(({ workspace, total, items }) => (
-        <Text key={workspace.id} className="px-5 py-1 text-callout text-fg-muted">
-          {`${workspace.name}: showing the oldest ${items.length} of ${total} waiting.`}
-        </Text>
-      ))}
-      {waiting.rows.map(
-        ({ workspace, subject, commentId, reason, actorName, via, excerpt, since }) => {
-          const name = actorName ?? "Former member";
-          const author = via ? `${name} via ${via}` : name;
-          const assignment = reason === "assignment";
-          const place = subject.kind === "task" ? subject.key : subject.title;
-          const title = assignment ? `${author} gave you ${place}` : `${author} in ${place}`;
-          const time = elapsed(since, now);
-          return (
-            <RowShape
-              key={JSON.stringify([workspace.id, subject.kind, subject.id])}
-              mark={<PersonMark name={name} />}
-              name={title}
-              line={assignment ? subject.title : (excerpt ?? undefined)}
-              needs
-              strong
-              right={time}
-              accessibilityLabel={`${assignment ? title : author + " mentioned you in " + place}${subject.kind === "task" ? ", " + subject.title : ""}, ${excerpt ? excerpt + ", " : ""}${time} ago`}
-              onPress={() =>
-                onOpen({
-                  service: service.origin,
-                  workspaceId: workspace.id,
-                  ...(subject.kind === "task"
-                    ? { taskId: subject.id }
-                    : { taskId: null, documentId: subject.id }),
-                  commentId,
-                  reason,
-                  title,
-                  message: assignment ? subject.title : excerpt,
-                })
-              }
-            />
-          );
-        },
-      )}
-    </View>
-  );
 }
 
 export function WorkspaceInboxNeedsYouCards({

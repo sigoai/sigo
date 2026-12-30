@@ -225,7 +225,6 @@ vi.mock("./account/pair-screen.tsx", () => ({
   PairScreen: "PairScreen",
 }));
 
-vi.mock("./workspaces/task-session.tsx", () => ({ TaskSession: () => null }));
 vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
   WorkspaceJoinSheet: "WorkspaceJoinSheet",
 }));

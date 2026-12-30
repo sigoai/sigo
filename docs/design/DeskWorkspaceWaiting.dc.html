@@ -27,7 +27,7 @@ body{margin:0}
   <section class="card" tabindex="0" aria-labelledby="wait-title">
     <header style="display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--fg-subtle)"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="person" letter="{{letter}}" size="18" hint-size="18px,18px"></dc-import><span style="flex: 1; min-width: 0"><span style="font-weight: 500; color: var(--fg)">{{who}}</span> {{place}}</span><time style="font-size: 12px; font-variant-numeric: tabular-nums">{{time}}</time></header>
     <h2 id="wait-title" style="margin: 0; font-size: 15px; line-height: 22px; font-weight: 600">{{ask}}</h2>
-    <sc-if value="{{about}}" hint-placeholder-val="{{ true }}"><p style="margin: 2px 0 0; color: var(--fg-muted)">{{about}}</p></sc-if>
+    <p style="margin: 2px 0 0; color: var(--fg-muted)">{{about}}</p>
     <footer style="display: flex; align-items: center; gap: 8px; margin-top: 14px">
       <sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" class="{{b.cls}}">{{b.text}}</button></sc-for>
       <sc-if value="{{role}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn quiet" aria-haspopup="menu" aria-label="Role: {{role}}">{{role}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if>
@@ -37,7 +37,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["invitation","overQuota","accessRequest","transfer","explainerRequest","update","mention","assignment","document-mention"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["invitation","overQuota","accessRequest","transfer","explainerRequest","update","mention","document-mention"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'invitation';
@@ -50,7 +50,6 @@ class Component extends DCLogic {
       explainerRequest: ['Leen', 'opened a link to an Explainer', '6m', 'Let Leen read \u201cHow a terminal reaches your phone\u201d?', 'It is private. Leen would be able to read it and add comments.', ['Allow', 'Decline']],
       update: ['Leen', 'answered', '3m', 'Leen is now the Owner of Side project', 'It runs on Leen\u2019s plan. You stay a Member and keep your access.', ['Got it']],
       mention: ['Leen', 'mentioned you in PAY-41', '12m', 'Fix Safari pay click', '\u201c@zio-314 does that settle it for you?\u201d', ['Open']],
-      assignment: ['Mei', 'gave you PAY-46', '35m', 'Apple Pay on web checkout', '', ['Open']],
       'document-mention': ['Mei', 'mentioned you in a Document', '20m', 'Checkout runbook', '\u201c@zio-314 can you check this in Safari 17.2?\u201d', ['Open']]
     }[state];
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', tasks: state !== 'explainerRequest', explainers: state === 'explainerRequest',

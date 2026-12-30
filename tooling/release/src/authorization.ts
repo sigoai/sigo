@@ -13,7 +13,6 @@ const baselineSnapshotSchema = z.discriminatedUnion("status", [
 
 const releasePlanSchema = z.object({
   candidate: shaSchema,
-  skipWorkspaceDrillsFor: shaSchema.optional(),
   units: z.array(releaseUnitSchema).min(1),
   baseline: baselineSnapshotSchema,
 });
@@ -61,9 +60,6 @@ export function readAuthorization(
   const authorization = authorizationSchema.parse(JSON.parse(json));
   if (
     authorization.plan.candidate !== sha ||
-    (authorization.plan.skipWorkspaceDrillsFor !== undefined &&
-      (authorization.plan.skipWorkspaceDrillsFor !== sha ||
-        process.env["GITHUB_EVENT_NAME"] !== "workflow_dispatch")) ||
     authorization.run !== release ||
     authorization.run !== process.env["GITHUB_RUN_ID"] ||
     authorization.workflow !== process.env["GITHUB_WORKFLOW_SHA"] ||
