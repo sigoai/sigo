@@ -3,6 +3,7 @@ use crate::hooks::prepare_agent_chat_hook;
 use crate::log::tests::TestDir;
 use crate::log::{Change as LogChange, Line, Log};
 use crate::model::{Entry, MessageKind, NoticeTone, ToolKind, ToolResultStatus};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use tokio_util::sync::CancellationToken;
 
@@ -324,7 +325,10 @@ fn plan_mode_and_todo_extensions_read_as_plans_and_respect_rewinds() {
             }
         }),
     ];
-    let text: String = lines.iter().map(|v| format!("{v}\n")).collect();
+    let mut text = String::new();
+    for line in lines {
+        writeln!(text, "{line}").unwrap();
+    }
     let (_dir, log) = log(&text);
     let plans: Vec<_> = log
         .entries()
