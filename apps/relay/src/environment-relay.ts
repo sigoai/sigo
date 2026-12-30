@@ -83,9 +83,7 @@ export class EnvironmentRelay extends EnvironmentRelayControl {
       if (!parsed.success) return;
       const pending = this.pendingPreviews.get(parsed.data.requestId);
       if (pending?.socket !== socket) return;
-      clearTimeout(pending.timer);
-      this.pendingPreviews.delete(parsed.data.requestId);
-      pending.resolve(parsed.data);
+      pending.finish(parsed.data);
       return;
     }
     // A retiring connector still owns previously assigned requests. It receives no new work.
@@ -328,10 +326,14 @@ export class EnvironmentRelay extends EnvironmentRelayControl {
       connection.role === "v2-paired" ||
       connection.role === "v2-closed"
     ) {
-      await this.v2.release(connection);
+      await this.v2.release(socket, connection);
       return;
     }
     if (connection.role === "pending" || connection.role === "standby") return;
+    // A draining Host can still answer its requests until its socket closes.
+    for (const pending of this.pendingPreviews.values()) {
+      if (pending.socket === socket) pending.finish(null);
+    }
     if (connection.role === "draining") {
       this.closeGeneration(connection.generation);
       return;

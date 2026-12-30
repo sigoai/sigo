@@ -68,6 +68,9 @@ export class RelayV2Sockets {
   readonly #activeHost: () => ActiveHost | undefined;
   readonly #scheduleAlarm: (expiresAt: number) => Promise<void>;
   readonly #dials = new Map<string, PendingDial>();
+  // An in-memory hint only. Hibernation drops it, and receipts change the
+  // attachment on every frame, so the latest attachment remains authoritative.
+  readonly #peers = new WeakMap<WebSocket, WebSocket>();
 
   constructor(
     ctx: DurableObjectState,
@@ -211,6 +214,8 @@ export class RelayV2Sockets {
     };
     client.serializeAttachment({ ...pair, side: "client" });
     host.serializeAttachment({ ...pair, side: "host" });
+    this.#peers.set(client, host);
+    this.#peers.set(host, client);
     try {
       host.send(RELAY_PAIRED);
       client.send(RELAY_PAIRED);
@@ -253,18 +258,28 @@ export class RelayV2Sockets {
       if (dial.linkGeneration === linkGeneration) dial.finish("environment_offline");
   }
 
-  #peer(state: Pair): [WebSocket, Pair] | undefined {
-    for (const [peer, candidate] of this.#sockets())
-      if (
-        candidate.role === "v2-paired" &&
-        candidate.pairId === state.pairId &&
-        candidate.side !== state.side
-      )
-        return [peer, candidate];
+  #peer(socket: WebSocket, state: Pair): [WebSocket, Pair] | undefined {
+    const matches = (candidate: V2Socket): candidate is Pair =>
+      candidate.role === "v2-paired" &&
+      candidate.pairId === state.pairId &&
+      candidate.side !== state.side &&
+      candidate.generation === state.generation &&
+      candidate.linkGeneration === state.linkGeneration;
+    const cached = this.#peers.get(socket);
+    if (cached?.readyState === WebSocket.OPEN) {
+      const candidate = readSocket(cached);
+      if (matches(candidate)) return [cached, candidate];
+    }
+    for (const [peer, candidate] of this.#sockets()) {
+      if (!matches(candidate)) continue;
+      this.#peers.set(socket, peer);
+      this.#peers.set(peer, socket);
+      return [peer, candidate];
+    }
   }
 
   message(socket: WebSocket, state: V2Socket, data: string | ArrayBuffer) {
-    const paired = state.role === "v2-paired" && this.#peer(state);
+    const paired = state.role === "v2-paired" && this.#peer(socket, state);
     if (!paired || state.role !== "v2-paired") {
       socket.close(1008, "Relay peer unavailable");
       return;
@@ -305,8 +320,9 @@ export class RelayV2Sockets {
     }
   }
 
-  async release(state: V2Socket) {
-    if (state.role === "v2-paired") this.#peer(state)?.[0].close(1000, "Relay connection closed");
+  async release(socket: WebSocket, state: V2Socket) {
+    if (state.role === "v2-paired")
+      this.#peer(socket, state)?.[0].close(1000, "Relay connection closed");
     if (state.role === "v2-pool") {
       const host = this.#activeHost();
       if (host?.[1].generation === state.generation) await this.refillPool(host);

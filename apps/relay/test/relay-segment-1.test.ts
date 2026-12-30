@@ -45,16 +45,27 @@ const instrumentedRelay = `
   export class EnvironmentRelay extends Relay {
     #storage;
     #state;
+    #dataScans;
     #paused = false;
     constructor(ctx, env) {
+      let scans = 0;
+      const sockets = ctx.getWebSockets.bind(ctx);
+      Object.defineProperty(ctx, "getWebSockets", {
+        value(tag) {
+          if (tag === "relay-v2") scans++;
+          return sockets(tag);
+        },
+      });
       super(ctx, { ...env, DB: observe(env.DB, async () => {
         this.#storage.kv.put("fixture-d1-reads", this.d1Reads() + 1);
         if (this.#paused) await env.D1_READ_GATE.fetch("https://fixture.test");
       }) });
+      this.#dataScans = () => scans;
       this.#storage = ctx.storage;
       this.#state = ctx;
     }
     d1Reads() { return this.#storage.kv.get("fixture-d1-reads") ?? 0; }
+    dataScans() { return this.#dataScans(); }
     pauseD1() { this.#paused = true; }
     restoreOldHost(linkGeneration) {
       const [client, server] = Object.values(new WebSocketPair());
@@ -215,6 +226,7 @@ async function linkClient(db: D1Like) {
 }
 interface ControlStub {
   d1Reads(): Promise<number>;
+  dataScans(): Promise<number>;
   publishLink(input: {
     accountId: string;
     publicKey: string;
@@ -364,6 +376,7 @@ describe("Relay Worker", () => {
     client.accept();
     assert.equal(await hostPaired, "paired");
     assert.equal(await clientPaired, "paired");
+    const scans = await relay.dataScans();
     const messages: unknown[] = [];
     data.addEventListener("message", ({ data: frame }) => messages.push(frame));
     client.send(Uint8Array.of(0x31, 0x00, 0xff).buffer);
@@ -376,6 +389,11 @@ describe("Relay Worker", () => {
     const acknowledged = nextMessage(client);
     data.send(receipt);
     assert.equal(await acknowledged, "received");
+    assert.equal(
+      await relay.dataScans(),
+      scans,
+      "a paired frame and its receipt need no socket scan",
+    );
     const duplicate = nextClose(data);
     data.send(receipt);
     assert.equal(await duplicate, 1008);

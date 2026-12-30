@@ -133,8 +133,7 @@ export class EnvironmentRelayState extends DurableObject<{
   protected readonly pendingPreviews = new Map<
     string,
     {
-      readonly resolve: (value: PreviewProxyResponse | null) => void;
-      readonly timer: ReturnType<typeof setTimeout>;
+      readonly finish: (value: PreviewProxyResponse | null) => void;
       readonly socket: WebSocket;
     }
   >();
