@@ -65,6 +65,7 @@ export async function runAdmissionBatch(
           accountId: sql`${accountId}`.as("account_id"),
           role: sql`${role}`.as("role"),
           verifiedAt: sql`null`.as("verified_at"),
+          verificationDeadline: sql`null`.as("verification_deadline"),
           paused: sql`0`.as("paused"),
           joinedAt: sql`${now}`.as("joined_at"),
           invitedBy: sql`${invitedBy}`.as("invited_by"),

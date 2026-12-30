@@ -43,6 +43,7 @@ export async function readGrants(binding: D1Database, id: string) {
         role: members.role,
         paused: members.paused,
         verifiedAt: members.verifiedAt,
+        deadline: members.verificationDeadline,
       })
       .from(members)
       .where(eq(members.workspaceId, id))
@@ -87,11 +88,12 @@ export async function readGrants(binding: D1Database, id: string) {
   return {
     id,
     ...workspace,
-    members: roster.map(({ accountId, role, paused, verifiedAt }) => ({
+    members: roster.map(({ accountId, role, paused, verifiedAt, deadline }) => ({
       accountId,
       role,
       ...(paused && { paused: true as const }),
       ...(verifiedAt != null && { verifiedAt }),
+      ...(deadline != null && { deadline }),
     })),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
@@ -115,6 +117,7 @@ export async function readGrants(binding: D1Database, id: string) {
       verification: {
         connectionId: verification[0].connectionId,
         enabledAt: verification[0].enabledAt,
+        ...(verification[0].autoJoin && { autoJoin: true as const }),
       },
     }),
   };
@@ -133,6 +136,7 @@ export const beforeSchema = z.object({
       role: z.string(),
       paused: z.literal(true).optional(),
       verifiedAt: z.int().optional(),
+      deadline: z.int().optional(),
     }),
   ),
   invitations: z.array(
@@ -147,7 +151,9 @@ export const beforeSchema = z.object({
   link: z.object({ proof: z.string(), role: z.string(), enabled: z.boolean() }).nullable(),
   offers: z.array(z.object({ id: z.string(), from: z.string(), to: z.string() })),
   pending: z.array(z.object({ id: z.string(), accountId: z.string() })),
-  verification: z.object({ connectionId: z.string(), enabledAt: z.int() }).optional(),
+  verification: z
+    .object({ connectionId: z.string(), enabledAt: z.int(), autoJoin: z.literal(true).optional() })
+    .optional(),
 });
 
 const unchanged = (items: readonly unknown[], value: unknown) =>
@@ -277,6 +283,7 @@ export function validChange(
               role: m.role,
               ...(shouldPause && { paused: true }),
               ...(m.verifiedAt != null && { verifiedAt: m.verifiedAt }),
+              ...(m.deadline != null && { deadline: m.deadline }),
             },
       ),
     };

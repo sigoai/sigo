@@ -335,6 +335,7 @@ async function settings(
             .select({
               workspaceId: workspaces.id,
               enabledAt: sql<null>`NULL`.as("enabled_at"),
+              autoJoin: sql<number>`0`.as("auto_join"),
               connectionId: sql<string>`${attempt}`.as("connection_id"),
             })
             .from(workspaces)

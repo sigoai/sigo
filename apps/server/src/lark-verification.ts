@@ -108,7 +108,11 @@ export async function verificationAccess(db: Database, accountId: string) {
 }
 
 const intent = z.object({
-  verification: z.object({ connectionId: z.string(), enabledAt: z.int() }),
+  verification: z.object({
+    connectionId: z.string(),
+    enabledAt: z.int(),
+    autoJoin: z.literal(true).optional(),
+  }),
   members: z.array(
     z.object({
       accountId: z.string(),

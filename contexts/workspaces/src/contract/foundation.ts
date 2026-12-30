@@ -46,14 +46,15 @@ export const workspaceInviteRoleSchema: z.ZodEnum<{ member: "member"; guest: "gu
   "member",
   "guest",
 ]);
-/** How a person joined a Workspace (ADR-0052): created it, or via an invitation, the Invite link, an Access request, or a transfer. */
+/** How a person joined a Workspace (ADR-0052): created it, or via an invitation, the Invite link, an Access request, a transfer, or automatic joining with Lark. */
 export const workspaceMemberViaSchema: z.ZodEnum<{
   created: "created";
   invitation: "invitation";
   link: "link";
   request: "request";
   transfer: "transfer";
-}> = z.enum(["created", "invitation", "link", "request", "transfer"]);
+  lark: "lark";
+}> = z.enum(["created", "invitation", "link", "request", "transfer", "lark"]);
 export const workspaceIdSchema: z.ZodString = z.string().min(1).max(64);
 export const accountIdSchema: z.ZodString = z.string().min(1).max(128);
 /** Non-owner Workspace roles that the Owner can assign via `members.setRole` (ADR-0052). */
