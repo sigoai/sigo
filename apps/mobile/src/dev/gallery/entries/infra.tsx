@@ -36,7 +36,7 @@ function SheetDemo({
   size,
   withFooter = false,
 }: {
-  size: "content" | "large";
+  size: "content" | "two-detent" | "large";
   withFooter?: boolean;
 }) {
   const sheet = useSheet();
@@ -159,6 +159,7 @@ export const infraEntries: readonly GalleryEntry[] = [
     component: "Sheet",
     states: [
       { label: "size=content", render: () => <SheetDemo size="content" /> },
+      { label: "size=two-detent", render: () => <SheetDemo size="two-detent" /> },
       { label: "size=large", render: () => <SheetDemo size="large" /> },
     ],
   },
