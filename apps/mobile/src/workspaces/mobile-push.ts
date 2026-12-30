@@ -5,7 +5,11 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
 import type { InboxVerification } from "../inbox/inbox-screen.tsx";
-import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
+import {
+  openBotConversation,
+  openBotFromPush,
+  type MobileNavigationState,
+} from "../mobile-navigation.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 
 export function openMobilePush(
@@ -45,12 +49,16 @@ export function openMobilePush(
   const computer = bot?.environmentId ?? environmentId;
   if (computer) prewarmMobileNotification(pushService, computer);
   if (bot) {
+    const { conversationId } = bot;
+    const input = {
+      ref: { environmentId: bot.environmentId, botId: bot.botId },
+      name: bot.botName,
+      ...(bot.category !== "pairing" && { decision: bot.cardId }),
+    };
     deps.setNav((current) =>
-      openBotFromPush(current, {
-        ref: { environmentId: bot.environmentId, botId: bot.botId },
-        name: bot.botName,
-        ...(bot.category !== "pairing" && { decision: bot.cardId }),
-      }),
+      conversationId === undefined
+        ? openBotFromPush(current, input)
+        : openBotConversation(current, { ...input, conversation: conversationId }),
     );
     deps.dismissDetailOverlays();
     return;

@@ -16,6 +16,26 @@ export interface MobileBotDetail {
   readonly decision?: string | undefined;
   /** What a notification calls the Bot, for the page before the Bot is read. */
   readonly name?: string | undefined;
+  /** The conversation that this page took the place of no longer exists, and the page says so. */
+  readonly conversationGone?: boolean | undefined;
+}
+
+/** The list of a Bot's conversations with its owner, above its Main conversation (rule T23). */
+export interface MobileBotConversationsDetail {
+  readonly kind: "bot-conversations";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+}
+
+/** One Side conversation of a Bot, or `New conversation` before its first message. */
+export interface MobileBotConversationDetail {
+  readonly kind: "bot-conversation";
+  readonly key: string;
+  readonly ref: SelectedBotRef;
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
+  readonly decision?: string | undefined;
+  readonly name?: string | undefined;
 }
 
 export interface MobileSpaceDetail {
@@ -45,8 +65,14 @@ export type MobileExplainerDetail =
   | { readonly kind: "explainer"; readonly key: string; readonly target: MobileExplainerTarget }
   | { readonly kind: "explainer-list"; readonly key: string; readonly target?: undefined };
 
-export type MobileDetailEntry =
+/** Every page of a Bot. */
+export type MobileBotPage =
   | MobileBotDetail
+  | MobileBotConversationsDetail
+  | MobileBotConversationDetail;
+
+export type MobileDetailEntry =
+  | MobileBotPage
   | MobileSpaceDetail
   | MobileTerminalDetail
   | MobileChangesDetail
@@ -71,6 +97,11 @@ export interface OpenBotInput {
   readonly name?: string | undefined;
 }
 
+export interface OpenBotConversationInput extends OpenBotInput {
+  /** Its ID, or `NEW_BOT_CONVERSATION`. */
+  readonly conversation: string;
+}
+
 export interface OpenTerminalFromBotInput {
   readonly link: TerminalLink;
   readonly title?: string | undefined;
@@ -80,7 +111,7 @@ export interface OpenTerminalFromBotInput {
 let nextDetailKey = 0;
 
 function allocateDetailKey(
-  prefix: "bot" | "space" | "terminal" | "explainer",
+  prefix: "bot" | "bot-conversations" | "bot-conversation" | "space" | "terminal" | "explainer",
   identity: string,
 ): string {
   nextDetailKey += 1;
@@ -89,6 +120,14 @@ function allocateDetailKey(
 
 function sameBotRef(a: SelectedBotRef, b: SelectedBotRef): boolean {
   return a.environmentId === b.environmentId && a.botId === b.botId;
+}
+
+export function isBotPage(entry: MobileDetailEntry | undefined): entry is MobileBotPage {
+  return (
+    entry?.kind === "bot" ||
+    entry?.kind === "bot-conversations" ||
+    entry?.kind === "bot-conversation"
+  );
 }
 
 function sameSpaceTarget(a: SpacePageTarget, b: SpacePageTarget): boolean {
@@ -272,27 +311,16 @@ export function openTerminalFromSpace(
   };
 }
 
+/** Any page of a Bot stays under the terminal that it opens. */
 export function openTerminalFromBot(
   state: MobileNavigationState,
   input: OpenTerminalFromBotInput,
 ): MobileNavigationState {
-  const bot = state.stack[0]?.kind === "bot" ? state.stack[0] : undefined;
-  const existingTerminal = bot
-    ? state.stack[1]?.kind === "terminal"
-      ? state.stack[1]
-      : undefined
-    : singleTerminalDetail(state);
-  const entry = terminalEntry(existingTerminal, input.link, false, input.title, input.place);
-  if (bot) {
-    return {
-      tab: state.tab,
-      stack: [bot, entry],
-    };
-  }
-  return {
-    tab: state.tab,
-    stack: [entry],
-  };
+  const top = topMobileDetail(state);
+  const terminal = top?.kind === "terminal" ? top : undefined;
+  const below = terminal ? state.stack.slice(0, -1) : state.stack;
+  const entry = terminalEntry(terminal, input.link, false, input.title, input.place);
+  return { tab: state.tab, stack: isBotPage(below.at(-1)) ? [...below, entry] : [entry] };
 }
 
 export function popMobileNavigation(state: MobileNavigationState): MobileNavigationState {
@@ -369,6 +397,116 @@ export function openBotFromPush(
   };
 }
 
+/** The list of the Bot whose page is on top. */
+export function openBotConversations(state: MobileNavigationState): MobileNavigationState {
+  const bot = topMobileDetail(state);
+  if (bot?.kind !== "bot") return state;
+  const { environmentId, botId } = bot.ref;
+  return {
+    ...state,
+    stack: [
+      ...state.stack,
+      {
+        kind: "bot-conversations",
+        key: allocateDetailKey("bot-conversations", `${environmentId}:${botId}`),
+        // The Outside conversation that Main was opened at is no part of this page.
+        ref: { environmentId, botId },
+      },
+    ],
+  };
+}
+
+function botConversationEntry(
+  key: string | undefined,
+  { ref, conversation, decision, name }: OpenBotConversationInput,
+): MobileBotConversationDetail {
+  const { environmentId, botId } = ref;
+  return {
+    kind: "bot-conversation",
+    key: key ?? allocateDetailKey("bot-conversation", `${environmentId}:${botId}`),
+    ref: { environmentId, botId },
+    conversation,
+    ...(name !== undefined && { name }),
+    ...(decision !== undefined && { decision }),
+  };
+}
+
+/**
+ * A Side conversation over the page that the person is on, such as the list, or whatever was there
+ * when a notification was pressed. Back leads there again.
+ */
+export function openBotConversation(
+  state: MobileNavigationState,
+  input: OpenBotConversationInput,
+): MobileNavigationState {
+  const there = state.stack.findIndex(
+    (entry) =>
+      entry.kind === "bot-conversation" &&
+      entry.conversation === input.conversation &&
+      sameBotRef(entry.ref, input.ref),
+  );
+  if (there === -1) {
+    return { ...state, stack: [...state.stack, botConversationEntry(undefined, input)] };
+  }
+  const entry = botConversationEntry(state.stack[there]?.key, input);
+  return { ...state, stack: [...state.stack.slice(0, there), entry] };
+}
+
+/** The first message was sent, and `New conversation` is the conversation with this ID from now on. */
+export function nameBotConversation(
+  state: MobileNavigationState,
+  key: string,
+  conversation: string,
+): MobileNavigationState {
+  return {
+    ...state,
+    stack: state.stack.map((entry) =>
+      entry.key === key && entry.kind === "bot-conversation" ? { ...entry, conversation } : entry,
+    ),
+  };
+}
+
+/** A link to a decision opened the Bot, and the card is in this Side conversation: its page takes that place. */
+export function moveBotToConversation(
+  state: MobileNavigationState,
+  key: string,
+  conversation: string,
+): MobileNavigationState {
+  return {
+    ...state,
+    stack: state.stack.map((entry) =>
+      entry.key === key && entry.kind === "bot"
+        ? botConversationEntry(undefined, { ...entry, conversation })
+        : entry,
+    ),
+  };
+}
+
+/** The Bot has no such conversation: its Main conversation says so, the one below this page or a new one. */
+export function leaveGoneBotConversation(
+  state: MobileNavigationState,
+  key: string,
+): MobileNavigationState {
+  const index = state.stack.findIndex((entry) => entry.key === key);
+  const gone = state.stack[index];
+  if (gone?.kind !== "bot-conversation") return state;
+  const main = state.stack.findLastIndex(
+    (entry, at) => at < index && entry.kind === "bot" && sameBotRef(entry.ref, gone.ref),
+  );
+  const below = state.stack[main];
+  const bot = botEntry(below?.kind === "bot" ? below : undefined, {
+    ref: gone.ref,
+    name: gone.name,
+  });
+  return {
+    ...state,
+    stack: [
+      ...state.stack.slice(0, main === -1 ? index : main),
+      { ...bot, conversationGone: true },
+    ],
+  };
+}
+
 /** Clear the detail stack and switch to the target root tab (e.g. Inbox "N more", banner "Back to Spaces", sigo://inbox). */
 export function resetMobileNavigationToTab(
   state: MobileNavigationState,
@@ -407,7 +545,7 @@ export function clearMobileNavigationEnvironment(
 ): MobileNavigationState {
   const next = state.stack.filter(
     (entry) =>
-      !(entry.kind === "bot" && entry.ref.environmentId === environmentId) &&
+      !(isBotPage(entry) && entry.ref.environmentId === environmentId) &&
       !(entry.kind === "space" && entry.target.environmentId === environmentId) &&
       !(entry.kind === "changes" && entry.link.environmentId === environmentId),
   );
