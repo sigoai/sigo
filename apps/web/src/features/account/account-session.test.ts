@@ -8,7 +8,7 @@ import {
   returnPathFor,
   saveReturnPath,
 } from "./account-session.ts";
-import { launchLark, linkLark, linkWithExistingLark } from "./lark-login.ts";
+import { larkAddressFlow, launchLark, linkLark, linkWithExistingLark } from "./lark-login.ts";
 
 // Account session cache (SIGO-118 A1): the workbench has no active session subscriber, so the cache must not be garbage-collected while idle;
 // otherwise every navigation after a few minutes idle would block on re-fetching the session, and a single fetch failure would replace the whole page with a route error state, unmounting the sidebar and terminal streams.
@@ -130,6 +130,22 @@ test.each([
 ])("address callback %s only carries a same-Service return path", async (hash, path, redirect) => {
   await expect(addressCallback(path, hash)).rejects.toMatchObject({
     options: { to: "/login", search: { service: SERVICE.origin, redirect } },
+  });
+});
+
+test("the phone's browser shows the account choice and keeps its return reference", async () => {
+  const mobile = crypto.randomUUID();
+  const hash = choice + "&mobile=" + mobile + "&browser=" + "b".repeat(43);
+  await expect(
+    requireAccount({
+      queryClient: createTestQueryClient(),
+      service: SERVICE,
+      location: { ...locationAt("/"), hash },
+    }),
+  ).rejects.toMatchObject({ options: { to: "/login" } });
+  expect(larkAddressFlow(SERVICE, "/login")).toMatchObject({
+    mobile,
+    result: { lark: "choice", company: "Acme" },
   });
 });
 

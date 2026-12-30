@@ -173,7 +173,7 @@ export function larkAddressFlow(service: URL, path?: string) {
   const saved = read(service);
   if (path && saved?.path !== path) return;
   return (saved?.address || saved?.mobile) && saved.result
-    ? { ...saved.address, result: saved.result }
+    ? { ...saved.address, mobile: saved.mobile, result: saved.result }
     : undefined;
 }
 

@@ -7,6 +7,7 @@ import { Platform, StyleSheet, View } from "react-native";
 
 import type { AccountsActions } from "./account/accounts-sheet.tsx";
 import { agentKey } from "./account/computer-tree.ts";
+import { useLarkSuggestion } from "./account/sign-in-methods.ts";
 import { useComputers } from "./account/use-computers.ts";
 import { botsThatWait } from "./bots/bot-rows.ts";
 import { BotsListScreen, type SelectedBotRef } from "./bots/bots-list-screen.tsx";
@@ -180,6 +181,7 @@ export function HomeTabs({
   usePushPreferenceSync(service, inboxes);
   /** The page of Settings to open with; the sheet lies over the mounted tabs, so they keep their state. */
   const [settings, setSettings] = useState<SettingsPage>();
+  useLarkSuggestion(service, accounts.user?.id, () => setSettings("methods"));
   const [newBotOpen, setNewBotOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   /** What was written for a new agent. It stays when its sheet is closed. */

@@ -129,6 +129,14 @@ export const lastSignInProviderStore = createPersistedStore<
   register: true,
 });
 
+export const larkSuggestionStore = createPersistedStore({
+  key: { name: "sigo.lark-suggestion", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.record(serviceSchema, z.array(z.string().min(1))),
+  storage: sqlite,
+  defaultValue: {},
+  register: true,
+});
+
 export const lastLarkAddressStore = createPersistedStore({
   key: { name: "sigo.last-lark-address", medium: "expo-sqlite/kv-store", retention: "device" },
   schema: z.record(

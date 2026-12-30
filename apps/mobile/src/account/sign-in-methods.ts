@@ -6,8 +6,11 @@ import {
 } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { Alert } from "react-native";
 import { z } from "zod";
 
+import { larkSuggestionStore } from "../storage/preferences-storage.ts";
 import { readStoredBearer } from "./account-client.ts";
 import { isOfficial } from "./service-choice.ts";
 
@@ -42,6 +45,30 @@ export function useSignInMethods(service: URL, account?: string) {
       return result && signInMethodsSchema.parse(await result.json());
     },
   });
+}
+
+export function useLarkSuggestion(service: URL, account: string | undefined, open: () => void) {
+  const query = useSignInMethods(service, account);
+  const origin = service.origin;
+  useEffect(() => {
+    if (!account || !query.data || query.data.methods.length !== 1) return;
+    const [method] = query.data.methods;
+    if (method?.provider !== "lark") return;
+    const previous = larkSuggestionStore.getState();
+    const shown = previous[origin] ?? [];
+    if (shown.includes(account)) return;
+    larkSuggestionStore.setState({ ...previous, [origin]: [...shown, account] });
+    Alert.alert(
+      "Add another way to sign in",
+      "Keep access to your account if you leave " +
+        (method.company ?? "your company") +
+        " or lose your Lark account.",
+      [
+        { text: "Later", style: "cancel" },
+        { text: "Add method", onPress: open },
+      ],
+    );
+  }, [account, query.data, origin, open]);
 }
 
 export async function removeMethod(service: URL, method: Method) {
