@@ -1,0 +1,36 @@
+import { z } from "zod";
+
+import { accountProviderSchema } from "./service-metadata.ts";
+
+export const SIGN_IN_METHODS_PATH = "/v1/account/sign-in-methods";
+const target: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+});
+const method: z.ZodObject<{
+  id: z.ZodString;
+  provider: z.ZodEnum<{ github: "github"; google: "google"; apple: "apple"; lark: "lark" }>;
+  company: z.ZodOptional<z.ZodString>;
+  impacts: z.ZodArray<typeof target>;
+}> = z.object({
+  id: z.string(),
+  provider: z.enum(["github", "google", "apple", "lark"]),
+  company: z.string().optional(),
+  impacts: z.array(target),
+});
+export const signInMethodsSchema: z.ZodObject<{
+  methods: z.ZodArray<typeof method>;
+  available: z.ZodArray<typeof accountProviderSchema>;
+  lark: z.ZodArray<typeof target>;
+  fresh: z.ZodBoolean;
+}> = z.object({
+  methods: z.array(method),
+  available: z.array(accountProviderSchema),
+  lark: z.array(target),
+  fresh: z.boolean(),
+});
+export type SignInMethodsList = z.infer<typeof signInMethodsSchema>;
+export const removeMethodSchema: z.ZodObject<{
+  id: z.ZodString;
+  impacts: z.ZodArray<z.ZodString>;
+}> = z.strictObject({ id: z.string().min(1), impacts: z.array(z.string().min(1)) });

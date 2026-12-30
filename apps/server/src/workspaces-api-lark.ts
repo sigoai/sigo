@@ -42,6 +42,7 @@ import {
   verificationTarget,
   reconcileMember,
 } from "./lark-verification.ts";
+import { larkSignInTargets } from "./workspaces-api-lark-methods.ts";
 import { PREFLIGHT, rateLimitedResponse } from "./workspaces-api-shared.ts";
 
 interface Context {
@@ -110,7 +111,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
       const { pending, browser, action } = input.data;
       const account =
-        action === "link" ? await accounts.authenticateAppSession(request) : undefined;
+        action === "link" ? await accounts.authenticateRecentAppSession(request) : undefined;
       if (action === "link" && !account)
         return cors.apply(request, json({ error: "session_required" }, 401));
       const result = await decideLark(
@@ -126,6 +127,23 @@ export async function handleLark(context: Context): Promise<Response | undefined
       return cors.apply(request, result ? json(result) : json({ error: "expired" }, 409));
     }
     const data = await readJsonBody(request, 1024);
+    const linking = z
+      .strictObject({
+        workspaceId: workspaceIdSchema,
+        browser: larkProofSchema,
+        link: z.literal(true),
+      })
+      .safeParse(data);
+    if (linking.success) {
+      const account = await accounts.authenticateRecentAppSession(request);
+      if (!account) return cors.apply(request, json({ error: "sign_in_again" }, 403));
+      const { workspaceId, browser } = linking.data;
+      const target = (await larkSignInTargets(db, account)).find((item) => item.id === workspaceId);
+      const result =
+        target &&
+        (await startLarkLogin(db, config, workspaceId, target.connection, browser, account));
+      return cors.apply(request, result ? json(result) : unavailable());
+    }
     const verification = z
       .strictObject({ workspaceId: workspaceIdSchema, browser: larkProofSchema })
       .safeParse(data);

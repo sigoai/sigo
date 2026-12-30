@@ -22,6 +22,7 @@ import { useOptionalEnvironmentContext } from "../environment/environment-contex
 import { useEnvironment } from "../environment/use-environment.ts";
 import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
+import { SignInMethodsLink } from "./sign-in-methods.tsx";
 
 // "Account and devices" section of the Web settings dialog (DeskDevices web states, decisions 0164 and 0165): Account,
 // then the computers of the account, then "Devices that can access this computer" laid out like desktop. Shares data with desktop (account service +
@@ -231,6 +232,7 @@ export function WebSettingsAccount({ service }: { service: URL }) {
     <>
       <SettingsSection title="Account">
         <AccountBody service={service} />
+        <SignInMethodsLink service={service} />
       </SettingsSection>
       <ComputersSettings service={service} />
       {environment?.client.target.via === "local" && <DesktopDevices />}

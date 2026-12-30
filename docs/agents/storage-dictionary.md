@@ -606,6 +606,7 @@ Additional D1 tables:
 See the [Client Persisted Store Registry](#client-persisted-store-registry) for validated preference Stores.
 
 - `sigo-account:<serviceOrigin>` → account Bearer session token (`account-api.ts`); cleared on sign-out or session expiry.
+- `sigo:sign-in-suggestion:<JSON [serviceOrigin, accountId]>` stores `"1"` after the browser's first Lark sign-in suggestion is dismissed or accepted (`sign-in-methods.tsx`). The preference survives sign-out.
 - `sigo:sign-out:v1:<serviceOrigin>` -> Web explicit sign-out intent (`sign-out.ts`). Starts as `notify` before reading device keys, then stores JSON `{ environmentIds, unreached }` with the key scopes and names of Computers that could not be notified. Tabs for that Service hide Account content and resume under a Web Lock. Removed after session termination, local Service cleanup and key deletion. Session expiry alone never creates this record.
 - `sigo:last-used-provider` → JSON map `{ "<serviceOrigin>": "github" | "google" }` (`last-used-provider.ts`, `createPersistedStore`), browser-local sign-in hint scoped by normalized Service origin (never uploaded to the service); survives sign-out so `/login` can mark the last used provider on subsequent visits, updated when another provider is chosen, or cleared for that Service when signing in with an unbadged provider or clearing site data.
 - `sigo:viewport:<JSON [environmentId, coreId, tabId, paneId, address]>` (+ `:font`, `:history`) stores per-pane font size and scrollback offset. Earlier versions also wrote `:view`; no version reads it now.
