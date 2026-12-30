@@ -71,7 +71,7 @@ export class Reconnect {
 
   /** Try now instead of after the wait. Does nothing while a try is running. */
   now(): void {
-    if (!this.#next) return;
+    if (!this.#next || globalThis.document?.hidden) return;
     this.#delay = RETRY_MS.first;
     this.#run();
   }

@@ -7,14 +7,13 @@ import { AccountHome } from "./account/account-home.tsx";
 import { ServiceForm } from "./account/service-switch.tsx";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { InboxVerification } from "./inbox/use-inbox-verification.ts";
-import type { MobileDetailEntry } from "./mobile-navigation.ts";
+import type { MobileBotPage, MobileDetailEntry } from "./mobile-navigation.ts";
 import { sigoStyles as styles } from "./sigo-styles.ts";
 import type { TerminalPlace } from "./terminal-link.ts";
 import { Card } from "./ui/index.ts";
 import { accountHomeContainerProps } from "./workspaces/account-home-container-props.ts";
 
 type TerminalDetail = Extract<MobileDetailEntry, { readonly kind: "terminal" }>;
-type BotDetail = Extract<MobileDetailEntry, { readonly kind: "bot" }>;
 
 export interface MobileHomeProps {
   readonly service: URL | undefined;
@@ -26,7 +25,7 @@ export interface MobileHomeProps {
   readonly tab: ComponentProps<typeof AccountHome>["tab"];
   readonly terminalVisible: boolean;
   readonly topTerminal: TerminalDetail | undefined;
-  readonly topBot: BotDetail | undefined;
+  readonly topBot: MobileBotPage | undefined;
   readonly viewed: TerminalReference | undefined;
   readonly verification: InboxVerification | undefined;
   readonly pairedNonce: number;

@@ -3,9 +3,10 @@ import { followUpClaimSchema, followUpOutcomeSchema } from "@sigo/explainers/ser
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import { z } from "zod";
 
-import { jsonResponse, readBoundedText, verifySignedEnvironment } from "./cloud-api-support.ts";
+import { jsonResponse, verifySignedEnvironment } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 
 export const EXPLAINER_DELIVERY_PATH =
   /^\/v1\/explainers\/delivery\/([a-zA-Z0-9_-]{1,128})\/(pull|claim|outcome)$/;

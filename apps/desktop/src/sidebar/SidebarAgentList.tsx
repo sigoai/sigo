@@ -103,7 +103,7 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
         contentClass={`px-2.5 ${selecting() ? "pb-14" : "pb-3"} flex-col`}
         fadingEdgeLength={24}
       >
-        <View role="region" accessibilityLabel="Agents" class="shrink-0 flex-col">
+        <View role="region" accessibilityLabel="Agents" class="shrink-0 flex-col gap-px">
           <View class={SIDEBAR_HEAD}>
             <View class="flex-1 min-w-0 flex-row items-center gap-1.5">
               <Text class={`shrink-0 ${SIDEBAR_HEAD_NAME}`}>Agents</Text>

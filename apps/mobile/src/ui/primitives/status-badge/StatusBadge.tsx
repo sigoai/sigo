@@ -41,7 +41,8 @@ export function statusColor(status: Status): ThemeColorKey {
   return STATUS_TOKEN[status].color;
 }
 
-const DOT_SIZE = { sm: "h-[4px] w-[4px]", md: "h-[6px] w-[6px]" } as const;
+/** `lg` is the dot of `StateMark`, for a row that shows both. */
+const DOT_SIZE = { sm: "h-[4px] w-[4px]", md: "h-[6px] w-[6px]", lg: "h-[8px] w-[8px]" } as const;
 
 /**
  * Ping matching web `animate-status-ping`: 1.25s, concentric scale 1 -> 2.6 while fading 0.85 -> 0, curve cubic-bezier(0, 0, 0.2, 1).

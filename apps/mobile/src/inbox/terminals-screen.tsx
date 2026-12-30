@@ -17,6 +17,7 @@ import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
 import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
 import { Sheet, TitleSwitcher, useSheetWith } from "../ui/index.ts";
+import { SKELETON_AFTER_MS, useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { LarkAccessNotice, useLarkAccess } from "../workspaces/lark-access.tsx";
 import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
@@ -30,7 +31,7 @@ import { QuickReply } from "./quick-reply.tsx";
 import { useSpaceMenu } from "./space-menu.tsx";
 import type { TerminalRowContext } from "./terminal-row.tsx";
 import { TerminalsGroups } from "./terminals-groups.tsx";
-import { Blank, Loading, Note } from "./terminals-notes.tsx";
+import { Blank, Loading, Note, Updating } from "./terminals-notes.tsx";
 import { DeviceRequests, Notices } from "./terminals-notices.tsx";
 import { chooseSpace, showComputer } from "./terminals-space-store.ts";
 import { outsideKey } from "./terminals-view.ts";
@@ -118,12 +119,14 @@ export function TerminalsScreen({
     openTerminal,
   });
   const access = useLarkAccess(service, live);
-  const { view, chosen, computers, still, hasRows, loading, inPage, oldNote, reachOf } = terminals;
+  const { view, chosen, computers, still, hasRows, loading, inPage, oldNote, updating, reachOf } =
+    terminals;
+  const showUpdating = useAfter(SKELETON_AFTER_MS, updating.length > 0 ? "updating" : undefined);
   const showSpaceOf = (entry: InboxEntry) => {
     const { environmentId } = entry.reference;
     chooseSpace(terminals.spaceOf(entry)?.key ?? outsideKey(environmentId), environmentId);
   };
-  const { isConnected, decide, mark, open, quickReply, placeOf } = useInboxActions({
+  const { decide, mark, open, quickReply, placeOf } = useInboxActions({
     feed,
     service,
     inboxes,
@@ -151,15 +154,15 @@ export function TerminalsScreen({
   const context: TerminalRowContext = {
     service,
     now,
-    live,
     busy: verification.verifying,
     reachOf,
+    still,
     spaceOf: terminals.spaceOf,
     inSpace: chosen !== undefined,
     selected,
     onOpen: open,
     onOpenShell: ({ reference, name, place }) => {
-      if (isConnected(reference)) openTerminal(reference, name, place);
+      openTerminal(reference, name, place);
     },
     onMark: mark,
     onQuickReply: quickReply,
@@ -226,11 +229,13 @@ export function TerminalsScreen({
         // The menu button says it on a phone.
         split && elsewhere && "something needs you in another Space",
         "choose a Space",
+        showUpdating && "updating",
       ]
         .filter(Boolean)
         .join(", ")}
       waits={elsewhere && !dotOnMenu}
       chevron={split}
+      updating={showUpdating}
       onPress={onPlaces}
       testID="terminals-switcher"
     />
@@ -272,6 +277,7 @@ export function TerminalsScreen({
         testID="terminals-screen"
       >
         {oldNote !== undefined && hasRows && <Note>{oldNote}</Note>}
+        {updating.length > 0 && <Updating names={updating} onRetry={retryAll} />}
         {awaySpace && (
           <Note>{`${nameOf(chosen.environmentId)} is offline. Its agents keep running.`}</Note>
         )}

@@ -525,16 +525,12 @@ test("sidebar agents: a folded group has the tail, and only a person opens Idle"
   }
 });
 
-test("sidebar agents: all states but Done stay while nobody is in them, but not without any agent", () => {
+test("sidebar agents: a state shows only while an agent is in it", () => {
   const spaces = makeSpaces({ "space-1": [terminal("t1")] });
   const inbox = inboxOf([entry("t1", "In progress")]);
   const counts = (list: ReturnType<typeof groups>) =>
     list.map((group) => [group.label, group.count, group.tail]);
-  expect(counts(groups(spaces, inbox))).toEqual([
-    ["Needs you", 0, null],
-    ["Working", 1, null],
-    ["Idle", 0, null],
-  ]);
+  expect(counts(groups(spaces, inbox))).toEqual([["Working", 1, null]]);
   expect(counts(groups(spaces, inbox, { sort: "space" }))).toEqual([["sigo", 1, null]]);
   expect(buildAgentGroups([], { sort: "need", nowMs: 0 })).toEqual([]);
 });
@@ -556,7 +552,6 @@ test("sidebar agents: what a closed tab left over is the last group, folded and 
     ["Pinned", 1],
     ["Needs you", 1],
     ["Done", 1],
-    ["Working", 0],
     ["Idle", 1],
     ["Without a tab", 2],
   ]);
@@ -622,6 +617,24 @@ test("sidebar agents: an operation to approve needs you, once and while it is pe
   expect(alone.flatMap((group) => group.rows.map((row) => row.lead))).toEqual(["This computer"]);
 });
 
+test("sidebar Bots: a Bot's row is in front for any of its conversations, and for no other Bot", () => {
+  const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
+  const [row, other] = buildBotRows(bots, makeSpaces());
+  if (row?.target.kind !== "bot" || other?.target.kind !== "bot") {
+    throw new Error("The fixture has two Bots");
+  }
+  const { route } = row.target.bot;
+  const front = (shown: string): SidebarFront => ({ agent: "", space: "", route: shown });
+  expect(isInFront(row, front(route))).toBe(true);
+  // The Web surface adds the conversation that is open to the route that Rust built.
+  expect(isInFront(row, front(`${route}&conversation=side_1`))).toBe(true);
+  expect(isInFront(row, front(`${route}&conversation=new`))).toBe(true);
+  expect(isInFront(other, front(`${route}&conversation=side_1`))).toBe(false);
+  // Another Bot whose route only begins the same way.
+  expect(isInFront(row, front(`${route}2`))).toBe(false);
+  expect(isInFront(row, front(""))).toBe(false);
+});
+
 test("sidebar agents: what cannot be reached is idle, and a Bot that rests is left out", () => {
   const spaces = makeSpaces({ "space-4": [terminal("t5")] }, { online: false });
   const inbox = inboxOf([
@@ -631,8 +644,6 @@ test("sidebar agents: what cannot be reached is idle, and a Bot that rests is le
   const bots = makeFixtureBotsSlice("localOffline", "off", false, false, false);
   const listed = groups(spaces, inbox, {}, bots);
   expect(listed.map((group) => [group.label, group.count, group.tail])).toEqual([
-    ["Needs you", 0, null],
-    ["Working", 0, null],
     ["Idle", 1, null],
   ]);
   expect(countNeedsYou(inbox)).toBe(0);

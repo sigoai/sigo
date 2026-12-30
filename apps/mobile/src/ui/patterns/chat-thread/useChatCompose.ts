@@ -1,8 +1,9 @@
-import type { ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
+import { withTextBack, type ChatSnapshot, type ChatTerminal } from "@sigo/conversations/client";
 import { ChatRefusalCode, type ChatPanel, type ChatQuestion } from "@sigo/daemon-protocol";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
+import type { AttachWay } from "./ChatField.tsx";
 import type { ChatPicture } from "./ChatPictures.tsx";
 
 /** The pictures that go with the next message, uploaded as they are added. */
@@ -11,8 +12,8 @@ export interface ChatPictureDraft {
   /** Takes them out for a message that goes, and returns what puts them back if it did not. */
   readonly take: () => () => void;
   readonly remove: (id: string) => void;
-  /** Offers the ways to add one. */
-  readonly add: () => void;
+  /** Adds one from there; without a way it asks for one. */
+  readonly add: (way?: AttachWay) => void;
   /** Why the last one is not here. */
   readonly problem: string;
 }
@@ -72,13 +73,19 @@ export function useChatCompose({
       snapshot.connection === "waiting" &&
       snapshot.state?.mayType === true);
   const pending = items.some(({ savedAs, failed }) => savedAs === undefined && !failed);
+  // The agent may speak before the computer confirms the first message still in the field.
+  const sendingFirst =
+    snapshot.sent.some((sent) => sent.text === text) &&
+    !snapshot.state?.rows.some((row) => row.kind.case === "you");
   const canSend =
     sends &&
     (panel
       ? value !== ""
       : answers
         ? answering.ready && (answering.ticked.length > 0 || text !== "")
-        : (text !== "" || items.length > 0) && items.every(({ savedAs }) => savedAs !== undefined));
+        : !sendingFirst &&
+          (text !== "" || items.length > 0) &&
+          items.every(({ savedAs }) => savedAs !== undefined));
 
   function setValue(next: SetStateAction<string>) {
     setProblem("");
@@ -97,7 +104,7 @@ export function useChatCompose({
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
     if (!refusal) return;
     // A message that did not go in comes back for the person to send again or edit.
-    onDraftChange((current) => current || message);
+    onDraftChange((current) => withTextBack(current, message));
     giveBack?.();
     if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
     else setProblem(refusal.text);
@@ -123,7 +130,7 @@ export function useChatCompose({
     if (words !== "") onDraftChange("");
     onSent();
     if (!(await answering.submit(words)) && words !== "")
-      onDraftChange((current) => current || words);
+      onDraftChange((current) => withTextBack(current, words));
   }
 
   return {

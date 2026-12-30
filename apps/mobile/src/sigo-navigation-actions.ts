@@ -4,6 +4,14 @@ import type { Dispatch, SetStateAction } from "react";
 
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
+  leaveGoneBotConversation,
+  moveBotToConversation,
+  nameBotConversation,
+  openBotConversation,
+  openBotConversations,
+  showLocalTask,
+} from "./mobile-navigation-bots.ts";
+import {
   dismissMobileDetail,
   openBotFromBot,
   openBotFromHome,
@@ -41,6 +49,21 @@ export function useMobileNavigationActions({
     dismissOverlays();
   }
 
+  /** The ways between the pages of one Bot, from the page with this key. */
+  const botPages = {
+    openList: () => setNav(openBotConversations),
+    open: (ref: SelectedBotRef, conversation: string) =>
+      setNav((current) => openBotConversation(current, { ref, conversation })),
+    opened: (key: string, conversation: string) =>
+      setNav((current) => nameBotConversation(current, key, conversation)),
+    moveTo: (key: string, conversation: string) =>
+      setNav((current) => moveBotToConversation(current, key, conversation)),
+    gone: (key: string) => setNav((current) => leaveGoneBotConversation(current, key)),
+    showTask: (key: string, taskId: string) =>
+      setNav((current) => showLocalTask(current, key, taskId)),
+    leave: dismissDetail,
+  };
+
   function selectChangesFromHome(link: TerminalLink, title: string) {
     setNav((current) => openChangesFromHome(current, link, title));
     dismissOverlays();
@@ -66,6 +89,7 @@ export function useMobileNavigationActions({
       setNav((current) => openBotFromBot(current, { ref }));
       dismissOverlays();
     },
+    botPages,
     selectChangesFromHome,
     popDetail,
     dismissDetail,

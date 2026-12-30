@@ -215,6 +215,7 @@ function PersonRow({
       name={name}
       line={question}
       needs
+      strong
       right={time}
       accessibilityLabel={[name, "needs you", question, time && `${time} ago`]
         .filter(Boolean)
@@ -242,6 +243,7 @@ function NotificationRow({
       mark={<PersonMark name={name} />}
       name={name}
       line={line}
+      strong
       right={time}
       accessibilityLabel={[name, line, time && `${time} ago`].filter(Boolean).join(", ")}
       onPress={() => {

@@ -142,24 +142,40 @@ pub(crate) fn parse_ask_input(input: &Map<String, Value>) -> Option<Vec<AskQuest
 
 fn parse_plan_status(s: &str) -> Option<PlanTaskStatus> {
     match s {
-        "pending" => Some(PlanTaskStatus::Pending),
+        "pending" | "failed" => Some(PlanTaskStatus::Pending),
         "in_progress" => Some(PlanTaskStatus::InProgress),
-        "completed" => Some(PlanTaskStatus::Completed),
+        "completed" | "done" => Some(PlanTaskStatus::Completed),
         _ => None,
     }
 }
 
-pub(super) fn parse_claude_todo_plan(
-    id: String,
-    input: &Map<String, Value>,
-    at: Option<String>,
-) -> Option<Entry> {
-    let todos = input.get("todos")?.as_array()?;
+/// The whole list of tasks: `content` in Claude Code and `OpenCode`, `step` in Codex,
+/// `title` in Antigravity, `text` in Pi extensions.
+pub(crate) fn parse_todo_plan(id: String, todos: &Value, at: Option<String>) -> Option<PlanEntry> {
+    let todos = todos.as_array()?;
     let mut tasks = Vec::new();
     for (index, item) in todos.iter().take(PLAN_MAX_TASKS).enumerate() {
         let obj = item.as_object()?;
-        let content = obj.get("content")?.as_str()?;
-        let status = parse_plan_status(obj.get("status")?.as_str()?)?;
+        let content = ["content", "step", "title", "text"]
+            .into_iter()
+            .find_map(|key| obj.get(key).and_then(Value::as_str))?;
+        let status = if let Some(status) = obj.get("status").and_then(Value::as_str) {
+            // OpenCode and Antigravity keep dropped steps in the list.
+            if matches!(status, "cancelled" | "skipped") {
+                continue;
+            }
+            parse_plan_status(status)?
+        } else {
+            let done = obj
+                .get("done")
+                .or_else(|| obj.get("completed"))
+                .and_then(Value::as_bool)?;
+            if done {
+                PlanTaskStatus::Completed
+            } else {
+                PlanTaskStatus::Pending
+            }
+        };
         let active = obj
             .get("activeForm")
             .and_then(Value::as_str)
@@ -171,12 +187,12 @@ pub(super) fn parse_claude_todo_plan(
             status,
         });
     }
-    Some(Entry::Plan(PlanEntry {
+    Some(PlanEntry {
         id,
         replace: true,
         tasks,
         at,
-    }))
+    })
 }
 
 pub(super) fn parse_claude_plan_result(

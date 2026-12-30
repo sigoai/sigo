@@ -4,6 +4,7 @@ import {
   type BotAttachment as ProtoBotAttachment,
   type PutBotAttachmentResponse as ProtoPutBotAttachmentResponse,
   type BotConversationItem as ProtoBotConversationItem,
+  type BotConversationSummary as ProtoBotConversationSummary,
   type BotDocument as ProtoBotDocument,
   type BotSummary as ProtoBotSummary,
   type AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
@@ -22,10 +23,10 @@ import {
 } from "@sigo/daemon-protocol";
 
 import {
-  activeBotTurnSchema,
   answerDecisionCardResponseSchema,
   botAttachmentSchema,
   botConversationItemSchema,
+  botConversationSummarySchema,
   botDecisionCardViewSchema,
   botDocumentSchema,
   botModelReadinessSchema,
@@ -38,6 +39,7 @@ import {
   type AnswerDecisionCardResponse,
   type BotAttachment,
   type BotConversationItem,
+  type BotConversationSummary,
   type BotDocument,
   type BotStreamEvent,
   type BotSummary,
@@ -103,6 +105,24 @@ export function decodeBotSummary(proto: ProtoBotSummary): BotSummary {
       nonDelegable: rule.nonDelegable,
       ...(rule.pattern.length > 0 && { pattern: rule.pattern }),
     })),
+  });
+}
+
+export function decodeBotConversationSummary(
+  proto: ProtoBotConversationSummary,
+): BotConversationSummary {
+  return botConversationSummarySchema.parse({
+    id: proto.id,
+    scope: proto.scope,
+    title: proto.title,
+    titleSource: proto.titleSource || null,
+    lastMessagePreview: proto.lastMessagePreview,
+    lastMessageSeq: proto.lastMessageSeq,
+    readSeq: proto.readSeq,
+    unread: proto.unread,
+    lastActivityAt: proto.lastActivityAt,
+    archivedAt: proto.archivedAt ?? null,
+    ...(proto.waitingTurn && { waitingTurn: proto.waitingTurn }),
   });
 }
 
@@ -220,18 +240,12 @@ export function decodeGetBotResponse(proto: ProtoGetBotResponse): GetBotResponse
     throw new BotConversationError("invalid_response");
   }
   const decisionCards = proto.decisionCardsJson.map((raw) => JSON.parse(raw) as unknown);
-  const rawActiveTurn = parseJsonOrUndefined(proto.activeTurnJson);
   const rawReadiness = parseJsonOrUndefined(proto.modelReadinessJson);
   return getBotResponseSchema.parse({
     outsideConversations: proto.outsideConversations,
     bot: decodeBotSummary(proto.bot),
-    items: proto.items.map(decodeBotConversationItem),
     documents: proto.documents.map(decodeBotDocument),
     decisionCards,
-    activeTurn:
-      rawActiveTurn !== undefined && rawActiveTurn !== null
-        ? activeBotTurnSchema.parse(rawActiveTurn)
-        : null,
     ...(rawReadiness !== undefined && {
       modelReadiness: botModelReadinessSchema.parse(rawReadiness),
     }),

@@ -70,12 +70,41 @@ export interface CollabPersistencePort {
   save(workspaceId: string, roomId: string, state: Uint8Array): Promise<void>;
   loadRecord?(workspaceId: string, roomId: string): Promise<CollabPersistedDocument | null>;
   saveRecord?(workspaceId: string, roomId: string, record: CollabPersistedDocument): Promise<void>;
+  /** Compare and write in one transaction when a sync spans a network request. */
+  saveIfUnchanged?(
+    workspaceId: string,
+    roomId: string,
+    previous: CollabPersistedDocument | null,
+    record: CollabPersistedDocument,
+    signal?: AbortSignal,
+  ): Promise<boolean>;
   listWorkspaceDocuments?(
     workspaceId: string,
   ): Promise<readonly { readonly roomId: string; readonly state: Uint8Array }[]>;
   deleteDocument(workspaceId: string, roomId: string): Promise<void>;
   clearWorkspace(workspaceId: string): Promise<void>;
   clearAll(): Promise<void>;
+}
+
+function sameBytes(left: Uint8Array | undefined, right: Uint8Array | undefined): boolean {
+  if (!left || !right) return left === right;
+  if (left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
+}
+
+export function sameDocument(
+  left: CollabPersistedDocument | null,
+  right: CollabPersistedDocument | null,
+): boolean {
+  if (!left || !right) return left === right;
+  return (
+    left.generation === right.generation &&
+    sameBytes(left.state, right.state) &&
+    sameBytes(left.syncedBase, right.syncedBase)
+  );
 }
 
 export interface CollabScope {
@@ -206,18 +235,35 @@ export function createIndexedDbCollabPersistence(
     }
   };
 
-  const saveRecord = async (
+  const writeRecord = async (
     workspaceId: string,
     roomId: string,
     record: CollabPersistedDocument,
-  ): Promise<void> => {
+    previous?: CollabPersistedDocument | null,
+    syncSignal?: AbortSignal,
+  ): Promise<boolean> => {
     const db = await openCollabDb(dbName);
-    if (!db) return;
+    if (!db) return false;
     try {
-      if (signal?.aborted) return;
-      await db.put("documents", {
+      const key = docKey(workspaceId, roomId, scope);
+      const tx = db.transaction("documents", "readwrite");
+      // A failed request also rejects the transaction's completion promise.
+      void tx.done.catch(() => undefined);
+      if (previous !== undefined) {
+        const raw = await tx.store.get(key);
+        const current = raw === undefined ? null : collabDocumentRecordSchema.safeParse(raw).data;
+        if (current === undefined || !sameDocument(current, previous)) {
+          await tx.done;
+          return false;
+        }
+      }
+      if (signal?.aborted || syncSignal?.aborted) {
+        await tx.done;
+        return false;
+      }
+      await tx.store.put({
         ...(scope && { scope }),
-        key: docKey(workspaceId, roomId, scope),
+        key,
         workspaceId,
         roomId,
         state: new Uint8Array(record.state),
@@ -225,6 +271,8 @@ export function createIndexedDbCollabPersistence(
         ...(record.syncedBase !== undefined && { syncedBase: new Uint8Array(record.syncedBase) }),
         updatedAt: Date.now(),
       });
+      await tx.done;
+      return true;
     } finally {
       db.close();
     }
@@ -237,11 +285,16 @@ export function createIndexedDbCollabPersistence(
     },
 
     async save(workspaceId, roomId, state) {
-      await saveRecord(workspaceId, roomId, { state });
+      await writeRecord(workspaceId, roomId, { state });
     },
 
     loadRecord,
-    saveRecord,
+    async saveRecord(workspaceId, roomId, record) {
+      await writeRecord(workspaceId, roomId, record);
+    },
+    saveIfUnchanged(workspaceId, roomId, previous, record, syncSignal) {
+      return writeRecord(workspaceId, roomId, record, previous, syncSignal);
+    },
 
     async listWorkspaceDocuments(workspaceId) {
       const db = await openCollabDb(dbName);
@@ -376,9 +429,7 @@ export async function listCollabDrafts(workspaceId: string): Promise<CollabDraft
         source.accountId === binding.scope.accountId &&
         source.recoveryGeneration < binding.scope.recoveryGeneration &&
         entry.key === docKey(workspaceId, entry.roomId, source) &&
-        (!entry.syncedBase ||
-          entry.state.length !== entry.syncedBase.length ||
-          entry.state.some((value, i) => value !== entry.syncedBase?.[i]))
+        !sameBytes(entry.state, entry.syncedBase)
       ) {
         refs.push({ roomId: entry.roomId, sourceGeneration: source.recoveryGeneration });
       }

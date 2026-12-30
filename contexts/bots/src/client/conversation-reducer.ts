@@ -8,45 +8,139 @@ import type {
   BotSummary,
   GetBotResponse,
 } from "../contract.ts";
+import {
+  upsertBotConversation,
+  type BotConversationSummary,
+} from "../contract/conversation-list-schemas.ts";
 
-/** Pure reducer state for a Bot conversation subscribed to `BotsService/StreamBots`. */
-export interface BotConversationViewState {
+/** What a client holds of one Bot conversation: its items in order and the turn that runs in it. */
+export interface BotConversationContent {
+  readonly items: readonly BotConversationItem[];
+  readonly activeTurn: ActiveBotTurn | null;
+}
+
+interface BotState {
   readonly bot: BotSummary | undefined;
   readonly routineConversations?: GetBotResponse["routineConversations"];
   readonly outsideConversations: GetBotResponse["outsideConversations"];
-  readonly items: readonly BotConversationItem[];
+  /**
+   * Main and the Side conversations in the order of the list, each with its own unread. Empty
+   * until a stream snapshot or `listBotConversations` brought them.
+   */
+  readonly conversationList: readonly BotConversationSummary[];
   readonly documents: readonly BotDocument[];
   readonly decisionCards: readonly BotDecisionCardView[];
-  readonly activeTurn: ActiveBotTurn | null;
   /** The Bot's Model readiness; absent until Host daemon reports it. */
   readonly modelReadiness?: BotModelReadiness | undefined;
   readonly deleted: boolean;
 }
 
-export function initialBotConversationViewState(
-  initial?: GetBotResponse,
-): BotConversationViewState {
+/**
+ * Pure reducer state for a Bot subscribed to `BotsService/StreamBots`: the Bot, and the content of
+ * each of its conversations under the ID of that conversation.
+ */
+export interface BotConversationsState extends BotState {
+  readonly conversations: Readonly<Record<string, BotConversationContent>>;
+}
+
+/** One conversation as a page shows it: the Bot together with the content of that conversation. */
+export interface BotConversationViewState extends BotState, BotConversationContent {}
+
+const NO_CONTENT: BotConversationContent = { items: [], activeTurn: null };
+
+/** The content of one conversation. One that the state does not hold is empty. */
+export function botConversationContent(
+  state: Pick<BotConversationsState, "conversations">,
+  conversationId: string | undefined,
+): BotConversationContent {
+  return (conversationId !== undefined && state.conversations[conversationId]) || NO_CONTENT;
+}
+
+/** The conversation in which the turn runs, while it does. */
+export function botTurnConversation(
+  state: Pick<BotConversationsState, "conversations">,
+  turnId: string,
+): BotConversationContent | undefined {
+  return Object.values(state.conversations).find(({ activeTurn }) => activeTurn?.turnId === turnId);
+}
+
+function withContent(
+  state: BotConversationsState,
+  conversationId: string,
+  content: BotConversationContent,
+): BotConversationsState {
+  return { ...state, conversations: { ...state.conversations, [conversationId]: content } };
+}
+
+/**
+ * A conversation that its owner deleted: it leaves the list, and its messages, the turn that ran in
+ * it and its cards go with it. `bot` no longer counts them.
+ */
+export function withoutBotConversation(
+  state: BotConversationsState,
+  conversationId: string,
+  bot: BotSummary,
+): BotConversationsState {
+  const { [conversationId]: _gone, ...conversations } = state.conversations;
+  return {
+    ...state,
+    bot,
+    conversationList: state.conversationList.filter(({ id }) => id !== conversationId),
+    conversations,
+    decisionCards: state.decisionCards.filter((card) => card.conversationId !== conversationId),
+  };
+}
+
+/** Adds items to their own conversation. An item that the conversation already has stays as it is. */
+export function addBotConversationItems(
+  state: BotConversationsState,
+  conversationId: string,
+  items: readonly BotConversationItem[],
+): BotConversationsState {
+  const current = botConversationContent(state, conversationId);
+  const added = items.filter(
+    (item) =>
+      item.conversationId === conversationId &&
+      !current.items.some((existing) => existing.seq === item.seq || existing.id === item.id),
+  );
+  if (!added.length) return state;
+  return withContent(state, conversationId, {
+    ...current,
+    items: [...current.items, ...added].sort((a, b) => a.seq - b.seq),
+  });
+}
+
+/** A deleted Bot keeps what its conversations hold, and no turn runs in any of them. */
+export function markBotDeleted(state: BotConversationsState): BotConversationsState {
+  const conversations: Record<string, BotConversationContent> = {};
+  for (const [id, { items }] of Object.entries(state.conversations)) {
+    conversations[id] = { items, activeTurn: null };
+  }
+  return { ...state, conversations, deleted: true };
+}
+
+export function initialBotConversationsState(initial?: GetBotResponse): BotConversationsState {
   if (!initial) {
     return {
       bot: undefined,
       outsideConversations: [],
-      items: [],
+      conversationList: [],
       documents: [],
       decisionCards: [],
-      activeTurn: null,
       deleted: false,
+      conversations: {},
     };
   }
   return {
     bot: initial.bot,
     ...(initial.routineConversations && { routineConversations: initial.routineConversations }),
     outsideConversations: initial.outsideConversations,
-    items: initial.items,
+    conversationList: [],
     documents: initial.documents,
     decisionCards: initial.decisionCards,
-    activeTurn: initial.activeTurn,
     ...(initial.modelReadiness !== undefined && { modelReadiness: initial.modelReadiness }),
     deleted: false,
+    conversations: {},
   };
 }
 
@@ -58,23 +152,41 @@ function upsertById<T extends { readonly id: string }>(list: readonly T[], next:
   return [...list, next];
 }
 
-/** Pure reducer applying an incoming `BotStreamEvent` to a Bot conversation view state. */
+/**
+ * Pure reducer applying an incoming `BotStreamEvent`. An event that names a conversation changes
+ * that conversation only. Decisions belong to the Bot.
+ */
 export function applyBotConversationEvent(
-  state: BotConversationViewState,
+  state: BotConversationsState,
   botId: string,
   event: BotStreamEvent,
-): BotConversationViewState {
-  // Decisions belong to the Bot. Only the owner's transcript and live reply use its sequence space.
-  if (
-    "conversationId" in event &&
-    event.kind !== "decision_card_updated" &&
-    event.conversationId !== state.bot?.ownerConversationId
-  )
-    return state;
+): BotConversationsState {
   switch (event.kind) {
     case "snapshot": {
-      if (event.conversation && event.conversation.bot.id === botId) {
-        return initialBotConversationViewState(event.conversation);
+      const snapshot = event.conversation;
+      if (snapshot && snapshot.bot.id === botId) {
+        // Items are never changed or removed, so those already here stay. A read brings the ones
+        // that this client missed. The turns that run are exactly the ones the snapshot names.
+        // A conversation that left the list was deleted while this client was away.
+        const listed = new Set(snapshot.conversations.map(({ id }) => id));
+        const deleted = new Set(
+          state.conversationList.flatMap(({ id }) => (listed.has(id) ? [] : [id])),
+        );
+        const conversations: Record<string, BotConversationContent> = {};
+        for (const [id, { items }] of Object.entries(state.conversations)) {
+          if (items.length && !deleted.has(id)) conversations[id] = { items, activeTurn: null };
+        }
+        for (const turn of snapshot.activeTurns) {
+          conversations[turn.conversationId] = {
+            items: conversations[turn.conversationId]?.items ?? [],
+            activeTurn: turn,
+          };
+        }
+        return {
+          ...initialBotConversationsState(snapshot),
+          conversationList: snapshot.conversations,
+          conversations,
+        };
       }
       const matched = event.bots.find((item) => item.id === botId);
       if (!matched) return state;
@@ -87,43 +199,61 @@ export function applyBotConversationEvent(
     }
     case "conversation_item": {
       if (event.botId !== botId) return state;
-      const existingIndex = state.items.findIndex(
+      const current = botConversationContent(state, event.conversationId);
+      const existingIndex = current.items.findIndex(
         (existing) => existing.seq === event.item.seq || existing.id === event.item.id,
       );
       if (existingIndex >= 0) {
-        if (JSON.stringify(state.items[existingIndex]) === JSON.stringify(event.item)) return state;
-        return {
-          ...state,
-          items: state.items.map((item, idx) => (idx === existingIndex ? event.item : item)),
-        };
+        if (JSON.stringify(current.items[existingIndex]) === JSON.stringify(event.item)) {
+          return state;
+        }
+        return withContent(state, event.conversationId, {
+          ...current,
+          items: current.items.map((item, idx) => (idx === existingIndex ? event.item : item)),
+        });
       }
-      const nextItems = [...state.items, event.item].sort((a, b) => a.seq - b.seq);
+      return withContent(state, event.conversationId, {
+        ...current,
+        items: [...current.items, event.item].sort((a, b) => a.seq - b.seq),
+      });
+    }
+    case "conversation_updated": {
+      if (event.botId !== botId) return state;
       return {
         ...state,
-        items: nextItems,
+        conversationList: upsertBotConversation(state.conversationList, event.conversation),
       };
+    }
+    case "conversation_deleted": {
+      if (event.botId !== botId) return state;
+      return withoutBotConversation(state, event.conversationId, event.bot);
     }
     case "part_started": {
       if (event.botId !== botId) return state;
-      const current = state.activeTurn;
+      const current = botConversationContent(state, event.conversationId);
+      const turn = current.activeTurn;
       const activeTurn =
-        current?.turnId === event.turnId
-          ? { ...current, parts: upsertById(current.parts, event.part) }
+        turn?.turnId === event.turnId
+          ? { ...turn, parts: upsertById(turn.parts, event.part) }
           : {
               conversationId: event.conversationId,
               turnId: event.turnId,
               startedAt: event.startedAt,
               parts: [event.part],
             };
-      return { ...state, activeTurn };
+      return withContent(state, event.conversationId, { ...current, activeTurn });
     }
     case "part_delta":
     case "part_reset":
     case "part_completed": {
       if (event.botId !== botId) return state;
-      const turn = state.activeTurn;
+      const current = botConversationContent(state, event.conversationId);
+      const turn = current.activeTurn;
       if (event.kind === "part_completed" && turn?.turnId === event.turnId) {
-        return { ...state, activeTurn: { ...turn, parts: upsertById(turn.parts, event.part) } };
+        return withContent(state, event.conversationId, {
+          ...current,
+          activeTurn: { ...turn, parts: upsertById(turn.parts, event.part) },
+        });
       }
       if (event.kind !== "part_completed" && turn?.turnId === event.turnId) {
         const part = turn.parts.find(({ id }) => id === event.partId);
@@ -132,10 +262,10 @@ export function applyBotConversationEvent(
           (event.kind === "part_reset" || event.offset === part.text.length)
         ) {
           const text = event.kind === "part_reset" ? "" : part.text + event.delta;
-          return {
-            ...state,
+          return withContent(state, event.conversationId, {
+            ...current,
             activeTurn: { ...turn, parts: upsertById(turn.parts, { ...part, text }) },
-          };
+          });
         }
       }
       // The stream runner reconnects and receives an authoritative snapshot before more parts.
@@ -143,10 +273,11 @@ export function applyBotConversationEvent(
     }
     case "turn_finished": {
       if (event.botId !== botId) return state;
+      const current = botConversationContent(state, event.conversationId);
+      if (current.activeTurn?.turnId !== event.turnId) return { ...state, bot: event.bot };
       return {
-        ...state,
+        ...withContent(state, event.conversationId, { ...current, activeTurn: null }),
         bot: event.bot,
-        activeTurn: state.activeTurn?.turnId === event.turnId ? null : state.activeTurn,
       };
     }
     case "documents_updated": {
@@ -173,11 +304,7 @@ export function applyBotConversationEvent(
     }
     case "bot_deleted": {
       if (event.botId !== botId) return state;
-      return {
-        ...state,
-        activeTurn: null,
-        deleted: true,
-      };
+      return markBotDeleted(state);
     }
     case "heartbeat":
       return state;

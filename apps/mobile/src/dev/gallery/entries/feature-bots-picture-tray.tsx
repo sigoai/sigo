@@ -87,7 +87,7 @@ export const pictureTrayGalleryEntry: GalleryEntry = {
               canSend={live && !waiting}
               onSend={noop}
               locked={waiting}
-              leading={<ChatFieldAttach label="Add a picture or file" onPress={noop} />}
+              leading={<ChatFieldAttach files onAdd={noop} />}
               pictures={
                 <BotPictureTray
                   problem=""

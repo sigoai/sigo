@@ -46,7 +46,7 @@ use sigo_workspace_replica::{
 pub type ReplicaCredentialReader = Arc<
     dyn Fn(&str) -> sigo_types::BoxFuture<'static, Option<StoredReplicaCredential>> + Send + Sync,
 >;
-use sigo_conversations::resolve_claude_home;
+use sigo_conversations::{resolve_agy_home, resolve_claude_home};
 use sigo_host_state::{DaemonExitClass, DegradedCode, SupervisionRegistry, record_startup_serving};
 use sigo_inbox::{AgentProjectionManager, InboxService};
 
@@ -207,7 +207,10 @@ impl RunningDaemon {
             tracker,
             inbox.agents.clone(),
             streams.clone(),
-            resolve_claude_home(),
+            crate::session_prompts::PromptHomes {
+                claude: resolve_claude_home(),
+                agy: resolve_agy_home(),
+            },
             background.clone(),
         );
         router

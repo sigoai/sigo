@@ -3,6 +3,10 @@ import { z } from "zod";
 import { MAX_MESSAGE_ATTACHMENTS } from "./attachments.ts";
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import {
+  botConversationListSchema,
+  type BotConversationSummary,
+} from "./conversation-list-schemas.ts";
+import {
   activeBotTurnSchema,
   botConversationItemSchema,
   botDocumentSchema,
@@ -137,13 +141,14 @@ export const outsideConversationFields: {
   ended: z.boolean(),
 };
 
-export interface OutsideTranscript {
+/** What `GetBotConversation` reads of one Bot conversation of any kind. */
+export interface BotConversationTranscript {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
   readonly compactedThroughSeq: number;
 }
 
-export const outsideTranscriptSchema: z.ZodType<OutsideTranscript> = z.object({
+export const botConversationTranscriptSchema: z.ZodType<BotConversationTranscript> = z.object({
   items: z.array(botConversationItemSchema),
   activeTurn: activeBotTurnSchema.nullable(),
   compactedThroughSeq: z.number().int().nonnegative(),
@@ -161,16 +166,23 @@ export interface RoutineWindow {
   readonly items: readonly BotConversationItem[];
 }
 
+/** A Bot without the content of its conversations: `GetBotConversation` reads each of them. */
 export interface GetBotResponse {
   readonly routineConversations?: readonly RoutineWindow[];
   readonly outsideConversations: readonly OutsideConversation[];
   readonly bot: BotSummary;
-  readonly items: readonly BotConversationItem[];
   readonly documents: readonly BotDocument[];
   readonly decisionCards: readonly BotDecisionCardView[];
-  readonly activeTurn: ActiveBotTurn | null;
   /** Absent only when the Bot runtime has no Model readiness source (tests without model access). */
   readonly modelReadiness?: BotModelReadiness | undefined;
+}
+
+/** The Bot that a `StreamBots` subscription names, as its snapshot carries it. */
+export interface BotStreamSnapshotBot extends GetBotResponse {
+  /** Every turn that runs for the Bot. Each names its conversation, and the part events that follow change it. */
+  readonly activeTurns: readonly ActiveBotTurn[];
+  /** Main and the Side conversations as a list shows them. `conversation_updated` follows each change. */
+  readonly conversations: readonly BotConversationSummary[];
 }
 
 export function hasOwnerItems(value: Pick<CreateBotResponse, "bot" | "items">): boolean {
@@ -188,22 +200,37 @@ export const createBotResponseSchema: z.ZodType<CreateBotResponse> = z
   })
   .refine(hasOwnerItems);
 
+const getBotResponseFields = {
+  outsideConversations: z.array(z.object(outsideConversationFields)),
+  bot: botSummarySchema,
+  documents: z.array(botDocumentSchema),
+  decisionCards: z.array(botDecisionCardViewSchema),
+  modelReadiness: botModelReadinessSchema.optional(),
+};
+
+function ownsItsParts(value: GetBotResponse): boolean {
+  return (
+    value.decisionCards.every((card) => card.botId === value.bot.id) &&
+    value.outsideConversations.every((outside) => outside.id !== value.bot.ownerConversationId)
+  );
+}
+
 export const getBotResponseSchema: z.ZodType<GetBotResponse> = z
+  .object(getBotResponseFields)
+  .refine(ownsItsParts);
+
+export const botStreamSnapshotBotSchema: z.ZodType<BotStreamSnapshotBot> = z
   .object({
-    outsideConversations: z.array(z.object(outsideConversationFields)),
-    bot: botSummarySchema,
-    items: z.array(botConversationItemSchema),
-    documents: z.array(botDocumentSchema),
-    decisionCards: z.array(botDecisionCardViewSchema),
-    activeTurn: activeBotTurnSchema.nullable(),
-    modelReadiness: botModelReadinessSchema.optional(),
+    ...getBotResponseFields,
+    activeTurns: z.array(activeBotTurnSchema),
+    conversations: botConversationListSchema,
   })
   .refine(
     (value) =>
-      hasOwnerItems(value) &&
-      (!value.activeTurn || value.activeTurn.conversationId === value.bot.ownerConversationId) &&
-      value.decisionCards.every((card) => card.botId === value.bot.id) &&
-      value.outsideConversations.every((outside) => outside.id !== value.bot.ownerConversationId),
+      ownsItsParts(value) &&
+      value.conversations[0]?.id === value.bot.ownerConversationId &&
+      new Set(value.activeTurns.map((turn) => turn.conversationId)).size ===
+        value.activeTurns.length,
   );
 
 export interface SendBotMessageRequest {
@@ -213,6 +240,12 @@ export interface SendBotMessageRequest {
   readonly operationId: string;
   /** Optional untrusted external source label (e.g., `"github:issue"`, `"webhook:sentry"`): wraps text in randomized nonce fence and marks turn tainted. */
   readonly untrustedSource?: string | undefined;
+  /**
+   * The message is the first of a Side conversation: `conversationId` is an ID that this client
+   * made, and the conversation is stored together with the message. Sent again with the same
+   * `operationId`, it is the same message in the conversation that it created.
+   */
+  readonly opensConversation?: boolean | undefined;
   /** Staged with `putBotAttachment` for this conversation, in the order of the message. */
   readonly attachmentIds?: readonly string[] | undefined;
 }
@@ -230,6 +263,7 @@ export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
     text: z.string().trim().max(32_000),
     operationId: z.string().min(1).max(128),
     untrustedSource: z.string().trim().min(1).max(160).optional(),
+    opensConversation: z.boolean().optional(),
     attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
   })
   .refine(({ text, attachmentIds }) => text.length > 0 || (attachmentIds?.length ?? 0) > 0);

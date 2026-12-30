@@ -7,13 +7,15 @@ date: 2026-11
 
 # 0009 Unread shown by bold title, not a colored dot
 
+> Amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): in the list of a Bot's conversations, what was answered and not opened has the green dot of `Done` beside the bold name. That dot is a state mark, not a new color for unread. Everywhere else this decision holds.
+
 ## Context
 
 Inbox needs to distinguish unread from read without being confused with status colors.
 
 ## Decision
 
-Unread is shown by a bold title, and read uses a secondary color; a colored dot is not used to indicate unread.
+Unread is shown by a bold title, and read uses a secondary color; a colored dot is not used to indicate unread (amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): the list of a Bot's conversations adds the state mark of `Done`).
 
 ## Rationale
 

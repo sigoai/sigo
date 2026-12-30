@@ -13,35 +13,35 @@
 <helmet>
 <style>
 body{margin:0}
-.state-dot{transform-box:fill-box;transform-origin:center}
-.state-run{animation:state-end .8s linear infinite alternate}
-.state-run.mid{animation-name:state-mid}
-.state-run.low{animation-direction:alternate-reverse}
-@keyframes state-end{0%{transform:scale(1);opacity:1}60%,100%{transform:scale(.42);opacity:.4}}
-@keyframes state-mid{0%,100%{transform:scale(.5);opacity:.5}50%{transform:scale(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.state-run{animation:none}}
+.state-run{animation:3.33s step-end infinite}
+.state-still{display:none}
+@keyframes state-0{0%{opacity:1}10%{opacity:1}20%{opacity:1}30%{opacity:0}40%{opacity:0}50%{opacity:0}60%{opacity:0}70%{opacity:1}80%{opacity:1}90%{opacity:1}100%{opacity:1}}
+@keyframes state-1{0%{opacity:1}10%{opacity:0}20%{opacity:0}30%{opacity:0}40%{opacity:0}50%{opacity:0}60%{opacity:1}70%{opacity:1}80%{opacity:1}90%{opacity:1}100%{opacity:1}}
+@keyframes state-2{0%{opacity:0}10%{opacity:0}20%{opacity:0}30%{opacity:0}40%{opacity:1}50%{opacity:1}60%{opacity:1}70%{opacity:1}80%{opacity:1}90%{opacity:1}100%{opacity:0}}
+@keyframes state-3{0%{opacity:1}10%{opacity:1}20%{opacity:1}30%{opacity:1}40%{opacity:1}50%{opacity:0}60%{opacity:0}70%{opacity:0}80%{opacity:0}90%{opacity:1}100%{opacity:1}}
+@keyframes state-4{0%{opacity:0}10%{opacity:1}20%{opacity:1}30%{opacity:1}40%{opacity:1}50%{opacity:1}60%{opacity:0}70%{opacity:0}80%{opacity:0}90%{opacity:0}100%{opacity:0}}
+@keyframes state-5{0%{opacity:0}10%{opacity:0}20%{opacity:1}30%{opacity:1}40%{opacity:1}50%{opacity:1}60%{opacity:1}70%{opacity:1}80%{opacity:0}90%{opacity:0}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.state-run{display:none}.state-still{display:inline}}
 </style>
 </helmet>
-<!-- What an agent is doing, the same on every screen. What stands still is one dot: red needs you, green is done, a ring is idle. Only what works is a group of dots, the dots of the Sigo mark (decision 0042), 2 wide and 3 high, and its light goes up and down. A Space is square and its light goes left and right -->
+<!-- What an agent is doing, the same on every screen. What stands still is one dot: red needs you, green is done, a ring is idle. Only what works moves: the braille spinner, 2 dots wide and 3 high, a third of a second for each of its ten frames (decision 0008). A Space is square and its light goes left and right -->
 <span class="{{themeClass}}" role="img" aria-label="{{name}}" style="display: block; width: {{width}}px; height: {{size}}px; color: {{color}}">
   <svg width="{{width}}" height="{{size}}" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true" style="display: block; overflow: visible">
     <sc-if value="{{dot}}" hint-placeholder-val="{{ false }}"><circle cx="4" cy="7" r="3.5"></circle></sc-if>
     <sc-if value="{{ring}}" hint-placeholder-val="{{ false }}"><circle cx="4" cy="7" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"></circle></sc-if>
-    <sc-for list="{{dots}}" as="d" hint-placeholder-count="6"><path class="{{d.cls}}" d="{{d.d}}" style="{{d.style}}"></path></sc-for>
+    <sc-for list="{{dots}}" as="d" hint-placeholder-count="6"><circle class="state-run" cx="{{d.x}}" cy="{{d.y}}" r="1.35" style="{{d.style}}"></circle></sc-for>
+    <sc-if value="{{works}}" hint-placeholder-val="{{ true }}"><circle class="state-still" cx="4" cy="7" r="3"></circle></sc-if>
   </svg>
 </span>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["needs","working","done","idle"],"default":"working"},"size":{"editor":null},"$preview":{"width":48,"height":48}}'>
 class Component extends DCLogic {
   renderVals() {
-    // working: down and up again in 1.6 s, half the time of the loading mark. The still frame, also what reduced motion shows, has the light at the top
+    // working: every dot is on or off. The first frame is drawn here; reduced motion shows one solid dot
     const theme = this.props.theme ?? 'dark', state = this.props.state ?? 'working';
     const size = Number(this.props.size ?? 14);
-    const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
-    const still = [[1, 1], [0.68, 0.7], [0.42, 0.4]];
-    const dots = state !== 'working' ? [] : [0, 1, 2].flatMap((row) => [1.7, 6.3].map((x) => ({ d: circle(x, 2.4 + row * 4.6, 1.8), cls: 'state-dot state-run' + ['', ' mid', ' low'][row],
-      style: 'transform: scale(' + still[row][0] + '); opacity: ' + still[row][1] })));
-    return { themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[this.props.platform ?? 'desk'] + (theme === 'light' ? 'light' : 'dark'), size, width: +(size * 8 / 14).toFixed(2), dots, dot: state === 'needs' || state === 'done', ring: state === 'idle', name: { needs: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' }[state],
+    const dots = state !== 'working' ? [] : [0, 1, 2, 3, 4, 5].map((d) => ({ x: d < 3 ? 2 : 6, y: 3 + (d % 3) * 4, style: 'animation-name: state-' + d + '; opacity: ' + ((0x0b >> d) & 1) }));
+    return { themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[this.props.platform ?? 'desk'] + (theme === 'light' ? 'light' : 'dark'), size, width: +(size * 8 / 14).toFixed(2), dots, works: state === 'working', dot: state === 'needs' || state === 'done', ring: state === 'idle', name: { needs: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' }[state],
       color: 'var(' + { needs: '--status-attention', working: '--status-active', done: '--status-done', idle: '--status-idle' }[state] + ')' };
   }
 }

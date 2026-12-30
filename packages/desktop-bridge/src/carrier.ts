@@ -178,7 +178,6 @@ class CarrierMuxStream implements DesktopCarrierStream {
     } catch (error) {
       const err = asError(error, "Failed to open Environment carrier stream.");
       this.failRemote(err);
-      return Promise.reject(err);
     }
     return waiter.promise;
   }
@@ -205,6 +204,12 @@ class CarrierMuxStream implements DesktopCarrierStream {
 
   handleClosed(): void {
     if (this.#failure || this.#remoteClosed) return;
+    if (this.#openWaiter) {
+      this.failRemote(
+        new DesktopCarrierRpcError(13, "unavailable", "Carrier closed before opening."),
+      );
+      return;
+    }
     this.#remoteClosed = true;
     if (this.#reader) {
       const reader = this.#reader;
@@ -230,8 +235,7 @@ class CarrierMuxStream implements DesktopCarrierStream {
   }
 
   async send(bytes: Bytes): Promise<void> {
-    if (this.#failure) throw this.#failure;
-    if (this.#localClosed) throw new Error("Carrier stream sending half is closed.");
+    this.#checkWritable();
     if (this.#awaitingOpenHeader) {
       await this.sendOpen(bytes);
       return;
@@ -239,8 +243,8 @@ class CarrierMuxStream implements DesktopCarrierStream {
     if (!this.#opened && this.#openWaiter) {
       await this.#openWaiter.promise;
     }
-    if (this.#failure) throw this.#failure;
-    this.#sendWire({
+    this.#checkWritable();
+    const failed = this.#write({
       requestId: "",
       payload: {
         case: "carrierStreamFrame",
@@ -251,6 +255,23 @@ class CarrierMuxStream implements DesktopCarrierStream {
         },
       },
     });
+    if (failed) throw failed;
+  }
+
+  #write(message: WebToNativeInit): Error | undefined {
+    try {
+      this.#sendWire(message);
+      return undefined;
+    } catch (error) {
+      const failure = asError(error, "Failed to write to the Environment carrier.");
+      this.reset("write_failed", failure);
+      return failure;
+    }
+  }
+
+  #checkWritable(): void {
+    if (this.#failure) throw this.#failure;
+    if (this.#localClosed) throw new Error("Carrier stream sending half is closed.");
   }
 
   close(): void {
@@ -260,24 +281,20 @@ class CarrierMuxStream implements DesktopCarrierStream {
       this.failRemote(new DesktopCarrierRpcError(3, "invalid_request", "Missing RPC OpenHeader."));
       return;
     }
-    try {
-      this.#sendWire({
-        requestId: "",
-        payload: {
-          case: "carrierCloseStream",
-          value: { streamId: this.id },
-        },
-      });
-    } catch {
-      // Bridge may already be disposed during teardown; remote failure or close cleans up.
-    }
-    this.#retireIfDone();
+    const failed = this.#write({
+      requestId: "",
+      payload: {
+        case: "carrierCloseStream",
+        value: { streamId: this.id },
+      },
+    });
+    if (!failed) this.#retireIfDone();
   }
 
-  reset(reason = "reset"): void {
+  reset(reason = "reset", failure = new Error(`Stream reset (${reason}).`)): void {
     if (this.#failure) return;
     const wasSentToNative = !this.#awaitingOpenHeader;
-    this.failRemote(new Error(`Stream reset (${reason}).`));
+    this.failRemote(failure);
     if (wasSentToNative) {
       try {
         this.#sendWire({
@@ -338,7 +355,12 @@ export function createDesktopCarrierOpener(
   let disposed = false;
   const streams = new Map<number, CarrierMuxStream>();
 
-  const unsubscribe = client.onCarrierEvent((event: DesktopBridgeCarrierEvent) => {
+  let unsubscribe: (() => void) | undefined;
+  function receive(event: DesktopBridgeCarrierEvent) {
+    if (event.kind === "resetAll") {
+      resetAll(event.reason);
+      return;
+    }
     const stream = streams.get(event.streamId);
     if (!stream) return;
     switch (event.kind) {
@@ -355,17 +377,20 @@ export function createDesktopCarrierOpener(
         stream.failRemote(createError(event.statusCode, event.domainCode, event.message));
         break;
     }
-  });
+  }
 
   function retire(id: number): void {
     streams.delete(id);
+    if (streams.size === 0) {
+      unsubscribe?.();
+      unsubscribe = undefined;
+    }
   }
 
   function resetAll(reason = "carrier_reset"): void {
     for (const stream of Array.from(streams.values())) {
       stream.reset(reason);
     }
-    streams.clear();
   }
 
   return {
@@ -388,6 +413,7 @@ export function createDesktopCarrierOpener(
         (message) => client.sendCarrierFrame(message),
         retire,
       );
+      unsubscribe ??= client.onCarrierEvent(receive);
       streams.set(id, stream);
 
       const onAbort = () => {
@@ -407,7 +433,6 @@ export function createDesktopCarrierOpener(
     dispose() {
       if (disposed) return;
       disposed = true;
-      unsubscribe();
       resetAll("disposed");
     },
   };

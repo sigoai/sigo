@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:b95b471ff91a9d9a`
+- Source hash: `sha256:c8b1607dc926ec67`
 - Page title: Component · Chat blocks
 - Group: Shared components
 - Preview size: 640 × 680
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `block` | enum | markdown / attachments / notices / agents / turn | "markdown" |
+| `block` | enum | markdown / files / files-remote / attachments / notices / agents / turn | "markdown" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,6 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | block=markdown | web | partial | 0 |
 | block=markdown | desktop | partial | 0 |
+| block=files / files-remote | desktop | partial | 0 |
 | block=attachments | desktop | partial | 0 |
 | block=notices | desktop | partial | 0 |
 | block=agents | desktop | partial | 0 |
@@ -35,6 +36,10 @@ State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/
 | --- | --- | --- |
 | block=markdown | dark | `ChatBlocks/block-markdown.dark.png` |
 | block=markdown | light | `ChatBlocks/block-markdown.light.png` |
+| block=files | dark | `ChatBlocks/block-files.dark.png` |
+| block=files | light | `ChatBlocks/block-files.light.png` |
+| block=files-remote | dark | `ChatBlocks/block-files-remote.dark.png` |
+| block=files-remote | light | `ChatBlocks/block-files-remote.light.png` |
 | block=attachments | dark | `ChatBlocks/block-attachments.dark.png` |
 | block=attachments | light | `ChatBlocks/block-attachments.light.png` |
 | block=notices | dark | `ChatBlocks/block-notices.dark.png` |
@@ -52,7 +57,7 @@ State screenshots (run `pnpm design:render ChatBlocks` into `docs/design/export/
 
 ## Token
 
-`--danger`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--radius-bubble`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-pane`, `--syntax-`
+`--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-bubble`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-pane`, `--surface-popover`, `--syntax-`
 
 ## Structure
 
@@ -85,6 +90,28 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{r.cells}}` as `c`
           - span role=“{{r.role}}” “{{c}}”
   - “Undo and redo keep ⌘Z and ⇧⌘Z in every app.”
+- if `{{files}}`
+  - “Where is the list of shortcuts?”
+  - p
+    - “The list is in”
+    - a “/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md”
+    - “. Send it together with”
+    - a “shortcuts.png”
+    - “from the same folder.”
+  - p
+    - “The app reads its own from”
+    - a “apps/desktop/src/menus.ts:42”
+    - “, where split left is”
+    - “cmd+d”
+    - “now.”
+  - div role=“menu” aria-label=“shortcuts-by-platform.md actions”
+    - each `{{menu}}` as `m`
+      - if `{{m.sep}}`
+        - div role=“separator”
+      - if `{{m.label}}`
+        - button role=“menuitem” type=“button”
+          - svg
+          - “{{m.label}}”
 - if `{{attachments}}`
   - each `{{pictures}}` as `i`
     - button aria-label=“Open {{i}}” type=“button”
@@ -148,6 +175,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy”
 - “Shortcuts”
 - “Undo and redo keep ⌘Z and ⇧⌘Z in every app.”
+- “Where is the list of shortcuts?”
+- “The list is in”
+- “/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md”
+- “. Send it together with”
+- “shortcuts.png”
+- “from the same folder.”
+- “The app reads its own from”
+- “apps/desktop/src/menus.ts:42”
+- “, where split left is”
+- “cmd+d”
+- “now.”
+- “shortcuts-by-platform.md actions”
 - “Open {{i}}”
 - “The shortcuts are cut off here, in light and in dark. It comes from”
 - “keymap-settings.tsx”
@@ -167,6 +206,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M2.062 12.348a1 1 0 0 1 0-.696 10.750 10.750 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.750 10.750 0 0 1-19.876 0M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
+- “M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6”
+- “m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2”
+- “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
+- “Peek”
+- “Open in default app”
+- “Reveal in Finder”
+- “Copy path”
 - “export const”
 - “keymap = {”
 - “"cmd+d"”

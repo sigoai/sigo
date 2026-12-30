@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:651483c82ad92441`
+- Source hash: `sha256:b5c2c5e4ec03e513`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 720 × 720
@@ -208,8 +208,9 @@ Only semantic elements, control flow (if / each) and component references are ke
   - section aria-label=“Working”
     - each `{{side}}` as `b`
       - button aria-expanded=“{{b.open}}” type=“button”
+        - if `{{b.runs}}`
         - “{{b.name}}”
-        - if `{{b.now}}` “{{b.now}}”
+        - if `{{b.count}}` “{{b.count}}”
         - svg
       - each `{{b.items}}` as `i`
         - if `{{i.done}}`
@@ -304,6 +305,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - ““also run the tests on Android””
 - “Send mine instead”
 - “Edit that text”
+- “Plan”
 - “Running the full check”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”

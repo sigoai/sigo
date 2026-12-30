@@ -416,3 +416,178 @@ async fn main_is_selected_by_scope_even_when_an_outside_conversation_has_the_bot
     );
     store.close().await;
 }
+
+#[test]
+fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
+    let mut sample = Sample::new();
+    let db = &mut sample.db;
+    let previous = SchemaPlan {
+        namespace: "bots",
+        migrations: &schema_plan().migrations[..37],
+    };
+    rehearse_and_apply(&sample.path, db, &previous).unwrap();
+    db.execute_batch(r#"
+        INSERT INTO bot_conversations (id,bot_id,kind,access_level,read_seq,title,source_label,last_activity_at)
+            VALUES ('room','aa','outside','read',7,'#eng','Telegram',5);
+        INSERT INTO bot_conversations (id,bot_id,kind,scope,routine_context,webhook_verified,last_message_seq)
+            VALUES ('hit','aa','owner','routine','{"routineId":"r1"}',1,2);
+        INSERT INTO bot_conversation_items (bot_id,conversation_id,seq,id,kind,payload_json,created_at)
+            VALUES ('aa','hit',2,'hit-item','assistant_message','{}',6);
+        INSERT INTO bot_proposal_lines (card_id,position,kind) VALUES ('q',1,'asked');
+        -- One that waits for its message comes first, so that the order of arrival is no order of ids.
+        INSERT INTO bot_attachments (id,bot_id,conversation_id,item_id,position,name,media_type,size,
+                sha256,width,height,bytes,removed_reason,stored_size,created_at)
+            VALUES ('z','aa','room',NULL,NULL,'log.txt','application/octet-stream',4,
+                    printf('%064d',1),NULL,NULL,'kept',NULL,4,9),
+                ('b','aa','hit','hit-item',0,'shot.png','image/png',7,
+                    printf('%064d',2),9,7,'kept',NULL,21,7),
+                ('a','aa','aa',(SELECT id FROM bot_conversation_items WHERE conversation_id = 'aa' LIMIT 1),0,
+                    'old.png','image/png',7,printf('%064d',3),9,7,'removed','by_owner',0,3);
+        INSERT INTO bot_task_attachments (task_id,position,attachment_id,name) VALUES ('t',0,'b','shot.png');
+        INSERT INTO bot_cli_sessions (adapter,cli_session_id,conversation_id,used_at)
+            VALUES ('codex-app-server','s','hit',8);
+        UPDATE bot_turn_messages SET attachment_ids = '["a"]', skipped_attachments = '[{"name":"x"}]';
+    "#).unwrap();
+    let conversations = "SELECT id, bot_id, kind, access_level, last_message_preview,
+        last_message_seq, read_seq, title, source_label, ended, scope, routine_context,
+        webhook_verified FROM bot_conversations ORDER BY id";
+    let tables = [
+        TABLES,
+        &[
+            ("bot_proposal_lines", "card_id, position"),
+            ("bot_task_proposals", "task_id"),
+            // Of the migration before this one, with their order of arrival.
+            ("bot_attachments", "rowid"),
+            ("bot_task_attachments", "task_id, position"),
+            ("bot_cli_sessions", "cli_session_id"),
+        ],
+    ]
+    .concat();
+    let before: Vec<_> = tables
+        .iter()
+        .map(|(name, order)| rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")))
+        .collect();
+    let kept = rows(db, conversations);
+    let turn_order = rows(db, "SELECT id FROM bot_turns ORDER BY rowid");
+
+    assert!(rehearse_bots(&sample.path).unwrap().is_none());
+
+    assert_eq!(rows(db, conversations), kept);
+    for ((name, order), expected) in tables.iter().zip(before) {
+        assert_eq!(
+            rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")),
+            expected,
+            "{name}"
+        );
+    }
+    assert_eq!(
+        rows(db, "SELECT id FROM bot_turns ORDER BY rowid"),
+        turn_order
+    );
+    // An Attachment still belongs to its conversation, and goes with it.
+    db.execute_batch("SAVEPOINT s; DELETE FROM bot_conversations WHERE id = 'hit';")
+        .unwrap();
+    assert_eq!(
+        rows(db, "SELECT id FROM bot_attachments ORDER BY rowid"),
+        [vec![Value::Text("z".into())], vec![Value::Text("a".into())]]
+    );
+    db.execute_batch("ROLLBACK TO s; RELEASE s;").unwrap();
+    // Every Bot still has exactly one Main, with the messages it had and its read position.
+    assert_eq!(
+        rows(
+            db,
+            "SELECT bot_id, COUNT(*), MAX(last_message_seq), MAX(read_seq)
+             FROM bot_conversations WHERE scope = 'main' GROUP BY bot_id ORDER BY bot_id"
+        ),
+        vec![
+            vec![
+                Value::Text("aa".into()),
+                Value::Integer(1),
+                Value::Integer(9),
+                Value::Integer(4)
+            ],
+            vec![
+                Value::Text("bb".into()),
+                Value::Integer(1),
+                Value::Integer(4),
+                Value::Integer(4)
+            ],
+            vec![
+                Value::Text("cc".into()),
+                Value::Integer(1),
+                Value::Integer(0),
+                Value::Integer(0)
+            ],
+        ]
+    );
+    assert_eq!(
+        rows(
+            db,
+            "SELECT COUNT(*) FROM bot_conversation_items i JOIN bot_conversations c
+             ON c.id = i.conversation_id WHERE c.scope = 'main' AND c.bot_id = 'aa'"
+        ),
+        vec![vec![Value::Integer(2)]]
+    );
+    // No conversation is a Side conversation, archived or titled by the upgrade. An owner
+    // conversation gets the time of its last message; an Outside conversation keeps its own.
+    assert_eq!(
+        rows(
+            db,
+            "SELECT id, last_activity_at, title_source, archived_at, opened_by_operation
+             FROM bot_conversations ORDER BY id"
+        ),
+        [("aa", 3), ("bb", 2), ("cc", 0), ("hit", 6), ("room", 5)]
+            .into_iter()
+            .map(|(id, at)| vec![
+                Value::Text(id.into()),
+                Value::Integer(at),
+                Value::Null,
+                Value::Null,
+                Value::Null
+            ])
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        rows(db, "PRAGMA foreign_key_check"),
+        Vec::<Vec<Value>>::new()
+    );
+
+    db.execute(
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+         VALUES ('side','aa','owner','side','Plan the week','first_words','op-side')",
+        [],
+    )
+    .unwrap();
+    for sql in [
+        // A Side conversation has a title with a known source and the operation that created it.
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope) VALUES ('s2','aa','owner','side')",
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+            VALUES ('s3','aa','owner','side','','first_words','op3')",
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+            VALUES ('s4','aa','owner','side','T','model','op4')",
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source)
+            VALUES ('s5','aa','owner','side','T','owner')",
+        // One operation creates one conversation at most.
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+            VALUES ('s6','aa','owner','side','T','first_words','op-side')",
+        // Only a Side conversation is archived or carries those columns.
+        "UPDATE bot_conversations SET archived_at = 1 WHERE id = 'aa'",
+        "UPDATE bot_conversations SET title_source = 'owner', title = 'T' WHERE id = 'aa'",
+        "UPDATE bot_conversations SET opened_by_operation = 'op' WHERE id = 'hit'",
+        "UPDATE bot_conversations SET scope = 'other' WHERE id = 'side'",
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope) VALUES ('second','aa','owner','main')",
+    ] {
+        assert_eq!(
+            db.execute(sql, []).unwrap_err().sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ConstraintViolation),
+            "{sql}"
+        );
+    }
+    db.execute(
+        "UPDATE bot_conversations SET archived_at = 9 WHERE id = 'side'",
+        [],
+    )
+    .unwrap();
+    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 38", []).unwrap();
+    assert!(rehearse_bots(&sample.path).unwrap().is_some());
+}

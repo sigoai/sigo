@@ -7,8 +7,12 @@ mod connections;
 mod helpers;
 mod machine;
 mod outside;
+mod reading;
 mod recovery;
 mod routine;
+mod side;
+mod side_changes;
+mod slots;
 mod tools;
 mod turns;
 mod types;
@@ -17,6 +21,10 @@ pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
 pub(crate) use machine::load_conversation_state_conn;
 pub(super) use outside::outside_reply;
+pub(crate) use reading::ConversationPart;
+pub(crate) use side::TITLE_CHARS;
+pub(crate) use side::list_conn as owner_conversations_conn;
+pub use side_changes::{DeletedSide, NotSide, OwnerChange};
 pub(super) use turns::insert_quiet_turn_tx;
 pub(crate) use turns::{UnansweredMessage, context_tainted_conn};
 pub use types::*;
@@ -92,5 +100,9 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
     out
 }
 
+#[cfg(test)]
+mod side_tests;
+#[cfg(test)]
+mod slots_tests;
 #[cfg(test)]
 mod tests;

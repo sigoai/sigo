@@ -29,6 +29,8 @@ pub(crate) struct Transcript<'a> {
     /// What subagents did, by the call that started them.
     pub nested: &'a HashMap<sigo_types::id::ProviderToolId, &'a [Entry]>,
     pub seed: &'a Seed,
+    /// The newest plan of an agent whose transcript has none.
+    pub plan: Option<&'a PlanEntry>,
     /// The agent works or waits for an answer, so the last turn goes on.
     pub live: bool,
     pub agent_name: &'a str,
@@ -355,6 +357,10 @@ pub(crate) fn fold(transcript: &Transcript<'_>) -> Folded {
         })
     ) && turn.steps.is_empty();
     out.open_turn = !closed && !replied;
+    if let Some(change) = transcript.plan {
+        let turn_began = entries.get(last_turn).map_or(0, Entry::at_ms);
+        plan.apply(change, words::at_ms(change.at.as_deref()) >= turn_began);
+    }
     end_turn(&mut out, &mut turn, !transcript.live);
 
     out.asked = transcript
@@ -937,6 +943,7 @@ mod tests {
             entries,
             nested: &HashMap::new(),
             seed: &Seed::default(),
+            plan: None,
             live,
             agent_name: "Claude Code",
             started_at: 0,
@@ -1174,6 +1181,39 @@ mod tests {
         entries.push(plan("3", &[Completed, Completed, Completed]));
         assert_eq!(folded(&entries, true).tasks.unwrap().line, "3 of 3 done");
         assert_eq!(folded(&entries, false).tasks, None);
+    }
+
+    #[test]
+    fn a_plan_from_outside_the_transcript_belongs_to_the_turn_it_was_made_in() {
+        let entries = [you("1", "Plan it", 10), you("2", "Something else", 30)];
+        let line = |status, made| {
+            let plan = PlanEntry {
+                replace: true,
+                tasks: vec![PlanTask {
+                    key: "1".into(),
+                    text: Some("Read".into()),
+                    status,
+                    ..Default::default()
+                }],
+                at: at(made),
+                ..Default::default()
+            };
+            let folded = fold(&Transcript {
+                entries: &entries,
+                nested: &HashMap::new(),
+                seed: &Seed::default(),
+                plan: Some(&plan),
+                live: true,
+                agent_name: "Codex",
+                started_at: 0,
+            });
+            folded.tasks.map(|tasks| tasks.line)
+        };
+        assert_eq!(
+            line(PlanTaskStatus::Completed, 40).as_deref(),
+            Some("1 of 1 done")
+        );
+        assert_eq!(line(PlanTaskStatus::Completed, 20), None);
     }
 
     #[test]

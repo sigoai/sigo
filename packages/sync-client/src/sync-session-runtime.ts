@@ -61,10 +61,11 @@ export interface SyncSessionRuntime {
   role: SyncRole | null;
   pendingCount: number;
   leader: boolean;
-  activeSocket: SyncWebSocket | null;
-  activeRpcClient: SyncRpcClient | null;
-  /** Aborted and replaced when the network drops, so nothing keeps waiting for the dead socket. */
-  networkLoss: AbortController;
+  /** One owner from the start of the handshake through the last RPC on this socket. */
+  connection:
+    | { controller: AbortController; socket: null; client: null }
+    | { controller: AbortController; socket: SyncWebSocket; client: SyncRpcClient }
+    | null;
   closed: boolean;
   revoked: boolean;
   /**
@@ -75,7 +76,6 @@ export interface SyncSessionRuntime {
   reconnectAttempt: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   retryDrainTimer: ReturnType<typeof setTimeout> | null;
-  connecting: boolean;
   draining: boolean;
   drainRequested: boolean;
 
@@ -164,16 +164,13 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     role: null,
     pendingCount: 0,
     leader: true,
-    activeSocket: null,
-    activeRpcClient: null,
-    networkLoss: new AbortController(),
+    connection: null,
     closed: false,
     revoked: false,
     halt: null,
     reconnectAttempt: 0,
     reconnectTimer: null,
     retryDrainTimer: null,
-    connecting: false,
     draining: false,
     drainRequested: false,
     snapshotBuffer: null,

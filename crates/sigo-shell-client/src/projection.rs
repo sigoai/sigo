@@ -454,6 +454,33 @@ mod scratch_palette_projection_tests {
     }
 
     #[test]
+    fn a_late_heartbeat_does_not_recreate_a_removed_computer() {
+        let projection = WorkbenchProjection::new();
+        let id = "env-local".parse().unwrap();
+        projection.set_directory(
+            &id,
+            EnvironmentDirectoryInfo {
+                environment_id: id.clone(),
+                name: "Mac".into(),
+                freshness: DirectoryFreshnessKind::Fresh,
+                core_status: None,
+                cores: vec![],
+            },
+        );
+        projection.remove_computer(&id);
+        projection.apply_directory_event(
+            &id,
+            EnvironmentStreamEvent::Heartbeat {
+                revision: 1,
+                generation: 1,
+                at_ms: 1,
+                superseded: false,
+            },
+        );
+        assert_eq!(projection.palette_index().computers, Vec::new());
+    }
+
+    #[test]
     fn palette_terminal_list_excludes_scratch_terminals() {
         let proj = WorkbenchProjection::new();
         proj.set_directory(

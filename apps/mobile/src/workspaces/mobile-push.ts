@@ -6,6 +6,7 @@ import { lazy, createElement, Suspense, useState } from "react";
 import type { PushInbox } from "../app-signals.ts";
 import { prewarmMobileNotification } from "../environment/relay.ts";
 import type { InboxVerification } from "../inbox/use-inbox-verification.ts";
+import { openBotConversation } from "../mobile-navigation-bots.ts";
 import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
 import type { TaskTarget } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
@@ -47,12 +48,16 @@ export function openMobilePush(
   const computer = bot?.environmentId ?? environmentId;
   if (computer) prewarmMobileNotification(pushService, computer);
   if (bot) {
+    const { conversationId } = bot;
+    const input = {
+      ref: { environmentId: bot.environmentId, botId: bot.botId },
+      name: bot.botName,
+      ...(bot.category !== "pairing" && { decision: bot.cardId }),
+    };
     deps.setNav((current) =>
-      openBotFromPush(current, {
-        ref: { environmentId: bot.environmentId, botId: bot.botId },
-        name: bot.botName,
-        ...(bot.category !== "pairing" && { decision: bot.cardId }),
-      }),
+      conversationId === undefined
+        ? openBotFromPush(current, input)
+        : openBotConversation(current, { ...input, conversation: conversationId }),
     );
     deps.dismissDetailOverlays();
     return;

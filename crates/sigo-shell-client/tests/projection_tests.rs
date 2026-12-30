@@ -615,6 +615,26 @@ fn an_offline_target_keeps_its_last_known_spaces() {
     );
     projection.apply_directory_event(&"env-mac".parse().unwrap(), status(Vec::new()));
     assert_eq!(listed_spaces(&projection), ["mac/sigo-"]);
+
+    let env = "env-mac".parse().unwrap();
+    projection.apply_directory_event(
+        &env,
+        EnvironmentStreamEvent::Delta {
+            revision: 2,
+            generation: 1,
+            core_id: "mac".parse().unwrap(),
+            upserts: Vec::new(),
+            removes: Vec::new(),
+            core: None,
+            remove_core: true,
+            freshness: DirectoryFreshnessKind::Fresh,
+        },
+    );
+    assert_eq!(
+        projection.reachable_cores(&env),
+        std::collections::BTreeSet::new()
+    );
+    assert_eq!(listed_spaces(&projection), Vec::<String>::new());
 }
 
 #[test]

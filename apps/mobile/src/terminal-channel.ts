@@ -1,4 +1,5 @@
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { untilAborted } from "@sigo/relay/channel-client";
 import { MountUplink } from "@sigo/terminals/client";
 import {
   createClientInstanceId,
@@ -158,7 +159,7 @@ export async function openTerminalChannel(
   const tunnel = await openObserveTunnel(environment, signal);
   const reader = new TerminalRecordReader(decodeDownstreamRecord);
   const body = tunnel.body[Symbol.asyncIterator]();
-  let closed = false;
+  const lifetime = new AbortController();
   let nextPasteId = 1;
   /** Single write (input or one image): chunks acknowledged individually; input resolves after the last chunk is written, image awaits paste result. */
   interface Sending {
@@ -172,45 +173,59 @@ export async function openTerminalChannel(
   const pastes = new Map<number, Deferred<PasteResult>>();
 
   function close() {
-    if (closed) return;
-    closed = true;
-    tunnel.close();
+    if (lifetime.signal.aborted) return;
+    const reason = new ChannelClosed();
+    lifetime.abort(reason);
+    signal.removeEventListener("abort", close);
+    uplink.abandonTake();
     for (const pending of [
       ...takes.values(),
       ...pastes.values(),
       ...uplink.takeInflight().map((sending) => sending.pending),
     ])
-      pending.reject(new ChannelClosed());
+      pending.reject(reason);
     takes.clear();
     pastes.clear();
+    tunnel.close();
   }
 
   function sending(records: UpstreamRecord[], token: Sending) {
     token.remaining = records.length;
     return send(...records);
   }
+  if (signal.aborted) {
+    close();
+    signal.throwIfAborted();
+  }
   signal.addEventListener("abort", close, { once: true });
 
-  function send(...records: UpstreamRecord[]) {
-    if (closed) return Promise.reject(new ChannelClosed());
-    const parts = records.map(encodeTerminalRecord);
-    const message = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-    let offset = 0;
-    for (const part of parts) {
-      message.set(part, offset);
-      offset += part.length;
-    }
-    return tunnel.send(message).catch((error: unknown) => {
+  async function send(...records: UpstreamRecord[]) {
+    lifetime.signal.throwIfAborted();
+    try {
+      const parts = records.map(encodeTerminalRecord);
+      const message = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
+      let offset = 0;
+      for (const part of parts) {
+        message.set(part, offset);
+        offset += part.length;
+      }
+      // A disconnected write can still be waiting for transport capacity.
+      await untilAborted(tunnel.send(message), lifetime.signal);
+    } catch (error) {
       close();
       throw error;
-    });
+    }
   }
 
   /** Read the next batch of records from the tunnel on demand; returns undefined when the tunnel ends. */
   const buffered: DownstreamRecord[] = [];
   async function nextRecord(): Promise<DownstreamRecord | undefined> {
     while (!buffered.length) {
-      const chunk = await body.next();
+      const chunk = await untilAborted(body.next(), lifetime.signal).catch((error: unknown) => {
+        if (!lifetime.signal.aborted) throw error;
+        return undefined;
+      });
+      if (!chunk) return undefined;
       if (chunk.done) {
         reader.finish();
         return undefined;
@@ -277,6 +292,13 @@ export async function openTerminalChannel(
               takes.delete(answer.takeId);
               if (answer.take === "taken") pending.resolve(control);
               else pending.reject(new TakeRefused(answer.take));
+              // MountUplink retires earlier take IDs once the newest one is answered.
+              // Their late control records can still update presence, but cannot settle a take.
+              if (answer.latest) {
+                for (const earlier of takes.values())
+                  earlier.reject(new TakeRefused("unavailable"));
+                takes.clear();
+              }
             }
             yield { kind: "control", ...control };
             break;
@@ -309,6 +331,7 @@ export async function openTerminalChannel(
   return {
     events: events(),
     async take(grid, resume) {
+      if (lifetime.signal.aborted) throw new ChannelClosed();
       const record = uplink.take(grid);
       const pending = deferred<ChannelControl>();
       if (record.kind === "take") takes.set(record.takeId, pending);
@@ -317,6 +340,7 @@ export async function openTerminalChannel(
       return pending.promise;
     },
     async input(epoch, bytes) {
+      if (lifetime.signal.aborted) throw new ChannelClosed();
       const chunks = bytes instanceof Uint8Array ? [bytes] : bytes;
       if (!chunks.some((chunk) => chunk.length)) return;
       const input: Sending = { pending: deferred<void>(), remaining: 0 };
@@ -338,10 +362,12 @@ export async function openTerminalChannel(
       });
     },
     setVisible(next) {
-      if (!closed)
+      if (!lifetime.signal.aborted)
         send({ kind: "visibility", mountId: MOUNT_ID, visible: next }).catch(() => undefined);
     },
     async pasteImage(epoch, image, pasteSignal) {
+      if (lifetime.signal.aborted) throw new ChannelClosed();
+      pasteSignal.throwIfAborted();
       const pasteId = nextPasteId++;
       const pending = deferred<PasteResult>();
       pastes.set(pasteId, pending);
@@ -359,7 +385,10 @@ export async function openTerminalChannel(
         chunks.remaining = records.length;
         for (let sent = 0; sent < records.length; sent += IMAGE_RECORDS_PER_MESSAGE) {
           pasteSignal.throwIfAborted();
-          await send(...records.slice(sent, sent + IMAGE_RECORDS_PER_MESSAGE));
+          await untilAborted(
+            send(...records.slice(sent, sent + IMAGE_RECORDS_PER_MESSAGE)),
+            pasteSignal,
+          );
         }
         return await pending.promise;
       } finally {

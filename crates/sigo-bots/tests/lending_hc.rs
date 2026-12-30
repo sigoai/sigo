@@ -500,6 +500,7 @@ impl Office {
             text: text.to_owned(),
             operation_id: format!("op-{text}"),
             untrusted_source: String::new(),
+            opens_conversation: false,
             attachment_ids: Vec::new(),
         };
         let sent = self.client.send_bot_message(&request, options()).await;
@@ -622,6 +623,7 @@ fn a_lent_agent_is_told_where_the_files_of_its_task_are() {
                 operation_id: "op".to_owned(),
                 untrusted_source: String::new(),
                 attachment_ids: vec![id.clone()],
+                opens_conversation: false,
             };
             let sent = office.client.send_bot_message(&message, options()).await;
             sent.unwrap();

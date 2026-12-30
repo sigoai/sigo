@@ -1392,6 +1392,13 @@
       "w": 1440,
       "x": 59800,
       "y": 0
+    },
+    "IOSBotNew.dc.html": {
+      "x": 6110,
+      "y": 2464,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · New Bot"
     }
   },
   "createdOnFiles": {
@@ -1553,6 +1560,7 @@
     "DeskBotNew.dc.html",
     "DeskPlanUsage.dc.html",
     "IOSBotsList.dc.html",
+    "IOSBotNew.dc.html",
     "IOSBotChat.dc.html",
     "IOSConnectors.dc.html",
     "DeskTaskDetail.dc.html",

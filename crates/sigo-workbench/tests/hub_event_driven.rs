@@ -103,6 +103,15 @@ fn mock_core(
     socket: PathBuf,
     machine_states: &'static [&'static str],
 ) -> tokio::task::JoinHandle<()> {
+    mock_core_with_titles(socket, machine_states, &[], Arc::default())
+}
+
+fn mock_core_with_titles(
+    socket: PathBuf,
+    machine_states: &'static [&'static str],
+    titles: &'static [&'static str],
+    gets: Arc<AtomicUsize>,
+) -> tokio::task::JoinHandle<()> {
     let reads = Arc::new(AtomicUsize::new(0));
     tokio::spawn(async move {
         let listener = UnixListener::bind(&socket).unwrap();
@@ -111,6 +120,7 @@ fn mock_core(
                 break;
             };
             let reads = Arc::clone(&reads);
+            let gets = Arc::clone(&gets);
             tokio::spawn(async move {
                 let (reader, mut writer) = stream.into_split();
                 let mut lines = BufReader::new(reader).lines();
@@ -146,7 +156,10 @@ fn mock_core(
                                 .collect();
                             serde_json::json!({ "machines": machines })
                         }
-                        "terminal.get" => claude_terminal(Some("claude-code")),
+                        "terminal.get" => {
+                            gets.fetch_add(1, Ordering::SeqCst);
+                            claude_terminal(Some("claude-code"))
+                        }
                         "events.subscribe" => {
                             serde_json::json!({ "seq": 1, "terminals": [claude_terminal(None)] })
                         }
@@ -172,6 +185,16 @@ fn mock_core(
                         let _ = writer
                             .write_all(format!("{beat}\n{status}\n").as_bytes())
                             .await;
+                        for (index, title) in titles.iter().enumerate() {
+                            let frame = serde_json::json!({
+                                "jsonrpc": "2.0", "method": "event",
+                                "params": {
+                                    "seq": index + 3, "terminal": "t1", "type": "title",
+                                    "data": { "title": title },
+                                },
+                            });
+                            let _ = writer.write_all(format!("{frame}\n").as_bytes()).await;
+                        }
                     }
                 }
             });
@@ -320,13 +343,17 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
     let _ = std::fs::remove_dir_all(&watched);
 }
 
-/// Waits until what a new subscriber of a hub on `mock_core` hears contains `expected`.
-async fn hears(machine_states: &'static [&'static str], expected: &str) {
+async fn with_core(
+    machine_states: &'static [&'static str],
+    titles: &'static [&'static str],
+    check: impl AsyncFnOnce(&EnvironmentProjectionHub, &TerminalStreams, &AtomicUsize),
+) {
+    let gets = Arc::new(AtomicUsize::new(0));
     let state_dir = temp_root("hub-hears-state");
     let watched = PathBuf::from(format!("/tmp/sigo-hub-hears-{}", Uuid::new_v4().simple()));
     std::fs::create_dir_all(&watched).unwrap();
     let socket = watched.join("core.sock");
-    let server = mock_core(socket.clone(), machine_states);
+    let server = mock_core_with_titles(socket.clone(), machine_states, titles, Arc::clone(&gets));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     while !socket.exists() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -347,24 +374,31 @@ async fn hears(machine_states: &'static [&'static str], expected: &str) {
         &tokio_util::sync::CancellationToken::new(),
     );
 
-    let (snapshot, _, _, mut updates) = hub
-        .subscribe_with_resume(&streams, &"env-test".parse().unwrap(), None)
-        .await
-        .expect("snapshot");
-    let mut heard = format!("{snapshot:?}");
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while !heard.contains(expected) {
-            heard = format!("{:?}", updates.recv().await.unwrap());
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("never heard {expected}; the last update was {heard}"));
-
+    check(&hub, &streams, &gets).await;
     hub.stop().await;
     streams.close_all().await;
     server.abort();
     let _ = std::fs::remove_dir_all(&state_dir);
     let _ = std::fs::remove_dir_all(&watched);
+}
+
+/// Waits until what a new subscriber of a hub on `mock_core` hears contains `expected`.
+async fn hears(machine_states: &'static [&'static str], expected: &str) {
+    with_core(machine_states, &[], async |hub, streams, _| {
+        let (snapshot, _, _, mut updates) = hub
+            .subscribe_with_resume(streams, &"env-test".parse().unwrap(), None)
+            .await
+            .expect("snapshot");
+        let mut heard = format!("{snapshot:?}");
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !heard.contains(expected) {
+                heard = format!("{:?}", updates.recv().await.unwrap());
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("never heard {expected}; the last update was {heard}"));
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -431,4 +465,47 @@ async fn a_core_that_answers_after_its_files_changed_is_found() {
         matches!(found, Ok(Some(_))),
         "the core that answers now is found"
     );
+}
+
+#[tokio::test]
+async fn spinner_frames_do_not_wake_inbox_or_advance_the_directory() {
+    use sigo_workbench::SharedCoreFeedEvent;
+
+    let titles = &[
+        "\u{280b} Claude Code",
+        "\u{2819} Claude Code",
+        "Build",
+        "\u{280b} Build",
+        "Build \u{2819}",
+        "Build",
+        "[ ! ] Action Required",
+        "[ . ] Action Required",
+        "Deploy",
+    ];
+    with_core(&[], titles, async |hub, streams, gets| {
+        let env = "env-test".parse::<sigo_types::id::EnvironmentId>().unwrap();
+        let mut feed = hub.subscribe_core_feed(streams, env.clone()).await;
+        let sequences = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut seen = Vec::new();
+            loop {
+                if let Some(SharedCoreFeedEvent::Event { seq, .. }) = feed.recv().await {
+                    seen.push(seq);
+                    if seq == 11 {
+                        return seen;
+                    }
+                }
+            }
+        })
+        .await
+        .unwrap();
+        let (_, revision, _, _) = hub
+            .subscribe_with_resume(streams, &env, None)
+            .await
+            .unwrap();
+        // The status and three distinct titles follow the initial snapshot.
+        assert_eq!(sequences, [2, 5, 9, 11]);
+        assert_eq!(gets.load(Ordering::SeqCst), 1, "only status needs a read");
+        assert_eq!(revision, 5);
+    })
+    .await;
 }

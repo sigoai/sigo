@@ -7,6 +7,8 @@ import type {
   BotMessageInput,
   BotSummary,
 } from "@sigo/bots/contract";
+import type { OwnerConversation } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
@@ -32,13 +34,16 @@ interface UseBotChatHandlersOptions {
   readonly environmentId: string;
   readonly bot: BotSummary | undefined;
   readonly isPaused: boolean;
+  /** The turn of the conversation that is open. */
   readonly activeTurn: BotChatController["view"]["activeTurn"];
   readonly conversation: BotChatController;
+  /** Sends and stops in the conversation that is open. */
+  readonly owner: Pick<OwnerConversation, "send" | "stop">;
   readonly routines: BotChatRoutines;
   readonly navigate: ReturnType<typeof useNavigate>;
   readonly timelineRef: { readonly current: BotTimelineHandle | null };
-  readonly composerRef: { readonly current: HTMLTextAreaElement | null };
-  readonly setComposerDraft: (value: string) => void;
+  /** Writes the draft of the conversation that is open now, also after the owner went to another. */
+  readonly setComposerDraft: (next: string | ((current: string) => string)) => void;
   readonly setClaimedWebhookUrl: (
     value: { readonly title: string; readonly url: string; readonly copied: boolean } | null,
   ) => void;
@@ -68,23 +73,23 @@ export function useBotChatHandlers({
   isPaused,
   activeTurn,
   conversation,
+  owner,
   routines,
   navigate,
   timelineRef,
-  composerRef,
   setComposerDraft,
   setClaimedWebhookUrl,
 }: UseBotChatHandlersOptions): BotChatHandlers {
   function handleStop() {
-    if (!activeTurn || conversation.stopTurn.isPending) return;
-    conversation.stopTurn.mutate(activeTurn.turnId, {
+    if (!activeTurn || owner.stop.isPending) return;
+    owner.stop.mutate(activeTurn.turnId, {
       onError: (error) => toast.error(error.message),
     });
   }
 
-  /** Words that did not arrive go back to the field, unless something else was written there since. */
+  /** Words that did not arrive go back to where they were written, unless something else stands there since. */
   function giveBack(text: string | undefined) {
-    if (text && !composerRef.current?.value.trim()) setComposerDraft(text);
+    if (text) setComposerDraft((current) => withTextBack(current, text));
   }
 
   function handleReplyCard(cardId: string, text: string) {
@@ -100,7 +105,8 @@ export function useBotChatHandlers({
   }
 
   function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
-    return messageOutcome(conversation.sendMessage.mutateAsync(message), (error) => {
+    // Callbacks of `mutate` are dropped once another conversation is open. The promise is not.
+    return messageOutcome(owner.send.mutateAsync(message), (error) => {
       giveBack(message.text);
       // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
       if (!isModelNotReady(error)) toast.error("Not sent. Try again.");

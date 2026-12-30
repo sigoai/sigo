@@ -3,14 +3,16 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   answerDecisionCard,
   createBot,
-  mergeBotItems,
   openLivePreview,
   replyDecisionCard,
   wakeLivePreview,
   type BotConversationRead,
   type BotConversationStore,
 } from "../client.ts";
-import type { BotConversationViewState } from "../client/conversation-reducer.ts";
+import {
+  addBotConversationItems,
+  type BotConversationsState,
+} from "../client/conversation-reducer.ts";
 import type {
   AnswerDecisionCardRequest,
   AnswerDecisionCardResponse,
@@ -22,8 +24,9 @@ import type {
   ReplyDecisionCardRequest,
 } from "../contract.ts";
 import {
-  asBotResponse,
+  asBotRead,
   botMutationScope,
+  botReadState,
   openBotConversations,
   patchBotCatalog,
 } from "./bot-cache.ts";
@@ -61,10 +64,9 @@ function upsertBotEntry<T extends { readonly id: string }>(
     : [...entries, entry];
 }
 
-export function applyDecisionResult(
-  state: BotConversationViewState,
-  response: AnswerDecisionCardResponse,
-): BotConversationViewState {
+export function applyDecisionResult<
+  State extends Pick<BotConversationsState, "bot" | "decisionCards">,
+>(state: State, response: AnswerDecisionCardResponse): State {
   const card = response.card;
   if (!card) return state;
   const existing = state.decisionCards.find((entry) => entry.id === card.id);
@@ -83,17 +85,15 @@ export function newerBot(current: BotSummary | undefined, next: BotSummary): Bot
   return current && current.updatedAt > next.updatedAt ? current : next;
 }
 
+/** The message goes to the conversation that it names. */
 export function addBotMessage(
-  state: BotConversationViewState,
+  state: BotConversationsState,
   response: { readonly bot: BotSummary; readonly userItem: BotConversationItem },
-): BotConversationViewState {
-  if (response.userItem.conversationId !== response.bot.ownerConversationId) return state;
+): BotConversationsState {
+  const { userItem } = response;
   return {
-    ...state,
+    ...addBotConversationItems(state, userItem.conversationId, [userItem]),
     bot: newerBot(state.bot, response.bot),
-    items: state.items.some((item) => item.seq === response.userItem.seq)
-      ? state.items
-      : mergeBotItems([response.userItem], state.items),
   };
 }
 
@@ -101,7 +101,7 @@ export function applyBotWrite(
   client: QueryClient,
   environmentKey: string,
   botId: string,
-  patch: (view: BotConversationViewState) => BotConversationViewState,
+  patch: (state: BotConversationsState) => BotConversationsState,
   conversation?: BotConversationStore,
 ): void {
   const views = new Set(openBotConversations(client, environmentKey, botId));
@@ -109,12 +109,7 @@ export function applyBotWrite(
   for (const view of views) view.patch(patch);
   client.setQueryData<BotConversationRead>(
     [...botQueryKeys.detail(environmentKey, botId), "live"],
-    (read) => {
-      const current = read?.source === "live" ? read.conversation : undefined;
-      const updated = current && patch({ ...current, deleted: false });
-      const response = updated && asBotResponse(updated);
-      return response ? { source: "live", conversation: response } : read;
-    },
+    (read) => (read?.source === "live" && asBotRead(patch(botReadState(read)))) || read,
   );
 }
 
@@ -135,7 +130,7 @@ export function botActions(
   const { rpc, environmentKey, mutationSignal } = target;
   const current = botMutationScope(client, environmentKey);
   const write = (
-    patch: (view: BotConversationViewState) => BotConversationViewState,
+    patch: (state: BotConversationsState) => BotConversationsState,
     bot?: BotSummary,
   ) => {
     if (!current()) return;
@@ -199,11 +194,13 @@ export async function createBotOnEnvironment(
     {
       source: "live",
       conversation: {
-        ...created,
+        bot: created.bot,
+        documents: created.documents,
         outsideConversations: [],
         decisionCards: [],
-        activeTurn: null,
+        ...(created.modelReadiness !== undefined && { modelReadiness: created.modelReadiness }),
       },
+      main: { items: created.items, activeTurn: null },
     },
   );
   patchBotCatalog(client, target.environmentKey, created.bot);

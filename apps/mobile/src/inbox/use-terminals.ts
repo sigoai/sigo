@@ -45,6 +45,7 @@ export function useTerminals({
   waitingCount,
   notifications,
   readAt,
+  followed,
   now,
 }: {
   readonly inboxes: readonly ComputerInbox[];
@@ -55,6 +56,8 @@ export function useTerminals({
   readonly notifications: readonly AccountNotification[];
   /** When the list of computers was last read; 0 when it never was. */
   readonly readAt: number;
+  /** The computers that the phone connects to by itself. The others keep what they showed last. */
+  readonly followed: ReadonlySet<string>;
   readonly now: number;
 }) {
   const { chosen: wanted, front } = useStore(terminalsSpaceStore, (state) => state);
@@ -133,6 +136,20 @@ export function useTerminals({
     !still &&
     !locked &&
     ((!computersState.loaded && !computersState.failed && inboxes.length === 0) || asking);
+  /** What is shown is from the last time until these have answered. */
+  const updating =
+    hasRows && !still
+      ? inboxes
+          .filter(
+            (inbox) =>
+              reachOf(inbox) === "connecting" &&
+              !inbox.refused &&
+              followed.has(inbox.computer.id) &&
+              !accessNote(reads[inbox.computer.id]?.kind) &&
+              (!chosen || chosen.environmentId === inbox.computer.id),
+          )
+          .map(({ computer }) => computer.name)
+      : [];
   return {
     view,
     groups,
@@ -153,6 +170,7 @@ export function useTerminals({
     waitsElsewhere: chosen !== undefined && (waiting(all) > waiting(view) || others > 0),
     hasRows,
     loading,
+    updating,
     /** Every computer that has not answered is out of reach. */
     unreachable: inboxes.some((inbox) => !inbox.refused && reachOf(inbox) === "away"),
   };

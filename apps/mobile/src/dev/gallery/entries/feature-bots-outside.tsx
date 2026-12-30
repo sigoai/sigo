@@ -1,4 +1,4 @@
-import type { OutsideConversation, OutsideTranscript } from "@sigo/bots/contract";
+import type { BotConversationTranscript, OutsideConversation } from "@sigo/bots/contract";
 import { View } from "react-native";
 
 import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
@@ -48,7 +48,7 @@ const outside = {
   working: false,
 };
 const item = { botId: "iris", conversationId: outside.id };
-const transcript: OutsideTranscript = {
+const transcript: BotConversationTranscript = {
   activeTurn: null,
   compactedThroughSeq: 0,
   items: [
@@ -121,7 +121,7 @@ const transcript: OutsideTranscript = {
 };
 
 /** An image and a file came with two of the messages. */
-const withAttachments: OutsideTranscript = {
+const withAttachments: BotConversationTranscript = {
   ...transcript,
   items: transcript.items.map((row) => {
     if (row.id === "q") return { ...row, attachments: [EXPORT_PICTURE] };

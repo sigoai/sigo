@@ -54,8 +54,9 @@ jobs:
             exit 1
           fi
           commit=$(git rev-parse HEAD)
-          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
-            echo "::error::Desktop NSH tag must point to a commit reachable from main."
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main &&
+            ! node --input-type=module -e 'import { clientRelease } from "./tooling/check/client-release.mjs"; if (!clientRelease(process.cwd(), process.argv[1])) process.exit(1)' "$commit"; then
+            echo "::error::Desktop NSH tag must point to a commit approved on main."
             exit 1
           fi
           node .agents/skills/release-desktop/scripts/preflight.mjs --candidate "$commit"
@@ -412,5 +413,8 @@ jobs:
         run: |
           set -euo pipefail
           sha=$(node tooling/check/desktop-release-service.mjs web-candidate "$GITHUB_REF_NAME")
-          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f action=release -f scope=web -f sha="$sha"
+          args=(-f action=release -f scope=web -f sha="$sha")
+          if node --input-type=module -e 'import { clientRelease } from "./tooling/check/client-release.mjs"; if (!clientRelease(process.cwd(), process.argv[1])) process.exit(1)' "$sha"; then
+            args+=(-f skip-workspace-drills-for="$sha")
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref main "${args[@]}"

@@ -10,6 +10,7 @@ export {
   type ChannelStatus,
   type ConnectedChannel,
 } from "./channel-manager.ts";
+export { untilAborted } from "./channel-manager-operations.ts";
 export {
   createCertifiedChannelConnector,
   type CertifiedChannelOptions,

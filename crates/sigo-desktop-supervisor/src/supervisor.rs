@@ -298,7 +298,7 @@ pub struct SupervisorTask {
     recovery: Option<Recovery>,
     effects: JoinSet<Completed>,
     service_cancel: Option<CancellationToken>,
-    directory_watch: Option<sigo_platform::fs_watch::FsWatch>,
+    directory_watch: Option<directory::DirectoryWatch>,
 }
 
 impl SupervisorTask {
@@ -364,9 +364,7 @@ impl SupervisorTask {
                     return;
                 }
                 self.streams = Some(stream);
-                if let Some(tx) = self.commands.upgrade() {
-                    self.directory_watch = directory::spawn_state_directory_watch(&state_dir, tx);
-                }
+                self.directory_watch = Some(directory::DirectoryWatch::new(state_dir));
                 self.replace_environment();
                 let service = self.service.clone();
                 self.effects.spawn(async move {

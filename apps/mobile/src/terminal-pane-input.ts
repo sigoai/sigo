@@ -18,21 +18,13 @@ import { terminalPictures, type TerminalPictureStore } from "./terminal-pictures
 // A pane is closed once a fresh directory lists its core without it (SIGO-716): its stored draft and send history
 // go with it, and so do the pictures in its message box and whether it was open. A core that is missing or still reconciling (`stale` / `syncing`) proves nothing, so its panes stay.
 
-/** Stored panes that `directory` shows as closed. */
-export function closedPanes(
-  directory: EnvironmentDirectory,
-  panes: readonly TerminalInputPane[],
-): TerminalInputPane[] {
-  if (directory.freshness !== undefined && directory.freshness !== "fresh") return [];
+function listedTerminals(directory: EnvironmentDirectory) {
   const live = new Map<string, Set<string>>();
   for (const core of directory.cores) {
     if (core.freshness !== undefined && core.freshness !== "fresh") continue;
     live.set(core.coreId, new Set(core.terminals.map((terminal) => terminal.terminalId)));
   }
-  return panes.filter((pane) => {
-    const addresses = live.get(pane.coreId);
-    return addresses !== undefined && !addresses.has(pane.address);
-  });
+  return live;
 }
 
 /**
@@ -44,7 +36,7 @@ export function forgetClosedPanes(
   directory: EnvironmentDirectory,
   stores: {
     storage: Pick<TerminalInputStorage, "listPanes">;
-    drafts: Pick<TerminalDraftStore, "clearTerminal">;
+    drafts: Pick<TerminalDraftStore, "clearTerminal" | "markListed" | "awaitingListing">;
     history: Pick<TerminalHistoryStore, "forget">;
     messageBoxes: Pick<TerminalMessageBoxStore, "panes" | "forget">;
     pictures: Pick<TerminalPictureStore, "panes" | "forget">;
@@ -56,6 +48,8 @@ export function forgetClosedPanes(
     pictures: terminalPictures,
   },
 ): void {
+  if (directory.freshness !== undefined && directory.freshness !== "fresh") return;
+  const live = listedTerminals(directory);
   const scope = normalizeScope(written);
   let stored: readonly TerminalInputPane[] = [];
   try {
@@ -70,8 +64,15 @@ export function forgetClosedPanes(
     ...stores.pictures.panes(scope),
   ])
     panes.set(inputPaneKey(pane), pane);
-  for (const pane of closedPanes(directory, [...panes.values()])) {
+  for (const pane of panes.values()) {
+    const addresses = live.get(pane.coreId);
+    if (!addresses) continue;
     const target = terminalInputTarget(pane);
+    if (addresses.has(pane.address)) {
+      stores.drafts.markListed(target);
+      continue;
+    }
+    if (stores.drafts.awaitingListing(target)) continue;
     stores.drafts.clearTerminal(target);
     stores.history.forget(target);
     stores.messageBoxes.forget(target);

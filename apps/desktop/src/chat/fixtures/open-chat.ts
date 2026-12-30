@@ -47,6 +47,12 @@ export async function openChat(
       }),
     },
     modules: {
+      nsh: {
+        openUrl: async (url: unknown) => {
+          calls.push(["openUrl", url]);
+          return { opened: true };
+        },
+      },
       "sigo-native": {
         "SigoChat.retry": () => calls.push(["retry"]),
         "SigoChat.loadOlder": () => calls.push(["loadOlder"]),
@@ -73,6 +79,9 @@ export async function openChat(
         "SigoChat.stop": answers("stop"),
         "SigoChat.set": answers("set"),
         "SigoChat.putImage": answers("putImage"),
+        "SigoFiles.openExternally": answers("openExternally"),
+        "SigoFiles.revealInFinder": answers("revealInFinder"),
+        "SigoFiles.openInFinder": answers("openInFinder"),
         "SigoFiles.readChange": async (path: unknown) => `patch of ${String(path)}`,
         "SigoInbox.decideOperationApproval": async (...args: unknown[]) => {
           calls.push(["decide", ...args]);

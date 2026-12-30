@@ -3,6 +3,7 @@ use crate::hooks::prepare_agent_chat_hook;
 use crate::log::tests::TestDir;
 use crate::log::{Change as LogChange, Line, Log};
 use crate::model::{Entry, MessageKind, NoticeTone, ToolKind, ToolResultStatus};
+use std::fmt::Write as _;
 use std::io::Write as _;
 use tokio_util::sync::CancellationToken;
 
@@ -253,5 +254,113 @@ fn a_skill_reads_as_it_was_typed_and_a_summary_as_a_shortened_conversation() {
             serde_json::json!({ "type": "compaction", "id": "b", "parentId": "a", "summary": "Short" })
         ),
         (MessageKind::Compaction, "Short".to_owned())
+    );
+}
+
+#[test]
+fn plan_mode_and_todo_extensions_read_as_plans_and_respect_rewinds() {
+    use crate::model::PlanTaskStatus;
+
+    let lines = [
+        serde_json::json!({
+            "type": "session", "version": 3, "id": "s1", "timestamp": "2026-12-30T10:00:00Z", "cwd": "/work"
+        }),
+        serde_json::json!({
+            "type": "message", "id": "m1", "parentId": null, "timestamp": "2026-12-30T10:00:01Z",
+            "message": { "role": "user", "content": [{ "type": "text", "text": "Plan this" }] }
+        }),
+        serde_json::json!({
+            "type": "custom", "id": "c1", "parentId": "m1", "timestamp": "2026-12-30T10:00:02Z",
+            "customType": "plan-mode",
+            "data": {
+                "enabled": false,
+                "executing": true,
+                "todos": [
+                    { "step": 1, "text": "Inspect files", "completed": true },
+                    { "step": 2, "text": "Apply patch", "completed": false },
+                    { "step": 3, "text": "Run tests", "completed": false }
+                ]
+            }
+        }),
+        // Pi official todo extension: call is hidden, details.todos on toolResult emits the plan.
+        serde_json::json!({
+            "type": "message", "id": "m2", "parentId": "c1", "timestamp": "2026-12-30T10:00:03Z",
+            "message": {
+                "role": "assistant",
+                "content": [{ "type": "toolCall", "id": "call_todo", "name": "todo", "arguments": { "action": "add", "text": "Ship fix" } }]
+            }
+        }),
+        serde_json::json!({
+            "type": "message", "id": "m3", "parentId": "m2", "timestamp": "2026-12-30T10:00:04Z",
+            "message": {
+                "role": "toolResult", "toolCallId": "call_todo", "toolName": "todo", "isError": false,
+                "content": [{ "type": "text", "text": "Added" }],
+                "details": {
+                    "action": "add",
+                    "todos": [
+                        { "id": 1, "text": "Write code", "done": true },
+                        { "id": 2, "text": "Ship fix", "done": false }
+                    ]
+                }
+            }
+        }),
+        // Community todowrite / update_plan tool call emits plan directly and skips its result.
+        serde_json::json!({
+            "type": "message", "id": "m4", "parentId": "m3", "timestamp": "2026-12-30T10:00:05Z",
+            "message": {
+                "role": "assistant",
+                "content": [{ "type": "toolCall", "id": "call_plan", "name": "update_plan", "arguments": {
+                    "plan": [
+                        { "step": "Check logs", "status": "completed" },
+                        { "step": "Fix bug", "status": "in_progress" }
+                    ]
+                } }]
+            }
+        }),
+        serde_json::json!({
+            "type": "message", "id": "m5", "parentId": "m4", "timestamp": "2026-12-30T10:00:06Z",
+            "message": {
+                "role": "toolResult", "toolCallId": "call_plan", "toolName": "update_plan", "isError": false,
+                "content": [{ "type": "text", "text": "OK" }]
+            }
+        }),
+    ];
+    let mut text = String::new();
+    for line in lines {
+        writeln!(text, "{line}").unwrap();
+    }
+    let (_dir, log) = log(&text);
+    let plans: Vec<_> = log
+        .entries()
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Plan(plan) => Some(
+                plan.tasks
+                    .iter()
+                    .map(|task| (task.text.as_deref().unwrap(), task.status))
+                    .collect::<Vec<_>>(),
+            ),
+            Entry::ToolCall(call) => panic!("unexpected raw tool call: {call:?}"),
+            Entry::ToolResult(result) => panic!("unexpected raw tool result: {result:?}"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        plans,
+        vec![
+            vec![
+                ("Inspect files", PlanTaskStatus::Completed),
+                ("Apply patch", PlanTaskStatus::InProgress),
+                ("Run tests", PlanTaskStatus::Pending),
+            ],
+            vec![
+                ("Write code", PlanTaskStatus::Completed),
+                ("Ship fix", PlanTaskStatus::Pending),
+            ],
+            vec![
+                ("Check logs", PlanTaskStatus::Completed),
+                ("Fix bug", PlanTaskStatus::InProgress),
+            ],
+        ]
     );
 }

@@ -9,18 +9,18 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use nsh_platform_macos::objc2::rc::Retained;
-use nsh_platform_macos::objc2::runtime::{AnyObject, ProtocolObject, Sel};
+use nsh_platform_macos::objc2::runtime::{AnyObject, ProtocolObject};
 use nsh_platform_macos::objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSView, NSWindow, NSWindowDidChangeOcclusionStateNotification,
-    NSWindowDidDeminiaturizeNotification, NSWindowDidEnterFullScreenNotification,
-    NSWindowDidExitFullScreenNotification, NSWindowDidMiniaturizeNotification,
-    NSWindowOcclusionState,
+    NSWindowDidChangeScreenNotification, NSWindowDidDeminiaturizeNotification,
+    NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification,
+    NSWindowDidMiniaturizeNotification, NSWindowDidMoveNotification, NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSSize,
+    NSNotification, NSNotificationCenter, NSObject, NSObjectProtocol, NSPoint, NSSize,
 };
 use objc2_quartz_core::{CALayer, CALayerDelegate, CAMetalLayer, CATransaction, kCAGravityTopLeft};
 
@@ -108,6 +108,18 @@ define_class!(
             layer
         }
 
+        #[unsafe(method(setFrameOrigin:))]
+        fn set_frame_origin(&self, point: NSPoint) {
+            // SAFETY: Invokes the superclass implementation with the AppKit point ABI.
+            let _: () = unsafe { msg_send![super(self), setFrameOrigin: point] };
+            self.update_ime_position();
+        }
+
+        #[unsafe(method(sigoWindowMoved:))]
+        fn window_moved(&self, _notification: &NSNotification) {
+            self.update_ime_position();
+        }
+
         #[unsafe(method(setFrameSize:))]
         fn set_frame_size(&self, size: NSSize) {
             // SAFETY: Invokes `NSView`'s superclass `setFrameSize:`.
@@ -145,6 +157,7 @@ define_class!(
         #[unsafe(method(viewDidUnhide))]
         fn did_unhide(&self) {
             self.sync_geometry_after(ViewChange::Visibility);
+            super::resume_pending_focus();
         }
 
         #[unsafe(method(sigoWindowVisibilityChanged:))]
@@ -228,53 +241,28 @@ impl SigoPaneSurfaceView {
             return;
         };
         let center = NSNotificationCenter::defaultCenter();
-        let selector: Sel = sel!(sigoWindowVisibilityChanged:);
-        // `self` implements every selector below and unregisters in `viewWillMoveToWindow:` and
-        // `PaneComponent::drop` before deallocation.
-        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
+        let visibility = sel!(sigoWindowVisibilityChanged:);
+        let moved = sel!(sigoWindowMoved:);
+        // SAFETY: Each selector is implemented by this view. Observers are removed before the
+        // view changes windows or drops.
         unsafe {
-            center.addObserver_selector_name_object(
-                self,
-                selector,
-                Some(NSWindowDidChangeOcclusionStateNotification),
-                Some(&*window),
-            );
-        }
-        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
-        unsafe {
-            center.addObserver_selector_name_object(
-                self,
-                selector,
-                Some(NSWindowDidMiniaturizeNotification),
-                Some(&*window),
-            );
-        }
-        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
-        unsafe {
-            center.addObserver_selector_name_object(
-                self,
-                selector,
-                Some(NSWindowDidDeminiaturizeNotification),
-                Some(&*window),
-            );
-        }
-        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
-        unsafe {
-            center.addObserver_selector_name_object(
-                self,
-                sel!(sigoWindowDidEnterFullScreen:),
-                Some(NSWindowDidEnterFullScreenNotification),
-                Some(&*window),
-            );
-        }
-        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
-        unsafe {
-            center.addObserver_selector_name_object(
-                self,
-                sel!(sigoWindowDidExitFullScreen:),
-                Some(NSWindowDidExitFullScreenNotification),
-                Some(&*window),
-            );
+            for (name, selector) in [
+                (NSWindowDidMoveNotification, moved),
+                (NSWindowDidChangeScreenNotification, moved),
+                (NSWindowDidChangeOcclusionStateNotification, visibility),
+                (NSWindowDidMiniaturizeNotification, visibility),
+                (NSWindowDidDeminiaturizeNotification, visibility),
+                (
+                    NSWindowDidEnterFullScreenNotification,
+                    sel!(sigoWindowDidEnterFullScreen:),
+                ),
+                (
+                    NSWindowDidExitFullScreenNotification,
+                    sel!(sigoWindowDidExitFullScreen:),
+                ),
+            ] {
+                center.addObserver_selector_name_object(self, selector, Some(name), Some(&*window));
+            }
         }
     }
 
@@ -305,6 +293,17 @@ impl SigoPaneSurfaceView {
 
     pub(crate) fn request_viewport_frame(&self) {
         self.ivars().shared.request_viewport_frame();
+    }
+
+    fn update_ime_position(&self) {
+        if let Some(view) = self
+            .window()
+            .and_then(|window| window.firstResponder())
+            .and_then(|first| first.downcast::<super::ime::SigoPaneImeView>().ok())
+            && view.isDescendantOf(self)
+        {
+            view.invalidate_coordinates();
+        }
     }
 
     fn sync_geometry_after(&self, change: ViewChange) {
@@ -357,5 +356,6 @@ impl SigoPaneSurfaceView {
             .set(u16::try_from(hz).map_or(60.0, f32::from));
         shared.set_window_visibility(visibility);
         shared.set_geometry(width, height, narrow_f32(scale), period_us);
+        self.update_ime_position();
     }
 }

@@ -7,7 +7,6 @@ import {
 import { findWorkspace, listMemberWorkspaceRosters, listWorkspaces } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import { readBoundedText } from "./cloud-api-support.ts";
 import { handleExplainerComments } from "./explainer-comments-api.ts";
 import { handleRetainedExplainer } from "./explainer-copy-api.ts";
 import { handleExplainerMentions } from "./explainer-mention-api.ts";
@@ -20,6 +19,7 @@ import {
   workspaceRoster,
   type SharingDeps,
 } from "./explainer-shared-access.ts";
+import { readBoundedText } from "./request-body.ts";
 import {
   EXPLAINER_PROJECT_QUERY,
   EXPLAINER_PROJECTS_QUERY,

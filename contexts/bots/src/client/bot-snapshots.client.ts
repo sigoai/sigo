@@ -1,10 +1,12 @@
 import type {
   BotPresenceSnapshotPlaintext,
   BotReadArchivePagePlaintext,
+  BotConversationSummary,
   BotReadSnapshotPlaintext,
   GetBotResponse,
 } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
+import type { BotConversationContent } from "./conversation-reducer.ts";
 
 export interface BotSnapshotPresence {
   readonly queuedCount: number;
@@ -29,11 +31,19 @@ export async function readBotPresence(
   }
 }
 
+/** A Bot and the content of its Main conversation, from the computer or from the snapshot it saved. */
 export type BotConversationRead =
-  | { readonly source: "live"; readonly conversation: GetBotResponse }
+  | {
+      readonly source: "live";
+      readonly conversation: GetBotResponse;
+      readonly main: BotConversationContent;
+      /** What the stream last said of the conversations, for a page that opens before its own stream answers. */
+      readonly conversationList?: readonly BotConversationSummary[] | undefined;
+    }
   | {
       readonly source: "snapshot";
       readonly conversation: GetBotResponse;
+      readonly main: BotConversationContent;
       readonly snapshot: BotReadSnapshotPlaintext;
       readonly presence: BotSnapshotPresence | null;
     };
@@ -53,7 +63,8 @@ export async function readBotSnapshot(
   }
   return {
     source: "snapshot",
-    conversation: { ...snapshot, activeTurn: null },
+    conversation: snapshot,
+    main: { items: snapshot.items, activeTurn: null },
     snapshot,
     presence,
   };

@@ -1,6 +1,7 @@
 // The bottom of a Bot's chat (IOSBotChat board, decision 0225): one card with what waits and the message field, as in
 // the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
 // field and never sends (decision 0053).
+import { ARCHIVED_CONVERSATION_LINE } from "@sigo/bots/contract";
 import {
   useBotReply,
   type BotActionTarget,
@@ -55,6 +56,8 @@ export interface BotChatComposerProps {
   /** The computer is online, and this phone shows the saved chat until it is connected. */
   readonly connecting: boolean;
   readonly problem: string | undefined;
+  /** The conversation is archived, and the next message in it brings it back to the list. */
+  readonly archived?: boolean | undefined;
   /** Says that the Bot forgot what is above, until the next message. */
   readonly freshNotice: string | null;
   readonly onJump: (() => void) | undefined;
@@ -84,6 +87,7 @@ export function BotChatComposer({
   voice,
   connecting,
   problem,
+  archived = false,
   freshNotice,
   onJump,
   after,
@@ -159,6 +163,12 @@ export function BotChatComposer({
       }
       problem={problem}
     >
+      {/* There is no button that brings it back first (decision 0238). */}
+      {archived && (
+        <Text testID="bot-chat-archived" className="px-[18px] pt-[14px] text-body text-fg-muted">
+          {ARCHIVED_CONVERSATION_LINE}
+        </Text>
+      )}
       <ChatField
         inputRef={inputRef}
         value={draft}
@@ -178,7 +188,7 @@ export function BotChatComposer({
         onStop={stops && !stopping ? onStop : undefined}
         waiting={stops && stopping ? "Stopping" : undefined}
         locked={waiting}
-        leading={top && <ChatFieldAttach label="Add a picture or file" onPress={pictures.add} />}
+        leading={top && <ChatFieldAttach files onAdd={pictures.add} />}
         beforeSend={
           voice.available ? <HoldToTalk voice={voice} disabled={away || waiting} /> : undefined
         }

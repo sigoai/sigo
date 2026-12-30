@@ -3,6 +3,7 @@ import {
   createEnvironmentProjectionStore,
   EnvironmentUpdateRequired,
   createProjectionRegistry,
+  createEnvironmentSnapshotLoader,
   DEFAULT_APPROVAL_POLL_MS,
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
@@ -117,32 +118,16 @@ export function createMobileProjectionStore(
 ): EnvironmentProjectionStore {
   const reader = new TopicReader<EnvironmentSnapshotEvent>();
   let persist: ReturnType<typeof mobileOfflineSnapshot>;
-  let hydration:
-    | Promise<{ event: EnvironmentStreamEvent; savedAt: number } | undefined>
-    | undefined;
   let cachedSeed: typeof reader.seed;
-  function loadSnapshot(signal: AbortSignal) {
-    if (hydration) return hydration;
-    const request = (async () => {
+  const loadSnapshot = createEnvironmentSnapshotLoader(
+    async () => {
       persist ??= mobileOfflineSnapshot(connection.access, "environment", 512 * 1024);
-      const cached = await persist?.read();
-      if (!cached || signal.aborted) return undefined;
-      const event = environmentStreamEventSchema.safeParse(cached.value);
-      if (!event.success || event.data.kind !== "snapshot") return undefined;
-      if (cached.cursor) cachedSeed = { cursor: cached.cursor, value: cached.value };
-      return {
-        event: { ...event.data, ...(cached.cursor && { incarnation: cached.cursor.generation }) },
-        savedAt: cached.savedAt,
-      };
-    })();
-    hydration = request;
-    void request
-      .finally(() => {
-        if (hydration === request) hydration = undefined;
-      })
-      .catch(() => {});
-    return request;
-  }
+      return persist?.read();
+    },
+    (cached) => {
+      cachedSeed = cached;
+    },
+  );
   async function* follow(signal: AbortSignal) {
     await loadSnapshot(signal);
     if (signal.aborted) return;

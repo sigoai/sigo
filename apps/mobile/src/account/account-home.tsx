@@ -146,7 +146,7 @@ export function AccountHome({
     }
   }
 
-  if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
+  if (state.kind === "loading") return <LoadingPanel fill label="Loading account" />;
   if (state.kind === "unreachable")
     return (
       <UnreachableScreen

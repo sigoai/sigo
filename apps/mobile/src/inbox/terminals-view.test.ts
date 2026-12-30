@@ -1,9 +1,7 @@
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { describe, expect, test } from "vitest";
 
-import { chatRow } from "../dev/gallery/chat-states.ts";
 import type { ComputerInbox } from "./account-inbox-feed.ts";
-import { lastWords, newestSentence, plainLine } from "./newest-sentence.ts";
 import {
   noConnectionNote,
   reachOf,
@@ -119,47 +117,4 @@ test("the note without a connection says how old the page is", () => {
   );
   expect(noConnectionNote(NOW - 60 * MINUTE, NOW)).toBe("No connection. This is from 1 hour ago.");
   expect(noConnectionNote(null, NOW)).toBe("No connection.");
-});
-
-describe("the newest sentence", () => {
-  test("takes the first line of Markdown that says something", () => {
-    expect(
-      plainLine("```ts\nconst a = 1;\n```\n---\n## Two **wrong** `Cmd+K` are fixed\n\nMore"),
-    ).toBe("Two wrong Cmd+K are fixed");
-    expect(plainLine("- [The report](https://example.com/a_b) is `snake_case`")).toBe(
-      "The report is snake_case",
-    );
-    expect(plainLine("---\n\n")).toBe("");
-  });
-
-  test("says what the agent said last, never its tool calls", () => {
-    const said = chatRow({ id: "1", kind: { case: "reply", value: { text: "All **41** gone" } } });
-    const ran = chatRow({ id: "2", kind: { case: "steps", value: { line: "Ran 3 commands" } } });
-    const asked = chatRow({ id: "3", kind: { case: "you", value: { text: "And the rest?" } } });
-    expect(lastWords([said, ran])).toBe("All 41 gone");
-    // The person's own words are not the agent's, and what came before them is over.
-    expect(lastWords([said, asked, ran])).toBe("");
-
-    const works = entry("a", { group: "active", message: "Bash: pnpm check" });
-    expect(newestSentence(works, { rows: [said, ran] })).toBe("All 41 gone");
-    expect(newestSentence(works, { rows: [asked, ran] })).toBe("Thinking");
-    expect(newestSentence(works, undefined)).toBe("Thinking");
-    expect(newestSentence(entry("a", { group: "done", message: "All done" }), undefined)).toBe(
-      "All done",
-    );
-  });
-
-  test("a question comes from the Inbox, and a lent terminal names its Bot", () => {
-    const permission = { question: "Do you want to\nproceed?", command: "sudo x", options: [] };
-    expect(newestSentence(entry("a", { ...waits, permission }), { rows: [] })).toBe(
-      "Do you want to proceed? \u00b7 sudo x",
-    );
-    const loan = {
-      botId: "b",
-      botName: "Iris",
-      avatar: { seed: 1, tone: 1 as const },
-      answering: false,
-    };
-    expect(newestSentence(entry("a", { loan }), undefined)).toBe("Lent to Iris");
-  });
 });

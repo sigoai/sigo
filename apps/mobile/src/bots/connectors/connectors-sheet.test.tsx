@@ -40,7 +40,6 @@ vi.mock("expo-clipboard", () => ({
   getStringAsync: async () => "github_pat_test",
 }));
 vi.mock("../../app-signals.ts", () => ({ useNetworkReconnect: () => ({ online: phone.online }) }));
-vi.mock("../../ui/patterns/chat-thread/ChatEmpty.tsx", () => ({ SKELETON_AFTER_MS: 300 }));
 vi.mock("../../ui/index.ts", () => ({
   Button: "Button",
   ConnectorMark: "ConnectorMark",
@@ -50,6 +49,7 @@ vi.mock("../../ui/index.ts", () => ({
   SheetFooter: "SheetFooter",
   SheetScrollView: "SheetScrollView",
   Skeleton: "Skeleton",
+  SkeletonList: "SkeletonList",
   StateMark: "StateMark",
   useSheet: () => ({ present: vi.fn(), cancel: vi.fn() }),
 }));

@@ -1,6 +1,6 @@
 import { type Accessor, Text } from "nsh";
 
-/** What an empty group holds. Its `+` fills it, so no row repeats that (decision 0186). */
+/** What an empty list holds, in one line (decision 0186). */
 export function SidebarSays(props: { readonly when: Accessor<boolean>; readonly text: string }) {
   return () =>
     props.when() ? (

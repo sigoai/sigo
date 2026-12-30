@@ -209,6 +209,7 @@ The Inbox's **Quick reply** uses the same `look`, and presses one key. Entries s
 - Opening a row takes one round trip. On a phone the row shows that it is loading for as long as the network takes.
 - **The Detailed view goes** ([Decision 0150](../design/decisions/0150-chat-display-follows-the-claude-app.md)). Opening a `steps` row shows its thinking and every call, so a second view of the same thing is not needed.
 - A finished turn no longer keeps a copy of its task list. Tasks show only in the status.
+- Agents have their plan tools off by default now, so a launch from Sigo turns them on: `CLAUDE_CODE_ENABLE_TODO_TOOLS` in the settings Sigo passes to Claude Code, and `tools.update_plan.enabled` for Codex. A Codex rollout has the plan only as the source of a script, so a `PostToolUse` hook saves the newest one beside the permission report. OpenCode's `todowrite` calls are read when the person has turned that tool on. Pi and Antigravity have no plan tool.
 - A changed display rule reaches a computer when its Host daemon is updated, not when the app is.
 
 ## One cut

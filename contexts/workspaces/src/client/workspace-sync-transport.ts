@@ -38,19 +38,32 @@ const closeEventSchema = z.object({
 export function defaultConnectWebSocket(
   url: string,
   protocols: readonly string[],
+  signal?: AbortSignal,
 ): Promise<WorkspaceSyncWebSocket> {
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const socket = new WebSocket(url, [...protocols]);
-    const onOpen = () => {
+    const cleanup = () => {
+      socket.removeEventListener("open", onOpen);
       socket.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onOpen = () => {
+      cleanup();
       resolve(socket);
     };
     const onError = () => {
-      socket.removeEventListener("open", onOpen);
+      cleanup();
       reject(new Error(`Failed to open Workspace sync WebSocket: ${url}`));
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason);
+      socket.close();
     };
     socket.addEventListener("open", onOpen, { once: true });
     socket.addEventListener("error", onError, { once: true });
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -131,23 +144,19 @@ export function createWorkspaceSyncTransport(
   return {
     recovery,
     createHttpClient,
-    async connect() {
-      const {
-        serviceOrigin,
-        workspaceId,
-        getToken,
-        connectWebSocket = defaultConnectWebSocket,
-      } = options;
+    async connect(signal) {
+      const { serviceOrigin, workspaceId, getToken, connectWebSocket } = options;
       const generation = recovery.generation;
       const token = await getToken();
-      const socket = await connectWebSocket(
-        toWebSocketUrl(
-          serviceOrigin,
-          workspaceSyncPath(workspaceId) + "?recoveryGeneration=" + String(generation),
-        ),
-        [WORKSPACE_SYNC_PROTOCOL, encodeWebSocketSubprotocolToken(token)],
-        { Authorization: `Bearer ${token}` },
+      signal.throwIfAborted();
+      const url = toWebSocketUrl(
+        serviceOrigin,
+        workspaceSyncPath(workspaceId) + "?recoveryGeneration=" + String(generation),
       );
+      const protocols = [WORKSPACE_SYNC_PROTOCOL, encodeWebSocketSubprotocolToken(token)];
+      const socket = connectWebSocket
+        ? await connectWebSocket(url, protocols, { Authorization: `Bearer ${token}` })
+        : await defaultConnectWebSocket(url, protocols, signal);
       const client: ContractRouterClient<WorkspaceSyncContract> = createORPCClient(
         new RPCLink({ websocket: hideRefusalFromRpc(socket) }),
       );

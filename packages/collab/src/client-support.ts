@@ -92,6 +92,7 @@ export type CollabConnectWebSocket = (
   wsUrl: string,
   protocols: readonly string[],
   headers: Readonly<Record<string, string>>,
+  signal?: AbortSignal,
 ) => Promise<CollabWebSocket>;
 
 export interface OpenCollabDocumentOptions {
@@ -186,7 +187,8 @@ export interface CollabDocumentSession {
   setOnline(online: boolean): void;
   retrySync(): Promise<void>;
   retrySave(): Promise<boolean>;
-  flushPersistence(): Promise<void>;
+  /** True only when the requested snapshot is durable in the active local store. */
+  flushPersistence(): Promise<boolean>;
   destroy(): Promise<void>;
 }
 
@@ -226,8 +228,11 @@ export function toWebSocketOrigin(serviceOrigin: string): string {
 export function defaultConnectWebSocket(
   wsUrl: string,
   protocols: readonly string[],
+  _headers: Readonly<Record<string, string>>,
+  signal?: AbortSignal,
 ): Promise<CollabWebSocket> {
   return new Promise<CollabWebSocket>((resolve, reject) => {
+    signal?.throwIfAborted();
     const ws = new WebSocket(wsUrl, [...protocols]);
     ws.binaryType = "arraybuffer";
     const onOpen = () => {
@@ -271,11 +276,18 @@ export function defaultConnectWebSocket(
       cleanup();
       reject(new Error(`CollabRoom WebSocket closed during handshake (${String(event.code)}).`));
     };
+    const onAbort = () => {
+      cleanup();
+      reject(signal?.reason);
+      ws.close();
+    };
     const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
       ws.removeEventListener("open", onOpen);
       ws.removeEventListener("error", onError);
       ws.removeEventListener("close", onClose);
     };
+    signal?.addEventListener("abort", onAbort, { once: true });
     ws.addEventListener("open", onOpen);
     ws.addEventListener("error", onError);
     ws.addEventListener("close", onClose);

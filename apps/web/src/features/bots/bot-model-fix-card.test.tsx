@@ -1,14 +1,11 @@
 import type { BotModelReadiness } from "@sigo/bots/contract";
-import type {
-  CodingPlanReadiness,
-  ModelAccessOverviewResponse,
-  ModelReadiness,
-} from "@sigo/model-access/contract";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { codingPlanTarget, type ModelAccessOverviewResponse } from "@sigo/model-access/contract";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { describe, expect, test, vi } from "vitest";
 
 import { BotModelFix } from "./bot-model-fix-card.tsx";
-import { NewBotModelRow, newBotModelChoices } from "./new-bot-model-row.tsx";
+import { NewBotModelRows } from "./new-bot-model-row.tsx";
 
 vi.mock("./model-access-api.ts", () => ({
   useModelAccessOverview: () => ({
@@ -103,54 +100,74 @@ describe("Bot model readiness in the conversation of a Bot (decision 0122)", () 
   });
 });
 
-describe("Model of New Bot (DeskBotNew `state=models|noModel`)", () => {
-  function plan(
-    codingPlan: CodingPlanReadiness["codingPlan"],
-    displayName: string,
-    state: ModelReadiness["state"],
-  ): CodingPlanReadiness {
-    return { codingPlan, displayName, readiness: { state, fix: null, checkedAt: 1 } };
-  }
-  const overview = (codingPlans: readonly CodingPlanReadiness[]) =>
-    ({ codingPlans, credentials: [], botModels: [] }) as unknown as ModelAccessOverviewResponse;
-
-  test("the ready plans come first, and one that needs a sign-in can be chosen too", async () => {
-    const onChoose = vi.fn();
-    const choices = newBotModelChoices(
-      overview([
-        plan("claude-code", "Claude Code", "sign_in_required"),
-        plan("codex", "Codex", "ready"),
-      ]),
-    );
+describe("Model and Thinking of New Bot (DeskBotNew `state=models|thinking|noModel`)", () => {
+  const overview = {
+    codingPlans: (["codex", "claude-code"] as const).map((codingPlan) => ({
+      codingPlan,
+      displayName: codingPlan === "codex" ? "Codex" : "Claude Code",
+      readiness: {
+        state: codingPlan === "codex" ? "ready" : "sign_in_required",
+        fix: null,
+        checkedAt: 1,
+      },
+    })),
+    codingPlanChoices: [
+      {
+        codingPlan: "codex",
+        models: [{ value: "sol", name: "Sol", description: "Fast" }],
+        efforts: [{ value: "high", name: "High", description: "For hard problems" }],
+      },
+    ],
+    credentials: [],
+    botModels: [],
+  } as unknown as ModelAccessOverviewResponse;
+  const codex = codingPlanTarget("codex");
+  const rows = (props: Partial<ComponentProps<typeof NewBotModelRows>>) => {
+    const onChange = vi.fn();
     render(
-      <NewBotModelRow
+      <NewBotModelRows
         environmentId="env-1"
-        choices={choices}
-        chosen={choices[0]}
-        onChoose={onChoose}
+        overview={overview}
+        brain={codex}
+        onChange={onChange}
+        {...props}
       />,
     );
+    return onChange;
+  };
+  const openRow = (name: string) =>
+    fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
+
+  test("the models stand under their plan, and a plan that needs a sign-in can be chosen too", async () => {
+    const onChange = rows({});
     expect(detect).toHaveBeenCalled();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Model: Codex" }), { key: "Enter" });
+    openRow("Model: Codex \u00b7 Default");
     const items = await screen.findAllByRole("menuitemradio");
     expect(items.map((item) => item.textContent)).toEqual([
-      "CodexYour plan",
+      "DefaultWhatever Codex is set to",
+      "Sol",
       "Claude CodeSign in required",
     ]);
+    expect(screen.getByRole("group", { name: "Codex, Your plan" })).toBeVisible();
     expect(items[0]).toBeChecked();
     fireEvent.click(items[1]!);
-    expect(onChoose).toHaveBeenCalledExactlyOnceWith("plan:claude-code");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...codex, modelId: "sol" });
+  });
+
+  test("a level is chosen for the plan; a plan that is not ready has none", async () => {
+    const onChange = rows({});
+    openRow("Thinking: Default");
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: /^High/ }));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith({ ...codex, effort: "high" });
+    cleanup();
+    rows({ brain: codingPlanTarget("claude-code") });
+    expect(screen.getByRole("button", { name: "Model: Claude Code" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: /^Thinking/ })).toBeNull();
   });
 
   test("without any plan or key there is nothing to choose", () => {
-    render(
-      <NewBotModelRow
-        environmentId="env-1"
-        choices={newBotModelChoices(undefined)}
-        chosen={undefined}
-        onChoose={vi.fn()}
-      />,
-    );
+    rows({ overview: undefined, brain: undefined });
     expect(screen.getByRole("button", { name: "Model: nothing yet" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /^Thinking/ })).toBeNull();
   });
 });

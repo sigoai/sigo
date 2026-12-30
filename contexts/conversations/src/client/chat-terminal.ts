@@ -54,6 +54,11 @@ export interface ChatSnapshot {
   readonly answeredHere: string | undefined;
 }
 
+/** Text that comes back goes ahead of what was typed since, on its own line. */
+export function withTextBack(current: string, text: string): string {
+  return current && text ? `${text}\n${current}` : text || current;
+}
+
 export interface ChatMessage {
   readonly text: string;
   readonly images?: readonly string[] | undefined;

@@ -16,7 +16,7 @@ use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSEvent, NSEventModifierFlags, NSMenuItem, NSTextInputClient, NSView,
+    NSEvent, NSEventModifierFlags, NSMenuItem, NSResponder, NSTextInputClient, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSPoint, NSRange,
@@ -265,7 +265,8 @@ pub(crate) struct ImeIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
     shared: Arc<PaneRenderShared>,
     session: RefCell<ImeSession>,
-    focus_on_attach: Cell<bool>,
+    capture_generation: Cell<Option<u64>>,
+    capture_anchor: RefCell<Option<Retained<SigoPaneImeView>>>,
     composition_owner: RefCell<Option<CompositionOwner>>,
 }
 
@@ -329,14 +330,19 @@ define_class!(
         fn did_move_to_window(&self) {
             // SAFETY: Invokes the superclass lifecycle method on the AppKit main thread.
             let _: () = unsafe { msg_send![super(self), viewDidMoveToWindow] };
-            if self.window().is_some() && self.ivars().focus_on_attach.replace(false) {
-                self.request_focus();
+            if self.window().is_some() {
+                super::resume_pending_focus();
             }
         }
 
         #[unsafe(method(becomeFirstResponder))]
         fn become_first_responder(&self) -> bool {
-            self.with_pane(|pane| pane.set_focused(true));
+            self.with_pane(|pane| {
+                pane.set_focused(true);
+                if let Some(port) = self.ports().scratch() {
+                    port.native_focus(pane.pane_id());
+                }
+            });
             true
         }
 
@@ -344,7 +350,10 @@ define_class!(
         fn resign_first_responder(&self) -> bool {
             let unmarked = self.ivars().session.borrow_mut().unmark_text();
             if unmarked {
-                self.ivars().shared.set_preedit(None);
+                self.set_preedit(None);
+            }
+            if let Some(anchor) = self.ivars().capture_anchor.borrow_mut().take() {
+                anchor.ivars().shared.set_preedit(None);
             }
             self.with_pane(|pane| pane.set_focused(false));
             true
@@ -384,18 +393,14 @@ define_class!(
         #[unsafe(method(insertText:replacementRange:))]
         unsafe fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
             let text = extract_ns_text(string);
-            if !text.is_empty() {
-                let source = self
-                    .ivars()
-                    .pane
-                    .borrow()
-                    .as_ref()
-                    .map(|pane| pane.pane_id().to_owned());
-                if self.ports().scratch().is_some_and(|port| port.text(source.as_ref(), &text)) {
-                    let _ = self.ivars().session.borrow_mut().unmark_text();
-                    self.ivars().shared.set_preedit(None);
-                    return;
+            if let Some(generation) = self.capture_generation() {
+                let _ = self.ivars().session.borrow_mut().insert_text(text.clone());
+                self.set_preedit(None);
+                if !text.is_empty() && let Some(port) = self.ports().scratch() {
+                    port.text(generation, &text);
                 }
+                super::resume_pending_focus();
+                return;
             }
             let owns_composition = self.ivars().composition_owner.borrow_mut().take();
             let interpreting = self.ivars().session.borrow().current_key.is_some();
@@ -403,7 +408,7 @@ define_class!(
             let owns_composition_is_pending = matches!(&owns_composition, Some(CompositionOwner::Pending { .. }));
             let route = owns_composition.or_else(|| self.composition_owner());
             if let Some(CompositionOwner::Pending { pane_id, secure }) = route {
-                self.ivars().shared.set_preedit(None);
+                self.set_preedit(None);
                 // InterpretKeyEvents and a marked-text composition are explicit text sources.
                 // An unowned async insertion can be paste or another AppKit service.
                 if interpreting || owns_composition_is_pending {
@@ -422,14 +427,14 @@ define_class!(
             match action {
                 ImeCommitAction::Noop => {}
                 ImeCommitAction::ClearPreeditOnly => {
-                    self.ivars().shared.set_preedit(None);
+                    self.set_preedit(None);
                 }
                 ImeCommitAction::CommitText {
                     text,
                     clear_preedit,
                 } => {
                     if clear_preedit {
-                        self.ivars().shared.set_preedit(None);
+                        self.set_preedit(None);
                     }
                     self.with_pane(|pane| {
                         if self.accepts_terminal_input(pane) {
@@ -468,14 +473,15 @@ define_class!(
                 selected_range.location,
                 selected_range.length,
             );
-            self.ivars().shared.set_preedit(preedit);
+            self.set_preedit(preedit);
+            self.invalidate_coordinates();
         }
 
         #[unsafe(method(unmarkText))]
         fn unmark_text(&self) {
             let unmarked = self.ivars().session.borrow_mut().unmark_text();
             if unmarked {
-                self.ivars().shared.set_preedit(None);
+                self.set_preedit(None);
             }
         }
 
@@ -534,7 +540,9 @@ define_class!(
             range: NSRange,
             actual_range: NSRangePointer,
         ) -> NSRect {
-            let metrics = self.ivars().shared.cursor_metrics();
+            let anchor = self.ivars().capture_anchor.borrow().clone();
+            let surface = anchor.as_deref().unwrap_or(self);
+            let metrics = surface.ivars().shared.cursor_metrics();
             let (local_rect, (loc, len)) = self
                 .ivars()
                 .session
@@ -550,8 +558,8 @@ define_class!(
                 NSPoint::new(local_rect.x, local_rect.y),
                 NSSize::new(local_rect.width, local_rect.height),
             );
-            let in_window = self.convertRect_toView(local, None);
-            match self.window() {
+            let in_window = surface.convertRect_toView(local, None);
+            match surface.window() {
                 Some(win) => win.convertRectToScreen(in_window),
                 None => local,
             }
@@ -570,51 +578,93 @@ impl SigoPaneImeView {
             pane: RefCell::new(None),
             shared,
             session: RefCell::new(ImeSession::default()),
-            focus_on_attach: Cell::new(false),
+            capture_generation: Cell::new(None),
+            capture_anchor: RefCell::new(None),
             composition_owner: RefCell::new(None),
         });
         // SAFETY: `NSView`'s designated initializer `init`.
         unsafe { msg_send![super(this), init] }
     }
 
-    /// Makes the terminal the keyboard responder when NSH attaches its native view.
-    pub(crate) fn request_focus(&self) {
-        if let Some(window) = self.window() {
-            self.ivars().focus_on_attach.set(false);
-            let pane = self.ivars().pane.borrow().clone();
-            let scratch_target = pane.as_ref().is_some_and(|pane| {
-                self.ports()
-                    .scratch()
-                    .is_some_and(|port| port.wants_focus(pane.pane_id()))
-            });
-            if let Some(pane) = pane
-                && !scratch_target
-                && let Some(layout) = self.ports().layout()
-                && layout.selected_pane().is_some_and(|id| {
-                    pane.pane_id().as_str() != sigo_shell_client::inbox_actions::PEEK_PANE_ID
-                        && &id != pane.pane_id()
-                        || super::holds_split_composition(pane.pane_id())
-                })
-            {
-                return;
-            }
-            window.makeFirstResponder(Some(self));
-        } else {
-            self.ivars().focus_on_attach.set(true);
+    fn set_preedit(&self, preedit: Option<PreeditComposition>) {
+        let anchor = self.ivars().capture_anchor.borrow();
+        anchor
+            .as_deref()
+            .unwrap_or(self)
+            .ivars()
+            .shared
+            .set_preedit(preedit);
+    }
+
+    /// The opening responder keeps the composition, but its visible terminal now owns the geometry.
+    pub(super) fn anchor_capture(&self, view: &SigoPaneImeView) {
+        self.ivars().capture_anchor.replace(Some(view.retain()));
+        let preedit = self.ivars().session.borrow().preedit_composition();
+        self.set_preedit(preedit);
+        self.invalidate_coordinates();
+    }
+
+    pub(super) fn begin_capture(&self, generation: u64) {
+        if self.ivars().capture_generation.replace(Some(generation)) != Some(generation) {
+            self.unmarkText();
         }
     }
 
-    pub(crate) fn cancel_pending_focus(&self) {
-        self.ivars().focus_on_attach.set(false);
+    pub(super) fn invalidate_coordinates(&self) {
+        if self.is_composing()
+            && self.is_first_responder()
+            && let Some(context) = self.inputContext()
+        {
+            context.invalidateCharacterCoordinates();
+        }
+    }
+
+    pub(super) fn is_visible(&self) -> bool {
+        self.ivars().shared.prop_visible() && !self.isHiddenOrHasHiddenAncestor()
+    }
+
+    pub(super) fn is_first_responder(&self) -> bool {
+        let responder: &NSResponder = self;
+        self.window()
+            .and_then(|window| window.firstResponder())
+            .is_some_and(|first| std::ptr::eq(&raw const *first, responder))
+    }
+
+    pub(super) fn capture_generation(&self) -> Option<u64> {
+        self.ivars().capture_generation.get()
+    }
+
+    pub(super) fn wants_focus(&self, id: &PaneId) -> bool {
+        if sigo_scratch_client::is_scratch_pane_id(id) {
+            return self
+                .ports()
+                .scratch()
+                .is_some_and(|port| port.wants_focus(id));
+        }
+        self.ports()
+            .layout()
+            .is_some_and(|port| port.selected_pane().as_ref() == Some(id))
+    }
+
+    pub(crate) fn request_focus(&self) {
+        if let Some(pane) = self.terminal_pane() {
+            super::request_focus(super::FocusRequest::Explicit(pane.pane_id().clone()));
+        }
     }
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {
         let unmarked = self.ivars().session.borrow_mut().unmark_text();
         if unmarked {
-            self.ivars().shared.set_preedit(None);
+            self.set_preedit(None);
         }
         self.ivars().composition_owner.replace(None);
-        *self.ivars().pane.borrow_mut() = pane;
+        let previous = self.ivars().pane.replace(pane);
+        if let Some(previous) = previous {
+            previous.set_focused(false);
+        }
+        if self.is_first_responder() {
+            self.with_pane(|pane| pane.set_focused(true));
+        }
     }
 
     fn composition_owner(&self) -> Option<CompositionOwner> {
@@ -670,6 +720,9 @@ impl SigoPaneImeView {
                 let events = NSArray::from_retained_slice(&[event.retain()]);
                 self.interpretKeyEvents(&events);
                 self.ivars().session.borrow_mut().end_key_down();
+                if !self.is_composing() && self.capture_generation().is_some() {
+                    super::resume_pending_focus();
+                }
                 if ctx.key_code == 53 && !self.ivars().session.borrow().has_marked_text() {
                     let owner = self.ivars().composition_owner.borrow_mut().take();
                     if let Some(CompositionOwner::Pending { pane_id, .. }) = owner {
@@ -681,22 +734,11 @@ impl SigoPaneImeView {
     }
 
     fn send_encoded_key(&self, ctx: ImeKeyContext, text: &str) {
-        let source = self
-            .ivars()
-            .pane
-            .borrow()
-            .as_ref()
-            .map(|pane| pane.pane_id().to_owned());
-        if self
-            .ports()
-            .scratch()
-            .is_some_and(|port| port.claims(source.as_ref()))
-        {
-            if let Some(captured) = capture_key_text(ctx.key_code) {
-                let _ = self
-                    .ports()
-                    .scratch()
-                    .is_some_and(|port| port.text(source.as_ref(), captured));
+        if let Some(generation) = self.capture_generation() {
+            if let Some(captured) = capture_key_text(ctx.key_code)
+                && let Some(port) = self.ports().scratch()
+            {
+                port.text(generation, captured);
             }
             return;
         }
@@ -775,42 +817,17 @@ impl SigoPaneImeView {
 #[cfg(feature = "automation")]
 pub(crate) mod automation_bridge {
     use sigo_types::id::PaneId;
-    use std::collections::HashMap;
-    use std::ffi::c_void;
     use std::ptr;
-    use std::sync::{LazyLock, Mutex};
 
     use nsh_platform_macos::objc2::runtime::AnyObject;
-    use nsh_platform_macos::objc2::{DefinedClass, MainThreadMarker, sel};
+    use nsh_platform_macos::objc2::{DefinedClass, sel};
     use nsh_platform_macos::objc2_app_kit::NSTextInputClient;
     use nsh_platform_macos::objc2_foundation::{NSNotFound, NSRange, NSRect, NSString};
     use serde::{Deserialize, Serialize};
     use sigo_terminal_client::{KeyAction, KeyMods};
 
-    use super::{ImeKeyContext, SigoPaneImeView};
-
-    static LIVE_IME_VIEWS: LazyLock<Mutex<HashMap<PaneId, usize>>> =
-        LazyLock::new(|| Mutex::new(HashMap::new()));
-
-    /// Registers a live main-thread `SigoPaneImeView` pointer for `pane_id`.
-    pub(crate) fn register(pane_id: &PaneId, view: &SigoPaneImeView) {
-        let ptr_addr = ptr::from_ref(view) as usize;
-        LIVE_IME_VIEWS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(pane_id.to_owned(), ptr_addr);
-    }
-
-    /// Unregisters `pane_id` before the owning `SigoPaneImeView` drops on the main thread.
-    pub(crate) fn unregister(pane_id: &PaneId, view: &SigoPaneImeView) {
-        let ptr_addr = ptr::from_ref(view) as usize;
-        let mut map = LIVE_IME_VIEWS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if map.get(pane_id).copied() == Some(ptr_addr) {
-            map.remove(pane_id);
-        }
-    }
+    use super::super::LIVE_PANE_RESPONDERS;
+    use super::ImeKeyContext;
 
     #[derive(Clone, Debug, Deserialize)]
     #[serde(tag = "action", rename_all = "camelCase")]
@@ -867,6 +884,7 @@ pub(crate) mod automation_bridge {
     #[derive(Clone, Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct ImeAutomationSnapshot {
+        pub(crate) first_responder: bool,
         pub(crate) has_marked_text: bool,
         pub(crate) marked_range: Option<[usize; 2]>,
         pub(crate) selected_range: Option<[usize; 2]>,
@@ -883,45 +901,6 @@ pub(crate) mod automation_bridge {
         pub(crate) window_frame: Option<RectJson>,
     }
 
-    fn run_on_main_thread<F: FnOnce() -> R + Send, R: Send>(f: F) -> Option<R> {
-        unsafe extern "C" {
-            static _dispatch_main_q: c_void;
-            fn dispatch_sync_f(
-                queue: *const c_void,
-                context: *mut c_void,
-                work: extern "C" fn(*mut c_void),
-            );
-        }
-        struct Context<F, R> {
-            func: Option<F>,
-            result: Option<R>,
-        }
-        extern "C" fn trampoline<F: FnOnce() -> R, R>(ctx: *mut c_void) {
-            // SAFETY: `ctx` points to the stack-pinned `Context<F, R>` valid for the duration of `dispatch_sync_f`.
-            let state = unsafe { &mut *ctx.cast::<Context<F, R>>() };
-            if let Some(f) = state.func.take() {
-                state.result = Some(f());
-            }
-        }
-        if MainThreadMarker::new().is_some() {
-            return Some(f());
-        }
-        let mut ctx = Context {
-            func: Some(f),
-            result: None,
-        };
-        // SAFETY: `dispatch_sync_f` blocks until `trampoline` completes on `_dispatch_main_q`,
-        // so `ctx` stays alive and exclusively borrowed for the entire call.
-        unsafe {
-            dispatch_sync_f(
-                ptr::addr_of!(_dispatch_main_q),
-                ptr::addr_of_mut!(ctx).cast::<c_void>(),
-                trampoline::<F, R>,
-            );
-        }
-        ctx.result
-    }
-
     fn range_to_option(range: NSRange) -> Option<[usize; 2]> {
         if range.location == NSNotFound.cast_unsigned() {
             None
@@ -935,17 +914,8 @@ pub(crate) mod automation_bridge {
         pane_id: PaneId,
         command: ImeAutomationCommand,
     ) -> Option<ImeAutomationSnapshot> {
-        run_on_main_thread(move || {
-            let ptr_addr = LIVE_IME_VIEWS
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .get(&pane_id)
-                .copied()?;
-            let view_ptr = ptr_addr as *const SigoPaneImeView;
-            // SAFETY: `LIVE_IME_VIEWS` is only mutated on the main thread during attach/detach/drop,
-            // and this closure executes synchronously on the main thread while the entry is present.
-            let view = unsafe { &*view_ptr };
-
+        dispatch2::run_on_main(move |_| {
+            let view = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&pane_id).cloned())?;
             let (mut query_loc, mut query_len) = (0_usize, 0_usize);
             match command {
                 ImeAutomationCommand::State => {}
@@ -1060,6 +1030,7 @@ pub(crate) mod automation_bridge {
             let window_frame = view.window().map(|win| RectJson::from(win.frame()));
 
             Some(ImeAutomationSnapshot {
+                first_responder: view.is_first_responder(),
                 has_marked_text: view.hasMarkedText(),
                 marked_range: range_to_option(view.markedRange()),
                 selected_range: range_to_option(view.selectedRange()),
@@ -1081,7 +1052,6 @@ pub(crate) mod automation_bridge {
                 window_frame,
             })
         })
-        .flatten()
     }
 }
 

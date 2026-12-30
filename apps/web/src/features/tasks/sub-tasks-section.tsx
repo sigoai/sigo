@@ -19,7 +19,6 @@ import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 import { DragSurface } from "../../ui/drag-and-drop.tsx";
 import { Button } from "../../ui/index.ts";
-import type { NewTaskSubmitPayload } from "./new-task-dialog.tsx";
 import { SubTaskCreation } from "./sub-task-creation.tsx";
 import { useHideCompletedSubTasks, writeHideCompletedSubTasks } from "./sub-task-preferences.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -29,6 +28,7 @@ import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 import { formatTaskRef } from "./use-task-detail-layout.ts";
+import type { NewTaskSubmit } from "./use-task-submission.ts";
 
 export function SubTasksSection({
   parent,
@@ -74,7 +74,7 @@ export function SubTasksSection({
   readonly composerOpen: boolean;
   readonly onComposerOpenChange: (open: boolean) => void;
   readonly onOpenTask: (task: TaskRow) => void;
-  readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onCreate: NewTaskSubmit;
   readonly onCreateBatch: (batch: CreateTasksOptimisticallyInput) => void;
   readonly onMove?: ((input: MoveTaskPositionInput) => void) | undefined;
   readonly onUpdate: ComponentProps<typeof SubTaskRow>["onUpdate"];

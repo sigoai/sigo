@@ -2,18 +2,13 @@
 // that nothing is there.
 import { Text, View } from "react-native";
 
-import { Button, EmptyArt } from "../ui/index.ts";
+import { Button, EmptyArt, SkeletonList } from "../ui/index.ts";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
+import { notAnsweredNote } from "./terminals-view.ts";
 
-const SHAPES_AFTER_MS = 300;
 const SLOW_AFTER_MS = 10_000;
 
-const SHAPES = [
-  { name: 150, line: 230 },
-  { name: 190, line: 170 },
-  { name: 170, line: 210 },
-  { name: 120, line: 190 },
-] as const;
+const SHAPES = [190, 230, 170, 210] as const;
 
 export function Note({ children }: { readonly children: string }) {
   return (
@@ -27,20 +22,45 @@ export function Note({ children }: { readonly children: string }) {
   );
 }
 
-function TryAgain({ onPress }: { readonly onPress: () => void }) {
+function TryAgain({
+  full = true,
+  onPress,
+}: {
+  readonly full?: boolean;
+  readonly onPress: () => void;
+}) {
   return (
-    <Button variant="secondary" full testID="terminals-retry" onPress={onPress}>
+    <Button variant="secondary" full={full} testID="terminals-retry" onPress={onPress}>
       Try again
     </Button>
   );
 }
 
+/** Above rows from the last time, once a computer has been silent for 10 s. */
+export function Updating({
+  names,
+  onRetry,
+}: {
+  readonly names: readonly string[];
+  readonly onRetry: () => void;
+}) {
+  const slow = useAfter(SLOW_AFTER_MS, "updating");
+  if (!slow) return null;
+  return (
+    <View className="items-start">
+      <Note>{notAnsweredNote(names)}</Note>
+      <View className="mx-[20px] mb-[6px] mt-[6px]">
+        <TryAgain full={false} onPress={onRetry} />
+      </View>
+    </View>
+  );
+}
+
 /** The shape of the page after 300 ms (rule M10), and a word about it after 10 s. */
 export function Loading({ onRetry }: { readonly onRetry: () => void }) {
-  const visible = useAfter(SHAPES_AFTER_MS, "loading");
   const slow = useAfter(SLOW_AFTER_MS, "loading");
   return (
-    <View accessibilityLabel="Loading terminals" testID="terminals-loading">
+    <View testID="terminals-loading">
       {slow && (
         <>
           <Note>Your computers have not answered yet. Sigo keeps trying.</Note>
@@ -49,16 +69,19 @@ export function Loading({ onRetry }: { readonly onRetry: () => void }) {
           </View>
         </>
       )}
-      {visible &&
-        SHAPES.map(({ name, line }) => (
-          <View key={name} accessible={false} className="flex-row gap-[14px] px-[20px] py-[12px]">
+      <SkeletonList
+        count={SHAPES.length}
+        accessibilityLabel="Loading terminals"
+        renderItem={({ index }) => (
+          <View className="flex-row items-center gap-[14px] px-[20px] py-[11px]">
             <View className="h-[26px] w-[26px] rounded-[8px] bg-fill-strong" />
-            <View className="flex-1 gap-[10px] pt-[5px]">
-              <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: name }} />
-              <View className="h-[12px] rounded-full bg-fill-regular" style={{ width: line }} />
-            </View>
+            <View
+              className="h-[14px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index] }}
+            />
           </View>
-        ))}
+        )}
+      />
     </View>
   );
 }

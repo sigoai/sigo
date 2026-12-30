@@ -5,6 +5,7 @@ import path, { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { testConcurrency } from "./ci-test-suites.mjs";
 import {
   designReport,
   detectBoardLead,
@@ -218,7 +219,12 @@ function buildPackageTaskSteps(cwd, taskName, packages, graph, { env } = {}) {
       {
         name: taskName,
         command: resolveToolBin(cwd, "turbo"),
-        args: ["run", taskName, ...eligible.map((name) => `--filter=${name}`)],
+        args: [
+          "run",
+          taskName,
+          ...(taskName === "test" ? [`--concurrency=${testConcurrency}`] : []),
+          ...eligible.map((name) => `--filter=${name}`),
+        ],
         ...(env ? { env } : {}),
       },
     ];

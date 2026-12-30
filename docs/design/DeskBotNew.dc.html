@@ -58,7 +58,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .idea:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- Making a Bot is one thing to type: its name. Where it works and what it works with, a plan or an API key, are two rows that are already answered, and one sentence says what that means. Everything else is told to the Bot itself, in its first conversation (decision 0208) -->
+<!-- Making a Bot is one thing to type: its name. Where it works and what it works with, a plan or an API key, are rows that are already answered, and one sentence says what that means. A plan also has how long it thinks. Everything else is told to the Bot itself, in its first conversation (decision 0208) -->
 <div class="{{themeClass}} page {{platform}}">
   <div aria-hidden="{{dialog}}" class="behind">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bot-add="{{botAdd}}" bot-selected="{{botSelected}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
@@ -132,11 +132,11 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","places","models","cloud","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["ready","places","models","thinking","chosen","key","cloud","noModel","freePlan","offline","creating","failed","opening","unreachable","first","firstNoModel"],"default":"ready"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desktop';
-    // ready: this computer and what is ready on it are chosen. places, models: the menu of a row is open. cloud: the Cloud computer is chosen. noModel: nothing is ready there; the Bot can still be made.
+    // ready: this computer and what is ready on it are chosen. places, models, thinking: the menu of a row is open. chosen: a model and a level were picked. key: a model of an API key, which has no level. cloud: the Cloud computer is chosen. noModel: nothing is ready there; the Bot can still be made.
     // freePlan: the places menu, with a Cloud computer that is not in the plan. offline: the person's computer cannot be reached, so the Cloud computer is chosen. creating after 300ms, and failed. opening, unreachable: the desktop app has no Web page yet, or cannot reach it.
     // first, firstNoModel: the page the new Bot opens on
     const state = this.props.state ?? 'ready';
@@ -160,11 +160,12 @@ class Component extends DCLogic {
       return out.join(' ');
     };
     const free = state === 'freePlan', gone = state === 'offline';
-    const item = (name, note, o = {}) => ({ name, note: note ?? '', role: o.act ? 'menuitem' : 'menuitemradio', on: o.act ? null : String(!!o.on), tick: !!o.on, off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' off' : '') });
+    const item = (name, note, o = {}) => ({ name, note: note ?? '', role: o.head ? 'presentation' : o.act ? 'menuitem' : 'menuitemradio', on: o.act || o.head ? null : String(!!o.on), tick: !!o.on, off: String(!!o.off), cls: 'item' + (o.head ? ' head' : '') + (o.on ? ' on' : '') + (o.off ? ' off' : '') });
     const menus = {
       places: ['Computer', 0, [item('MacBook Pro', 'While it is awake', { on: true }), item('Cloud computer', free ? 'Not on Free' : 'Always on', { off: free }), ...(free ? [item('Upgrade to Pro…', '', { act: true })] : [])]],
-      // What is ready on this computer, a plan or a key, then a plan that still needs a sign-in: the new Bot asks for it
-      models: ['Model', 40, [item('Codex', 'Your plan', { on: true }), item('DeepSeek Chat', 'API key'), item('Claude Sonnet', 'API key'), item('Claude Code', 'Sign in required')]]
+      // One list: each plan and key that is ready, with its models under it, so one press answers both. Default is what the agent itself is set to. Then a plan that still needs a sign-in: the new Bot asks for it
+      models: ['Model', 40, [item('Codex', 'Your plan', { head: true }), item('Default', 'Whatever Codex is set to', { on: true }), item('GPT-6.2-Sol'), item('GPT-6.2-Astra'), item('GPT-6-Luna'), item('DeepSeek', 'API key', { head: true }), item('DeepSeek Chat', 'Recommended'), item('DeepSeek Reasoner'), item('Claude Code', 'Sign in required')]],
+      thinking: ['Thinking', 80, [item('Default', 'Whatever Codex is set to', { on: true }), item('Low', 'Fast, for simple work'), item('Medium', 'Speed and depth'), item('High', 'For hard problems'), item('Extra high', 'For the hardest')]]
     };
     const menu = menus[free ? 'places' : state];
     const busy = state === 'creating';
@@ -178,11 +179,13 @@ class Component extends DCLogic {
       rows: [
         { what: 'Computer', name: cloud ? 'Cloud computer' : 'MacBook Pro', who: '', open: String(state === 'places' || free), style: 'font-weight: 500' },
         // What is on the Cloud computer is not known here; the Bot uses what is ready there
-        ...(cloud ? [] : [{ what: 'Model', name: none ? 'Choose…' : 'Codex', who: none ? '' : 'codex', open: String(state === 'models'), style: none ? 'color: var(--fg-subtle)' : 'font-weight: 500' }])
+        ...(cloud ? [] : [{ what: 'Model', name: none ? 'Choose…' : state === 'key' ? 'DeepSeek Chat' : state === 'chosen' ? 'GPT-6.2-Sol' : 'Codex · Default', who: none || state === 'key' ? '' : 'codex', open: String(state === 'models'), style: none ? 'color: var(--fg-subtle)' : 'font-weight: 500' }]),
+        // Only a coding plan has levels
+        ...(cloud || none || state === 'key' ? [] : [{ what: 'Thinking', name: state === 'chosen' ? 'High' : 'Default', who: '', open: String(state === 'thinking'), style: 'font-weight: 500' }])
       ],
       menu: menu ? { label: menu[0], items: menu[2], style: 'position: absolute; z-index: 2; top: ' + (menu[1] + 36) + 'px; right: 0; width: 320px' } : null,
       // What the two rows mean, in one sentence
-      means: none ? 'Nova cannot answer before it has one. You can choose it later.' : gone ? 'MacBook Pro is offline, so Nova works on the Cloud computer. Pro · 4 h 12 min left today.' : cloud ? 'Works even when your computer sleeps. Pro · 4 h 12 min left today.' : 'Works while MacBook Pro is awake, on your Codex plan.',
+      means: none ? 'Nova cannot answer before it has one. You can choose it later.' : gone ? 'MacBook Pro is offline, so Nova works on the Cloud computer. Pro · 4 h 12 min left today.' : cloud ? 'Works even when your computer sleeps. Pro · 4 h 12 min left today.' : 'Works while MacBook Pro is awake, ' + (state === 'key' ? 'with your DeepSeek key.' : 'on your Codex plan.'),
       problem: state === 'failed' ? 'Nova was not created. The Cloud computer did not start. Try again.' : '',
       busy, go: busy ? 'Creating…' : 'Create Bot', key: busy ? '' : '⌘⏎',
       place: 'Local',

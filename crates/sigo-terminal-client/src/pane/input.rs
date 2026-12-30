@@ -1,7 +1,7 @@
 use super::{
-    CaptureScope, CtrlVDecision, KeyInput, KeyboardAccessMode, LineEdit, MAX_PENDING_TEXT_BYTES,
-    OptionAsAlt, Ordering, PaneCore, PendingTextSubmission, TerminalEvent, TerminalPane,
-    decide_ctrl_v, encode_text_paste,
+    CaptureScope, ControlState, CtrlVDecision, KeyInput, KeyboardAccessMode, LineEdit,
+    MAX_PENDING_TEXT_BYTES, OptionAsAlt, Ordering, PaneCore, PendingTextSubmission, TerminalEvent,
+    TerminalPane, decide_ctrl_v, encode_text_paste,
 };
 
 impl TerminalPane {
@@ -67,13 +67,7 @@ impl TerminalPane {
                 core.next_capture = CaptureScope::Full;
             }
             let len = encoded.len();
-            self.input_bytes.fetch_add(len as u64, Ordering::Relaxed);
-            self.pending_key_echo.store(true, Ordering::Release);
-            let actions = core
-                .machine
-                .transition(TerminalEvent::UserInput { data: encoded });
-            self.publish_view_model_locked(&core);
-            if !self.dispatch_locked(&core, actions) {
+            if !self.submit_input_locked(&mut core, encoded) {
                 return 0;
             }
             (len, snapped)
@@ -119,20 +113,13 @@ impl TerminalPane {
         if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
-        self.input_bytes
-            .fetch_add(bytes.len() as u64, Ordering::Relaxed);
-        self.pending_key_echo.store(true, Ordering::Release);
         let snapped = {
             let mut core = self.lock_core();
             let snapped = self.snap_to_bottom_locked(&mut core);
             if snapped {
                 core.next_capture = CaptureScope::Full;
             }
-            let actions = core.machine.transition(TerminalEvent::UserInput {
-                data: bytes.to_vec(),
-            });
-            self.publish_view_model_locked(&core);
-            if !self.dispatch_locked(&core, actions) {
+            if !self.submit_input_locked(&mut core, bytes.to_vec()) {
                 return 0;
             }
             snapped
@@ -141,6 +128,25 @@ impl TerminalPane {
             self.mark_dirty_and_wake();
         }
         bytes.len()
+    }
+
+    // An unmeasured pane can still queue input, but an ended mount cannot. A refused
+    // paste must not look like a successful send or leave an echo pending.
+    fn submit_input_locked(&self, core: &mut PaneCore, data: Vec<u8>) -> bool {
+        if matches!(core.machine.state(), ControlState::Unmounted)
+            && !core.machine.awaits_first_mount()
+        {
+            return false;
+        }
+        let len = data.len();
+        let actions = core.machine.transition(TerminalEvent::UserInput { data });
+        self.publish_view_model_locked(core);
+        if !self.dispatch_locked(core, actions) {
+            return false;
+        }
+        self.input_bytes.fetch_add(len as u64, Ordering::Relaxed);
+        self.pending_key_echo.store(true, Ordering::Release);
+        true
     }
 
     /// Submits one buffered ordinary-text record directly to a live, held lease. This

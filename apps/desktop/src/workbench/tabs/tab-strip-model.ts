@@ -1,15 +1,28 @@
 import type { AgentAvailabilityVm, TabItemSliceVm } from "sigo-native";
 
-import { type AgentMarkState, agentMarkState, type BrandMarkId } from "../../ui/index.ts";
+import {
+  AGENT_STATE_WORDS,
+  type AgentMarkState,
+  agentMarkState,
+  type BrandMarkId,
+  foldTailLabel,
+} from "../../ui/index.ts";
 
 export const TAB_MIN_WIDTH = 132;
 export const TAB_MAX_WIDTH = 240;
 export const TAB_GAP = 2;
+/** Soft fading edge length in points when the horizontal tab track overflows. */
+export const TAB_FADE_EDGE = 24;
 /** The strip has room for the words of its buttons, `Files` and `Changes`. */
 export const STRIP_WORDS_MIN_WIDTH = 700;
-/** What the strip keeps free beside its tabs: the number of the others, `+`, the buttons, the gaps. */
-const STRIP_TOOLS_WIDTH = 182;
-const STRIP_TOOLS_WORDS_WIDTH = 280;
+/** Space kept free for dragging the window even as tabs fill the strip. */
+const STRIP_DRAG_RESERVE = 40;
+/** Width of `+` and strip gaps without the overflow list button or Files buttons. */
+const STRIP_CREATE_WIDTH = 40;
+/** Extra width needed once the overflow tab-list trigger appears beside `+`. */
+const STRIP_OVERFLOW_BUTTON_WIDTH = 68;
+const STRIP_FILES_ICONS_WIDTH = 68;
+const STRIP_FILES_WORDS_WIDTH = 166;
 
 export type AgentPresetId = "claude" | "codex" | "openCode" | "antigravity" | "pi";
 
@@ -30,23 +43,96 @@ export const AGENT_PRESETS: readonly AgentPreset[] = [
   { id: "pi", name: "Pi", mark: "pi", availabilityKey: "pi" },
 ];
 
+export interface TabStripLayout {
+  readonly overflowing: boolean;
+  readonly words: boolean;
+  /** Max width for the horizontal tab track so controls and window-drag room stay intact. */
+  readonly trackMaxWidth: number | undefined;
+  readonly tabMinWidth: number;
+  readonly tabMaxWidth: number;
+}
+
 /**
- * The tabs that fit at their smallest width, and the ones that wait behind the number. The front
- * one always shows: when it would not, it takes the last place.
+ * Computes responsive tab sizing for the horizontal scroll strip:
+ * - While all tabs fit at `TAB_MIN_WIDTH`, they compress smoothly from `TAB_MAX_WIDTH` down to
+ *   `TAB_MIN_WIDTH` and keep window-drag space free.
+ * - Once more tabs are open than fit, every tab stays readable at `TAB_MIN_WIDTH` inside a
+ *   horizontally scrollable track and the right-side tab list button appears.
  */
-export function splitTabs(
-  tabs: readonly TabItemSliceVm[],
+export function layoutTabStrip(
+  count: number,
   room: number,
-): { readonly shown: readonly TabItemSliceVm[]; readonly hidden: readonly TabItemSliceVm[] } {
-  const tools = room < STRIP_WORDS_MIN_WIDTH ? STRIP_TOOLS_WIDTH : STRIP_TOOLS_WORDS_WIDTH;
-  const fits = Math.max(1, Math.floor((room - tools) / (TAB_MIN_WIDTH + TAB_GAP)));
-  if (tabs.length <= fits) return { shown: tabs, hidden: [] };
-  const front = tabs.findIndex((tab) => tab.active);
-  const shown =
-    front < fits
-      ? tabs.slice(0, fits)
-      : [...tabs.slice(0, fits - 1), ...tabs.slice(front, front + 1)];
-  return { shown, hidden: tabs.filter((tab) => !shown.includes(tab)) };
+  hasFiles: boolean = true,
+): TabStripLayout {
+  const words = room >= STRIP_WORDS_MIN_WIDTH;
+  if (!Number.isFinite(room)) {
+    return {
+      overflowing: false,
+      words,
+      trackMaxWidth: undefined,
+      tabMinWidth: 0,
+      tabMaxWidth: TAB_MAX_WIDTH,
+    };
+  }
+  const filesWidth = hasFiles ? (words ? STRIP_FILES_WORDS_WIDTH : STRIP_FILES_ICONS_WIDTH) : 0;
+  const plainTrack = Math.max(
+    TAB_MIN_WIDTH,
+    room - (STRIP_CREATE_WIDTH + filesWidth + STRIP_DRAG_RESERVE),
+  );
+  const minNeeded = count > 0 ? count * TAB_MIN_WIDTH + (count - 1) * TAB_GAP : 0;
+  if (count === 0 || minNeeded <= plainTrack) {
+    const tabMaxWidth =
+      count > 0
+        ? Math.min(TAB_MAX_WIDTH, Math.floor((plainTrack - (count - 1) * TAB_GAP) / count))
+        : TAB_MAX_WIDTH;
+    return {
+      overflowing: false,
+      words,
+      trackMaxWidth: plainTrack,
+      tabMinWidth: 0,
+      tabMaxWidth: Math.max(TAB_MIN_WIDTH, tabMaxWidth),
+    };
+  }
+  const overflowTrack = Math.max(
+    TAB_MIN_WIDTH,
+    room - (STRIP_CREATE_WIDTH + STRIP_OVERFLOW_BUTTON_WIDTH + filesWidth + STRIP_DRAG_RESERVE),
+  );
+  return {
+    overflowing: true,
+    words,
+    trackMaxWidth: overflowTrack,
+    tabMinWidth: TAB_MIN_WIDTH,
+    tabMaxWidth: TAB_MIN_WIDTH,
+  };
+}
+
+/** Filters Space tabs by title, program key, or visible state word for the tab list popover. */
+export function filterTabs(
+  tabs: readonly TabItemSliceVm[],
+  query: string,
+): readonly TabItemSliceVm[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return tabs;
+  return tabs.filter((tab) => {
+    if (tab.title.toLowerCase().includes(needle)) return true;
+    const programKey = tab.program.programKey?.toLowerCase() ?? "";
+    if (programKey.includes(needle)) return true;
+    const mark = tabMark(tab);
+    return mark !== null && AGENT_STATE_WORDS[mark].toLowerCase().includes(needle);
+  });
+}
+
+/** Summary of background tab attention states for the overflow tab-list trigger. */
+export function tabListSummary(tabs: readonly TabItemSliceVm[]) {
+  const marks = tabs.map(tabMark);
+  const needs = marks.filter((mark) => mark === "needs").length;
+  const working = marks.filter((mark) => mark === "working").length;
+  const count = `${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`;
+  return {
+    needs,
+    working,
+    label: [count, foldTailLabel(needs, working)].filter(Boolean).join(", "),
+  };
 }
 
 /** The mark at the end of a tab. The front one is in view, so only its work is worth a mark. */

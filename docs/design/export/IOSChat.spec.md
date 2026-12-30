@@ -3,7 +3,7 @@
 # iOS · Chat view (IOSChat)
 
 - Source: [IOSChat.dc.html](../IOSChat.dc.html)
-- Source hash: `sha256:94a90d7147decddf`
+- Source hash: `sha256:a06f2f84c1d3577d`
 - Page title: Sigo iOS chat view
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
+| `state` | enum | question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / settingsEffort / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText | "question" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 | `top` | data | — | — |
@@ -35,12 +35,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=longList / page / unsent / stopFailed / notSent / home / plan / agents / queued / mention / commandsMore / older | ios | partial | 0 |
 | platform=ios, state=attach | ios | partial | 0 |
 | platform=ios, state=menu | ios | partial | 0 |
-| platform=ios, state=settings / settingsModel | ios | partial | 0 |
+| platform=ios, state=settings / settingsModel / settingsEffort | ios | partial | 0 |
 | platform=ios, state=next / largeText | ios | partial | 1 |
 | platform=ios, state=commands / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills | ios | partial | 0 |
 | platform=android, state=question / longOptions / working / menu / offline | android | partial | 0 |
 | platform=android, state=result / next / notSent / largeText | android | partial | 2 |
-| platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / password | android | partial | 0 |
+| platform=android, state=many / several / longList / permission / panel / page / signIn / unsent / stopFailed / settings / settingsModel / settingsEffort / password | android | partial | 0 |
 | platform=android, state=commands / commandsFilter / commandsFailed / codexSkills | android | partial | 0 |
 | platform=android, state=answeredElsewhere / steps / blocks / typing / image / loading / notStarted / unavailable / error / home / plan / agents / queued / mention / commandsMore / older / commandsLoading / commandsNone / codexCommands | android | partial | 0 |
 | platform=android, state=attach | android | partial | 0 |
@@ -124,6 +124,8 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=ios, state=settings | light | `IOSChat/platform-ios__state-settings.light.png` |
 | platform=ios, state=settingsModel | dark | `IOSChat/platform-ios__state-settingsModel.dark.png` |
 | platform=ios, state=settingsModel | light | `IOSChat/platform-ios__state-settingsModel.light.png` |
+| platform=ios, state=settingsEffort | dark | `IOSChat/platform-ios__state-settingsEffort.dark.png` |
+| platform=ios, state=settingsEffort | light | `IOSChat/platform-ios__state-settingsEffort.light.png` |
 | platform=ios, state=next | dark | `IOSChat/platform-ios__state-next.dark.png` |
 | platform=ios, state=next | light | `IOSChat/platform-ios__state-next.light.png` |
 | platform=ios, state=largeText | dark | `IOSChat/platform-ios__state-largeText.dark.png` |
@@ -182,6 +184,8 @@ State screenshots (run `pnpm design:render IOSChat` into `docs/design/export/IOS
 | platform=android, state=settings | light | `IOSChat/platform-android__state-settings.light.png` |
 | platform=android, state=settingsModel | dark | `IOSChat/platform-android__state-settingsModel.dark.png` |
 | platform=android, state=settingsModel | light | `IOSChat/platform-android__state-settingsModel.light.png` |
+| platform=android, state=settingsEffort | dark | `IOSChat/platform-android__state-settingsEffort.dark.png` |
+| platform=android, state=settingsEffort | light | `IOSChat/platform-android__state-settingsEffort.light.png` |
 | platform=android, state=password | dark | `IOSChat/platform-android__state-password.dark.png` |
 | platform=android, state=password | light | `IOSChat/platform-android__state-password.light.png` |
 | platform=android, state=commands | dark | `IOSChat/platform-android__state-commands.dark.png` |
@@ -288,6 +292,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button role=“menuitem” type=“button”
       - svg
       - “Model and limits”
+      - “Opus 5.6 · High”
     - a role=“menuitem” → IOSPaneMap
       - svg
       - “Other terminals”
@@ -436,12 +441,13 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“Working”
       - each `{{beside}}` as `r`
         - button aria-expanded=“{{r.open}}” type=“button”
+          - if `{{r.runs}}`
           - “{{r.name}}”
-          - if `{{r.now}}` “{{r.now}}”
+          - if `{{r.count}}` “{{r.count}}”
           - svg
         - each `{{r.items}}` as `k`
           - if `{{k.done}}`
-            - svg
+            - svg role=“img” aria-label=“Done”
           - if `{{k.runs}}`
             - span role=“img” aria-label=“Working”
           - if `{{k.waits}}`
@@ -534,6 +540,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes”
 - “5 files”
 - “Model and limits”
+- “Opus 5.6 · High”
 - “Other terminals”
 - “3”
 - “Copy link”
@@ -564,6 +571,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Looks good”
 - “Try again”
 - “Working”
+- “Done”
 - “Show the options”
 - “Add”
 - “Photo library”
@@ -697,6 +705,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “More models”
 - “Only for this conversation. While”
 - “works, it changes at the end of the turn.”
+- “Low”
+- “Quick, with minimal overhead”
+- “Medium”
+- “Balanced, with standard testing”
+- “Comprehensive, with extensive testing”
+- “Extra high”
+- “Deeper reasoning than high”
+- “Max”
+- “Deepest reasoning”
 - “Ship the current branch to staging, then to production”
 - “Create or edit a design board”
 - “[board]”
@@ -744,11 +761,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “$caveman:caveman”
 - “Hide the list”
 - “Show the list, 2 more need you”
+- “Plan”
+- “Running the full check”
 - “Merge SIGO-19 to SIGO-22”
 - “Review the code and the spec”
 - “Run the full check”
 - “Tick acceptance in SIGO-13”
-- “Running the full check”
 - “Explore: which screens have no Android test”
 - “Review: read the pairing page again”
 - “Files”

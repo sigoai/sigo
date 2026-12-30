@@ -55,6 +55,69 @@ pub(crate) struct OutsideConversation {
     pub ended: bool,
 }
 
+/// Where the title of a Side conversation came from. The Bot names a conversation only while
+/// its title is still the beginning of the first message, and never replaces a name by the owner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleSource {
+    FirstWords,
+    Bot,
+    Owner,
+}
+
+impl TitleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FirstWords => "first_words",
+            Self::Bot => "bot",
+            Self::Owner => "owner",
+        }
+    }
+
+    pub fn parse(stored: &str) -> Option<Self> {
+        match stored {
+            "first_words" => Some(Self::FirstWords),
+            "bot" => Some(Self::Bot),
+            "owner" => Some(Self::Owner),
+            _ => None,
+        }
+    }
+}
+
+/// One conversation of a Bot with its owner as a list shows it: Main or a Side conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotConversationSummary {
+    pub id: ConversationId,
+    pub scope: crate::turn_machine::OwnerScope,
+    /// Empty for Main.
+    pub title: String,
+    /// `None` for Main.
+    pub title_source: Option<TitleSource>,
+    pub last_message_preview: String,
+    pub last_message_seq: u32,
+    pub read_seq: u32,
+    pub unread: bool,
+    pub last_activity_at: i64,
+    pub archived_at: Option<i64>,
+    /// The turn of this conversation that waits for a shared slot. A stored summary names none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waiting_turn: Option<TurnWait>,
+}
+
+/// What a turn waits for while the three slots that every conversation but Main shares are
+/// taken (ADR-0116).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnWait {
+    pub turn_id: TurnId,
+    /// How many turns hold the slots in another conversation with the owner: a Side or a Routine
+    /// conversation.
+    pub busy_owner_conversations: u32,
+    /// How many hold them in an Outside conversation.
+    pub busy_outside_conversations: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotDocument {
     pub kind: String,

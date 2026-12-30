@@ -25,7 +25,7 @@ const OFFLINE_SYNC_CONCURRENCY = 4;
 
 const stores = new Map<string, WorkspaceDocumentOfflineReasonsStore>();
 const hydrating = new Map<string, Promise<void>>();
-const inFlightSyncs = new Map<string, Promise<boolean>>();
+const inFlightSyncs = new Map<string, { signal: AbortSignal; task: Promise<boolean> }>();
 const workspaceAbortControllers = new Map<string, AbortController>();
 
 const offlineVersionStore = createStore<{ readonly version: number }>(() => ({ version: 0 }));
@@ -60,13 +60,20 @@ export function ensureDocumentOfflineReasonsHydrated(workspaceId: string): Promi
   const task = store
     .hydrate()
     .then(() => {
-      bumpVersion();
+      if (stores.get(workspaceId) === store) bumpVersion();
     })
     .finally(() => {
       if (stores.get(workspaceId) === store) hydrating.delete(workspaceId);
     });
   hydrating.set(workspaceId, task);
   return task;
+}
+
+// A pending open or pin belongs to the store that started it, even if the Workspace is opened again.
+async function activeStore(workspaceId: string) {
+  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  await ensureDocumentOfflineReasonsHydrated(workspaceId);
+  return stores.get(workspaceId) === store ? store : undefined;
 }
 
 export function isWorkspaceDocumentOfflineHydrated(workspaceId: string): boolean {
@@ -128,27 +135,22 @@ async function syncSingleDocumentBody(options: {
   readonly document: WorkspaceDocumentListItem;
   readonly serviceOrigin: string;
   readonly getToken: () => Promise<string>;
-  readonly signal?: AbortSignal | undefined;
+  readonly signal: AbortSignal;
 }): Promise<boolean> {
-  const { workspaceId, document: doc, serviceOrigin, getToken } = options;
-  if (!serviceOrigin) return false;
+  const { workspaceId, document: doc, serviceOrigin, getToken, signal } = options;
+  if (signal.aborted) return false;
   const key = syncKey(workspaceId, doc.id);
   const existing = inFlightSyncs.get(key);
-  if (existing) return existing;
+  if (existing && !existing.signal.aborted) return existing.task;
 
   const store = getOrCreateDocumentOfflineStore(workspaceId);
-  const workspaceSignal = getWorkspaceAbortSignal(workspaceId);
-  const signal =
-    options.signal && typeof AbortSignal.any === "function"
-      ? AbortSignal.any([workspaceSignal, options.signal])
-      : (options.signal ?? workspaceSignal);
-
   const task = (async (): Promise<boolean> => {
     const before = store.get(doc.id);
     if (!before) return false;
     const wasComplete = before.downloadState === "complete";
     if (!wasComplete) {
       await store.markDownloadState(doc.id, "downloading");
+      if (signal.aborted) return false;
       bumpVersion();
     }
     try {
@@ -183,10 +185,10 @@ async function syncSingleDocumentBody(options: {
       return false;
     }
   })().finally(() => {
-    inFlightSyncs.delete(key);
+    if (inFlightSyncs.get(key)?.task === task) inFlightSyncs.delete(key);
   });
 
-  inFlightSyncs.set(key, task);
+  inFlightSyncs.set(key, { signal, task });
   return task;
 }
 
@@ -198,10 +200,16 @@ async function runBoundedDocumentSyncs(options: {
   readonly signal?: AbortSignal | undefined;
 }): Promise<void> {
   if (!options.serviceOrigin || options.documents.length === 0) return;
+  // A batch must never take the replacement controller after an offline transition.
+  const workspaceSignal = getWorkspaceAbortSignal(options.workspaceId);
+  const signal =
+    options.signal && typeof AbortSignal.any === "function"
+      ? AbortSignal.any([workspaceSignal, options.signal])
+      : (options.signal ?? workspaceSignal);
   let cursor = 0;
   const worker = async (): Promise<void> => {
     while (cursor < options.documents.length) {
-      if (options.signal?.aborted) return;
+      if (signal.aborted) return;
       const doc = options.documents[cursor];
       cursor += 1;
       if (!doc) continue;
@@ -210,7 +218,7 @@ async function runBoundedDocumentSyncs(options: {
         document: doc,
         serviceOrigin: options.serviceOrigin,
         getToken: options.getToken,
-        signal: options.signal,
+        signal,
       });
     }
   };
@@ -225,15 +233,17 @@ export async function recordDocumentOpenedOffline(
   options?: { readonly markComplete?: boolean | undefined; readonly syncedAt?: number | null },
 ): Promise<void> {
   if (!workspaceId || !documentId) return;
-  await ensureDocumentOfflineReasonsHydrated(workspaceId);
-  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  const store = await activeStore(workspaceId);
+  if (!store) return;
   const result = await store.recordOpened(documentId, {
     ...(options?.markComplete !== undefined && { markComplete: options.markComplete }),
     ...(options?.syncedAt !== undefined && { syncedAt: options.syncedAt }),
   });
+  if (stores.get(workspaceId) !== store) return;
   if (!options?.markComplete && result.record.downloadState === "none") {
     await store.markDownloadState(documentId, "downloading");
   }
+  if (stores.get(workspaceId) !== store) return;
   bumpVersion();
   await evictUnretainedDocuments(workspaceId, result.evictedDocumentIds);
 }
@@ -245,10 +255,10 @@ export async function markDocumentOfflineDownloadComplete(
   syncedAt: number = Date.now(),
 ): Promise<void> {
   if (!workspaceId || !documentId) return;
-  await ensureDocumentOfflineReasonsHydrated(workspaceId);
-  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  const store = await activeStore(workspaceId);
+  if (!store) return;
   const updated = await store.markDownloadState(documentId, "complete", { syncedAt });
-  if (updated) bumpVersion();
+  if (updated && stores.get(workspaceId) === store) bumpVersion();
 }
 
 /** Toggles `Available offline` (`pinned`) on a Document, recomputes subtree inheritance, and downloads/evicts. */
@@ -261,13 +271,15 @@ export async function toggleDocumentAvailableOffline(options: {
   readonly getToken: () => Promise<string>;
 }): Promise<boolean> {
   const { workspaceId, documentId, documents, serviceOrigin, isOffline, getToken } = options;
-  await ensureDocumentOfflineReasonsHydrated(workspaceId);
-  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  const store = await activeStore(workspaceId);
+  if (!store) return false;
   const nextPinned = !store.isPinned(documentId);
   const result = await store.setPinned(documentId, nextPinned, documents);
+  if (stores.get(workspaceId) !== store) return false;
   bumpVersion();
   await evictUnretainedDocuments(workspaceId, result.evictedDocumentIds);
 
+  if (stores.get(workspaceId) !== store) return false;
   if (!isOffline && result.needsDownloadIds.length > 0 && serviceOrigin) {
     const byId = new Map(documents.map((doc) => [doc.id, doc]));
     const toDownload = result.needsDownloadIds
@@ -295,17 +307,15 @@ export async function reconcileWorkspaceDocumentOfflineTree(options: {
   readonly signal?: AbortSignal | undefined;
 }): Promise<void> {
   const { workspaceId, documents, serviceOrigin, isOffline, getToken, signal } = options;
-  await ensureDocumentOfflineReasonsHydrated(workspaceId);
-  if (signal?.aborted) return;
-  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  const store = await activeStore(workspaceId);
+  if (!store || signal?.aborted) return;
   const result = await store.reconcileTree(documents);
-  if (signal?.aborted) return;
+  if (signal?.aborted || stores.get(workspaceId) !== store) return;
   if (result.changedRecords.length > 0 || result.evictedDocumentIds.length > 0) {
     bumpVersion();
   }
   await evictUnretainedDocuments(workspaceId, result.evictedDocumentIds);
-  if (signal?.aborted) return;
-
+  if (signal?.aborted || stores.get(workspaceId) !== store) return;
   if (!isOffline && result.needsDownloadIds.length > 0 && serviceOrigin) {
     const byId = new Map(documents.map((doc) => [doc.id, doc]));
     const toDownload = result.needsDownloadIds
@@ -337,10 +347,8 @@ export async function syncRetainedWorkspaceDocuments(options: {
 }): Promise<void> {
   const { workspaceId, documents, serviceOrigin, getToken, excludeDocumentIds, signal } = options;
   if (!workspaceId || !serviceOrigin) return;
-  await ensureDocumentOfflineReasonsHydrated(workspaceId);
-  if (signal?.aborted) return;
-
-  const store = getOrCreateDocumentOfflineStore(workspaceId);
+  const store = await activeStore(workspaceId);
+  if (!store || signal?.aborted) return;
   const activeById = new Map(
     documents.filter((doc) => doc.deletedAt === null).map((doc) => [doc.id, doc]),
   );

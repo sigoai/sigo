@@ -295,15 +295,15 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
   },
   {
     component: "TitleSwitcher",
-    states: [false, true].map((waits) => ({
-      label: `waits=${waits}`,
+    states: [{}, { waits: true }, { updating: true }].map((props) => ({
+      label: Object.keys(props)[0] ?? "At rest",
       render: () => (
         <TitleSwitcher
           title="All Spaces"
           accessibilityLabel="All Spaces, choose a Space"
-          waits={waits}
+          {...props}
           onPress={noop}
-          testID={`gallery-title-switcher-${waits}`}
+          testID={`gallery-title-switcher-${Object.keys(props)[0] ?? "rest"}`}
         />
       ),
     })),

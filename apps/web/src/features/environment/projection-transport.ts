@@ -1,5 +1,6 @@
 import {
   EnvironmentUpdateRequired,
+  createEnvironmentSnapshotLoader,
   type ProjectionFailure,
   type ProjectionTransport,
 } from "@sigo/environment/client";
@@ -40,30 +41,15 @@ export function webProjectionTransport(
 ): ProjectionTransport {
   let seed: { cursor: TopicCursor; value: unknown } | undefined;
   let persist: ReturnType<typeof webOfflineSnapshot>;
-  let hydration: ReturnType<NonNullable<ProjectionTransport["loadSnapshot"]>> | undefined;
-
-  function loadSnapshot(signal: AbortSignal) {
-    if (hydration) return hydration;
-    const request = (async () => {
+  const loadSnapshot = createEnvironmentSnapshotLoader(
+    async () => {
       persist ??= webOfflineSnapshot(current().access, "environment", 512 * 1024);
-      const cached = await persist?.read();
-      if (!cached || signal.aborted) return undefined;
-      const event = environmentStreamEventSchema.safeParse(cached.value);
-      if (!event.success || event.data.kind !== "snapshot") return undefined;
-      if (cached.cursor && !seed) seed = { cursor: cached.cursor, value: cached.value };
-      return {
-        event: { ...event.data, ...(cached.cursor && { incarnation: cached.cursor.generation }) },
-        savedAt: cached.savedAt,
-      };
-    })();
-    hydration = request;
-    void request
-      .finally(() => {
-        if (hydration === request) hydration = undefined;
-      })
-      .catch(() => {});
-    return request;
-  }
+      return persist?.read();
+    },
+    (cached) => {
+      seed ??= cached;
+    },
+  );
   return {
     via,
     loadSnapshot,

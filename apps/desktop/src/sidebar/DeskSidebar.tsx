@@ -329,7 +329,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         <Scroll
           testID="sidebar-places"
           class={`shrink min-h-0 ${hasAgents() ? "max-h-[60%]" : ""}`}
-          contentClass="px-2.5 pb-3 flex-col gap-3"
+          contentClass="px-2.5 pb-[18px] flex-col gap-[18px]"
           fadingEdgeLength={12}
         >
           {props.bots ? (

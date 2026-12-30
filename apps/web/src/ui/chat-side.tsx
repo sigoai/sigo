@@ -14,8 +14,8 @@ const ROW =
   "flex w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2.5 text-left text-body text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 /**
- * What goes on beside the text (ChatThread board, `plan` and `agents`): the steps of this turn, and agents in the
- * background. One line each; the one that is open shows its list.
+ * What goes on beside the text (ChatThread board, `plan` and `agents`): the agent's plan, and agents in the
+ * background (decision 0251). One line each; the one that is open shows its list.
  */
 export function ChatSide({
   chat,
@@ -37,13 +37,14 @@ export function ChatSide({
     <section aria-label="Working" className="flex flex-col px-2 py-1">
       {tasks && (
         <SideGroup
-          line={tasks.line}
+          line="Plan"
           now={tasks.now}
+          count={doneOf(tasks)}
           open={open === "tasks"}
           onToggle={() => toggle("tasks")}
         >
           {tasks.tasks.map((task) => (
-            <li key={task.id} className="flex min-h-7 items-center gap-2 pr-2.5">
+            <li key={task.id} className="flex min-h-7 items-center gap-2 px-2.5">
               <SideWords {...task} clock={clock} />
             </li>
           ))}
@@ -64,7 +65,7 @@ export function ChatSide({
                   type="button"
                   aria-expanded={shown}
                   onClick={() => setOpenItem(shown ? undefined : item.id)}
-                  className={cn(ROW, "min-h-7 pl-0")}
+                  className={cn(ROW, "min-h-7")}
                 >
                   <SideWords {...item} clock={clock} />
                   <ChatChevron open={shown} />
@@ -75,7 +76,7 @@ export function ChatSide({
                     id={item.id}
                     version={item}
                     label="Output"
-                    className="pt-1 pr-2.5 pb-2 pl-9.5"
+                    className="pt-1 pr-2.5 pb-2 pl-8.5"
                     onOpenFile={onOpenFile}
                   />
                 )}
@@ -91,17 +92,21 @@ export function ChatSide({
 function SideGroup({
   line,
   now,
+  count,
   open,
   onToggle,
   children,
 }: {
   readonly line: string;
-  /** What is in progress, said while the list is closed. */
+  /** What is in progress, said in place of the name while the list is closed. */
   readonly now: string;
+  /** Stands at the end of the line. */
+  readonly count?: string;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly children: React.ReactNode;
 }) {
+  const runs = now !== "" && !open;
   return (
     <>
       <button
@@ -110,8 +115,13 @@ function SideGroup({
         onClick={onToggle}
         className={cn(ROW, "min-h-8.5")}
       >
-        <span className="flex-none font-medium text-fg">{line}</span>
-        {now && !open && <span className="min-w-0 truncate">{now}</span>}
+        {runs && (
+          <span className="grid w-4 flex-none place-items-center">
+            <Ring turns />
+          </span>
+        )}
+        <span className="min-w-0 truncate font-medium text-fg">{runs ? now : line}</span>
+        {count && <span className="ml-auto flex-none text-fg-subtle tabular-nums">{count}</span>}
         <ChatChevron open={open} />
       </button>
       {open && (
@@ -123,6 +133,23 @@ function SideGroup({
         </ul>
       )}
     </>
+  );
+}
+
+/** "2 of 4" */
+const doneOf = ({ tasks }: ChatTasks) =>
+  `${tasks.filter((task) => task.state === ChatWorkState.DONE).length} of ${tasks.length}`;
+
+/** Empty for what waits; with a dark quarter that goes round for what is in progress. */
+function Ring({ turns }: { readonly turns: boolean }) {
+  return (
+    <span
+      {...(turns ? { role: "img", "aria-label": "Working" } : { "aria-hidden": true })}
+      className={cn(
+        "box-border size-3.5 flex-none rounded-capsule border-[1.5px] border-line-control",
+        turns && "animate-spin border-t-fg motion-reduce:animate-none",
+      )}
+    />
   );
 }
 
@@ -141,21 +168,26 @@ function SideWords({
   const running = state === ChatWorkState.RUNNING;
   return (
     <>
-      <span className="grid w-7.5 flex-none place-items-center">
+      <span className="grid w-4 flex-none place-items-center">
         {state === ChatWorkState.DONE ? (
-          <Check aria-label="Done" className="size-3.5 text-fg-muted" strokeWidth={2.2} />
-        ) : running ? (
-          <span role="img" aria-label="Working" className="size-1.75 rounded-capsule bg-fg" />
+          <span
+            role="img"
+            aria-label="Done"
+            className="grid size-3.5 place-items-center rounded-capsule bg-fg-subtle text-surface-popover"
+          >
+            <Check aria-hidden="true" className="size-2.5" strokeWidth={3.5} />
+          </span>
         ) : (
-          state === ChatWorkState.UNSPECIFIED && (
-            <span
-              aria-hidden="true"
-              className="box-border size-1.75 rounded-capsule border-[1.5px] border-line-control"
-            />
-          )
+          (running || state === ChatWorkState.UNSPECIFIED) && <Ring turns={running} />
         )}
       </span>
-      <span className={cn("min-w-0 wrap-anywhere", running ? "text-fg" : "text-fg-muted")}>
+      <span
+        className={cn(
+          "min-w-0 wrap-anywhere text-fg-muted",
+          running && "font-medium text-fg",
+          state === ChatWorkState.DONE && "text-fg-subtle",
+        )}
+      >
         {text}
       </span>
       {running && since > 0 && (

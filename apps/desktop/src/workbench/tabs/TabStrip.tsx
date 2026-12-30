@@ -2,14 +2,15 @@ import {
   type Accessor,
   cleanup,
   computed,
+  effect,
   type JSX,
   type Point,
+  reduceMotion,
   signal,
-  Text,
   View,
   type ViewRef,
 } from "nsh";
-import { Button as NshButton, Tabs as NshTabs } from "nsh/base";
+import { Tabs as NshTabs } from "nsh/base";
 import type {
   LayoutShellSnapshot,
   ScratchSnapshot,
@@ -22,11 +23,10 @@ import { sameTerminal } from "../../shell/terminal-ref.ts";
 import { registerComponentCommand, tabKeyAt, type TabKeys } from "../../shortcuts/index.ts";
 import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
 import {
-  FoldTail,
-  Icon,
   IconButton,
   popupMenu,
   type DesktopMenuEntry,
+  Scroll,
   TabLight,
   toast,
   Tooltip,
@@ -40,8 +40,9 @@ import {
   type TabIntent,
   type TabStripActions,
 } from "./tab-strip-actions.ts";
-import { createMenu, hiddenStates, moreTabsMenu, tabMenu } from "./tab-strip-menus.ts";
-import { splitTabs, STRIP_WORDS_MIN_WIDTH, tabDropIndex } from "./tab-strip-model.ts";
+import { createMenu, tabMenu } from "./tab-strip-menus.ts";
+import { layoutTabStrip, TAB_FADE_EDGE, tabDropIndex } from "./tab-strip-model.ts";
+import { TabListPopover } from "./TabListPopover.tsx";
 
 /** Files of the Space in front, a card beside the panes. */
 export interface StripFiles {
@@ -85,11 +86,10 @@ const OPEN_SIDEBAR_INSET = 14;
 export function TabStrip(props: TabStripProps): JSX.Element {
   const actions = props.actions ?? nativeTabStripActions;
   const width = signal(0);
-  const listX = signal(0);
   const frames = signal<Readonly<Record<string, TabFrame>>>({});
   const renamingId = signal<string | null>(null);
-  const moreRef = signal<ViewRef | null>(null);
   const createRef = signal<ViewRef | null>(null);
+  const slotRefs = new Map<string, ViewRef>();
 
   const tabs = computed(() => props.tabBar().tabs);
   const spaceId = computed(() => props.tabBar().spaceId);
@@ -103,11 +103,23 @@ export function TabStrip(props: TabStripProps): JSX.Element {
   const inset = computed(() => props.leadInset() || OPEN_SIDEBAR_INSET);
   // Before the first layout nobody knows the room.
   const room = computed(() => (width() > 0 ? width() - inset() : Number.POSITIVE_INFINITY));
-  const split = computed(() => splitTabs(tabs(), room()));
-  const hidden = computed(() => hiddenStates(split().hidden));
+  const layout = computed(() => layoutTabStrip(tabs().length, room(), Boolean(props.files)));
+  const overflowing = computed(() => layout().overflowing);
+  const trackStyle = computed(() => {
+    const maxWidth = layout().trackMaxWidth;
+    return maxWidth !== undefined ? { maxWidth } : {};
+  });
+  const activeTabId = computed(() => tabs().find((tab) => tab.active)?.id ?? null);
   const light = computed(() => {
-    const front = tabs().find((tab) => tab.active);
-    return front && frames()[front.id];
+    const front = activeTabId();
+    return front ? frames()[front] : undefined;
+  });
+
+  // Smoothly scroll the newly active tab into view when the horizontal track overflows.
+  effect(() => {
+    const id = activeTabId();
+    if (!id || !overflowing()) return;
+    slotRefs.get(id)?.reveal({ horizontal: "nearest", animated: !reduceMotion() });
   });
 
   const availability = createAgentAvailabilityCache(
@@ -221,66 +233,61 @@ export function TabStrip(props: TabStripProps): JSX.Element {
       desktop={{ windowDrag: true }}
       onLayout={({ bounds }) => width.set(bounds.size.width)}
     >
-      {() => {
-        const frame = light();
-        return frame ? <TabLight x={listX() + frame.x} width={frame.width} /> : null;
-      }}
-      <NshTabs
-        testID="tab-list"
-        orientation="horizontal"
-        class="h-full min-w-0 shrink flex-row items-center gap-0.5"
-        accessibilityLabel={`Tabs of ${spaceName()}`}
-        onLayout={({ bounds }) => listX.set(bounds.origin.x)}
+      <Scroll
+        testID="tab-scroll"
+        horizontal
+        scrollbar={false}
+        fadingEdgeLength={overflowing() ? TAB_FADE_EDGE : 0}
+        class="h-full min-w-0 shrink"
+        contentClass="h-full flex-row items-center"
+        style={trackStyle()}
       >
-        <Each of={split().shown} key={(tab) => tab.id}>
-          {(tab) => (
-            <StripTab
-              tab={tab}
-              spaceId={spaceId}
-              crowded={() => tabs().length > 3}
-              renaming={() => renamingId() === tab().id}
-              shortcutKey={() => shortcutKey(tab().id)}
-              onSelect={() => select(tab().id)}
-              onClose={() => close(tab().id)}
-              onStartRename={() => renamingId.set(tab().id)}
-              onRename={(name) => rename(tab().id, name)}
-              onCancelRename={() => renamingId.set(null)}
-              onMenu={(at) => openTabMenu(tab().id, at)}
-              onDropTab={(draggedId, after) => {
-                const index = tabDropIndex(tabs(), draggedId, tab().id, after);
-                if (index !== null) move(draggedId, index);
-              }}
-              frame={() => frames()[tab().id]}
-              onFrame={(frame) => frames.set({ ...frames(), [tab().id]: frame })}
-            />
-          )}
-        </Each>
-      </NshTabs>
+        <View class="relative h-full flex-row items-center">
+          {() => {
+            const frame = light();
+            return frame ? <TabLight x={frame.x} width={frame.width} /> : null;
+          }}
+          <NshTabs
+            testID="tab-list"
+            orientation="horizontal"
+            class="h-full flex-row items-center gap-0.5"
+            accessibilityLabel={`Tabs of ${spaceName()}`}
+          >
+            <Each of={tabs()} key={(tab) => tab.id}>
+              {(tab) => (
+                <StripTab
+                  tab={tab}
+                  spaceId={spaceId}
+                  minWidth={() => layout().tabMinWidth}
+                  maxWidth={() => layout().tabMaxWidth}
+                  renaming={() => renamingId() === tab().id}
+                  shortcutKey={() => shortcutKey(tab().id)}
+                  slotRef={(view) => {
+                    if (view) slotRefs.set(tab().id, view);
+                    else slotRefs.delete(tab().id);
+                  }}
+                  onSelect={() => select(tab().id)}
+                  onClose={() => close(tab().id)}
+                  onStartRename={() => renamingId.set(tab().id)}
+                  onRename={(name) => rename(tab().id, name)}
+                  onCancelRename={() => renamingId.set(null)}
+                  onMenu={(at) => openTabMenu(tab().id, at)}
+                  onDropTab={(draggedId, after) => {
+                    const index = tabDropIndex(tabs(), draggedId, tab().id, after);
+                    if (index !== null) move(draggedId, index);
+                  }}
+                  frame={() => frames()[tab().id]}
+                  onFrame={(frame) => frames.set({ ...frames(), [tab().id]: frame })}
+                />
+              )}
+            </Each>
+          </NshTabs>
+        </View>
+      </Scroll>
       <View class="shrink-0 flex-row items-center gap-1" desktop={{ windowDrag: false }}>
         {() =>
-          split().hidden.length > 0 ? (
-            <View ref={(view) => moreRef.set(view)}>
-              <NshButton
-                testID="tab-more"
-                class="h-7 px-2 flex-row items-center gap-[5px] rounded-(--radius-row) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
-                accessibilityLabel={hidden().label}
-                tooltip={<Tooltip placement="bottom">{hidden().label}</Tooltip>}
-                hasPopup
-                onPress={() =>
-                  void openBelow(moreRef(), "tab-more", moreTabsMenu(split().hidden, select))
-                }
-              >
-                {() =>
-                  hidden().needs + hidden().working > 0 ? (
-                    <FoldTail size="sm" needs={hidden().needs} working={hidden().working} />
-                  ) : null
-                }
-                <Text class="text-(--text-label) font-medium tabular-nums text-fg-muted">
-                  {split().hidden.length}
-                </Text>
-                <Icon name="chevron-down" size="xs" tone="muted" />
-              </NshButton>
-            </View>
+          overflowing() ? (
+            <TabListPopover tabs={tabs} spaceName={spaceName} onSelect={select} onClose={close} />
           ) : null
         }
         <View ref={(view) => createRef.set(view)}>
@@ -302,7 +309,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
           <FilesViewButtons
             view={files.view}
             changedFiles={files.changedFiles}
-            words={() => room() >= STRIP_WORDS_MIN_WIDTH}
+            words={() => layout().words}
             onPress={files.press}
           />
         ) : null;

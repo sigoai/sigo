@@ -64,6 +64,25 @@ They need connectors, so where a board shows them Iris works on MacBook Pro.
 | `Look into failed payouts`    | `When another service calls it`, a webhook | Today, 8:52: `The payout to Nordwind failed because its bank account is closed. No fix is needed.`    |
 | `Tell me when CI fails`       | `When CI fails in acme-app`, a condition   | Today, 8:47: `The test for the coupon field broke it, in the change that Mei merged at 8:30.`         |
 
+## Conversations of Iris
+
+Besides its Main conversation, zio-314 has five Side conversations with Iris and two archived ones ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). The list has the Main conversation on top and the others by their last message.
+
+| Name                                                      | How the newest message begins                                          | At the end of its row                         |
+| --------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------- |
+| `Main conversation`                                       | `Add an index to the orders table?`                                    | Needs you                                     |
+| `Double receipts on Friday`                               | `How many were sent twice?`                                            | Working. It began in the direct chat of Lark  |
+| `Apple Pay on the web`                                    | `Three steps. The first needs a merchant ID from Apple.`               | 26m. Not read where a board shows that        |
+| `Refunds after a partial capture`                         | `Then each card gets back its own share, the newest charge first.`     | 2h. The one that boards open                  |
+| `Wording of the new prices`                               | `Then “per seat” it is, on every page.`                                | 1d. Not read where a board shows that         |
+| `Can you compare the two PDF renderers for the invoices?` | `The new one is faster, but it breaks long tables.`                    | Dec 18. Never named, so its first words stand |
+| `Safari 15 support`                                       | `I would keep the pay button working there and stop testing the rest.` | Archived, Dec 9                               |
+| `Names for the Pro plan`                                  | `Then it stays Pro.`                                                   | Archived, Dec 4                               |
+
+- In `Refunds after a partial capture`, today at 7:38: `When a card was only partly captured, what should a refund do?`, `Refund what was captured and release the rest of the hold. The bank does both at once, so the customer sees one line on the statement.`, `And when two cards paid?`, and the answer of the table. The message that has to wait is `Write that down as a rule for refunds.`, under it `Iris is busy in three other conversations. It answers here when one of them is done.`
+- In `Safari 15 support`, on Dec 9 at 16:20: `Can we stop supporting Safari 15?`, `Yes. 5 of 100 customers have a Safari older than 16. I would keep the pay button working there and stop testing the rest.`
+- A conversation that has no message yet asks `What is this one about?`
+
 ## Outside conversations of Iris
 
 People talk to Iris in two groups of Telegram, `#eng (Telegram)` and `Payments (Telegram)`. A third, `Checkout beta (Telegram)`, was removed.

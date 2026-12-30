@@ -153,6 +153,8 @@ export type ParsedDesktopWebRoute =
       /** Set while the page has not opened the Connectors of the Bot yet. */
       readonly connectors?: BotConnectorsRequest;
       readonly outside?: string;
+      /** The Side conversation that stands in the place of the Main conversation, or `new`. */
+      readonly conversation?: string;
     }
   | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
   /** Signs in to a connection again or reviews it, for the native Settings window. */
@@ -188,9 +190,24 @@ export type ParsedDesktopWebRoute =
 /** `bot` value that opens New Bot instead of an existing Bot. */
 const NEW_BOT = "new";
 
-/** Web surface route of one Bot; matches `bot_route` in `sigo-shell-client`, so its sidebar row shows as selected. */
-export function desktopBotRoute(botId: string, environmentId: string, outside?: string): string {
-  return `/?${new URLSearchParams({ bot: botId, env: environmentId, ...(outside && { outside }) }).toString()}`;
+/**
+ * Web surface route of one Bot. It begins as `bot_route` in `sigo-shell-client` writes it, so the sidebar row of the
+ * Bot shows as selected for any of its conversations.
+ */
+export function desktopBotRoute(
+  botId: string,
+  environmentId: string,
+  {
+    outside,
+    conversation,
+  }: { readonly outside?: string | undefined; readonly conversation?: string | undefined } = {},
+): string {
+  return `/?${new URLSearchParams({
+    bot: botId,
+    env: environmentId,
+    ...(outside && { outside }),
+    ...(conversation && { conversation }),
+  }).toString()}`;
 }
 
 /** Parses a relative Web surface route string into a strongly typed view target. */
@@ -212,13 +229,14 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
   const taskId = params.get("task");
   if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
   if (botId) {
-    const { connectors, outside } = botSearchSchema.parse(Object.fromEntries(params));
+    const { connectors, outside, conversation } = botSearchSchema.parse(Object.fromEntries(params));
     return {
       kind: "bot",
       botId,
       environmentId,
       ...(connectors && { connectors }),
       ...(outside && { outside }),
+      ...(conversation && { conversation }),
     };
   }
 

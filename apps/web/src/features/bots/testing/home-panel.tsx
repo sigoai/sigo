@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import { localTaskHome } from "@sigo/bots/contract";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -24,6 +25,7 @@ export function HomePanel({
   const [view, setView] = useState(first);
   const [queries] = useState(createTestQueryClient);
   const [modals] = useState(createModalStackStore);
+  const [conversation] = useState(() => createBotConversationStore(iris.id));
   const [now] = useState(() => Date.now());
   const [session] = useState(() => ({
     client: {
@@ -47,6 +49,8 @@ export function HomePanel({
           <BotHomePanel
             environmentId="env_local"
             bot={iris}
+            conversation={conversation}
+            conversations={null}
             livePreview={idleLivePreview}
             modelReadiness={undefined}
             documents={irisDocuments}

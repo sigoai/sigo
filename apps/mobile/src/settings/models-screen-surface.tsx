@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { ProviderMarkIcon } from "../bots/add-provider/index.ts";
 import { openLink } from "../platform/open-link.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
-import { ActionMenu, AgentMark, Skeleton } from "../ui/index.ts";
+import { ActionMenu, AgentMark, Skeleton, SkeletonList } from "../ui/index.ts";
 import { Message, RowChevron } from "./settings-parts.tsx";
 
 /** The one thing that makes a broken provider work again. */
@@ -287,22 +287,21 @@ const LOADING_ROWS = ["w-[96px]", "w-[132px]", "w-[84px]"] as const;
 function LoadingCard() {
   const card = useCard();
   return (
-    <View
-      accessible
-      accessibilityLabel="Loading models"
-      accessibilityState={{ busy: true }}
-      className={`mx-[16px] mt-[4px] ${card}`}
-      testID="models-loading"
-    >
-      {LOADING_ROWS.map((width) => (
-        <View key={width} className="h-[66px] flex-row items-center gap-[14px] px-[18px]">
-          <Skeleton className="size-[24px] rounded-full" />
-          <View className="gap-[9px]">
-            <Skeleton className={`h-[12px] rounded-full ${width}`} />
-            <Skeleton className="h-[10px] w-[150px] rounded-full" />
+    <View className={`mx-[16px] mt-[4px] ${card}`}>
+      <SkeletonList
+        count={LOADING_ROWS.length}
+        accessibilityLabel="Loading models"
+        testID="models-loading"
+        renderItem={({ index }) => (
+          <View className="h-[66px] flex-row items-center gap-[14px] px-[18px]">
+            <Skeleton className="size-[24px] rounded-full" />
+            <View className="gap-[9px]">
+              <Skeleton className={`h-[12px] rounded-full ${LOADING_ROWS[index]}`} />
+              <Skeleton className="h-[10px] w-[150px] rounded-full" />
+            </View>
           </View>
-        </View>
-      ))}
+        )}
+      />
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { useShallow, useStore } from "@sigo/state/react";
 
-import type { BotConversationStore } from "../client.ts";
+import { botTurnConversation, type BotConversationStore } from "../client.ts";
 import type { BotActivityEntry } from "../contract.ts";
 
 export function useBotLiveActivity(
@@ -14,9 +14,10 @@ export function useBotLiveActivity(
   const parts = useStore(
     conversation.store,
     useShallow(({ live, online }) => {
-      const turn = live.activeTurn;
-      if (!online || turn?.turnId !== turnId) return [];
-      const latest = live.items.at(-1);
+      const running = online ? botTurnConversation(live, turnId) : undefined;
+      const turn = running?.activeTurn;
+      if (!turn) return [];
+      const latest = running.items.at(-1);
       if (latest?.kind === "activity_summary" && latest.turnId === turnId) {
         return [];
       }

@@ -253,7 +253,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
-            routine_context: None,
+            opens: None,
             conversation_id: sigo_types::id::ConversationId::owner(&"bot_1".parse().unwrap()),
             speaker: None,
             bot_id: "bot_1".parse().unwrap(),
@@ -263,6 +263,7 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
             source: crate::MessageSource::TrustedDevice,
             quote: None,
             attachments: crate::MessageAttachments::default(),
+            staged_in: None,
             prompt_text: "Look at this".to_owned(),
             tainted,
             taint_source: None,
@@ -782,7 +783,7 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
             .unwrap();
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
-                routine_context: None,
+                opens: None,
                 conversation_id: group.clone(),
                 speaker: Some("Mei".to_owned()),
                 bot_id: bot.clone(),
@@ -794,6 +795,7 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
                 },
                 quote: None,
                 attachments: crate::MessageAttachments::default(),
+                staged_in: None,
                 prompt_text: "Hello".to_owned(),
                 tainted: true,
                 taint_source: None,
@@ -857,7 +859,7 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
         let store = TurnStore::new(bots.sqlite().clone());
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
-                routine_context: None,
+                opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(&bot),
                 speaker: None,
                 bot_id: bot.clone(),
@@ -869,6 +871,7 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
                 },
                 quote: None,
                 attachments: crate::MessageAttachments::default(),
+                staged_in: None,
                 prompt_text: "Hello".to_owned(),
                 tainted: false,
                 taint_source: None,
@@ -921,10 +924,10 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
         Ok(())
     }).await.unwrap();
     let hit = |i| InsertUserTurnInput {
-        routine_context: Some(RoutineContext {
+        opens: Some(OpenedConversation::Routine(RoutineContext {
             text: "Check".into(),
             webhook_verified: (i == 6).then_some(false),
-        }),
+        })),
         conversation_id: format!("turn_{i}").parse().unwrap(),
         speaker: None,
         bot_id: "bot_1".parse().unwrap(),
@@ -934,6 +937,7 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
         source: crate::MessageSource::TrustedDevice,
         quote: None,
         attachments: crate::MessageAttachments::default(),
+        staged_in: None,
         prompt_text: "Check".into(),
         tainted: false,
         taint_source: None,
@@ -1069,7 +1073,7 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
         .unwrap()
         .unwrap();
     let mut reply = hit(7);
-    reply.routine_context = None;
+    reply.opens = None;
     reply.conversation_id = hit(2).conversation_id;
     store
         .insert_user_turn_and_message(reply)
@@ -1134,7 +1138,7 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
     assert_eq!(resumed.id, hit(5).turn_id);
     assert_eq!(resumed.conversation_id, hit(5).conversation_id);
     let mut owner_reply = hit(8);
-    owner_reply.routine_context = None;
+    owner_reply.opens = None;
     owner_reply.conversation_id = hit(6).conversation_id;
     let accepted = store
         .insert_user_turn_and_message(owner_reply)

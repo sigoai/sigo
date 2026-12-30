@@ -13,16 +13,17 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use sigo_connectors::test_support::{FakeService, FakeTool};
 use sigo_daemon_client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CompactBotContextRequest, CompactBotContextResponse, CreateBotRequest,
-    CreateBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-    GetBotResponse, SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest,
-    SendBotMessageResponse, bots_service,
+    BotAvatar, BotConversationItem, CompactBotContextRequest, CompactBotContextResponse,
+    CreateBotRequest, CreateBotResponse, GetBotConversationRequest, GetBotConversationResponse,
+    GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest, GetBotResponse,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    bots_service,
 };
 use sigo_protocol::connectors::v2::add_mcp_server_request::SignIn;
 use sigo_protocol::connectors::v2::add_mcp_server_response::Outcome;
@@ -41,6 +42,38 @@ use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
+
+/// A reply is visible before the runtime writes its cursor and emits `turn_finished`.
+/// Wait for the durable session before killing the runtime or testing a context reset.
+pub(crate) async fn wait_for_cli_cursor(
+    state_dir: &Path,
+    conversation_id: &str,
+    adapter: &str,
+    expected_session: &str,
+) -> u32 {
+    let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let cursor: Option<(String, u32)> = conn
+            .query_row(
+                "SELECT cli_session_id, synced_message_count FROM bot_cli_cursors
+                 WHERE conversation_id = ?1 AND adapter = ?2 AND compaction_epoch = 0",
+                rusqlite::params![conversation_id, adapter],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .unwrap();
+        if let Some((session, synced_count)) = cursor {
+            assert_eq!(session, expected_session);
+            return synced_count;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Missing {adapter} session cursor for {conversation_id}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
 
 fn sigo_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_sigo"))
@@ -203,15 +236,18 @@ async fn connect_client(state_dir: &Path) -> LocalDaemonClient {
     }
 }
 
-async fn poll_bot(
-    state_dir: &Path,
-    bot_id: &str,
-    predicate: impl Fn(&GetBotResponse) -> bool,
-) -> GetBotResponse {
+/// A Bot as its two reads give it: what it asks its owner, and its Main conversation.
+struct BotRead {
+    decision_cards_json: Vec<String>,
+    items: Vec<BotConversationItem>,
+    active_turn_json: String,
+}
+
+async fn poll_bot(state_dir: &Path, bot_id: &str, predicate: impl Fn(&BotRead) -> bool) -> BotRead {
     let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         if let Ok(client) = LocalDaemonClient::connect(state_dir, Duration::from_secs(2)).await {
-            let res: Result<GetBotResponse, _> = client
+            let bot: Result<GetBotResponse, _> = client
                 .rpc()
                 .unary(
                     bots_service::methods::GET_BOT,
@@ -222,11 +258,28 @@ async fn poll_bot(
                     RpcCallOptions::default(),
                 )
                 .await;
+            // The Main conversation of a Bot has the ID of the Bot.
+            let main: Result<GetBotConversationResponse, _> = client
+                .rpc()
+                .unary(
+                    bots_service::methods::GET_BOT_CONVERSATION,
+                    &GetBotConversationRequest {
+                        bot_id: bot_id.to_owned(),
+                        conversation_id: bot_id.to_owned(),
+                    },
+                    RpcCallOptions::default(),
+                )
+                .await;
             client.close();
-            if let Ok(resp) = res
-                && predicate(&resp)
-            {
-                return resp;
+            if let (Ok(bot), Ok(main)) = (bot, main) {
+                let resp = BotRead {
+                    decision_cards_json: bot.decision_cards_json,
+                    items: main.items,
+                    active_turn_json: main.active_turn_json,
+                };
+                if predicate(&resp) {
+                    return resp;
+                }
             }
         }
         assert!(
@@ -244,7 +297,7 @@ assert os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
 [block] = json.load(sys.stdin)["message"]["content"]
 sys.stdout.write(block["text"])'"#;
 
-fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
+fn assistant_texts(resp: &BotRead) -> Vec<String> {
     resp.items
         .iter()
         .filter(|i| i.kind == "assistant_message")
@@ -259,7 +312,7 @@ fn assistant_texts(resp: &GetBotResponse) -> Vec<String> {
         .collect()
 }
 
-fn parse_cards(resp: &GetBotResponse) -> Vec<Value> {
+fn parse_cards(resp: &BotRead) -> Vec<Value> {
     resp.decision_cards_json
         .iter()
         .filter_map(|raw| serde_json::from_str::<Value>(raw).ok())
@@ -466,6 +519,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_1", case.trace_prefix),
                     text: secret_turn1.clone(),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                     attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
@@ -505,20 +559,9 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             case.name
         );
 
-        // Verify durable SQLite WAL cursor was committed before turn completion!
-        {
-            let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
-            let (stored_sid, synced_count): (String, u32) = conn
-                .query_row(
-                    "SELECT cli_session_id, synced_message_count FROM bot_cli_cursors
-                     WHERE bot_id = ?1 AND adapter = ?2 AND compaction_epoch = 0",
-                    rusqlite::params![bot_id, case.adapter],
-                    |r| Ok((r.get(0)?, r.get(1)?)),
-                )
-                .expect("persisted cli cursor row");
-            assert_eq!(stored_sid, case.expected_sid);
-            assert!(synced_count >= 2);
-        }
+        let synced_count =
+            wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, case.expected_sid).await;
+        assert!(synced_count >= 2);
 
         // Real SIGKILL (`kill -9`) of `sigo --internal-runtime` between Turn 1 and Turn 2!
         let pids_before = runtime_child_pids(daemon.pid);
@@ -544,6 +587,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     operation_id: format!("op_{}_2", case.trace_prefix),
                     text: turn2_text.clone(),
                     untrusted_source: String::new(),
+                    opens_conversation: false,
                     attachment_ids: Vec::new(),
                 },
                 RpcCallOptions::default(),
@@ -745,6 +789,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_1".to_owned(),
                 text: "MUST: Always keep latency below 5ms".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -768,6 +813,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_2".to_owned(),
                 text: "After model switch".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -811,6 +857,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_3".to_owned(),
                 text: "After soul edit".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -852,6 +899,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_4".to_owned(),
                 text: "After compaction".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -879,6 +927,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
                 operation_id: "inv_op_5".to_owned(),
                 text: "Trigger resume fallback".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1217,6 +1266,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_1".to_owned(),
                 text: "Check release notes and remember them".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1345,6 +1395,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_2".to_owned(),
                 text: "Look the notes up".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1377,6 +1428,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 operation_id: "mcp_op_3".to_owned(),
                 text: "Check release notes again".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1516,6 +1568,7 @@ exit 1
                 operation_id: "sup_op_1".to_owned(),
                 text: "Hang please".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1555,6 +1608,7 @@ exit 1
                 operation_id: "sup_op_2".to_owned(),
                 text: "Hit quota limit".to_owned(),
                 untrusted_source: String::new(),
+                opens_conversation: false,
                 attachment_ids: Vec::new(),
             },
             RpcCallOptions::default(),
@@ -1594,18 +1648,7 @@ exit 1
             )
             .await
             .unwrap();
-        let bot_state: GetBotResponse = client
-            .rpc()
-            .unary(
-                bots_service::methods::GET_BOT,
-                &GetBotRequest {
-                    bot_id: bot_id.clone(),
-                    protocol_version: sigo_protocol::BOT_CONVERSATION_PROTOCOL_VERSION,
-                },
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap();
+        let bot_state = poll_bot(&state_dir, &bot_id, |_| true).await;
         panic!(
             "expected cli:codex quota window to be marked exhausted; windows={:?}; items={:?}; cards={:?}",
             quota.windows,

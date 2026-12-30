@@ -213,8 +213,8 @@ export function DocumentEditor({
       void nextSession.synced
         .then(async () => {
           if (cancelled) return;
-          await nextSession.flushPersistence();
-          if (!cancelled) {
+          const saved = await nextSession.flushPersistence();
+          if (saved && !cancelled) {
             await markDocumentOfflineDownloadComplete(workspaceId, document.id);
           }
         })

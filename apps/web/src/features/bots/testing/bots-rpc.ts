@@ -70,10 +70,10 @@ export function serveBots(environmentId: string, names: Readonly<Record<string, 
           protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
           outsideConversations: [],
           bot: bot(id, names[id] ?? "", environmentId),
-          items: [],
           documents: [],
         };
       }
+      if (method === "GetBotConversation") return { items: [] };
       return new Promise(() => undefined);
     },
     // oxlint-disable-next-line require-yield -- an open stream without messages

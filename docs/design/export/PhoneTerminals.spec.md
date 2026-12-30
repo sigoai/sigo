@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:789036da36c0e0ec`
+- Source hash: `sha256:02d243e8d5f9ce0f`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 | `lent` | data | — | — |
 | `h` | data | — | — |
@@ -30,9 +30,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
+| platform=ios, state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | ios | partial | 0 |
 | platform=ios, state=spaceMenu / spaceEmpty / outside, scroll=top / scrolled | ios | partial | 1 |
-| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
+| platform=android, state=open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top / scrolled | android | partial | 1 |
 
 State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/export/PhoneTerminals/`, 2×, not committed):
 
@@ -74,6 +74,14 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=ios, state=noConnection, scroll=top | light | `PhoneTerminals/platform-ios__state-noConnection__scroll-top.light.png` |
 | platform=ios, state=noConnection, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-noConnection__scroll-scrolled.dark.png` |
 | platform=ios, state=noConnection, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-noConnection__scroll-scrolled.light.png` |
+| platform=ios, state=updating, scroll=top | dark | `PhoneTerminals/platform-ios__state-updating__scroll-top.dark.png` |
+| platform=ios, state=updating, scroll=top | light | `PhoneTerminals/platform-ios__state-updating__scroll-top.light.png` |
+| platform=ios, state=updating, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-updating__scroll-scrolled.dark.png` |
+| platform=ios, state=updating, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-updating__scroll-scrolled.light.png` |
+| platform=ios, state=updatingLong, scroll=top | dark | `PhoneTerminals/platform-ios__state-updatingLong__scroll-top.dark.png` |
+| platform=ios, state=updatingLong, scroll=top | light | `PhoneTerminals/platform-ios__state-updatingLong__scroll-top.light.png` |
+| platform=ios, state=updatingLong, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-updatingLong__scroll-scrolled.dark.png` |
+| platform=ios, state=updatingLong, scroll=scrolled | light | `PhoneTerminals/platform-ios__state-updatingLong__scroll-scrolled.light.png` |
 | platform=ios, state=loading, scroll=top | dark | `PhoneTerminals/platform-ios__state-loading__scroll-top.dark.png` |
 | platform=ios, state=loading, scroll=top | light | `PhoneTerminals/platform-ios__state-loading__scroll-top.light.png` |
 | platform=ios, state=loading, scroll=scrolled | dark | `PhoneTerminals/platform-ios__state-loading__scroll-scrolled.dark.png` |
@@ -178,6 +186,14 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 | platform=android, state=noConnection, scroll=top | light | `PhoneTerminals/platform-android__state-noConnection__scroll-top.light.png` |
 | platform=android, state=noConnection, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-noConnection__scroll-scrolled.dark.png` |
 | platform=android, state=noConnection, scroll=scrolled | light | `PhoneTerminals/platform-android__state-noConnection__scroll-scrolled.light.png` |
+| platform=android, state=updating, scroll=top | dark | `PhoneTerminals/platform-android__state-updating__scroll-top.dark.png` |
+| platform=android, state=updating, scroll=top | light | `PhoneTerminals/platform-android__state-updating__scroll-top.light.png` |
+| platform=android, state=updating, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-updating__scroll-scrolled.dark.png` |
+| platform=android, state=updating, scroll=scrolled | light | `PhoneTerminals/platform-android__state-updating__scroll-scrolled.light.png` |
+| platform=android, state=updatingLong, scroll=top | dark | `PhoneTerminals/platform-android__state-updatingLong__scroll-top.dark.png` |
+| platform=android, state=updatingLong, scroll=top | light | `PhoneTerminals/platform-android__state-updatingLong__scroll-top.light.png` |
+| platform=android, state=updatingLong, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-updatingLong__scroll-scrolled.dark.png` |
+| platform=android, state=updatingLong, scroll=scrolled | light | `PhoneTerminals/platform-android__state-updatingLong__scroll-scrolled.light.png` |
 | platform=android, state=loading, scroll=top | dark | `PhoneTerminals/platform-android__state-loading__scroll-top.dark.png` |
 | platform=android, state=loading, scroll=top | light | `PhoneTerminals/platform-android__state-loading__scroll-top.light.png` |
 | platform=android, state=loading, scroll=scrolled | dark | `PhoneTerminals/platform-android__state-loading__scroll-scrolled.dark.png` |
@@ -267,11 +283,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{r.space}}`
             - component **SpaceMark**
             - “{{r.space}}”
+          - if `{{r.line}}` “{{r.line}}”
           - if `{{r.right}}` “{{r.right}}”
           - if `{{r.runs}}`
             - component **StateMark**
-          - if `{{r.task}}` “{{r.task}}”
-          - “{{r.line}}”
   - if `{{notify}}`
     - “Know when an agent needs you”
     - button type=“button” “Turn on”
@@ -291,6 +306,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{wide}}`
         - svg
       - if `{{place.dot}}`
+  - if `{{updating}}`
+    - span role=“status”
+      - svg
+      - “Updating…”
   - each `{{buttons}}` as `b`
     - button aria-label=“{{b.label}}” type=“button”
       - svg
@@ -311,7 +330,6 @@ Only semantic elements, control flow (if / each) and component references are ke
   - article aria-label=“Audit terminal shortcuts”
     - component **MarkIcon**
     - “Audit terminal shortcuts”
-    - “Two wrong shortcuts are fixed”
   - div role=“menu” aria-label=“Actions for Audit terminal shortcuts”
     - each `{{rowMenu}}` as `m`
       - button role=“menuitem” type=“button”
@@ -341,12 +359,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Know when an agent needs you”
 - “Turn on”
 - “Terminals bar”
+- “Updating…”
 - “Answered “Mark as unverified””
 - “SIGO-13 wrap-up”
 - “Undo”
 - “More for {{place.name}}”
 - “Audit terminal shortcuts”
-- “Two wrong shortcuts are fixed”
 - “Actions for Audit terminal shortcuts”
 - “Close”
 - “Decline”
@@ -355,19 +373,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Not in a Space”
 - “SIGO-13 wrap-up”
-- “Mark the Android items as unverified and move on to done?”
 - “Computer slowdown check”
-- “Reading powermetrics needs sudo.”
 - “Audit terminal shortcuts”
-- “Two wrong shortcuts are fixed”
 - “Review MR 769”
-- “Thinking”
 - “Metrics API”
-- “Was running the tests of the API”
 - “Offline”
-- “The first tests pass”
+- “Claude Code”
 - “Check GitHub Runner”
-- “The runner is up to date”
 - “L”
 - “Leen”
 - “Join Payments?”
@@ -380,13 +392,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Apple Pay on web checkout”
 - “B”
 - “Bea in PAY-12”
-- “Pay suppliers”
 - “@You Can you check the bank details?”
 - “Ken in CRIT-4”
-- “Pick a color”
 - “@You Does the new palette work in dark mode?”
 - “Bea via Codex in PAY-15”
-- “Check invoice”
 - “@You The two totals differ by $20.”
 - “Leen · 2m”
 - “Leen invited you as a Member. You will see its Tasks, Projects and Documents.”
@@ -398,13 +407,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “It is private. Leen would be able to read it and add comments.”
 - “Allow”
 - “Translate every checkout error and check that no language wraps badly”
-- “Update the English text at the same time?”
 - “Rewrite how a phone is added without changing what people see”
-- “Keep the old code screen for one more release, or remove it now and tell everyone who still has the old app?”
 - “Remove unused icons”
 - “Move the pairing page to the new design system without changing the protocol”
-- “Writing the second half of the tests”
-- “Updating the ticket”
 - “Needs you”
 - “Done”
 - “Working”
@@ -431,6 +436,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “All Spaces”
 - “, choose a Space”
 - “No connection. This is from 2 minutes ago.”
+- “MacBook Pro has not answered yet. Sigo keeps trying.”
 - “Your computers have not answered yet. Sigo keeps trying.”
 - “vps-tokyo is offline. Its agents keep running.”
 - “Nothing is running”

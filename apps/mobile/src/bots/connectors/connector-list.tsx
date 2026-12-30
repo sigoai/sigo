@@ -10,9 +10,7 @@ import {
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
-import { Button, ConnectorMark, Icon, Skeleton } from "../../ui/index.ts";
-import { SKELETON_AFTER_MS } from "../../ui/patterns/chat-thread/ChatEmpty.tsx";
-import { useAfter } from "../../ui/patterns/chat-thread/useAfter.ts";
+import { Button, ConnectorMark, Icon, Skeleton, SkeletonList } from "../../ui/index.ts";
 import {
   Group,
   Help,
@@ -178,27 +176,23 @@ const BONES = [
 ] as const;
 
 function Bones() {
-  const visible = useAfter(SKELETON_AFTER_MS, "connectors");
   return (
-    <View
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="Loading"
-      testID="connectors-loading"
-      className={visible ? "" : "opacity-0"}
-    >
-      <Group>
-        {BONES.map(({ name, line }) => (
-          <View key={name} className="min-h-[66px] flex-row items-center gap-3.5 px-[18px]">
+    <Group>
+      <SkeletonList
+        count={BONES.length}
+        accessibilityLabel="Loading"
+        testID="connectors-loading"
+        renderItem={({ index }) => (
+          <View className="min-h-[66px] flex-row items-center gap-3.5 px-[18px]">
             <Skeleton className="size-6 rounded-full" />
             <View className="gap-2.5">
-              <Skeleton className={`h-3 rounded-full ${name}`} />
-              <Skeleton className={`h-2.5 rounded-full ${line}`} />
+              <Skeleton className={`h-3 rounded-full ${BONES[index]?.name}`} />
+              <Skeleton className={`h-2.5 rounded-full ${BONES[index]?.line}`} />
             </View>
           </View>
-        ))}
-      </Group>
-    </View>
+        )}
+      />
+    </Group>
   );
 }
 

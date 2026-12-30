@@ -3,7 +3,7 @@
 # iOS · New (IOSCompose)
 
 - Source: [IOSCompose.dc.html](../IOSCompose.dc.html)
-- Source hash: `sha256:b1df70c61cd9a8e1`
+- Source hash: `sha256:db62c1465d94da85`
 - Page title: Phone · New
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | "empty" |
+| `state` | enum | empty / written / agents / models / effort / loadingModels / spaces / noAgent / dictating / starting / offline / noConnection / notSent | "empty" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 
@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | ios | partial | 1 |
-| platform=android, state=empty / written / agents / spaces / noAgent / dictating / starting / offline / noConnection / notSent | android | partial | 1 |
+| platform=ios, state=empty / written / agents / models / effort / loadingModels / spaces / noAgent / dictating / starting / offline / noConnection / notSent | ios | partial | 1 |
+| platform=android, state=empty / written / agents / models / effort / loadingModels / spaces / noAgent / dictating / starting / offline / noConnection / notSent | android | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/IOSCompose/`, 2×, not committed):
 
@@ -38,6 +38,12 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 | platform=ios, state=written | light | `IOSCompose/platform-ios__state-written.light.png` |
 | platform=ios, state=agents | dark | `IOSCompose/platform-ios__state-agents.dark.png` |
 | platform=ios, state=agents | light | `IOSCompose/platform-ios__state-agents.light.png` |
+| platform=ios, state=models | dark | `IOSCompose/platform-ios__state-models.dark.png` |
+| platform=ios, state=models | light | `IOSCompose/platform-ios__state-models.light.png` |
+| platform=ios, state=effort | dark | `IOSCompose/platform-ios__state-effort.dark.png` |
+| platform=ios, state=effort | light | `IOSCompose/platform-ios__state-effort.light.png` |
+| platform=ios, state=loadingModels | dark | `IOSCompose/platform-ios__state-loadingModels.dark.png` |
+| platform=ios, state=loadingModels | light | `IOSCompose/platform-ios__state-loadingModels.light.png` |
 | platform=ios, state=spaces | dark | `IOSCompose/platform-ios__state-spaces.dark.png` |
 | platform=ios, state=spaces | light | `IOSCompose/platform-ios__state-spaces.light.png` |
 | platform=ios, state=noAgent | dark | `IOSCompose/platform-ios__state-noAgent.dark.png` |
@@ -58,6 +64,12 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 | platform=android, state=written | light | `IOSCompose/platform-android__state-written.light.png` |
 | platform=android, state=agents | dark | `IOSCompose/platform-android__state-agents.dark.png` |
 | platform=android, state=agents | light | `IOSCompose/platform-android__state-agents.light.png` |
+| platform=android, state=models | dark | `IOSCompose/platform-android__state-models.dark.png` |
+| platform=android, state=models | light | `IOSCompose/platform-android__state-models.light.png` |
+| platform=android, state=effort | dark | `IOSCompose/platform-android__state-effort.dark.png` |
+| platform=android, state=effort | light | `IOSCompose/platform-android__state-effort.light.png` |
+| platform=android, state=loadingModels | dark | `IOSCompose/platform-android__state-loadingModels.dark.png` |
+| platform=android, state=loadingModels | light | `IOSCompose/platform-android__state-loadingModels.light.png` |
 | platform=android, state=spaces | dark | `IOSCompose/platform-android__state-spaces.dark.png` |
 | platform=android, state=spaces | light | `IOSCompose/platform-android__state-spaces.light.png` |
 | platform=android, state=noAgent | dark | `IOSCompose/platform-android__state-noAgent.dark.png` |
@@ -77,6 +89,7 @@ State screenshots (run `pnpm design:render IOSCompose` into `docs/design/export/
 
 - **PhoneTerminals** (h=844, theme={{theme}}, platform={{platform}}, state={{under}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{agent.who}}, size=20)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{a.who}}, size=20)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{m.who}}, size=22)
 - **SpaceMark** (theme={{theme}}, platform={{platform}}, space={{m.space}}, size=20)
 
@@ -117,7 +130,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{tools}}`
     - button aria-label=“{{agent.name}}, choose who does it” aria-expanded=“{{agent.open}}” type=“button”
       - component **MarkIcon**
-      - “{{agent.shown}}”
+      - if `{{agent.shown}}` “{{agent.shown}}”
       - svg
     - button aria-label=“{{space}}, choose where” aria-expanded=“{{spacesOpen}}” type=“button”
       - “{{space}}”
@@ -131,6 +144,28 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{busy}}` “⠹”
       - if `{{ready}}`
         - svg
+  - if `{{agentPanel}}`
+    - div role=“dialog” aria-label=“Who does it”
+      - div role=“radiogroup” aria-label=“Agent”
+        - each `{{agentPanel.agents}}` as `a`
+          - button role=“radio” aria-checked=“{{a.checked}}” type=“button”
+            - component **MarkIcon**
+            - “{{a.name}}”
+      - div role=“group” aria-label=“Model and effort”
+        - each `{{agentPanel.rows}}` as `r`
+          - button aria-expanded=“{{r.open}}” type=“button”
+            - “{{r.name}}”
+            - if `{{r.bone}}`
+            - if `{{r.value}}`
+              - “{{r.value}}”
+              - svg
+      - if `{{subMenu}}`
+        - div role=“menu” aria-label=“{{subMenu.label}}”
+          - each `{{subMenu.items}}` as `m`
+            - button role=“menuitemradio” aria-checked=“{{m.checked}}” type=“button”
+              - “{{m.name}}”
+              - if `{{m.on}}`
+                - svg
   - if `{{menu}}`
     - div role=“menu” aria-label=“{{menuLabel}}”
       - each `{{menu}}` as `m`
@@ -169,14 +204,34 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add photo or file”
 - “Dictate”
 - “⠹”
+- “Who does it”
+- “Agent”
+- “Model and effort”
 
 ### Script (default data and state-switched copy)
 
+- “Claude Code”
+- “Codex”
+- “OpenCode”
+- “Antigravity”
+- “Pi”
+- “No agent”
+- “Model”
+- “Opus 5.6”
+- “Default”
+- “Effort”
+- “Fable 5.2”
+- “Sonnet 5.6”
+- “Haiku 5.5”
+- “Low”
+- “Medium”
+- “High”
+- “Extra high”
+- “Max”
 - “The login button does nothing”
 - “The login button does nothing in Safari. Find out why and fix it.”
 - “in Safari”
 - “What should Claude do?”
-- “No agent”
 - “Claude”
 - “vps-tokyo is offline.”
 - “Use MacBook Pro”
@@ -186,12 +241,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open terminal”
 - “Starting”
 - “Start”
-- “Who does it”
 - “Where it runs”
-- “Claude Code”
-- “Codex”
-- “OpenCode”
-- “Antigravity”
-- “Pi”
 - “MacBook Pro”
 - “Mac mini”

@@ -7,11 +7,8 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
 import type { ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
-import { useAfter } from "./useAfter.ts";
+import { SKELETON_AFTER_MS, useAfter } from "./useAfter.ts";
 import { useChatLook } from "./useChatLook.ts";
-
-/** Faster than this, a skeleton would only flash. */
-export const SKELETON_AFTER_MS = 300;
 
 const BONES = ["w-[92%]", "w-[84%]", "w-[48%]", "w-[56%]", "w-[90%]", "w-[70%]"] as const;
 

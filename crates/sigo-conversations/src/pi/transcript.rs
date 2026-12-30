@@ -2,21 +2,22 @@
 //!
 //! A line names the one it follows (`parentId`). Pi only appends, so after a rewind a second line follows the same one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 use sigo_types::id::ProviderToolId;
 
 use crate::claude::transcript::{
     TOOL_OUTPUT_MAX_CHARS, cut_output, first_string_value, input_lines, kept_hunks,
-    text_change_hunks, text_of_content,
+    parse_todo_plan, text_change_hunks, text_of_content,
 };
 use crate::codex::transcript::unified_hunks;
 use crate::constants::truncate_chars;
 use crate::log::Line;
 use crate::model::{
     CommandEntry, CommandOutputEntry, Entry, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
-    ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry, ToolResultStatus,
+    PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry,
+    ToolResultStatus,
 };
 
 const SUMMARY_MAX_CHARS: usize = 512;
@@ -29,6 +30,10 @@ pub(crate) struct PiLineParser {
     hidden: HashMap<String, String>,
     /// What a `write` that has no result yet writes.
     written: HashMap<String, String>,
+    /// Plan tool calls already emitted from `answer`, whose successful `toolResult` is skipped.
+    plan_calls: HashSet<String>,
+    /// Stateful `todo` extension tool calls whose `toolResult.details.todos` carries the full plan.
+    todo_calls: HashSet<String>,
 }
 
 impl PiLineParser {
@@ -67,6 +72,7 @@ impl PiLineParser {
                 at,
                 ..Default::default()
             })],
+            "custom" => parse_custom_plan(id, &line, at).into_iter().collect(),
             _ => Vec::new(),
         };
         if entries.is_empty() {
@@ -155,7 +161,27 @@ impl PiLineParser {
                         .get("arguments")
                         .and_then(Value::as_object)
                         .unwrap_or(&none);
-                    if text("name") == "write"
+                    let name = text("name");
+                    if matches!(
+                        name,
+                        "todowrite" | "TodoWrite" | "update_plan" | "update_steps"
+                    ) && let Some(items) = plan_items(input)
+                        && let Some(plan) = parse_todo_plan(id.clone(), items, at.cloned())
+                    {
+                        self.plan_calls.insert(call.as_str().to_owned());
+                        entries.push(Entry::Plan(plan));
+                        continue;
+                    }
+                    if name == "todo"
+                        && input
+                            .get("action")
+                            .and_then(Value::as_str)
+                            .is_some_and(|a| matches!(a, "list" | "add" | "toggle" | "clear"))
+                    {
+                        self.todo_calls.insert(call.as_str().to_owned());
+                        continue;
+                    }
+                    if name == "write"
                         && let Some(content) = input.get("content").and_then(Value::as_str)
                     {
                         self.written
@@ -164,7 +190,7 @@ impl PiLineParser {
                     entries.push(Entry::ToolCall(ToolCallEntry {
                         id,
                         at: at.cloned(),
-                        ..tool_call(call, text("name"), input, &self.cwd)
+                        ..tool_call(call, name, input, &self.cwd)
                     }));
                 }
                 _ => {}
@@ -201,6 +227,20 @@ impl PiLineParser {
     ) -> Option<Entry> {
         let call = message.get("toolCallId")?.as_str()?;
         let failed = message.get("isError") == Some(&Value::Bool(true));
+        if self.plan_calls.remove(call) && !failed {
+            return None;
+        }
+        let was_todo = self.todo_calls.remove(call);
+        if !failed
+            && let Some(details) = message.get("details").and_then(Value::as_object)
+            && let Some(items) = plan_items(details)
+            && let Some(plan) = parse_todo_plan(id.to_owned(), items, at.clone())
+        {
+            return Some(Entry::Plan(plan));
+        }
+        if was_todo && !failed {
+            return None;
+        }
         let whole = text_of_content(message.get("content"));
         let (printed, exit_code) = without_exit_code(&whole);
         let written = self.written.remove(call).filter(|_| !failed);
@@ -228,6 +268,38 @@ impl PiLineParser {
             ..ToolResultEntry::new(call.parse().ok()?)
         }))
     }
+}
+
+/// Extracts a plan task array from a tool input, tool result details, or custom entry data.
+fn plan_items(obj: &Map<String, Value>) -> Option<&Value> {
+    obj.get("todos")
+        .or_else(|| obj.get("plan"))
+        .or_else(|| obj.get("steps"))
+}
+
+/// Parses Pi's `custom` session entries persisted by plan/todo extensions (`plan-mode`).
+fn parse_custom_plan(id: &str, line: &Map<String, Value>, at: Option<String>) -> Option<Entry> {
+    let custom_type = line.get("customType").and_then(Value::as_str)?;
+    if !matches!(custom_type, "plan-mode" | "plan" | "todo") {
+        return None;
+    }
+    let data = line.get("data").and_then(Value::as_object)?;
+    let mut plan = parse_todo_plan(id.to_owned(), plan_items(data)?, at)?;
+    // Pi's plan-mode extension marks steps only as completed/not completed; when executing,
+    // the first incomplete step is the active one.
+    if data.get("executing").and_then(Value::as_bool) == Some(true)
+        && !plan
+            .tasks
+            .iter()
+            .any(|task| task.status == PlanTaskStatus::InProgress)
+        && let Some(next) = plan
+            .tasks
+            .iter_mut()
+            .find(|task| task.status == PlanTaskStatus::Pending)
+    {
+        next.status = PlanTaskStatus::InProgress;
+    }
+    Some(Entry::Plan(plan))
 }
 
 /// The lines a tool changed, from its patch or from the whole new file.

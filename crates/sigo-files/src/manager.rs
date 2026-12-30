@@ -105,7 +105,13 @@ impl Drop for OperationGuard {
     fn drop(&mut self) {
         self.cancel.send_replace(true);
         if let Some(key) = self.key.take() {
-            self.operations.lock_unpoisoned().remove(&key);
+            let mut operations = self.operations.lock_unpoisoned();
+            if operations
+                .get(&key)
+                .is_some_and(|tx| tx.same_channel(&self.cancel))
+            {
+                operations.remove(&key);
+            }
         }
     }
 }

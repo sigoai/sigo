@@ -75,7 +75,7 @@ export function createCollabConnectionManager(
   options: CollabConnectionManagerOptions,
 ): CollabConnectionManager {
   let activeSocket: CollabWebSocket | null = null;
-  let connectingSocket = false;
+  let opening: AbortController | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectAttempt = 0;
   let staleGenerationRetries = 0;
@@ -116,13 +116,14 @@ export function createCollabConnectionManager(
     if (
       options.isDestroyed() ||
       !options.isDesiredOnline() ||
-      connectingSocket ||
+      opening ||
       activeSocket !== null ||
       options.getStatus() === "revoked"
     ) {
       return;
     }
-    connectingSocket = true;
+    const attempt = new AbortController();
+    opening = attempt;
     options.setStatus("connecting");
     const dispatcher = createSocketMessageDispatcher(
       {
@@ -146,9 +147,12 @@ export function createCollabConnectionManager(
       options.isRecovering(),
     );
 
+    const { signal } = attempt;
+    signal.addEventListener("abort", () => dispatcher.cleanup(), { once: true });
     try {
+      if (signal.aborted) return;
       const token = await options.getToken();
-      if (options.isDestroyed() || !options.isDesiredOnline()) {
+      if (signal.aborted || options.isDestroyed() || !options.isDesiredOnline()) {
         dispatcher.cleanup();
         return;
       }
@@ -180,18 +184,18 @@ export function createCollabConnectionManager(
         {
           Authorization: `Bearer ${token}`,
         },
+        signal,
       );
 
-      if (options.isDestroyed() || !options.isDesiredOnline()) {
+      if (signal.aborted || options.isDestroyed() || !options.isDesiredOnline()) {
         dispatcher.cleanup();
         ws.close(1000, "client_closed");
         return;
       }
 
+      opening = null;
       activeSocket = ws;
       reconnectAttempt = 0;
-      options.setStatus("connected");
-
       ws.addEventListener("message", (event) => {
         if (activeSocket === ws && !options.isDestroyed()) dispatcher.handleMessage(event.data);
       });
@@ -258,13 +262,15 @@ export function createCollabConnectionManager(
         }
       });
 
+      options.setStatus("connected");
+      if (activeSocket !== ws) return;
       options.sync.sendSyncStep1(dispatcher.getInitialSyncDoc());
       if (!options.isRecovering() && options.getActiveAwareness().getLocalState() !== null) {
         options.sync.sendAwarenessState([options.getActiveDoc().clientID]);
       }
     } catch (error: unknown) {
       dispatcher.cleanup();
-      if (options.isDestroyed()) return;
+      if (signal.aborted || options.isDestroyed()) return;
       if (options.isDesiredOnline()) {
         options.onSyncError?.({
           code: "connection_failed",
@@ -279,12 +285,14 @@ export function createCollabConnectionManager(
         options.setStatus("offline");
       }
     } finally {
-      connectingSocket = false;
+      if (opening === attempt) opening = null;
     }
   };
 
   const disconnectSocket = () => {
     clearReconnectTimer();
+    opening?.abort();
+    opening = null;
     if (activeSocket) {
       const ws = activeSocket;
       activeSocket = null;
@@ -300,7 +308,7 @@ export function createCollabConnectionManager(
     if (options.isDestroyed() || options.getStatus() === "revoked") return;
     clearReconnectTimer();
     reconnectAttempt = 0;
-    if (activeSocket && options.getStatus() !== "synced") {
+    if (options.getStatus() !== "synced") {
       disconnectSocket();
     }
     await openSocket();

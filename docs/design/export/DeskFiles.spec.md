@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:ca1e3b25b983b647`
+- Source hash: `sha256:4e3eef12a9ef7e08`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -244,7 +244,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Peek”
 - “Space”
 - “Open as pane”
-- “Open in editor”
+- “Open in default app”
 - “Reveal in Finder”
 - “Insert path (SIGO-13 wrap-up)”
 - “Copy path”

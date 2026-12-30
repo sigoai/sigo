@@ -139,7 +139,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same rows as the peek's More menu, in the order of every menu: open, edit, copy, then the rest (decision 0195). Open in editor and Reveal in Finder are there only for this computer. -->
+    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same rows as the peek's More menu, in the order of every menu: open, edit, copy, then the rest (decision 0195). Open in default app and Reveal in Finder are there only for this computer. -->
     <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1156px; top: 340px; width: 264px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
       <sc-for list="{{menu}}" as="m" hint-placeholder-count="8">
         <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
@@ -313,7 +313,7 @@ class Component extends DCLogic {
       hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.', refused: state === 'refused' ? 'Cannot open collect.rs while offline.' : null },
       hasGhost: drag,
       hasMenu: state === 'menu',
-      menu: [['eye', 'Peek', 'Space', true], ['pane', 'Open as pane', '\u23ce'], ['out', 'Open in editor'], ['folder', 'Reveal in Finder'], null, ['shell', 'Insert path (SIGO-13 wrap-up)'], ['copy', 'Copy path', '\u2325\u2318C'], ['copy', 'Copy relative path']].map((m) => m
+      menu: [['eye', 'Peek', 'Space', true], ['pane', 'Open as pane', '\u23ce'], ['out', 'Open in default app'], ['folder', 'Reveal in Finder'], null, ['shell', 'Insert path (SIGO-13 wrap-up)'], ['copy', 'Copy path', '\u2325\u2318C'], ['copy', 'Copy relative path']].map((m) => m
         ? { isItem: true, isSep: false, icon: menuIcons[m[0]], label: m[1], note: m[2] ?? '', noteColor: m[3] ? 'var(--fg-muted)' : 'var(--fg-subtle)', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[3] ? 'var(--fill-strong)' : 'transparent') + ';' }
         : { isItem: false, isSep: true, icon: '', label: '', note: '', noteColor: '', style: '' }),
       filterBtn: 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); ' + (filtering ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);'),

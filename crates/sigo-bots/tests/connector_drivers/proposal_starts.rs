@@ -33,12 +33,12 @@ async fn create_now_starts_one_turn_even_with_concurrent_answers_and_replay() {
     let (first, second) = tokio::join!(create(&bench.state), create(&bench.state));
     assert!(first.ok && second.ok);
     assert_eq!(first.card_json, second.card_json);
-    let nova = GetBotRequest {
+    let nova = GetBotConversationRequest {
+        conversation_id: bot_id.clone(),
         bot_id,
-        protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
     };
     let details = eventually("first report", async || {
-        let details = bench.state.get_bot(&nova).await.unwrap();
+        let details = bench.state.get_bot_conversation(&nova).await.unwrap();
         details
             .items
             .iter()
@@ -116,5 +116,42 @@ async fn only_valid_schedules_and_conditions_reach_the_owner() {
     let requests = requests.lock().unwrap();
     assert!(requests[2]["messages"].to_string().contains("Webhook"));
     assert!(requests[3]["messages"].to_string().contains("trigger.cron"));
+    bench.state.shutdown();
+}
+
+/// The answer to a question starts a turn in Main, so another conversation asks in its own words.
+#[tokio::test]
+async fn a_side_conversation_opens_no_question_in_main() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let (base_url, requests) = model_endpoint(vec![
+        asks(
+            protocol,
+            "bot_ask_owner",
+            &json!({"question":"Which project?", "options":["Atlas","Boreal"]}),
+        ),
+        replies(protocol, "Which project do you mean?"),
+    ])
+    .await;
+    let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
+    let request = SendBotMessageRequest {
+        bot_id: bench.bot_id.clone(),
+        conversation_id: "side_1".to_owned(),
+        opens_conversation: true,
+        operation_id: "op_side".to_owned(),
+        text: "Plan the project".to_owned(),
+        ..Default::default()
+    };
+    bench.state.turns.send_message(request).await.unwrap();
+    eventually("the answer", async || {
+        (requests.lock().unwrap().len() == 2).then_some(())
+    })
+    .await;
+    assert!(
+        requests.lock().unwrap()[1]["messages"]
+            .to_string()
+            .contains("Ask with this tool only in Main.")
+    );
+    assert_eq!(bench.bot().await.decision_cards_json, Vec::<String>::new());
     bench.state.shutdown();
 }

@@ -1,10 +1,13 @@
-import type { ChatTerminal } from "@sigo/conversations/client";
+import type { ChatSnapshot } from "@sigo/conversations/client";
+import { ChatRefusalSchema, createProto } from "@sigo/daemon-protocol";
 import { createStore } from "@sigo/state";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { chatSnapshot, STATUSES } from "../dev/gallery/chat-states.ts";
 import type { ComputerRead } from "../inbox/computer-spaces-store.ts";
 import type { AccountSpace } from "../inbox/space-list.ts";
 import type { PickedPicture } from "../picture-sources.ts";
+import { createTerminalDraftStore } from "../terminal-drafts.ts";
 import { composePlaces, defaultPlace } from "./compose-places.ts";
 import { sendFirstMessage } from "./send-first-message.ts";
 
@@ -47,43 +50,58 @@ describe("where a new agent starts", () => {
 });
 
 describe("the first message", () => {
-  const target = {} as never;
-  function setup(refusal?: string, pictures: readonly PickedPicture[] = []) {
-    const store = createStore<{ connection: string; state?: { mayType: boolean } }>(() => ({
-      connection: "connecting",
-    }));
-    let draft = "";
-    const drafts = {
-      get: () => draft,
-      set: (_target: never, _view: string, text: string) => void (draft = text),
-      clear: () => void (draft = ""),
-    };
+  const target = {
+    serviceOrigin: "https://chat.test",
+    environmentId: "env",
+    reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
+  };
+  function setup(refusal?: string, pictures: readonly PickedPicture[] = [], signal?: AbortSignal) {
+    const store = createStore<ChatSnapshot>(() =>
+      chatSnapshot({}, { connection: "waiting", state: undefined }),
+    );
+    const drafts = createTerminalDraftStore();
     const chat = {
       store,
-      watch: () => vi.fn(),
-      send: vi.fn(async () => refusal),
+      watch: vi.fn(() => vi.fn()),
+      send: vi.fn(async () =>
+        refusal ? createProto(ChatRefusalSchema, { text: refusal }) : undefined,
+      ),
       putImage: vi.fn(async () => ({ path: "/tmp/a.png" })),
     };
     const sent = sendFirstMessage({
-      chat: chat as unknown as ChatTerminal,
+      chat,
       drafts,
       target,
       text: "Fix the test",
       pictures,
+      signal,
     });
-    return { store, drafts, chat, sent };
+    return { store, drafts, draft: () => drafts.get(target, "chat"), chat, sent };
   }
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
   it("stands in the field until the agent listens, and is sent once", async () => {
-    const { store, drafts, chat, sent } = setup();
-    expect(drafts.get()).toBe("Fix the test");
+    const { store, draft, chat, sent } = setup();
+    expect(draft()).toBe("Fix the test");
     expect(chat.send).not.toHaveBeenCalled();
-    store.setState({ connection: "live", state: { mayType: true } });
+    store.setState(chatSnapshot());
     await sent;
     expect(chat.send).toHaveBeenCalledExactlyOnceWith({ text: "Fix the test", images: [] });
-    expect(drafts.get()).toBe("");
+    expect(draft()).toBe("");
+  });
+
+  it("waits past a missing agent and a sign-in panel even when typing is allowed", async () => {
+    const { store, chat, sent, draft } = setup();
+    for (const status of [STATUSES.noAgent, STATUSES.signIn]) {
+      store.setState(chatSnapshot({ status }));
+      await vi.advanceTimersByTimeAsync(1);
+      expect(chat.send).not.toHaveBeenCalled();
+      expect(draft()).toBe("Fix the test");
+    }
+    store.setState(chatSnapshot({ status: STATUSES.notStarted }));
+    await sent;
+    expect(chat.send).toHaveBeenCalledOnce();
   });
 
   it("reads and saves a picture only once the new terminal takes messages", async () => {
@@ -93,7 +111,7 @@ describe("the first message", () => {
       { uri: "photo", name: "a.png", mediaType: "image/png", read },
     ]);
     expect(read).not.toHaveBeenCalled();
-    store.setState({ connection: "live", state: { mayType: true } });
+    store.setState(chatSnapshot());
     await sent;
     expect(chat.putImage).toHaveBeenCalledExactlyOnceWith(bytes, "image/png");
     expect(chat.send).toHaveBeenCalledExactlyOnceWith({
@@ -103,7 +121,7 @@ describe("the first message", () => {
   });
 
   it("keeps the draft when the picture cannot be read", async () => {
-    const { store, drafts, chat, sent } = setup(undefined, [
+    const { store, draft, chat, sent } = setup(undefined, [
       {
         uri: "photo",
         name: "a.png",
@@ -111,10 +129,29 @@ describe("the first message", () => {
         read: vi.fn().mockRejectedValue(new Error("Missing photo")),
       },
     ]);
-    store.setState({ connection: "live", state: { mayType: true } });
+    store.setState(chatSnapshot());
     await sent;
     expect(chat.send).not.toHaveBeenCalled();
-    expect(drafts.get()).toBe("Fix the test");
+    expect(draft()).toBe("Fix the test");
+  });
+
+  it("keeps the message if the agent opens a panel during an upload", async () => {
+    const { store, draft, chat, sent } = setup(undefined, [
+      {
+        uri: "photo",
+        name: "a.png",
+        mediaType: "image/png",
+        read: async () => new Uint8Array([1]),
+      },
+    ]);
+    chat.putImage.mockImplementationOnce(async () => {
+      store.setState(chatSnapshot({ status: STATUSES.panel }));
+      return { path: "/tmp/a.png" };
+    });
+    store.setState(chatSnapshot());
+    await sent;
+    expect(chat.send).not.toHaveBeenCalled();
+    expect(draft()).toBe("Fix the test");
   });
 
   it("stays in the field when the agent never listens, or does not take it", async () => {
@@ -122,20 +159,69 @@ describe("the first message", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     await silent.sent;
     expect(silent.chat.send).not.toHaveBeenCalled();
-    expect(silent.drafts.get()).toBe("Fix the test");
+    expect(silent.draft()).toBe("Fix the test");
 
     const refused = setup("closed");
-    refused.store.setState({ connection: "live", state: { mayType: true } });
+    refused.store.setState(chatSnapshot());
     await refused.sent;
-    expect(refused.drafts.get()).toBe("Fix the test");
+    expect(refused.draft()).toBe("Fix the test");
+  });
+
+  it("keeps the draft and never retries a send that was interrupted", async () => {
+    const { store, draft, chat, sent } = setup();
+    chat.send.mockRejectedValueOnce(new Error("Disconnected"));
+    store.setState(chatSnapshot());
+    await sent;
+    store.setState(chatSnapshot());
+    expect(chat.send).toHaveBeenCalledOnce();
+    expect(draft()).toBe("Fix the test");
+  });
+
+  it("returns the first message ahead of a new draft after a delayed refusal", async () => {
+    const { store, drafts, chat, sent } = setup();
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof chat.send>>>();
+    chat.send.mockReturnValueOnce(reply.promise);
+    store.setState(chatSnapshot());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chat.send).toHaveBeenCalledOnce();
+    drafts.set(target, "chat", "Next steps");
+    reply.resolve(createProto(ChatRefusalSchema, { text: "closed" }));
+    await sent;
+    expect(drafts.get(target, "chat")).toBe("Fix the test\nNext steps");
+  });
+
+  it("releases the watch immediately when access ends while the agent is starting", async () => {
+    const controller = new AbortController();
+    const { chat, sent } = setup(undefined, [], controller.signal);
+    controller.abort();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(chat.watch.mock.results[0]?.value).toHaveBeenCalledOnce();
+    await sent;
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+
+  it("a refusal after access ended cannot restore the old account's message", async () => {
+    const controller = new AbortController();
+    const { store, drafts, chat, sent } = setup(undefined, [], controller.signal);
+    const reply = Promise.withResolvers<Awaited<ReturnType<typeof chat.send>>>();
+    chat.send.mockReturnValueOnce(reply.promise);
+    store.setState(chatSnapshot());
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chat.send).toHaveBeenCalledOnce();
+    controller.abort();
+    drafts.set(target, "chat", "New message");
+    reply.resolve(createProto(ChatRefusalSchema, { text: "closed" }));
+    await sent;
+    expect(drafts.get(target, "chat")).toBe("New message");
   });
 
   it("leaves the field alone once the person changed it there", async () => {
-    const { store, drafts, chat, sent } = setup();
+    const { store, drafts, draft, chat, sent } = setup();
     drafts.set(target, "chat", "Something else");
-    store.setState({ connection: "live", state: { mayType: true } });
+    store.setState(chatSnapshot());
     await sent;
     expect(chat.send).not.toHaveBeenCalled();
-    expect(drafts.get()).toBe("Something else");
+    expect(draft()).toBe("Something else");
   });
 });

@@ -1,4 +1,5 @@
 export * from "./client/stream-recovery.ts";
+export { createEnvironmentSnapshotLoader } from "./client/projection-snapshot.ts";
 export {
   createEnvironmentProjectionStore,
   EnvironmentProjectionStore,

@@ -157,11 +157,11 @@ export async function syncOneCollabRoom(options: {
     ]);
     if (timer !== undefined) clearTimeout(timer);
     if (!syncedOrTimedOut || options.signal.aborted) return false;
-    await docSession.flushPersistence();
+    if (!(await docSession.flushPersistence())) return false;
     await new Promise<void>((resolve) => {
       setTimeout(resolve, 60);
     });
-    return true;
+    return !options.signal.aborted;
   } finally {
     await docSession.destroy();
   }
@@ -270,11 +270,7 @@ export interface WorkspaceTasksContextValue {
   readonly getAuthToken: () => Promise<string>;
   readonly setCollabRoomActive: (roomId: string, active: boolean) => void;
   readonly setCollabPendingCount: (roomId: string, count: number) => void;
-  readonly queueNewTaskCollabSync: (
-    taskId: string,
-    descriptionMarkdown: string,
-    confirmed: Promise<TaskRow>,
-  ) => Promise<void>;
+  readonly createTaskFromDraft: import("./use-task-submission.ts").NewTaskSubmit;
 }
 
 export interface CollabPendingCountsState {

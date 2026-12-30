@@ -11,7 +11,6 @@ import { Maximize2 } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 
 import { Button } from "../../ui/index.ts";
-import type { NewTaskSubmitPayload } from "./new-task-dialog.tsx";
 import { SubTaskPastePreview } from "./sub-task-paste-preview.tsx";
 import {
   parseSubTaskPaste,
@@ -22,6 +21,8 @@ import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskAssigneePicker, TaskPriorityPicker } from "./task-pickers.tsx";
 import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
+import type { NewTaskSubmit } from "./use-task-submission.ts";
+import { useTaskSubmission } from "./use-task-submission.ts";
 
 export function SubTaskComposer({
   readInitialDraft,
@@ -29,6 +30,7 @@ export function SubTaskComposer({
   members,
   onDraftChange,
   onCreate,
+  onCreated,
   onCreateBatch,
   onClose,
   onExpand,
@@ -37,7 +39,8 @@ export function SubTaskComposer({
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly onDraftChange: (draft: NewTaskDraft) => void;
-  readonly onCreate: (draft: NewTaskSubmitPayload) => void;
+  readonly onCreate: NewTaskSubmit;
+  readonly onCreated: () => void;
   readonly onCreateBatch: (rows: readonly SelectedPastedSubTask[], draft: NewTaskDraft) => void;
   readonly onClose: () => void;
   readonly onExpand: (draft: NewTaskDraft) => void;
@@ -46,6 +49,7 @@ export function SubTaskComposer({
   const composingRef = useRef(false);
   const [draft, setDraft] = useState(readInitialDraft);
   const title = draft.title.trim();
+  const { submit, saving, failed } = useTaskSubmission(onCreate);
   const [paste, setPaste] = useState<{
     text: string;
     overrides: ReadonlyMap<number, boolean>;
@@ -89,17 +93,24 @@ export function SubTaskComposer({
     onDraftChange(next);
   }
 
-  function submit(close: boolean) {
+  function submitDraft(close: boolean) {
     if (title.length === 0 || composingRef.current) return;
-    onCreate({
-      title,
-      description: draft.description,
-      statusId: draft.statusId,
-      priority: draft.priority,
-      assignee: draft.assignee,
-      dueDate: draft.dueDate,
-      ...(draft.labelIds?.length && { labelIds: draft.labelIds }),
-    });
+    submit(
+      {
+        title,
+        description: draft.description,
+        statusId: draft.statusId,
+        priority: draft.priority,
+        assignee: draft.assignee,
+        dueDate: draft.dueDate,
+        ...(draft.labelIds?.length && { labelIds: draft.labelIds }),
+      },
+      () => finishSubmit(close),
+    );
+  }
+
+  function finishSubmit(close: boolean) {
+    onCreated();
     if (close) {
       onClose();
     } else {
@@ -119,7 +130,7 @@ export function SubTaskComposer({
     if (event.key === "Enter") {
       event.preventDefault();
       event.stopPropagation();
-      submit(event.metaKey || event.ctrlKey);
+      submitDraft(event.metaKey || event.ctrlKey);
     }
   }
 
@@ -127,6 +138,8 @@ export function SubTaskComposer({
     <div
       role="group"
       aria-label="Sub-task composer"
+      aria-busy={saving}
+      inert={saving}
       onKeyDown={(event) => {
         if (
           paste &&
@@ -154,6 +167,11 @@ export function SubTaskComposer({
       }}
       className="mt-2 flex flex-col gap-2 rounded-panel border border-line-control bg-surface-card p-2.5"
     >
+      {failed && (
+        <span role="alert" className="text-label text-danger">
+          Could not save the description. Try again.
+        </span>
+      )}
       {paste ? (
         <>
           <SubTaskPastePreview
@@ -235,8 +253,8 @@ export function SubTaskComposer({
         <Button
           variant="primary"
           size="small"
-          disabled={paste ? !canCreateBatch : !title}
-          onClick={paste ? submitPaste : () => submit(false)}
+          disabled={saving || (paste ? !canCreateBatch : !title)}
+          onClick={paste ? submitPaste : () => submitDraft(false)}
         >
           {paste
             ? selected.size > 0 && rows.length <= MAX_CREATE_TASK_BATCH_SIZE

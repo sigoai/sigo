@@ -4,7 +4,7 @@ status: accepted
 
 # Chat Apps: Reaching a Bot from Telegram, Lark and Slack
 
-Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up), and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (when the owner has named a directory). Revised on 2026-12-27 against the code after SIGO-1320 and the Bot API reference. Amended by [ADR-0119](./0119-lark-as-a-chat-app.md) for the setup of Lark, follow-ups in a thread, what is shown while a turn works, and when a message is confirmed.
+Date: 2026-12-26. Accepted by the owner on 2026-12-26, under the brief "best possible user experience, no legacy burden, no technical debt, large changes are fine, sound architecture, no over-design, best practice". Not implemented yet. Builds on [ADR-0105](./0105-outside-conversations.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (one more capability context), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) (when the Runtime process stays up), and [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (when the owner has named a directory). Revised on 2026-12-27 against the code after SIGO-1320 and the Bot API reference. Amended by [ADR-0119](./0119-lark-as-a-chat-app.md) for the setup of Lark, follow-ups in a thread, what is shown while a turn works, and when a message is confirmed, and by [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md) for a topic of the owner's direct chat, which is a conversation of its own (SIGO-1481 on Lark, SIGO-1483 on Telegram).
 
 A Bot can be reached only from Sigo's own apps. People want to message it where they already talk, and a team wants to ask it in a group. Two products were read for this, not tested: another agent tool (Telegram, Lark and iMessage held by its desktop process, Slack through its cloud) and berth (one shared Telegram bot, private chats only, ADR 0306). The platform rules below are from the official documentation of Telegram, Slack and Lark, read on 2026-12-26.
 
@@ -53,11 +53,13 @@ A Bot can be reached only from Sigo's own apps. People want to message it where 
 
 Until step 4 the chat account answers nobody. For group mentions, setup asks the owner to turn off privacy mode in BotFather and explains that Telegram then sends the computer every group message. The computer discards what neither addresses the Bot nor is in a topic that it is in before storing it or passing it to a model ([ADR-0119](./0119-lark-as-a-chat-app.md) says what happens in such a topic).
 
+For topics in the private chat, setup tells the owner to turn on topics for private chats in BotFather, and to let people make topics there. Each topic is then a Side conversation with the Bot, and what is written outside of a topic stays in the Main conversation ([ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md)). Sigo does not turn them on itself, and asks for nothing when they are off: the private chat is then one conversation, as before. [ADR-0119](./0119-lark-as-a-chat-app.md#topics-of-the-private-chat-on-telegram-in-practice-sigo-1483) has the facts about Telegram, with what was read and what was tried.
+
 ### Who is answered
 
 | Who writes            | Where         | What happens                                                                           |
 | --------------------- | ------------- | -------------------------------------------------------------------------------------- |
-| The paired owner      | Direct chat   | A turn in the **Bot conversation**                                                     |
+| The paired owner      | Direct chat   | A turn in the **Bot conversation**: Main, or the Side conversation of the topic        |
 | Anyone, the owner too | Allowed group | A turn in that thread's Outside conversation, when the message is addressed to the Bot |
 | Anyone                | Another group | Nothing. Once, the Bot says there that its owner has to allow it, and asks the owner   |
 | Anyone else           | Direct chat   | At most once an hour: `This Bot is private.`                                           |
@@ -97,11 +99,11 @@ Until step 4 the chat account answers nobody. For group mentions, setup asks the
 ### Sending
 
 - **The reply is sent when the turn ends.** While it works, the chat app shows its own typing indicator. There is no streaming and no message that is edited.
-- **The reply goes where the turn was spoken to.** A turn in the Bot conversation answers in the direct chat when any of its messages came from there, and always shows in Sigo.
+- **The reply goes where the turn was spoken to.** A turn in the Bot conversation answers in the direct chat when any of its messages came from there, and always shows in Sigo. A turn that was spoken to in a topic of the direct chat answers in that topic (ADR-0116).
 - Markdown becomes the chat app's own formatting, and a long reply is split at the app's limit (4,096 characters on Telegram) without breaking formatting.
 - **The target is the one saved** at pairing or with the Outside conversation, never one named in the text of a message. One thing changes it: Telegram gives a group a new chat id when it becomes a supergroup, and reports it as `migrate_to_chat_id`. The allowed group, its threads and its unsent messages move to the new id in one transaction.
 - **A message is sent at least once.** It is saved first, and each part of a split reply is marked when Telegram confirms it. Telegram's `sendMessage` takes no key that makes a repeat harmless (Bot API reference, read on 2026-12-27). When the answer to a request is lost, by a crash or by the network, nobody can tell whether it was sent, and Sigo sends it again: a reply that appears twice costs less than one that never comes. A request Telegram refused is known not to be sent. A rate limit is waited out as the platform says.
-- The typing indicator lasts at most 5 seconds on Telegram, so it is sent again while the turn works.
+- The typing indicator lasts at most 5 seconds on Telegram, so it is sent again while the turn works. For a turn that was spoken to in a topic of the private chat it is shown in that topic.
 
 ### States of a chat account
 

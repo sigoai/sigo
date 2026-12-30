@@ -1,5 +1,5 @@
 import type { MessageOutcome } from "@sigo/bots/client";
-import type { BotMessageInput } from "@sigo/bots/contract";
+import { NEW_BOT_CONVERSATION, type BotMessageInput } from "@sigo/bots/contract";
 import type { BotAsk } from "@sigo/bots/headless";
 import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
@@ -49,12 +49,16 @@ function show({
   say = () => "sent",
   seesImages = true,
   asks = [],
+  field: first,
 }: {
   put?: (name: string, operationId: string) => unknown;
   say?: (message: BotMessageInput) => MessageOutcome;
   seesImages?: boolean;
   asks?: readonly BotAsk[];
+  /** Whose message field it is, when that conversation is not begun. */
+  field?: string;
 } = {}) {
+  const waitsIn: string[] = [];
   const removed: string[] = [];
   const uploads: { readonly name: string; readonly operationId: string }[] = [];
   const said: BotMessageInput[] = [];
@@ -62,11 +66,12 @@ function show({
   const rpc = createFakeRpcClient(({ method, input }) => {
     // A request of the protocol, read as the test needs it.
     const target = input["target"] as {
-      value: { name: string; operationId: string; attachmentId: string };
+      value: { name: string; operationId: string; attachmentId: string; conversationId: string };
     };
     if (method === "PutBotAttachment") {
       const { name, operationId } = target.value;
       uploads.push({ name, operationId });
+      waitsIn.push(target.value.conversationId);
       return put(name, operationId);
     }
     if (method === "RemoveBotAttachment") {
@@ -77,7 +82,13 @@ function show({
     return new Promise(() => undefined);
   });
   const queries = createTestQueryClient();
-  function Page({ online }: { readonly online: boolean }) {
+  function Page({
+    online,
+    field,
+  }: {
+    readonly online: boolean;
+    readonly field?: string | undefined;
+  }) {
     const [draft, setDraft] = useState("");
     return (
       <BotMessageImagesArea
@@ -86,6 +97,7 @@ function show({
           botId: iris.id,
           conversationId: iris.ownerConversationId,
         }}
+        field={field}
         environmentId={iris.environmentId}
         botName="Iris"
         computerName="Studio"
@@ -109,18 +121,21 @@ function show({
       </BotMessageImagesArea>
     );
   }
-  const page = (online: boolean) => (
+  const page = (online: boolean, field = first) => (
     <QueryClientProvider client={queries}>
-      <Page online={online} />
+      <Page online={online} field={field} />
     </QueryClientProvider>
   );
   const view = render(page(true));
   return {
     uploads,
+    waitsIn,
     removed,
     said,
     onOpenModelSettings,
     online: (online: boolean) => view.rerender(page(online)),
+    /** Another conversation in the same place of the page. */
+    go: (field?: string) => view.rerender(page(true, field)),
     leave: view.unmount,
   };
 }
@@ -131,6 +146,22 @@ const paste = (...files: readonly File[]) => fireEvent.paste(field(), { clipboar
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const refused = (code: string) => () =>
   Promise.reject(new DaemonRpcError(StatusCode.INTERNAL, code, "No."));
+
+test("what waits for a new conversation waits in Main on the computer, and in the field of the new one", async () => {
+  const computer = show({ field: NEW_BOT_CONVERSATION });
+  paste(png("plan.png"));
+  await waitFor(() => expect(computer.waitsIn).toEqual([iris.ownerConversationId]));
+  expect(screen.getByRole("button", { name: "Remove plan.png" })).toBeDefined();
+  // Main has a field of its own.
+  computer.go(iris.ownerConversationId);
+  expect(screen.queryByRole("button", { name: "Remove plan.png" })).toBeNull();
+  computer.go(NEW_BOT_CONVERSATION);
+  await waitFor(() => expect(send()).toHaveProperty("disabled", false));
+  fireEvent.click(send());
+  await waitFor(() =>
+    expect(computer.said).toEqual([expect.objectContaining({ attachmentIds: ["plan"] })]),
+  );
+});
 
 test("a picture that is pasted uploads at once and goes without a word", async () => {
   const { uploads, said } = show();

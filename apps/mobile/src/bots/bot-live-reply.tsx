@@ -1,4 +1,4 @@
-import type { BotConversationStore } from "@sigo/bots/client";
+import { botTurnConversation, type BotConversationStore } from "@sigo/bots/client";
 import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useRef, useState } from "react";
@@ -16,11 +16,10 @@ interface LiveReplyProps {
 export function BotLiveReply({ turnId, conversation, active }: LiveReplyProps) {
   const partIds = useStore(
     conversation.store,
-    useShallow(({ live }) =>
-      live.activeTurn?.turnId === turnId
-        ? live.activeTurn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : []))
-        : [],
-    ),
+    useShallow(({ live }) => {
+      const turn = botTurnConversation(live, turnId)?.activeTurn;
+      return turn ? turn.parts.flatMap((part) => (part.kind === "text" ? [part.id] : [])) : [];
+    }),
   );
   const reducedMotion = useReducedMotion();
   const [foreground, setForeground] = useState(
@@ -56,11 +55,14 @@ function LiveTextPart({
   active,
 }: LiveReplyProps & { readonly partId: string }) {
   const text = useStore(conversation.store, ({ live }) => {
-    const turn = live.activeTurn;
-    const part = turn?.turnId === turnId ? turn.parts.find(({ id }) => id === partId) : undefined;
+    const part = botTurnConversation(live, turnId)?.activeTurn?.parts.find(
+      ({ id }) => id === partId,
+    );
     return part?.kind === "text" ? part.text : "";
   });
-  const snapshot = useStore(conversation.store, ({ replyBaselines }) => replyBaselines.get(partId));
+  const snapshot = useStore(conversation.store, ({ replyBaselines }) =>
+    replyBaselines.get(turnId)?.get(partId),
+  );
   const immediate = !active || snapshot?.completed === true;
   const [visible, setVisible] = useState({ text, snapshot });
   const cursor = useRef<

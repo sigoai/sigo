@@ -153,10 +153,7 @@ impl sigo_rpc::WorkbenchCall for WorkbenchCtx {
     }
 
     fn session_id(&self) -> WorkbenchSession {
-        match &self.caller {
-            SessionCaller::Relay(relay) => WorkbenchSession::Relay(relay.device_id.clone()),
-            SessionCaller::Local(_) => WorkbenchSession::Local,
-        }
+        self.caller.workbench_session()
     }
 }
 

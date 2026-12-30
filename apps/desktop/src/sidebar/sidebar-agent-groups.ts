@@ -55,9 +55,6 @@ const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["idle", AGENT_STATE_WORDS.idle],
 ];
 
-/** These stay while nobody is in them, so the list does not jump. */
-const LASTING_GROUPS: ReadonlySet<string> = new Set(["group:needs", "group:working", "group:idle"]);
-
 /** `front` is the row key of the agent in front, or empty. */
 function familyInFront({ row, helpers }: SidebarAgentFamily, front: string): boolean {
   return front !== "" && [row, ...helpers].some(({ key }) => key === front);
@@ -123,7 +120,10 @@ function familyOf(
   };
 }
 
-/** The groups of `Agents`: Pinned, by what needs you first or by place, then what is left over. */
+/**
+ * The groups of `Agents` that hold an agent (decision 0254): Pinned, by what needs you first or by
+ * place, then what is left over.
+ */
 export function buildAgentGroups(
   agents: readonly SidebarAgent[],
   options: SidebarAgentsOptions,
@@ -134,7 +134,7 @@ export function buildAgentGroups(
     members: readonly SidebarAgent[],
     state: SidebarRowState | null = null,
   ): readonly SidebarAgentGroup[] => {
-    if (members.length === 0 && !LASTING_GROUPS.has(key)) return [];
+    if (members.length === 0) return [];
     const withPlace =
       options.sort === "need" || key === "group:pinned" || key === WITHOUT_TAB_GROUP;
     return [
@@ -150,7 +150,6 @@ export function buildAgentGroups(
     ];
   };
 
-  if (agents.length === 0) return [];
   const leftOver = agents.filter((agent) => isLeftOver(agent, options.nowMs));
   const loose = agents.filter((agent) => !isPinned(agent) && !leftOver.includes(agent));
   const places = new Map(loose.map(({ place }) => [place.key, place.name]));

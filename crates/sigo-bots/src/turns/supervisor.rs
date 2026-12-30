@@ -371,6 +371,22 @@ impl TurnSupervisor {
             .unwrap_or_default()
     }
 
+    /// Every turn that runs for the Bot, each naming its conversation.
+    pub(crate) fn active_turns_value(&self, bot_id: &BotId) -> Value {
+        let guard = self.view_rx.borrow();
+        let mut turns: Vec<&ActiveTurnView> = guard
+            .values()
+            .filter(|view| &view.bot_id == bot_id)
+            .collect();
+        turns.sort_by(|left, right| left.conversation_id.cmp(&right.conversation_id));
+        Value::Array(
+            turns
+                .into_iter()
+                .map(ActiveTurnView::snapshot_json)
+                .collect(),
+        )
+    }
+
     pub(crate) fn active_turn_value(&self, bot_id: &BotId) -> Value {
         let guard = self.view_rx.borrow();
         guard

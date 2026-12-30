@@ -27,6 +27,7 @@ import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations, motionWorkletEasings } from "../../foundation/motionTokens.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { ActionMenu } from "../action-menu/ActionMenu.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
 /** One line's height until it is measured. */
@@ -349,26 +350,55 @@ function StopButton({ onPress }: { readonly onPress: () => void }) {
   );
 }
 
-/** The plus before the text. */
+/** Where a picture or file for the next message comes from. */
+export type AttachWay = "library" | "camera" | "paste" | "file";
+
+const ATTACH_WAYS = [
+  { key: "library", label: "Photo library", systemImage: "photo" },
+  { key: "camera", label: "Take a photo", systemImage: "camera" },
+  { key: "paste", label: "Paste picture", systemImage: "doc.on.clipboard" },
+] as const;
+const ATTACH_FILE = { key: "file", label: "Choose a file", systemImage: "doc" } as const;
+
+/** The plus before the text. On iOS its menu opens where it stands (IOSChat `attach`); Android asks in a sheet. */
 export function ChatFieldAttach({
-  label = "Add a picture",
-  onPress,
+  files = false,
+  onAdd,
 }: {
-  readonly label?: string;
-  readonly onPress: () => void;
+  /** The message takes any file, not only pictures. */
+  readonly files?: boolean;
+  /** Without a way, the page asks for one. */
+  readonly onAdd: (way?: AttachWay) => void;
 }) {
   const colors = useThemeColors();
   const { field: row } = useChatLook();
+  const label = files ? "Add a picture or file" : "Add a picture";
+  const plus = <Icon accessible={false} name="add" size={21} color={colors.fgMuted} />;
+  const look = "items-center justify-center";
+  if (useMobilePlatform() === "ios")
+    return (
+      <ActionMenu<AttachWay>
+        title={label}
+        actions={files ? [...ATTACH_WAYS, ATTACH_FILE] : ATTACH_WAYS}
+        onAction={onAdd}
+        accessibilityLabel={label}
+        testID="chat-field-attach"
+      >
+        <View className={look} style={{ width: row, height: row }}>
+          {plus}
+        </View>
+      </ActionMenu>
+    );
   return (
     <Pressable
       testID="chat-field-attach"
       accessibilityRole="button"
       accessibilityLabel={label}
-      onPress={onPress}
-      className="items-center justify-center active:opacity-70"
+      onPress={() => onAdd()}
+      className={`${look} active:opacity-70`}
       style={{ width: row, height: row }}
     >
-      <Icon name="add" size={21} color={colors.fgMuted} />
+      {plus}
     </Pressable>
   );
 }

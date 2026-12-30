@@ -63,7 +63,6 @@ export function TerminalPeekBody(props: TerminalPeekBodyProps) {
             paneId={props.peek().paneId}
             mountKey={props.pane()?.mountKey}
             visible
-            focused
             minHeight={240}
             onSurface={props.onSurface}
           />

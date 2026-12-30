@@ -38,6 +38,20 @@ body{margin:0}
     <blockquote style="{{s.quote}}">Undo and redo keep ⌘Z and ⇧⌘Z in every app.</blockquote>
   </sc-if>
 
+  <!-- A file the agent names opens with a click, in the peek of Files. A right click has the menu of a file in Files, as far as it helps here (decision 0247). Other code stays plain -->
+  <sc-if value="{{files}}" hint-placeholder-val="{{ false }}">
+    <div style="{{s.mine}}">Where is the list of shortcuts?</div>
+    <p style="{{s.p}}">The list is in <a href="#" style="{{s.path}}">/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md</a>. Send it together with <a href="#" style="{{s.path}}">shortcuts.png</a> from the same folder.</p>
+    <p style="{{s.p}}">The app reads its own from <a href="#" style="{{s.path}}">apps/desktop/src/menus.ts:42</a>, where split left is <span style="{{s.code}}">cmd+d</span> now.</p>
+    <!-- Native macOS menu (decision 0156). A file on another computer has only Peek and Copy path -->
+    <div role="menu" aria-label="shortcuts-by-platform.md actions" style="{{s.menu}}">
+      <sc-for list="{{menu}}" as="m" hint-placeholder-count="4">
+        <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
+        <sc-if value="{{m.label}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem" style="{{m.style}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{m.icon}}"></path></svg>{{m.label}}</button></sc-if>
+      </sc-for>
+    </div>
+  </sc-if>
+
   <!-- Pictures and files a person sent: above their words, at the same edge -->
   <sc-if value="{{attachments}}" hint-placeholder-val="{{ false }}">
     <div style="align-self: flex-end; display: flex; gap: 8px"><sc-for list="{{pictures}}" as="i" hint-placeholder-count="2">
@@ -95,21 +109,31 @@ Total code changes    38 lines added, 12 lines removed</pre>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","agents","turn"],"default":"markdown"},"$preview":{"width":640,"height":680}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","files","files-remote","attachments","notices","agents","turn"],"default":"markdown"},"$preview":{"width":640,"height":680}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // markdown: the agent's own text, lists, code and tables. attachments: pictures and files, both ways. notices: things that happened. agents: work given to other agents. turn: a finished turn under the pointer
+    // markdown: the agent's own text, lists, code and tables. files: files the agent names, one of them right-clicked; files-remote: the same on another computer. attachments: pictures and files, both ways. notices: things that happened. agents: work given to other agents. turn: a finished turn under the pointer
     const block = this.props.block ?? 'markdown';
     const tone = (t, c) => ({ t, style: c ? 'color: var(--syntax-' + c + ');' : '' });
     const notice = (text, more, o = {}) => ({ text, more, opens: !!o.opens, style: 'color: ' + (o.bad ? 'var(--danger)' : 'inherit') + ';' });
     const helper = (name, task, state, o = {}) => ({ name, task, state, taskStyle: 'min-width: 0;' + (o.runs ? ' background: linear-gradient(100deg, var(--fg-subtle) 18%, var(--fg) 46%, var(--fg-subtle) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;' : ''), open: String(!!o.found), found: o.found ?? '',
       style: 'max-width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
       stateStyle: 'flex: none; font-variant-numeric: tabular-nums; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';', chevron: 'flex: none; align-self: center; color: var(--fg-subtle);' + (o.found ? ' transform: rotate(90deg);' : '') });
+    const remote = block === 'files-remote';
+    const icons = {
+      eye: 'M2.062 12.348a1 1 0 0 1 0-.696 10.750 10.750 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.750 10.750 0 0 1-19.876 0M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+      out: 'M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6',
+      folder: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2',
+      copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'
+    };
     const bubble = 'padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      markdown: block === 'markdown', attachments: block === 'attachments', notices: block === 'notices', agents: block === 'agents', turn: block === 'turn',
+      markdown: block === 'markdown', files: block === 'files' || remote,
+      menu: [['eye', 'Peek'], !remote && ['out', 'Open in default app'], !remote && ['folder', 'Reveal in Finder'], null, ['copy', 'Copy path']].filter((m) => m !== false).map((m, i) => m
+        ? { icon: icons[m[0]], label: m[1], style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (i === 0 ? 'var(--fill-strong)' : 'transparent') + ';' }
+        : { sep: true }), attachments: block === 'attachments', notices: block === 'notices', agents: block === 'agents', turn: block === 'turn',
       source: [tone('export const ', 'keyword'), tone('keymap = {\n'), tone('  splitLeft: ', 'variable'), tone('"cmd+d"', 'string'), tone(',\n'), tone('  // Undo belongs to the text field\n', 'comment'), tone('  reopenTab: ', 'variable'), tone('"cmd+shift+t"', 'string'), tone(',\n} '), tone('as const', 'keyword'), tone(';')],
       rows: [['Action', 'Before', 'Now'], ['Split left', '⇧⌘←', '⌘D'], ['Reopen closed tab', '⌘Z', '⇧⌘T']].map((cells, i) => ({ cells, role: i ? 'cell' : 'columnheader', style: 'display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; ' + (i ? 'padding: 9px 0; border-top: .5px solid var(--line);' : 'padding: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--fg-muted);') })),
       pictures: ['picture 1', 'picture 2'],
@@ -130,6 +154,8 @@ class Component extends DCLogic {
         p: 'margin: 0; text-wrap: pretty;', h: 'margin: 6px 0 -8px; font-size: 15px; line-height: 24px; font-weight: 600;', ul: 'margin: 0; padding-left: 20px;',
         bubble, mine: 'align-self: flex-end; max-width: 78%; ' + bubble,
         code: 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px;',
+        path: 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px; color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; overflow-wrap: anywhere;',
+        menu: 'align-self: flex-start; margin: -8px 0 0 100px; width: 208px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px;',
         link: 'color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px;',
         pre: 'position: relative; padding: 12px 14px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 13px; line-height: 20px;',
         copy: 'position: absolute; top: 8px; right: 8px; height: 28px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-subtle); font-family: var(--font-sans); font-size: 12px; line-height: 16px;',

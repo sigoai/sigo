@@ -48,6 +48,7 @@ const { parkedOwner } = await import("./account/parked-accounts.ts");
 const { markInboxEntry, replyInboxRequest } = await import("./environment-api.ts");
 const { decryptPush } = await import("./push-notifications.ts");
 const { scheduleNotificationAsync } = await import("expo-notifications");
+const { getItemAsync } = await import("expo-secure-store");
 const { flushPendingMarks, listenNotificationActions } = await import("./notification-actions.ts");
 
 const PENDING = "sigo.push-pending-marks";
@@ -114,6 +115,38 @@ test("补发期间新记下的已读不会被补发结束时的写回覆盖", as
   release();
   await flushing;
   await vi.waitFor(() => expect(pending()).toEqual([{ envelope: envelope("b"), action: "read" }]));
+});
+
+test("a mark queued while the keychain is locked is sent on the next foreground flush", async () => {
+  const { getItemAsync } = await import("expo-secure-store");
+  vi.mocked(decryptPush).mockResolvedValue(decrypted("c"));
+  vi.mocked(markInboxEntry).mockRejectedValueOnce(new Error("offline"));
+  vi.mocked(getItemAsync).mockRejectedValueOnce(new Error("locked"));
+  respond("c", PUSH_ACTION.read);
+  await vi.waitFor(() => expect(getItemAsync).toHaveBeenCalledWith(PENDING, expect.anything()));
+  await flushPendingMarks();
+  expect(markInboxEntry).toHaveBeenCalledTimes(2);
+  expect(pending()).toEqual([]);
+});
+
+test("a temporary keychain failure during flush preserves every pending mark", async () => {
+  const marks = [
+    { envelope: envelope("a"), action: "read" },
+    { envelope: envelope("b"), action: "snooze" },
+  ];
+  store.set(PENDING, JSON.stringify(marks));
+  vi.mocked(decryptPush).mockImplementation(async (data) =>
+    decrypted((data as { registration: string }).registration),
+  );
+  vi.mocked(markInboxEntry).mockRejectedValueOnce(new Error("offline"));
+  vi.mocked(getItemAsync)
+    .mockResolvedValueOnce(JSON.stringify(marks))
+    .mockRejectedValueOnce(new Error("locked"));
+
+  await expect(flushPendingMarks()).rejects.toThrow("locked");
+  expect(pending()).toEqual(marks);
+  await flushPendingMarks();
+  expect(pending()).toEqual([]);
 });
 
 test("schedules an unconfirmed local notice with placeholder title when decryption fails during reply", async () => {

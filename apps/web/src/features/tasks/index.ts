@@ -9,7 +9,8 @@ export { useOpenWorkspaceWaiting } from "./use-open-workspace-waiting.ts";
 export { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 export { TaskLabelDot } from "./task-label-chip.tsx";
 export { NewTaskDialog } from "./new-task-dialog.tsx";
-export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog.tsx";
+export type { NewTaskDialogProps } from "./new-task-dialog.tsx";
+export type { NewTaskSubmitPayload } from "./use-task-submission.ts";
 export { TaskActivityTimeline, type TaskActivityTimelineProps } from "./task-activity-timeline.tsx";
 export {
   useCollectionRows,

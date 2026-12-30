@@ -27,12 +27,12 @@ import { findEnvironmentLinkState, recordEnvironmentOrigin } from "@sigo/relay/s
 import {
   jsonResponse,
   MAX_CONTROL_BODY,
-  readBoundedText,
   timingSafeSecretMatch,
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
+import { readBoundedText } from "./request-body.ts";
 
 // Account-facing Cloud control plane: usage and plan administration, Cloud environment provisioning, and
 // `/v1/cloud/environments/:id/{status|wake|hibernate|heartbeat|migration-export}`.

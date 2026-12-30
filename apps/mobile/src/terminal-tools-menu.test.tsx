@@ -52,9 +52,9 @@ function TerminalMenu({ capture }: { capture: (item: PageHeaderItem) => void }) 
     viewSwitch: { current: "terminal", onSelect: () => undefined },
     destinations: {
       changes: { count: 4, open: openChanges },
+      settings: { summary: "Opus 5.6 \u00b7 High", open: openSettings },
       panes: { count: 3, open: openPanes },
     },
-    onSettings: openSettings,
   });
   capture(tools.barItem);
   return (
@@ -138,6 +138,7 @@ describe("Terminal More copy actions", () => {
         liquidGlass: true,
         colors: {
           fg: "",
+          statusDone: "",
           statusAttention: "#D92D20",
           accent: "",
           surfaceCanvas: "",
@@ -158,7 +159,11 @@ describe("Terminal More copy actions", () => {
       ],
     });
     expect(changes).toMatchObject({ type: "action", title: "Changes", subtitle: "4 files" });
-    expect(settings).toMatchObject({ type: "action", title: "Model and limits" });
+    expect(settings).toMatchObject({
+      type: "action",
+      title: "Model and limits",
+      subtitle: "Opus 5.6 \u00b7 High",
+    });
     expect(panes).toMatchObject({ type: "action", title: "Other terminals", subtitle: "3" });
     expect(clipboard).toMatchObject({
       type: "submenu",

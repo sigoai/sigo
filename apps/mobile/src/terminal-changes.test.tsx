@@ -1,5 +1,7 @@
 // The Files client, its RPC and the diff reader are real; React Native and the ui kit are stubs.
 import {
+  DaemonRpcError,
+  StatusCode,
   FilesChangeStatus,
   FilesDiffLineKind,
   FilesRootKind,
@@ -52,6 +54,9 @@ vi.mock("react-native", async () => {
     View: "View",
   };
 });
+vi.mock("react-native-reanimated", async () =>
+  (await import("./test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
 }));
@@ -97,17 +102,22 @@ const change = (path: string, added: number, removed: number) => ({
   hasBinary: true,
 });
 
-const repository = () =>
+const repository = (edit?: Promise<void>, loseRoot = false) =>
   serveEnvironment((server) => {
+    let content = "added to";
+    let watching = false;
     server.handleUnary(FilesService.method.openRoot, () => ({ root }));
     server.handleServerStream(FilesService.method.watchChanges, async function* () {
+      if (watching && loseRoot)
+        throw new DaemonRpcError(StatusCode.NOT_FOUND, "root_not_found", "Files root not found.");
+      watching = true;
       yield { frame: { case: "ready", value: { root } } };
-      yield {
+      const event = (seq: number) => ({
         frame: {
-          case: "event",
+          case: "event" as const,
           value: {
             root,
-            seq: 1,
+            seq,
             snapshot: {
               root,
               isGitRepo: true,
@@ -117,7 +127,13 @@ const repository = () =>
             },
           },
         },
-      };
+      });
+      yield event(1);
+      if (edit) {
+        await edit;
+        content = "edited";
+        yield event(2);
+      }
     });
     server.handleServerStream(FilesService.method.readDiff, async function* (input) {
       yield {
@@ -154,7 +170,7 @@ const repository = () =>
                 lines: [
                   {
                     kind: FilesDiffLineKind.ADD,
-                    text: `added to ${input.path}`,
+                    text: `${content} ${input.path}`,
                     hasOldLine: false,
                     oldLine: 0,
                     hasNewLine: true,
@@ -196,6 +212,33 @@ async function open(node: ReactElement) {
 }
 const headOf = (renderer: Root, file: string) =>
   renderer.container.queryAll(({ props }) => props["testID"] === `change-${file}`)[0];
+
+test("offers a retry if the computer loses the root after the first snapshot", async () => {
+  fake.environment = await repository(undefined, true);
+  const renderer = await open(page());
+  try {
+    await vi.waitFor(() => expect(textOf(renderer)).toContain("added to README.md"));
+    await vi.waitFor(() => expect(textOf(renderer)).toContain("Try again"), { timeout: 3_000 });
+    expect(textOf(renderer)).not.toContain("added to README.md");
+  } finally {
+    await act(async () => renderer.unmount());
+  }
+});
+
+test("refreshes the open diff when a later edit has the same line counts", async () => {
+  const edit = Promise.withResolvers<void>();
+  fake.environment = await repository(edit.promise);
+  const renderer = await open(page("README.md"));
+  try {
+    await vi.waitFor(() => expect(textOf(renderer)).toContain("added to README.md"));
+    edit.resolve();
+    await vi.waitFor(() => expect(textOf(renderer)).toContain("edited README.md"));
+    expect(textOf(renderer)).not.toContain("added to README.md");
+  } finally {
+    edit.resolve();
+    await act(async () => renderer.unmount());
+  }
+});
 
 test("shows the lines of every changed file under its name, and closes one with a tap", async () => {
   fake.environment = await repository();

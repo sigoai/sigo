@@ -3,7 +3,7 @@
 # Component · StateMark what an agent is doing (StateMark)
 
 - Source: [StateMark.dc.html](../StateMark.dc.html)
-- Source hash: `sha256:b54a966e4c274c14`
+- Source hash: `sha256:59a22810a7dad649`
 - Page title: Component · Agent state
 - Group: Shared components
 - Preview size: 48 × 48
@@ -80,9 +80,6 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “M”
-- “0Z”
-- “state-dot state-run”
 - “Needs you”
 - “Working”
 - “Done”

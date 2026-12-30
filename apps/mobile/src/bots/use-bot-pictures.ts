@@ -13,7 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import { AppState } from "react-native";
 
 import { useMessagePictures } from "../message-pictures.tsx";
-import type { TrayPicture } from "../picture-sources.ts";
+import type { PictureWay, TrayPicture } from "../picture-sources.ts";
 import { botPictureTrays, type BotPicturePlace } from "./bot-picture-trays.ts";
 
 const LIMITS = {
@@ -30,7 +30,7 @@ export interface BotPictures {
   readonly waiting: boolean;
   /** What is true of all of them. */
   readonly problem: string;
-  readonly add: () => void;
+  readonly add: (way?: PictureWay) => void;
   readonly remove: (id: string) => void;
   readonly retry: (id: string) => void;
   /**
@@ -51,14 +51,18 @@ export function useBotPictures({
   place,
   computerName,
   live,
+  waitsIn,
 }: {
   readonly target: Pick<BotActionTarget, "rpc">;
   readonly place: BotPicturePlace;
+  /** The conversation in which they wait on the computer, when that of `place` is not begun. */
+  readonly waitsIn?: string | undefined;
   readonly computerName: string;
   /** The computer answers. Until then the pictures wait. */
   readonly live: boolean;
 }): BotPictures {
-  const { botId, conversationId } = place;
+  const { botId } = place;
+  const conversationId = waitsIn ?? place.conversationId;
   const tray = botPictureTrays.of(place);
   useEffect(() => {
     const uploads = attachmentUploads(rpc, { botId, conversationId }, computerName);

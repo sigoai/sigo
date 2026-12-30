@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use sigo_types::id::{BotId, TurnId};
 
 use super::{BrainToolSpec, ToolExecutionResult, TurnEngine, tools::ExecutedToolOutcome};
-use crate::QuestionAccess;
+use crate::{ConversationKind, QuestionAccess};
 
 pub(super) const ASK_OWNER: &str = "bot_ask_owner";
 
@@ -64,6 +64,7 @@ impl TurnEngine {
         bot: &BotId,
         turn: &TurnId,
         args: &Value,
+        kind: ConversationKind,
     ) -> ExecutedToolOutcome {
         let result = |text: &str, is_error| ExecutedToolOutcome {
             result: ToolExecutionResult {
@@ -75,6 +76,9 @@ impl TurnEngine {
             documents_updated: false,
             tainted_output: false,
         };
+        if kind != ConversationKind::MAIN {
+            return result("Ask with this tool only in Main.", true);
+        }
         let Some(payload) = Question::payload(args) else {
             return result(
                 "Give one question of up to 200 characters and 1 to 10 distinct options of up to 240 characters each.",

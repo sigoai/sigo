@@ -1,7 +1,7 @@
 import { collabScopeKey, persistLocalCollabMarkdown } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
-import { canMutateTasks, type TaskRow } from "@sigo/tasks/contract";
-import type { WorkspaceRole } from "@sigo/workspaces/contract";
+import { canMutateTasks } from "@sigo/tasks/contract";
+import { uuidv7, type WorkspaceRole } from "@sigo/workspaces/contract";
 import { createContext, use, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
@@ -22,6 +22,7 @@ import {
   isTaskComposingKey,
 } from "./task-undo-stack.ts";
 import { useCollabPrefetchScope } from "./use-collab-scope.ts";
+import type { NewTaskSubmit } from "./use-task-submission.ts";
 
 // The replica keeps Tasks plus the Projects and Document titles the Command palette finds (SIGO-739).
 
@@ -266,7 +267,7 @@ function ActiveWorkspaceTasksSyncProvider({
     activeCollabRoomsRef,
     prefetchedCollabRoomsRef,
     setCollabRoomActive,
-  } = useCollabPrefetchScope(workspaceId);
+  } = useCollabPrefetchScope(workspaceId, () => setCollabSyncTrigger((n) => n + 1));
   async function getAuthToken(): Promise<string> {
     if (!service) return "";
     return createSyncTokenProvider(service, desktopHost)();
@@ -292,31 +293,37 @@ function ActiveWorkspaceTasksSyncProvider({
     setCollabPendingState((prev) => updateCollabPendingCounts(prev, workspaceId, roomId, count));
   }
 
-  async function queueNewTaskCollabSync(
-    taskId: string,
-    descriptionMarkdown: string,
-    confirmed: Promise<TaskRow>,
-  ): Promise<void> {
-    if (!workspace || descriptionMarkdown.trim().length === 0) return;
-    const roomId = formatTaskDescriptionRoomId(taskId);
-    const saved = await persistLocalCollabMarkdown(workspace.id, roomId, descriptionMarkdown);
-    if (!saved || collabScope !== collabScopeKey(workspace.id)) return;
-    pendingNewTaskCollabIdsRef.current.add(taskId);
-    if (serviceOrigin) {
-      addPendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
+  const createTaskFromDraft: NewTaskSubmit = ({ description, ...input }, signal) => {
+    if (!description.trim()) {
+      createTask(input);
+      return;
     }
-    setCollabSyncTrigger((n) => n + 1);
-    void confirmed
-      .then(() => {
-        setCollabSyncTrigger((n) => n + 1);
-      })
-      .catch(() => {
-        pendingNewTaskCollabIdsRef.current.delete(taskId);
-        if (serviceOrigin) {
-          removePendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
-        }
-      });
-  }
+    if (!workspace) return Promise.resolve(false);
+    // ADR-0060 sends the body through CollabRoom, separately from tasks.create.
+    // Keep the form and its saved draft until the local body is durable.
+    const taskId = uuidv7();
+    const roomId = formatTaskDescriptionRoomId(taskId);
+    return persistLocalCollabMarkdown(workspace.id, roomId, description).then((saved) => {
+      if (!saved || signal?.aborted || collabScope !== collabScopeKey(workspace.id)) return false;
+      const { confirmed } = createTask({ ...input, id: taskId });
+      pendingNewTaskCollabIdsRef.current.add(taskId);
+      if (serviceOrigin) {
+        addPendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
+      }
+      setCollabSyncTrigger((n) => n + 1);
+      void confirmed
+        .then(() => {
+          setCollabSyncTrigger((n) => n + 1);
+        })
+        .catch(() => {
+          pendingNewTaskCollabIdsRef.current.delete(taskId);
+          if (serviceOrigin) {
+            removePendingNewTaskCollabId(serviceOrigin, workspace.id, taskId);
+          }
+        });
+      return true;
+    });
+  };
 
   useWorkspaceCollabPrefetch({
     workspaceId,
@@ -399,7 +406,7 @@ function ActiveWorkspaceTasksSyncProvider({
           getAuthToken,
           setCollabRoomActive,
           setCollabPendingCount,
-          queueNewTaskCollabSync,
+          createTaskFromDraft,
         }
       : null;
 

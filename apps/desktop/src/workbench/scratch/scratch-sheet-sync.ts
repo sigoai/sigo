@@ -15,7 +15,6 @@ export interface ScratchSheetGeometrySyncInput {
 export interface ScratchSheetFocusSyncInput {
   readonly scratch: Accessor<ScratchSnapshot>;
   readonly exiting: Accessor<boolean>;
-  readonly focusTerminalSurface: () => void;
   readonly openAsPane: () => void;
 }
 
@@ -40,23 +39,8 @@ export function installScratchSheetGeometrySync(input: ScratchSheetGeometrySyncI
   });
 }
 
-/** Restores terminal focus on readiness and binds `Cmd+Enter` only while Scratch owns focus. */
+/** Bind the sheet shortcut only while Scratch owns focus. */
 export function installScratchSheetFocusSync(input: ScratchSheetFocusSyncInput): void {
-  const reported = { focusKey: "" };
-  effect(() => {
-    const current = input.scratch();
-    const key = `${current.open}:${current.phase}:${current.focusTarget}`;
-    if (key === reported.focusKey) return;
-    reported.focusKey = key;
-    if (
-      current.open &&
-      current.phase === "ready" &&
-      current.focusTarget === "scratch-input" &&
-      !input.exiting()
-    ) {
-      queueMicrotask(() => input.focusTerminalSurface());
-    }
-  });
   effect(() => {
     const current = input.scratch();
     if (!current.open || input.exiting() || !scratchOwnsFocus(current.focusTarget)) return;

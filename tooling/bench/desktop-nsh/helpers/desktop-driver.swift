@@ -53,14 +53,35 @@ func outFlagPath(_ args: [String]) -> String? {
     return args[idx + 1]
 }
 
+@MainActor
 func cmdActivate(_ args: [String]) {
     guard args.count >= 1, let pid = pid_t(args[0]) else { usage() }
     guard let app = NSRunningApplication(processIdentifier: pid) else {
         fputs("activate: no running app for pid \(pid)\n", stderr)
         exit(1)
     }
-    let ok = app.activate(options: [.activateAllWindows])
-    print("activate pid=\(pid) ok=\(ok)")
+    // A background command-line process cannot reliably activate another app on macOS 14.
+    // Cooperatively transfer activation from the driver, then verify the actual frontmost PID.
+    if #available(macOS 14.0, *), !app.isActive {
+        let driver = NSApplication.shared
+        driver.setActivationPolicy(.accessory)
+        driver.activate()
+        let deadline = Date().addingTimeInterval(1)
+        while !driver.isActive && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        driver.yieldActivation(to: app)
+    }
+    _ = app.activate(options: [.activateAllWindows])
+    let deadline = Date().addingTimeInterval(2)
+    while NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+        guard Date() < deadline else {
+            fputs("activate: keep the benchmark window in front and retry\n", stderr)
+            exit(1)
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    }
+    print("activate pid=\(pid) ok=true")
 }
 
 func cmdWinlist(_ args: [String]) {

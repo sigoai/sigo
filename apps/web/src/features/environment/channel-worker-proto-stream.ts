@@ -14,8 +14,10 @@ interface ProtoStreamCommand {
 
 /** Report a stream the Worker cannot serve now, for example from a hidden or detached tab. */
 export function refuseProtoStream(peer: MessagePort): void {
-  // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
-  peer.postMessage({ type: "error", message: "The Environment channel closed.", code: "closed" });
+  peer.postMessage(
+    { type: "error", message: "The Environment channel closed.", code: "closed", unsent: true },
+    [],
+  );
   peer.close();
 }
 
@@ -27,10 +29,10 @@ export function serveProtoStream(
   peer: MessagePort,
   signal: AbortSignal,
 ): void {
+  const opening = new AbortController();
   let stream: Stream | undefined;
   let ended = false;
   let closing = false;
-  let reset = false;
   let acknowledged = false;
   let sendChain = Promise.resolve();
   const pending: Bytes[] = [];
@@ -39,7 +41,8 @@ export function serveProtoStream(
     if (ended) return;
     ended = true;
     signal.removeEventListener("abort", onAbort);
-    if (stream && !reset) stream.reset();
+    if (!stream) opening.abort();
+    else if (!signal.aborted) stream.reset();
     try {
       const message =
         error instanceof Error
@@ -48,7 +51,7 @@ export function serveProtoStream(
             ? error
             : "Environment stream failed.";
       const payload = error
-        ? { type: "error", message, code: failureCode(error) }
+        ? { type: "error", message, code: failureCode(error), unsent: !acknowledged }
         : { type: "finished" };
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated MessagePort channel takes no targetOrigin argument.
       peer.postMessage(payload);
@@ -59,7 +62,6 @@ export function serveProtoStream(
   }
 
   function onAbort(): void {
-    reset = true;
     finish(new Error("Environment channel closed."));
   }
 
@@ -105,11 +107,10 @@ export function serveProtoStream(
       closing = true;
       if (stream) closeStream(stream);
     } else if (data.type === "reset") {
-      reset = true;
-      stream?.reset();
       finish();
     }
   });
+  peer.addEventListener("close", () => finish(), { once: true });
   peer.start();
 
   void manager
@@ -120,10 +121,10 @@ export function serveProtoStream(
         ...(command.compressible !== undefined && { compressible: command.compressible }),
         ...(command.metadata && { metadata: new Uint8Array(Array.from(command.metadata)) }),
       },
-      signal,
+      AbortSignal.any([signal, opening.signal]),
     )
     .then(async (opened) => {
-      if (ended || reset) {
+      if (ended) {
         opened.reset();
         return;
       }

@@ -9,6 +9,8 @@ date: 2026-12-24
 
 > 2026-12-24, decided by the owner on a comparison page. In the real window of the first launch the owner found that the sidebar had no order of importance. Three versions were drawn beside it; the owner chose the one with the least in it. It had no `Bots` while signed out; in the real window the owner missed the group at once, and it is always there.
 
+> Partly superseded by [0254](./0254-the-sidebar-shows-only-what-is-there.md) (2026-12-30): without a Bot, `Bots` holds the empty place of the first one, and no line or `+`.
+
 ## Background
 
 - **One action had four places.** The `+` of `Spaces`, the `+` of `This computer`, a row `New Space`, and the button of the page beside it.

@@ -238,6 +238,7 @@ impl From<&Alert> for RuntimeBotPushAlert {
             created_at: alert.created_at,
             resolved: alert.resolved || alert.muted,
             expires_at_ms: alert.expires_at_ms,
+            conversation_id: alert.conversation_id.as_ref().map(ToString::to_string),
         }
     }
 }
@@ -299,8 +300,8 @@ mod tests {
     use sigo_rpc::generated::Message;
     use sigo_tasks::{NewLocalTask, TaskAuthor, TaskDescription, TaskTitle};
     use sigo_types::BoxFuture;
-    use sigo_types::id::{BotId, TaskId};
-    use std::collections::HashMap;
+    use sigo_types::id::{BotId, ConversationId, TaskId};
+    use std::collections::{HashMap, HashSet};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -353,6 +354,35 @@ mod tests {
         assert_eq!(delta.encode_to_vec(), b"\x08\x04\x50\x01");
     }
 
+    fn no_sides() -> HashSet<ConversationId> {
+        HashSet::new()
+    }
+
+    #[test]
+    fn an_alert_names_the_side_conversation_of_its_card_and_no_other_conversation() {
+        let card = |id: &str, conversation: &str| {
+            serde_json::from_value::<DecisionCardView>(serde_json::json!({
+                "id": id, "botId": "iris", "conversationId": conversation, "kind": "question",
+                "status": "pending", "version": 1, "payload": {}, "createdAt": 9, "updatedAt": 9,
+            }))
+            .unwrap()
+        };
+        let bot = Bot {
+            id: "iris".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: String::new(),
+            notifications_muted: false,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let cards = [card("c1", "side_refunds"), card("c2", "iris")];
+        let sides = HashSet::from(["side_refunds".parse().unwrap()]);
+        let named: Vec<_> = build_alerts(&"env".parse().unwrap(), &bots, &cards, &sides, &[], &[])
+            .iter()
+            .map(|alert| RuntimeBotPushAlert::from(alert).conversation_id)
+            .collect();
+        assert_eq!(named, [Some("side_refunds".to_owned()), None]);
+    }
+
     #[test]
     fn decision_alert_preserves_protobuf_identity_and_optional_fields() {
         let card: DecisionCardView = serde_json::from_str(
@@ -365,7 +395,14 @@ mod tests {
             notifications_muted: false,
         };
         let bots = HashMap::from([(&bot.id, &bot)]);
-        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[card], &[], &[]);
+        let alerts = build_alerts(
+            &"env".parse().unwrap(),
+            &bots,
+            &[card],
+            &no_sides(),
+            &[],
+            &[],
+        );
         let alert = RuntimeBotPushAlert::from(&alerts[0]);
         assert_eq!(alert.encode_to_vec(), b"\x0a\x12bot:env:bot1:card1\x12\x08question\x1a\x03env\x22\x04bot1\x2a\x04Iris\x32\x05card1\x38\x01\x42\x05task1\x48\x03\x52\x04Iris\x5a\x12#3 Why \xc2\xb7 question\x62\x05Check\x70\x2a");
     }
@@ -389,7 +426,14 @@ mod tests {
             is_failure: false,
             created_at: 42,
         };
-        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[report]);
+        let alerts = build_alerts(
+            &"env".parse().unwrap(),
+            &bots,
+            &[],
+            &no_sides(),
+            &[],
+            &[report],
+        );
         let alert = RuntimeBotPushAlert::from(&alerts[0]);
         assert_eq!(alert.card_id, "routine:rtn_1:turn_1");
         assert_eq!(alert.message, "Morning brief");
@@ -415,7 +459,14 @@ mod tests {
             is_failure: true,
             created_at: 42,
         };
-        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &[], &[], &[failure]);
+        let alerts = build_alerts(
+            &"env".parse().unwrap(),
+            &bots,
+            &[],
+            &no_sides(),
+            &[],
+            &[failure],
+        );
         let alert = RuntimeBotPushAlert::from(&alerts[0]);
         assert!(!alert.resolved);
         assert_eq!(alert.tail, ["Linear is unavailable. Open Connectors."]);
@@ -482,10 +533,17 @@ mod tests {
         let alerts = |task: &LocalTask, bot: &Bot| -> Vec<RuntimeBotPushAlert> {
             let bots = HashMap::from([(&bot.id, bot)]);
             let tasks = [shown_task(task).unwrap()];
-            build_alerts(&"env".parse().unwrap(), &bots, &[], &tasks, &[])
-                .iter()
-                .map(Into::into)
-                .collect()
+            build_alerts(
+                &"env".parse().unwrap(),
+                &bots,
+                &[],
+                &no_sides(),
+                &tasks,
+                &[],
+            )
+            .iter()
+            .map(Into::into)
+            .collect()
         };
         let bot = iris(false);
         let bots = HashMap::from([(&bot.id, &bot)]);
@@ -497,7 +555,14 @@ mod tests {
             line: "Ready for your review.".to_owned(),
             since: 8,
         });
-        let mut decisions = build_alerts(&"env".parse().unwrap(), &bots, &[], &[asks], &[]);
+        let mut decisions = build_alerts(
+            &"env".parse().unwrap(),
+            &bots,
+            &[],
+            &no_sides(),
+            &[asks],
+            &[],
+        );
         decisions[0].tail.clear();
         let question = decisions[0].decision_notice().unwrap();
         assert_eq!(question.card.as_str(), "task:t1:request:q1");
@@ -581,7 +646,14 @@ mod tests {
         };
         let bots = HashMap::from([(&bot.id, &bot)]);
         let cards = [card];
-        let alerts = build_alerts(&"env".parse().unwrap(), &bots, &cards, &[], &[]);
+        let alerts = build_alerts(
+            &"env".parse().unwrap(),
+            &bots,
+            &cards,
+            &no_sides(),
+            &[],
+            &[],
+        );
         let [alert] = &alerts[..] else {
             panic!("one alert");
         };
@@ -766,6 +838,28 @@ mod tests {
             .apply(task, EventId::new("e1"), dispatch)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unchanged_work_retries_a_failed_snapshot_without_publishing_another_revision() {
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let (state_dir, state, _, publisher) =
+            publishes_a_bot("retry-snapshot", &token, &tracker).await;
+        let mut updates = publisher.subscribe();
+        let path = sigo_protocol::runtime_state::runtime_state_path(&state_dir);
+        std::fs::create_dir(&path).unwrap();
+        publisher.publish_now().await;
+        assert_eq!(updates.borrow_and_update().as_ref().unwrap().revision, 1);
+        std::fs::remove_dir(&path).unwrap();
+
+        publisher.publish_now().await;
+        assert!(!updates.has_changed().unwrap());
+        let saved = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(saved.has_configured_work);
+        assert_eq!(saved.revision, 1);
+
+        state.close().await;
+        let _ = std::fs::remove_dir_all(&state_dir);
     }
 
     #[tokio::test]

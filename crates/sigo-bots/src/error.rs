@@ -12,12 +12,18 @@ pub enum BotsOpenError {
 
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
+/// What a client shows as it is, when another device deleted the conversation.
+pub(crate) const CONVERSATION_GONE: &str =
+    "This conversation was deleted. Write in the Main conversation or start a new one.";
+
 #[derive(Debug, Error)]
 pub(crate) enum BotError {
     #[error("{0}")]
     InvalidRequest(&'static str),
     #[error("Bot not found.")]
     NotFound,
+    #[error("{CONVERSATION_GONE}")]
+    ConversationNotFound,
     #[error("Unsupported Bot conversation protocol version.")]
     ProtocolVersion,
     #[error("{message}")]
@@ -41,6 +47,7 @@ impl IntoDomainError for BotError {
                 (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
             Self::NotFound => (ErrorKind::NotFound, codes::BOT_NOT_FOUND),
+            Self::ConversationNotFound => (ErrorKind::NotFound, codes::BOT_CONVERSATION_NOT_FOUND),
             Self::ProtocolVersion => (
                 ErrorKind::FailedPrecondition,
                 codes::BOT_CONVERSATION_VERSION_MISMATCH,

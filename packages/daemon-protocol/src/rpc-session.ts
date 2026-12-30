@@ -69,7 +69,7 @@ class GatedStream implements Stream {
   #opened: Stream | undefined;
   #sending: Promise<unknown> = Promise.resolve();
   #finish!: () => void;
-  #sent = false;
+  #dispatched = false;
   #beforeSend: (() => void) | undefined;
 
   constructor(id: number, options: StreamOptions, open: DaemonRpcSessionOptions["open"]) {
@@ -87,9 +87,9 @@ class GatedStream implements Stream {
     this.messages = { [Symbol.asyncIterator]: () => this.#read() };
   }
 
-  /** Whether the first request frame reached the live channel. */
-  get sent(): boolean {
-    return this.#sent;
+  /** Once handed to the transport, an interrupted write may already have reached its peer. */
+  get dispatched(): boolean {
+    return this.#dispatched;
   }
 
   /** Run a check right before the first frame; an error it throws fails the stream. */
@@ -157,12 +157,13 @@ class GatedStream implements Stream {
 
   async send(bytes: Bytes, backgroundTerminal?: boolean): Promise<void> {
     const work = this.#raw.then((raw) => {
+      this.signal.throwIfAborted();
       this.#checkFirstFrame();
+      this.#dispatched = true;
       return raw.send(bytes, backgroundTerminal);
     });
     this.#sending = work.catch(() => undefined);
     await this.#race(work);
-    this.#sent = true;
   }
 
   close(): void {
@@ -179,7 +180,7 @@ class GatedStream implements Stream {
   }
 }
 
-/** Run each call on its own client so its failure can be classified by whether it was sent. */
+/** Classify failures by whether the call reached the transport. */
 function createGatedClient(
   session: Omit<Session, "openStream"> & { openStream(options: StreamOptions): GatedStream },
   isGateError: (error: unknown) => boolean,
@@ -202,7 +203,7 @@ function createGatedClient(
     return {
       client,
       report(error: unknown): unknown {
-        if (stream?.sent || isGateError(error) || error instanceof EnvironmentRequestUnsent)
+        if (stream?.dispatched || isGateError(error) || error instanceof EnvironmentRequestUnsent)
           return error;
         // A trailer proves the Environment answered, even when it did so before any request frame.
         if (isDaemonRpcError(error) && error.status !== StatusCode.DEADLINE_EXCEEDED) return error;

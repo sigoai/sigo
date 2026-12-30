@@ -6,12 +6,13 @@ import * as ImagePicker from "expo-image-picker";
 import { act } from "react";
 import { expect, it, vi } from "vitest";
 
-import { native, sampleBot } from "../test/bot-chat.tsx";
+import { sampleBot } from "../test/bot-chat.tsx";
 import { outsideTarget } from "../test/bot-outside.ts";
-import { byTestID, press, render, textOf } from "../test/chat-harness.ts";
+import { attach, byTestID, press, render, textOf } from "../test/chat-harness.ts";
 import { disk } from "../test/expo-files.ts";
 import { BotRoutineDetail } from "./bot-routine-detail.tsx";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),
@@ -95,6 +96,16 @@ it.each([
   await vi.waitFor(() => expect(textOf(root.container)).toContain(label));
   expect(Boolean(byTestID(root, "routine-start").props.disabled)).toBe(disabled);
 });
+it("shows what the list knows of a Routine while its history loads, and starts nothing yet", async () => {
+  const { root } = show(
+    createFakeRpcClient(({ method }) =>
+      method === "GetRoutine" ? new Promise(() => {}) : { routines: [routine] },
+    ),
+  );
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("Report on changes"));
+  expect(textOf(root.container)).not.toContain("Nothing yet");
+  expect(byTestID(root, "routine-start").props.disabled).toBe(true);
+});
 it("starts once and opens the new conversation, then refuses new starts offline", async () => {
   let started = false;
   const call = vi.fn(({ method }: { method: string }) => {
@@ -127,8 +138,10 @@ vi.mock("@expo/dom-webview", () => ({ DomWebView: "DomWebView" }));
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 it("reads and replies in the original hit without sending a draft after reconnect", async () => {
   const { BotRoutineConversation } = await import("./bot-routine-conversation.tsx");
+  const { createBotConversationStore } = await import("@sigo/bots/client");
+  const conversation = createBotConversationStore(bot.id);
   const call = vi.fn(({ method }: { method: string }) => {
-    if (method === "GetRoutineConversation")
+    if (method === "GetBotConversation")
       return {
         items: [
           {
@@ -153,6 +166,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
     <QueryClientProvider client={cache}>
       <BotRoutineConversation
         target={target}
+        conversation={conversation}
         draftTarget={{
           serviceOrigin: "https://sigo.example",
           environmentId: "env-mac",
@@ -200,6 +214,45 @@ it("reads and replies in the original hit without sending a draft after reconnec
     }),
   );
   expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+
+  // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
+  const said = (conversationId: string, text: string) => ({
+    kind: "conversation_item" as const,
+    botId: bot.id,
+    conversationId,
+    revision: 2,
+    item: {
+      kind: "assistant_message" as const,
+      id: `${conversationId}_2`,
+      botId: bot.id,
+      conversationId,
+      seq: 2,
+      turnId: "turn_2",
+      parts: [{ kind: "text" as const, id: "reply", text }],
+      createdAt: 92000,
+    },
+  });
+  act(() => {
+    conversation.apply({
+      kind: "snapshot",
+      revision: 1,
+      environmentId: bot.environmentId,
+      bots: [bot],
+      conversation: {
+        bot,
+        outsideConversations: [],
+        documents: [],
+        decisionCards: [],
+        activeTurns: [],
+        conversations: [],
+      },
+    });
+    conversation.apply(said("thread", "And today's changes"));
+    conversation.apply(said(bot.ownerConversationId, "Said in the Main conversation"));
+  });
+  expect(textOf(root.container)).toContain("Yesterday's changes");
+  expect(textOf(root.container)).toContain("And today's changes");
+  expect(textOf(root.container)).not.toContain("Said in the Main conversation");
   expect(textOf(root.container)).toContain("Not sent. Check your connection and try again.");
   // The words outlive the page, as those of the chat with the Bot do.
   act(() => root.unmount());
@@ -211,8 +264,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
     assets: [{ uri: "file:///log.png", fileName: "log.png", mimeType: "image/png" }],
   } as never);
   disk.set("file:///log.png", new Uint8Array(1));
-  native.ask.mockImplementationOnce((_, chosen) => chosen(0));
-  await press(again, "Add a picture or file");
+  await attach(again, "library");
   await vi.waitFor(() =>
     expect(call).toHaveBeenCalledWith(
       expect.objectContaining({

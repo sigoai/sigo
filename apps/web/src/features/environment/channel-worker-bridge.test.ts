@@ -27,7 +27,7 @@ const scope: ChannelScope = {
   identityPin: "",
 };
 
-type OpenRawStream = () => Promise<ReturnType<Session["openStream"]>>;
+type OpenRawStream = (signal?: AbortSignal) => Promise<ReturnType<Session["openStream"]>>;
 
 describe("attachWebChannel protoSession", () => {
   let server: DaemonRpcServer;
@@ -58,8 +58,8 @@ describe("attachWebChannel protoSession", () => {
       if (message.kind !== "proto-stream" || !stream) return;
       serveProtoStream(
         {
-          openRawStream: (_id, options) =>
-            openRawStream?.() ?? Promise.resolve(raw.openStream(options)),
+          openRawStream: (_id, options, signal) =>
+            openRawStream?.(signal) ?? Promise.resolve(raw.openStream(options)),
         },
         scope.environmentId,
         message,
@@ -146,6 +146,30 @@ describe("attachWebChannel protoSession", () => {
       .protoSession()
       .rpc.unary(ConnectorsService.method.disconnectConnector, { connectionId: "conn-1" });
     await expect(write).rejects.toBeInstanceOf(EnvironmentRequestUnsent);
+  });
+
+  it("keeps an interrupted write unconfirmed while the Worker has yet to answer", async () => {
+    let opening: AbortSignal | undefined;
+    openRawStream = (signal) => {
+      opening = signal;
+      return new Promise((_, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    };
+    const controller = new AbortController();
+    const write = channel
+      .protoSession()
+      .rpc.unary(
+        ConnectorsService.method.disconnectConnector,
+        { connectionId: "conn-1" },
+        { signal: controller.signal },
+      );
+    await vi.waitFor(() => expect(opening).toBeDefined());
+    const failure = new Error("Canceled before the Worker replied");
+    controller.abort(failure);
+    await expect(write).rejects.toBe(failure);
+    await vi.waitFor(() => expect(opening?.aborted).toBe(true));
+    expect(serving.signal.aborted).toBe(false);
   });
 
   it("does not report a write as unsent once the live stream received it", async () => {

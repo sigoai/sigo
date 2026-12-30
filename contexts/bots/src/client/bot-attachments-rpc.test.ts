@@ -11,7 +11,7 @@ import { expect, test } from "vitest";
 
 import {
   attachmentTrouble,
-  getOutsideConversation,
+  getBotConversation,
   isAttachmentGone,
   putBotAttachment,
   readBotAttachment,
@@ -108,7 +108,7 @@ test("a message carries every state of its attachments, and what was skipped", a
     source: { kind: "trusted_device" },
   };
   const rpc = await serveTestRpc((server) => {
-    server.handleUnary(BotsService.method.getOutsideConversation, async () => ({
+    server.handleUnary(BotsService.method.getBotConversation, async () => ({
       items: [
         {
           kind: "user_message",
@@ -138,7 +138,7 @@ test("a message carries every state of its attachments, and what was skipped", a
       ],
     }));
   });
-  const { items } = await getOutsideConversation(rpc, "bot_1", "group_1");
+  const { items } = await getBotConversation(rpc, "bot_1", "group_1");
   const attachments = [
     SHOWN,
     {

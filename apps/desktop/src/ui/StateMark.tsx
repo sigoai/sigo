@@ -1,6 +1,6 @@
 import { Canvas, computed, token, View, split } from "nsh";
 
-import { type LightStep, movesWhile, useLight } from "./dot-motion.ts";
+import { movesWhile, useBraille } from "./dot-motion.ts";
 
 /** What an agent does. An error is its word in `danger`, not a mark. */
 export type AgentMarkState = "needs" | "working" | "done" | "idle";
@@ -37,34 +37,26 @@ export interface StateMarkProps {
   readonly testID?: string;
 }
 
-const WORKING_X = [1.7, 6.3] as const;
-const WORKING_ROWS: readonly { step: LightStep; y: number; still: readonly [number, number] }[] = [
-  { step: 0, y: 2.4, still: [1, 1] },
-  { step: 1, y: 7, still: [0.68, 0.7] },
-  { step: 2, y: 11.6, still: [0.42, 0.4] },
-];
-const DOT_RADIUS = 1.8;
-
-/** Six dots, 2 wide and 3 high. The light goes up and down through the rows. */
+/** The 2 by 3 braille cell stays the same size on every frame. */
 function WorkingDots() {
   const moving = movesWhile(() => true);
-  const light = useLight(moving);
+  const opacity = useBraille(moving);
   return (
     <Canvas
       class="w-2 h-3.5"
       draw={(cx) => {
         cx.fillStyle = token("status-active");
-        const live = moving();
-        for (const { step, y, still } of WORKING_ROWS) {
-          const r = live
-            ? light(step, 0.42 * DOT_RADIUS, 0.68 * DOT_RADIUS, DOT_RADIUS)
-            : still[0] * DOT_RADIUS;
-          cx.globalAlpha = live ? light(step, 0.4, 0.7, 1) : still[1];
-          for (const x of WORKING_X) {
-            cx.beginPath();
-            cx.arc(x, y, r, 0, Math.PI * 2);
-            cx.fill();
-          }
+        if (!moving()) {
+          cx.beginPath();
+          cx.arc(4, 7, 3, 0, Math.PI * 2);
+          cx.fill();
+          return;
+        }
+        for (let dot = 0; dot < 6; dot++) {
+          cx.globalAlpha = opacity(dot);
+          cx.beginPath();
+          cx.arc(dot < 3 ? 2 : 6, 3 + (dot % 3) * 4, 1.35, 0, Math.PI * 2);
+          cx.fill();
         }
       }}
     />

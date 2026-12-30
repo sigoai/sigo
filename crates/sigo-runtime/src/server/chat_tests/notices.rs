@@ -231,7 +231,7 @@ async fn a_duplicate_notice_and_a_forged_author_cannot_create_turns_or_answers()
     );
     assert!(
         !runtime
-            .bot(&bot)
+            .main(&bot)
             .await
             .items
             .iter()

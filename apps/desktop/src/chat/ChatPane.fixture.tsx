@@ -23,6 +23,7 @@ const view = () =>
   said()?.view ?? { connection: "waiting" as const, state: null, sent: [], answeredHere: null };
 const shown = signal("");
 const active = signal(true);
+const isLocal = signal(true);
 const terminal = () => ({ environmentId: "local", coreId: "core", terminalId: "t1" });
 
 // A press on "Go on" takes the keyboard out of the message field; this leaves it there.
@@ -38,6 +39,7 @@ mount(() => (
     <View class="flex-row gap-2">
       {[
         { label: "Go on", run: () => at.update((now) => now + 1) },
+        { label: "Switch computer", run: () => isLocal.update((now) => !now) },
         { label: "Switch view", run: () => active.update((now) => !now) },
       ].map(({ label, run }) => (
         <View role="button" accessibilityLabel={label} onPress={run}>
@@ -53,6 +55,7 @@ mount(() => (
       focused={() => true}
       computer={() => "MacBook Pro"}
       folder={() => "/Users/ada/code/sigo"}
+      isLocal={isLocal}
       onOpenFile={(path, patch) => shown.set(`Opened ${path}${patch ? ` with ${patch}` : ""}`)}
       onViewChanges={() => shown.set("Changes")}
       // Everything that is done goes to `SigoChat`, which the test plays.

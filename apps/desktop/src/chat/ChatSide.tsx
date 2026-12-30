@@ -1,4 +1,4 @@
-import { type Accessor, type JSX, signal, Text, View } from "nsh";
+import { type Accessor, Image, type JSX, reduceMotion, signal, Text, View } from "nsh";
 
 import { CapsuleButton, Icon, Scroll } from "../ui/index.ts";
 import type { ChatModel } from "./chat-model.ts";
@@ -11,9 +11,13 @@ import { ChatChevron, ChatDetailBody } from "./ChatStep.tsx";
 const ROW =
   "flex-row items-center gap-2 rounded-(--radius-row) text-(--text-body) text-fg-muted hover:bg-fill-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-line-focus cursor-default";
 
+const QUARTER = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.58 2.58a6.25 6.25 0 0 1 8.84 0" stroke="black" stroke-width="1.5"/></svg>',
+)}`;
+
 /**
- * What goes on beside the text (`ChatThread`, `plan` and `agents`): the steps of this turn, and
- * work in the background. One line each, and one of them shows its list.
+ * What goes on beside the text (`ChatThread`, `plan` and `agents`): the agent's plan, and work in
+ * the background (decision 0251). One line each, and one of them shows its list.
  */
 export function ChatSide(props: { readonly chat: ChatModel; readonly onOpenFile: OpenChatFile }) {
   const { chat } = props;
@@ -28,14 +32,15 @@ export function ChatSide(props: { readonly chat: ChatModel; readonly onOpenFile:
         {(shown) => (
           <SideGroup
             testID="chat-tasks"
-            line={shown().line}
+            line="Plan"
             now={shown().now}
+            count={doneOf(shown().tasks)}
             open={open() === "tasks"}
             onToggle={() => toggle("tasks")}
           >
             <Each of={shown().tasks} key={(task) => task.id}>
               {(task) => (
-                <View class="min-h-[28px] flex-row items-center gap-2 pr-2.5">
+                <View class="min-h-[28px] flex-row items-center gap-2 px-2.5">
                   <SideWords item={task} now={chat.now} />
                 </View>
               )}
@@ -75,13 +80,13 @@ function BackgroundItem(props: {
         testID={`chat-background-${props.item().id}`}
         role="button"
         accessibilityState={{ expanded: isOpen() }}
-        class={`${ROW} min-h-[28px] pr-2.5`}
+        class={`${ROW} min-h-[28px] px-2.5`}
         onPress={() => details.toggle(props.item().id)}
       >
         <SideWords item={props.item} now={now} />
         <ChatChevron open={isOpen()} />
       </View>
-      <View class={isOpen() ? "pr-2.5 pb-2 pl-[38px]" : "hidden"}>
+      <View class={isOpen() ? "pr-2.5 pb-2 pl-[34px]" : "hidden"}>
         <ChatDetailBody
           details={details}
           onOpenFile={props.onOpenFile}
@@ -97,12 +102,15 @@ function BackgroundItem(props: {
 function SideGroup(props: {
   readonly testID: string;
   readonly line: string;
-  /** What is in progress, said while the list is closed. */
+  /** What is in progress, said in place of the name while the list is closed. */
   readonly now: string;
+  /** Stands at the end of the line. */
+  readonly count?: string;
   readonly open: boolean;
   readonly onToggle: () => void;
   readonly children: JSX.Element;
 }) {
+  const runs = () => props.now !== "" && !props.open;
   return (
     <View>
       <View
@@ -112,14 +120,43 @@ function SideGroup(props: {
         class={`${ROW} min-h-[34px] px-2.5`}
         onPress={props.onToggle}
       >
-        <Text class="shrink-0 font-medium text-fg select-none">{props.line}</Text>
-        <If when={props.now !== "" && !props.open}>
-          <Text class="min-w-0 shrink truncate select-none">{props.now}</Text>
+        <If when={runs()}>
+          <View class="w-4 shrink-0 items-center justify-center">
+            <Ring turns />
+          </View>
+        </If>
+        <Text class="min-w-0 shrink truncate font-medium text-fg select-none">
+          {runs() ? props.now : props.line}
+        </Text>
+        <If when={props.count}>
+          <Text class="ml-auto shrink-0 text-fg-subtle tabular-nums select-none">
+            {props.count}
+          </Text>
         </If>
         <ChatChevron open={props.open} />
       </View>
       <If when={props.open}>
         <Scroll class="max-h-[224px]">{props.children}</Scroll>
+      </If>
+    </View>
+  );
+}
+
+/** "2 of 4" */
+const doneOf = (tasks: readonly ChatWorkItem[]) =>
+  `${tasks.filter((task) => task.state === WORK.done).length} of ${tasks.length}`;
+
+/** Empty for what waits; with a dark quarter that goes round for what is in progress. */
+function Ring(props: { readonly turns: boolean }) {
+  return (
+    <View class="relative w-[14px] h-[14px] shrink-0">
+      <View class="absolute inset-0 rounded-(--radius-capsule) border-[1.5px] border-line-control" />
+      <If when={props.turns}>
+        <Image
+          src={QUARTER}
+          accessible={false}
+          class={`absolute inset-0 w-[14px] h-[14px] tint-fg ${reduceMotion() ? "" : "animate-spin"}`}
+        />
       </If>
     </View>
   );
@@ -133,19 +170,23 @@ function SideWords(props: {
   const state = () => props.item().state;
   const running = () => state() === WORK.running;
   const mark = () => {
-    if (state() === WORK.done) return <Icon name="check" size="sm" tone="muted" />;
-    if (running()) return <View class="w-[7px] h-[7px] rounded-(--radius-capsule) bg-fg" />;
-    if (state() !== "unspecified") return null;
-    return (
-      <View class="w-[7px] h-[7px] rounded-(--radius-capsule) border-[1.5px] border-line-control" />
-    );
+    if (state() === WORK.done) {
+      return (
+        <View class="w-[14px] h-[14px] items-center justify-center rounded-(--radius-capsule) bg-fg-subtle">
+          <Icon name="check" size="xs" tone="on-primary" />
+        </View>
+      );
+    }
+    return running() || state() === "unspecified" ? <Ring turns={running()} /> : null;
+  };
+  const look = () => {
+    if (running()) return "font-medium text-fg";
+    return state() === WORK.done ? "text-fg-subtle" : "text-fg-muted";
   };
   return (
     <>
-      <View class="w-[30px] shrink-0 items-center justify-center">{mark}</View>
-      <Text class={`min-w-0 shrink ${running() ? "text-fg" : "text-fg-muted"}`}>
-        {props.item().text}
-      </Text>
+      <View class="w-4 shrink-0 items-center justify-center">{mark}</View>
+      <Text class={`min-w-0 shrink ${look()}`}>{props.item().text}</Text>
       <If when={running() && props.item().since > 0}>
         <Text class="shrink-0 text-fg-subtle tabular-nums">
           {elapsed(props.now() - props.item().since)}

@@ -11,6 +11,7 @@ The Chat of one agent terminal, in the pane of its terminal ([ChatThread](../../
 
 - No ground of its own: the title row and Chat share the surface of the card (decisions 0138 and 0168).
 - `ChatThread`: a virtualized `List` with a centered column of at most 720px. `ChatRowView` draws one row by its case, `ChatChanges` the files a turn changed, and the last line is what the agent does now.
+- `ChatReply` draws what the agent wrote. A file it names is a link to the peek with a menu of its own; `chat-files.ts` says what counts as a file (decision 0247).
 - `ChatStart`, `ChatLoading`, `ChatSentence` or the terminal's own screen (`ChatPanel` with `whole`) stand in place of the rows.
 - `ChatComposer` is the one card at the bottom, with everything that waits on top of the message field.
 - The time, how long the turn took and `Copy` of the last reply stand in the gap under it.
@@ -47,6 +48,7 @@ None. There is no Detailed view any more.
 - `fill-faint`: the changed files and an opened step
 - `fill-hover`: a line under the pointer
 - `line-focus`: keyboard focus
+- `line-control`: the ring of a step that waits or is in progress
 - `line-hair`: a divider
 - `surface-popover`: `New messages`
 - `radius-bubble`: a message
@@ -56,7 +58,7 @@ None. There is no Detailed view any more.
 
 - Loading, notices and problems are `role="status"`. Every control has a role and a name.
 - `1` to `9` answer the question, or say one of the two things after a finished turn, while the message is empty and this pane has the keyboard, from 600 ms after they came up (rules A7 and A17). A held key counts once.
-- With reduced motion the light over the words stands still.
+- With reduced motion the light over the words and the ring of the step in progress stand still.
 
 ## Do not
 

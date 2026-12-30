@@ -56,7 +56,10 @@ export function createRowOpener(options: RowOpenerOptions) {
     switch (target.kind) {
       case "bot": {
         const { bot } = target;
-        actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
+        // Its count says that something waits, so the page opens the conversation in which it does.
+        // Matches `WAITING_BOT_CONVERSATION` in `@sigo/bots`.
+        const route = bot.needsYouCount > 0 ? `${bot.route}&conversation=waiting` : bot.route;
+        actions.openPage(`bot:${bot.botId}`, route, bot.name);
         return;
       }
       case "agent":

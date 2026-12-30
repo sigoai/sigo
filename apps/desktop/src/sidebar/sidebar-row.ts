@@ -152,8 +152,11 @@ export function isInFront({ key, target }: SidebarRow, front: SidebarFront): boo
       return key === front.agent;
     case "space":
       return key === front.space;
-    case "bot":
-      return front.route !== "" && front.route === target.bot.route;
+    case "bot": {
+      // The page adds which conversation is open to the route of its Bot.
+      const { route } = target.bot;
+      return route !== "" && (front.route === route || front.route.startsWith(`${route}&`));
+    }
     default:
       return false;
   }

@@ -7,7 +7,6 @@ import { z } from "zod";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   createBotResponseSchema,
-  getBotResponseSchema,
 } from "../../contexts/bots/src/contract.ts";
 import { botReadSnapshotPath } from "../../contexts/cloud-environments/src/contract.ts";
 import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
@@ -15,6 +14,7 @@ import { installApiProbe } from "./api-probe.ts";
 import { openBotHome, openBotKnowledge } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { botWithMainSchema } from "./proto-backend/bot-read.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -90,7 +90,7 @@ test.describe("Bots (SIGO-370)", () => {
         ).json(),
       );
       const botId = created.bot.id;
-      const conversation = getBotResponseSchema.parse(
+      const conversation = botWithMainSchema.parse(
         await (
           await owner(BOT_API_PATHS.get, {
             botId,
@@ -104,14 +104,14 @@ test.describe("Bots (SIGO-370)", () => {
         kind: "assistant_message",
         id: "legacy-reply",
         botId,
+        conversationId: bot.ownerConversationId,
         seq: conversation.items.length + 1,
         turnId: "legacy-turn",
         createdAt: bot.createdAt,
         payloadJson: JSON.stringify({ text: "Old reply" }),
       };
-      const legacyConversation = { protocolVersion: 1, bot, items: [legacyReply] };
-      const { getBot, streamBots } = BotsService.method;
-      const openFailing = async (status: number, value: object) => {
+      const { getBot, getBotConversation, streamBots } = BotsService.method;
+      const openFailing = async (status: number, value: object, path = getBot.path) => {
         const failing = await context.newPage();
         await env.signIn(failing);
         // Without the saved copy on the Service, a failed read has nothing to fall back to.
@@ -120,7 +120,7 @@ test.describe("Bots (SIGO-370)", () => {
         );
         const apiProbe = await installApiProbe(failing, {
           rejectResponses: [
-            { path: getBot.path, status, value, repeat: true },
+            { path, status, value, repeat: true },
             {
               path: streamBots.path,
               match: botId,
@@ -135,18 +135,20 @@ test.describe("Bots (SIGO-370)", () => {
       };
       const unavailable = [503, { error: "computer_unavailable" }] as const;
       const cases = [
-        ["updateNeeded", "Update Sigo to talk to this Bot", 200, legacyConversation],
+        ["updateNeeded", "Update Sigo to talk to this Bot", 200, { protocolVersion: 1, bot }],
+        // The Bot reads well, and its Main conversation holds an item that this version cannot read.
         [
           "notLoaded",
           "This conversation did not load",
           200,
-          { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+          { items: [legacyReply] },
+          getBotConversation.path,
         ],
         ["notLoaded", "This conversation did not load", ...unavailable],
         ["deleted", "This Bot was deleted", 404, { error: "bot_not_found" }],
       ] as const;
-      for (const [kind, title, status, value] of cases) {
-        const { failing: page } = await openFailing(status, value);
+      for (const [kind, title, status, value, path] of cases) {
+        const { failing: page } = await openFailing(status, value, path);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await expect(sidebarOf(page).getByRole("link", { name: "Iris" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(

@@ -23,6 +23,7 @@ function refusingConnector(sendFrame: boolean) {
     attempts.push(protocols);
     const { client, server } = createInMemorySocketPair();
     setTimeout(() => {
+      if (server.readyState !== 1) return;
       if (sendFrame) server.send(JSON.stringify({ type: "upgrade_required", requiredVersion: 9 }));
       setTimeout(() => server.close(4426, "sync_contract_mismatch"), 5);
     }, 0);
@@ -157,6 +158,8 @@ function olderServiceConnector(updated: WorkspaceSyncConnectWebSocket) {
     const { client, server } = createInMemorySocketPair();
     const requiredVersion = WORKSPACE_SYNC_CONTRACT_VERSION - 1;
     setTimeout(() => {
+      // A tab may close the new socket before the simulated Service answers.
+      if (server.readyState !== 1) return;
       if (state.sendFrame)
         server.send(JSON.stringify({ type: "upgrade_required", requiredVersion }));
       setTimeout(() => server.close(4426, "sync_contract_mismatch"), 1);

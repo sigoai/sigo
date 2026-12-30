@@ -1,3 +1,5 @@
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { withTextBack } from "@sigo/conversations/client";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -40,8 +42,13 @@ export interface BotDraftTarget {
   readonly environmentId: string;
   /** Bot ID inside that Environment. */
   readonly botId: string;
-  /** A conversation of its own, such as of one Routine hit. Absent for the chat with the Bot. */
+  /**
+   * A conversation of its own: a Side conversation, `NEW_BOT_CONVERSATION`, or that of one Routine hit. None is the
+   * Main conversation.
+   */
   readonly conversationId?: string | undefined;
+  /** `conversationId` is that of a Routine hit, which is in no list of conversations. */
+  readonly ofRoutine?: boolean;
 }
 
 export interface UseTerminalDraftOptions {
@@ -52,6 +59,10 @@ export interface UseTerminalDraftOptions {
 export type TerminalDraftAccessPort = Pick<AccessScopeCoordinator, "isClosed" | "listen">;
 
 export interface TerminalDraftStore {
+  /** The layout can confirm a terminal before its first directory update arrives. */
+  startChat(target: TerminalDraftTarget, text: string): void;
+  awaitingListing(target: TerminalDraftTarget): boolean;
+  markListed(target: TerminalDraftTarget): void;
   get(target: TerminalDraftTarget, view: TerminalDraftView): string;
   set(target: TerminalDraftTarget, view: TerminalDraftView, next: SetStateAction<string>): void;
   clear(target: TerminalDraftTarget, view: TerminalDraftView): void;
@@ -70,6 +81,10 @@ export interface BotDraftStore {
   get(target: BotDraftTarget): string;
   set(target: BotDraftTarget, next: SetStateAction<string>): void;
   clear(target: BotDraftTarget): void;
+  /** Words typed for a new conversation go with it when its first message gives it an ID. */
+  move(from: BotDraftTarget, to: BotDraftTarget): void;
+  /** Clears the drafts of the Bot's Side conversations that are not in `kept`. */
+  keepConversations(bot: BotDraftTarget, kept: readonly string[]): void;
   clearScope(scope: AccessScopeCleanup): void;
   clearAll(): void;
   bindAccess(access: TerminalDraftAccessPort): () => void;
@@ -111,9 +126,17 @@ function resolveTerminalDraft(
 
 function resolveBotDraft(target: BotDraftTarget): DraftAddress {
   const origin = normalizeServiceOrigin(target.serviceOrigin);
-  const { environmentId, botId, conversationId } = target;
+  const { environmentId, botId, conversationId, ofRoutine } = target;
   return {
-    key: JSON.stringify(["bot", origin, environmentId, botId, conversationId]),
+    // The Main conversation keeps the key that the draft of a Bot always had.
+    key: JSON.stringify([
+      "bot",
+      origin,
+      environmentId,
+      botId,
+      ...(ofRoutine ? ["routine"] : []),
+      ...(conversationId === undefined ? [] : [conversationId]),
+    ]),
     scope: { origin, environmentId },
   };
 }
@@ -138,7 +161,7 @@ export function terminalDraftTargetFromLink(link: TerminalLink): TerminalDraftTa
 
 function createScopedDraftBucket() {
   const store = createKeyedStore<string, string>({ equals: Object.is });
-  const scopes = new Map<string, RemoteAccessScope>();
+  const scopes = new Map<string, { scope: RemoteAccessScope; unlisted?: boolean }>();
   let boundAccess: TerminalDraftAccessPort | undefined;
   let unlisten: (() => void) | undefined;
   /** Keys whose device copy was already read in this process. */
@@ -177,7 +200,7 @@ function createScopedDraftBucket() {
       // Unreadable device storage starts this pane without a restored draft.
     }
     if (value === "") return;
-    scopes.set(entry.key, entry.scope);
+    scopes.set(entry.key, { scope: entry.scope });
     store.set(entry.key, value);
   }
 
@@ -198,6 +221,7 @@ function createScopedDraftBucket() {
     next: SetStateAction<string>,
     accessSignal?: AbortSignal,
   ): void {
+    if (!writable(entry.scope, accessSignal)) return;
     hydrate(entry);
     const current = store.get(entry.key) ?? "";
     const value = typeof next === "function" ? next(current) : next;
@@ -205,8 +229,7 @@ function createScopedDraftBucket() {
       clearEntry(entry);
       return;
     }
-    if (!writable(entry.scope, accessSignal)) return;
-    scopes.set(entry.key, entry.scope);
+    if (!scopes.has(entry.key)) scopes.set(entry.key, { scope: entry.scope });
     store.set(entry.key, value);
     savePersisted(entry.persist, value);
   }
@@ -214,12 +237,18 @@ function createScopedDraftBucket() {
   function clearScope(scope: AccessScopeCleanup): void {
     const origin = normalizeServiceOrigin(scope.origin);
     store.batch(() => {
-      for (const [key, entry] of scopes) {
+      for (const [key, { scope: entry }] of scopes) {
         if (entry.origin !== origin) continue;
         if (scope.kind === "environment" && entry.environmentId !== scope.environmentId) continue;
         scopes.delete(key);
         store.delete(key);
       }
+    });
+  }
+
+  function clearWhere(matches: (key: string) => boolean): void {
+    store.batch(() => {
+      for (const key of scopes.keys()) if (matches(key)) clearKey(key);
     });
   }
 
@@ -288,8 +317,10 @@ function createScopedDraftBucket() {
 
   return {
     get: peek,
+    scopes,
     write,
     clearEntry,
+    clearWhere,
     batch: (fn: () => void) => store.batch(fn),
     clearScope,
     clearAll,
@@ -309,8 +340,19 @@ export function createTerminalDraftStore(options?: {
   const persistence = options?.persistence;
   const resolve = (target: TerminalDraftTarget, view: TerminalDraftView) =>
     resolveTerminalDraft(target, view, persistence);
+  const chatDraft = (target: TerminalDraftTarget) => bucket.scopes.get(resolve(target, "chat").key);
 
   return {
+    startChat(target, text) {
+      bucket.write(resolve(target, "chat"), text);
+      const draft = chatDraft(target);
+      if (draft) draft.unlisted = true;
+    },
+    awaitingListing: (target) => chatDraft(target)?.unlisted === true,
+    markListed(target) {
+      const draft = chatDraft(target);
+      if (draft) draft.unlisted = false;
+    },
     get: (target, view) => bucket.get(resolve(target, view)),
     set: (target, view, next) => bucket.write(resolve(target, view), next),
     clear: (target, view) => bucket.clearEntry(resolve(target, view)),
@@ -337,6 +379,25 @@ export function createBotDraftStore(): BotDraftStore {
     clearScope: bucket.clearScope,
     clearAll: bucket.clearAll,
     bindAccess: bucket.bindAccess,
+    move(from, to) {
+      const words = bucket.get(resolveBotDraft(from));
+      bucket.clearEntry(resolveBotDraft(from));
+      if (words) bucket.write(resolveBotDraft(to), (current) => withTextBack(current, words));
+    },
+    keepConversations(bot, kept) {
+      const { key } = resolveBotDraft(bot);
+      // The key of a Side conversation is the key of its Bot with one more segment.
+      const prefix = key.slice(0, -1) + ",";
+      const keep = new Set(
+        [NEW_BOT_CONVERSATION, ...kept].map(
+          (conversationId) => resolveBotDraft({ ...bot, conversationId }).key,
+        ),
+      );
+      const ofRoutines = `${prefix}"routine",`;
+      bucket.clearWhere(
+        (name) => name.startsWith(prefix) && !name.startsWith(ofRoutines) && !keep.has(name),
+      );
+    },
     useDraft: (target, options) => bucket.useEntry(resolveBotDraft(target), options),
   };
 }
@@ -357,4 +418,20 @@ export function useBotDraft(
   options?: UseTerminalDraftOptions,
 ): readonly [string, Dispatch<SetStateAction<string>>] {
   return botDrafts.useDraft(target, options);
+}
+
+/**
+ * Forgets what was typed in the Side conversations that a Bot no longer has: one that was deleted,
+ * here or on another device, takes its unsent words with it. `kept` is the list as the computer
+ * itself gave it; without it nothing is forgotten.
+ */
+export function useForgetDeletedBotDrafts(
+  { serviceOrigin, environmentId, botId }: Omit<BotDraftTarget, "conversationId">,
+  kept: readonly string[] | undefined,
+): void {
+  const ids = kept?.join("\n");
+  useEffect(() => {
+    if (ids === undefined) return;
+    botDrafts.keepConversations({ serviceOrigin, environmentId, botId }, ids.split("\n"));
+  }, [serviceOrigin, environmentId, botId, ids]);
 }

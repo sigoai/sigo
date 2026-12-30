@@ -11,6 +11,7 @@ What a conversation is made of besides the work lines: the agent's text, picture
 - One column of text, 15 / 24, 16px between blocks. Nothing is in a frame.
 - The person's messages: at the right, `fill-regular`, at most 78% wide.
 - Markdown: headings are the text size in 600; inline code on `fill-regular`; code on `fill-faint` with `Copy`; a table is rows with a hairline between them; a quote stands in, without a bar; a link is underlined, not colored.
+- Files: a path the agent names is inline code with the underline of a link. It opens in the peek; its menu has `Peek`, `Open in default app`, `Reveal in Finder` and `Copy path`, and on another computer only the first and the last (decision 0247).
 - Pictures sit above the words they came with. A picture from the agent is at the left.
 - Notices: one quiet sentence each, 14 / 20 `fg-subtle`. Only what went wrong is in `danger`.
 - Other agents: a line with who, what for and how long. What one found opens in place.
@@ -22,7 +23,7 @@ None.
 
 ## States
 
-- `block`: markdown / attachments / notices / agents / turn
+- `block`: markdown / files / files-remote / attachments / notices / agents / turn
 
 ## Props mapping
 

@@ -321,14 +321,6 @@ impl PushTransport {
         if self.config.direct_expo || !self.store.db_exists() {
             return;
         }
-        let Some(gw) = self.linked_gateway().await else {
-            return;
-        };
-        let active_service = self.active_linked_gateway().await.map(|g| g.service);
-        let active_origin = active_service
-            .as_ref()
-            .map(|u| u.origin().ascii_serialization());
-
         let desired: HashMap<DeviceId, (SecretString, PushPlatform)> = self
             .store
             .list_gateway_desired(trusted)
@@ -336,6 +328,14 @@ impl PushTransport {
             .map(|(dev, tok, plat)| (dev, (tok, plat)))
             .collect();
         let synced = self.store.list_gateway_synced();
+        if desired.is_empty() && synced.is_empty() {
+            return;
+        }
+        let Some(gw) = self.linked_gateway().await else {
+            return;
+        };
+        let origin = gw.service.origin().ascii_serialization();
+        let active_origin = self.supports_origin(&origin).then_some(origin);
         let mut current = HashSet::new();
 
         for row in synced {

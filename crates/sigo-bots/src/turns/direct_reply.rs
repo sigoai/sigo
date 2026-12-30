@@ -1,9 +1,9 @@
-//! How far a turn of the Bot conversation is, for the person who started it in a chat app.
+//! How far a turn of a conversation with the owner is, for the person who started it in a chat app.
 
 use rusqlite::{OptionalExtension, params};
 use sigo_types::{
     error::{DomainError, IntoDomainError},
-    id::{BotId, DecisionCardId, TurnId},
+    id::{BotId, ConversationId, DecisionCardId, TurnId},
 };
 
 use super::{
@@ -151,7 +151,7 @@ impl OwnerMessages {
                          FROM bot_turns t LEFT JOIN bot_decision_cards c
                            ON c.conversation_id = t.conversation_id AND c.kind = 'error'
                           AND json_extract(c.payload_json, '$.turnId') = t.id
-                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND scope IN ('main', 'routine'))
+                         WHERE t.id = ?1 AND t.bot_id = ?2 AND t.conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?2 AND kind = 'owner')
                          LIMIT 1",
                         params![
                             turn.as_str(),
@@ -174,6 +174,33 @@ impl OwnerMessages {
             .map_err(TurnCommandError::from)
             .map_err(IntoDomainError::into_domain_error)?;
         Ok(row.map(DirectReply::from))
+    }
+
+    /// The conversation with the owner that a turn is in. `None` for a turn that this computer
+    /// does not have, and for one of an Outside conversation.
+    pub async fn conversation_of(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+    ) -> Result<Option<ConversationId>, DomainError> {
+        let (bot, turn) = (bot.clone(), turn.clone());
+        self.0
+            .turn_store()
+            .sqlite()
+            .read_async(move |db| {
+                Ok(db
+                    .query_row(
+                        "SELECT t.conversation_id FROM bot_turns t
+                           JOIN bot_conversations c ON c.id = t.conversation_id
+                          WHERE t.id = ?1 AND t.bot_id = ?2 AND c.kind = 'owner'",
+                        params![turn.as_str(), bot.as_str()],
+                        |row| sigo_store::row_id(row, 0),
+                    )
+                    .optional()?)
+            })
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)
     }
 
     /// The turn whose failure this card is about.

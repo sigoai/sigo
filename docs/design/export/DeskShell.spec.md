@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:fd141a3ceb5ab997`
+- Source hash: `sha256:f261866a66e17f71`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -243,9 +243,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{region.groups}}` as `g`
           - section aria-label=“{{g.label}}”
             - if `{{g.hasHead}}`
-              - if `{{g.none}}`
-                - “{{g.label}}”
-                - “0”
               - if `{{g.folds}}`
                 - button aria-expanded=“{{g.expanded}}” type=“button”
                   - “{{g.label}}”
@@ -443,7 +440,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Search”
 - “Search ⌘K”
 - “Bots, Spaces and agents”
-- “0”
 - “·”
 - “Reminder set”
 - “Unread”
@@ -596,6 +592,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try”
 - “New in”
 - “Paused”
+- “New Bot”
+- “New Bot, sign in first”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
 - “SIGO-21 mobile display”
@@ -607,8 +605,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Idle”
 - “Without a tab”
 - “Bots”
-- “They work while you are away.”
-- “New Bot”
 - “Sign in to create Bots”
 - “Spaces”
 - “The folders you work in.”

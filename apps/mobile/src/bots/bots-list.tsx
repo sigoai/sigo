@@ -4,9 +4,8 @@ import type { BotListStatus } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
 
-import { BotAvatar, EmptyArt, StateMark } from "../ui/index.ts";
+import { BotAvatar, EmptyArt, SkeletonList, Spinner, StateMark, unreadLabel } from "../ui/index.ts";
 import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
-import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { botRows, spentBots, type AccountBotEntry, type BotRow } from "./bot-rows.ts";
 
@@ -24,13 +23,14 @@ export interface BotsListProps {
   readonly stale?: string | undefined;
   /** The Bot that is open beside the list on a wide screen. */
   readonly selected?: SelectedBotRef | undefined;
+  /** The keys of the rows that are being deleted. */
+  readonly deleting?: ReadonlySet<string> | undefined;
   readonly onRetry: () => void;
   readonly onOpenBot: (ref: SelectedBotRef) => void;
   readonly onNewBot: () => void;
   readonly onSeePlans?: (() => void) | undefined;
 }
 
-const SHAPES_AFTER_MS = 300;
 const SHAPES = [
   { name: 96, line: 210 },
   { name: 132, line: 180 },
@@ -43,6 +43,7 @@ export function BotsList({
   status,
   stale,
   selected,
+  deleting,
   onRetry,
   onOpenBot,
   onNewBot,
@@ -101,7 +102,7 @@ export function BotsList({
         </Text>
       )}
       <CloudTime entries={entries} onSeePlans={onSeePlans} />
-      {botRows(entries, now).map((row) => (
+      {botRows(entries, now, deleting).map((row) => (
         <Row
           key={row.key}
           row={row}
@@ -120,7 +121,7 @@ export function BotsList({
 }
 
 function Row({
-  row: { entry, line, needs, off, runs, time },
+  row: { deleting, entry, line, needs, off, runs, time },
   still,
   open,
   onPress,
@@ -134,16 +135,18 @@ function Row({
   // From the first accessibility size of iOS on, one line holds only a few words.
   const large = useWindowDimensions().fontScale > 1.5;
   const works = runs && !still;
-  const { avatar, id, name } = entry.bot;
+  const { avatar, id, name, unread } = entry.bot;
   return (
     <Pressable
       testID={`bot-row-${id}`}
       accessibilityRole="button"
-      accessibilityState={{ selected: open }}
+      accessibilityState={{ selected: open, disabled: deleting, busy: deleting }}
+      disabled={deleting}
       accessibilityLabel={[
         name,
         needs ? "needs you" : works ? "working" : "",
         line,
+        unreadLabel(unread),
         time && `${time} ago`,
       ]
         .filter(Boolean)
@@ -163,12 +166,15 @@ function Row({
       </View>
       <View className="min-w-0 flex-1">
         <View className="flex-row items-center gap-[8px]">
+          {/* One of its conversations is not read: a weight here, and no dot (0009). */}
           <Text
+            testID={`bot-row-name-${id}`}
             numberOfLines={large ? 2 : 1}
-            className={`min-w-0 flex-1 text-title ${strong} ${off ? "text-fg-muted" : "text-fg"}`}
+            className={`min-w-0 flex-1 text-title ${unread ? "font-bold" : strong} ${off ? "text-fg-muted" : "text-fg"}`}
           >
             {name}
           </Text>
+          {deleting && <Spinner tone="neutral" />}
           {works && <StateMark state="working" />}
           {time !== "" && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>}
         </View>
@@ -209,24 +215,27 @@ function CloudTime({ entries, onSeePlans }: Pick<BotsListProps, "entries" | "onS
 }
 
 function Loading() {
-  const visible = useAfter(SHAPES_AFTER_MS, "loading");
   return (
-    <View accessibilityLabel="Loading Bots" testID="bots-loading">
-      {visible &&
-        SHAPES.map(({ name, line }) => (
-          <View
-            key={name}
-            accessible={false}
-            className="h-[68px] flex-row items-center gap-[14px] px-[20px]"
-          >
-            <View className="h-[44px] w-[44px] rounded-full bg-fill-strong" />
-            <View className="gap-[10px]">
-              <View className="h-[14px] rounded-full bg-fill-strong" style={{ width: name }} />
-              <View className="h-[12px] rounded-full bg-fill-strong" style={{ width: line }} />
-            </View>
+    <SkeletonList
+      count={SHAPES.length}
+      accessibilityLabel="Loading Bots"
+      testID="bots-loading"
+      renderItem={({ index }) => (
+        <View className="h-[68px] flex-row items-center gap-[14px] px-[20px]">
+          <View className="h-[44px] w-[44px] rounded-full bg-fill-strong" />
+          <View className="gap-[10px]">
+            <View
+              className="h-[14px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index]?.name }}
+            />
+            <View
+              className="h-[12px] rounded-full bg-fill-strong"
+              style={{ width: SHAPES[index]?.line }}
+            />
           </View>
-        ))}
-    </View>
+        </View>
+      )}
+    />
   );
 }
 
@@ -256,6 +265,23 @@ function Blank({
       </Text>
       <Text className="mt-[4px] text-center text-body text-fg-muted">{text}</Text>
       {children && <View className="mt-[18px]">{children}</View>}
+    </View>
+  );
+}
+
+/** What has just happened to a Bot. It lies over the end of the list, above the tabs, and goes by itself. */
+export function BotsNotice({ text, bottom }: { readonly text: string; readonly bottom: number }) {
+  const { strong } = useChatLook();
+  return (
+    <View pointerEvents="none" style={{ bottom }} className="absolute inset-x-[20px] items-center">
+      <Text
+        testID="bots-notice"
+        accessibilityLiveRegion="polite"
+        numberOfLines={2}
+        className={`overflow-hidden rounded-[22px] border-[0.5px] border-line-hair bg-surface-card px-[20px] py-[12px] text-center text-body text-fg ${strong}`}
+      >
+        {text}
+      </Text>
     </View>
   );
 }

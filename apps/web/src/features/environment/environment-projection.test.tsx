@@ -4,8 +4,10 @@ import type { ChannelState } from "@sigo/relay/channel-client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 
+import { deferred } from "../../testing/deferred.ts";
+import * as storage from "../security/offline-snapshot.ts";
 import { ENVIRONMENT_TOPIC } from "./channel-port.ts";
 import { WebApprovalPending, type WebChannelAttachment } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
@@ -17,6 +19,7 @@ import {
   resetEnvironmentProjectionStores,
   useEnvironmentProjection,
 } from "./environment-projection.ts";
+import { webProjectionTransport } from "./projection-transport.ts";
 import { RemoteAccessRefused } from "./remote-refusal.ts";
 import { environmentFeed } from "./testing/environment-feed.ts";
 /** Client for fixtures whose subject never issues a typed RPC. */
@@ -168,8 +171,27 @@ async function idle(ms: number) {
 }
 afterEach(() => {
   resetEnvironmentProjectionStores();
+  vi.restoreAllMocks();
 });
 describe("Web/Desktop EnvironmentProjectionStore", () => {
+  test("a restarted subscription can use a pending snapshot read after the first one ends", async () => {
+    const pending = deferred<{ value: unknown; savedAt: number }>();
+    const read = vi.fn(() => pending.promise);
+    vi.spyOn(storage, "webOfflineSnapshot").mockReturnValue({ read, save: vi.fn() });
+    const { topic } = environmentFeed();
+    const client = makeRelayClient(topic);
+    const transport = webProjectionTransport("relay", () => client);
+    const first = new AbortController();
+    const previous = transport.loadSnapshot!(first.signal);
+    first.abort();
+    const next = transport.loadSnapshot!(new AbortController().signal);
+    const cached = { value: makeSnapshotEvent(1, 1, []), savedAt: Date.now() };
+    pending.resolve(cached);
+    await expect(previous).resolves.toBeUndefined();
+    await expect(next).resolves.toMatchObject({ event: cached.value, savedAt: cached.savedAt });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   test("消费首帧快照、增量与状态，断线自动重连并收敛到新快照，不轮询终端目录", async () => {
     const { topic, streams, targets } = environmentFeed();
     const client: EnvironmentClient = {

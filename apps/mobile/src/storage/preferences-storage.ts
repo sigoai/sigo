@@ -189,15 +189,17 @@ export function chooseTerminalView(reference: TerminalReference, view: TerminalV
   );
 }
 
-/** Who did it last time, and the key of the Space it started in. */
+/** Who did it last time, the Space it started in, and any chosen model or effort (`null` means Default). */
 export const composeChoiceStore = createPersistedStore({
   key: { name: "sigo.compose-choice", medium: "expo-sqlite/kv-store", retention: "device" },
   schema: z.object({
     agent: z.enum([...AGENT_PRESETS, "shell"]),
     place: z.string().max(1024).nullable(),
+    model: z.string().max(256).nullable().default(null),
+    effort: z.string().max(64).nullable().default(null),
   }),
   storage: sqlite,
-  defaultValue: { agent: "claude", place: null },
+  defaultValue: { agent: "claude", place: null, model: null, effort: null },
   register: true,
 });
 

@@ -31,6 +31,7 @@ fn waits_for(conflict: Conflict) -> ConnectionState {
 impl Session {
     pub(crate) async fn receive(&self, context: &Context, connection: &Connection) -> Result<()> {
         let mut offset = None;
+        let mut new_topic = None;
         let mut albums = Albums::default();
         let mut state = ConnectionState::Connecting(None);
         let mut retry = Backoff::new(FIRST_RETRY, LONGEST_RETRY);
@@ -40,7 +41,7 @@ impl Session {
                 return Ok(());
             }
             let polled = self
-                .poll_once(context, connection, offset, &mut albums)
+                .poll_once(context, connection, offset, &mut albums, &mut new_topic)
                 .await;
             let (next, delay) = match polled {
                 Ok(polled) => {
@@ -84,6 +85,7 @@ impl Session {
         connection: &Connection,
         offset: Option<i64>,
         albums: &mut Albums,
+        new_topic: &mut Option<inbound::NewTopic>,
     ) -> std::result::Result<Polled, Failure> {
         context.store.current(connection).await?;
         let updates = self.api.poll(&self.token, offset).await?;
@@ -93,7 +95,7 @@ impl Session {
         let batch = albums.join(updates);
         for arrived in batch.arrived {
             context.store.current(connection).await?;
-            self.take(context, connection, arrived).await?;
+            self.take(context, connection, arrived, new_topic).await?;
         }
         Ok(match batch.held {
             Some(held) => Polled {
@@ -112,9 +114,10 @@ impl Session {
         context: &Context,
         connection: &Connection,
         arrived: Arrived,
+        new_topic: &mut Option<inbound::NewTopic>,
     ) -> Result<()> {
         let event = EventId::new(arrived.update.id.to_string());
-        match inbound::read(arrived, self.bot, &self.username) {
+        match inbound::read(arrived, self.bot, &self.username, new_topic) {
             Some(inbound::Update::Upgrade { from, to }) => {
                 context.readdress_group(connection, &from, &to).await
             }

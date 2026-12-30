@@ -3,9 +3,9 @@ import { sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { isAllowedAccountSyncOrigin } from "./account-sync-auth.ts";
-import { readBoundedText } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 
 export const PUBLIC_LINK_PATH = /^\/v1\/explainers\/([^/]+)\/public-link$/;
 

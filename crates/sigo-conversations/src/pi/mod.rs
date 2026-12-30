@@ -123,6 +123,7 @@ fn find(
             table: None,
         },
         permission: None,
+        plan: None,
         subagents: None,
         watch: vec![path, report],
     }))

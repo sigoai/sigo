@@ -62,18 +62,20 @@ export function useDiscussion(
     gcTime: 0,
     retry: false,
     refetchInterval: ({ state }) => (needsUpdate(state.error) ? false : 15_000),
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const http = workspaceClient(service, workspaceId, scope?.session ?? "");
       const { result } = await http.query(
         subject.kind === "document"
           ? { type: GET_DOCUMENT_THREAD_QUERY, payload: { documentId: subject.id, commentId } }
           : { type: GET_TASK_CONTEXT_QUERY, payload: { taskId: subject.id } },
+        { signal },
       );
       const context =
         subject.kind === "document"
           ? documentThreadSchema.nullable().parse(result)
           : taskContextSchema.nullable().parse(result);
       if (
+        !signal.aborted &&
         scope &&
         outbox.store.getState().scope === scope &&
         !outbox.store.getState().suspended.has(workspaceId)

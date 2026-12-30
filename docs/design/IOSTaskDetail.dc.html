@@ -63,7 +63,7 @@ body{margin:0}
       <p>It works there too.</p>
       <button style="{{button}}">Copy text</button>
     </sc-if>
-    <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><p style="color:var(--fg-muted)">Loading Task...</p></sc-if>
+    <sc-if value="{{loading}}" hint-placeholder-val="{{false}}"><div role="status" aria-label="Loading Task" style="display:flex;flex-direction:column;gap:14px;margin-top:16px"><sc-for list="{{bones}}" as="b" hint-placeholder-count="5"><span style="{{b}}"></span></sc-for></div></sc-if>
     <sc-if value="{{update}}" hint-placeholder-val="{{false}}">
       <p>Update Sigo to open this Task</p>
       <button style="{{button}}">Update Sigo</button>
@@ -107,6 +107,7 @@ class Component extends DCLogic {
       font: ios ? '17px/22px -apple-system,Inter,sans-serif' : '16px/22px Roboto,system-ui,sans-serif',
       inputPadding: ios ? 11 : 13,
       themeClass: (ios ? 'si-' : 'sa-') + (this.props.theme === 'light' ? 'light' : 'dark'),
+      bones: [56, 92, 84, 90, 48].map((w) => 'display:block;height:14px;border-radius:7px;background:var(--fill-regular);width:' + w + '%'),
       ready, loading, unavailable, update, refused, offline, notice: notice ?? '', removed, sending: state === 'sending' || offline,
       document, task: !document,
       anchorNotice: state === 'textRemoved' ? 'These words are gone:' : state === 'detached' ? 'Original location unavailable' : '',

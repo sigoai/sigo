@@ -966,6 +966,10 @@ time.sleep(600)
     ];
     run_hc(&hc, &root, &hc_socket, &args);
 
+    // The holder can restart the core within the grace period. Control when the
+    // daemon can reach it again, independently of how quickly it comes back.
+    let endpoint = root.join("endpoint.sock");
+    std::os::unix::fs::symlink(&hc_socket, &endpoint).unwrap();
     let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
@@ -973,7 +977,7 @@ time.sleep(600)
         managed: false,
         core_config: CoreConfig {
             source: CoreSourceKind::Explicit,
-            sockets: vec![hc_socket.clone()],
+            sockets: vec![endpoint.clone()],
         },
         handoff_path: None,
         inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
@@ -1036,6 +1040,7 @@ time.sleep(600)
     ))
     .unwrap();
     let pid = status["pid"].to_string();
+    fs::remove_file(&endpoint).unwrap();
     assert!(
         Command::new("kill")
             .args(["-9", &pid])
@@ -1047,6 +1052,7 @@ time.sleep(600)
 
     // The programs of a core outlive it, so the next one brings the same agent back.
     run_hc(&hc, &root, &hc_socket, &["server", "start"]);
+    std::os::unix::fs::symlink(&hc_socket, &endpoint).unwrap();
     // Asking looks for the core at once, so the test does not wait for macOS to report its files.
     let asked: Result<GetInboxResponse, _> = RpcClient::new(session.clone())
         .unary(

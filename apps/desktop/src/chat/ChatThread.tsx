@@ -95,6 +95,7 @@ export function ChatThread(props: ChatThreadProps) {
               details={details}
               onOpenFile={props.onOpenFile}
               imageOf={props.imageOf}
+              filePlace={props.filePlace}
               copiedId={props.copiedId}
               onCopy={props.onCopy}
               onUndo={props.onUndo}

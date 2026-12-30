@@ -194,10 +194,9 @@ impl RelayAccountPort for SilentService {
     fn delete_secret(&self, _name: &str) {}
 }
 
-#[tokio::test]
-async fn this_computer_is_listed_while_the_service_never_answers() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
+fn manager_with_local_watch(
+    port: u16,
+) -> (ComputersManager, Arc<SilentService>, CancellationToken) {
     let service = Arc::new(SilentService {
         origin: ServiceOrigin::parse(&format!("http://127.0.0.1:{port}")).unwrap(),
         local: watch::Sender::new(None),
@@ -214,6 +213,57 @@ async fn this_computer_is_listed_while_the_service_never_answers() {
         Arc::new(DesktopRelay::new(relay, "Mac".into())),
         false,
     );
+    (manager, service, shutdown)
+}
+
+#[tokio::test]
+async fn a_replaced_local_host_cannot_overwrite_the_new_listing() {
+    let (manager, service, shutdown) = manager_with_local_watch(1);
+    let old = FakeHost::connect("env-old").await;
+    old.host.pause_catalog(true);
+    service.local.send_replace(Some(old.client));
+    let listing = manager.list_this_computer();
+    tokio::pin!(listing);
+    tokio::select! {
+        biased;
+        _ = &mut listing => panic!("the old catalog is still pending"),
+        () = tokio::task::yield_now() => {}
+    }
+    let current = FakeHost::connect("env-current").await;
+    service.local.send_replace(Some(current.client));
+    manager.list_this_computer().await;
+    old.host.pause_catalog(false);
+    listing.await;
+    let snapshot = manager.snapshot();
+    assert_eq!(snapshot.computers.len(), 1);
+    assert_eq!(snapshot.computers[0].environment_id.as_str(), "env-current");
+    shutdown.cancel();
+}
+
+#[tokio::test]
+async fn inbox_refresh_does_not_wait_for_the_catalog() {
+    let (manager, service, shutdown) = manager_with_local_watch(1);
+    let local = FakeHost::connect("env-local").await;
+    local.host.pause_catalog(true);
+    service.local.send_replace(Some(local.client));
+    let listing = manager.list_this_computer();
+    tokio::pin!(listing);
+    tokio::select! {
+        biased;
+        _ = &mut listing => panic!("the catalog is still pending"),
+        () = tokio::task::yield_now() => {}
+    }
+    assert_eq!(local.host.inbox_reads(), 1);
+    local.host.pause_catalog(false);
+    assert!(listing.await.is_some());
+    shutdown.cancel();
+}
+
+#[tokio::test]
+async fn this_computer_is_listed_while_the_service_never_answers() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (manager, service, shutdown) = manager_with_local_watch(port);
     let mut snapshots = manager.subscribe();
     manager.start_background();
     // The account task is already waiting for the Service when the local Host connects.

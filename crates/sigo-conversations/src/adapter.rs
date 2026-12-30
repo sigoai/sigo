@@ -16,7 +16,7 @@ use crate::lending::PermissionMode;
 use crate::limits::Reading;
 use crate::log::Source;
 use crate::look::{Look, ScreenFacts};
-use crate::model::PermissionEntry;
+use crate::model::{PermissionEntry, PlanEntry};
 use crate::paint::Screen;
 use crate::query::Queries;
 
@@ -100,6 +100,8 @@ pub(crate) struct Conversation {
     pub started_at: i64,
     pub source: Source,
     pub permission: Option<PermissionReport>,
+    /// The newest plan, when the transcript does not have it.
+    pub plan: Option<PlanEntry>,
     /// Where the transcripts of its subagents are listed.
     pub subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
     /// Changes at or below these paths may change the conversation.

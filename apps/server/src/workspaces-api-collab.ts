@@ -24,6 +24,7 @@ import {
 } from "./account-sync-auth.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import type { Database } from "./database.ts";
+import { readBoundedJsonBody } from "./request-body.ts";
 import { withWorkspaceRequest, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import {
@@ -41,33 +42,6 @@ const revisionCursor = z
   .transform(Number)
   .pipe(z.int())
   .optional();
-
-async function readBoundedJsonBody(request: Request, maxBytes: number): Promise<unknown> {
-  const reader = request.body?.getReader();
-  if (!reader) return;
-  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
-  let length = 0;
-  const parts: string[] = [];
-  try {
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      length += value.length;
-      if (length > maxBytes) {
-        await reader.cancel();
-        return;
-      }
-      parts.push(decoder.decode(value, { stream: true }));
-    }
-    parts.push(decoder.decode());
-    return JSON.parse(parts.join(""));
-  } catch {
-    await reader.cancel().catch(() => undefined);
-    return undefined;
-  } finally {
-    reader.releaseLock();
-  }
-}
 
 // Legacy collaboration is admitted only on the proven original binding by withWorkspaceRequest.
 function checkContract(request: Request, socket: boolean, revision = false): Response | null {

@@ -3,7 +3,7 @@ import { sign } from "node:crypto";
 
 import { RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE } from "@sigo/cloud-environments/contract";
 import { RELAY_PROTOCOL_V2 } from "@sigo/relay/contract";
-import { afterEach, describe, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import { createTestAccount } from "./accounts.ts";
 import { createEnvironment, link } from "./environments.ts";
@@ -48,8 +48,8 @@ describe("Relay Live Preview proxy in front of an untrusted host", () => {
     service = undefined;
   });
 
-  /** Links an Environment and runs a host for it that answers every preview request with `answer`. */
-  async function startHost() {
+  /** Links a Host that answers previews or disconnects after receiving a batch. */
+  async function startHost(disconnectAfter = 0) {
     const started = await startService();
     service = started;
     const account = await createTestAccount(await started.d1());
@@ -85,6 +85,10 @@ describe("Relay Live Preview proxy in front of an untrusted host", () => {
         } else if (text.startsWith(RELAY_PREVIEW_REQUEST)) {
           const request = JSON.parse(text.slice(RELAY_PREVIEW_REQUEST.length)) as HostRequest;
           requests.push(request);
+          if (disconnectAfter > 0) {
+            if (requests.length === disconnectAfter) socket.close(1000, "Host disconnected");
+            return;
+          }
           socket.send(
             RELAY_PREVIEW_RESPONSE +
               JSON.stringify({
@@ -130,6 +134,26 @@ describe("Relay Live Preview proxy in front of an untrusted host", () => {
     assert.equal(response.headers.get("location"), null);
     assert.deepEqual(await response.json(), { error });
   }
+
+  test("settles all pending previews when their Host disconnects", async () => {
+    const host = await startHost(2);
+    const pending = Promise.all(
+      ["index.html", "app.js"].map((path) => host.get(`/app/${SESSION_ID}/${path}`, HOST_REDEEM)),
+    );
+    let settled = false;
+    void pending.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await expect.poll(() => settled, { timeout: 4_000 }).toBe(true);
+    const responses = await pending;
+    assert.equal(host.requests.length, 2);
+    for (const response of responses) await assertRelayError(response, 503, "environment_offline");
+  });
 
   test("redeem passes the real host redirect with the sandbox CSP and a rebuilt cookie", async () => {
     const host = await startHost();

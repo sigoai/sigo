@@ -207,21 +207,17 @@ export class EnvironmentRelayControl extends EnvironmentRelayState {
       }),
     };
     return new Promise<PreviewProxyResponse | null>((resolve) => {
-      const timer = setTimeout(() => {
-        this.pendingPreviews.delete(requestId);
-        resolve(null);
-      }, 15_000);
-      this.pendingPreviews.set(requestId, {
-        resolve,
-        timer,
-        socket: hostDaemon[0],
-      });
+      const finish = (response: PreviewProxyResponse | null) => {
+        if (!this.pendingPreviews.delete(requestId)) return;
+        clearTimeout(timer);
+        resolve(response);
+      };
+      const timer = setTimeout(() => finish(null), 15_000);
+      this.pendingPreviews.set(requestId, { finish, socket: hostDaemon[0] });
       try {
         hostDaemon[0].send(RELAY_PREVIEW_REQUEST + JSON.stringify(payload));
       } catch {
-        clearTimeout(timer);
-        this.pendingPreviews.delete(requestId);
-        resolve(null);
+        finish(null);
       }
     });
   }

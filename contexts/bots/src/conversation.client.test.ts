@@ -2,7 +2,13 @@ import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol"
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
-import { createBotConversationStore, runBotStream, streamBots } from "./client.ts";
+import {
+  botConversationContent,
+  botTurnConversation,
+  createBotConversationStore,
+  runBotStream,
+  streamBots,
+} from "./client.ts";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotStreamEvent,
@@ -48,6 +54,8 @@ function withSnapshot() {
   return conversation;
 }
 
+const main = { botId, conversationId: mainId };
+
 const item = (seq: number) => ({
   id: `item_${seq}`,
   seq,
@@ -80,26 +88,158 @@ test("merges repeated conversation sequence numbers and projects the active turn
     startedAt: 4,
     part: { kind: "text", id: "reply", text: "Working" },
   });
-  const outside = { botId, conversationId: botId };
-  conversation.apply({
-    kind: "conversation_item",
-    ...outside,
-    revision: 5,
-    item: { ...item(1), ...outside, text: "Outside" },
-  });
-  conversation.apply({
-    kind: "part_started",
-    ...outside,
-    revision: 6,
-    turnId: "turn_2",
-    startedAt: 6,
-    part: { kind: "text", id: "reply", text: "Outside" },
-  });
   expect(conversation.getState().view.items[0]?.text).toBe("Message 1");
   expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 3]);
   expect(conversation.getState().view.activeTurn?.parts).toEqual([
     { kind: "text", id: "reply", text: "Working" },
   ]);
+});
+
+test("keeps the events of two conversations apart, each under its own ID", () => {
+  const conversation = withSnapshot();
+  const routine = { botId, conversationId: "routine_abc" };
+  const held = (id: string) => botConversationContent(conversation.store.getState().live, id);
+  const texts = (id: string) => held(id).items.map(({ text }) => text);
+
+  // The same sequence numbers and the same part ID in both: neither replaces the other.
+  conversation.apply({ kind: "conversation_item", ...main, revision: 1, item: item(1) });
+  conversation.apply({
+    kind: "conversation_item",
+    ...routine,
+    revision: 2,
+    item: { ...item(1), ...routine, id: "routine_item_1", turnId: "turn_2", text: "Run it" },
+  });
+  conversation.apply({
+    kind: "part_started",
+    ...main,
+    revision: 3,
+    turnId: "turn_1",
+    startedAt: 3,
+    part: { kind: "text", id: "reply", text: "Main" },
+  });
+  conversation.apply({
+    kind: "part_started",
+    ...routine,
+    revision: 4,
+    turnId: "turn_2",
+    startedAt: 4,
+    part: { kind: "text", id: "reply", text: "Routine" },
+  });
+  conversation.apply({
+    kind: "part_delta",
+    ...routine,
+    revision: 5,
+    turnId: "turn_2",
+    partId: "reply",
+    offset: 7,
+    delta: " report",
+  });
+
+  expect(texts(mainId)).toEqual(["Message 1"]);
+  expect(texts(routine.conversationId)).toEqual(["Run it"]);
+  expect(held(mainId).activeTurn).toMatchObject({
+    conversationId: mainId,
+    turnId: "turn_1",
+    parts: [{ kind: "text", id: "reply", text: "Main" }],
+  });
+  expect(held(routine.conversationId).activeTurn).toMatchObject({
+    conversationId: routine.conversationId,
+    turnId: "turn_2",
+    parts: [{ kind: "text", id: "reply", text: "Routine report" }],
+  });
+  expect(botTurnConversation(conversation.store.getState().live, "turn_2")).toBe(
+    held(routine.conversationId),
+  );
+  // The page of the Bot shows the Main conversation.
+  expect(conversation.getState().view.items.map(({ text }) => text)).toEqual(["Message 1"]);
+  expect(conversation.getState().view.activeTurn?.turnId).toBe("turn_1");
+
+  // The turn of one conversation ends. The other goes on as it was.
+  const before = held(mainId);
+  conversation.apply({
+    kind: "turn_finished",
+    ...routine,
+    revision: 6,
+    turnId: "turn_2",
+    status: "completed",
+    bot,
+  });
+  expect(held(routine.conversationId).activeTurn).toBeNull();
+  expect(held(mainId)).toBe(before);
+  expect(conversation.store.getState().replyBaselines.get("turn_1")?.get("reply")?.text).toBe(
+    "Main",
+  );
+  expect(conversation.store.getState().replyBaselines.has("turn_2")).toBe(false);
+});
+
+test("a stream snapshot names the turn of every conversation and keeps the items already held", () => {
+  const conversation = withSnapshot();
+  conversation.apply({ kind: "conversation_item", ...main, revision: 1, item: item(1) });
+  startReply(conversation, "Stale");
+  const turn = (conversationId: string, turnId: string, text: string) => ({
+    conversationId,
+    turnId,
+    startedAt: 1,
+    parts: [{ kind: "text" as const, id: "reply", text }],
+  });
+  conversation.apply({
+    kind: "snapshot",
+    revision: 9,
+    environmentId: "env",
+    bots: [bot],
+    conversation: {
+      bot,
+      outsideConversations: [],
+      documents: [],
+      decisionCards: [],
+      activeTurns: [turn("routine_abc", "turn_2", "Routine"), turn("group_abc", "turn_3", "Group")],
+      conversations: [],
+    },
+  });
+  const { live, replyBaselines } = conversation.store.getState();
+  expect(botConversationContent(live, mainId)).toEqual({ items: [item(1)], activeTurn: null });
+  expect(botConversationContent(live, "routine_abc").activeTurn?.turnId).toBe("turn_2");
+  expect(botConversationContent(live, "group_abc").activeTurn?.turnId).toBe("turn_3");
+  expect([...replyBaselines.keys()]).toEqual(["turn_2", "turn_3"]);
+  // A part event for a conversation changes the turn that the snapshot named for it.
+  conversation.apply({
+    kind: "part_delta",
+    botId,
+    conversationId: "group_abc",
+    revision: 10,
+    turnId: "turn_3",
+    partId: "reply",
+    offset: 5,
+    delta: " chat",
+  });
+  expect(
+    botConversationContent(conversation.store.getState().live, "group_abc").activeTurn?.parts,
+  ).toEqual([{ kind: "text", id: "reply", text: "Group chat" }]);
+  expect(
+    botConversationContent(conversation.store.getState().live, "routine_abc").activeTurn?.parts,
+  ).toEqual([{ kind: "text", id: "reply", text: "Routine" }]);
+});
+
+test("shows what a read brought together with what the stream added, in order", () => {
+  const read = {
+    source: "live" as const,
+    conversation: { bot, outsideConversations: [], documents: [], decisionCards: [] },
+    main: { items: [item(1), item(2)], activeTurn: null },
+  };
+  const conversation = createBotConversationStore(botId, () => read);
+  conversation.apply({
+    kind: "snapshot",
+    revision: 3,
+    environmentId: "env",
+    bots: [bot],
+    conversation: { ...read.conversation, activeTurns: [], conversations: [] },
+  });
+  conversation.apply({ kind: "conversation_item", ...main, revision: 4, item: item(3) });
+  conversation.apply({ kind: "conversation_item", ...main, revision: 5, item: item(2) });
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 2, 3]);
+  // Without the stream, the read is all there is to show.
+  conversation.disconnect();
+  expect(conversation.getState().view.items.map(({ seq }) => seq)).toEqual([1, 2]);
 });
 
 test("resubscribes at exponential delays after disconnect and stops on abort", async () => {
@@ -213,7 +353,7 @@ test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a 
   ).toThrow("does not match the active turn snapshot");
 });
 
-test("announces only an observed reply finished during a disconnect, once", () => {
+test("announces only an observed reply finished during a disconnect, once it is read", () => {
   const finished: BotStreamEvent = {
     kind: "snapshot",
     revision: 9,
@@ -222,36 +362,39 @@ test("announces only an observed reply finished during a disconnect, once", () =
     conversation: {
       bot,
       outsideConversations: [],
-      items: [
-        {
-          kind: "assistant_message",
-          id: "answer",
-          botId,
-          conversationId: mainId,
-          seq: 1,
-          turnId: "turn_1",
-          parts: [{ kind: "text", id: "reply", text: "Finished offline" }],
-          createdAt: 2,
-        },
-      ],
       documents: [],
       decisionCards: [],
-      activeTurn: null,
+      activeTurns: [],
+      conversations: [],
     },
+  };
+  const answer = {
+    kind: "assistant_message" as const,
+    id: "answer",
+    botId,
+    conversationId: mainId,
+    seq: 1,
+    turnId: "turn_1",
+    parts: [{ kind: "text" as const, id: "reply", text: "Finished offline" }],
+    createdAt: 2,
   };
   const observer = withSnapshot();
   const fresh = createBotConversationStore(botId);
   const completions: string[] = [];
   observer.store.subscribe((next, previous) => {
-    if (next.completedReply && next.completedReply !== previous.completedReply) {
-      completions.push(next.completedReply.id);
-    }
+    const reply = next.completedReplies[mainId];
+    if (reply && reply !== previous.completedReplies[mainId]) completions.push(reply.id);
   });
   startReply(observer, "Working");
   observer.disconnect();
   observer.apply(finished);
+  // The snapshot holds no items. The reply is there once the conversation is read again.
+  expect(completions).toEqual([]);
+  observer.load(mainId, [answer]);
   observer.apply(finished);
+  observer.load(mainId, [answer]);
   fresh.apply(finished);
+  fresh.load(mainId, [answer]);
   expect(completions).toEqual(["answer"]);
-  expect(fresh.store.getState().completedReply).toBeUndefined();
+  expect(fresh.store.getState().completedReplies).toEqual({});
 });

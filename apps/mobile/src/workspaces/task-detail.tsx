@@ -11,7 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, IconButton, useCopy } from "../ui/index.ts";
+import { Button, IconButton, Skeleton, SkeletonList, useCopy } from "../ui/index.ts";
 import { CommentBody } from "./comment-body.tsx";
 import { DocumentHeader } from "./document-header.tsx";
 import { LarkAccessNotice } from "./lark-access.tsx";
@@ -21,6 +21,8 @@ import { Reply } from "./task-reply.tsx";
 import { restore } from "./task-storage.ts";
 import type { TaskTarget } from "./task-waiting.ts";
 import { useDiscussion } from "./use-discussion.ts";
+
+const BONES = ["w-[56%]", "w-[92%]", "w-[84%]", "w-[90%]", "w-[48%]"] as const;
 
 type Target = TaskTarget;
 
@@ -245,7 +247,14 @@ export function TaskDetail({
             />
           )}
           {query.isPending && !offline && !context && !restricted && (
-            <Text className="mt-4 text-body text-fg-muted">Loading {kind}...</Text>
+            <SkeletonList
+              count={BONES.length}
+              accessibilityLabel={`Loading ${kind}`}
+              className="mt-4 gap-[14px]"
+              renderItem={({ index }) => (
+                <Skeleton className={`h-[14px] rounded-[7px] ${BONES[index]}`} />
+              )}
+            />
           )}
           {!restricted && (updateRequired || (offline && !context && !removed)) && (
             <TaskOpenError

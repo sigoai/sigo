@@ -8,20 +8,20 @@ What holds **now** for every word, number and state mark on every platform. The 
 
 ## State marks
 
-| State            | Mark (`StateMark`)                                              | Word        |
-| ---------------- | --------------------------------------------------------------- | ----------- |
-| Needs you        | Red dot, `status-attention`                                     | `Needs you` |
-| Working          | Amber dots, 2 by 3, `status-active`; the light goes up and down | `Working`   |
-| Done, not opened | Green dot, `status-done`, and the name in 500 or 600            | `Done`      |
-| Idle             | Gray ring                                                       | `Idle`      |
-| Error            | The word itself in `danger`                                     | `Error`     |
-| Offline          | None; the row turns `fg-subtle`                                 | `Offline`   |
+| State            | Mark (`StateMark`)                                   | Word        |
+| ---------------- | ---------------------------------------------------- | ----------- |
+| Needs you        | Red dot, `status-attention`                          | `Needs you` |
+| Working          | Amber braille spinner, 2 by 3 dots, `status-active`  | `Working`   |
+| Done, not opened | Green dot, `status-done`, and the name in 500 or 600 | `Done`      |
+| Idle             | Gray ring                                            | `Idle`      |
+| Error            | The word itself in `danger`                          | `Error`     |
+| Offline          | None; the row turns `fg-subtle`                      | `Offline`   |
 
-In a conversation, what runs now has no mark: it is the step in words with a light that goes through them, then the time. No spinner, and never the logo ([0199](../decisions/0199-one-card-at-the-bottom-of-a-chat.md)).
+In a conversation, what runs now has no mark: it is the step in words with a light that goes through them, then the time. No spinner, and never the logo ([0199](../decisions/0199-one-card-at-the-bottom-of-a-chat.md)). Only the list above the field has marks, for the plan and for work in the background: a filled circle with a check is done, a ring that turns is in progress, an empty ring waits ([0251](../decisions/0251-the-plan-is-a-checklist-of-circles.md)).
 
 A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
 
-Only what works moves. With reduced motion the dots stand still. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
+Only what works moves. With reduced motion the spinner is one solid dot. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
 
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.
 
@@ -108,6 +108,29 @@ What came with a message to a Bot stands above its words, and what went wrong is
 | Under all of them               | `A message takes up to 10 attachments.`; `Iris’s model cannot see images.` with `Change model`                        |
 | In its own place, in the text   | `On its way from MacBook Pro`; `Removed by you`; `Removed to make room`; `Not moved`; `Shows when Mac mini is online` |
 | Under the message               | `pay-click.mov was not added. Iris does not take videos.`                                                             |
+
+## Conversations of a Bot
+
+A Bot has a **Main conversation** and any number of **Side conversations** with its owner ([0238](../decisions/0238-a-bot-has-more-conversations-with-its-owner.md)). In the UI the first row is `Main conversation`, the list is `Conversations`, and a new one is `New conversation`. Never `thread`, `topic` or `session`: comments and chat apps have threads, and a session is a word of the code. The same words on every platform:
+
+| What                            | Words                                                                                                                               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Start one                       | `New conversation`. Until a message is sent: `What is this one about?`                                                              |
+| The menu of a Side conversation | `Rename…`, `Archive`, then after a line `Delete…` in `danger`. An archived one has no `Archive`; the Main conversation has no menu  |
+| The fold at the end of the list | `Archived`, and how many                                                                                                            |
+| Above the field of an archived  | `Archived. Your next message brings it back.`                                                                                       |
+| Before it is deleted            | `Delete “<name>”?` `Its messages and the cards in it that you have not answered are deleted for good, but its Tasks stay.` `Delete` |
+| A message that has to wait      | `Iris is busy in three other conversations. It answers here when one of them is done.`                                              |
+
+At the end of a row stands the time of the last message, or the one mark that matters more, in this order:
+
+| The conversation        | Look                                     |
+| ----------------------- | ---------------------------------------- |
+| A card waits in it      | Red dot; the second line in `fg`         |
+| The Bot answers in it   | Amber dots                               |
+| Answered and not opened | Green dot of `Done`, and the name in 600 |
+| Open, on the desk       | The row lies on `fill-selected`          |
+| Archived                | The name in `fg-muted`, under `Archived` |
 
 ## Rules
 

@@ -141,6 +141,41 @@ it("expires only the old point and keeps the next complete baseline", async () =
     { name: "ws_tasks", rows: 0 },
   ]);
 });
+it("keeps an intact recovery point when the audit cannot read its storage", async () => {
+  const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
+  const env = await fixture();
+  const id = "read-failure";
+  const point = {
+    ...capture(),
+    workspaceId: id,
+    bindingId: id,
+    grants: { ...capture().grants, id },
+  };
+  const saved = await publishWorkspacePoint(env, point, async () => [{ seq: 1 }]);
+  const root = "v1/staging/" + id + "/";
+  const points = env.POINTS;
+  const unavailable = {
+    ...env,
+    POINTS: new Proxy(points, {
+      get(target, key) {
+        if (key === "get")
+          return async (name: string) => {
+            if (name.includes("/pages/")) throw new Error("Storage unavailable");
+            return target.get(name);
+          };
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    }),
+  };
+  await expect(refreshCoverage(unavailable, id, Date.now(), async () => saved)).rejects.toThrow(
+    "Workspace backup storage unavailable",
+  );
+  expect(await points.head(root + point.pointId + "/withdrawn")).toBeNull();
+  const restored = await verifiedWorkspacePoint(env, id, point.pointId);
+  expect(restored.pointId).toBe(point.pointId);
+});
+
 it("excludes private edit keys and permanently withdraws damaged history during a sweep", async () => {
   const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
   const env = await fixture();

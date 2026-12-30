@@ -1,10 +1,5 @@
-import { assigneeAccountId, memberAssignee, type TaskAssignee } from "@sigo/tasks/contract";
-import {
-  findTaskStatusByRole,
-  type TaskPriority,
-  type TaskRow,
-  type TaskStatusRow,
-} from "@sigo/tasks/contract";
+import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
+import { findTaskStatusByRole, type TaskRow, type TaskStatusRow } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { ChevronRight, X } from "lucide-react";
 import { useRef, useState } from "react";
@@ -30,6 +25,7 @@ import {
 import { TaskProjectLabel, TaskProjectPicker } from "./task-project-picker.tsx";
 import { TaskRichDescriptionInput } from "./task-rich-description-input.tsx";
 import { isEditableShortcutTarget, isTaskComposingKey } from "./task-undo-stack.ts";
+import { useTaskSubmission, type NewTaskSubmit } from "./use-task-submission.ts";
 
 // New Task capture dialog matching DeskNewTask (`blank`, `filled`, `create-more`, `draft-restored`;
 // Decision 0065, 0075, 0124, SIGO-653). Reused by the Workspace bar (`+ New Task`), `C` shortcut,
@@ -42,19 +38,6 @@ const TILE_DOT_CLASS: Readonly<Record<string, string>> = {
   "tile-4": "bg-fg-on-tile-4",
 };
 
-export interface NewTaskSubmitPayload {
-  readonly title: string;
-  readonly description: string;
-  readonly statusId: string;
-  readonly priority: TaskPriority;
-  readonly assignee: TaskAssignee;
-  readonly dueDate: string | null;
-  readonly projectId?: string | null | undefined;
-  readonly parentTaskId?: string | undefined;
-  readonly labelIds?: readonly string[] | undefined;
-  readonly restoreLabelIds?: readonly string[] | undefined;
-}
-
 export interface NewTaskDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -66,7 +49,7 @@ export interface NewTaskDialogProps {
   readonly initialProjectId?: string | undefined;
   readonly initialParent?: TaskRow | undefined;
   readonly labels?: WorkspaceTaskLabels | undefined;
-  readonly onCreate: (payload: NewTaskSubmitPayload) => void;
+  readonly onCreate: NewTaskSubmit;
   /** Optional auth token provider enabling image paste/upload inside the New Task description editor. */
   readonly getToken?: (() => Promise<string>) | undefined;
   /** Optional initial title (e.g. from `Cmd+K` `New Task "<query>"` fallback). */
@@ -209,25 +192,32 @@ function NewTaskDialogBody({
   }
 
   const trimmedTitle = draft.title.trim();
-  const canSubmit = trimmedTitle.length > 0;
+  const { submit, saving, failed } = useTaskSubmission(onCreate);
+  const canSubmit = trimmedTitle.length > 0 && !saving;
 
   function handleSubmit() {
     if (!canSubmit) return;
-    onCreate({
-      title: trimmedTitle,
-      description: draft.description,
-      statusId: draft.statusId,
-      priority: draft.priority,
-      assignee: draft.assignee,
-      dueDate: draft.dueDate,
-      ...(assigned.length > 0 && { labelIds: assigned.map(({ id }) => id) }),
-      ...(draft.restoreLabelIds?.length && { restoreLabelIds: draft.restoreLabelIds }),
-      ...(parent && { parentTaskId: parent.id }),
-      ...(!parent &&
-        draft.projectId !== undefined && {
-          projectId: projects?.some(({ id }) => id === draft.projectId) ? draft.projectId : null,
-        }),
-    });
+    submit(
+      {
+        title: trimmedTitle,
+        description: draft.description,
+        statusId: draft.statusId,
+        priority: draft.priority,
+        assignee: draft.assignee,
+        dueDate: draft.dueDate,
+        ...(assigned.length > 0 && { labelIds: assigned.map(({ id }) => id) }),
+        ...(draft.restoreLabelIds?.length && { restoreLabelIds: draft.restoreLabelIds }),
+        ...(parent && { parentTaskId: parent.id }),
+        ...(!parent &&
+          draft.projectId !== undefined && {
+            projectId: projects?.some(({ id }) => id === draft.projectId) ? draft.projectId : null,
+          }),
+      },
+      finishSubmit,
+    );
+  }
+
+  function finishSubmit() {
     recordRecent();
     clearNewTaskDraft(serviceOrigin, workspace.id, initialParent?.id);
     setLabelPickerOpen(false);
@@ -256,6 +246,8 @@ function NewTaskDialogBody({
   return (
     <DialogContent
       aria-label={dialogTitle}
+      aria-busy={saving}
+      inert={saving}
       showCloseButton={false}
       anchor="top"
       size="wide"
@@ -412,6 +404,7 @@ function NewTaskDialogBody({
 
       <NewTaskDialogFooter
         justCreatedTitle={justCreatedTitle}
+        saveFailed={failed}
         draftRestored={draftRestored}
         createMore={createMore}
         canSubmit={canSubmit}

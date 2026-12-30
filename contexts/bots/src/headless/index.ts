@@ -1,6 +1,9 @@
 export {
   applyBotConversationEvent,
-  initialBotConversationViewState,
+  botConversationContent,
+  initialBotConversationsState,
+  type BotConversationContent,
+  type BotConversationsState,
   type BotConversationViewState,
 } from "../client/conversation-reducer.ts";
 export {
@@ -44,6 +47,7 @@ export {
   freshStartOf,
   freshStartWait,
   type FreshStart,
+  type FreshStartPlace,
   type FreshStartProblem,
   type FreshStartWait,
 } from "./fresh-start.ts";
@@ -104,7 +108,24 @@ export {
   useOutsideConversation,
   type OutsideWindow,
 } from "./use-outside-conversation.ts";
-export { useRoutineConversation } from "./use-routine-conversation.ts";
+export {
+  longestWaitingConversation,
+  useLeaveGoneConversation,
+  useOpenConversation,
+  waitingConversations,
+  type OpenConversation,
+} from "./use-open-conversation.ts";
+export {
+  useOwnerConversation,
+  type OwnerConversation,
+  type OwnerConversationPlace,
+  type OwnerConversationSource,
+} from "./use-owner-conversation.ts";
+export {
+  botConversationChangeProblem,
+  useBotConversationChanges,
+  type BotConversationChanges,
+} from "./use-bot-conversation-changes.ts";
 export {
   botAttachmentQueryOptions,
   readBotAttachmentOnce,

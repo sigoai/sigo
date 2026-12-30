@@ -3,6 +3,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 
 import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import type { ChatNext } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
+import type { BotConversationRoutes } from "./use-bot-conversation-page.tsx";
 
 export interface BotChatScreenProps {
   readonly service: URL;
@@ -10,6 +11,13 @@ export interface BotChatScreenProps {
   readonly environmentName: string;
   /** The name a notification gave, until the Bot itself is read. */
   readonly botName?: string | undefined;
+  /** The Side conversation of this page, or `NEW_BOT_CONVERSATION`. None is the Main conversation. */
+  readonly conversation?: string | undefined;
+  /** Main took the place of a conversation that no longer exists. */
+  readonly conversationGone?: boolean | undefined;
+  /** The Task to show in this chat, after `Show in chat` on another page of the Bot. */
+  readonly task?: { readonly id: string } | undefined;
+  readonly routes: BotConversationRoutes;
   /** What a link, such as the one in a chat app, asks the person to decide. */
   readonly decision?: string | undefined;
   /** The Outside conversation to open first. */

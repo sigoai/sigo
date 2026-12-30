@@ -212,7 +212,9 @@ export interface SyncTransport {
     changed?: ((generation: number) => void) | undefined;
     authorize(): Promise<number | "revoked" | "member_paused">;
   };
-  connect(): Promise<{ readonly socket: SyncWebSocket; readonly client: SyncRpcClient }>;
+  connect(
+    signal: AbortSignal,
+  ): Promise<{ readonly socket: SyncWebSocket; readonly client: SyncRpcClient }>;
   createHttpClient(): SyncHttpClient;
   /** Returns undefined for an event type this client does not know. Throws `SyncRowError` when a known one is malformed. */
   decodeEvent(raw: unknown): SyncEvent | undefined;

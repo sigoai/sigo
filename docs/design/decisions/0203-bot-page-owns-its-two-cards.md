@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0203 The Bot page owns its two cards: the conversation, and Bot home beside or over it
 
+> Amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): Bot home has three pages, `Conversations`, `Tasks` and `Settings`. Its size, place and motion hold.
+
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): Bot home has two pages, `Tasks` and `Settings`. Its size, place and motion hold.
 
 > 2026-12-25, decided by the owner: Desktop and Web both follow the boards, and share one page. Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotMaterials`](../DeskBotMaterials.dc.html). Technical side: [ADR-0071](../../adr/0071-unified-contextual-right-rail.md).
@@ -20,7 +22,7 @@ date: 2026-12-25
 
 - **The page draws both cards itself**, 8px apart, in every shell. Nothing around it has to provide a place.
 - **The title row of the conversation** has the Bot's mark, name and place at the left. The button for Bot home is at its right end and does not move when the panel opens.
-- **Bot home starts with its own title row**: `Tasks`, `Materials`, `Settings`, and a `...` menu at the end. No avatar, name or gear: the title row beside it says which Bot this is. Rules, Memory, a skill and Import open over the tab they came from, with a way back.
+- **Bot home starts with its own title row**: `Tasks`, `Materials`, `Settings`, and a `...` menu at the end (amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) and [0238](./0238-a-bot-has-more-conversations-with-its-owner.md): the pages are `Conversations`, `Tasks` and `Settings`, opened from the title row of the conversation). No avatar, name or gear: the title row beside it says which Bot this is. Rules, Memory, a skill and Import open over the tab they came from, with a way back.
 - **Width**: 332px. Its left edge can be dragged, or moved with the arrow keys, from 272px to 472px. The width is remembered on this device for all Bots.
 - **Beside or over is decided by the width of the page, not of the window.** Bot home stands beside the conversation while the conversation keeps 480px. Otherwise it lies over it, below the title row, so the same button closes it. A press on the veil, or `Esc`, only closes it, and the focus goes back to the button.
 - **Motion**: opening and closing take the `railEnter` and `railExit` springs and can be turned around at any moment. Going to another Bot, and Reduce motion, change at once.

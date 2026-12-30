@@ -100,9 +100,9 @@ export function useWorkspaceCollabPrefetch({
         if (task.deletedAt !== null || task.number === null) continue;
         const roomId = formatTaskDescriptionRoomId(pendingTaskId);
         if (activeCollabRoomsRef.current.has(roomId)) {
-          // Active editor is currently online & syncing this room directly.
-          pendingNewTaskCollabIdsRef.current.delete(pendingTaskId);
-          removePendingNewTaskCollabId(activeServiceOrigin, activeWorkspaceId, pendingTaskId);
+          // An open editor can still be offline or waiting for its first sync.
+          // Keep even a restored upload pending so closing the editor retries it.
+          pendingNewTaskCollabIdsRef.current.add(pendingTaskId);
           continue;
         }
         pendingUploadRooms.push({ taskId: pendingTaskId, roomId });
@@ -117,7 +117,7 @@ export function useWorkspaceCollabPrefetch({
           getToken: () => getAuthTokenForEffect(),
           signal: controller.signal,
         });
-        if (ok) {
+        if (ok && !controller.signal.aborted) {
           pendingNewTaskCollabIdsRef.current.delete(item.taskId);
           removePendingNewTaskCollabId(activeServiceOrigin, activeWorkspaceId, item.taskId);
           prefetchedCollabRoomsRef.current.add(item.roomId);

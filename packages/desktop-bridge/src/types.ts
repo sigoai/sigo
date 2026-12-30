@@ -77,6 +77,7 @@ export type OwnerAccessActionInit = NonNullable<
 >;
 
 export type DesktopBridgeCarrierEvent =
+  | { readonly kind: "resetAll"; readonly reason: string }
   | { readonly kind: "opened"; readonly streamId: number }
   | { readonly kind: "data"; readonly streamId: number; readonly data: Uint8Array }
   | { readonly kind: "closed"; readonly streamId: number }

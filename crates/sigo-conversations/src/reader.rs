@@ -14,7 +14,7 @@ use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::log::{Change, Line, LineParser, Log};
 use crate::look::{Look, same_words};
-use crate::model::{Entry, PermissionEntry, ToolCallEntry, ToolKind};
+use crate::model::{Entry, PermissionEntry, PlanEntry, ToolCallEntry, ToolKind};
 use crate::record::{AttemptRecord, record};
 
 const UNREADABLE: &str = "Sigo could not read this conversation.";
@@ -47,6 +47,7 @@ struct Open {
     started_at: i64,
     log: Log,
     permission: Option<PermissionReport>,
+    plan: Option<PlanEntry>,
     list_subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
     subagents: HashMap<ProviderToolId, Log>,
     seed: Seed,
@@ -92,6 +93,10 @@ impl Reader {
             Some(open) if open.id == found.id && open.log.path() == found.source.path => {
                 open.permission = found.permission;
                 open.watch = found.watch;
+                if open.plan != found.plan {
+                    open.plan = found.plan;
+                    self.version += 1;
+                }
                 match open.log.read_new().map_err(|_| UNREADABLE)? {
                     Change::Nothing => {}
                     Change::Grew => self.version += 1,
@@ -114,6 +119,7 @@ impl Reader {
                     started_at: found.started_at,
                     log,
                     permission: found.permission,
+                    plan: found.plan,
                     list_subagents: found.subagents,
                     subagents: HashMap::new(),
                     seed: Seed::default(),
@@ -211,6 +217,7 @@ impl Reader {
             entries: open.log.entries(),
             nested: &open.nested(),
             seed: &open.seed,
+            plan: open.plan.as_ref(),
             live,
             agent_name: self.adapter.name,
             started_at: open.started_at,

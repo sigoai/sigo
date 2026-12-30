@@ -1,0 +1,41 @@
+import { expect, test } from "vitest";
+
+import { newBotCard } from "../proposal-fixtures.ts";
+import { sideConversation } from "../testing/bot-computer.ts";
+import { cardsOfConversation, conversationOfCard } from "./conversation-cards.ts";
+
+const places = {
+  bot: { ownerConversationId: "main" },
+  conversationList: [
+    { ...sideConversation("main"), scope: "main" as const, title: "", titleSource: null },
+    sideConversation("side_refunds"),
+  ],
+  outsideConversations: [{ id: "outside_shop" }],
+};
+
+test.each([
+  ["Main", "main", "main"],
+  ["a Side conversation", "side_refunds", "side_refunds"],
+  ["an Outside conversation", "outside_shop", "main"],
+  ["a Routine conversation", "routine_morning", undefined],
+])("a card of %s is asked where its owner answers it", (_from, conversationId, asked) => {
+  expect(conversationOfCard({ conversationId }, places)).toBe(asked);
+});
+
+const cardIn = (conversationId: string) => ({
+  ...newBotCard,
+  id: `card_${conversationId}`,
+  conversationId,
+});
+
+test("each conversation has its own cards, and an unknown one has none", () => {
+  const view = {
+    ...places,
+    decisionCards: ["main", "side_refunds", "outside_shop", "routine_morning"].map(cardIn),
+  };
+  const ids = (id: string | undefined) => cardsOfConversation(id, view).map((card) => card.id);
+  expect(ids("main")).toEqual(["card_main", "card_outside_shop"]);
+  expect(ids("side_refunds")).toEqual(["card_side_refunds"]);
+  expect(ids("side_gone")).toEqual([]);
+  expect(ids(undefined)).toEqual([]);
+});

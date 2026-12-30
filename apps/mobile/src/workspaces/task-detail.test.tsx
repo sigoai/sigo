@@ -94,6 +94,8 @@ vi.mock("../ui/index.ts", async () => ({
   Input: (props: object) => createElement("Input", props),
   Button: (props: object) => createElement("Button", props),
   IconButton: (props: object) => createElement("IconButton", props),
+  Skeleton: "Skeleton",
+  SkeletonList: "SkeletonList",
 }));
 vi.mock("../account/account-client.ts", () => ({
   readBearer: () => Promise.resolve("bearer"),
@@ -112,6 +114,48 @@ vi.mock("./workspaces-api.ts", () => ({
     },
   }),
 }));
+
+it("a reply to a retired task query cannot overwrite the newer offline snapshot", async () => {
+  const read = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<AbortSignal>();
+  let first = true;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (!request.url.endsWith("/query")) return Response.json({ json: { result: [] } });
+    if (first) {
+      first = false;
+      started.resolve(request.signal);
+      return read.promise;
+    }
+    return Response.json({ json: { recoveryGeneration: 1, result } });
+  });
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const render = (commentId: string) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Page commentId={commentId} />
+        </QueryClientProvider>,
+      ),
+    );
+  const saved = () => database.prepare("SELECT encoded FROM task_snapshot").get()?.encoded;
+  try {
+    await render("mention");
+    const signal = await started.promise;
+    await render("later");
+    await vi.waitFor(() => expect(saved()).toContain("Pay suppliers"));
+    const earlier = { ...result, task: { ...result.task, title: "Earlier title" } };
+    await act(async () => {
+      read.resolve(Response.json({ json: { recoveryGeneration: 1, result: earlier } }));
+    });
+    expect(saved()).toContain("Pay suppliers");
+    expect(signal.aborted).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
+});
 
 it("opens at the mention, reads only the shown boundary and retries the same reply after a lost answer", async () => {
   const calls: unknown[] = [];

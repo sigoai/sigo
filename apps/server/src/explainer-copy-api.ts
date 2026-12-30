@@ -1,8 +1,8 @@
 import { findWorkspace } from "@sigo/workspaces/server";
 import { z } from "zod";
 
-import { readBoundedText } from "./cloud-api-support.ts";
 import type { SharingDeps } from "./explainer-shared-access.ts";
+import { readBoundedText } from "./request-body.ts";
 import type { WorkspaceExplainerEntry } from "./workspace-explainer-sharing.ts";
 
 const code = (status: number, value: string) => Response.json({ code: value }, { status });

@@ -195,9 +195,9 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await commandClick("mailto:plain");
     await expect.poll(() => client.externalUrls()).toEqual(["mailto:a@b.c", "mailto:plain@b.c"]);
 
-    // File Peek: Open in editor opens the file, Reveal in Finder selects it.
+    // File Peek: Open in default app opens the file, Reveal in Finder selects it.
     await commandClick("notes.txt");
-    await choose("file-peek-more-actions", "Open in editor");
+    await choose("file-peek-more-actions", "Open in default app");
     await expect.poll(localFileOpens).toEqual([[notes]]);
     await choose("file-peek-more-actions", "Reveal in Finder");
     await expect.poll(localFileOpens).toEqual([[notes], ["-R", notes]]);

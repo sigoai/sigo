@@ -149,6 +149,56 @@ test("only an attachment that a person has in front may ask the computer for app
   }
 });
 
+test("a failed approval cancellation remains retryable and concurrent callers share the result", async () => {
+  let rejectFirst!: (error: Error) => void;
+  const first = new Promise<void>((_, reject) => {
+    rejectFirst = reject;
+  });
+  const cancel = vi
+    .fn<() => Promise<void>>()
+    .mockReturnValueOnce(first)
+    .mockResolvedValue(undefined);
+  const attach = createChannelWorkerHost((_scope, _read, _mark, enrollment) => {
+    return async () => {
+      enrollment.pending({ code: "123456", expiresAt: Date.now() + 60_000 }, cancel);
+      throw new ChannelPendingTrust();
+    };
+  });
+  const { port1: client, port2: worker } = new MessageChannel();
+  attach(worker);
+  const id = crypto.randomUUID();
+  const results = new Map<string, boolean>();
+  let pending = false;
+  client.addEventListener("message", (event: MessageEvent<unknown>) => {
+    const parsed = channelPortOutputSchema.safeParse(event.data);
+    if (!parsed.success) return;
+    if (parsed.data.kind === "approval" && parsed.data.review) pending = true;
+    if (parsed.data.kind === "approval-canceled") results.set(parsed.data.request, parsed.data.ok);
+  });
+  client.start();
+  const request = () => {
+    const requestId = crypto.randomUUID();
+    client.postMessage({ kind: "cancel-approval", id, request: requestId }, []);
+    return requestId;
+  };
+  try {
+    client.postMessage({ kind: "attach", id, scope }, []);
+    await vi.waitFor(() => expect(pending).toBe(true));
+    const a = request();
+    const b = request();
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+    rejectFirst(new Error("Computer unavailable"));
+    await vi.waitFor(() => expect(results.size).toBe(2));
+    expect([results.get(a), results.get(b)]).toEqual([false, false]);
+    const retry = request();
+    await vi.waitFor(() => expect(results.get(retry)).toBe(true));
+    expect(cancel).toHaveBeenCalledTimes(2);
+  } finally {
+    client.close();
+    worker.close();
+  }
+});
+
 test("the shared subscriptions are named by the descriptors of their Protobuf methods", () => {
   expect(ENVIRONMENT_TOPIC).toBe(EnvironmentStreamService.method.streamEnvironment.path);
   expect(LAYOUTS_TOPIC).toBe(LayoutService.method.watchLayout.path);

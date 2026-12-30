@@ -243,6 +243,10 @@ export function createSyncOutboxStore(
   const retryPolicy = new DefaultRetryPolicy(Number.POSITIVE_INFINITY, options?.jitter ?? false);
   let lastCreatedAtMs = 0;
   let localEnqueueSeq = 0;
+  // A scan can take many IndexedDB requests. Count writes arriving during it
+  // together in the next scan, so none can observe a census from before its commit.
+  let counting: Promise<number> | undefined;
+  let nextCount: Promise<number> | undefined;
 
   return {
     async enqueue(input: SyncClientMutateInput): Promise<boolean> {
@@ -384,8 +388,19 @@ export function createSyncOutboxStore(
       await manager.clear();
     },
 
-    async count(): Promise<number> {
-      return (await this.list()).length;
+    count(): Promise<number> {
+      const scan = () => {
+        nextCount = undefined;
+        counting = this.list()
+          .then((entries) => entries.length)
+          .finally(() => {
+            counting = undefined;
+          });
+        return counting;
+      };
+      if (!counting) return scan();
+      nextCount ??= counting.then(scan, scan);
+      return nextCount;
     },
   };
 }

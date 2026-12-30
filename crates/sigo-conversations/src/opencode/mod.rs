@@ -141,6 +141,7 @@ fn find(
             path: path.clone(),
             read: transcript::permission,
         }),
+        plan: None,
         subagents: None,
         watch: vec![path.with_extension("db-wal"), path],
     }))

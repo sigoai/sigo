@@ -84,6 +84,9 @@ pub(crate) const JUDGE_TURN_KIND: &str = "judge";
 #[derive(Debug, Clone)]
 pub struct InsertQuietTurnInput {
     pub bot_id: BotId,
+    /// The Side conversation in which the turn runs. `None` is Main, where a wake-up and a
+    /// judgement always run.
+    pub side: Option<sigo_types::id::ConversationId>,
     pub turn_id: TurnId,
     pub operation_id: OperationId,
     pub kind: String,
@@ -296,6 +299,8 @@ pub enum UserTurnAdmission {
     Accepted(Box<InsertUserTurnOutcome>),
     Paused(String),
     Unavailable,
+    /// The ID that a first message named belongs to another Bot or to another kind of conversation.
+    WrongConversation,
     /// It names an Attachment that is not a staged one of its conversation.
     UnknownAttachment,
 }
@@ -316,10 +321,30 @@ pub struct RoutineContext {
     pub webhook_verified: Option<bool>,
 }
 
+/// The conversation that a message creates when it is the first one in it.
+#[derive(Debug, Clone)]
+pub enum OpenedConversation {
+    /// The private conversation of a Routine hit.
+    Routine(RoutineContext),
+    /// A Side conversation whose ID the client made. A message that is sent again finds the
+    /// conversation it created.
+    Side,
+}
+
+impl OpenedConversation {
+    pub(crate) fn routine(&self) -> Option<&RoutineContext> {
+        match self {
+            Self::Routine(context) => Some(context),
+            Self::Side => None,
+        }
+    }
+}
+
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
-    pub routine_context: Option<RoutineContext>,
+    /// Set when the message may be the first of its conversation.
+    pub opens: Option<OpenedConversation>,
     pub conversation_id: sigo_types::id::ConversationId,
     pub speaker: Option<String>,
     pub bot_id: BotId,
@@ -329,6 +354,8 @@ pub struct InsertUserTurnInput {
     pub source: crate::MessageSource,
     pub quote: Option<String>,
     pub attachments: MessageAttachments,
+    /// Main, when the Attachments may have been staged there for another conversation of the owner.
+    pub staged_in: Option<sigo_types::id::ConversationId>,
     pub prompt_text: String,
     pub tainted: bool,
     pub taint_source: Option<String>,
