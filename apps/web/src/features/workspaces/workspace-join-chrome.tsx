@@ -119,6 +119,8 @@ export function NoticeIcon({ tone = "active" }: { readonly tone?: "active" | "ac
 
 export function acceptFailureMessage(error: unknown): string {
   switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.larkVerificationRequired:
+      return "Verify your company in Lark to join as a Member.";
     case WORKSPACE_ERROR_CODES.invitationExpired:
       return "This invitation has expired.";
     case WORKSPACE_ERROR_CODES.invitationRevoked:
@@ -235,6 +237,7 @@ export interface WorkspaceJoinViewProps {
   readonly providers: readonly AccountProvider[];
   readonly providersPending: boolean;
   readonly actionPending: boolean;
+  readonly verification?: string;
   readonly actionError: string | undefined;
   readonly accessRequestPendingId?: string;
   readonly onJoin: () => void;

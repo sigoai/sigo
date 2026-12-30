@@ -3,6 +3,7 @@ import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { MAX_WORKSPACES_PER_OWNER, workspaceColorSchema } from "../contract.ts";
 import { serializeTransferDecisionPayload } from "../domain/account-notification-payload.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
+import { admissionProof } from "./lark-admission.ts";
 import { checkCanOwnWorkspace } from "./member-admission.ts";
 import type { MemberProfiles } from "./member-store.ts";
 import {
@@ -190,7 +191,7 @@ export async function acceptWorkspaceTransfer(
   // Demote the previous Owner before promoting the recipient so the partial unique index on `(workspace_id) WHERE role = 'owner'` holds at every step.
   const demoteOldOwner = db
     .update(workspaceMemberships)
-    .set({ role: "member" })
+    .set({ role: "member", ...admissionProof(db, workspaceId, fromAccountId).promotion(now) })
     .where(
       and(
         eq(workspaceMemberships.workspaceId, workspaceId),
@@ -202,7 +203,7 @@ export async function acceptWorkspaceTransfer(
 
   const promoteNewOwner = db
     .update(workspaceMemberships)
-    .set({ role: "owner" })
+    .set({ role: "owner", verifiedAt: null, verificationDeadline: null })
     .where(
       and(
         eq(workspaceMemberships.workspaceId, workspaceId),

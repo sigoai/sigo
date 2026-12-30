@@ -50,9 +50,10 @@ import {
   enableVerification,
   verificationReview,
   verificationAccess,
-  verificationTarget,
+  memberVerificationTarget,
   reconcileMember,
 } from "./lark-verification.ts";
+import { joinCompany, verificationTarget } from "./workspaces-api-lark-admission.ts";
 import { larkSignInTargets } from "./workspaces-api-lark-methods.ts";
 import { PREFLIGHT, rateLimitedResponse } from "./workspaces-api-shared.ts";
 
@@ -61,6 +62,7 @@ interface Context {
   url: URL;
   env: ApiEnv;
   accounts: AccountService;
+  workspaceEntitlement: import("@sigo/workspaces/server").WorkspaceEntitlement;
   config: AccountServiceConfig;
   db: Database;
 }
@@ -106,8 +108,11 @@ export async function handleLark(context: Context): Promise<Response | undefined
     return !!row;
   };
   const verified = async (target: string, accountId: string) => {
-    if (await verificationTarget(db, target, accountId))
+    if (await memberVerificationTarget(db, target, accountId)) {
       await reconcileMember(env, target, accountId, Date.now());
+    } else {
+      await joinCompany(env, db, target, accountId, context.workspaceEntitlement);
+    }
   };
   if (login) {
     if (request.method !== "POST") return unavailable();
@@ -182,7 +187,7 @@ export async function handleLark(context: Context): Promise<Response | undefined
       const account = await accounts.authenticateAppSession(request);
       if (!account) return cors.apply(request, unavailable());
       const { workspaceId, browser } = verification.data;
-      const connection = await verificationTarget(db, workspaceId, account);
+      const connection = await verificationTarget(db, workspaceId);
       const result =
         connection && (await startLarkLogin(db, config, workspaceId, connection, browser, account));
       return cors.apply(request, result ? json(result) : unavailable());
@@ -251,6 +256,18 @@ export async function handleLark(context: Context): Promise<Response | undefined
     if (request.method === "GET") {
       const review = await verificationReview(db, id.data);
       return cors.apply(request, review ? json(review) : unavailable());
+    }
+    if (request.method === "PATCH") {
+      const input = z
+        .strictObject({ autoJoin: z.boolean() })
+        .safeParse(await readJsonBody(request, 1024));
+      if (!input.success) return cors.apply(request, json({ error: "invalid_request" }, 400));
+      const saved = await env.WORKSPACE_GRANTS.getByName(id.data).verifyLark(id.data, {
+        owner,
+        autoJoin: input.data.autoJoin,
+      });
+      const review = saved && (await verificationReview(db, id.data));
+      return cors.apply(request, review ? json(review) : json({ error: "review_changed" }, 409));
     }
     if (request.method !== "PUT") return unavailable();
     const input = z

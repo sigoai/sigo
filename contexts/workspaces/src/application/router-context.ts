@@ -164,6 +164,8 @@ export function refusalError(
       return errors.TRANSFER_ALREADY_PENDING();
     case "transfer_not_pending":
       return errors.TRANSFER_NOT_PENDING();
+    case "lark_verification_required":
+      return errors.LARK_VERIFICATION_REQUIRED();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();

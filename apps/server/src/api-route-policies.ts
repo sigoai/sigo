@@ -81,7 +81,7 @@ export const API_ROUTE_POLICIES = {
         "GET /v1/lark/authorize": PUBLIC,
         "GET /v1/lark/access": APP_SESSION_OR_JWT,
         "PUT /v1/workspaces/:id/lark/address": APP_SESSION_OR_JWT,
-        "GET|PUT /v1/workspaces/:id/lark/verification": APP_SESSION_OR_JWT,
+        "GET|PUT|PATCH /v1/workspaces/:id/lark/verification": APP_SESSION_OR_JWT,
         "POST /v1/lark/login": PUBLIC,
         "POST /v1/lark/decision": PUBLIC,
         "GET /api/auth/callback/lark": PUBLIC,

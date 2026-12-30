@@ -9,6 +9,7 @@ import type { WorkspaceMembershipEffects } from "../application/workspace-member
 import type { AssignableWorkspaceRole } from "../contract.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import { roleRefusal } from "../domain/workspace-roles.ts";
+import { admissionProof } from "./lark-admission.ts";
 import { checkCanJoinWorkspace } from "./member-admission.ts";
 import { findWorkspaceMember, viewerRole, type MemberProfiles } from "./member-store.ts";
 import {
@@ -130,7 +131,13 @@ export async function setWorkspaceMemberRole(
   );
   const updateMembership = db
     .update(workspaceMemberships)
-    .set({ role: nextRole, paused: 0 })
+    .set({
+      role: nextRole,
+      paused: 0,
+      ...(nextRole === "member"
+        ? admissionProof(db, workspaceId, targetAccountId).promotion(write.now)
+        : { verifiedAt: null, verificationDeadline: null }),
+    })
     .where(
       and(
         eq(workspaceMemberships.workspaceId, workspaceId),

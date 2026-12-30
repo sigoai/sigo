@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createTestAccount, type TestAccount } from "./accounts.ts";
 import { createEnvironment, link, signedRequest } from "./environments.ts";
 import { fakeLark } from "./fake-lark.ts";
+import { certifyGrantChange } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { createMiniflareConnector, createMiniflareFetch } from "./workspace-tasks-helpers.ts";
 import { addWorkspaceMember, seedWorkspaces } from "./workspaces.ts";
@@ -69,14 +70,14 @@ async function sweep(time: number) {
   return worker.scheduled({ cron: "*/5 * * * *", scheduledTime: new Date(time) });
 }
 
-async function prepareVerification(member: TestAccount, token?: string) {
+async function prepareVerification(member: TestAccount, token?: string, address?: string) {
   const browser = "a".repeat(43);
   lark.setUser("ou_member");
   const login = await request(
     member,
     "/v1/lark/login",
     "POST",
-    token ? { token, browser } : { workspaceId: id, browser },
+    token ? { token, browser } : address ? { address, browser } : { workspaceId: id, browser },
   );
   expect(login.status).toBe(200);
   const callback = await authorize(login);
@@ -279,4 +280,196 @@ test("A verification racing the deadline leaves access restored after both finis
   expect(await (await request(owner, verification)).json()).toMatchObject({
     members: [{ accountId: member.accountId, status: "verified" }],
   });
+});
+
+test("A Member Invite link requires Lark verification before admission", async () => {
+  const { owner, colleague } = await verifiedWorkspace();
+  const invite = await request(owner, path + "/invite-link", "PUT", { enabled: true });
+  const { token } = z.object({ token: z.string() }).parse(await invite.json());
+  const join = () => request(colleague, "/v1/workspaces/invite-link/join", "POST", { token });
+  expect((await join()).status).toBe(403);
+  expect((await request(colleague, path)).status).toBe(404);
+  expect((await verify(colleague, token)).status).toBe(200);
+  expect((await join()).status).toBe(200);
+  expect((await request(colleague, path)).status).toBe(200);
+  expect(await (await request(owner, verification)).json()).toMatchObject({
+    members: [{ accountId: colleague.accountId, status: "verified" }],
+  });
+});
+
+async function verifiedWorkspace() {
+  await start();
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const colleague = await createTestAccount(db);
+  await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
+  await connect(owner, id);
+  expect(
+    (await request(owner, path + "/lark/address", "PUT", { address: "payments" })).status,
+  ).toBe(200);
+  const review = await request(owner, verification, "PUT", { pending: [] });
+  expect(review.status).toBe(200);
+  return { owner, colleague, review };
+}
+
+async function verifyAddress(colleague: TestAccount) {
+  const decide = await prepareVerification(colleague, undefined, "payments");
+  return decide();
+}
+
+test("A blocked Member invitation stays pending, and a Guest invitation needs no Lark proof", async () => {
+  const { owner, colleague } = await verifiedWorkspace();
+  const guest = await createTestAccount(await service.d1());
+  const invite = async (person: TestAccount, role: "member" | "guest") => {
+    const created = await request(owner, path + "/invitations", "POST", {
+      emails: [person.email],
+      role,
+    });
+    const { results } = z
+      .object({ results: z.array(z.object({ invitation: z.object({ id: z.string() }) })) })
+      .parse(await created.json());
+    return () =>
+      request(person, "/v1/workspaces/invitations/accept", "POST", {
+        invitationId: results[0]?.invitation.id,
+      });
+  };
+  const accept = await invite(colleague, "member");
+  expect((await accept()).status).toBe(403);
+  const acceptGuest = await invite(guest, "guest");
+  expect(await (await acceptGuest()).json()).toMatchObject({ workspace: { role: "guest" } });
+  expect((await verifyAddress(colleague)).status).toBe(200);
+  expect(await (await accept()).json()).toMatchObject({ workspace: { role: "member" } });
+});
+
+test("A verified colleague without an invitation requests access by default and joins after approval", async () => {
+  const { owner, colleague, review } = await verifiedWorkspace();
+  const ask = () =>
+    request(colleague, "/v1/workspaces/access-requests", "POST", {
+      target: { kind: "workspace", workspaceId: id },
+    });
+  expect((await ask()).status).toBe(403);
+  expect(await review.json()).toMatchObject({ autoJoin: false });
+  expect((await verify(colleague)).status).toBe(200);
+  expect((await request(colleague, path)).status).toBe(404);
+  const result = await ask();
+  expect(result.status).toBe(201);
+  const access = z.object({ id: z.string() }).parse(await result.json());
+  expect(
+    (
+      await request(owner, path + "/access-requests/" + access.id + "/approve", "POST", {
+        role: "member",
+      })
+    ).status,
+  ).toBe(200);
+  expect((await request(colleague, path)).status).toBe(200);
+  expect(await (await request(colleague, "/v1/lark/access")).json()).toEqual({ workspaces: [] });
+});
+
+test.each(["promotion", "transfer"])(
+  "A %s gives the new Member a full week even after the original deadline",
+  async (change) => {
+    await start();
+    const db = await service.d1();
+    const owner = await createTestAccount(db);
+    const other = await createTestAccount(db);
+    await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
+    await addWorkspaceMember(db, id, other, { role: change === "transfer" ? "member" : "guest" });
+    await connect(owner, id);
+    const transfer = async (from: TestAccount, to: TestAccount) => {
+      expect(
+        (await request(from, path + "/transfer", "POST", { toAccountId: to.accountId })).status,
+      ).toBe(201);
+      expect((await request(to, path + "/transfer/accept", "POST", {})).status).toBe(200);
+    };
+    // The person who connected the app has already verified. Transfer first to
+    // exercise an Owner who inherited the Workspace without signing in to Lark.
+    if (change === "transfer") await transfer(owner, other);
+    const enabled = await request(change === "transfer" ? other : owner, verification, "PUT", {
+      pending: [],
+    });
+    const old = z.object({ deadline: z.int() }).parse(await enabled.json());
+    const startTime = Date.now();
+    const promote = async () => {
+      if (change === "transfer") {
+        await transfer(other, owner);
+        return;
+      }
+      const response = await request(owner, path + "/members/" + other.accountId + "/role", "PUT", {
+        role: "member",
+      });
+      expect(response.status).toBe(200);
+    };
+    await promote();
+    const member = other;
+    const currentOwner = owner;
+    const access = await request(member, "/v1/lark/access");
+    const { workspaces } = z
+      .object({ workspaces: z.tuple([z.object({ deadline: z.int() })]) })
+      .parse(await access.json());
+    const deadline = workspaces[0].deadline;
+    expect(deadline).toBeGreaterThan(old.deadline);
+    expect(deadline).toBeGreaterThanOrEqual(startTime + 7 * 86400000);
+    expect(deadline).toBeLessThanOrEqual(Date.now() + 7 * 86400000);
+    await sweep(deadline - 1);
+    expect((await request(member, path)).status).toBe(200);
+    await sweep(deadline);
+    expect((await request(member, path)).status).toBe(404);
+    expect((await request(currentOwner, path)).status).toBe(200);
+    expect((await verify(member)).status).toBe(200);
+    expect((await request(member, path)).status).toBe(200);
+  },
+);
+
+test("Only an Owner can enable automatic joining, and removal requires a fresh invitation or approval", async () => {
+  const { owner, colleague } = await verifiedWorkspace();
+  const toggle = (account: TestAccount, autoJoin: boolean) =>
+    request(account, verification, "PATCH", { autoJoin });
+  expect((await toggle(colleague, true)).status).toBe(404);
+  expect(await (await toggle(owner, true)).json()).toMatchObject({ autoJoin: true });
+  expect((await verifyAddress(colleague)).status).toBe(200);
+  expect(await (await request(colleague, path)).json()).toMatchObject({ role: "member" });
+  expect(
+    (await request(owner, path + "/members/" + colleague.accountId, "DELETE", {})).status,
+  ).toBe(200);
+  const browser = "b".repeat(43);
+  expect(
+    (
+      await authorize(
+        await request(colleague, "/v1/lark/login", "POST", { address: "payments", browser }),
+      )
+    ).status,
+  ).toBe(302);
+  expect((await request(colleague, path)).status).toBe(404);
+  const ask = await request(colleague, "/v1/workspaces/access-requests", "POST", {
+    target: { kind: "workspace", workspaceId: id },
+  });
+  const access = z.object({ id: z.string() }).parse(await ask.json());
+  expect(
+    (
+      await request(owner, path + "/access-requests/" + access.id + "/approve", "POST", {
+        role: "member",
+      })
+    ).status,
+  ).toBe(200);
+  expect((await request(colleague, path)).status).toBe(200);
+  expect(await (await toggle(owner, false)).json()).toMatchObject({ autoJoin: false });
+});
+
+test("Automatic joining respects the 200-person cap and leaves sign-in available", async () => {
+  const { owner, colleague } = await verifiedWorkspace();
+  const db = await service.d1();
+  await certifyGrantChange(db, id, () =>
+    db.batch([
+      db
+        .prepare(`WITH RECURSIVE numbers(n) AS
+    (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < 199)
+    INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, via)
+    SELECT ?, 'guest-' || n, 'guest', ?, 'link' FROM numbers`)
+        .bind(id, Date.now()),
+    ]),
+  );
+  expect((await request(owner, verification, "PATCH", { autoJoin: true })).status).toBe(200);
+  expect((await verifyAddress(colleague)).status).toBe(200);
+  expect((await request(colleague, path)).status).toBe(404);
+  expect(await (await request(owner, path)).json()).toMatchObject({ memberCount: 200 });
 });

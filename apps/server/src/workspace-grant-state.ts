@@ -91,9 +91,9 @@ export async function readGrants(binding: D1Database, id: string) {
     members: roster.map(({ accountId, role, paused, verifiedAt, deadline }) => ({
       accountId,
       role,
-      ...(paused && { paused: true as const }),
-      ...(verifiedAt != null && { verifiedAt }),
-      ...(deadline != null && { deadline }),
+      paused: paused ? (true as const) : undefined,
+      verifiedAt: verifiedAt ?? undefined,
+      deadline: deadline ?? undefined,
     })),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
@@ -257,12 +257,19 @@ export function validChange(
   )
     return false;
   if (JSON.stringify(next.verification) !== JSON.stringify(before.verification)) return false;
-  if (
-    next.members.some(
-      (m) => m.verifiedAt !== before.members.find((b) => b.accountId === m.accountId)?.verifiedAt,
-    )
-  )
-    return false;
+  for (const member of next.members) {
+    const previous = before.members.find((m) => m.accountId === member.accountId);
+    if (!previous) {
+      const proofRequired = member.role === "member" && !!before.verification;
+      if (proofRequired !== (member.verifiedAt != null) || member.deadline != null) return false;
+    } else if (previous.role !== member.role) {
+      if (member.role === "member" && before.verification) {
+        if ((member.verifiedAt == null) === (member.deadline == null)) return false;
+      } else if (member.verifiedAt != null || member.deadline != null) return false;
+    } else if (previous.verifiedAt !== member.verifiedAt || previous.deadline !== member.deadline) {
+      return false;
+    }
+  }
   const paused = new Set(before.members.filter((m) => m.paused).map((m) => m.accountId));
   if (operation === "pauseMember" || operation === "resumeMember") {
     if (
@@ -317,6 +324,13 @@ export function validChange(
     const request = before.pending.find((r) => r.id === id);
     if (request) expected.set(request.accountId, role);
   }
+  if (
+    operation === "joinWithLark" &&
+    actor &&
+    before.verification?.autoJoin &&
+    !expected.has(actor)
+  )
+    expected.set(actor, "member");
   if (operation === "joinByInviteLink" && actor && before.link?.enabled && !expected.has(actor))
     expected.set(actor, before.link.role);
   if (operation === "acceptInvitation" && actor && !expected.has(actor)) {

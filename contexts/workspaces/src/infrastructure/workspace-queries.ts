@@ -18,6 +18,7 @@ import { workspaceKeyAliases, workspaceMemberships, workspaces } from "./schema.
 // refusal rules every versioned write starts with.
 
 export type WorkspacesDatabase = DrizzleD1Database<Record<string, unknown>> & {
+  larkProof?: (workspaceId: string, accountId: string) => SQL<boolean>;
   verifiedRoster?: (
     id: string,
   ) => Promise<import("../application/workspace-store-port.ts").WorkspaceRosterSnapshot | null>;
