@@ -1,6 +1,5 @@
 import type { BotPushTarget } from "@sigo/notifications/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { expect, it, vi } from "vitest";
 
 import {

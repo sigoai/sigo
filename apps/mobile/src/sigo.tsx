@@ -177,7 +177,21 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     if (nextSignedIn) join.resumeAfterSignIn();
   }
 
-  function openPush(push: PushInbox) {
+  async function openPush(push: PushInbox) {
+    const computer = push.bot?.environmentId ?? push.environmentId;
+    // It can belong to an account that is not in use now (decision 0243).
+    const owner =
+      computer === undefined
+        ? undefined
+        : await parkedOwner(push.service, computer).catch(() => undefined);
+    if (owner) {
+      try {
+        await switchTo({ service: push.service, next: owner });
+      } catch {
+        Alert.alert(`Could not switch to ${owner.name}`, "Choose the account in Settings.");
+        return;
+      }
+    }
     openMobilePush(push, {
       service,
       accountCache,

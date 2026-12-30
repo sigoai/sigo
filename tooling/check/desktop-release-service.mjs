@@ -6,6 +6,7 @@
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+import { clientRelease } from "./client-release.mjs";
 import { environmentProtocolAt } from "./environment-protocol.mjs";
 import { git } from "./git.mjs";
 import { serves, syncContractRangeAt } from "./sync-contract-range.mjs";
@@ -34,6 +35,12 @@ export function assertServiceReady(cwd, { desktop, service }) {
 
 /** What production serves when this Desktop can talk to it, else the commit of the Desktop itself. */
 export function webCandidate(cwd, { desktop, service }) {
+  const commit = git(cwd, ["rev-parse", `${desktop}^{commit}`]);
+  const client = clientRelease(cwd, commit);
+  if (client) {
+    if (client.service !== service) throw new Error("The approved Service changed");
+    return commit;
+  }
   return environmentProtocolAt(cwd, service) <= environmentProtocolAt(cwd, desktop)
     ? service
     : git(cwd, ["rev-parse", `${desktop}^{commit}`]).trim();

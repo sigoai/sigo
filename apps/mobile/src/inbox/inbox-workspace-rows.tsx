@@ -20,7 +20,6 @@ import {
   workspaceColorToTileTone,
   workspaceInboxStyles as styles,
 } from "./inbox-workspace-styles.ts";
-import { RowShape } from "./terminal-row.tsx";
 
 export interface WorkspaceInboxHandlers {
   readonly now: number;

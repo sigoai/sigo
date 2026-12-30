@@ -1,5 +1,7 @@
 import { execFileSync } from "node:child_process";
 
+import { clientRelease } from "../../../../tooling/check/client-release.mjs";
+
 export const repository = "sigoai/sigo";
 export const prefix = "desktop-v";
 export const stableVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
@@ -109,7 +111,8 @@ export function nextPatch(version) {
 
 /** The CI and macOS checks that a commit needs before it is released. */
 export function commitChecks(commit, api = githubApi) {
-  const filters = `branch=main&head_sha=${commit}`;
+  const branch = clientRelease(process.cwd(), commit)?.branch ?? "main";
+  const filters = `branch=${branch}&head_sha=${commit}`;
   const ci = workflowRuns(api, "ci.yml", `${filters}&event=push`);
   const gate = ci
     .flatMap((run) => jobsFor(api, run))
@@ -128,7 +131,8 @@ export function candidate(commit, api = githubApi) {
   const checks = commitChecks(commit, api);
   if (checks.state !== "ready") return checks;
 
-  const filters = `branch=main&head_sha=${commit}`;
+  const branch = clientRelease(process.cwd(), commit)?.branch ?? "main";
+  const filters = `branch=${branch}&head_sha=${commit}`;
   const previews = workflowRuns(
     api,
     "desktop-nsh-package.yml",

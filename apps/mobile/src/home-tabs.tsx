@@ -301,9 +301,7 @@ export function HomeTabs({
           tab={tab}
           onTab={onTab}
           counts={{
-            inbox:
-              accountInboxView(inboxes, { kind: "all" }).attention +
-              workspaceItems.length,
+            inbox: accountInboxView(inboxes, { kind: "all" }).attention + workspaceItems.length,
             bots: botsThatWait(accountBots.entries),
           }}
           pages={{

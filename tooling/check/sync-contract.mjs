@@ -13,9 +13,10 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { clientRelease } from "./client-release.mjs";
 import { latestDesktopTag } from "./environment-protocol.mjs";
 import { diffSyncContracts, sortKeys } from "./sync-contract-diff.mjs";
-import { syncContractRangeAt } from "./sync-contract-range.mjs";
+import { publishedMobileBuilds, syncContractRangeAt } from "./sync-contract-range.mjs";
 import { checkSyncSteps } from "./sync-contract-steps.mjs";
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -40,7 +41,9 @@ function git(cwd, ...args) {
 /** Contract files on the branch point with main, so a rewritten or deleted file cannot hide a break. */
 export function readMergeBaseContracts(cwd) {
   const contracts = new Map();
-  for (const ref of ["origin/main", "main"]) {
+  const head = git(cwd, "rev-parse", "HEAD");
+  const client = head && clientRelease(cwd, head);
+  for (const ref of client ? [client.service] : ["origin/main", "main"]) {
     const base = git(cwd, "merge-base", ref, "HEAD")?.trim();
     if (!base) continue;
     const files = git(cwd, "ls-tree", "--name-only", base, `${CONTRACT_DIR}/`) ?? "";
@@ -168,6 +171,7 @@ async function main() {
       steps,
       contractOf: (version) =>
         JSON.parse(readFileSync(path.join(REPO_ROOT, CONTRACT_DIR, `v${version}.json`), "utf8")),
+      mobile: publishedMobileBuilds(REPO_ROOT),
       desktop: {
         version: tag.slice("desktop-v".length),
         contract: syncContractRangeAt(REPO_ROOT, tag).version,
