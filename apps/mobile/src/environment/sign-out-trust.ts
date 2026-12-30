@@ -28,9 +28,18 @@ export interface EndedTrust {
   deleteKeys(): Promise<void>;
 }
 
-/** Deletes this phone's device keys of a Service, `known` ones even when the record does not name them. */
-export async function forgetDevices(origin: string, known: readonly string[]): Promise<void> {
-  const held = [...new Set([...known, ...(await deviceKeyEnvironments(origin))])];
+/**
+ * Deletes this phone's device keys of a Service, `known` ones even when the record does not name them. `kept` belong to
+ * accounts that stay signed in.
+ */
+export async function forgetDevices(
+  origin: string,
+  known: readonly string[],
+  kept: readonly string[],
+): Promise<void> {
+  const held = [...new Set([...known, ...(await deviceKeyEnvironments(origin))])].filter(
+    (id) => !kept.includes(id),
+  );
   await Promise.all(held.map((id) => deleteDevice(deviceScope(origin, id))));
   // The next key is a new device: a refusal recorded for the old one does not apply to it.
   await Promise.all(
@@ -64,10 +73,14 @@ async function endTrustOn(service: URL, environmentId: string, signal: AbortSign
   }
 }
 
-/** `known` is the last computer list on screen: it names computers when the session has expired. */
+/**
+ * `known` is the last computer list on screen: it names computers when the session has expired. `kept` are the computers
+ * of accounts that stay signed in.
+ */
 export async function endMobileTrust(
   service: URL,
   known: readonly AccountComputer[],
+  kept: readonly string[],
 ): Promise<EndedTrust> {
   const { origin } = service;
   // Without a session no computer can be reached.
@@ -85,13 +98,13 @@ export async function endMobileTrust(
   // named ones adds keys that are older than the record.
   const loaded = await Promise.all(named.map(({ id }) => loadDevice(deviceScope(origin, id))));
   const computers = named.filter((_, index) => loaded[index]);
-  const held = await deviceKeyEnvironments(origin);
+  const held = (await deviceKeyEnvironments(origin)).filter((id) => !kept.includes(id));
   return {
     unreached: listed
       ? await endTrustOnComputers(computers, (id, signal) => endTrustOn(service, id, signal))
       : held.length > computers.length
         ? ["your computers"]
         : computers.map(({ name }) => name),
-    deleteKeys: () => forgetDevices(origin, held),
+    deleteKeys: () => forgetDevices(origin, held, kept),
   };
 }

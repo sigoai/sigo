@@ -111,7 +111,6 @@ export function useSpaceMenu({
   return {
     item: {
       kind: "menu",
-      glass: false,
       icon: "ellipsis-horizontal",
       accessibilityLabel: `More for ${name}`,
       actions,

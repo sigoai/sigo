@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 
 const OFFICIAL = new URL("https://api.sigo.sh");
 vi.mock("react-native", () => ({
+  Pressable: "Pressable",
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: "Text",
   View: "View",
@@ -19,7 +20,7 @@ vi.mock("./service-choice.ts", () => ({
 
 import { ServiceSwitch } from "./service-switch.tsx";
 
-it("says when the chosen server could not be saved, from the form and from Switch back", async () => {
+it("says when the chosen server could not be saved, from the form and for Sigo's own", async () => {
   const onChange = vi.fn(() => false);
   const root = createRoot({ textComponentTypes: ["Text", "Button", "FieldError"] });
   act(() =>
@@ -29,14 +30,16 @@ it("says when the chosen server could not be saved, from the form and from Switc
   );
   const button = (label: string) =>
     root.container.queryAll((node) => node.type === "Button" && node.props.children === label)[0];
+  const quiet = (id: string) =>
+    root.container.queryAll((node) => node.type === "Pressable" && node.props.testID === id)[0];
   const problem = () => root.container.queryAll((node) => node.type === "FieldError")[0]?.props;
   const copy = "Could not save this server on the phone. Try again.";
 
-  act(() => button("Switch back to official")?.props.onPress());
+  act(() => quiet("service-switch")?.props.onPress());
+  act(() => quiet("service-official")?.props.onPress());
   expect(onChange).toHaveBeenCalledWith(OFFICIAL);
   expect(problem()?.children).toBe(copy);
 
-  act(() => button("Change server")?.props.onPress());
   act(() =>
     root.container
       .queryAll((node) => node.type === "Field")[0]

@@ -11,7 +11,7 @@ import { IconButton, PillTabs, Segmented } from "../../ui/index.ts";
 import { chatEntries } from "./entries/chat.tsx";
 import { botFeatureEntries } from "./entries/feature-bots.tsx";
 import { settingsFeatureEntries } from "./entries/feature-settings.tsx";
-import { spacesSheetGalleryEntry } from "./entries/feature-spaces.tsx";
+import { placesGalleryEntry } from "./entries/feature-spaces.tsx";
 import { infraEntries } from "./entries/infra.tsx";
 import { patternFeedbackEntries } from "./entries/patterns-feedback.tsx";
 import { patternNavigationEntries } from "./entries/patterns-navigation.tsx";
@@ -36,7 +36,7 @@ export const GALLERY_GROUPS: readonly GalleryGroup[] = [
   {
     key: "bots",
     label: "Bots · Models",
-    entries: [...botFeatureEntries, spacesSheetGalleryEntry],
+    entries: [...botFeatureEntries, placesGalleryEntry],
   },
   { key: "settings", label: "Settings", entries: settingsFeatureEntries },
   { key: "infra", label: "Infra", entries: infraEntries },

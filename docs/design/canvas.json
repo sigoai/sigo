@@ -160,7 +160,7 @@
     },
     "IOSSpaces.dc.html": {
       "h": 844,
-      "title": "iOS · Choose a Space",
+      "title": "iOS · Side menu",
       "w": 390,
       "x": 1880,
       "y": 1260
@@ -174,7 +174,7 @@
     },
     "IOSStateEmpty.dc.html": {
       "h": 844,
-      "title": "State · Welcome and sign-in",
+      "title": "iOS · Sign in",
       "w": 390,
       "x": 1880,
       "y": 2464
@@ -1301,6 +1301,13 @@
       "w": 390,
       "x": 8930,
       "y": 1260
+    },
+    "IOSAccounts.dc.html": {
+      "h": 844,
+      "title": "iOS · Accounts",
+      "w": 390,
+      "x": 9400,
+      "y": 1260
     }
   },
   "createdOnFiles": {
@@ -1406,6 +1413,7 @@
     "IOSSpaces.dc.html",
     "IOSSearch.dc.html",
     "IOSSettings.dc.html",
+    "IOSAccounts.dc.html",
     "IOSAddProvider.dc.html",
     "IOSModels.dc.html",
     "IOSPair.dc.html",

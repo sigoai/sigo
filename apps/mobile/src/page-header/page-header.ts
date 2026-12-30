@@ -10,7 +10,9 @@
 // - Android: the same items render as JS buttons / ChoiceSheet menus inside the Material 3 top app bar
 //   (`ScreenStackHeaderLeft/RightView`), and `scrolled` switches the bar to its elevated state.
 import type { ReactNode } from "react";
+import type { ImageSourcePropType } from "react-native";
 
+import menu from "../../assets/menu.png";
 import type { IconName } from "../ui/foundation/iconName.ts";
 
 interface PageHeaderItemBase {
@@ -33,6 +35,10 @@ export interface PageHeaderButton extends PageHeaderItemBase {
   readonly onPress: () => void;
   /** `done` renders the bold confirm style (e.g. Settings sheet `Done`). Defaults to `plain`. */
   readonly variant?: "plain" | "done";
+  /** iOS: a drawing of our own in the place of `icon`, where the system has no such symbol. */
+  readonly image?: ImageSourcePropType;
+  /** iOS 26+: a red dot at its edge, when something behind the button needs the person. */
+  readonly waits?: boolean;
 }
 
 /** One row of a header menu. */
@@ -139,13 +145,19 @@ export function backItem(back: BackAction, testID?: string): PageHeaderButton {
   };
 }
 
-/** Trailing Settings gear of the root tab pages (Inbox, Spaces) that opens the Settings sheet. */
-export function settingsHeaderItem(onPress: () => void, testID: string): PageHeaderButton {
+/** The button at the top left of the first pages of the phone. It opens the side menu (board IOSSpaces). */
+export function menuHeaderItem(
+  onPress: () => void,
+  testID: string,
+  waits = false,
+): PageHeaderButton {
   return {
     kind: "button",
-    icon: "settings-outline",
-    accessibilityLabel: "Settings",
+    icon: "menu",
+    image: menu,
+    accessibilityLabel: waits ? "Menu, something needs you in another Space" : "Menu",
     onPress,
     testID,
+    waits,
   };
 }

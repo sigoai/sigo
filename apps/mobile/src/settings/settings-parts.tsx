@@ -35,12 +35,12 @@ export function Group({
   readonly children: ReactNode;
 }) {
   const android = useAndroid();
-  const gap = label !== undefined ? "" : first ? "mt-1" : "mt-[22px]";
+  const gap = label !== undefined ? "" : first ? "mt-[4px]" : "mt-[14px]";
   return (
     <View>
       {label !== undefined && <GroupLabel>{label}</GroupLabel>}
       <View
-        className={`mx-4 overflow-hidden ${gap} ${android ? "rounded-[24px] bg-surface-card" : "rounded-[26px] bg-fill-faint"}`}
+        className={`mx-[16px] overflow-hidden ${gap} ${android ? "rounded-[24px] bg-surface-card" : "rounded-[26px] bg-fill-chip"}`}
       >
         {top}
         {/* Every row draws the line above it, and that of the first is cut off. */}
@@ -48,7 +48,9 @@ export function Group({
           <View style={styles.rows}>{children}</View>
         </View>
       </View>
-      {foot !== undefined && <Text className="px-8 pt-2 text-body text-fg-muted">{foot}</Text>}
+      {foot !== undefined && (
+        <Text className="px-[34px] pt-[8px] text-body text-fg-muted">{foot}</Text>
+      )}
     </View>
   );
 }
@@ -58,7 +60,7 @@ export function GroupLabel({ children }: { readonly children: string }) {
   return (
     <Text
       accessibilityRole="header"
-      className={`px-5 pb-2 text-body text-fg-muted ${android ? "pt-[18px] font-medium" : "pt-[22px] font-semibold"}`}
+      className={`px-[34px] pb-[8px] text-body text-fg-muted ${android ? "pt-[18px] font-medium" : "pt-[22px] font-semibold"}`}
     >
       {children}
     </Text>
@@ -78,10 +80,10 @@ export function RowFrame({
   // From the first accessibility size of iOS on, a value that has no room beside the name goes under it.
   const large = useWindowDimensions().fontScale > 1.5;
   return (
-    <View className="flex-row items-center gap-3.5 pl-4">
+    <View className="flex-row items-center gap-[14px] pl-[18px]">
       {leading}
       <View
-        className={`min-w-0 flex-1 flex-row items-center gap-2 border-line-overlay-divider pr-4 ${minHeight} ${large ? "flex-wrap" : ""}`}
+        className={`min-w-0 flex-1 flex-row items-center gap-[8px] border-line-overlay-divider pr-[16px] ${minHeight} ${large ? "flex-wrap" : ""}`}
         style={styles.line}
       >
         {children}
@@ -104,7 +106,7 @@ function RowText({
 }) {
   const large = useWindowDimensions().fontScale > 1.5;
   return (
-    <View className={`min-w-0 py-1.5 ${beside && large ? "grow" : "flex-1"}`}>
+    <View className={`min-w-0 py-[6px] ${beside && large ? "grow" : "flex-1"}`}>
       <Text className={`text-title ${tone}`}>{name}</Text>
       {under !== undefined && under !== "" && (
         <Text className="text-body text-fg-muted">{under}</Text>
@@ -180,34 +182,14 @@ export function Row({
   );
 }
 
-/** The signed-in person: opens the account, or says whose it is. */
-export function PersonRow({
-  name,
-  email,
-  onPress,
-}: {
-  readonly name: string;
-  readonly email: string;
-  readonly onPress?: (() => void) | undefined;
-}) {
-  const android = useAndroid();
-  const content = (
-    <RowFrame leading={<PersonMark name={name} size={44} />} minHeight="min-h-[74px]">
-      <PersonText name={name} email={email} />
-      {onPress && !android && <RowChevron />}
-    </RowFrame>
-  );
-  if (!onPress) return <View testID="settings-person">{content}</View>;
+/** Whose account it is. */
+export function PersonRow({ name, email }: { readonly name: string; readonly email: string }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Account, ${name}`}
-      onPress={onPress}
-      testID="settings-account"
-      className="active:opacity-60"
-    >
-      {content}
-    </Pressable>
+    <View testID="settings-person">
+      <RowFrame leading={<PersonMark name={name} size={48} />} minHeight="min-h-[80px]">
+        <PersonText name={name} email={email} />
+      </RowFrame>
+    </View>
   );
 }
 
@@ -258,7 +240,7 @@ export function PickRow<T extends string>({
     <RowFrame>
       <RowText name={name} beside />
       <Menu {...menu} accessibilityLabel={`${name}, ${chosen}`}>
-        <View className="min-h-[44px] flex-row items-center gap-2">
+        <View className="min-h-[44px] flex-row items-center gap-[8px]">
           <Text className="text-title text-fg-muted">{chosen}</Text>
           <Icon accessible={false} name="chevron-expand" size={14} color={colors.fgMuted} />
         </View>
@@ -286,19 +268,19 @@ export function ToggleRow({
   const colors = useThemeColors();
   return (
     <RowFrame {...(keys && { minHeight: "min-h-[78px]" })}>
-      <View className="min-w-0 flex-1 py-1.5">
+      <View className="min-w-0 flex-1 py-[6px]">
         <Text className="text-title text-fg">{name}</Text>
         {keys && (
           <View
             accessible={false}
             importantForAccessibility="no-hide-descendants"
             accessibilityElementsHidden
-            className="flex-row flex-wrap gap-1 pt-[7px]"
+            className="flex-row flex-wrap gap-[4px] pt-[7px]"
           >
             {keys.map((key) => (
               <View
                 key={key.id}
-                className="h-6 min-w-[24px] items-center justify-center rounded-[7px] bg-fill-strong px-1.5"
+                className="h-[24px] min-w-[24px] items-center justify-center rounded-[7px] bg-fill-strong px-[6px]"
               >
                 {key.arrows ? (
                   <Icon accessible={false} name="move" size={12} color={colors.fgMuted} />
@@ -344,7 +326,7 @@ export function Message({
 }) {
   const android = useAndroid();
   return (
-    <View className={card ? "gap-1 px-4 py-[18px]" : "gap-1 px-5 pt-3"} testID={testID}>
+    <View className={card ? "gap-[4px] p-[18px]" : "gap-[4px] px-[20px] pt-[12px]"} testID={testID}>
       <Text
         accessibilityRole="header"
         className={`text-title text-fg ${android ? "font-medium" : "font-semibold"}`}
@@ -356,7 +338,7 @@ export function Message({
         variant="primary"
         size="large"
         full
-        className={card ? "mt-3" : "mt-4"}
+        className={card ? "mt-[12px]" : "mt-[16px]"}
         onPress={onAction}
         testID={`${testID}-action`}
       >

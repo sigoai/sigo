@@ -15,7 +15,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- First run, step 3 of 4, and the way back in from Spaces. The camera is always dark. After a code is read the sheet says what will happen before it does (decision 0161); IOSStateApproval follows when the computer wants to approve new devices.
+<!-- First run, step 3 of 4, and the way to another computer from the side menu. The camera is always dark. After a code is read the sheet says what will happen before it does (decision 0161); IOSStateApproval follows when the computer wants to approve new devices.
      The code carries the service: it is named here only when it is not Sigo's own (rule W3) -->
 <main class="si-dark" aria-label="Scan the code" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <sc-if value="{{camera}}" hint-placeholder-val="{{ true }}">
@@ -55,7 +55,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // reuse: signed in with the same account, the usual case. switch: the code belongs to another account, so the phone would leave the one it has
+    // reuse: signed in with the same account, the usual case. switch: the code belongs to another account. The one in use stays signed in on this phone (decision 0243); when the other is not on it yet, signing in comes next
     const state = this.props.state ?? 'scan';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
@@ -74,7 +74,7 @@ class Component extends DCLogic {
     const sheet = {
       reuse: { title: 'Add MacBook Pro?', text: 'It is signed in as zio@example.com, like this phone.', note, action: 'Add computer' },
       signedOut: { title: 'Add MacBook Pro?', text: 'You sign in as zio@example.com first, the account it uses.', note, action: 'Sign in' },
-      switch: { title: 'Switch to zio@example.com?', text: 'MacBook Pro uses that account. This phone leaves zio@work.example and its computers.', note: '', action: 'Switch account' },
+      switch: { title: 'Switch to zio@example.com?', text: 'MacBook Pro uses that account. zio@work.example stays signed in on this phone.', note: '', action: 'Switch account' },
       connecting: { title: 'Add MacBook Pro?', text: 'It is signed in as zio@example.com, like this phone.', note, action: 'Adding…' },
       retry: { title: 'MacBook Pro did not answer', text: 'Check that it is awake and online. The code still works.', note: '', action: 'Try again' },
       expired: { title: 'This code has run out', text: 'A code works once and for five minutes. Press Get a new code on your computer.', note: '', action: 'Scan again' }

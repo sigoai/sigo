@@ -5,6 +5,7 @@ import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
+import type { AccountsActions } from "./account/accounts-sheet.tsx";
 import { agentKey } from "./account/computer-tree.ts";
 import { useComputers } from "./account/use-computers.ts";
 import { botsThatWait } from "./bots/bot-rows.ts";
@@ -21,12 +22,14 @@ import { useMobilePrewarm } from "./environment/use-mobile-prewarm.ts";
 import { HomeOverlays } from "./home-tabs-overlays.tsx";
 import { HomeTabsShell } from "./home-tabs-shell.tsx";
 import { accountInboxView, inboxEntryForReference } from "./inbox/inbox-view.ts";
+import { Places } from "./inbox/places.tsx";
 import { TerminalsScreen } from "./inbox/terminals-screen.tsx";
 import { terminalsSpaceStore } from "./inbox/terminals-space-store.ts";
 import { noConnectionNote } from "./inbox/terminals-view.ts";
 import { useAccountInbox } from "./inbox/use-account-inbox.ts";
 import type { InboxVerification } from "./inbox/use-inbox-verification.ts";
 import { useNow } from "./inbox/use-now.ts";
+import { useTerminals } from "./inbox/use-terminals.ts";
 import { useLiveActivitySync } from "./live-activity.ts";
 import { useAccountPushSync } from "./push-notifications.ts";
 import { useSearchItems } from "./search/use-search-items.ts";
@@ -35,7 +38,7 @@ import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import { rememberOpened } from "./storage/preferences-storage.ts";
 import { TasksScreen } from "./tasks/tasks-screen.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
-import { useSheet, type HomeTabKey } from "./ui/index.ts";
+import { useSheet, type HomeTabKey, type SideMenuMethods } from "./ui/index.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
 
@@ -63,6 +66,7 @@ export function HomeTabs({
   openBot,
   openChanges,
   account,
+  accounts,
   onSignOut,
   onDeleteAccount,
   onExpired,
@@ -96,6 +100,7 @@ export function HomeTabs({
   /** The changed files of a Space, read through one of its terminals. */
   openChanges: (reference: TerminalReference, title: string) => void;
   account: { name: string; email: string };
+  accounts: AccountsActions;
   onSignOut?: (() => void) | undefined;
   onDeleteAccount?: (() => Promise<void>) | undefined;
   onExpired: () => void;
@@ -113,6 +118,7 @@ export function HomeTabs({
   } = useComputers(service, onExpired);
   useLiveActivitySync(service);
   useAccountPushSync(service);
+  const places = useRef<SideMenuMethods>(null);
   const { chosen, front } = useStore(terminalsSpaceStore, (state) => state);
   const foregroundComputer =
     currentEnvironmentId ??
@@ -174,6 +180,7 @@ export function HomeTabs({
   /** What was written for a new agent. It stays when its sheet is closed. */
   const [words, setWords] = useState("");
   const compose = useSheet();
+  const accountsSheet = useSheet<() => void>();
   const seen = useRef<string>(undefined);
   const entry = viewed && inboxEntryForReference(inboxes, viewed);
   const completion = entry?.group === "done" ? viewedTurnKey(entry) : undefined;
@@ -205,6 +212,7 @@ export function HomeTabs({
 
   function goToTerminal(reference: TerminalReference, title?: string, place?: TerminalPlace) {
     rememberOpened(agentKey(reference));
+    places.current?.close();
     openTerminal(reference, title, place);
   }
   function goToBot(ref: SelectedBotRef) {
@@ -225,83 +233,125 @@ export function HomeTabs({
     showTerminals: () => onTab("inbox"),
     openSettings: setSettings,
   });
+  const computersState = {
+    loaded: computers !== undefined,
+    failed: computersFailed,
+    onRetry: refreshComputers,
+    accountName: account.name,
+    onConfirmDevice: () => setSettings("device"),
+  };
+  const terminals = useTerminals({
+    inboxes,
+    computers: own,
+    computersState,
+    people: workspaceItems,
+    notifications: workspaceNotifications,
+    readAt,
+    now,
+  });
+  function retryComputer(id: string) {
+    refreshComputers();
+    retry(id);
+    accountBots.refresh();
+    refetchContainers();
+  }
+  const openPlaces = () => places.current?.open();
+  const onMenu = split ? undefined : openPlaces;
   // Android has Search in the bar of each page; iOS has it beside the tabs.
   const onSearch = Platform.OS === "android" ? () => setSearchOpen(true) : undefined;
 
   return (
     <View style={styles.fill}>
-      <HomeTabsShell
+      <Places
+        ref={places}
+        service={service}
         split={split}
-        tab={tab}
-        onTab={onTab}
-        counts={{
-          inbox: accountInboxView(inboxes, { kind: "all" }).attention + workspaceItems.length,
-          bots: botsThatWait(accountBots.entries),
+        locked={tab === "search"}
+        narrows={tab === "inbox"}
+        computers={own}
+        terminals={terminals}
+        loading={!computersState.loaded && !computersState.failed}
+        live={inboxActive}
+        networkEpoch={networkEpoch}
+        accountName={account.name}
+        onRetry={(id) => {
+          if (id !== undefined) return retryComputer(id);
+          refreshComputers();
+          for (const { computer } of inboxes) retryComputer(computer.id);
         }}
-        pages={{
-          inbox: (
-            <TerminalsScreen
-              key={JSON.stringify(verification ?? null)}
-              service={service}
-              inboxes={inboxes}
-              feed={feed}
-              live={inboxActive}
-              computers={computers?.environments}
-              computersState={{
-                loaded: computers !== undefined,
-                failed: computersFailed,
-                onRetry: refreshComputers,
-                accountName: account.name,
-                onConfirmDevice: () => setSettings("device"),
-              }}
-              readAt={readAt}
-              foreground={foregroundComputer}
-              networkEpoch={networkEpoch}
-              selected={selected}
-              onRetry={(id) => {
-                refreshComputers();
-                retry(id);
-                accountBots.refresh();
-                refetchContainers();
-              }}
-              initialVerification={verification}
-              openTerminal={goToTerminal}
-              onOpenChanges={openChanges}
-              onNew={() => void compose.present()}
-              onSettings={() => setSettings("open")}
-              onSearch={onSearch}
-              workspaceItems={workspaceItems}
-              workspaceNotifications={workspaceNotifications}
-              workspaceHandlers={workspaceHandlers}
-            />
-          ),
-          bots: (
-            <BotsListScreen
-              entries={accountBots.entries}
-              now={now}
-              status={accountBots.status}
-              stale={still ? noConnectionNote(readAt || null, now) : undefined}
-              selected={selectedBot}
-              onRetry={accountBots.retry}
-              onOpenBot={goToBot}
-              onNewBot={() => setNewBotOpen(true)}
-              onSeePlans={() => setSettings("plan")}
-              onSearch={onSearch}
-            />
-          ),
-          tasks: <TasksScreen onSearch={onSearch} />,
-        }}
-        search={{
-          items: searchItems,
-          away: own.filter(({ online }) => !online).map(({ name }) => name),
-          onStart: (asked) => {
-            setWords(asked);
-            void compose.present();
-          },
-        }}
-        searchOpen={searchOpen}
-        onCloseSearch={() => setSearchOpen(false)}
-      />
+        onConfirmDevice={computersState.onConfirmDevice}
+        onSettings={() => setSettings("open")}
+        onAccounts={() =>
+          void accountsSheet.present().then((chosen) => {
+            if (chosen.status === "confirmed") chosen.value();
+          })
+        }
+        onPlace={() => onTab("inbox")}
+      >
+        <HomeTabsShell
+          split={split}
+          tab={tab}
+          onTab={onTab}
+          counts={{
+            inbox: accountInboxView(inboxes, { kind: "all" }).attention + workspaceItems.length,
+            bots: botsThatWait(accountBots.entries),
+          }}
+          pages={{
+            inbox: (
+              <TerminalsScreen
+                key={JSON.stringify(verification ?? null)}
+                service={service}
+                inboxes={inboxes}
+                feed={feed}
+                live={inboxActive}
+                computers={computers?.environments}
+                computersState={computersState}
+                terminals={terminals}
+                foreground={foregroundComputer}
+                networkEpoch={networkEpoch}
+                selected={selected}
+                onRetry={retryComputer}
+                initialVerification={verification}
+                openTerminal={goToTerminal}
+                onOpenChanges={openChanges}
+                onNew={() => void compose.present()}
+                onPlaces={openPlaces}
+                split={split}
+                onSearch={onSearch}
+                workspaceItems={workspaceItems}
+                workspaceNotifications={workspaceNotifications}
+                workspaceHandlers={workspaceHandlers}
+              />
+            ),
+            bots: (
+              <BotsListScreen
+                entries={accountBots.entries}
+                now={now}
+                status={accountBots.status}
+                stale={still ? noConnectionNote(readAt || null, now) : undefined}
+                selected={selectedBot}
+                onRetry={accountBots.retry}
+                onOpenBot={goToBot}
+                onNewBot={() => setNewBotOpen(true)}
+                onSeePlans={() => setSettings("plan")}
+                onSearch={onSearch}
+                onMenu={onMenu}
+              />
+            ),
+            tasks: <TasksScreen onSearch={onSearch} onMenu={onMenu} />,
+          }}
+          search={{
+            items: searchItems,
+            away: own.filter(({ online }) => !online).map(({ name }) => name),
+            onStart: (asked) => {
+              setWords(asked);
+              void compose.present();
+            },
+          }}
+          searchOpen={searchOpen}
+          onCloseSearch={() => setSearchOpen(false)}
+        />
+      </Places>
       <HomeOverlays
         accountBots={accountBots}
         newBot={{
@@ -321,6 +371,7 @@ export function HomeTabs({
           offline: still,
           onStarted: goToTerminal,
         }}
+        accounts={{ ...accounts, controller: accountsSheet, service }}
         settingsPage={settings}
         settings={{
           service,
@@ -330,6 +381,7 @@ export function HomeTabs({
           split,
           onDone: () => setSettings(undefined),
           onOpenTerminal: goToTerminal,
+          accounts,
           onSignOut,
           onDeleteAccount,
         }}

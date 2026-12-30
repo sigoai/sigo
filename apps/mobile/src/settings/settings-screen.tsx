@@ -2,6 +2,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Alert, Platform } from "react-native";
 
+import { AccountsSheet, type AccountsActions } from "../account/accounts-sheet.tsx";
 import { DeviceConfirmScreen } from "../account/device-confirm.tsx";
 import { SpacesScrollContext } from "../account/spaces-scroll.tsx";
 import type { Computer } from "../account/use-computers.ts";
@@ -27,9 +28,9 @@ export interface SettingsScreenProps {
   readonly computers: readonly Computer[] | undefined;
   readonly inboxes: readonly ComputerInbox[];
   readonly onDone: () => void;
-  /** Where the account is kept when neither `onSignOut` nor `onDeleteAccount` is given. */
-  readonly onOpenAccount?: (() => void) | undefined;
   readonly onOpenTerminal?: ((reference: TerminalReference, title?: string) => void) | undefined;
+  /** The other accounts on this phone, and what can be done with them. */
+  readonly accounts: AccountsActions;
   readonly onSignOut?: (() => void) | undefined;
   readonly onDeleteAccount?: (() => Promise<void>) | undefined;
   /** The list stands beside what is open (from 740 wide). On iOS, Settings is then the window of Desktop. */
@@ -65,7 +66,13 @@ export function SettingsScreen({
     after?.();
   }
   return (
-    <SettingsContent {...props} android={android} onPage={setPage} onLeave={leave}>
+    <SettingsContent
+      {...props}
+      android={android}
+      window={!android}
+      onPage={setPage}
+      onLeave={leave}
+    >
       {(render) => (
         <Frame account={props.account} page={page} onPage={setPage} onClose={() => leave()}>
           {render}
@@ -107,7 +114,7 @@ function PhoneSettings({
     else sheet.cancel();
   }
   return (
-    <SettingsContent {...props} android={false} onPage={onPage} onLeave={leave}>
+    <SettingsContent {...props} android={false} window={false} onPage={onPage} onLeave={leave}>
       {(render) => (
         <SettingsSheet controller={sheet} page={page} onPage={onPage} onClose={() => leave()}>
           {render}
@@ -123,16 +130,18 @@ function SettingsContent({
   account,
   computers,
   inboxes,
-  onOpenAccount,
+  accounts,
   onOpenTerminal,
   onSignOut,
   onDeleteAccount,
   android,
+  window,
   onPage,
   onLeave,
   children,
 }: ContentProps & {
   readonly android: boolean;
+  readonly window: boolean;
   readonly onPage: (page: SettingsPage) => void;
   readonly onLeave: (after?: () => void) => void;
   readonly children: (render: (page: SettingsPage) => ReactNode) => ReactNode;
@@ -143,27 +152,62 @@ function SettingsContent({
   const [canDictate] = useState(systemDictationAvailable);
   const device = android ? "phone" : Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
-  function open(page: SettingsPage) {
-    if (page === "account" && !onSignOut && !onDeleteAccount && onOpenAccount)
-      onLeave(onOpenAccount);
-    else onPage(page);
+  const accountsSheet = useSheet<() => void>();
+  async function switchAccount() {
+    const outcome = await accountsSheet.present();
+    if (outcome.status === "confirmed") onLeave(outcome.value);
   }
+  function askSignOut(signOut: () => void) {
+    const next = accounts.others[0];
+    Alert.alert(
+      `Sign out of ${account.name}?`,
+      next ? `You go on as ${next.name}.` : "Your agents keep running on your computers.",
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Sign out", style: "destructive", onPress: () => onLeave(signOut) },
+      ],
+    );
+  }
+  const leaveActions = {
+    onSwitch: () => void switchAccount(),
+    ...(onSignOut && { onSignOut: () => askSignOut(onSignOut) }),
+  };
+
+  // It stands inside the page that opens it, so it comes over that page and not in its place.
+  const accountsView = <AccountsSheet controller={accountsSheet} service={service} {...accounts} />;
 
   function render(page: SettingsPage) {
     const back = () => onPage(parentPage(page) ?? "open");
     switch (page) {
       case "open":
-        return <OpenPage account={account} onOpen={open} />;
+        return (
+          <>
+            <OpenPage
+              service={service}
+              account={account}
+              usage={cloud.usage}
+              usageFailed={cloud.isError}
+              permission={permission}
+              onOpen={onPage}
+              {...leaveActions}
+            />
+            {accountsView}
+          </>
+        );
       case "account":
         return (
-          <AccountPage
-            service={service}
-            account={account}
-            usage={cloud.usage}
-            onOpen={open}
-            onSignOut={onSignOut && (() => onLeave(onSignOut))}
-            onDelete={onDeleteAccount}
-          />
+          <>
+            <AccountPage
+              service={service}
+              account={account}
+              usage={cloud.usage}
+              window={window}
+              onOpen={onPage}
+              onDelete={onDeleteAccount}
+              {...leaveActions}
+            />
+            {window && accountsView}
+          </>
         );
       case "plan":
         return (

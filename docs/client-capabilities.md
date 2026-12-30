@@ -24,6 +24,7 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 | Spaces, tabs, and splits editing     | Yes, wide window | No split editing  | Yes               | A phone shows one terminal at a time.                                                                                                                         |
 | Files rail and file Peek             | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
 | Scratch, terminal Peek               | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
+| Several accounts that stay signed in | No               | Yes, one in use   | No                | A phone goes between home and work ([decision 0243](./design/decisions/0243-the-phones-side-menu-and-several-accounts.md)).                                   |
 | Local use without an account         | No               | No                | Yes               | Only Desktop runs beside the local Host daemon.                                                                                                               |
 | Push notifications                   | Not planned      | Yes               | Local notices     | Mobile owns push delivery.                                                                                                                                    |
 | Shortcuts such as Command-W          | Other keys       | Hardware keyboard | Yes               | A page cannot safely claim keys the browser reserves.                                                                                                         |
@@ -32,12 +33,12 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 
 ## Bots
 
-A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). A question or a Guardrail of an agent that works for a Bot is answered in the Bot conversation on every client, and what the Bot answered itself can be corrected there. On `Home`, Mobile answers a question on its card and opens the conversation for a Guardrail. Of a computer that this client has not read since it started, Web and Mobile show no Local Tasks at all.
+A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). A question or a Guardrail of an agent that works for a Bot is answered in the Bot conversation on every client, and what the Bot answered itself can be corrected there. Mobile has no card for it elsewhere: `Bots` marks the Bot in red, and after an answer the row `Next` leads to a Bot that waits, once no agent does. Of a computer that this client has not read since it started, Web and Mobile show no Local Tasks at all.
 
 | Where it is shown          | Web                          | Mobile        | Desktop                      |
 | -------------------------- | ---------------------------- | ------------- | ---------------------------- |
 | In the Bot conversation    | Yes                          | Yes           | Yes, the Web page            |
-| Away from the conversation | Over the page, from `Agents` | On `Home`     | Over the page, from `Agents` |
+| Away from the conversation | Over the page, from `Agents` | No            | Over the page, from `Agents` |
 | From a notification        | No push                      | Opens it only | Opens it only                |
 
 While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.

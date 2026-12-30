@@ -10,7 +10,7 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 
 ## Structure
 
-- The bar: the switcher (`All Spaces` or the chosen Space) at the left, `+` at the right. With a Space chosen `…` stands before it; Android also has Search there.
+- The bar: a round button with two lines and the title (`All Spaces` or the chosen Space) at the left, `+` at the right. Both at the left open the side menu, and so does a swipe to the right ([design decision 0243](../../design/decisions/0243-the-phones-side-menu-and-several-accounts.md)). A wide screen has no round button, and a chevron after the title. With a Space chosen `…` stands before `+`; Android also has Search there.
 - Groups in the order of the desktop: `Needs you`, `Done`, `Working`, `Idle`; with a Space chosen also `Other terminals`. A group is its name with a count, then its rows. An empty one is not drawn.
 - A row: the mark of the agent (26) with the red dot on its corner, the name with its Space, the time or the moving dots, and the newest sentence in up to two lines.
 - `PhoneTabs` at the bottom, and above it the notice with `Undo`.
@@ -55,7 +55,7 @@ The newest sentence: the question is in the Inbox entry; what runs or was said l
 
 - A row reads its name, its state, its Space, its sentence and its time.
 - The heading of a group that folds is a button with `aria-expanded`.
-- The switcher says when something waits in another Space.
+- The menu button says when something waits in another Space; on a wide screen the title does.
 - From the first accessibility text size on, the Space stands on a line of its own, the name may take two lines and the sentence five.
 
 ## Do not

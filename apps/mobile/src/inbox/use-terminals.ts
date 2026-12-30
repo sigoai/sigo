@@ -12,7 +12,13 @@ import type { InboxComputersState } from "./inbox-visibility.ts";
 import { accessNote, accountSpaces, spaceList, type AccountSpace } from "./space-list.ts";
 import type { ShellItem } from "./terminal-row.tsx";
 import { terminalsSpaceStore } from "./terminals-space-store.ts";
-import { outsideKey, reachOf, terminalsView, type Reach } from "./terminals-view.ts";
+import {
+  noConnectionNote,
+  outsideKey,
+  reachOf,
+  terminalsView,
+  type Reach,
+} from "./terminals-view.ts";
 
 export interface ChosenPlace {
   readonly key: string;
@@ -29,12 +35,15 @@ function shellItems(rows: readonly SpaceRow[]): ShellItem[] {
   );
 }
 
+export type Terminals = ReturnType<typeof useTerminals>;
+
 export function useTerminals({
   inboxes,
   computers,
   computersState,
   people,
   notifications,
+  readAt,
   now,
 }: {
   readonly inboxes: readonly ComputerInbox[];
@@ -42,6 +51,8 @@ export function useTerminals({
   readonly computersState: InboxComputersState;
   readonly people: readonly WorkspaceInboxItem[];
   readonly notifications: readonly AccountNotification[];
+  /** When the list of computers was last read; 0 when it never was. */
+  readonly readAt: number;
   readonly now: number;
 }) {
   const { chosen: wanted, front } = useStore(terminalsSpaceStore, (state) => state);
@@ -113,6 +124,13 @@ export function useTerminals({
   /** The computer whose way in takes the place of an empty list. */
   const closed = groups.filter(({ access, machine }) => access !== undefined && !machine);
   const locked = closed.find(({ computer }) => computer.id === front) ?? closed[0];
+  /** No computer has answered yet. */
+  const loading =
+    !hasRows &&
+    !chosen &&
+    !still &&
+    !locked &&
+    ((!computersState.loaded && !computersState.failed && inboxes.length === 0) || asking);
   return {
     view,
     groups,
@@ -122,20 +140,17 @@ export function useTerminals({
     approvals,
     shells,
     refused: account.refused.filter(({ computer }) => !accessNote(reads[computer.id]?.kind)),
-    locked: locked?.computer,
+    /** With nothing else to show, what this computer needs is the page itself. */
+    inPage: !hasRows && !loading && !still && !chosen ? locked?.computer : undefined,
     computers: account.computers,
     reachOf: reachable,
     still,
+    /** How old the page is while the phone has no connection. */
+    oldNote: still ? noConnectionNote(readAt || null, now) : undefined,
     /** Something that the chosen Space leaves out needs the person. */
     waitsElsewhere: chosen !== undefined && (waiting(all) > waiting(view) || others > 0),
     hasRows,
-    /** No computer has answered yet. */
-    loading:
-      !hasRows &&
-      !chosen &&
-      !still &&
-      !locked &&
-      ((!computersState.loaded && !computersState.failed && inboxes.length === 0) || asking),
+    loading,
     /** Every computer that has not answered is out of reach. */
     unreachable: inboxes.some((inbox) => !inbox.refused && reachOf(inbox) === "away"),
   };

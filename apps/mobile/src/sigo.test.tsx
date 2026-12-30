@@ -1,5 +1,5 @@
 import { act, createElement, useEffect, type ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import type { PageHeader } from "./page-header/page-header.ts";
 import { titleIn } from "./page-header/testing.ts";
@@ -25,7 +25,9 @@ interface MockState {
   urlListeners: ((event: { url: string }) => void)[];
   backHandlers: { handler: () => boolean; active: boolean }[];
   splitLayout: { split: false } | { split: true; sidebarWidth: number };
-  pushHandler: ((push: unknown) => void) | undefined;
+  pushHandler: ((push: unknown) => void | Promise<void>) | undefined;
+  owner: ((service: URL, environmentId: string) => Promise<object | undefined>) & Mock;
+  switchTo: ((to: object) => Promise<void>) & Mock;
   projectionChatAvailable: boolean;
   /** Terminal addresses a fresh directory lists for `core-1`; `undefined` while no directory is ready. */
   projectionAddresses: string[] | undefined;
@@ -50,6 +52,8 @@ const mocks = vi.hoisted((): MockState => ({
   backHandlers: [],
   splitLayout: { split: false },
   pushHandler: undefined,
+  owner: vi.fn(async () => undefined),
+  switchTo: vi.fn(async () => undefined),
   projectionChatAvailable: false,
   projectionAddresses: undefined,
   observerMounts: 0,
@@ -142,6 +146,10 @@ vi.mock("./split/use-split-layout.ts", () => ({
   useSplitLayout: () => mocks.splitLayout,
 }));
 
+vi.mock("./account/parked-accounts.ts", () => ({ parkedOwner: mocks.owner }));
+vi.mock("./account/switch-account.ts", () => ({
+  useSwitchAccount: () => ({ switchTo: mocks.switchTo, switching: false }),
+}));
 vi.mock("./account/use-service-choice.ts", () => ({
   useServiceChoice: () => ({
     service: SERVICE,
@@ -155,7 +163,7 @@ vi.mock("./app-signals.ts", () => ({
   useForeground: () => ({ active: true, resume: 0 }),
   useKeyboardVisible: () => false,
   useNetworkReconnect: () => ({ online: true, reconnectEpoch: 0 }),
-  usePushResponses: (_active: boolean, onPush: (push: unknown) => void) => {
+  usePushResponses: (_active: boolean, onPush: (push: unknown) => void | Promise<void>) => {
     mocks.pushHandler = onPush;
     return { pending: false, failed: false, dismiss: vi.fn() };
   },
@@ -703,7 +711,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => renderer.unmount());
   });
 
-  it("resets the detail stack on foreground terminal deep link or bot push without piling stale terminals", () => {
+  it("resets the detail stack on foreground terminal deep link or bot push without piling stale terminals", async () => {
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     act(() =>
@@ -733,7 +741,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
       expect(terminalObserver(renderer)).toBeDefined();
       expect(botChat(renderer)).toBeUndefined();
     });
-    act(() =>
+    await act(async () =>
       mocks.pushHandler?.({
         service: SERVICE,
         bot: { environmentId: "env-3", botId: "bot-9", botName: "Helper" },
@@ -745,6 +753,31 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(dispatchBack(mocks.backHandlers)).toBe(true);
     expect(botChat(renderer)).toBeUndefined();
     expect(accountHome(renderer).props.tab).toBe("bots");
+    act(() => renderer.unmount());
+  });
+
+  it("opens a notification of another account only once that account is in use", async () => {
+    const { renderer } = renderShell();
+    const work = { id: "work", name: "acme-zio" };
+    const push = {
+      service: SERVICE,
+      bot: { environmentId: "env-3", botId: "bot-9", botName: "Helper" },
+    };
+    mocks.owner.mockResolvedValue(work);
+    mocks.switchTo.mockRejectedValueOnce(new Error("The session of this account has ended."));
+    await act(async () => mocks.pushHandler?.(push));
+    expect(mocks.alert).toHaveBeenLastCalledWith(
+      "Could not switch to acme-zio",
+      "Choose the account in Settings.",
+    );
+    expect(botChat(renderer)).toBeUndefined();
+
+    mocks.switchTo.mockImplementationOnce(async () => expect(botChat(renderer)).toBeUndefined());
+    await act(async () => mocks.pushHandler?.(push));
+    expect(mocks.owner).toHaveBeenCalledWith(SERVICE, "env-3");
+    expect(mocks.switchTo).toHaveBeenLastCalledWith({ service: SERVICE, next: work });
+    expect(botChat(renderer)?.props.botId).toBe("bot-9");
+    mocks.owner.mockResolvedValue(undefined);
     act(() => renderer.unmount());
   });
 

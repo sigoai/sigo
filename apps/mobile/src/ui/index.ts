@@ -15,6 +15,7 @@ export { Card, type CardPadding, type CardRadius } from "./primitives/card/Card.
 export { Icon } from "./primitives/icon/Icon.tsx";
 export type { IconProps } from "./primitives/icon/iconProps.ts";
 export { ICON_SF_SYMBOLS, type IconName } from "./foundation/iconName.ts";
+export { GoogleMark } from "./primitives/google-mark/GoogleMark.tsx";
 export { Spinner, type SpinnerTone } from "./primitives/spinner/Spinner.tsx";
 export { Tag, type TagTone } from "./primitives/tag/Tag.tsx";
 export { Divider } from "./primitives/divider/Divider.tsx";
@@ -64,6 +65,7 @@ export {
 export { AgentMark } from "./primitives/agent-mark/AgentMark.tsx";
 export { EmptyArt } from "./primitives/empty-art/EmptyArt.tsx";
 export { TabLight } from "./primitives/tab-light/TabLight.tsx";
+export { useGroupedGround } from "./foundation/groupedGround.ts";
 export { PersonMark } from "./primitives/person-mark/PersonMark.tsx";
 export { SpaceMark } from "./primitives/space-mark/SpaceMark.tsx";
 export {
@@ -311,12 +313,7 @@ export {
   type ConfirmDestructiveRequest,
 } from "./infra/confirm-destructive/useConfirmDestructive.ts";
 export { ContentScrollAnchor } from "./infra/content-scroll-anchor/ContentScrollAnchor.tsx";
-export { DrawerEdgeHost } from "./infra/drawer-edge/DrawerEdgeHost.tsx";
-export type {
-  DrawerEdgeHostProps,
-  DrawerEdgePanEvent,
-  DrawerEdgePanState,
-} from "./infra/drawer-edge/drawerEdgeHostProps.ts";
+export { SideMenu, type SideMenuMethods } from "./infra/side-menu/SideMenu.tsx";
 export { Screen, type ScreenSurface } from "./infra/screen/Screen.tsx";
 
 // Infrastructure: virtualized list, swipe pager, swipe actions, pull-to-refresh, clipboard.

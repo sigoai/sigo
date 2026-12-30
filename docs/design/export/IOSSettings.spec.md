@@ -3,7 +3,7 @@
 # iOS · Settings (IOSSettings)
 
 - Source: [IOSSettings.dc.html](../IOSSettings.dc.html)
-- Source hash: `sha256:e72fc1177347b56c`
+- Source hash: `sha256:6d4b57e8a21aa84a`
 - Page title: Phone · Settings
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | open / account / plan / devices / notifications / notificationsOff / appearance / keyboard / models | "open" |
+| `state` | enum | open / signOut / signOutLast / account / accountServer / plan / devices / notifications / notificationsOff / appearance / keyboard / models | "open" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 | `fold` | data | — | — |
@@ -26,9 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models | ios | partial | 7 |
+| platform=ios, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models / signOut / signOutLast / accountServer | ios | partial | 8 |
 | platform=ios, state=devices | ios | not-started | 0 |
-| platform=android, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models | android | partial | 7 |
+| platform=android, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models / signOut / signOutLast / accountServer | android | partial | 8 |
 | platform=android, state=devices | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
@@ -51,6 +51,12 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=ios, state=keyboard | light | `IOSSettings/platform-ios__state-keyboard.light.png` |
 | platform=ios, state=models | dark | `IOSSettings/platform-ios__state-models.dark.png` |
 | platform=ios, state=models | light | `IOSSettings/platform-ios__state-models.light.png` |
+| platform=ios, state=signOut | dark | `IOSSettings/platform-ios__state-signOut.dark.png` |
+| platform=ios, state=signOut | light | `IOSSettings/platform-ios__state-signOut.light.png` |
+| platform=ios, state=signOutLast | dark | `IOSSettings/platform-ios__state-signOutLast.dark.png` |
+| platform=ios, state=signOutLast | light | `IOSSettings/platform-ios__state-signOutLast.light.png` |
+| platform=ios, state=accountServer | dark | `IOSSettings/platform-ios__state-accountServer.dark.png` |
+| platform=ios, state=accountServer | light | `IOSSettings/platform-ios__state-accountServer.light.png` |
 | platform=ios, state=devices | dark | `IOSSettings/platform-ios__state-devices.dark.png` |
 | platform=ios, state=devices | light | `IOSSettings/platform-ios__state-devices.light.png` |
 | platform=android, state=open | dark | `IOSSettings/platform-android__state-open.dark.png` |
@@ -69,19 +75,23 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=android, state=keyboard | light | `IOSSettings/platform-android__state-keyboard.light.png` |
 | platform=android, state=models | dark | `IOSSettings/platform-android__state-models.dark.png` |
 | platform=android, state=models | light | `IOSSettings/platform-android__state-models.light.png` |
+| platform=android, state=signOut | dark | `IOSSettings/platform-android__state-signOut.dark.png` |
+| platform=android, state=signOut | light | `IOSSettings/platform-android__state-signOut.light.png` |
+| platform=android, state=signOutLast | dark | `IOSSettings/platform-android__state-signOutLast.dark.png` |
+| platform=android, state=signOutLast | light | `IOSSettings/platform-android__state-signOutLast.light.png` |
+| platform=android, state=accountServer | dark | `IOSSettings/platform-android__state-accountServer.dark.png` |
+| platform=android, state=accountServer | light | `IOSSettings/platform-android__state-accountServer.light.png` |
 | platform=android, state=devices | dark | `IOSSettings/platform-android__state-devices.dark.png` |
 | platform=android, state=devices | light | `IOSSettings/platform-android__state-devices.light.png` |
 
 ## Shared components
 
 - **PhoneTerminals** (theme={{theme}}, platform=ios, state=open)
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=person, letter=Z, quiet=false, size=44)
 - **IOSModels** (theme={{theme}}, platform={{platform}}, view=connected, bare=true)
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=person, letter=Z, quiet=false, size=44)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-key-active`, `--fill-primary`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-on`, `--fill-switch-thumb`, `--line`, `--line-overlay-divider`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-grouped`, `--surface-modal`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-key-active`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-on`, `--fill-switch-thumb`, `--line`, `--line-glass`, `--line-overlay-divider`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-grouped`, `--surface-modal`, `--surface-terminal`
 
 ## Structure
 
@@ -95,7 +105,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - nav aria-label=“Settings”
       - h1 “Settings”
       - button aria-label=“Account, zio-314” aria-current=“{{accountOn}}” type=“button”
-        - component **MarkIcon**
+        - “Z”
         - “zio-314”
         - “zio@example.com”
       - each `{{pages}}` as `p`
@@ -106,10 +116,12 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{ios}}`
     - if `{{phone}}`
     - header
+      - if `{{first}}`
       - if `{{back}}`
         - button aria-label=“Back to {{back}}” type=“button”
           - svg
-      - h2 “{{title}}”
+      - if `{{titled}}`
+        - h2 “{{title}}”
       - button aria-label=“Close” type=“button”
         - svg
   - if `{{android}}`
@@ -117,6 +129,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Back” type=“button”
         - svg
       - h1 “{{title}}”
+  - if `{{first}}`
+    - “Z”
+    - h2 “zio-314”
+    - p “zio@example.com”
+    - button aria-label=“Plan, Pro. 24 min of 1 h of cloud time used today” type=“button”
+      - “Pro”
+      - svg
+      - each `{{dots}}` as `d`
+      - “Cloud computer today”
+      - “24 min of 1 h”
   - each `{{groups}}` as `g`
     - section aria-label=“{{g.name}}”
       - if `{{g.label}}`
@@ -149,12 +171,9 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “Type here, or answer an agent”
         - each `{{g.rows}}` as `r`
           - if `{{r.person}}`
-            - button aria-label=“Account, zio-314” type=“button”
-              - component **MarkIcon**
-              - “zio-314”
-              - “zio@example.com”
-              - if `{{r.more}}`
-                - svg
+            - “Z”
+            - “zio-314”
+            - “zio@example.com”
           - if `{{r.go}}`
             - button type=“button”
               - if `{{r.icon}}`
@@ -183,6 +202,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p “{{g.foot}}”
   - if `{{version}}`
     - p “Sigo 0.2.0”
+- if `{{leaving}}`
+  - section role=“alertdialog” aria-modal=“true”
+    - h2 “Sign out of zio-314?”
+    - p “{{leaving}}”
+    - button type=“button” “Cancel”
+    - button type=“button” “Sign out”
 
 ## Copy
 
@@ -190,12 +215,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Settings”
 - “Account, zio-314”
+- “Z”
 - “zio-314”
 - “zio@example.com”
 - “Sigo 0.2.0”
 - “Back to {{back}}”
 - “Close”
 - “Back”
+- “Plan, Pro. 24 min of 1 h of cloud time used today”
+- “Pro”
+- “Cloud computer today”
+- “24 min of 1 h”
 - “Theme”
 - “Terminal preview”
 - “➜”
@@ -210,9 +240,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Type here, or answer an agent”
 - “13”
 - “Size”
+- “Sign out of zio-314?”
+- “Cancel”
+- “Sign out”
 
 ### Script (default data and state-switched copy)
 
+- “M12 12.5a4 4 0 1 0 0-8 4 4 0 1 0 0 8zM4.5 20.5c.9-3.8 3.7-5.5 7.5-5.5s6.6 1.7 7.5 5.5”
+- “M7 4 3.5 7.5 7 11M3.5 7.5H17M17 13l3.5 3.5L17 20M20.5 16.5H7”
+- “M10 4H6.5A2.5 2.5 0 0 0 4 6.5v11A2.5 2.5 0 0 0 6.5 20H10M15.5 8l4 4-4 4M19.5 12H10”
 - “M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0”
 - “M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41”
 - “M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z”
@@ -227,14 +263,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Appearance”
 - “Keyboard”
 - “Models”
-- “Account”
 - “Pages”
+- “Account”
+- “On”
+- “System”
+- “Leave”
+- “Switch account…”
+- “Sign out”
 - “You”
 - “Plan”
 - “Pro”
 - “Devices”
-- “Leave”
-- “Sign out”
+- “Confirm computer sign-in”
+- “Server”
+- “Delete”
 - “Delete account…”
 - “$96 a year, renews December 23, 2027”
 - “Compare plans”
@@ -284,8 +326,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dictation”
 - “On this iPhone”
 - “On this phone”
-- “System”
 - “Light”
 - “Dark”
+- “You go on as acme-zio.”
+- “Your agents keep running on your computers.”
 - “Settings”
 - “px 0 0 -”

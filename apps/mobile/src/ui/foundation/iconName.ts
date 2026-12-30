@@ -87,6 +87,7 @@ export const ICON_SF_SYMBOLS = {
   "lock-closed-outline": "lock",
   "logo-bitcoin": "bitcoinsign",
   "megaphone-outline": "megaphone",
+  menu: "line.3.horizontal",
   mic: "mic.fill",
   "mic-outline": "mic",
   "moon-outline": "moon",

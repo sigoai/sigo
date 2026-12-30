@@ -1,20 +1,22 @@
 // The first page (board PhoneTerminals, decision 0234): every agent on every computer, in the order of what it waits
-// for. The name in the bar opens the Spaces; with one of them in front, the page is that Space.
+// for. The menu beside its name has the Spaces; with one of them in front, the page is that Space.
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
 import { useState } from "react";
+import { Platform } from "react-native";
 
 import { ComputerAccessBody } from "../account/computer-access-body.tsx";
 import { NoComputerGuide } from "../account/no-computer-guide.tsx";
 import type { Computer } from "../account/use-computers.ts";
 import { DevRelayTiming } from "../environment/relay-timing.tsx";
-import type { PageHeaderItem } from "../page-header/page-header.ts";
+import { menuHeaderItem, type PageHeaderItem } from "../page-header/page-header.ts";
 import { PageScroll } from "../page-header/page-scroll.tsx";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
-import { Sheet, TitleSwitcher, useSheet, useSheetWith } from "../ui/index.ts";
+import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
+import { Sheet, TitleSwitcher, useSheetWith } from "../ui/index.ts";
 import type { AccountInboxFeed, ComputerInbox } from "./account-inbox-feed.ts";
 import { ComputerFeeds } from "./computer-feeds.tsx";
 import { EntryMenu, type EntryMenuChoice } from "./entry-menu.tsx";
@@ -22,7 +24,6 @@ import type { InboxComputersState } from "./inbox-visibility.ts";
 import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
 import { NotifyOffer } from "./notify-offer.tsx";
 import { PersonSheetBody } from "./person-sheet.tsx";
-import { PlaceSheets } from "./place-sheets.tsx";
 import { QuickReply } from "./quick-reply.tsx";
 import { useSpaceMenu } from "./space-menu.tsx";
 import type { TerminalRowContext } from "./terminal-row.tsx";
@@ -30,12 +31,12 @@ import { TerminalsGroups } from "./terminals-groups.tsx";
 import { Blank, Loading, Note } from "./terminals-notes.tsx";
 import { DeviceRequests, Notices } from "./terminals-notices.tsx";
 import { chooseSpace, showComputer } from "./terminals-space-store.ts";
-import { noConnectionNote, outsideKey } from "./terminals-view.ts";
+import { outsideKey } from "./terminals-view.ts";
 import { useInboxActions } from "./use-inbox-actions.ts";
 import { useInboxVerificationState } from "./use-inbox-verification-state.ts";
 import type { InboxVerification } from "./use-inbox-verification.ts";
 import { useNow } from "./use-now.ts";
-import { useTerminals } from "./use-terminals.ts";
+import type { Terminals } from "./use-terminals.ts";
 
 const ALL_SPACES = "All Spaces";
 const NONE: readonly never[] = [];
@@ -43,6 +44,7 @@ const NONE: readonly never[] = [];
 export interface TerminalsScreenProps {
   readonly service: URL;
   readonly inboxes: readonly ComputerInbox[];
+  readonly terminals: Terminals;
   readonly feed: AccountInboxFeed;
   /** The page is on the screen: only then it follows what waits. */
   readonly live: boolean;
@@ -61,12 +63,13 @@ export interface TerminalsScreenProps {
   readonly workspaceHandlers?: WorkspaceInboxHandlers | undefined;
   readonly computers: readonly Computer[] | undefined;
   readonly computersState: InboxComputersState;
-  /** When the list of computers was last read; 0 when it never was. */
-  readonly readAt: number;
   /** The computer that the phone may ask for access. */
   readonly foreground: string | undefined;
   readonly networkEpoch: number;
-  readonly onSettings: () => void;
+  /** Opens the list of places: the side menu of the phone, or the panel under the title on a wide screen. */
+  readonly onPlaces: () => void;
+  /** The list stands beside what is open, on a wide screen. */
+  readonly split: boolean;
   /** Starts something new: the `+` in the bar. */
   readonly onNew: () => void;
   readonly onOpenChanges: (reference: TerminalReference, title: string) => void;
@@ -77,18 +80,19 @@ export interface TerminalsScreenProps {
 export function TerminalsScreen({
   service,
   inboxes,
+  terminals,
   feed,
   live,
   computers: account = NONE,
   computersState,
-  readAt,
   foreground,
   networkEpoch,
   onRetry,
   initialVerification,
   openTerminal,
   onOpenChanges,
-  onSettings,
+  onPlaces,
+  split,
   onNew,
   onSearch,
   selected,
@@ -102,7 +106,6 @@ export function TerminalsScreen({
   const [markFailed, setMarkFailed] = useState(false);
   const menu = useSheetWith<InboxEntry, EntryMenuChoice>();
   const person = useSheetWith<WorkspaceInboxItem>();
-  const spaceSheet = useSheet<() => void>();
   const { verification, replying, setReplying } = useInboxVerificationState({
     service,
     inboxes,
@@ -110,15 +113,7 @@ export function TerminalsScreen({
     initialVerification,
     openTerminal,
   });
-  const terminals = useTerminals({
-    inboxes,
-    computers: account,
-    computersState,
-    people: workspaceItems,
-    notifications: workspaceNotifications,
-    now,
-  });
-  const { view, chosen, computers, still, hasRows, loading, locked, reachOf } = terminals;
+  const { view, chosen, computers, still, hasRows, loading, inPage, oldNote, reachOf } = terminals;
   const showSpaceOf = (entry: InboxEntry) => {
     const { environmentId } = entry.reference;
     chooseSpace(terminals.spaceOf(entry)?.key ?? outsideKey(environmentId), environmentId);
@@ -173,9 +168,6 @@ export function TerminalsScreen({
     noComputer && !computersState.failed && accountName !== undefined && onConfirmDevice
       ? { name: accountName, onConfirmDevice }
       : undefined;
-  // With nothing else to show, what the computer needs is the page itself.
-  const inPage = !hasRows && !loading && !still && !guide && !chosen ? locked : undefined;
-  const oldNote = still ? noConnectionNote(readAt || null, now) : undefined;
   const awaySpace = chosen && !still && reachOf(chosen.environmentId) === "away";
 
   function empty() {
@@ -218,22 +210,23 @@ export function TerminalsScreen({
     return <Blank art title="Nothing is running" text="Say what to do, and an agent starts." />;
   }
 
+  const elsewhere = terminals.waitsElsewhere;
+  // The menu button carries the dot, where the system can draw one.
+  const dotOnMenu = !split && supportsLiquidGlass(Platform);
   const switcher = (
     <TitleSwitcher
       title={place}
       accessibilityLabel={[
         place,
-        terminals.waitsElsewhere && "something needs you in another Space",
+        // The menu button says it on a phone.
+        split && elsewhere && "something needs you in another Space",
         "choose a Space",
       ]
         .filter(Boolean)
         .join(", ")}
-      waits={terminals.waitsElsewhere}
-      onPress={() =>
-        void spaceSheet
-          .present()
-          .then((outcome) => outcome.status === "confirmed" && outcome.value())
-      }
+      waits={elsewhere && !dotOnMenu}
+      chevron={split}
+      onPress={onPlaces}
       testID="terminals-switcher"
     />
   );
@@ -245,7 +238,6 @@ export function TerminalsScreen({
             icon: "search",
             accessibilityLabel: "Search",
             testID: "terminals-search",
-            glass: false,
             onPress: onSearch,
           } as const,
         ]
@@ -256,7 +248,6 @@ export function TerminalsScreen({
       icon: "add",
       accessibilityLabel: "New",
       testID: "terminals-new",
-      glass: false,
       onPress: onNew,
     },
   ];
@@ -264,6 +255,7 @@ export function TerminalsScreen({
     <PageStack
       header={{
         title: "",
+        ...(!split && { left: [menuHeaderItem(onPlaces, "terminals-menu", elsewhere)] }),
         ...(android ? { titleView: switcher } : { leadingView: switcher }),
         right,
         scrolled,
@@ -337,22 +329,6 @@ export function TerminalsScreen({
         entry={menu.subject}
         onMark={mark}
         onShowInComputers={showSpaceOf}
-      />
-      <PlaceSheets
-        service={service}
-        spaces={spaceSheet}
-        computers={account}
-        groups={terminals.groups}
-        chosen={chosen}
-        loading={!computersState.loaded && !computersState.failed}
-        note={oldNote}
-        live={live}
-        networkEpoch={networkEpoch}
-        accountName={accountName ?? ""}
-        inPage={inPage?.id}
-        onRetry={(id) => (id === undefined ? retryAll() : onRetry(id))}
-        onConfirmDevice={() => onConfirmDevice?.()}
-        onSettings={onSettings}
       />
       {spaceMenu.sheet}
       <Sheet controller={person.controller} testID="person-sheet">

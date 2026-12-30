@@ -1,7 +1,7 @@
 // Base swipe-action row for lists: swiping left reveals equal-width right action buttons (icon + label, tone background);
 // `leadingActions` mirrors this for swiping right. Pressing an action closes the row before invoking its callback.
 // Swiping is only a shortcut: the same actions must remain reachable elsewhere so screen-reader users do not depend on gestures.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text } from "react-native";
 import ReanimatedSwipeable, {
   type SwipeableMethods,
@@ -11,10 +11,14 @@ import Animated, { useAnimatedStyle, type SharedValue } from "react-native-reani
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import type { IconName } from "../../foundation/iconName.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { useSideMenuHold } from "../side-menu/sideMenuHold.ts";
 
 const ACTION_WIDTH = 75;
 /** Words without an icon need more room for two short lines. */
 const WORDS_WIDTH = 88;
+/** Farther than any finger: a row with nothing on its left leaves the swipe to the right to the page. */
+const NEVER = 10_000;
+const STARTS_AT = 10;
 
 export interface SwipeAction<K extends string> {
   readonly key: K;
@@ -70,6 +74,12 @@ export function SwipeActions<K extends string>({
   readonly children: ReactNode;
 }) {
   const colors = useThemeColors();
+  const [aside, setAside] = useState(false);
+  const hold = useSideMenuHold();
+  const move = (next: boolean) => {
+    setAside(next);
+    hold(next);
+  };
   return (
     <ReanimatedSwipeable
       // A row that is open when its actions go away would stay aside, with nothing left to close it.
@@ -79,6 +89,9 @@ export function SwipeActions<K extends string>({
         childrenContainerStyle: { backgroundColor: colors.surfaceSidebar ?? colors.surfaceCanvas },
       })}
       friction={2}
+      dragOffsetFromLeft={aside || leadingActions.length > 0 ? STARTS_AT : NEVER}
+      onSwipeableWillOpen={() => move(true)}
+      onSwipeableWillClose={() => move(false)}
       rightThreshold={actionWidth(actions) / 2}
       leftThreshold={actionWidth(leadingActions) / 2}
       overshootRight={false}

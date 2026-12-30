@@ -1,6 +1,4 @@
 // Mobile detail page descriptors: first-frame native bars.
-import type { InboxEntry } from "@sigo/terminals/contract";
-
 import type { BotChatScreenProps } from "./bots/bot-chat-props.ts";
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
 import { useBotComputer } from "./bots/bot-computer.ts";
@@ -9,7 +7,7 @@ import { hiddenHeaderConfig } from "./page-header/native-header-config.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
 import { terminalPlaceSubtitle } from "./terminal-link.ts";
-import { useNextWaiting } from "./terminal-next.tsx";
+import { useNextWaiting, type NextUp } from "./terminal-next.tsx";
 
 export const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
 
@@ -46,10 +44,13 @@ export function BotDetailScreenHost({
   onNext,
   ...props
 }: Omit<BotChatScreenProps, "environmentName" | "online" | "next"> & {
-  readonly onNext: (entry: InboxEntry) => void;
+  readonly onNext: (next: NextUp) => void;
 }) {
   const computer = useBotComputer(props.service, props.environmentId);
-  const next = useNextWaiting(undefined, onNext);
+  const next = useNextWaiting(
+    { bot: { environmentId: props.environmentId, botId: props.botId } },
+    onNext,
+  );
   return (
     <BotChatScreen
       {...props}

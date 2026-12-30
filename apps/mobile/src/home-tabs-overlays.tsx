@@ -1,6 +1,7 @@
 // What lies over the tabs: Settings, and the sheets for something new.
 import type { ComponentProps } from "react";
 
+import { AccountsSheet } from "./account/accounts-sheet.tsx";
 import { NewBotModal } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
 import { ComposeSheet } from "./compose/compose-sheet.tsx";
@@ -20,6 +21,7 @@ export interface HomeOverlaysProps {
     readonly openBot: (ref: { environmentId: string; botId: string }) => void;
   };
   readonly compose: ComponentProps<typeof ComposeSheet>;
+  readonly accounts: ComponentProps<typeof AccountsSheet>;
   /** The page that Settings opens with; undefined while it is closed. */
   readonly settingsPage: SettingsPage | undefined;
   readonly settings: Omit<ComponentProps<typeof SettingsScreen>, "initialPage">;
@@ -29,6 +31,7 @@ export function HomeOverlays({
   accountBots,
   newBot,
   compose,
+  accounts,
   settingsPage,
   settings,
 }: HomeOverlaysProps) {
@@ -54,6 +57,7 @@ export function HomeOverlays({
         }}
       />
       <ComposeSheet {...compose} />
+      <AccountsSheet {...accounts} />
       {settingsPage && (
         <SettingsScreen key={settingsPage} {...settings} initialPage={settingsPage} />
       )}

@@ -8,16 +8,17 @@ The one line of text in the bar of a first page of the phone: what the page show
 
 ## Structure
 
-- The name, 18/24 semibold, then a 16 px chevron, 6 px apart, in a line of 44 px. Android: 22/24 regular in a line of 48 px, as the title of its app bar.
+- The name, 18/24 semibold, then on a wide screen a 16 px chevron, 6 px apart, in a line of 44 px. Android: 22/24 regular in a line of 48 px, as the title of its app bar.
 - It stands in the system bar through `PageHeader.leadingView`, without glass behind it.
 
 ## Variants
 
+- Without `chevron`, on a phone: the round menu button beside it already says that there is more ([design decision 0243](../../../../../../docs/design/decisions/0243-the-phones-side-menu-and-several-accounts.md)). The red dot is on that button too.
 - Without `onPress` it is only the name of the page (`Bots`): no chevron, and `header` instead of `button`.
 
 ## States
 
-- `waits`: a 9 px red dot after the chevron, when something that is not on the page needs the person.
+- `waits`: a 9 px red dot after the chevron on a wide screen, when something that is not on the page needs the person.
 - Pressed: 60%.
 - A long name is cut at the end, 120 px before the other side of its column, so the buttons there keep their place.
 

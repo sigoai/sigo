@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:f87f7d88c08963b4`
+- Source hash: `sha256:cc762c99f95faacd`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -227,7 +227,7 @@ State screenshots (run `pnpm design:render PhoneTerminals` into `docs/design/exp
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-modal`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line-glass`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-modal`
 
 ## Structure
 
@@ -272,11 +272,16 @@ Only semantic elements, control flow (if / each) and component references are ke
   - h2 “{{blank.title}}”
   - p “{{blank.text}}”
 - header aria-label=“Terminals bar”
+  - if `{{phone}}`
+    - button aria-label=“{{menuLabel}}” type=“button”
+      - svg
+      - if `{{place.waits}}`
   - h1
     - button aria-label=“{{place.label}}” type=“button”
       - “{{place.name}}”
-      - svg
-      - if `{{place.waits}}`
+      - if `{{wide}}`
+        - svg
+      - if `{{place.dot}}`
   - each `{{buttons}}` as `b`
     - button aria-label=“{{b.label}}” type=“button”
       - svg
@@ -397,8 +402,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 5h.01M12 12h.01M12 19h.01”
 - “Search”
 - “M11 4.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM16 16l4 4”
-- “All Spaces”
+- “M4 9h16M4 15.500h10”
+- “M4 7h16M4 12h16M4 17h16”
+- “Spaces and Settings”
 - “, something needs you in another Space”
+- “All Spaces”
 - “, choose a Space”
 - “No connection. This is from 2 minutes ago.”
 - “Your computers have not answered yet. Sigo keeps trying.”

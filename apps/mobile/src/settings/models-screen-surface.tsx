@@ -117,7 +117,7 @@ export function ModelsScreenSurface({
               onFix={onFix}
             />
           ))}
-          <View className="px-4 pt-4">
+          <View className="px-[16px] pt-[16px]">
             <AddProvider computers={view.computers} onAddProvider={onAddProvider} />
           </View>
         </View>
@@ -128,7 +128,7 @@ export function ModelsScreenSurface({
 function useCard(): string {
   return useMobilePlatform() === "android"
     ? "overflow-hidden rounded-[24px] bg-surface-card"
-    : "overflow-hidden rounded-[26px] bg-fill-faint";
+    : "overflow-hidden rounded-[26px] bg-fill-chip";
 }
 
 function ComputerSection({
@@ -143,11 +143,11 @@ function ComputerSection({
   const card = useCard();
   const android = useMobilePlatform() === "android";
   return (
-    <View className="px-4" testID={`models-computer-${computer.environmentId}`}>
+    <View className="px-[16px]" testID={`models-computer-${computer.environmentId}`}>
       <Text
         accessibilityRole="header"
         numberOfLines={1}
-        className={`px-1 pb-2 text-body text-fg-muted ${first ? "pt-2" : "pt-[22px]"} ${android ? "font-medium" : "font-semibold"}`}
+        className={`px-[18px] pb-[8px] text-body text-fg-muted ${first ? "pt-[8px]" : "pt-[22px]"} ${android ? "font-medium" : "font-semibold"}`}
       >
         {computer.name}
       </Text>
@@ -165,7 +165,7 @@ function ComputerSection({
           />
         ))}
         {computer.rows.length === 0 && (
-          <Text className="px-4 py-[22px] text-title text-fg-muted">{computer.bare}</Text>
+          <Text className="px-[18px] py-[22px] text-title text-fg-muted">{computer.bare}</Text>
         )}
       </View>
     </View>
@@ -191,7 +191,7 @@ function ProviderRow({
 }) {
   const opens = row.opens && row.fix === undefined;
   return (
-    <View className="flex-row gap-3.5 pl-4" testID={`models-row-${row.id}`}>
+    <View className="flex-row gap-[14px] pl-[18px]" testID={`models-row-${row.id}`}>
       <View className="pt-[21px]">
         {row.kind === "coding_plan" ? (
           <AgentMark agent={PLAN_AGENT[row.codingPlan]} size={24} />
@@ -209,7 +209,7 @@ function ProviderRow({
           disabled={!row.opens}
           onPress={onPress}
           testID={`models-row-trigger-${row.id}`}
-          className="min-h-[44px] flex-row items-center gap-3 active:opacity-60"
+          className="min-h-[44px] flex-row items-center gap-[12px] active:opacity-60"
         >
           <View className="min-w-0 flex-1 gap-px">
             <Text className={`text-title text-fg ${row.broken ? "font-semibold" : ""}`}>
@@ -227,7 +227,7 @@ function ProviderRow({
             accessibilityLabel={`${FIX_LABEL[row.fix.kind]}, ${row.name}`}
             onPress={onFix}
             testID={`models-row-fix-${row.id}`}
-            className="mb-1 mt-2.5 h-11 justify-center self-start rounded-full bg-fill-strong px-5 active:opacity-70"
+            className="mb-[4px] mt-[10px] h-[44px] justify-center self-start rounded-full bg-fill-strong px-[20px] active:opacity-70"
           >
             <Text className="text-body font-semibold text-fg">{FIX_LABEL[row.fix.kind]}</Text>
           </Pressable>
@@ -250,7 +250,7 @@ function AddProvider({
   const online = computers.filter((computer) => computer.online);
   const face = (
     <View
-      className="min-h-[50px] items-center justify-center rounded-full bg-fill-strong px-5"
+      className="min-h-[50px] items-center justify-center rounded-full bg-fill-strong px-[20px]"
       style={{ width }}
     >
       <Text className="text-title font-semibold text-fg">Add provider</Text>
@@ -282,7 +282,7 @@ function AddProvider({
   );
 }
 
-const LOADING_ROWS = ["w-24", "w-[132px]", "w-[84px]"] as const;
+const LOADING_ROWS = ["w-[96px]", "w-[132px]", "w-[84px]"] as const;
 
 function LoadingCard() {
   const card = useCard();
@@ -291,15 +291,15 @@ function LoadingCard() {
       accessible
       accessibilityLabel="Loading models"
       accessibilityState={{ busy: true }}
-      className={`mx-4 mt-1 ${card}`}
+      className={`mx-[16px] mt-[4px] ${card}`}
       testID="models-loading"
     >
       {LOADING_ROWS.map((width) => (
-        <View key={width} className="h-[66px] flex-row items-center gap-3.5 px-4">
-          <Skeleton className="size-6 rounded-full" />
+        <View key={width} className="h-[66px] flex-row items-center gap-[14px] px-[18px]">
+          <Skeleton className="size-[24px] rounded-full" />
           <View className="gap-[9px]">
-            <Skeleton className={`h-3 rounded-full ${width}`} />
-            <Skeleton className="h-2.5 w-[150px] rounded-full" />
+            <Skeleton className={`h-[12px] rounded-full ${width}`} />
+            <Skeleton className="h-[10px] w-[150px] rounded-full" />
           </View>
         </View>
       ))}

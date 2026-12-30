@@ -10,6 +10,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 const SERVICE = new URL("https://api.sigo.sh");
 const keys = vi.hoisted(() => new Set<string>());
 const deleteAccount = vi.hoisted(() => vi.fn(async () => undefined));
+const api = vi.hoisted(() => ({
+  readSession: vi.fn(async (): Promise<unknown> => null),
+  probe: vi.fn(async (): Promise<unknown> => ({ ok: false, reason: "unreachable" })),
+}));
 
 vi.mock("../environment/device-key.ts", () => ({
   deviceScope: (origin: string, id: string) => `relay:${origin}|${id}`,
@@ -28,13 +32,15 @@ vi.mock("../security/access-scopes.ts", () => ({
 }));
 vi.mock("../push-credential.ts", () => ({ forgetGatewayInstallation: async () => undefined }));
 vi.mock("../push-notifications.ts", () => ({ unregisterAccountPush: async () => undefined }));
-vi.mock("../storage/preferences-storage.ts", () => ({ lastSignInProviderStore: {} }));
+vi.mock("./parked-accounts.ts", () => ({ parkedAccounts: async () => [] }));
+vi.mock("./switch-account.ts", () => ({
+  useParkedAccounts: () => [],
+  useSwitchAccount: () => ({ switchTo: vi.fn(), switching: false }),
+}));
 vi.mock("./account-client.ts", () => ({ deleteAccount }));
+vi.mock("./service-choice.ts", () => ({ isOfficial: () => true }));
 vi.mock("./account-api.ts", () => ({
-  accountApi: () => ({
-    readSession: async () => null,
-    probe: async () => ({ ok: false, reason: "unreachable" }),
-  }),
+  accountApi: () => api,
 }));
 
 const { useAccount } = await import("./use-account.ts");
@@ -76,4 +82,28 @@ test("a deletion the Service refused keeps the keys", async () => {
   });
   expect(keys.size).toBe(2);
   await act(async () => root.unmount());
+});
+
+test("without the server one can still sign in, and nobody who is signed in looks signed out", async () => {
+  for (const answer of [
+    async () => ({ ok: false, reason: "unreachable" }),
+    async () => ({ ok: false, reason: "not_sigo" }),
+    async () => Promise.reject(new Error("Network request failed")),
+  ]) {
+    api.probe.mockImplementationOnce(answer);
+    const signedOut = await mountAccount();
+    await vi.waitFor(() =>
+      expect(signedOut.mounted.account?.state).toEqual({
+        kind: "signed_out",
+        providers: ["apple", "github", "google"],
+        problem: { ok: false, reason: "unreachable" },
+      }),
+    );
+    await act(async () => signedOut.root.unmount());
+  }
+
+  api.readSession.mockRejectedValueOnce(new Error("Network request failed"));
+  const signedIn = await mountAccount();
+  await vi.waitFor(() => expect(signedIn.mounted.account?.state).toEqual({ kind: "unreachable" }));
+  await act(async () => signedIn.root.unmount());
 });

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>iOS · Accounts</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<!-- The accounts of this phone (decision 0243). Several stay signed in, and a tap on one switches: the phone shows that account and nothing of the others. It opens from Switch account… in Settings, from holding the person at the foot of the side menu, and from the sign-in page when this phone still has other accounts.
+     Adding one says first that the account in use stays. The ways in are those of the sign-in page (IOSStateEmpty) -->
+<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <div aria-hidden="true" style="position: absolute; inset: 0"><dc-import name="IOSSettings" theme="{{theme}}" platform="ios" state="open" hint-size="390px,844px"></dc-import></div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 7; background: var(--fill-scrim)"></div>
+  <section role="dialog" aria-modal="true" aria-label="{{title}}" style="{{sheet}}">
+    <header style="display: flex; align-items: center; gap: 12px; padding: {{headPad}}"><h1 style="flex: 1; min-width: 0; margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">{{title}}</h1><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></header>
+    <sc-if value="{{list}}" hint-placeholder-val="{{ true }}">
+      <sc-for list="{{people}}" as="p" hint-placeholder-count="2"><button type="button" aria-pressed="{{p.on}}" aria-label="{{p.name}}, {{p.mail}}" style="{{row}}"><span aria-hidden="true" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; border-radius: 999px; background: var(--fill-strong); font-size: 21px; line-height: 1; font-weight: 600">{{p.letter}}</span><span style="flex: 1; min-width: 0"><span style="{{one}} font-weight: 600">{{p.name}}</span><span style="{{one}} font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{p.mail}}</span></span><sc-if value="{{p.tick}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg></sc-if></button></sc-for>
+      <button type="button" aria-haspopup="dialog" style="{{row}}"><span aria-hidden="true" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></span><span style="flex: 1">Add account</span></button>
+    </sc-if>
+    <sc-if value="{{adding}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; padding: 0 0 20px; font-size: 15px; line-height: 20px; color: var(--fg-muted)">zio-314 stays signed in.</p>
+      <dc-import name="IOSStateEmpty" theme="{{theme}}" state="{{ways}}" ways="true" hint-size="100%,166px"></dc-import>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["open","one","add","adding","addFailed","long"],"default":"open"},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // open = two accounts, the one in use has the tick; one = there is no other yet, so the list has it and Add account; long = long names are cut at the end
+    // add = the ways to sign in with another account; adding = one of them was pressed; addFailed = it did not work, and the account in use is as it was
+    const state = this.props.state ?? 'open', add = state.startsWith('add');
+    const people = [['zio-314', 'zio@example.com'], ...(state === 'one' ? [] : [state === 'long' ? ['acme-platform-engineering-on-call-rotation', 'platform-engineering-on-call@acme.example'] : ['acme-zio', 'zio@work.example']])];
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', title: add ? 'Add account' : 'Accounts', list: !add, adding: add, headPad: add ? '0' : '0 0 6px 6px',
+      ways: { adding: 'signingIn', addFailed: 'failed' }[state] ?? 'welcome',
+      people: people.map(([name, mail], i) => ({ name, mail, letter: name[0].toUpperCase(), on: String(!i), tick: !i })),
+      sheet: 'position: absolute; z-index: 8; left: 8px; right: 8px; bottom: 8px; box-sizing: border-box; padding: ' + (add ? '20px 20px 22px' : '20px 14px 14px') + '; border-radius: 40px; background: var(--surface-modal);',
+      row: 'width: 100%; min-height: 68px; display: flex; align-items: center; gap: 14px; padding: 0 8px 0 6px; border: 0; border-radius: 22px; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+      one: 'display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'
+    };
+  }
+}
+</script>
+</body>
+</html>

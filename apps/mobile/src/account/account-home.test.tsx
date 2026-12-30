@@ -3,32 +3,36 @@ import { createRoot } from "test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const alert = vi.hoisted(() => vi.fn());
-const session = vi.hoisted(() => ({ unavailable: false, checking: false }));
+const session = vi.hoisted(() => ({
+  unreachable: false,
+  reload: vi.fn(),
+  switchTo: vi.fn(async () => undefined),
+}));
 const signOut = vi.hoisted(() => vi.fn(async (): Promise<string[]> => []));
 vi.mock("react-native", () => ({
   Alert: { alert },
 }));
 vi.mock("../ui/index.ts", () => ({
-  Callout: "Callout",
-  FormScrollView: "FormScrollView",
   LoadingPanel: "LoadingPanel",
+  useSheet: () => ({}),
 }));
+vi.mock("./accounts-sheet.tsx", () => ({ AccountsSheet: "AccountsSheet" }));
 vi.mock("../home-tabs.tsx", () => ({ HomeTabs: "HomeTabs" }));
 vi.mock("./use-account.ts", () => ({
   useAccount: () => ({
-    state: session.unavailable
-      ? { kind: "unavailable", problem: { ok: false, reason: "unreachable" } }
+    state: session.unreachable
+      ? { kind: "unreachable" }
       : { kind: "signed_in", name: "Mei", email: "mei@example.com" },
-    checking: session.checking,
+    others: [],
+    switchTo: session.switchTo,
     signOut,
     deleteAccount: vi.fn(),
-    reload: vi.fn(),
+    reload: session.reload,
   }),
 }));
-vi.mock("./welcome-screen.tsx", () => ({ WelcomeScreen: "WelcomeScreen" }));
-vi.mock("./service-switch.tsx", () => ({
-  ServiceSwitch: "ServiceSwitch",
-  serviceProblemText: () => "Could not reach this address.",
+vi.mock("./welcome-screen.tsx", () => ({
+  UnreachableScreen: "UnreachableScreen",
+  WelcomeScreen: "WelcomeScreen",
 }));
 vi.mock("./account-client.ts", () => ({}));
 
@@ -74,13 +78,20 @@ it("signs out quietly, or names the computers that could not be told", async () 
   act(() => root.unmount());
 });
 
-it("shows that Retry is checking the unreachable server again", () => {
-  session.unavailable = true;
-  session.checking = true;
-  const { root } = render();
-  const callout = root.container.queryAll((node) => node.props.testID === "service-unavailable")[0];
-  expect(callout?.props.action).toMatchObject({ label: "Retry", loading: true });
+it("says when switching to another account did not work", async () => {
+  session.switchTo.mockRejectedValueOnce(new Error("Keychain is not available"));
+  const { root, tabs } = render();
+  await act(async () => tabs()?.accounts.onSwitch({ id: "work" }));
+  expect(alert).toHaveBeenCalledWith("Could not switch account", "Try again.");
   act(() => root.unmount());
-  session.unavailable = false;
-  session.checking = false;
+});
+
+it("asks the server again when it could not say who is signed in", () => {
+  session.unreachable = true;
+  const { root, tabs } = render();
+  expect(tabs()).toBeUndefined();
+  root.container.queryAll((node) => node.type === "UnreachableScreen")[0]?.props.onRetry();
+  expect(session.reload).toHaveBeenCalledTimes(1);
+  act(() => root.unmount());
+  session.unreachable = false;
 });

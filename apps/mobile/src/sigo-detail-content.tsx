@@ -1,9 +1,5 @@
 // Mobile detail content: Bot, terminal and Changes pages for the phone stack and the column of what is open.
-import {
-  sameTerminalReference,
-  type InboxEntry,
-  type TerminalReference,
-} from "@sigo/terminals/contract";
+import { sameTerminalReference, type TerminalReference } from "@sigo/terminals/contract";
 import { lazy, Suspense, use } from "react";
 
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
@@ -13,6 +9,7 @@ import { BotDetailScreenHost } from "./sigo-detail-pages.tsx";
 import { TerminalScreen } from "./sigo-terminal-screen.tsx";
 import { TerminalChangesScreen } from "./terminal-changes.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
+import type { NextUp } from "./terminal-next.tsx";
 
 const MobileExplainerScreen = lazy(async () => ({
   default: (await import("./explainers/explainer-screen.tsx")).MobileExplainerScreen,
@@ -42,8 +39,8 @@ export interface DetailContentProps {
       place?: TerminalPlace,
     ) => void;
   };
-  /** Opens the agent that waits next. */
-  readonly onNext: (entry: InboxEntry) => void;
+  /** Opens who waits next. */
+  readonly onNext: (next: NextUp) => void;
   readonly onOpenBotTerminal: (reference: TerminalReference, title?: string) => void;
   readonly onViewing: (
     next: (previous: TerminalReference | undefined) => TerminalReference | undefined,

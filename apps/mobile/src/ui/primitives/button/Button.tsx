@@ -78,10 +78,13 @@ const SIZE_TEXT: Record<Size, string> = {
   large: "text-title",
 };
 
+/** What `<View>` becomes: the JSX runtime of NativeWind puts its own component in its place. */
+const BOX = (<View />).type;
+
 function hasBoxChild(children: ReactNode): boolean {
   return Children.toArray(children).some((child) => {
     if (!isValidElement(child)) return false;
-    if (child.type === View) return true;
+    if (child.type === BOX) return true;
     if (child.type === Fragment)
       return hasBoxChild((child.props as { readonly children?: ReactNode }).children);
     return false;

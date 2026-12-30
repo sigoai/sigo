@@ -67,7 +67,7 @@ test("revokes on reachable computers, names the others, and deletes keys only wh
     if (id === "server") throw new Error("connection lost");
     return { session: { close: () => undefined } };
   });
-  const ended = await endMobileTrust(SERVICE, []);
+  const ended = await endMobileTrust(SERVICE, [], []);
   expect(ended.unreached).toEqual(["Laptop", "Server"]);
   expect(endDeviceTrust).toHaveBeenCalledTimes(1);
   // Both channels only use an existing key, so signing out never enrolls the phone.
@@ -91,13 +91,13 @@ test("a computer that never approved or already revoked this phone needs no noti
   connect.mockImplementation(async (id: string) => {
     throw id === "pending" ? new ChannelPendingTrust() : new AccessRefused("device_revoked");
   });
-  expect((await endMobileTrust(SERVICE, [])).unreached).toEqual([]);
+  expect((await endMobileTrust(SERVICE, [], [])).unreached).toEqual([]);
 });
 
 test("an expired session still signs out: known computers are named and their keys deleted", async () => {
   keys.add(scope("studio"));
   directory.read.mockRejectedValue(new AccountSessionExpired());
-  const ended = await endMobileTrust(SERVICE, [{ id: "studio", name: "Studio", online: true }]);
+  const ended = await endMobileTrust(SERVICE, [{ id: "studio", name: "Studio", online: true }], []);
   expect(ended.unreached).toEqual(["Studio"]);
   expect(connect).not.toHaveBeenCalled();
   await ended.deleteKeys();
@@ -109,7 +109,7 @@ test("an expired session without a cached list still deletes every key of this S
   const elsewhere = "relay:https://other.example|studio";
   keys.add(elsewhere);
   directory.read.mockRejectedValue(new AccountSessionExpired());
-  const ended = await endMobileTrust(SERVICE, []);
+  const ended = await endMobileTrust(SERVICE, [], []);
   expect(ended.unreached).toEqual(["your computers"]);
   await ended.deleteKeys();
   expect([...keys]).toEqual([elsewhere]);
@@ -120,13 +120,23 @@ test("the key of a computer that left the account is deleted too", async () => {
   directory.read.mockResolvedValue({
     environments: [{ id: "studio", name: "Studio", online: true }],
   });
-  const ended = await endMobileTrust(SERVICE, []);
+  const ended = await endMobileTrust(SERVICE, [], []);
   expect(ended.unreached).toEqual([]);
   await ended.deleteKeys();
   expect(keys.size).toBe(0);
 });
 
+test("keys of accounts that stay on this phone are not touched", async () => {
+  for (const id of ["studio", "at-work"]) keys.add(scope(id));
+  directory.read.mockResolvedValue({
+    environments: [{ id: "studio", name: "Studio", online: true }],
+  });
+  const ended = await endMobileTrust(SERVICE, [], ["at-work"]);
+  await ended.deleteKeys();
+  expect([...keys]).toEqual([scope("at-work")]);
+});
+
 test("a failed computer list stops the sign-out, so it can be retried", async () => {
   directory.read.mockRejectedValue(new Error("Network request failed"));
-  await expect(endMobileTrust(SERVICE, [])).rejects.toThrow("Network request failed");
+  await expect(endMobileTrust(SERVICE, [], [])).rejects.toThrow("Network request failed");
 });

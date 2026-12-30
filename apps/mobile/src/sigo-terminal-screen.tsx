@@ -3,7 +3,7 @@ import { loanLabel } from "@sigo/commands/lending";
 import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
-import { shownTitle, type InboxEntry, type TerminalReference } from "@sigo/terminals/contract";
+import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ComponentProps } from "react";
 import { View } from "react-native";
 
@@ -15,7 +15,7 @@ import { useEnvironmentProjection } from "./environment/environment-projection.t
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
-import { folderName, terminalPlace } from "./inbox/inbox-view.ts";
+import { folderName } from "./inbox/inbox-view.ts";
 import { useLoanAction, useTerminalEntry } from "./lending/lending-context.ts";
 import { PageHeaderDeclaration } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
@@ -33,7 +33,7 @@ import { useTerminalChanges } from "./terminal-changes.tsx";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
-import { useNextWaiting } from "./terminal-next.tsx";
+import { useNextWaiting, type NextUp } from "./terminal-next.tsx";
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
 import { useTerminalPanes } from "./terminal-panes.tsx";
@@ -84,8 +84,8 @@ export function TerminalScreen({
   onViewing: (viewing: boolean) => void;
   onOpenChanges: (title: string, path?: string) => void;
   onSelectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
-  /** Opens the agent that waits next (rule A11). Without it, that agent opens like another terminal of the menu. */
-  onNext?: ((entry: InboxEntry) => void) | undefined;
+  /** Opens who waits next (rule A11). */
+  onNext: (next: NextUp) => void;
   now: number;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -141,14 +141,7 @@ export function TerminalScreen({
     now,
   });
   const spaceName = useTerminalSpaceName(environment, link.reference);
-  const next = useNextWaiting(link.reference, (waiting) => {
-    if (onNext) return onNext(waiting);
-    const { computer } =
-      accountInboxesStore
-        .getState()
-        .find((inbox) => inbox.computer.id === waiting.reference.environmentId) ?? {};
-    onSelectPane(waiting.reference, waiting.title, terminalPlace(waiting, computer?.name));
-  });
+  const next = useNextWaiting({ agent: link.reference }, onNext);
   const network = useNetworkReconnect();
   const terminalGround = useTerminalGround();
   const computerOff = useStore(accountInboxesStore, (inboxes) =>

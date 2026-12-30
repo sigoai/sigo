@@ -9,8 +9,10 @@ import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { useProvisionCloudEnvironment } from "@sigo/cloud-environments/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useEffect } from "react";
 
 import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
+import { accountBotsStore } from "./account-bots-store.ts";
 import { botComputerOnline, useMobileCloudUsage } from "./bot-computer.ts";
 import type { AccountBotEntry } from "./bot-rows.ts";
 import { mobileCloudOptions } from "./cloud-snapshots.ts";
@@ -85,6 +87,12 @@ export function useAccountBots(
       bot,
     }));
   });
+  useEffect(() => {
+    accountBotsStore.setState(entries, true);
+    return () => {
+      accountBotsStore.setState([], true);
+    };
+  }, [entries]);
   const refresh = () => {
     void usage.refetch();
     for (const catalog of catalogs) void catalog.refetch();

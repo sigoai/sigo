@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { supportsLiquidGlass } from "./foundation/liquidGlass.ts";
 import { ContentScrollAnchor } from "./infra/content-scroll-anchor/ContentScrollAnchor.tsx";
-import { DrawerEdgeHost } from "./infra/drawer-edge/DrawerEdgeHost.tsx";
 import { Screen } from "./infra/screen/Screen.tsx";
 import { GlassBackdrop } from "./primitives/glass-backdrop/GlassBackdrop.tsx";
 import { GlassIconButton } from "./primitives/glass-icon-button/GlassIconButton.tsx";
@@ -89,13 +88,11 @@ describe("平台退化", () => {
     await act(async () => renderer.unmount());
   });
 
-  it("Screen / ContentScrollAnchor / DrawerEdgeHost 在两端都渲染子树", async () => {
+  it("Screen / ContentScrollAnchor 在两端都渲染子树", async () => {
     const renderer = render(
       <Screen surface="grouped" testID="settings-screen">
         <ContentScrollAnchor>
-          <DrawerEdgeHost enabled onEdgePan={() => undefined}>
-            <Text>内容</Text>
-          </DrawerEdgeHost>
+          <Text>内容</Text>
         </ContentScrollAnchor>
       </Screen>,
     );
