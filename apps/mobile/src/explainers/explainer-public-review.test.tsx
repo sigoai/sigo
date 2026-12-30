@@ -25,7 +25,6 @@ vi.mock("../security/access-scopes.ts", async () => {
   return { mobileAccess: createAccessScopeCoordinator(async () => undefined) };
 });
 vi.mock("../page-header/page-header-slot.tsx", () => ({ PageHeaderDeclaration: () => null }));
-vi.mock("../page-header/page-header.ts", () => ({ backItem: () => ({}) }));
 vi.mock("./native-explainer-reader.tsx", () => ({
   NativeExplainerReader: "NativeExplainerReader",
 }));
@@ -100,7 +99,7 @@ it.each([true, false])("uses the reviewed immutable version with blocked=%s", as
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <MobileExplainerPublicReview access={access} id={id} onBack={undefined} onDone={done} />
+          <MobileExplainerPublicReview access={access} id={id} onDone={done} />
         </QueryClientProvider>,
       );
     });
@@ -185,7 +184,7 @@ it("requires a new loaded preview after changing comparison or a same-version co
     await act(async () => {
       root.render(
         <QueryClientProvider client={client}>
-          <MobileExplainerPublicReview access={access} id={id} onBack={undefined} onDone={done} />
+          <MobileExplainerPublicReview access={access} id={id} onDone={done} />
         </QueryClientProvider>,
       );
     });

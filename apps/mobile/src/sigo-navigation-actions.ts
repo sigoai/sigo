@@ -1,19 +1,16 @@
-// Mobile navigation actions: open details from home, Spaces, Bots, and deep links.
+// Mobile navigation actions: open details from the tabs, Bots, and deep links.
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
-import type { SpacePageTarget } from "./account/space-target.ts";
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   dismissMobileDetail,
   openBotFromBot,
   openBotFromHome,
-  openSpaceFromHome,
+  openChangesFromHome,
   openTerminalChanges,
-  openTerminalDiff,
   openTerminalFromBot,
   openTerminalFromHome,
-  openTerminalFromSpace,
   popMobileNavigation,
   resetMobileNavigationToTab,
   switchTerminalPane,
@@ -25,27 +22,12 @@ import { terminalLink, type TerminalLink, type TerminalPlace } from "./terminal-
 export function useMobileNavigationActions({
   setNav,
   dismissOverlays,
-  clearInlineReply,
 }: {
   readonly setNav: Dispatch<SetStateAction<MobileNavigationState>>;
   readonly dismissOverlays: () => void;
-  readonly clearInlineReply: () => void;
 }) {
-  function selectTerminalFromHome(
-    next: TerminalLink,
-    viaInbox = false,
-    title?: string,
-    place?: TerminalPlace,
-  ) {
-    setNav((current) =>
-      openTerminalFromHome(current, {
-        link: next,
-        fromInbox: viaInbox,
-        originTab: viaInbox ? "inbox" : "spaces",
-        title,
-        place,
-      }),
-    );
+  function selectTerminalFromHome(next: TerminalLink, title?: string, place?: TerminalPlace) {
+    setNav((current) => openTerminalFromHome(current, { link: next, title, place }));
     dismissOverlays();
   }
 
@@ -59,13 +41,8 @@ export function useMobileNavigationActions({
     dismissOverlays();
   }
 
-  function selectSpaceFromHome(target: SpacePageTarget) {
-    setNav((current) => openSpaceFromHome(current, target));
-    dismissOverlays();
-  }
-
-  function selectTerminalFromSpace(next: TerminalLink, title?: string, place?: TerminalPlace) {
-    setNav((current) => openTerminalFromSpace(current, { link: next, title, place }));
+  function selectChangesFromHome(link: TerminalLink, title: string) {
+    setNav((current) => openChangesFromHome(current, link, title));
     dismissOverlays();
   }
 
@@ -79,12 +56,6 @@ export function useMobileNavigationActions({
 
   function goToInbox() {
     setNav((current) => resetMobileNavigationToTab(current, "inbox"));
-    clearInlineReply();
-  }
-
-  function goToSpaces() {
-    setNav((current) => resetMobileNavigationToTab(current, "spaces"));
-    clearInlineReply();
   }
 
   return {
@@ -95,21 +66,13 @@ export function useMobileNavigationActions({
       setNav((current) => openBotFromBot(current, { ref }));
       dismissOverlays();
     },
-    selectSpaceFromHome,
-    selectTerminalFromSpace,
+    selectChangesFromHome,
     popDetail,
     dismissDetail,
     goToInbox,
-    goToSpaces,
     terminalDetails: {
       openChanges: (title: string, path?: string) =>
-        setNav((current) => {
-          const changes = openTerminalChanges(current, title);
-          return changes !== current && path !== undefined
-            ? openTerminalDiff(changes, path)
-            : changes;
-        }),
-      openDiff: (path: string) => setNav((current) => openTerminalDiff(current, path)),
+        setNav((current) => openTerminalChanges(current, title, path)),
       selectPane: (reference: TerminalReference, title: string, place?: TerminalPlace) => {
         setNav((current) => {
           const terminal = topMobileDetail(current);

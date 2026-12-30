@@ -30,7 +30,12 @@
         var hardwareKeyHandled = false
         /// Track keys passed to the system IME so they are released through the same path (SIGO-150).
         var pressesLoanedToInputMethod = Set<ObjectIdentifier>()
-        let touchScrollMultiplier: CGFloat = 3.0
+        /// Points to pixels, so the text stays under the finger on every screen.
+        var touchScrollMultiplier: CGFloat { contentScaleFactor }
+        /// Whether a drag goes on to the program in the terminal: as wheel reports when it tracks the mouse, as cursor
+        /// keys on the alternate screen. For a host that keeps terminal replies off.
+        public var scrollsProgram = false
+        var touchScrollPoint: CGPoint = .zero
         #if !targetEnvironment(macCatalyst)
             var currentFontSize: Float = 14
             var lastPinchScale: CGFloat = 1.0

@@ -129,7 +129,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -140,6 +139,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -158,7 +158,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -305,6 +304,47 @@ describe("terminal input: the terminal takes keys, the message box opens above t
       await close();
     },
   );
+
+  it("a drag scrolls the program also while the message box has the keyboard", async () => {
+    const { native, toggleBox, run, close } = await observe();
+    await toggleBox();
+    channel.input.mockClear();
+    const write = (text: string, scroll: boolean) =>
+      run(() =>
+        native().props.onInput({
+          nativeEvent: { data: Buffer.from(text).toString("base64"), scroll },
+        }),
+      );
+    await write("a", false);
+    expect(sent()).toEqual([]);
+    await write("\u001b[<64;1;1M", true);
+    expect(sent()).toEqual([ascii("\u001b[<64;1;1M")]);
+    await close();
+  });
+
+  it("offers the way back to the last line while scrolled up", async () => {
+    const { native, count, run, close } = await observe();
+    expect(count("JumpToLatest")).toBe(0);
+    await run(() => native().props.onScrolledUp({ nativeEvent: { scrolledUp: true } }));
+    expect(count("JumpToLatest")).toBe(1);
+    await run(() => native().props.onScrolledUp({ nativeEvent: { scrolledUp: false } }));
+    expect(count("JumpToLatest")).toBe(0);
+    await close();
+  });
+
+  it("moves its last lines above the message box", async () => {
+    const { renderer, native, toggleBox, run, close } = await observe();
+    await toggleBox();
+    // Six rows of 16 are 96 high; the box leaves 28 of the 128 points of the page.
+    await run(() => native().props.onContentRows({ nativeEvent: { rows: 6 } }));
+    await run(() =>
+      byTestID(renderer, "terminal-overlay").props.onLayout({
+        nativeEvent: { layout: { x: 0, y: 0, width: 192, height: 100 } },
+      }),
+    );
+    expect(native().parent?.props.style).toMatchObject({ marginTop: -68 });
+    await close();
+  });
 
   it("keys go out at once after opening, and the first key takes control back from another device", async () => {
     const { type, close, loseControl, openingTakes } = await observe();

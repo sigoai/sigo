@@ -1,5 +1,5 @@
-// The answers an agent offers, as rows with all their words (rules A2, A5): on the phone a hairline between them, on
-// an iPad with a keyboard the number that chooses each. Several answers are ticked and leave with Send (rule A19).
+// The answers an agent offers, as soft blocks with all their words, all alike (rules A2, A5, T11). The number that
+// chooses one stands in it only while a keyboard is attached. Several answers are ticked and leave with Send (rule A19).
 import type { ChatOption } from "@sigo/daemon-protocol";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -9,6 +9,9 @@ import { useChatLook } from "../chat-thread/useChatLook.ts";
 import type { ChatAnswering } from "./useChatAnswer.ts";
 
 type OptionWords = Pick<ChatOption, "id" | "label" | "description">;
+
+/** The blocks share the left edge of the question over them. */
+const BLOCKS = "gap-[8px] px-[18px] pb-[8px]";
 
 export function RequestOptions({
   answering,
@@ -37,11 +40,17 @@ export function RequestOptions({
       onPress={() => choose(option)}
     />
   ));
-  if (!scrolls) return <View testID="request-options">{rows}</View>;
+  if (!scrolls)
+    return (
+      <View testID="request-options" className={BLOCKS}>
+        {rows}
+      </View>
+    );
   return (
     <ScrollView
       testID="request-options"
       className="max-h-[272px] grow-0"
+      contentContainerClassName={BLOCKS}
       keyboardShouldPersistTaps="always"
       alwaysBounceVertical={false}
     >
@@ -75,28 +84,21 @@ function OptionRow({
       accessibilityState={{ disabled, ...(ticked !== undefined && { checked: ticked }) }}
       disabled={disabled}
       onPress={onPress}
-      className="active:bg-fill-selected"
+      className={`flex-row items-center gap-[12px] rounded-[16px] bg-fill-key px-[16px] py-[13px] active:bg-fill-key-active ${tap}`}
     >
-      <View className="mx-[18px] h-[0.5px] bg-line-hair" />
-      <View
-        className={`flex-row items-start py-[13px] pr-[18px] ${tap} ${digit === undefined ? "gap-[12px] pl-[18px]" : "pl-[4px]"}`}
-      >
-        {digit !== undefined && (
-          <Text className="w-[44px] text-center text-body tabular-nums leading-[22px] text-fg-muted">
-            {digit}
-          </Text>
-        )}
-        {ticked !== undefined && (
-          <View
-            className={`h-[22px] w-[22px] items-center justify-center rounded-[7px] ${digit === undefined ? "" : "mr-[12px]"} ${ticked ? "bg-fill-primary" : "border-[1.5px] border-line-control"}`}
-          >
-            {ticked && <Icon name="checkmark" size={14} color={colors.fgOnPrimary} />}
-          </View>
-        )}
-        <View className="min-w-0 flex-1">
-          <Text className="text-title font-medium text-fg">{label}</Text>
-          {description !== "" && <Text className="text-body text-fg-muted">{description}</Text>}
+      {digit !== undefined && (
+        <Text className="w-[18px] text-body tabular-nums text-fg-muted">{digit}</Text>
+      )}
+      {ticked !== undefined && (
+        <View
+          className={`h-[22px] w-[22px] items-center justify-center rounded-[7px] ${ticked ? "bg-fill-primary" : "border-[1.5px] border-line-control"}`}
+        >
+          {ticked && <Icon name="checkmark" size={14} color={colors.fgOnPrimary} />}
         </View>
+      )}
+      <View className="min-w-0 flex-1 gap-[2px]">
+        <Text className="text-title font-normal text-fg">{label}</Text>
+        {description !== "" && <Text className="text-body text-fg-muted">{description}</Text>}
       </View>
     </Pressable>
   );

@@ -125,8 +125,6 @@ enum Command {
         #[arg(long)]
         bootstrap: bool,
         #[arg(long)]
-        install_command: bool,
-        #[arg(long)]
         bin_dir: Option<String>,
         #[arg(long)]
         computer: Option<String>,

@@ -13,7 +13,7 @@ import { Pressable, Text, View } from "react-native";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Button } from "../ui/index.ts";
+import { BotDecisionCard, Button, useColumnWidth } from "../ui/index.ts";
 import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { BotMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
@@ -82,6 +82,7 @@ export function BotChatTimeline({
   readonly onOpenOutside: (id: string) => void;
 }) {
   const colors = useThemeColors();
+  const side = 16 + Math.max(0, (useColumnWidth() - 680) / 2);
   const { hasEarlierMessages, loadEarlierMessages, loadingEarlier, state } = conversation;
   const botName = state.bot?.name ?? "The Bot";
 
@@ -103,7 +104,8 @@ export function BotChatTimeline({
       onMomentumScrollEnd={timeline.onUserScrollEnd}
       onContentSizeChange={timeline.onContentSizeChange}
       keyboardShouldPersistTaps="handled"
-      contentContainerClassName="px-4 pb-6 pt-2"
+      // The list takes only padding for its content, so the column of rule T12 is written as padding.
+      contentContainerStyle={{ paddingTop: 8, paddingBottom: 24, paddingHorizontal: side }}
       testID="bot-chat-timeline"
       ItemSeparatorComponent={BotTimelineGap}
       ListHeaderComponent={

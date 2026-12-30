@@ -9,6 +9,7 @@ import { barItem, headerSubviews, stackItemHeader } from "../page-header/testing
 import { botDrafts } from "../terminal-drafts.ts";
 import { botConversation, native, sampleBot, type FakeConversation } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
@@ -29,8 +30,7 @@ vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
-  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
-  Sheet: () => null,
+  Sheet: (await import("../ui/infra/sheet/Sheet.tsx")).Sheet,
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
@@ -71,17 +71,19 @@ afterEach(() => {
 });
 
 const chat = (props: Partial<Parameters<typeof BotChatScreen>[0]> = {}) => (
-  <BotChatScreen
-    service={new URL("https://relay.example")}
-    environmentId="env-mac"
-    environmentName="MacBook Pro"
-    online
-    botId="iris"
-    active
-    now={3000}
-    onOpenTerminal={vi.fn()}
-    {...props}
-  />
+  <SheetPresenceProvider>
+    <BotChatScreen
+      service={new URL("https://relay.example")}
+      environmentId="env-mac"
+      environmentName="MacBook Pro"
+      online
+      botId="iris"
+      active
+      now={3000}
+      onOpenTerminal={vi.fn()}
+      {...props}
+    />
+  </SheetPresenceProvider>
 );
 
 const CREATED: readonly BotConversationItem[] = [
@@ -125,21 +127,22 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     );
     expect(stackItemHeader(first.container, "root")).toEqual({ hidden: true, title: "Inbox" });
     const header = stackItemHeader(first.container, "bot-iris");
-    expect(header).toMatchObject({ hidden: false, title: "Iris", largeTitle: false });
+    expect(header).toMatchObject({ hidden: false, title: "", largeTitle: false });
     expect(header.hideBackButton).toBeUndefined();
     expect(byTestID(first, "bot-chat-timeline").props.contentInsetAdjustmentBehavior).toBe(
       "automatic",
     );
-    const [titleView] = headerSubviews(header, "ScreenStackHeaderCenterView");
+    // At the left, beside the system back button (decision 0234).
+    const [titleView] = headerSubviews(header, "ScreenStackHeaderLeftView");
     const title = createRoot({ textComponentTypes: ["Text"] });
     act(() => title.render((titleView?.props as { children: ReactElement }).children));
     expect(byTestID(title, "bot-chat-title").props.accessibilityLabel).toBe("Iris, Cloud computer");
     act(() => title.unmount());
 
-    // An unsent draft stays from the narrow layout to the iPad split.
+    // An unsent draft is there again when the page is.
     act(() => byTestID(first, "chat-field-input").props.onChangeText("Keep this bot draft"));
     act(() => first.unmount());
-    const again = render(chat({ tablet: true }));
+    const again = render(chat());
     expect(byTestID(again, "chat-field-input").props.value).toBe("Keep this bot draft");
     act(() => again.unmount());
   });
@@ -180,10 +183,10 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     act(() => root.unmount());
   });
 
-  it("says that it starts fresh, until the next message", () => {
+  it("says that it starts fresh, until the next message", async () => {
     const inBar = () => (
       <PageStack screenId="bot-iris" header={{ title: "Bot" }}>
-        {chat({ tablet: true })}
+        {chat()}
       </PageStack>
     );
     const said: BotConversationItem = {
@@ -203,10 +206,10 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     // The name of the app comes from outside, so its direction stays its own.
     expect(textOf(root.container)).toContain("via \u2068\u05d0\u05d1 (Chat)\u2069");
     const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks and Settings");
-    act(() => (more?.type === "button" ? more.onPress() : undefined));
+    await act(async () => (more?.type === "button" ? more.onPress() : undefined));
     act(() => byTestID(root, "bot-home-tab-settings").props.onPress());
     const [settings] = root.container.queryAll(({ type }) => type === "BotHomeSettings");
-    act(() => settings?.props["onFreshStarted"]());
+    await act(async () => settings?.props["onFreshStarted"]());
     expect(textOf(byTestID(root, "bot-chat-fresh-notice"))).toContain(
       "Iris starts fresh with your next message.",
     );

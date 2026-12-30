@@ -9,6 +9,7 @@ import {
   LineTabs,
   PillTabs,
   Segmented,
+  Slider,
   SortControl,
   TimePicker,
   Toggle,
@@ -41,6 +42,13 @@ export function ToggleDemo({ initial, disabled }: { initial: boolean; disabled?:
 export function SegmentedDemo({ small }: { small: boolean }) {
   const [value, setValue] = useState<FilterValue>("all");
   return <Segmented options={FILTER_OPTIONS} value={value} onChange={setValue} small={small} />;
+}
+
+export function SliderDemo() {
+  const [value, setValue] = useState(13);
+  return (
+    <Slider value={value} min={10} max={20} onChange={setValue} accessibilityLabel="Text size" />
+  );
 }
 
 const SEGMENTED_ICON_OPTIONS = [

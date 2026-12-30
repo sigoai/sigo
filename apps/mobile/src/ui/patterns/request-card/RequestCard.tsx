@@ -29,7 +29,7 @@ export function RequestCard({ request, answering, numbers, scrolls }: RequestCar
   const { about, command, files } = request;
   const steps = `Question ${step + 1} of ${count}`;
   return (
-    <View testID="request-card" accessibilityLabel="Waiting for reply" className="pb-[4px]">
+    <View testID="request-card" accessibilityLabel="Waiting for reply">
       <View className="px-[18px] pt-[18px]">
         {step > 0 ? (
           <Pressable

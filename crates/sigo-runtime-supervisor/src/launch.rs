@@ -36,7 +36,7 @@ pub fn launch(
 ) -> Result<(Child, MuxSession), LaunchError> {
     let executable = match &config.executable {
         Some(path) => path.clone(),
-        None => std::env::current_exe().map_err(LaunchError::Executable)?,
+        None => sigo_platform::process::current_executable().map_err(LaunchError::Executable)?,
     };
     let (parent, child) =
         std::os::unix::net::UnixStream::pair().map_err(LaunchError::SocketPair)?;

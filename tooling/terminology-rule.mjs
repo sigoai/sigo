@@ -203,7 +203,7 @@ export function stringViolation(path, text) {
       // ADR-0064 adds Projects to shared Workspaces; the local workbench's unit remains Space.
       if (
         pattern.source === "\\bProjects\\b" &&
-        /^apps\/web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)/.test(
+        /^apps\/(?:web\/src\/features\/(?:workspaces\/|documents\/|tasks\/(?:workspace-task-bar-controls|workspace-tasks-sync-context)\.tsx$)|mobile\/src\/inbox\/person-ask\.ts$)/.test(
           path,
         )
       )

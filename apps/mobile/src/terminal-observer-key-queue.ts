@@ -75,10 +75,10 @@ export function createKeyQueue(ctx: {
     return true;
   }
 
-  /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. */
-  function sendKeys(base64: string) {
+  /** Key bytes from the native terminal view: queue and send in order; the first key implicitly takes control and waits for ack. A drag scrolls the program also while the message box has the keyboard. */
+  function sendKeys(base64: string, scroll = false) {
     const connection = viewer.current;
-    if (!terminalTakesKeys) return;
+    if (!terminalTakesKeys && !(scroll && visible)) return;
     const bytes = legacyControlKeys(Array.from(atob(base64), (char) => char.charCodeAt(0)));
     if (queueReconnectInput(bytes) || !connection?.firstFrameReceived) return;
     enqueueKeys(connection, bytes);

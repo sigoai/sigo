@@ -134,7 +134,7 @@ function ConnectorsSheetContent({
   });
   const place = { botName: bot.name, computerName };
   return (
-    <View className="bg-surface-canvas">
+    <View>
       <ConnectorsPage
         api={api}
         flow={flow}

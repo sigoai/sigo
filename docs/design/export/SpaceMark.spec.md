@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios / desk, space=sigo / edgex-web / acme-app / explainers / media / service-api / relay, quiet=true / false | ios | not-started | 0 |
+| platform=ios / desk, space=sigo / edgex-web / acme-app / explainers / media / service-api / relay, quiet=true / false | ios | partial | 0 |
 | platform=android, space=sigo / edgex-web / acme-app / explainers / media / service-api / relay, quiet=true / false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render SpaceMark` into `docs/design/export/SpaceMark/`, 2×, not committed):

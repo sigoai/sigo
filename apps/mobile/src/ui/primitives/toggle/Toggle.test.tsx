@@ -10,13 +10,14 @@ vi.mock("react-native-reanimated", () => ({
   cubicBezier: (...points: number[]) => points,
   Easing: { bezier: () => "bezier" },
 }));
+vi.mock("../icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
-    fillPrimary: "#PRIMARY",
-    fgOnPrimary: "#ON_PRIMARY",
+    accent: "#ACCENT",
+    fgMuted: "#MUTED",
+    fgOnAccent: "#ON_ACCENT",
     fillSwitchOn: "#TRACK_ON",
-    fillSwitchOff: "#TRACK_OFF",
-    fillSwitchThumb: "#THUMB_WHITE",
+    fillKeyActive: "#TRACK_OFF",
   }),
 }));
 
@@ -53,8 +54,8 @@ describe("Toggle", () => {
     expect(control.props.accessibilityRole).toBe("switch");
     expect(control.props.accessibilityLabel).toBe("确认下单");
     expect(control.props.accessibilityState).toEqual({ checked: true, disabled: false });
-    // Track is 40x24; hitSlop expands the touch target to 44.
-    expect(control.props.hitSlop).toBe(10);
+    // Track is 52x32; hitSlop expands the touch target to 48.
+    expect(control.props.hitSlop).toBe(8);
 
     await act(async () => renderer.unmount());
   });
@@ -68,8 +69,9 @@ describe("Toggle", () => {
       backgroundColor: string;
       width: number;
     };
-    expect(onThumb.backgroundColor).toBe("#THUMB_WHITE");
-    expect(onThumb.width).toBe(20);
+    expect(onThumb.backgroundColor).toBe("#ON_ACCENT");
+    expect(onThumb.width).toBe(24);
+    expect(onRenderer.container.queryAll((element) => element.type === "Icon")).toHaveLength(1);
     await act(async () => onRenderer.unmount());
 
     const offRenderer = render(false).renderer;
@@ -79,7 +81,8 @@ describe("Toggle", () => {
     const offThumb = findByTestId(offRenderer.container, "pref-confirm-off").props.style as {
       backgroundColor: string;
     };
-    expect(offThumb.backgroundColor).toBe("#THUMB_WHITE");
+    expect(offThumb.backgroundColor).toBe("#MUTED");
+    expect(offRenderer.container.queryAll((element) => element.type === "Icon")).toHaveLength(0);
     await act(async () => offRenderer.unmount());
   });
 

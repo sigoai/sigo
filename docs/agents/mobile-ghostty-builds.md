@@ -14,5 +14,5 @@ The [Mobile Ghostty native libraries workflow](../../.github/workflows/mobile-gh
 
 The iOS app draws with Ghostty's full surface, whose parser runs on Ghostty's IO thread. Android drives libghostty-vt directly and needs no patch of its own for these.
 
-- `ios-terminal-replies.patch`: `ghostty_surface_set_terminal_replies`. With replies off, the surface answers no terminal queries and reports no mouse or focus events, because herdr-core answers for the phone.
+- `ios-terminal-replies.patch`: `ghostty_surface_set_terminal_replies`. With replies off, the surface answers no terminal queries and reports no mouse or focus events, because herdr-core answers for the phone. The one exception is `TerminalSurface.sendProgramScroll`: it turns them on for that call, so that a drag reaches a program that asked for the mouse as wheel events.
 - `ios-terminal-state.patch`: `ghostty_surface_input_modes`, the modes the key bar encodes for, and `ghostty_surface_parser_grid`, the grid the parser has now. The view reports a new size before the parser has it, and output written in between would wrap at the old width.

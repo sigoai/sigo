@@ -3,7 +3,7 @@
 # iOS · Terminals (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:ad4f1807182b6bae`
+- Source hash: `sha256:44772c2a3c8d4fa8`
 - Page title: iOS · Terminals
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,15 +16,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / idleOpen / calm / people / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / long, scroll=top | ios | not-started | 0 |
-| scroll=scrolled | ios | not-started | 0 |
+| state=open / idleOpen / calm / people / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top | ios | partial | 0 |
+| state=spaceMenu / spaceEmpty / outside, scroll=top | ios | partial | 1 |
+| scroll=scrolled | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 
@@ -40,12 +41,6 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | state=people, scroll=top | light | `IOSInbox/state-people__scroll-top.light.png` |
 | state=space, scroll=top | dark | `IOSInbox/state-space__scroll-top.dark.png` |
 | state=space, scroll=top | light | `IOSInbox/state-space__scroll-top.light.png` |
-| state=spaceMenu, scroll=top | dark | `IOSInbox/state-spaceMenu__scroll-top.dark.png` |
-| state=spaceMenu, scroll=top | light | `IOSInbox/state-spaceMenu__scroll-top.light.png` |
-| state=spaceEmpty, scroll=top | dark | `IOSInbox/state-spaceEmpty__scroll-top.dark.png` |
-| state=spaceEmpty, scroll=top | light | `IOSInbox/state-spaceEmpty__scroll-top.light.png` |
-| state=outside, scroll=top | dark | `IOSInbox/state-outside__scroll-top.dark.png` |
-| state=outside, scroll=top | light | `IOSInbox/state-outside__scroll-top.light.png` |
 | state=offline, scroll=top | dark | `IOSInbox/state-offline__scroll-top.dark.png` |
 | state=offline, scroll=top | light | `IOSInbox/state-offline__scroll-top.light.png` |
 | state=spaceOffline, scroll=top | dark | `IOSInbox/state-spaceOffline__scroll-top.dark.png` |
@@ -70,8 +65,16 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | state=accessRequest, scroll=top | light | `IOSInbox/state-accessRequest__scroll-top.light.png` |
 | state=explainerRequest, scroll=top | dark | `IOSInbox/state-explainerRequest__scroll-top.dark.png` |
 | state=explainerRequest, scroll=top | light | `IOSInbox/state-explainerRequest__scroll-top.light.png` |
+| state=askNotify, scroll=top | dark | `IOSInbox/state-askNotify__scroll-top.dark.png` |
+| state=askNotify, scroll=top | light | `IOSInbox/state-askNotify__scroll-top.light.png` |
 | state=long, scroll=top | dark | `IOSInbox/state-long__scroll-top.dark.png` |
 | state=long, scroll=top | light | `IOSInbox/state-long__scroll-top.light.png` |
+| state=spaceMenu, scroll=top | dark | `IOSInbox/state-spaceMenu__scroll-top.dark.png` |
+| state=spaceMenu, scroll=top | light | `IOSInbox/state-spaceMenu__scroll-top.light.png` |
+| state=spaceEmpty, scroll=top | dark | `IOSInbox/state-spaceEmpty__scroll-top.dark.png` |
+| state=spaceEmpty, scroll=top | light | `IOSInbox/state-spaceEmpty__scroll-top.light.png` |
+| state=outside, scroll=top | dark | `IOSInbox/state-outside__scroll-top.dark.png` |
+| state=outside, scroll=top | light | `IOSInbox/state-outside__scroll-top.light.png` |
 | scroll=scrolled | dark | `IOSInbox/scroll-scrolled.dark.png` |
 | scroll=scrolled | light | `IOSInbox/scroll-scrolled.light.png` |
 

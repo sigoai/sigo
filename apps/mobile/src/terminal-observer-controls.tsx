@@ -1,21 +1,20 @@
 // Terminal observer controls: what the input area shows, draft notices, and the native More menu.
+import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { TerminalObserverProps } from "./terminal-observer-props.ts";
 import type { ObserverSession } from "./terminal-observer-session.ts";
-import { holderLabel } from "./terminal-other-input.tsx";
 import { useTerminalTools } from "./terminal-tools-menu.tsx";
 import { terminalToolId } from "./terminal-tools.ts";
 import { Button, Tag } from "./ui/index.ts";
 
 export function useObserverControls(props: TerminalObserverProps, session: ObserverSession) {
-  const { link, place } = props;
+  const { link } = props;
   const {
     status,
     inputBlocked,
     connectionNotice,
-    attaching,
     connectionInterrupted,
     identityMismatch,
     draft,
@@ -28,9 +27,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     keysDuringReconnect,
     inputSurface,
     readScreen,
-    failed,
     opening,
-    otherInput,
     canRead,
     scrollHistory,
     setScrollHistory,
@@ -40,9 +37,10 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
   const unavailable = status === "unavailable";
   const bannerVisible = connectionNotice === "reconnecting" || connectionNotice === "warning";
   const showCenteredLoading =
-    !connectionInterrupted &&
-    ((attaching && lastFrameAt === undefined) || (opening && status === "observing"));
-  const loadingLabel = "Opening terminal...";
+    !bannerVisible &&
+    (lastFrameAt === undefined || (!connectionInterrupted && opening && status === "observing"));
+  /** Where the arrow pad stands while it is open; the answers make room for it. */
+  const [arrowsAt, setArrowsAt] = useState<number>();
   // The key bar and its message box are there from the first moment, so nothing moves once the terminal connects or
   // drops. Once the terminal is gone for good only a draft that was never sent is left, to read and not to edit.
   const inputVisible = !unavailable && !identityMismatch;
@@ -59,9 +57,9 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     <View testID="terminal-draft-notice" className="px-1">
       <Text className="text-label text-fg-muted">
         {status === "unavailable"
-          ? "Draft kept here. This terminal is no longer available—return to Computers to reopen it and check the screen. The draft will not be replayed automatically."
+          ? "Draft kept here. This terminal is no longer available—go back to Terminals to reopen it and check the screen. The draft will not be replayed automatically."
           : identityMismatch
-            ? "Draft kept here. This remote machine's identity changed—return to Computers to check the target before continuing. The draft will not be replayed automatically."
+            ? "Draft kept here. This remote machine's identity changed—go back to Terminals to check the target before continuing. The draft will not be replayed automatically."
             : "Draft kept. After reconnecting, check the latest frame before sending. Keys that were not delivered are not replayed automatically."}
       </Text>
     </View>
@@ -91,12 +89,8 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
   const messageBoxHeader = draftNotice ?? retryNotice;
 
   const tools = useTerminalTools({
-    address: link.reference.terminalId,
-    coreId: link.reference.coreId,
     href: link.href,
     terminalId: terminalToolId(link.reference, props.environmentState?.projection),
-    folder: place?.folder,
-    computer: place?.computer,
     viewSwitch: unavailable || identityMismatch ? undefined : props.viewSwitch,
     destinations: props.destinations,
     onReadScreen: canRead ? () => void readScreen() : undefined,
@@ -105,10 +99,6 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
         ? { on: scrollHistory, toggle: () => setScrollHistory((current) => !current) }
         : undefined,
   });
-  const notice =
-    !failed && otherInput ? (
-      <Tag tone="neutral">{`${holderLabel(otherInput.holder)} just typed`}</Tag>
-    ) : undefined;
   const nativeBar = props.pageHeader && {
     ...props.pageHeader,
     right: [tools.barItem],
@@ -120,7 +110,6 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     unavailable,
     bannerVisible,
     showCenteredLoading,
-    loadingLabel,
     inputVisible,
     keysDisabled,
     messageBoxVisible,
@@ -128,8 +117,9 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
     showUnsentDraftNotice,
     messageBoxHeader,
     tools,
-    notice,
     nativeBar,
+    arrowsAt: keysDisabled ? undefined : arrowsAt,
+    setArrowsAt,
   };
 }
 

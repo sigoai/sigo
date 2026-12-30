@@ -14,12 +14,13 @@ import { Fragment, useEffect, useEffectEvent, useState, type ReactNode } from "r
 import { Platform, Text, View } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 
+import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { ChatSurface, type ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 import { useChatAnswer } from "../request-card/useChatAnswer.ts";
-import { ChatBottom, pressOf } from "./ChatBottom.tsx";
+import { ChatBottom, pressOf, type ChatDictation } from "./ChatBottom.tsx";
 import { useChatBottomInset } from "./ChatBottomCard.tsx";
 import { CardSpace, ChatLoading, ChatPage } from "./ChatEmpty.tsx";
-import { AfterAnswer, FinishedTurn, type ChatNext } from "./ChatNextStep.tsx";
+import { AfterAnswer, TurnResult, type ChatNext } from "./ChatNextStep.tsx";
 import { ChatPanelView } from "./ChatPanelView.tsx";
 import { ChatRowView, ChatWorkingLine, ChatYouBubble, type ReadChatPicture } from "./ChatRows.tsx";
 import { useChatCompose, type ChatDraft } from "./useChatCompose.ts";
@@ -50,7 +51,13 @@ export interface ChatThreadProps extends ChatDraft {
   readonly onOpenChanges?: ((file?: string) => void) | undefined;
   /** What else waits for the person, for after an answer. */
   readonly next?: ChatNext | undefined;
-  /** Omitted where Home stays on the screen. */
+  /** The last turn ended after the person last looked, so its result comes first (rule T20). */
+  readonly newResult?: boolean | undefined;
+  /** What the person said about that result on another page. */
+  readonly verdict?: "good" | "change" | undefined;
+  /** Left out where this device cannot dictate. */
+  readonly dictation?: ChatDictation | undefined;
+  /** Back to Terminals. Omitted where that list stays on the screen. */
   readonly onHome?: (() => void) | undefined;
   /** Given while a keyboard is attached. */
   readonly numberKeys?: ChatNumberKeys | undefined;
@@ -71,6 +78,9 @@ export function ChatThread({
   searchFiles,
   onOpenChanges,
   next,
+  newResult = false,
+  verdict,
+  dictation,
   onHome,
   numberKeys,
 }: ChatThreadProps) {
@@ -80,20 +90,24 @@ export function ChatThread({
   const status = state?.status;
   const phase = status?.phase;
   const request = waitingRequest(status, answeredHere);
-  /** A question was answered here, and no message went out after it. */
-  const [answered, setAnswered] = useState(false);
+  /** A question was answered here or a result was good, and no message went out after it. */
+  const [settled, setSettled] = useState(false);
+  /** The turn whose result card is closed, and whether that was to write about it. */
+  const [decided, setDecided] = useState<{ readonly row: string; readonly writes: boolean }>();
   const answering = useChatAnswer(
     request,
     chat && state?.mayType
       ? async (id, answers) => {
           const refusal = await chat.answer(id, answers);
-          if (!refusal) setAnswered(true);
+          if (!refusal) setSettled(true);
           return refusal;
         }
       : undefined,
   );
   const older = useChatOlder(chat, state?.older === true);
-  const listShown = rows.length > 0 || sent.length > 0 || phase?.case === "working";
+  // An agent that asks before it said anything has begun, so the page to start on is not for it.
+  const asks = request !== undefined || phase?.case === "panel";
+  const listShown = rows.length > 0 || sent.length > 0 || phase?.case === "working" || asks;
   const follow = useChatFollow({ rows, shown: listShown, onNearStart: older.load });
   const panel = phase?.case === "panel" ? phase.value : undefined;
   const compose = useChatCompose({
@@ -107,7 +121,7 @@ export function ChatThread({
     onDraftChange,
     pictures,
     onSent() {
-      setAnswered(false);
+      setSettled(false);
       follow.afterSend();
     },
   });
@@ -135,11 +149,27 @@ export function ChatThread({
   );
 
   const { behindKeyboard } = useChatBottomInset();
-  const finished =
-    phase?.case === "idle" && state?.mayType && draft === "" && rows.at(-1)?.end?.files.length;
-  let nextStep: ReactNode = null;
-  if (finished && sent.length === 0) nextStep = <FinishedTurn onSay={compose.say} />;
-  else if (answered && !request && !panel) nextStep = <AfterAnswer next={next} onHome={onHome} />;
+  const last = rows.at(-1);
+  const files = last?.end?.files ?? [];
+  const hasResult =
+    newResult &&
+    phase?.case === "idle" &&
+    state?.mayType === true &&
+    connection === "live" &&
+    sent.length === 0 &&
+    draft === "" &&
+    !pictures?.items.length &&
+    files.length > 0 &&
+    decided?.row !== last?.id;
+  const [heard, setHeard] = useState(verdict);
+  if (verdict !== heard) {
+    setHeard(verdict);
+    if (verdict) decide(verdict === "change");
+  }
+  function decide(writes: boolean) {
+    if (last) setDecided({ row: last.id, writes });
+    setSettled(!writes);
+  }
 
   function content(layout: ChatSurfaceLayout): ReactNode {
     if (phase?.case === "unavailable" && phase.value.panel)
@@ -186,7 +216,7 @@ export function ChatThread({
         <KeyboardChatScrollView
           {...follow.list}
           testID="chat-messages"
-          contentContainerClassName="w-full max-w-[720px] grow justify-end gap-[14px] self-center px-[20px] py-[14px]"
+          contentContainerClassName={`${READING_COLUMN} grow justify-end gap-[14px] px-[20px] py-[14px]`}
           // The card floats over the list's end: its height, frame by frame as it grows, is room the list keeps below
           // the last row.
           extraContentPadding={layout.footerOverlap}
@@ -214,6 +244,7 @@ export function ChatThread({
                 )}
                 <ChatRowView
                   row={row}
+                  filesBelow={hasResult && row === last}
                   chat={chat}
                   readPicture={readPicture}
                   onOpenChanges={onOpenChanges}
@@ -239,7 +270,7 @@ export function ChatThread({
   }
 
   return (
-    <View className="flex-1 bg-surface-grouped">
+    <View className="flex-1 bg-surface-canvas">
       <ChatSurface
         footerKeyboardInset={behindKeyboard}
         footer={
@@ -260,7 +291,19 @@ export function ChatThread({
             onFieldFocus={setFocused}
             onHome={onHome}
             jump={follow.away ? { unread: follow.unread, onPress: follow.jump } : undefined}
-            nextStep={nextStep}
+            nextStep={settled && !request && !panel && <AfterAnswer next={next} onHome={onHome} />}
+            result={
+              hasResult && (
+                <TurnResult
+                  files={files}
+                  onOpenChanges={onOpenChanges}
+                  onChange={() => decide(true)}
+                  onGood={() => decide(false)}
+                />
+              )
+            }
+            writes={decided?.writes === true}
+            dictation={dictation}
             chat={chat}
             onOpenChanges={onOpenChanges}
           />
@@ -294,7 +337,7 @@ function WholePanel({
   readonly children: ReactNode;
 }) {
   return (
-    <View className="w-full max-w-[744px] flex-1 self-center px-[16px] pt-[8px]">
+    <View className={`${READING_COLUMN} flex-1 px-[16px] pt-[8px]`}>
       {children}
       <CardSpace layout={layout} />
     </View>

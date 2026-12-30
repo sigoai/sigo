@@ -15,8 +15,11 @@ import { Callout, Icon, InitialTile, Menu, type MenuOption } from "../ui/index.t
 import { planPurchase } from "../workspaces/storekit-upgrade.ts";
 import { roleLabel, workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
-import { workspaceColorToTileTone, type WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
-import { workspaceInboxStyles as styles } from "./inbox-workspace-styles.ts";
+import type { WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
+import {
+  workspaceColorToTileTone,
+  workspaceInboxStyles as styles,
+} from "./inbox-workspace-styles.ts";
 
 const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
   { value: "member", label: "Member", testID: "workspace-request-role-member" },
@@ -24,9 +27,9 @@ const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
 ];
 
 /** Over the join limit, the button opens the invitation, which offers the upgrade or explains the limit. */
-const overLimitLabel = planPurchase ? "Upgrade to join" : "View invitation";
+export const overLimitLabel = planPurchase ? "Upgrade to join" : "View invitation";
 
-const OWN_LIMIT_COPY =
+export const OWN_LIMIT_COPY =
   "You already own a Workspace, and Free includes one. You can't buy a plan yet, so you can't accept this one.";
 
 function WorkspaceActionPill({

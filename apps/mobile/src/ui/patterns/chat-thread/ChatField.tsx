@@ -55,6 +55,8 @@ export interface ChatFieldProps {
   readonly selection?: TextInputProps["selection"];
   readonly onSelectionChange?: TextInputProps["onSelectionChange"];
   readonly onFocusChange?: ((focused: boolean) => void) | undefined;
+  /** It comes on the screen to be written in at once. */
+  readonly autoFocus?: boolean | undefined;
   /** Placeholder, also the input's accessibility label. */
   readonly placeholder: string;
   /** Shown in place of the placeholder, which stays the label. */
@@ -70,6 +72,11 @@ export interface ChatFieldProps {
   readonly waiting?: string | undefined;
   /** What is typed is a secret: dots, one line, and nothing keeps it. */
   readonly secret?: boolean | undefined;
+  /**
+   * Stands where Send is while nothing is written, such as the microphone (`ChatFieldMic`). Leave it out while a
+   * picture waits to go.
+   */
+  readonly whenEmpty?: ReactNode;
   /** The control left of the text. */
   readonly leading?: ReactNode;
   /** The pictures that go with the message, above it. */
@@ -83,6 +90,7 @@ export function ChatField({
   selection,
   onSelectionChange,
   onFocusChange,
+  autoFocus = false,
   placeholder,
   example,
   onSend,
@@ -91,6 +99,7 @@ export function ChatField({
   canSend,
   waiting,
   secret = false,
+  whenEmpty,
   leading,
   pictures,
 }: ChatFieldProps) {
@@ -100,6 +109,7 @@ export function ChatField({
   // The measures below draw the draft: a secret stays out of them, on its one line.
   const measured = secret ? "" : value;
   const editor = useEditorGeometry(measured, row);
+  const empty = value === "" && !canSend && ticked === 0 && waiting === undefined;
   return (
     <View testID="chat-field" style={{ paddingHorizontal: fieldInset }}>
       {pictures}
@@ -118,6 +128,8 @@ export function ChatField({
           >
             {onStop ? (
               <StopButton onPress={onStop} />
+            ) : empty && whenEmpty ? (
+              whenEmpty
             ) : (
               <SendButton ticked={ticked} canSend={canSend} waiting={waiting} onPress={onSend} />
             )}
@@ -135,6 +147,7 @@ export function ChatField({
             {...textSelectionColors(colors, platform)}
             value={value}
             onChangeText={onChangeText}
+            autoFocus={autoFocus}
             onFocus={() => onFocusChange?.(true)}
             onBlur={() => onFocusChange?.(false)}
             {...(secret
@@ -185,7 +198,7 @@ export function ChatField({
  * spans the card, hung from its top so it rides the rising edge, with the row of controls under it. Only the near
  * edge moves on the way: the far edge snaps, so the line does not rewrap mid-flight.
  */
-function useEditorGeometry(value: string, row: number) {
+function useEditorGeometry(value: string, controls: number) {
   const [line, setLine] = useState(LINE);
   const [draftWidth, setDraftWidth] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
@@ -198,6 +211,8 @@ function useEditorGeometry(value: string, row: number) {
     value !== "" &&
     (value.includes("\n") || (slot.width > 0 && draftWidth > slot.width - 2 * SLOT_INSET));
   const compactHeight = line + 2 * TEXT_INSET;
+  // At the largest text sizes a line is higher than the controls.
+  const row = Math.max(controls, compactHeight);
   const height = Math.max(
     compactHeight,
     Math.min(line * MAX_LINES, contentHeight) + 2 * TEXT_INSET,
@@ -335,6 +350,40 @@ export function ChatFieldAttach({ onPress }: { readonly onPress: () => void }) {
       style={{ width: row, height: row }}
     >
       <Icon name="add" size={21} color={colors.fgMuted} />
+    </Pressable>
+  );
+}
+
+/** Dictates with a tap, and stops with the next one. It takes the place of Send while nothing is written (decision 0234). */
+export function ChatFieldMic({
+  recording,
+  onPress,
+}: {
+  readonly recording: boolean;
+  readonly onPress: () => void;
+}) {
+  const colors = useThemeColors();
+  const { field: row, circle } = useChatLook();
+  return (
+    <Pressable
+      testID="chat-field-mic"
+      accessibilityRole="button"
+      accessibilityLabel={recording ? "Stop dictating" : "Dictate"}
+      accessibilityState={{ selected: recording }}
+      onPress={onPress}
+      className="items-center justify-center active:opacity-70"
+      style={{ width: row, height: row }}
+    >
+      {recording ? (
+        <View
+          className="items-center justify-center rounded-full bg-accent"
+          style={{ width: circle, height: circle }}
+        >
+          <Icon accessible={false} name="stop" size={14} color={colors.fgOnAccent} />
+        </View>
+      ) : (
+        <Icon accessible={false} name="mic-outline" size={22} color={colors.fgMuted} />
+      )}
     </Pressable>
   );
 }

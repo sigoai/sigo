@@ -1,5 +1,10 @@
-import { type Accessor, type NotificationPermission, signal, untracked, View } from "nsh";
-import { type ComputerSnapshot, SigoComputer, type UpdaterSnapshot } from "sigo-native";
+import { type Accessor, computed, type NotificationPermission, signal, untracked, View } from "nsh";
+import {
+  type CommandIssue,
+  type ComputerSnapshot,
+  SigoComputer,
+  type UpdaterSnapshot,
+} from "sigo-native";
 
 import { ComputerServiceCard } from "../computer/index.ts";
 import {
@@ -53,9 +58,43 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
           />
         </SettingsRow>
         {props.updaterSnapshot ? <UpdateStatusRow updater={props.updaterSnapshot} /> : null}
+        {props.computerSnapshot ? <CommandIssueRow snapshot={props.computerSnapshot} /> : null}
         <AdvancedRows {...props} />
       </SettingsSection>
     </View>
+  );
+}
+
+const COMMAND_ISSUES: Readonly<Record<Exclude<CommandIssue, "none">, string>> = {
+  occupied: "Another program named sigo is in ~/.local/bin. Move it, then try again.",
+  missing: "Check that Sigo can write to ~/.local/bin, then try again.",
+};
+
+/** Sigo installs its command by itself, so only a command that is not there has a row (ADR-0126). */
+function CommandIssueRow(props: { readonly snapshot: Accessor<ComputerSnapshot> }) {
+  const issue = computed(() => props.snapshot().commandIssue);
+  return (
+    <>
+      {() => {
+        const current = issue();
+        if (current === "none") return null;
+        return (
+          <SettingsRow
+            testID="desk-settings-general-command"
+            title="The sigo command is not installed"
+            description={COMMAND_ISSUES[current]}
+          >
+            <SettingsButton
+              testID="desk-settings-general-command-retry"
+              variant="fix"
+              label="Try again"
+              disabled={props.snapshot().actionInFlight}
+              onPress={() => void SigoComputer.installCommand()}
+            />
+          </SettingsRow>
+        );
+      }}
+    </>
   );
 }
 

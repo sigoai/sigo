@@ -212,7 +212,7 @@ export async function openTerminal(renderer: Root) {
   await flush();
 }
 
-/** Give the terminal canvas a visible size to compute preferredGrid, before or after `openTerminal`. */
+/** Room for this much text, to compute preferredGrid, before or after `openTerminal`. Beside it stay 16 points on each side. */
 export function layoutTerminal(renderer: Root, width = 160, height = 128) {
   laidOut.add(renderer);
   const scroll = renderer.container.queryAll(
@@ -220,7 +220,7 @@ export function layoutTerminal(renderer: Root, width = 160, height = 128) {
   )[0];
   act(() =>
     scroll?.props.onLayout?.({
-      nativeEvent: { layout: { x: 0, y: 0, width, height } },
+      nativeEvent: { layout: { x: 0, y: 0, width: width + 32, height } },
     }),
   );
 }

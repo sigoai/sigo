@@ -5,7 +5,7 @@ import { Platform } from "react-native";
 
 import { useResolvedTheme } from "../../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../../platform/theme/useThemeColors.ts";
-import { useHomeTabContext } from "../homeTabContext.ts";
+import { tabLocation, useHomeTabContext } from "../homeTabContext.ts";
 import { badgeText, tabAccessibilityLabel } from "../tabBarProps.ts";
 
 // Framework route entry must be a default export; business state and content are supplied by HomeTabs.
@@ -16,9 +16,9 @@ export default function HomeTabLayout() {
   const router = useRouter();
   const pathname = usePathname();
 
-  // Keep native navigation in sync when push notifications, terminal back navigation, or "View in Spaces" switches tabs from the shell.
+  // Keep native navigation in sync when push notifications, terminal back navigation, or a link switches tabs from the shell.
   useEffect(() => {
-    const target = selected === "bots" ? "/bots" : selected === "spaces" ? "/spaces" : "/";
+    const target = tabLocation(selected);
     if (pathname !== target) router.navigate(target);
   }, [selected, pathname, router]);
 
@@ -27,8 +27,15 @@ export default function HomeTabLayout() {
       <NativeTabs
         tintColor={colors.fg}
         {...(Platform.OS === "android" && {
-          backgroundColor: colors.surfaceCanvas,
-          indicatorColor: colors.fillRegular,
+          backgroundColor: colors.surfaceCard,
+          indicatorColor: colors.accentDim,
+          iconColor: { default: colors.fgMuted, selected: colors.fg },
+          labelStyle: {
+            default: { color: colors.fgMuted, fontWeight: "500" },
+            selected: { color: colors.fg, fontWeight: "600" },
+          },
+          badgeBackgroundColor: colors.statusAttention,
+          badgeTextColor: colors.fgOnDanger,
         })}
         hidden={hidden ?? false}
         minimizeBehavior="never"
@@ -41,9 +48,10 @@ export default function HomeTabLayout() {
             name={item.key === "inbox" ? "index" : item.key}
             testID={`tab-${item.key}`}
             accessibilityLabel={tabAccessibilityLabel(item)}
+            {...(item.role && { role: item.role })}
             disableAutomaticContentInsets={Platform.OS === "ios"}
             // Pop-to-root and scroll-to-top on re-tap stay enabled (decision 0126): each tab root is a native stack
-            // whose first ScrollView uses automatic content insets, so scroll-to-top also expands the large title.
+            // whose first ScrollView uses automatic content insets.
             listeners={{ tabPress: () => onSelect(item.key) }}
           >
             <NativeTabs.Trigger.Icon {...item.icon} />

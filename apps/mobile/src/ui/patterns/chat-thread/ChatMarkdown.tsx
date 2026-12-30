@@ -115,7 +115,7 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
           horizontal
           accessibilityLabel="Table"
           showsHorizontalScrollIndicator={false}
-          className="rounded-[20px] bg-surface-card"
+          className="rounded-[20px] bg-surface-card-plain"
           contentContainerClassName="min-w-full"
         >
           <View className="flex-1">

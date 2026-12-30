@@ -9,13 +9,6 @@
       "h": 2560,
       "title": "Component · Sidebar and title menus"
     },
-    "DeskCliInstall.dc.html": {
-      "h": 900,
-      "title": "Desktop · Install sigo command",
-      "w": 1440,
-      "x": 13240,
-      "y": 3668
-    },
     "DeskUpdateComplete.dc.html": {
       "h": 900,
       "title": "Desktop · Update complete",

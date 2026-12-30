@@ -150,3 +150,20 @@ test("Settings opens every page, goes back from one inside another, and never cr
   expect(app.shows("text:webviews:1")).toBe(true);
   await app.window("fixture").pressClose();
 });
+
+test("General speaks of the sigo command only when it is not installed", async () => {
+  for (const [view, reason] of [
+    ["commandTaken", "Another program named sigo is in ~/.local/bin. Move it, then try again."],
+    ["commandMissing", "Check that Sigo can write to ~/.local/bin, then try again."],
+  ] as const) {
+    const app = await open("./SettingsDialog.fixture.tsx", {
+      platform: "macos",
+      storage: { sigo_fixture_state: JSON.stringify({ view }) },
+    });
+    await app.waitFor(reason);
+    await app.press("id:desk-settings-general-command-retry");
+  }
+  const app = await open("./SettingsDialog.fixture.tsx", { platform: "macos" });
+  await app.waitFor("id:desk-settings-general-advanced");
+  expect(app.shows("id:desk-settings-general-command")).toBe(false);
+});

@@ -53,6 +53,27 @@ pub enum ServiceOutcome {
     Unavailable,
 }
 
+/// What a bootstrap did with the `sigo` command. It never fails the installation of the runtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum CommandOutcome {
+    Installed {
+        path: String,
+    },
+    /// It is installed, but Sigo could not put its directory on `PATH`.
+    NotOnPath {
+        path: String,
+    },
+    /// Another program has the name, and Sigo keeps it.
+    Occupied {
+        path: String,
+    },
+    Failed {
+        path: String,
+        message: String,
+    },
+}
+
 /// The failures that a caller handles in its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,7 +120,7 @@ pub enum UpdateLine {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         migration_duration_ms: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        command_path: Option<String>,
+        command: Option<CommandOutcome>,
     },
     Error {
         error: UpdateLineError,
@@ -157,7 +178,7 @@ mod tests {
                 active: true,
                 service: Some(ServiceOutcome::Running),
                 migration_duration_ms: Some(12),
-                command_path: None,
+                command: None,
             }
         );
     }

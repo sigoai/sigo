@@ -1,11 +1,12 @@
 //! OS user-service lifecycle and verified runtime launch.
 
 mod bundled_runtime;
-mod command_shim;
+mod command;
 mod service;
+mod shell_path;
 
 pub use bundled_runtime::{BundledRuntime, BundledRuntimeError, VerifiedRuntime};
-pub use command_shim::{CommandShimError, install_command_shim};
+pub use command::{CommandState, SigoCommand, install_command, remove_command};
 pub use service::{
     InstallServiceOutcome, RegistrationLock, ServiceController, ServiceError, ServiceManagerKind,
     ServiceRegistration, ServiceState, ServiceStatus, TeamId, daemon_registration,

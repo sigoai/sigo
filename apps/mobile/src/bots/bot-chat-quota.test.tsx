@@ -39,7 +39,7 @@ vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
-  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
+  // Its sheet stays closed here.
   Sheet: () => null,
 }));
 const computer = vi.hoisted(() => ({ plans: [] as CodingPlanReadiness[] }));
@@ -332,6 +332,33 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     expect(byTestID(root, "bot-decision-card-card-a-approve").props.disabled).toBe(true);
     type(root, "Not today");
     expect(canSend(root)).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it("has the light over the card while it asks, and leads on once it is answered here", async () => {
+    const asked = { items: [reply], decisionCards: [approvalCard("card-a")] };
+    const settled = { items: [reply], decisionCards: [] };
+    const next = { name: "Android wrap-up", question: "Move on?", left: 2, onOpen: vi.fn() };
+    const { root, show } = await open({ state: asked }, { next, onHome: vi.fn() });
+    const over = () => [shows(root, "tab-light"), shows(root, "chat-next")];
+    expect(over()).toEqual([true, false]);
+
+    // Answered on another device: nothing here led to it.
+    conversation.current = botConversation({ state: settled });
+    show({});
+    expect(over()).toEqual([false, false]);
+
+    conversation.current = botConversation({ state: asked });
+    show({});
+    await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));
+    await press(root, "Approve");
+    conversation.current = botConversation({ state: settled });
+    show({});
+    expect(over()).toEqual([false, true]);
+
+    type(root, "One more thing");
+    await press(root, "Send");
+    expect(over()).toEqual([false, false]);
     act(() => root.unmount());
   });
 

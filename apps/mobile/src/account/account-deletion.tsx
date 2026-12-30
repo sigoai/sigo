@@ -5,9 +5,8 @@ import { Callout, SettingsGroup, SettingsRow } from "../ui/index.ts";
 import { AppleRevokeError, StaleSessionError } from "./account-client.ts";
 import { useAccountComputerCount } from "./use-computers.ts";
 
-// In-app Account deletion (App Store Review Guideline 5.1.1(v)). No dedicated design board: placed at the
-// bottom of "My computers" using IOSSettings inset-grouped style, confirmed via a destructive system Alert;
-// copy matches Web account deletion.
+// In-app Account deletion (App Store Review Guideline 5.1.1(v)): a row of `Account` in Settings (board IOSSettings) and
+// the last group of "My computers", confirmed via a destructive system Alert; copy matches Web account deletion.
 
 type Failure = "stale" | "apple" | "failed";
 
@@ -31,7 +30,8 @@ function consequence(computers: number | undefined) {
   return `${computers} computers will be unlinked`;
 }
 
-export function DeleteAccountGroup({
+/** Asks once and deletes the account, for any row that offers it. */
+export function useAccountDeletion({
   service,
   name,
   onDelete,
@@ -66,11 +66,21 @@ export function DeleteAccountGroup({
     );
   }
 
+  return { pending, failure: failure && FAILURE_TEXT[failure], confirm };
+}
+
+export function DeleteAccountGroup(props: {
+  service: URL;
+  name: string;
+  onDelete: () => Promise<void>;
+}) {
+  const { pending, failure, confirm } = useAccountDeletion(props);
+
   return (
     <>
       {failure && (
         <Callout tone="destructive" alert testID="delete-account-failed">
-          {FAILURE_TEXT[failure]}
+          {failure}
         </Callout>
       )}
       <SettingsGroup footer="All computers on this account will be unlinked and sign-in records will be permanently removed. Trusted devices on each computer are unaffected.">

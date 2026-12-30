@@ -121,7 +121,6 @@ vi.mock("./terminal-tools-menu.tsx", async () => {
   };
 });
 vi.mock("./terminal-other-input.tsx", () => ({
-  holderLabel: () => "Another device",
   TerminalOtherInput: "OtherInput",
 }));
 vi.mock("./terminal-link.ts", () => ({ terminalPlaceSubtitle: () => "place" }));
@@ -132,6 +131,7 @@ vi.mock("./ui/index.ts", async () => {
   const keys = await import("./ui/patterns/terminal-key-bar/terminalKeys.ts");
   return {
     ...keys,
+    ...(await import("./test/terminal-parts.tsx")),
     Button: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) =>
       createElement("Text", props, children),
     TerminalMessageBox: ({
@@ -150,7 +150,6 @@ vi.mock("./ui/index.ts", async () => {
     decodeTerminalModes,
     Divider: "Divider",
     Spinner: "Spinner",
-    StatePanel: "StatePanel",
     Tag: ({ children }: { children?: ReactNode }) => createElement("Text", null, children),
     TerminalKeyBar: "TerminalKeyBar",
     Callout: ({ children, testID }: { children?: ReactNode; testID?: string }) =>
@@ -485,14 +484,14 @@ describe("TerminalObserver 断线保帧", () => {
       render(lost);
       act(() => vi.advanceTimersByTime(3_000));
       expect(notices()).toHaveLength(1);
-      expect(textOf(notices()[0]!)).toBe("Reconnecting…");
+      expect(textOf(notices()[0]!)).toContain("Connecting to the computer…");
       expect(byTestID(renderer, "terminal-frame-scrim").props.style).toContainEqual({
-        opacity: 0.25,
+        opacity: 0.5,
       });
       expect(byTestID(renderer, "native-terminal").props.readOnly).toBe(true);
       expect(mounts.count).toBe(1);
       act(() => vi.advanceTimersByTime(26_999));
-      expect(textOf(notices()[0]!)).toBe("Reconnecting…");
+      expect(textOf(notices()[0]!)).toContain("Connecting to the computer…");
       act(() => vi.advanceTimersByTime(1));
       expect(textOf(notices()[0]!)).toContain("Could not reconnect");
       expect(textOf(byTestID(renderer, "terminal-connection-banner-button"))).toBe("Retry");

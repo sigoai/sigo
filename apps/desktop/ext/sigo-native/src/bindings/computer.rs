@@ -5,8 +5,8 @@ use super::signals::{mapped_signal, watch_signal};
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{
-    ComputerController, ComputerSnapshot, CoreLogEntryVm, InstallCommandOutcome, ShellError,
-    TrayProjection, core_log, menu_probe,
+    ComputerController, ComputerSnapshot, CoreLogEntryVm, ShellError, TrayProjection, core_log,
+    menu_probe,
 };
 use nsh_core::prelude::{ModuleCx, Signal, module, signal};
 
@@ -55,14 +55,9 @@ impl SigoComputer {
         change_computer(|computer| async move { drop(computer.reconnect_service().await) })
     }
 
-    /// Whether the app ships a runtime for the command of `install_sigo_command`.
-    pub fn can_install_sigo_command() -> bool {
-        root().is_ok_and(|active| active.computer.can_install_sigo_command())
-    }
-
-    /// Installs `~/.local/bin/sigo`, which runs the installed runtime.
-    pub async fn install_sigo_command() -> Result<InstallCommandOutcome, ShellError> {
-        run(|active| async move { active.computer.install_sigo_command().await }).await
+    /// `Try again` after the `sigo` command could not be installed.
+    pub fn install_command(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
+        change_computer(|computer| async move { drop(computer.install_command().await) })
     }
 
     /// Uninstalls the service and disables launch-at-login (`DP-007`).
