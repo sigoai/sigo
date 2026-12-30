@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:8d01c746465e0849`
+- Source hash: `sha256:c35e15efb1489671`
 - Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | default / advanced / updateReady / updateUnsynced / updateCurrent / updateChecking / updateDownloading / updateFailed / notificationsOff / attention / degraded / removeConfirm / neverAsks | "default" |
+| `view` | enum | default / advanced / updateReady / updateUnsynced / updateCurrent / updateChecking / updateDownloading / updateFailed / notificationsOff / attention / degraded / removeConfirm / neverAsks / commandTaken / commandMissing | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | view=default / updateReady / updateUnsynced / updateCurrent / updateChecking / updateDownloading / updateFailed / attention / degraded / removeConfirm | desktop | partial | 1 |
-| view=advanced / notificationsOff / neverAsks | desktop | partial | 0 |
+| view=advanced / notificationsOff / neverAsks / commandTaken / commandMissing | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
 
@@ -55,6 +55,10 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | view=notificationsOff | light | `DeskSettingsGeneral/view-notificationsOff.light.png` |
 | view=neverAsks | dark | `DeskSettingsGeneral/view-neverAsks.dark.png` |
 | view=neverAsks | light | `DeskSettingsGeneral/view-neverAsks.light.png` |
+| view=commandTaken | dark | `DeskSettingsGeneral/view-commandTaken.dark.png` |
+| view=commandTaken | light | `DeskSettingsGeneral/view-commandTaken.light.png` |
+| view=commandMissing | dark | `DeskSettingsGeneral/view-commandMissing.dark.png` |
+| view=commandMissing | light | `DeskSettingsGeneral/view-commandMissing.light.png` |
 
 ## Shared components
 
@@ -123,6 +127,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “Waits until 3 changes are synced”
         - button type=“button” “Release notes”
         - button type=“button” “Install anyway”
+      - if `{{commandTaken}}`
+        - “The sigo command is not installed”
+        - “Another program named sigo is in ~/.local/bin. Move it, then try again.”
+        - button type=“button” “Try again”
+      - if `{{commandMissing}}`
+        - “The sigo command is not installed”
+        - “Check that Sigo can write to ~/.local/bin, then try again.”
+        - button type=“button” “Try again”
       - button aria-expanded=“{{advancedOpen}}” type=“button”
         - “Advanced”
         - svg
@@ -180,6 +192,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Restart”
 - “Waits until 3 changes are synced”
 - “Install anyway”
+- “The sigo command is not installed”
+- “Another program named sigo is in ~/.local/bin. Move it, then try again.”
+- “Check that Sigo can write to ~/.local/bin, then try again.”
 - “Advanced”
 - “Download updates automatically”
 - “What runs your terminals”

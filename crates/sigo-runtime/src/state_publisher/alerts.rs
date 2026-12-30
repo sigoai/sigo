@@ -72,6 +72,7 @@ fn parse_push_category(kind: &str) -> Option<&'static str> {
         // The phone needs no category for it: like a guardrail it is urgent, and it cannot be answered
         // from the lock screen.
         "guardrail" | "connector" => Some("guardrail"),
+        "new_bot" => Some("new_bot"),
         "delivery" => Some("delivery"),
         "error" => Some("error"),
         "question" => Some("question"),
@@ -217,12 +218,19 @@ pub(super) fn build_alerts(
         let payload = &card.payload;
         let task_number = card.task_number.map(u64::from);
         let connector = (card.kind == "connector").then(|| connector_alert_text(payload));
-        let (message, tail) = connector.unwrap_or_else(|| {
+        let (message, tail) = if card.kind == "new_bot" {
             (
-                format_card_subtitle(category, payload, task_number),
-                format_card_tail(category, payload),
+                "A Bot proposal is waiting for you in Sigo.".to_owned(),
+                Vec::new(),
             )
-        });
+        } else {
+            connector.unwrap_or_else(|| {
+                (
+                    format_card_subtitle(category, payload, task_number),
+                    format_card_tail(category, payload),
+                )
+            })
+        };
         alerts.push(Alert {
             category,
             environment_id: environment_id.clone(),
@@ -344,7 +352,7 @@ pub(super) fn build_live_activity(
     }
 
     for card in cards {
-        if card.status != "pending" {
+        if card.status != "pending" || card.kind == "new_bot" {
             continue;
         }
         let Some(category) = parse_push_category(&card.kind) else {

@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
+import { fixtureGrants } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -310,7 +311,7 @@ describe("Workspace ownership transfer API", () => {
 
     assert.deepEqual(
       await json(await svc.fetch("/v1/workspaces/inbox", { headers: headers(mei.sessionToken) })),
-      { items: [], notifications: [] },
+      { items: [], notifications: [], waiting: [] },
     );
 
     // Owner creates a second transfer to Ken -> Ken declines -> Leen gets `transfer_declined` notification.
@@ -382,6 +383,7 @@ describe("Workspace ownership transfer API", () => {
         new Request(`https://service.test${path}`, init),
         {
           db,
+          grants: fixtureGrants(d1),
           accountId: mei.accountId,
           entitlement,
           memberProfiles: (ids) => readAccountProfiles(db, ids),
@@ -479,7 +481,7 @@ describe("Workspace ownership transfer API", () => {
     );
     assert.deepEqual(
       await json(await svc.fetch("/v1/workspaces/inbox", { headers: headers(mei.sessionToken) })),
-      { items: [], notifications: [] },
+      { items: [], notifications: [], waiting: [] },
     );
 
     // Transfer to Ken -> Ken leaves -> pending transfer cancels.

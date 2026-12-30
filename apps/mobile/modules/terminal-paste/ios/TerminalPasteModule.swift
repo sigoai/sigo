@@ -28,6 +28,7 @@ public final class TerminalPasteModule: Module {
 final class TerminalPasteView: ExpoView {
   private var active: (id: String, reader: TerminalPasteReader, deadline: DispatchWorkItem)?
   private var control: UIPasteControl?
+  private let emptyGlyph = UIImageView(image: UIImage(systemName: "doc.on.clipboard"))
   var surfaceColor: UIColor?
   var glyphColor: UIColor?
   private var mounted: (surface: UIColor?, glyph: UIColor?)?
@@ -42,7 +43,22 @@ final class TerminalPasteView: ExpoView {
       self, selector: #selector(cancelOnBackground), name: UIApplication.didEnterBackgroundNotification,
       object: nil
     )
+    for name in [UIPasteboard.changedNotification, UIApplication.didBecomeActiveNotification] {
+      NotificationCenter.default.addObserver(self, selector: #selector(showWhatCanBePasted), name: name, object: nil)
+    }
+    emptyGlyph.contentMode = .center
+    emptyGlyph.tintColor = .tertiaryLabel
+    addSubview(emptyGlyph)
     mountControl()
+  }
+
+  /// With nothing to paste, the system fills its control with a light blue that no setting changes, so a gray glyph
+  /// takes its place. Asking what kind of content there is shows no permission alert.
+  @objc private func showWhatCanBePasted() {
+    let board = UIPasteboard.general
+    let empty = surfaceColor != nil && !board.hasStrings && !board.hasImages && !board.hasURLs
+    control?.isHidden = empty
+    emptyGlyph.isHidden = !empty
   }
 
   /// A control's configuration is frozen once it is created, so a new look means a new control.
@@ -53,14 +69,19 @@ final class TerminalPasteView: ExpoView {
     let configuration = UIPasteControl.Configuration()
     configuration.displayMode = .iconOnly
     if let surfaceColor, let glyphColor {
-      configuration.cornerStyle = .capsule
+      // The system fills the corners outside the shape with its own blue, so the shape has none.
+      configuration.cornerStyle = .fixed
+      configuration.cornerRadius = 0
       configuration.baseBackgroundColor = surfaceColor
       configuration.baseForegroundColor = glyphColor
     }
     let control = UIPasteControl(configuration: configuration)
+    self.control = control
     control.translatesAutoresizingMaskIntoConstraints = false
     control.target = self
     control.accessibilityIdentifier = "terminal-system-paste"
+    // A glyph that outgrows the control makes the system paint it blue, without the glyph.
+    control.maximumContentSizeCategory = .large
     addSubview(control)
     NSLayoutConstraint.activate([
       control.topAnchor.constraint(equalTo: topAnchor),
@@ -68,11 +89,23 @@ final class TerminalPasteView: ExpoView {
       control.leadingAnchor.constraint(equalTo: leadingAnchor),
       control.trailingAnchor.constraint(equalTo: trailingAnchor)
     ])
+    showWhatCanBePasted()
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    if window == nil { cancel() }
+    if window == nil { cancel() } else { showWhatCanBePasted() }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    emptyGlyph.frame = bounds
+  }
+
+  /// An app beside this one can fill the clipboard without a notification here.
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    super.touchesBegan(touches, with: event)
+    showWhatCanBePasted()
   }
 
   @objc private func cancelOnBackground() { cancel() }

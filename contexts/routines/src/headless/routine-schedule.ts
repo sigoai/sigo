@@ -144,7 +144,10 @@ export function formatPresetHelp(
 }
 
 /** A routine trigger as its row shows it: presets in local time, everything else as the contract summary. */
-export function formatRoutineTrigger(trigger: RoutineTrigger, offsetMinutes: number): string {
+export function formatRoutineTrigger(
+  trigger: RoutineTrigger,
+  offsetMinutes: number = localOffsetMinutes(),
+): string {
   if (trigger.kind === "schedule" && trigger.scheduleKind === "cron" && trigger.cron) {
     const preset = utcCronToPreset(trigger.cron, offsetMinutes);
     if (preset) return formatPresetLabel(preset.preset, preset.time);

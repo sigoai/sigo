@@ -46,7 +46,12 @@ export interface ConnectorCardProps {
 }
 
 /** Undefined for a service without a sign-in on the computer: the phone adds none (rule T16). */
-function actionOf({ ask, connectionId }: ConnectorDecisionPayload): string | undefined {
+function actionOf({
+  ask,
+  connectionId,
+  proposalLevel,
+}: ConnectorDecisionPayload): string | undefined {
+  if (proposalLevel && ask === "connect") return "Connect";
   if (ask === "turn_on") return "Turn on";
   return connectionId === undefined ? undefined : "Reconnect";
 }
@@ -80,7 +85,11 @@ export function ConnectorCard({
       {signingIn && (
         <Waits>{`Waiting for ${service}\u2026 Finish the sign-in in your browser.`}</Waits>
       )}
-      {state.kind === "done" && <Waits>{`Done. ${botName} goes on by itself.`}</Waits>}
+      {state.kind === "done" && (
+        <Waits>
+          {payload.proposalLevel ? "Connected." : `Done. ${botName} goes on by itself.`}
+        </Waits>
+      )}
       {problem !== undefined && <CardProblem>{problem}</CardProblem>}
       {action === undefined && <CardEffect>{HOW_TO_ADD}</CardEffect>}
       <CardActions>

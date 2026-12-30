@@ -1,31 +1,16 @@
-// Breakpoint for iPad split layout (IPadSplit): switches by window width rather than device type
-// (since iPadOS 26 allows arbitrary window resizing and Apple does not publish min window widths or size class thresholds).
-// Breakpoint = min sidebar width + width needed for minimum terminal columns;
-// narrower than breakpoint falls back to phone Inbox / Spaces bottom tabs. Numbers from SIGO-95 comments (measured on iPad simulator).
+// When the list stands beside what is open, and how wide it is (rule T12, decision 0235). The window decides, not the
+// device: an iPad window can have any size, and an iPhone Duo is a phone until it is opened.
 
-/** Minimum sidebar width: Inbox rows must fit square badge, title, status dot, and duration (IPadSplit board is 340 sidebar at 1180 width). */
-export const SIDEBAR_MIN_WIDTH = 320;
-/** Maximum sidebar width: wider only costs the terminal columns. */
-export const SIDEBAR_MAX_WIDTH = 360;
-/** Minimum columns the right-pane terminal must fit: 80 columns is the default minimum width assumed by terminal apps. */
-export const MIN_TERMINAL_COLUMNS = 80;
-/**
- * Terminal cell width (points): cellWidth reported by onResize for expo-libghostty's default 14pt monospace font on iPad simulator.
- * Changes with font size; the breakpoint uses the default font size.
- */
-export const TERMINAL_CELL_WIDTH = 8;
-
-/** Minimum window width required for split layout: min sidebar width + 80 terminal columns. */
-export const SPLIT_MIN_WIDTH = SIDEBAR_MIN_WIDTH + MIN_TERMINAL_COLUMNS * TERMINAL_CELL_WIDTH;
+/** From this width on, the list and an open page both have room. */
+const SPLIT_MIN_WIDTH = 740;
+/** An iPhone on its side is as wide, but so low that a terminal needs the whole of it. */
+const SPLIT_MIN_HEIGHT = 480;
+const LIST_WIDTH = 360;
 
 export type SplitLayout = { split: false } | { split: true; sidebarWidth: number };
 
-/** Choose layout by window width: use split layout when wide enough, with sidebar ~29% (board 340 / 1180) clamped between min and max width. */
-export function splitLayout(windowWidth: number): SplitLayout {
-  if (windowWidth < SPLIT_MIN_WIDTH) return { split: false };
-  const sidebarWidth = Math.min(
-    SIDEBAR_MAX_WIDTH,
-    Math.max(SIDEBAR_MIN_WIDTH, Math.round(windowWidth * (340 / 1180))),
-  );
-  return { split: true, sidebarWidth };
+/** `fold`: an open iPhone Duo. The line between the two then lies on the fold. */
+export function splitLayout(width: number, height: number, fold: boolean): SplitLayout {
+  if (width < SPLIT_MIN_WIDTH || height < SPLIT_MIN_HEIGHT) return { split: false };
+  return { split: true, sidebarWidth: fold ? Math.round(width / 2) : LIST_WIDTH };
 }

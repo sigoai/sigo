@@ -15,6 +15,7 @@ import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
 import { CollabTiptapSurface } from "./task-collab-tiptap-surface.tsx";
 import { MarkdownPreview, TaskDescriptionSection } from "./task-description-section.tsx";
+import { useCollabScope } from "./use-collab-scope.ts";
 
 // Live Yjs + Tiptap 3 collaborative description editor matching DeskTaskDetail
 // (`co-editing`, `slash`, `uploading`, `history`, `guest`; Decision 0075, 0124; ADR-0060; SIGO-655).
@@ -94,7 +95,8 @@ export function CollabBodyEditor({
     body.kind === "brief"
       ? formatProjectBriefRoomId(body.projectId)
       : formatTaskDescriptionRoomId(body.task.id);
-  const scopeKey = `${workspaceId}:${roomId}:${serviceOrigin}`;
+  const scope = useCollabScope(workspaceId);
+  const scopeKey = `${scope}:${workspaceId}:${roomId}:${serviceOrigin}`;
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
   const [gate, setGate] = useState<SessionGateState>(() =>
     sessionOverride
@@ -229,7 +231,7 @@ export function CollabBodyEditor({
         void openedSession.destroy();
       }
     };
-  }, [isClosedTask, retryOnlineEpoch, roomId, serviceOrigin, sessionOverride, workspaceId]);
+  }, [isClosedTask, retryOnlineEpoch, roomId, serviceOrigin, sessionOverride, workspaceId, scope]);
 
   // Synchronize online/offline state with an active session, or wake a previously blocked closed Task on reconnect.
   useEffect(() => {

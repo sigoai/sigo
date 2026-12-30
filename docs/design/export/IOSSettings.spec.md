@@ -26,8 +26,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=open / account / plan / devices / notifications / notificationsOff / appearance / keyboard / models | ios | not-started | 1 |
-| platform=android, state=open / account / plan / devices / notifications / notificationsOff / appearance / keyboard / models | android | not-started | 1 |
+| platform=ios, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models | ios | partial | 7 |
+| platform=ios, state=devices | ios | not-started | 0 |
+| platform=android, state=open / account / plan / notifications / notificationsOff / appearance / keyboard / models | android | partial | 7 |
+| platform=android, state=devices | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export/IOSSettings/`, 2×, not committed):
 
@@ -39,8 +41,6 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=ios, state=account | light | `IOSSettings/platform-ios__state-account.light.png` |
 | platform=ios, state=plan | dark | `IOSSettings/platform-ios__state-plan.dark.png` |
 | platform=ios, state=plan | light | `IOSSettings/platform-ios__state-plan.light.png` |
-| platform=ios, state=devices | dark | `IOSSettings/platform-ios__state-devices.dark.png` |
-| platform=ios, state=devices | light | `IOSSettings/platform-ios__state-devices.light.png` |
 | platform=ios, state=notifications | dark | `IOSSettings/platform-ios__state-notifications.dark.png` |
 | platform=ios, state=notifications | light | `IOSSettings/platform-ios__state-notifications.light.png` |
 | platform=ios, state=notificationsOff | dark | `IOSSettings/platform-ios__state-notificationsOff.dark.png` |
@@ -51,14 +51,14 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=ios, state=keyboard | light | `IOSSettings/platform-ios__state-keyboard.light.png` |
 | platform=ios, state=models | dark | `IOSSettings/platform-ios__state-models.dark.png` |
 | platform=ios, state=models | light | `IOSSettings/platform-ios__state-models.light.png` |
+| platform=ios, state=devices | dark | `IOSSettings/platform-ios__state-devices.dark.png` |
+| platform=ios, state=devices | light | `IOSSettings/platform-ios__state-devices.light.png` |
 | platform=android, state=open | dark | `IOSSettings/platform-android__state-open.dark.png` |
 | platform=android, state=open | light | `IOSSettings/platform-android__state-open.light.png` |
 | platform=android, state=account | dark | `IOSSettings/platform-android__state-account.dark.png` |
 | platform=android, state=account | light | `IOSSettings/platform-android__state-account.light.png` |
 | platform=android, state=plan | dark | `IOSSettings/platform-android__state-plan.dark.png` |
 | platform=android, state=plan | light | `IOSSettings/platform-android__state-plan.light.png` |
-| platform=android, state=devices | dark | `IOSSettings/platform-android__state-devices.dark.png` |
-| platform=android, state=devices | light | `IOSSettings/platform-android__state-devices.light.png` |
 | platform=android, state=notifications | dark | `IOSSettings/platform-android__state-notifications.dark.png` |
 | platform=android, state=notifications | light | `IOSSettings/platform-android__state-notifications.light.png` |
 | platform=android, state=notificationsOff | dark | `IOSSettings/platform-android__state-notificationsOff.dark.png` |
@@ -69,6 +69,8 @@ State screenshots (run `pnpm design:render IOSSettings` into `docs/design/export
 | platform=android, state=keyboard | light | `IOSSettings/platform-android__state-keyboard.light.png` |
 | platform=android, state=models | dark | `IOSSettings/platform-android__state-models.dark.png` |
 | platform=android, state=models | light | `IOSSettings/platform-android__state-models.light.png` |
+| platform=android, state=devices | dark | `IOSSettings/platform-android__state-devices.dark.png` |
+| platform=android, state=devices | light | `IOSSettings/platform-android__state-devices.light.png` |
 
 ## Shared components
 

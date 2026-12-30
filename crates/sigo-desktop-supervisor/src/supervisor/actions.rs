@@ -182,6 +182,10 @@ async fn run_action(
             service.try_again().await;
             return Ok(());
         }
+        Action::InstallCommand => {
+            service.install_command().await;
+            return Ok(());
+        }
         Action::RetryCore => {
             let Some(env) = env else {
                 service.look_again().await;

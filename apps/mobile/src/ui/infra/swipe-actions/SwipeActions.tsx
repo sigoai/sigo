@@ -13,16 +13,20 @@ import type { IconName } from "../../foundation/iconName.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 
 const ACTION_WIDTH = 75;
+/** Words without an icon need more room for two short lines. */
+const WORDS_WIDTH = 88;
 
 export interface SwipeAction<K extends string> {
   readonly key: K;
   readonly label: string;
-  readonly icon: IconName;
+  /** Left out on the first page of the phone (PhoneTerminals), where the words say it. */
+  readonly icon?: IconName;
   /**
    * `accent` = standard (brand accent background), `warning` = attention, `destructive` = destructive,
-   * `neutral` = neutral gray background (e.g. "Mark read"), `primary` = primary fill background (e.g. "In 1 hour").
+   * `neutral` = neutral gray background (e.g. "Mark read"), `primary` = primary fill background (e.g. "In 1 hour"),
+   * `strong` = the first of two gray ones side by side.
    */
-  readonly tone: "accent" | "warning" | "destructive" | "neutral" | "primary";
+  readonly tone: "accent" | "warning" | "destructive" | "neutral" | "primary" | "strong";
   readonly onPress: () => void;
 }
 
@@ -39,9 +43,14 @@ const TONES: Record<
   destructive: { bg: "bg-danger", text: "text-fg-on-primary", icon: "fgOnPrimary" },
   neutral: { bg: "bg-fill-regular", text: "text-fg", icon: "fg" },
   primary: { bg: "bg-fill-primary", text: "text-fg-on-primary", icon: "fgOnPrimary" },
+  strong: { bg: "bg-fill-strong", text: "text-fg", icon: "fg" },
 };
 
 const NO_ACTIONS: readonly never[] = [];
+
+function actionWidth(actions: ReadonlyArray<SwipeAction<string>>): number {
+  return actions.every(({ icon }) => icon === undefined) ? WORDS_WIDTH : ACTION_WIDTH;
+}
 
 export function SwipeActions<K extends string>({
   actions,
@@ -63,13 +72,15 @@ export function SwipeActions<K extends string>({
   const colors = useThemeColors();
   return (
     <ReanimatedSwipeable
+      // A row that is open when its actions go away would stay aside, with nothing left to close it.
+      key={actions.length + leadingActions.length > 0 ? "swipes" : "still"}
       testID={testID}
       {...(surface === "sidebar" && {
         childrenContainerStyle: { backgroundColor: colors.surfaceSidebar ?? colors.surfaceCanvas },
       })}
       friction={2}
-      rightThreshold={ACTION_WIDTH / 2}
-      leftThreshold={ACTION_WIDTH / 2}
+      rightThreshold={actionWidth(actions) / 2}
+      leftThreshold={actionWidth(leadingActions) / 2}
       overshootRight={false}
       overshootLeft={false}
       {...(actions.length === 0
@@ -118,7 +129,10 @@ function ActionPanel<K extends string>({
     opacity: Math.min(1, Math.max(0, progress.value)),
   }));
   return (
-    <Animated.View className="flex-row" style={[reveal, { width: ACTION_WIDTH * actions.length }]}>
+    <Animated.View
+      className="flex-row"
+      style={[reveal, { width: actionWidth(actions) * actions.length }]}
+    >
       {actions.map((action) => (
         <Pressable
           key={action.key}
@@ -131,8 +145,12 @@ function ActionPanel<K extends string>({
             action.onPress();
           }}
         >
-          <Icon name={action.icon} size={20} color={colors[TONES[action.tone].icon]} />
-          <Text className={`text-label font-semibold ${TONES[action.tone].text}`}>
+          {action.icon && (
+            <Icon name={action.icon} size={20} color={colors[TONES[action.tone].icon]} />
+          )}
+          <Text
+            className={`text-center text-label ${action.icon ? "font-semibold" : "px-[8px] font-medium"} ${TONES[action.tone].text}`}
+          >
             {action.label}
           </Text>
         </Pressable>

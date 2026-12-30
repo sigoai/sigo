@@ -26,10 +26,10 @@ COPY --chmod=0755 --from=verify /release/hc /usr/local/bin/hc
 RUN --mount=type=bind,from=verify,source=/release/sigo-linux-x64,target=/tmp/sigo-release \
     set -eu; \
     install -m 0755 /tmp/sigo-release /tmp/sigo-bootstrap; \
-    runuser -u sigo -- env HOME=/home/sigo SIGO_STATE_DIR=/var/lib/sigo/host /tmp/sigo-bootstrap update --bootstrap --install-command; \
-    test "$(readlink -f /home/sigo/.sigo/runtime/current)" = "/home/sigo/.sigo/runtime/versions/$SIGO_RUNTIME_RELEASE_VERSION"; \
-    cmp /tmp/sigo-bootstrap /home/sigo/.sigo/runtime/current/sigo; \
-    install -m 0755 /home/sigo/.local/bin/sigo /usr/local/bin/sigo; \
+    runuser -u sigo -- env HOME=/home/sigo SIGO_STATE_DIR=/var/lib/sigo/host /tmp/sigo-bootstrap update --bootstrap; \
+    test "$(readlink -f /home/sigo/.sigo-host/runtime/current)" = "/home/sigo/.sigo-host/runtime/versions/$SIGO_RUNTIME_RELEASE_VERSION"; \
+    cmp /tmp/sigo-bootstrap /home/sigo/.sigo-host/runtime/current/sigo; \
+    ln -s /home/sigo/.sigo-host/runtime/current/sigo /usr/local/bin/sigo; \
     rm /tmp/sigo-bootstrap
 COPY sigo-cloud-core.service sigo-cloud-daemon.service sigo-cloud-restore.path /etc/systemd/system/
 RUN systemctl --root=/ enable sigo-cloud-daemon.service sigo-cloud-restore.path

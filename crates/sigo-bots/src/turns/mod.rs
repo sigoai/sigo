@@ -23,6 +23,7 @@ mod execution;
 mod http_tools;
 mod lifecycle;
 mod messaging;
+mod new_bot;
 mod owner_messages;
 pub use owner_messages::{
     ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource, OutsideError,
@@ -31,6 +32,7 @@ pub use owner_messages::{
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
+mod questions;
 mod quiet_turns;
 pub(crate) mod reply;
 pub use reply::Overheard;

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
 import type { BotDecisionCardView, LocalTask } from "../contract.ts";
+import { newBotCard } from "../testing/index.ts";
 import { askReply, waitingAsks, type BotAsk } from "./bot-asks.ts";
 import type { LocalTaskCard } from "./local-task-cards.ts";
 
@@ -105,6 +106,14 @@ test("what the Bot only offers does not hide what holds up its work", () => {
   } as BotDecisionCardView;
   const asks = waitingAsks([services, approval("merge", 10)], [], { answering: true });
   expect(keys(asks)).toEqual(["merge", "services"]);
+});
+
+test("a proposal gives way to an approval and takes ordinary messages", () => {
+  const asks = waitingAsks([newBotCard, approval("merge", 2000)], [], { answering: false });
+  expect(keys(asks)).toEqual(["merge", newBotCard.id]);
+  expect(
+    askReply({ key: newBotCard.id, since: 1000, from: "bot", card: newBotCard }),
+  ).toBeUndefined();
 });
 
 test("the Task that the person went to is asked before older ones", () => {

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { WorkspaceMemberVia, WorkspaceRole } from "@sigo/workspaces/contract";
 
 import type { TestAccount } from "./accounts.ts";
+import { certifyBaseline, certifyGrantChange } from "./grant-fixtures.ts";
 
 interface D1Statement {
   bind(...values: unknown[]): D1Statement;
@@ -54,17 +55,19 @@ export async function addWorkspaceMember(
   const via = options.via ?? "invitation";
   const joinedAt = options.joinedAt ?? Date.now();
   const invitedBy = options.invitedBy?.accountId ?? null;
-  await d1.batch([
-    d1
-      .prepare(
-        "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, invited_by, via) VALUES (?, ?, ?, ?, ?, ?)",
-      )
-      .bind(workspaceId, account.accountId, role, joinedAt, invitedBy, via),
-    d1
-      .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
-      .bind(workspaceId),
-    joinedEvent(d1, workspaceId, account.accountId, role, via, invitedBy, joinedAt),
-  ]);
+  await certifyGrantChange(d1, workspaceId, () =>
+    d1.batch([
+      d1
+        .prepare(
+          "INSERT INTO workspace_memberships (workspace_id, account_id, role, joined_at, invited_by, via) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(workspaceId, account.accountId, role, joinedAt, invitedBy, via),
+      d1
+        .prepare("UPDATE workspaces SET roster_version = roster_version + 1 WHERE id = ?")
+        .bind(workspaceId),
+      joinedEvent(d1, workspaceId, account.accountId, role, via, invitedBy, joinedAt),
+    ]),
+  );
 }
 
 export interface SeedWorkspaceInput {
@@ -102,4 +105,5 @@ export async function seedWorkspaces(
         : []),
     ]),
   );
+  if (withMembership) await Promise.all(seeds.map(({ id }) => certifyBaseline(d1, id)));
 }

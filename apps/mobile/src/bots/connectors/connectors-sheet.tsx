@@ -5,7 +5,6 @@ import {
   listBotConnections,
   useBotConnectors,
   useDeviceSignIn,
-  type BotConnectionRow,
   type BotConnectors,
   type ConnectionView,
 } from "@sigo/connectors/headless";
@@ -27,6 +26,7 @@ import { ConnectionPage } from "./connection-page.tsx";
 import { ConnectorList, unsavedText, type ConnectorsUnreachable } from "./connector-list.tsx";
 import { ReviewPage } from "./review-page.tsx";
 import type { ConnectorsPlace } from "./sheet-parts.tsx";
+import type { SignInRow } from "./sign-in-browser.ts";
 import { BrowserPage, CodePage, TokenPage } from "./sign-in-pages.tsx";
 import { useConnectorsFlow, type ConnectorsStart } from "./use-connectors-flow.ts";
 
@@ -134,7 +134,7 @@ function ConnectorsSheetContent({
   });
   const place = { botName: bot.name, computerName };
   return (
-    <View className="bg-surface-canvas">
+    <View>
       <ConnectorsPage
         api={api}
         flow={flow}
@@ -302,7 +302,7 @@ function CodeStep({
   onConnected,
   ...page
 }: Pick<ComponentProps<typeof CodePage>, "place" | "onUseToken" | "onCancel" | "onClose"> & {
-  readonly row: BotConnectionRow;
+  readonly row: SignInRow;
   readonly relay: ReturnType<typeof relayConnectionFor>;
   readonly botId: string;
   readonly onConnected: (connection: ConnectionView) => void;
@@ -311,9 +311,9 @@ function CodeStep({
     relay.id,
     relay.rpc,
     {
-      connectorId: row.connection.connectorId,
+      connectorId: row.connection ? row.connection.connectorId : row.entry.id,
       botId,
-      reconnectConnectionId: row.connection.id,
+      reconnectConnectionId: row.connection?.id,
     },
     onConnected,
   );

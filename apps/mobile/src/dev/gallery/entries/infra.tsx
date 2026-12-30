@@ -12,6 +12,7 @@ import {
   FormScrollView,
   Input,
   LineTabs,
+  PopoverSheet,
   PullRefreshControl,
   Row,
   Screen,
@@ -81,6 +82,23 @@ function SheetDemo({
   );
 }
 
+function PopoverSheetDemo() {
+  const sheet = useSheet();
+  return (
+    <>
+      <Button variant="secondary" onPress={() => void sheet.present()}>
+        Open popover sheet
+      </Button>
+      <PopoverSheet controller={sheet} left={16} top={120} width={320}>
+        <View className="gap-2 p-4">
+          <Text className="text-body text-fg">It hangs from its button, over the list only.</Text>
+          <Button onPress={() => sheet.cancel()}>Got it</Button>
+        </View>
+      </PopoverSheet>
+    </>
+  );
+}
+
 function SwipePagerDemo() {
   const [value, setValue] = useState<FilterValue>("all");
   const pagerRef = useRef<PagerView | null>(null);
@@ -143,6 +161,10 @@ export const infraEntries: readonly GalleryEntry[] = [
       { label: "size=content", render: () => <SheetDemo size="content" /> },
       { label: "size=large", render: () => <SheetDemo size="large" /> },
     ],
+  },
+  {
+    component: "PopoverSheet",
+    states: [{ label: "Default", render: () => <PopoverSheetDemo /> }],
   },
   {
     component: "SheetFooter",

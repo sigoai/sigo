@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 
+import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { Skeleton, SkeletonBlocks } from "../../primitives/skeleton/Skeleton.tsx";
 import type { ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 import { useAfter } from "./useAfter.ts";
@@ -31,7 +32,9 @@ export function CardSpace({ layout }: { readonly layout: ChatSurfaceLayout }) {
 /** The shape of a conversation, resting on the message box. */
 export function ChatBones({ children }: { readonly children?: ReactNode }) {
   return (
-    <SkeletonBlocks className="w-full max-w-[720px] flex-1 justify-end gap-[14px] self-center px-[20px] pb-[14px]">
+    <SkeletonBlocks
+      className={`${READING_COLUMN} flex-1 justify-end gap-[14px] px-[20px] pb-[14px]`}
+    >
       <Skeleton className="h-[62px] w-[66%] self-end rounded-[20px]" />
       {BONES.map((width) => (
         <Skeleton key={width} className={`h-[14px] rounded-[7px] ${width}`} />
@@ -74,10 +77,7 @@ export function ChatPage({
 }) {
   const { heavy } = useChatLook();
   return (
-    <View
-      testID="chat-page"
-      className="w-full max-w-[720px] flex-1 justify-end gap-[8px] self-center px-[20px]"
-    >
+    <View testID="chat-page" className={`${READING_COLUMN} flex-1 justify-end gap-[8px] px-[20px]`}>
       {title !== undefined && (
         <Text accessibilityRole="header" className={`text-display-sm text-fg ${heavy}`}>
           {title}

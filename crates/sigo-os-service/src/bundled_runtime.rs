@@ -79,11 +79,6 @@ impl BundledRuntime {
         }
     }
 
-    /// Whether a runtime file exists. It says nothing about its signature.
-    pub fn is_present(&self) -> bool {
-        (self.inner.locate)().is_some()
-    }
-
     /// Whether the last verification failed, so the shell can say why the computer is offline.
     pub fn is_rejected(&self) -> bool {
         self.inner.rejected.load(Ordering::Acquire)

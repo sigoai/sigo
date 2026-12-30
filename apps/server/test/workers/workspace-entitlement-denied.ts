@@ -1,3 +1,4 @@
+export { WorkspaceGrants } from "../../src/api.ts";
 import type { WorkspaceEntitlement } from "@sigo/workspaces/server";
 
 import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "../../src/api.ts";

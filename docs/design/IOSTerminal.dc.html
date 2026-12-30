@@ -84,6 +84,7 @@ body{margin:0}
       </a>
     </sc-if>
     <sc-if value="{{home}}" hint-placeholder-val="{{ false }}"><a href="IOSInbox.dc.html" style="{{s.filled}}">Back to Terminals</a></sc-if>
+    <sc-if value="{{select}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.textBack}}">Back to terminal</button></sc-if>
 
     <!-- The options with the number the terminal shows, whole words, all alike; they scroll sideways when they do not fit, and one wider than the screen wraps (rules A2, A5, T11) -->
     <sc-if value="{{chips}}" hint-placeholder-val="{{ true }}">
@@ -92,7 +93,7 @@ body{margin:0}
       <div role="group" aria-label="Options" style="display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px; padding: 0 16px"><sc-for list="{{chips}}" as="c" hint-placeholder-count="2"><button type="button" style="{{s.chip}}"><span style="color: var(--fg-muted); font-variant-numeric: tabular-nums">{{c.key}}</span>{{c.text}}</button></sc-for></div>
     </sc-if>
 
-    <!-- The message box: a card the person opens above the key bar and closes again. The draft is on top, one row of tools under it. It lies over the end of the terminal, so nothing behind it moves. Return is a new line, Send sends and closes it, and with an empty draft Send presses Enter (decision 0200) -->
+    <!-- The message box: a card the person opens above the key bar and closes again. The draft is on top, one row of tools under it. The terminal keeps its size and moves its last lines up, so the question stays in sight while the person answers it. Return is a new line, Send sends and closes it, and with an empty draft Send presses Enter (decision 0200) -->
     <sc-if value="{{field}}" hint-placeholder-val="{{ false }}">
       <div style="{{s.over}}"><section aria-label="Message box" style="{{s.field}}">
         <sc-if value="{{picture}}" hint-placeholder-val="{{ false }}"><div role="group" aria-label="Pictures" style="display: flex; gap: 8px; margin-bottom: 8px"><div role="img" aria-label="Picture 1" style="{{s.picture}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M21 16l-5-5-8 9"></path></svg><button type="button" aria-label="Remove picture 1" style="{{s.remove}}"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true" stroke-width="2.4"><path d="M3 3l10 10M13 3L3 13"></path></svg></button></div></div></sc-if>
@@ -152,7 +153,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"lendItem":{"editor":null},"lentTo":{"editor":null},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"pane":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["question","next","working","typing","ctrl","arrows","page2","page3","message","writing","draft","attach","picture","sendMenu","dictating","shell","scrolledUp","select","pinch","menu","otherDevice","reconnecting","noConnection","offline","restarted","restartedShell","opening"],"default":"question"},"lendItem":{"editor":null},"lentTo":{"editor":null},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"pane":{"editor":null},"fold":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -166,6 +167,7 @@ class Component extends DCLogic {
     const pane = this.props.pane ?? '', fold = Number(this.props.fold ?? 0), side = Math.max(0, Math.round((w - 680) / 2));
     const radius = ios ? 26 : 24, strong = ios ? 600 : 500, heavy = ios ? 700 : 400, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     // question: what `Terminal` in the chat's menu opens, the same question at the same place. typing: the keyboard types straight into the terminal, here a password no chat can take. ctrl: Ctrl is locked for the next key. message, writing, draft: the message box, open, with the keyboard, and with a draft of six lines. shell: a terminal without an agent, after a jump to the previous command.
+    // select: a long press or `Select text` in the menu puts the text of the screen in the place of the terminal and its keys, as text of the system, so a part of it can be selected and copied
     // otherDevice: somebody types at the computer, so the lines are as wide as its window. reconnecting shows only after 2 seconds. restarted: the computer or its Sigo went away; restartedShell has no conversation to go back to
     const state = this.props.state ?? 'question';
     const is = (...names) => names.includes(state);
@@ -206,6 +208,8 @@ class Component extends DCLogic {
       working: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (1m)'])],
       restarted: [...early, L(['a', '✻ '], 'Running pnpm check', ['d', ' (12s)'])],
       scrolledUp: [...early, ...wrap.slice(2, 10)],
+      // What is selected is marked by the system
+      select: [...wrap.slice(0, 9), { ...wrap[9], hit: true }, ...wrap.slice(10), ...ask],
       typing: [L(['d', '> Why is this Mac so slow today?']), gap, L('The next command measures power per process. macOS asks for your password before it runs.'), gap, L(['g', '● '], 'sudo powermetrics -n 1'), L('  Password: ', ['a', '▮'])],
       shell: shell, restartedShell: shell.map((l) => ({ ...l, hit: false })),
       offline: [L(['d', '> Add an endpoint with the request count of each service.']), gap, L(['g', '● '], 'src/routes/metrics.rs ', ['d', '+64 −3']), L('The endpoint is there. Running the tests of the api package now.'), gap, L(['g', '● '], 'cargo test --package api'), L(['d', '  running 38 tests']), L(['d', '  ......................'])],
@@ -251,12 +255,12 @@ class Component extends DCLogic {
       isMenu: is('menu'), menuOpen: String(is('menu')), lines, pinch: is('pinch'), jump: is('scrolledUp'),
       skeleton: is('opening') ? [bone(78), bone(34), bone(52), bone(46), bone(0), bone(30), bone(64), bone(64), bone(60), bone(0), bone(88), bone(56)] : null,
       note: note ? { busy: false, buttons: null, ...note } : null,
-      next: is('next'), home: false,
+      next: is('next'), home: false, select: is('select'),
       // `Other reply…`, the last option, is the message box
-      chips: asks && !up && !box && !is('scrolledUp', 'arrows') ? [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }] : null,
+      chips: asks && !up && !box && !is('scrolledUp', 'arrows', 'select') ? [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }] : null,
       field: box, hint, line: text || hint, caret: is('writing', 'draft'), quiet: !is('dictating'), dictating: is('dictating'), listening: is('dictating') ? 'Listening…' : '',
       cannotSend: 'false', attach: is('attach'), picture: is('picture'), attachOpen: String(is('attach')), sendMenu: is('sendMenu'), sendOpen: String(is('sendMenu')),
-      keyBar: is('restarted', 'restartedShell') ? null : (w > 760 ? keyPages.flat() : keyPages[pageAt]).map(keyCap),
+      keyBar: is('restarted', 'restartedShell', 'select') ? null : (w > 760 ? keyPages.flat() : keyPages[pageAt]).map(keyCap),
       pages: (w > 760 ? [] : [0, 1, 2]).map((n) => ({ style: 'width: 3px; height: 3px; border-radius: 999px; background: ' + (n === pageAt ? 'var(--fg)' : 'var(--fill-key-active)') + ';' })),
       enter, boxLabel: box ? 'Close message box' : 'Open message box', boxOpen: String(box),
       keyboardLabel: up ? 'Hide keyboard' : 'Show keyboard',
@@ -274,6 +278,7 @@ class Component extends DCLogic {
         menuRow: 'width: 100%; height: ' + (ios ? 46 : 48) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 18px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; text-align: left; text-decoration: none;',
         // At most one button is filled, the second is fill-strong, the rest is plain text (rule T8)
         filled: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);', second: capsule + ' background: var(--fill-strong); color: var(--fg);', plain: capsule + ' color: var(--fg); font-weight: 500;',
+        textBack: 'align-self: center; height: 44px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 15px; font-weight: 500;',
         nextRow: 'box-sizing: border-box; min-height: 66px; display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-radius: ' + radius + 'px; background: var(--fill-key); color: var(--fg); text-decoration: none;' + ring,
         note: 'padding: 16px 18px 18px; border-radius: ' + radius + 'px; background: var(--surface-card);' + ring,
         frame: (fold ? "flex: none; height: " + (fold - 20) + "px;" : "flex: 1; min-height: 0;") + " margin: 0; box-sizing: border-box; padding: " + (top + (ios ? 64 : 76)) + "px 16px 6px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-family: 'JetBrains Mono', monospace; font-size: " + size[0] + 'px; line-height: ' + size[1] + 'px; color: var(--fg-terminal); white-space: ' + (wide ? 'pre' : 'pre-wrap') + ';' + (is('scrolledUp') ? ' padding-bottom: 0;' : '') + (past ? ' opacity: .5;' : ''),
@@ -281,7 +286,7 @@ class Component extends DCLogic {
         bottom: 'position: relative; z-index: 2; ' + (fold ? 'flex: 1; margin-top: 40px; justify-content: ' + (up ? 'flex-end' : 'center') + ';' : 'flex: none;') + ' display: flex; flex-direction: column; gap: 8px; padding: 8px 16px ' + (up ? 6 : under2) + 'px; background: var(--surface-terminal);',
         jump: 'position: absolute; top: -52px; left: 50%; transform: translateX(-50%); width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--surface-modal); box-shadow: var(--elevation-overlay); color: var(--fg);',
         chip: 'min-height: ' + (ios ? 44 : 48) + 'px; max-width: 100%; box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 7px; padding: 10px 14px; border: 0; border-radius: ' + (ios ? 22 : 16) + 'px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 15px; line-height: 22px; font-weight: 500; text-align: left;',
-        over: 'position: absolute; left: 0; right: 0; bottom: 100%; padding: 2px 16px 6px; background: var(--surface-terminal);',
+        over: 'margin: -6px 0 -2px;',
         field: 'box-sizing: border-box; padding: 12px 14px 6px; border-radius: 26px; background: var(--surface-float); box-shadow: inset 0 0 0 .5px var(--line);',
         draft: 'max-height: ' + (ios ? 126 : 144) + 'px; overflow: hidden; font-size: 16px; line-height: ' + (ios ? 21 : 24) + 'px; white-space: pre-wrap; color: ' + (text ? 'var(--fg)' : 'var(--fg-muted)') + ';',
         tool: 'width: 40px; height: 40px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',

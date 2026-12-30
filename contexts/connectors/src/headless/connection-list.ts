@@ -164,3 +164,15 @@ export function withGrant(
   });
   return { ...data, grants: [...others, next] };
 }
+
+/** A Bot proposal can use an existing sign-in when there is only one account to choose. */
+export function proposalConnection(
+  data: ListConnectorsResponse,
+  connectorId: string,
+): string | undefined {
+  const active = data.connections.filter(
+    (item) =>
+      item.kind === "catalog" && item.connectorId === connectorId && item.status === "active",
+  );
+  return active.length === 1 ? active[0]?.id : undefined;
+}

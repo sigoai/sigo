@@ -378,7 +378,7 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     let db = &mut sample.db;
     let previous = SchemaPlan {
         namespace: "bots",
-        migrations: &schema_plan().migrations[..35],
+        migrations: &schema_plan().migrations[..36],
     };
     rehearse_and_apply(&sample.path, db, &previous).unwrap();
     db.execute_batch(r#"
@@ -518,6 +518,6 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         [],
     )
     .unwrap();
-    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 36", []).unwrap();
+    db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 37", []).unwrap();
     assert!(rehearse_bots(&sample.path).unwrap().is_some());
 }

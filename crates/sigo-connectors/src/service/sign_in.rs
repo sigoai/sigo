@@ -83,6 +83,7 @@ pub(super) fn parse_return_address(return_to: &str) -> Result<&str, ConnectorsEr
 impl ConnectorsServiceState {
     pub(crate) async fn start_oauth(&self, req: StartOAuth) -> Result<OAuthStart, ConnectorsError> {
         let StartOAuth { request, return_to } = req;
+        let request = self.prepare_sign_in(request).await?;
         let entry = self.require_catalog_entry(&request.connector_id)?;
         let return_to = parse_return_address(&return_to)?;
         let named = Service::Catalog(entry);

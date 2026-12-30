@@ -31,8 +31,6 @@ import Svg, {
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 
-const MARK_SIZE = 24;
-
 /** The marks drawn with gradients and blur, as one gray shape: iOS has no grayscale filter for a view. */
 const SILHOUETTE = { codex: CODEX_PATH, antigravity: ANTIGRAVITY_MASK, kiro: KIRO_BODY } as const;
 
@@ -115,11 +113,14 @@ function viewBoxOf(entry: AgentIconEntry): string {
 export function AgentMark({
   agent,
   quiet = false,
+  size = 24,
 }: {
   /** What the agent reports as its program (`claude`, `codex`); null for a plain terminal. */
   readonly agent: string | null;
   /** Out of reach: gray and half as strong. */
   readonly quiet?: boolean;
+  /** The edge in px: 24 in a row, 26 on the first page of the phone. */
+  readonly size?: number;
 }) {
   const colors = useThemeColors();
   const id = useId();
@@ -130,14 +131,14 @@ export function AgentMark({
       accessible={false}
       testID={`agent-mark-${entry.id}`}
       style={{
-        width: MARK_SIZE,
-        height: MARK_SIZE,
+        width: size,
+        height: size,
         opacity: quiet ? 0.5 : 1,
       }}
     >
       <Svg
-        width={MARK_SIZE}
-        height={MARK_SIZE}
+        width={size}
+        height={size}
         viewBox={viewBoxOf(entry)}
         color={tint}
         {...(entry.kind === "shapes" && entry.stroke

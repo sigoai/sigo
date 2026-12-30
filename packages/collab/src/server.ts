@@ -7,7 +7,6 @@ import type { CollabRoomStats } from "./generation-contract.ts";
 import {
   DescriptionConversionStorage,
   writeDescriptionConversionReceipt,
-  type DescriptionConversionReceipt,
 } from "./room-description-conversion-storage.ts";
 import { COLLAB_MAX_STATE_BYTES, COLLAB_XML_FRAGMENT_NAME, markdownToYjsState } from "./schema.ts";
 import {
@@ -29,6 +28,7 @@ import {
   writePendingSource,
   toUint8Array,
   writeMeta,
+  type CollabUpdateInput,
   type CollabRevisionPendingState,
   type CollabSchemaMigrationResult,
   type LoadedCollabState,
@@ -267,20 +267,13 @@ export class CollabRoomStorage {
     return this.seedOnce(doc, { markdown }, now, actorAccountId, maxBytes, field);
   }
 
+  hasReappliedDraft(accountId: string, digest: string): boolean {
+    this.ensureMigrated();
+    return readMeta(this.store, `reapply:${accountId}:${digest}`) !== undefined;
+  }
+
   /** Appends an accepted Yjs update to SQLite log and records revision editor attribution atomically. */
-  appendUpdate(input: {
-    readonly update: Uint8Array;
-    readonly actorAccountId: string | null;
-    readonly actorName?: string | null | undefined;
-    readonly now: number;
-    readonly schemaVersion?: number | undefined;
-    readonly finishTaskEdit?: boolean;
-    readonly restore?: { readonly id: string; readonly createdAt: number };
-    readonly descriptionConversion?: {
-      readonly operationId: string;
-      readonly receipt: DescriptionConversionReceipt;
-    };
-  }): { readonly seq: number } {
+  appendUpdate(input: CollabUpdateInput): { readonly seq: number } {
     this.ensureMigrated();
     return this.store.transaction((tx) => {
       tx.run(
@@ -289,6 +282,12 @@ export class CollabRoomStorage {
         input.actorAccountId,
         input.now,
       );
+      if (input.reapply && input.actorAccountId)
+        writeMeta(
+          tx,
+          `reapply:${input.actorAccountId}:${input.reapply.draftDigest}`,
+          input.reapply.requestId,
+        );
       writePendingSource(tx, input.restore);
       if (input.finishTaskEdit) this.taskEdits.clear(tx);
       if (input.descriptionConversion) {

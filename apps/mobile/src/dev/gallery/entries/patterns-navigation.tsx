@@ -4,6 +4,7 @@ import { Text, View } from "react-native";
 
 import {
   ActionMenu,
+  AgentMark,
   BackButton,
   Button,
   ChoiceSheet,
@@ -11,12 +12,15 @@ import {
   Field,
   FilterChips,
   HomeTabBar,
+  type HomeTabKey,
   InfoSheet,
   Menu,
+  PageTitle,
   SheetHeader,
   SwipeTabs,
   TERMINAL_KEY_PAGES,
   TextareaField,
+  TitleSwitcher,
 } from "../../../ui/index.ts";
 import {
   FILTER_OPTIONS,
@@ -98,39 +102,31 @@ function FilterChipsDemo() {
   );
 }
 
-type TabKey = "inbox" | "bots" | "spaces";
-
 function HomeTabBarDemo() {
-  const [selected, setSelected] = useState<TabKey>("inbox");
+  const [selected, setSelected] = useState<HomeTabKey>("inbox");
   return (
     <View className="h-[360px]">
       <HomeTabBar
         items={[
           {
             key: "inbox",
-            label: "Inbox",
-            icon: { sf: "tray.fill", md: "inbox" },
+            label: "Terminals",
+            icon: { sf: "tray.fill", md: "terminal" },
             badge: 3,
             badgeLabel: "3 need you",
           },
-          {
-            key: "bots",
-            label: "Bots",
-            icon: { sf: "circle.hexagongrid.fill", md: "hub" },
-          },
-          {
-            key: "spaces",
-            label: "Spaces",
-            icon: { sf: "square.stack.fill", md: "view_agenda" },
-          },
+          { key: "bots", label: "Bots", icon: { sf: "circle.hexagongrid.fill", md: "smart_toy" } },
+          { key: "tasks", label: "Tasks", icon: { sf: "checkmark.circle", md: "task_alt" } },
+          { key: "search", label: "Search", icon: { sf: "magnifyingglass", md: "search" } },
         ]}
         selected={selected}
         onSelect={setSelected}
-        inbox={
-          <Text className="p-4 text-body text-fg">Inbox · Native glass tab bar · 3 need you</Text>
-        }
-        bots={<Text className="p-4 text-body text-fg">Bots · Chat list</Text>}
-        spaces={<Text className="p-4 text-body text-fg">Spaces · Native tab</Text>}
+        pages={{
+          inbox: <Text className="p-4 text-body text-fg">Terminals, 3 need you</Text>,
+          bots: <Text className="p-4 text-body text-fg">Bots</Text>,
+          tasks: <Text className="p-4 text-body text-fg">Tasks</Text>,
+          search: <Text className="p-4 text-body text-fg">Search</Text>,
+        }}
       />
     </View>
   );
@@ -277,10 +273,40 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
     component: "FilterChips",
     states: [{ label: "Content row under native bar", render: () => <FilterChipsDemo /> }],
   },
+  {
+    component: "PageTitle",
+    states: [
+      { label: "At rest", title: "Fix the login test" },
+      {
+        label: "Long name",
+        title: "Translate every checkout error and check that no language wraps",
+      },
+    ].map(({ label, title }) => ({
+      label,
+      render: () => (
+        <PageTitle mark={<AgentMark agent="claude" size={28} />} title={title} subtitle="sigo" />
+      ),
+    })),
+  },
   { component: "HomeTabBar", states: [{ label: "With badge", render: () => <HomeTabBarDemo /> }] },
   {
     component: "SwipeTabs",
     states: [{ label: "Four swipeable pages", render: () => <SwipeTabsDemo /> }],
+  },
+  {
+    component: "TitleSwitcher",
+    states: [false, true].map((waits) => ({
+      label: `waits=${waits}`,
+      render: () => (
+        <TitleSwitcher
+          title="All Spaces"
+          accessibilityLabel="All Spaces, choose a Space"
+          waits={waits}
+          onPress={noop}
+          testID={`gallery-title-switcher-${waits}`}
+        />
+      ),
+    })),
   },
   {
     component: "TerminalKeyBar",

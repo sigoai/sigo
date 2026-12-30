@@ -3,6 +3,7 @@ import { z } from "zod";
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import { botConversationItemSchema, type BotConversationItem } from "./conversation-schemas.ts";
 import { botIdSchema } from "./core-schemas.ts";
+import { newBotDecisionAnswerSchema } from "./new-bot.ts";
 import {
   botAutonomyLevelSchema,
   botDecisionCardViewSchema,
@@ -27,6 +28,7 @@ const botDecisionAnswerSchema: z.ZodType<BotDecisionAnswer> = z.union([
   guardrailDecisionAnswerSchema,
   errorDecisionAnswerSchema,
   settingDecisionAnswerSchema,
+  newBotDecisionAnswerSchema,
   connectorDecisionAnswerSchema,
 ]);
 

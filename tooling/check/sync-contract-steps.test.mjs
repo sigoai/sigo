@@ -107,6 +107,30 @@ describe("the versions the Service serves", () => {
     expect(check({ steps: [hiding] })).toEqual([]);
   });
 
+  test("protects the Task query result across versions and checks a supplied conversion", () => {
+    const name = "tasks.getContext";
+    const old = contract(2, "name");
+    const next = contract(3, "title");
+    old.queries = { [name]: object("name") };
+    next.queries = { [name]: object("title") };
+    const contracts = { 2: old, 3: next };
+    expect(check({ contracts })).toEqual([
+      "The step from v2 does not convert queries.tasks.getContext.",
+    ]);
+    const convert = step();
+    convert.queries = {
+      [name]: { resultToOlder: ({ title }) => ({ name: title }), examples: [{ title: "A" }] },
+    };
+    expect(check({ contracts, steps: [convert] })).toEqual([]);
+    convert.queries[name].resultToOlder = (result) => result;
+    expect(check({ contracts, steps: [convert] })).toEqual([
+      "The step from v2 query tasks.getContext, example 0: resultToOlder returns no result of v2.",
+    ]);
+    next.queries[name] = object("name");
+    next.queries[name].properties.summary = string;
+    expect(check({ contracts })).toEqual([]);
+  });
+
   test("fail when the envelope breaks, which every message depends on", () => {
     const next = contract(3, "title");
     next.rpc.pull.result = object("kind");

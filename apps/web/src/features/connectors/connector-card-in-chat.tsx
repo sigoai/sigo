@@ -1,8 +1,10 @@
 import { connectorCardText, decisionCardLine, type BotDecisionCardView } from "@sigo/bots/contract";
+import { listConnectors } from "@sigo/connectors/client";
 import {
   atStart,
   ChangeUnconfirmed,
   listConnectionRows,
+  proposalConnection,
   type SignInProblem,
 } from "@sigo/connectors/headless";
 import { useState } from "react";
@@ -48,17 +50,26 @@ export function ConnectorCardInChat({
   const entry = api.data?.catalog.find(({ id }) => id === payload.connectorId);
   const line = decisionCardLine(card, when, currentDeviceLabel);
 
-  function begin() {
+  async function begin() {
     setProblem(undefined);
     if (!api.data) {
       setProblem(noAnswer(computerName));
       void api.refresh();
       return;
     }
-    const { connectionId } = payload;
-    if (payload.ask === "turn_on" && connectionId !== undefined) {
+    let { connectionId } = payload;
+    if (payload.proposalLevel) {
+      try {
+        const current = await listConnectors(api.rpc, {});
+        connectionId = proposalConnection(current, payload.connectorId);
+      } catch {
+        setProblem(noAnswer(computerName));
+        return;
+      }
+    }
+    if ((payload.ask === "turn_on" || payload.proposalLevel) && connectionId !== undefined) {
       api.setGrant.mutate(
-        { connectionId, level: "write" },
+        { connectionId, level: payload.proposalLevel ?? "write" },
         {
           onSuccess: () => setMade(true),
           onError: (error) =>
@@ -80,7 +91,9 @@ export function ConnectorCardInChat({
   else if (made)
     state = {
       state: "waiting",
-      text: `${payload.service} works. ${bot.name} goes on\u2026`,
+      text: payload.proposalLevel
+        ? "Connected."
+        : `${payload.service} works. ${bot.name} goes on\u2026`,
       quiet: "Not now",
     };
   else state = inBrowser ?? { state: "open", action: ACTIONS[payload.ask], problem };

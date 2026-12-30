@@ -209,13 +209,13 @@ fn handle_select(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
         "word" => {
             let col = uint_param(params, "col", 0u16)?;
             let row = uint_param(params, "row", 0u16)?;
-            pane.begin_selection(col, row, SelectionMode::Word);
+            pane.begin_selection(col, row.into(), SelectionMode::Word);
             let _ = pane.finish_selection();
         }
         "line" => {
             let col = uint_param(params, "col", 0u16)?;
             let row = uint_param(params, "row", 0u16)?;
-            pane.begin_selection(col, row, SelectionMode::Line);
+            pane.begin_selection(col, row.into(), SelectionMode::Line);
             let _ = pane.finish_selection();
         }
         _ => {
@@ -349,7 +349,7 @@ fn handle_hover_link(params: &Value, workbench: &WorkbenchManager) -> Result<Val
     }
     let col = uint_param(params, "col", 0u16)?;
     let row = uint_param(params, "row", 0u16)?;
-    let link = pane.hover_at(col, row).map(link_to_json);
+    let link = pane.hover_at(col, row.into()).map(link_to_json);
     Ok(json!({ "link": link }))
 }
 
@@ -357,7 +357,7 @@ fn handle_click_link(params: &Value, workbench: &WorkbenchManager) -> Result<Val
     let pane = require_pane(params, workbench)?;
     let col = uint_param(params, "col", 0u16)?;
     let row = uint_param(params, "row", 0u16)?;
-    let Some(link) = pane.link_at(col, row) else {
+    let Some(link) = pane.link_at(col, row.into()) else {
         return Ok(json!({ "activated": false }));
     };
     let link_json = link_to_json(link.clone());

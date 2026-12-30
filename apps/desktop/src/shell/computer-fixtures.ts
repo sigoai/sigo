@@ -5,6 +5,7 @@ export function makeFixtureComputerSnapshot(
 ): ComputerSnapshot {
   return {
     service: { kind: "running" },
+    commandIssue: "none",
     actionError: "",
     actionInFlight: false,
     daemonPid: 1234,

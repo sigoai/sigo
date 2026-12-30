@@ -496,7 +496,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
     assert!(queried.result.as_array().unwrap().len() >= 2);
 
     let mut sync_stream = client
-        .connect_workspace_sync(&f.session_token, &f.workspace_id, 0)
+        .connect_workspace_sync(&f.session_token, &f.workspace_id, 0, 1)
         .await
         .unwrap();
     let mut saw_start = false;
@@ -542,6 +542,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             &f.workspace_id,
             &f.document_id,
             &SaveDocumentEditInput {
+                recovery_generation: snap1.recovery_generation,
                 base: snap1.base.clone(),
                 markdown: "First line from editor A\n".to_owned(),
                 decisions: vec![],
@@ -562,6 +563,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             &f.workspace_id,
             &f.document_id,
             &SaveDocumentEditInput {
+                recovery_generation: snap2.recovery_generation,
                 base: snap2.base.clone(),
                 markdown: "Line edited by B\n".to_owned(),
                 decisions: vec![],
@@ -577,6 +579,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             &f.workspace_id,
             &f.document_id,
             &SaveDocumentEditInput {
+                recovery_generation: snap2.recovery_generation,
                 base: snap2.base.clone(),
                 markdown: "Line edited by A concurrently\n".to_owned(),
                 decisions: vec![],
@@ -599,6 +602,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             &f.workspace_id,
             &f.document_id,
             &SaveDocumentEditInput {
+                recovery_generation: snap2.recovery_generation,
                 base: snap2.base,
                 markdown: "Line edited by A concurrently\n".to_owned(),
                 decisions: conflicts

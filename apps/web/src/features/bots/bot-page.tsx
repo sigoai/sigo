@@ -1,4 +1,4 @@
-import { NEW_BOT_CONVERSATION, isBotFirstMessageState, localTaskHome } from "@sigo/bots/contract";
+import { NEW_BOT_CONVERSATION, localTaskHome } from "@sigo/bots/contract";
 import { decisionTarget, freshStartOf, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
@@ -30,6 +30,7 @@ import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import { BotPageGate } from "./bot-page-gate.tsx";
 import { BotPageLayout, BotPageTitle } from "./bot-page-layout.tsx";
+import { answerProblemOf, isFirstPage } from "./bot-page-state.ts";
 import { BotPageStream } from "./bot-page-stream.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botStanding } from "./bot-place.ts";
@@ -201,11 +202,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     now,
     offline: isLocalOffline ? computerName : undefined,
   });
-  const nobodyWroteYet =
-    !conversations.some(({ hit }) => hit.state.kind === "reported") &&
-    !localTasks.failed &&
-    !localTasks.tasks?.length &&
-    isBotFirstMessageState({ items, activeTurn, hasEarlierMessages });
+  const nobodyWroteYet = isFirstPage(
+    { responsibility: bot.responsibility, items, activeTurn, hasEarlierMessages },
+    thread,
+    localTasks,
+  );
   const asks = waitingAsks(
     aside ? thread.sideCards : thread.mainCards,
     aside ? [] : localTasks.cards,
@@ -384,7 +385,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
                 // The first message opens the conversation, and a second one waits for it.
                 (open.kind === "new" && owner.send.isPending)
               }
-              answerProblem={answerDecision.isError ? "Not sent. Try again." : undefined}
+              answerProblem={answerProblemOf(answerDecision, asks[0]?.key)}
               skills={skills}
               draft={composerDraft}
               onDraftChange={setComposerDraft}

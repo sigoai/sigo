@@ -5,7 +5,14 @@
     // The stamp says which sources `dist` was built from (tooling/harness/artifacts.ts). It stays out of what ships.
     "build": {
       "dependsOn": ["^build", "@sigo/terminal-engine#build:wasm"],
-      "inputs": ["$TURBO_EXTENDS$", "!test/**", ".env", ".env.*"],
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "!test/**",
+        ".env",
+        ".env.*",
+        "$TURBO_ROOT$/docs/design/sigo-desk.css",
+        "$TURBO_ROOT$/tooling/design/fonts/*"
+      ],
       "outputs": ["$TURBO_EXTENDS$", ".turbo/build-hash"],
       "env": ["$TURBO_EXTENDS$", "VITE_*"]
     },
@@ -22,7 +29,13 @@
     // The official release build, for specs (vite.official.config.ts).
     "build:official": {
       "dependsOn": ["build"],
-      "inputs": ["$TURBO_DEFAULT$", ".env", ".env.*"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        ".env",
+        ".env.*",
+        "$TURBO_ROOT$/docs/design/sigo-desk.css",
+        "$TURBO_ROOT$/tooling/design/fonts/*"
+      ],
       "outputs": ["dist-official/**"],
       "env": ["VITE_*", "SIGO_RELEASE_SHA"]
     }

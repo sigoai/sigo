@@ -9,13 +9,6 @@
       "h": 2560,
       "title": "Component · Sidebar and title menus"
     },
-    "DeskCliInstall.dc.html": {
-      "h": 900,
-      "title": "Desktop · Install sigo command",
-      "w": 1440,
-      "x": 13240,
-      "y": 3668
-    },
     "DeskUpdateComplete.dc.html": {
       "h": 900,
       "title": "Desktop · Update complete",
@@ -1051,7 +1044,7 @@
     },
     "WebHome.dc.html": {
       "expand": "fill",
-      "h": 4760,
+      "h": 3108,
       "title": "Web · Home page",
       "w": 1440,
       "x": 2456,
@@ -1059,7 +1052,7 @@
     },
     "WebHomePhone.dc.html": {
       "expand": "fill",
-      "h": 6340,
+      "h": 4256,
       "title": "Web · Home page on a phone",
       "w": 390,
       "x": 3976,
@@ -1107,6 +1100,13 @@
       "w": 680,
       "h": 740,
       "title": "Component · Lent terminal card"
+    },
+    "BotProposalCard.dc.html": {
+      "x": 22300,
+      "y": -3600,
+      "w": 680,
+      "h": 760,
+      "title": "Component · Bot proposal card"
     },
     "DeskLend.dc.html": {
       "x": 74160,
@@ -1238,6 +1238,13 @@
       "w": 348,
       "h": 900,
       "title": "Desktop · Bot Routine"
+    },
+    "IOSTaskDetail.dc.html": {
+      "x": 83720,
+      "y": 0,
+      "w": 390,
+      "h": 844,
+      "title": "iOS · Workspace Task"
     },
     "IOSBotRoutine.dc.html": {
       "x": 7520,
@@ -1514,6 +1521,7 @@
     "BrandField.dc.html",
     "LendDialog.dc.html",
     "BotLendCard.dc.html",
+    "BotProposalCard.dc.html",
     "DeskLend.dc.html",
     "IOSLend.dc.html",
     "ReviewCard.dc.html",
@@ -1528,6 +1536,7 @@
     "DeskBotChatApps.dc.html",
     "WebBotChatApps.dc.html",
     "IOSBotChatApps.dc.html",
+    "IOSTaskDetail.dc.html",
     "IOSBotRoutine.dc.html",
     "BotLarkCards.dc.html",
     "EarlierVersions.dc.html"

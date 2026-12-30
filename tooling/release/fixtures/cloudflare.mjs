@@ -153,6 +153,35 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
 
     if (url.hostname === "api.cloudflare.com") {
+      if (url.pathname.endsWith("/sigo-workspace-drills/objects/limits"))
+        return Response.json({
+          rows: existsSync(join(directory, "new-capacity")) ? 2000 : 1000,
+          rooms: 12,
+          bytes: 200000,
+        });
+      const archive = url.pathname.match(
+        /\/sigo-workspace-drills\/objects\/(archive-[a-f0-9-]{36})$/u,
+      );
+      if (archive)
+        return existsSync(join(directory, "missing-archive"))
+          ? new Response(null, { status: 404 })
+          : new Response(readFileSync(join(directory, archive[1])));
+      const drill = url.pathname.match(
+        /\/sigo-workspace-drills\/objects\/(small|full|capacity|release)(?:-[0-9a-f]{40})?$/u,
+      );
+      if (drill)
+        return existsSync(join(directory, "missing-drills"))
+          ? new Response(null, { status: 404 })
+          : new Response(readFileSync(join(directory, drill[1] + ".json")));
+      const coverage = url.pathname.match(
+        /\/sigo-workspace-coverage(-staging)?\/objects\/coverage.json$/u,
+      );
+      if (coverage)
+        return Response.json({
+          environment: coverage[1] ? "staging" : "production",
+          ready: true,
+          capturedAt: Date.now() - (existsSync(join(directory, "stale-coverage")) ? 900000 : 0),
+        });
       if (url.pathname.endsWith("/sigo-release-state/objects")) {
         if (existsSync(join(directory, "release-bucket-missing"))) {
           return new Response(null, { status: 404 });
@@ -175,13 +204,19 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       );
       if (version) {
         const [, target, staging, id] = version;
-        const current = readEnvironment(staging ? "staging" : "production")[target];
+        let current = readEnvironment(staging ? "staging" : "production")[target];
+        while (current && current.version !== id) current = current.previous;
         if (current?.version !== id) return new Response(null, { status: 404 });
         return Response.json({
           success: true,
           result: {
             resources: {
-              bindings: [{ name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha }],
+              bindings: [
+                { name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha },
+                ...(target === "server" && !existsSync(join(directory, "unfenced-" + id))
+                  ? [{ name: "SIGO_WORKSPACE_ISOLATION", type: "plain_text", text: "1" }]
+                  : []),
+              ],
             },
           },
         });

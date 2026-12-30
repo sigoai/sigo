@@ -136,7 +136,7 @@ export const CORE_CAPABILITIES = {
     Mobile: [
       mobile(
         "terminal-changes.test.tsx",
-        "lists the changed files of the terminal's repository and shows the diff of one",
+        "shows the lines of every changed file under its name, and closes one with a tap",
       ),
     ],
     Desktop: [

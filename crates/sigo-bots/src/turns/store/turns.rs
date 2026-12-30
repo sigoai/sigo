@@ -67,7 +67,7 @@ fn replay(
     }))
 }
 
-pub(super) fn insert_quiet_turn_tx(
+pub(in crate::turns) fn insert_quiet_turn_tx(
     tx: &Connection,
     input: InsertQuietTurnInput,
     status: crate::turn_machine::TurnStatus,

@@ -12,8 +12,10 @@ import {
   type BotSummary,
   type CoreTerminalRef,
 } from "@sigo/bots/contract";
-import type { BotAsk, BotReply, LocalTaskAnswer } from "@sigo/bots/headless";
+import type { BotActionTarget, BotAsk, BotReply, LocalTaskAnswer } from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
+import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
+import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
@@ -26,7 +28,10 @@ import {
 } from "../ui/index.ts";
 import { FoldedQuestion } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatNote, type ChatNoteButton } from "../ui/patterns/chat-thread/ChatNote.tsx";
+import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
+import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
+import { BotProposalCard } from "./bot-proposal-card.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 
 /** What keeps the Bot from working, whatever is written to it. */
@@ -34,6 +39,7 @@ export type BotBlock = "quota" | "offline" | "paused";
 
 export interface BotChatTopProps {
   readonly bot: BotSummary;
+  readonly target: BotActionTarget | undefined;
   /** What waits for the owner; the card shows the first. */
   readonly ask: BotAsk | undefined;
   /** Terminals that the Bot offers to look after. */
@@ -82,7 +88,7 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
       />
     );
   }
-  if (ask) {
+  if (ask && !(proposal && ask.from === "bot" && ask.card.kind === "new_bot")) {
     if (typing) return <FoldedQuestion text={askWords(ask, bot.name, reply.steps.step)} />;
     return <Ask key={ask.key} {...props} ask={ask} reply={reply} />;
   }
@@ -142,6 +148,10 @@ function Ask({
 }: BotChatTopProps & { readonly ask: BotAsk; readonly reply: BotReply }) {
   if (ask.from === "bot") {
     const { card } = ask;
+    if (card.kind === "new_bot")
+      return props.target ? (
+        <OpenProposal {...props} card={card} bot={bot} target={props.target} />
+      ) : null;
     if (card.kind === "connector")
       return props.connectorCards.render(card, {
         answering: props.busy,
@@ -211,4 +221,45 @@ function button(
   primary = false,
 ): readonly ChatNoteButton[] {
   return onPress ? [{ label, testID, primary, onPress }] : [];
+}
+
+function OpenProposal({
+  target,
+  environmentName,
+  live,
+  busy,
+  askProblem,
+  card,
+  bot,
+  onAnswer,
+}: Omit<BotChatTopProps, "ask"> & {
+  readonly target: BotActionTarget;
+  readonly card: Extract<BotDecisionCardView, { kind: "new_bot" }>;
+}) {
+  const { environmentKey, rpc } = target;
+  const tappable = useAfter(NEW_CARD_MS, card.id);
+  const models = useQuery(modelAccessOverviewQueryOptions(environmentKey, rpc, undefined, live));
+  return (
+    <BotProposalCard
+      proposal={card.payload}
+      botName={bot.name}
+      computer={environmentName}
+      plans={models.data?.codingPlans ?? []}
+      pending={busy}
+      checking={live && models.isPending}
+      offline={!live}
+      problem={
+        askProblem ??
+        (models.isError ? "Could not check models. Check the computer and try again." : undefined)
+      }
+      onAnswer={(answer) => {
+        if (!tappable) return;
+        if (models.isError && answer.decision === "create") {
+          void models.refetch();
+          return;
+        }
+        onAnswer(card, answer);
+      }}
+    />
+  );
 }

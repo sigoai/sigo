@@ -32,11 +32,10 @@ export interface SyncMutationStep {
   readonly examples: NonEmpty<{ readonly payload: unknown; readonly result: unknown }>;
 }
 
-/**
- * A query result as the older version reads it. Queries are outside the exported contract, so
- * `pnpm check:sync-contract` cannot say that one is missing.
- */
+/** A query result as the older version reads it. */
 export interface SyncQueryStep {
+  /** Required for queries exported in the older contract. */
+  readonly examples?: NonEmpty<unknown>;
   readonly resultToOlder: (result: unknown) => unknown;
 }
 

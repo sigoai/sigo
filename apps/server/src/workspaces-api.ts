@@ -14,11 +14,17 @@ import {
   TASKS_SEARCH_PATH,
   TASK_LABEL_SEARCH_PATH,
 } from "@sigo/tasks/contract";
-import { PROJECTS_RESOLVE_PATH, readWorkspaceSyncRoute } from "@sigo/workspaces/contract";
+import {
+  WORKSPACE_RECOVERY_HEADER,
+  PROJECTS_RESOLVE_PATH,
+  readWorkspaceSyncRoute,
+} from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
-import type { Database } from "./database.ts";
+import { openDatabase, type Database } from "./database.ts";
+import { activeStore } from "./workspace-admission.ts";
+import { readRecoveryNotice } from "./workspace-recovery-notice.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
@@ -30,8 +36,6 @@ import {
   PREFLIGHT,
   rateLimitedResponse,
   WORKSPACES_RATE_LIMIT,
-  workspaceInvitationPushSender,
-  workspaceTransferPushSender,
 } from "./workspaces-api-shared.ts";
 import { handleWorkspaceSyncApi } from "./workspaces-api-sync.ts";
 import {
@@ -54,42 +58,86 @@ export async function handleWorkspacesApi(
     config: AccountServiceConfig;
     entitlement: WorkspaceEntitlement;
     email: EmailSender;
+    grants: DurableObjectNamespace<import("./workspace-grants.ts").WorkspaceGrants>;
     workspaceStore: DurableObjectNamespace<WorkspaceStore>;
     collabRooms: DurableObjectNamespace<CollabRoom>;
     cloudStorage: R2Bucket;
-    expoAccessToken?: string | undefined;
+    archive?: import("./workspace-files.ts").FileArchive | undefined;
   },
 ): Promise<Response> {
-  const {
-    db,
-    accounts,
-    config,
-    entitlement,
-    email,
-    workspaceStore,
-    collabRooms,
-    cloudStorage,
-    expoAccessToken,
-  } = deps;
+  const { db, accounts, config, entitlement, email, workspaceStore, collabRooms, cloudStorage } =
+    deps;
   const cors = new WebCors(config.webOrigin);
   if (request.method === "OPTIONS") return cors.preflight(request, PREFLIGHT);
 
   const pathname = new URL(request.url).pathname;
   if (pathname === TASKS_RESOLVE_PATH) {
-    return handleResolveTaskApi(request, { db, accounts, workspaceStore }, cors);
+    return handleResolveTaskApi(
+      request,
+      { db, accounts, workspaceStore, grants: deps.grants },
+      cors,
+    );
   }
   if (pathname === TASK_LABEL_SEARCH_PATH) {
-    return handleSearchTaskLabelsApi(request, { db, accounts, workspaceStore }, cors);
+    return handleSearchTaskLabelsApi(
+      request,
+      { db, accounts, workspaceStore, grants: deps.grants },
+      cors,
+    );
   }
   if (pathname === TASKS_SEARCH_PATH) {
-    return handleSearchTasksApi(request, { db, accounts, workspaceStore }, cors);
+    return handleSearchTasksApi(
+      request,
+      { db, accounts, workspaceStore, grants: deps.grants },
+      cors,
+    );
   }
   if (pathname === DOCUMENTS_SEARCH_PATH) {
-    return handleSearchDocumentsApi(request, { db, accounts, workspaceStore }, cors);
+    return handleSearchDocumentsApi(
+      request,
+      { db, accounts, workspaceStore, grants: deps.grants },
+      cors,
+    );
   }
 
   if (pathname === PROJECTS_RESOLVE_PATH) {
-    return handleResolveProjectApi(request, { db, accounts, workspaceStore }, cors);
+    return handleResolveProjectApi(
+      request,
+      { db, accounts, workspaceStore, grants: deps.grants },
+      cors,
+    );
+  }
+
+  const recoveryMatch = /^\/v1\/workspaces\/([^/]+)\/recovery$/.exec(pathname);
+  if (request.method === "GET" && recoveryMatch?.[1]) {
+    const id = recoveryMatch[1];
+    if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT)))
+      return rateLimitedResponse(cors, request);
+    const session = await accounts.authenticate(request);
+    if (!session) return cors.apply(request, new Response(null, { status: 401 }));
+    const journal = deps.grants.getByName(id);
+    const roster = await journal.roster(id);
+    if (
+      !roster ||
+      roster.deletedAt !== null ||
+      !roster.members.some((member) => member.accountId === session.accountId)
+    )
+      return cors.apply(request, new Response(null, { status: 404 }));
+    const route = await journal.recovery(id, { type: "status" });
+    return cors.apply(
+      request,
+      Response.json(
+        route
+          ? {
+              version: 1,
+              phase: route.phase,
+              recoveryGeneration: route.recoveryGeneration,
+              timeline: await readRecoveryNotice(db.$client, route),
+            }
+          : { error: "workspace_recovering" },
+        { status: route ? 200 : 503, headers: { "Cache-Control": "no-store" } },
+      ),
+    );
   }
 
   const attachmentRoute = readWorkspaceAttachmentRoute(pathname);
@@ -97,7 +145,7 @@ export async function handleWorkspacesApi(
     return handleWorkspaceAttachmentApi(
       request,
       attachmentRoute,
-      { db, accounts, cloudStorage, workspaceStore },
+      { db, accounts, cloudStorage, workspaceStore, archive: deps.archive, grants: deps.grants },
       cors,
     );
   }
@@ -107,7 +155,7 @@ export async function handleWorkspacesApi(
     return handleCollabRoomApi(
       request,
       roomRoute,
-      { db, accounts, config, workspaceStore, collabRooms },
+      { grants: deps.grants, db, accounts, config, workspaceStore, collabRooms },
       cors,
     );
   }
@@ -117,7 +165,7 @@ export async function handleWorkspacesApi(
     return handleWorkspaceSyncApi(
       request,
       syncRoute,
-      { db, accounts, config, workspaceStore },
+      { grants: deps.grants, db, accounts, config, workspaceStore },
       cors,
     );
   }
@@ -127,18 +175,41 @@ export async function handleWorkspacesApi(
   }
   const response =
     (await handleWorkspacesRequest(request, {
-      db,
+      // The command handler holds an intent while reading its own unconfirmed D1 writes.
+      db: openDatabase(db.$client),
+      grants: (id) => {
+        const journal = deps.grants.getByName(id);
+        return {
+          current: (workspace) => journal.current(workspace),
+          begin: (workspace, operation, actor, subject) =>
+            journal.begin(
+              workspace,
+              operation,
+              actor,
+              subject,
+              request.headers.get(WORKSPACE_RECOVERY_HEADER) ?? "1",
+            ),
+          finish: (workspace, token, applied) => journal.finish(workspace, token, applied),
+        };
+      },
       accountId: (await accounts.authenticate(request))?.accountId,
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       memberProfilesByEmails: (emails) => readAccountProfilesByEmails(db, emails),
       sendInvitationEmail: invitationEmailSender(email, config),
-      notifyInvitationPush: workspaceInvitationPushSender(db, config, expoAccessToken),
-      notifyTransferPush: workspaceTransferPushSender(db, config, expoAccessToken),
+      wakeMembershipAlerts: async (id) => {
+        // The D1 action has committed. The periodic sweep recovers a missed wake-up.
+        await activeStore(workspaceStore, deps.grants, id)
+          .then((store) => store.wakeMembershipAlerts(id))
+          .catch(() => undefined);
+      },
       buildJoinUrl: (token) => invitationJoinUrl(config, token),
-      workspaceStore: createWorkspaceStorePort(workspaceStore),
-      refreshMentionSummary: (workspaceId, accountId) =>
-        workspaceStore.getByName(workspaceId).refreshMentionSummary(workspaceId, accountId),
+      workspaceStore: createWorkspaceStorePort(workspaceStore, deps.grants),
+      refreshMentionSummary: async (workspaceId, accountId) =>
+        (await activeStore(workspaceStore, deps.grants, workspaceId)).refreshMentionSummary(
+          workspaceId,
+          accountId,
+        ),
       now: () => Date.now(),
       // Accounts exposes "exists and is not being deleted" under its registration name.
       accountNotDeleting: (accountId) => accountAcceptsRegistration(db, accountId),

@@ -1,5 +1,5 @@
 // What a held row of an agent that waits for nothing offers (IOSLend `rowMenu`). One that waits opens Quick reply.
-import type { InboxEntry, InboxMarkAction } from "@sigo/terminals/contract";
+import type { InboxEntry, ExtendedInboxMarkAction } from "@sigo/terminals/contract";
 
 import { useLoanAction } from "../lending/lending-context.ts";
 import { ChoiceSheet, Sheet, type SheetController } from "../ui/index.ts";
@@ -15,7 +15,7 @@ export function EntryMenu({
 }: {
   readonly controller: SheetController<EntryMenuChoice>;
   readonly entry: InboxEntry | null;
-  readonly onMark: (entry: InboxEntry, action: InboxMarkAction) => void;
+  readonly onMark: (entry: InboxEntry, action: ExtendedInboxMarkAction) => void;
   readonly onShowInComputers: (entry: InboxEntry) => void;
 }) {
   const loan = useLoanAction(entry ?? undefined);

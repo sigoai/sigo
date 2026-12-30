@@ -32,11 +32,11 @@ function group(name: string, rows: readonly UpdateRow[]): VirtualListItem[] {
 
 function updateRows(listed: readonly UpdateRow[]): readonly VirtualListItem[] {
   // Mentions stand first in the list.
-  const firstOther = listed.findIndex(({ update }) => update.mentionedAt === null);
-  const mentions = firstOther < 0 ? listed.length : firstOther;
+  const firstOther = listed.findIndex(({ update }) => update.waiting === null);
+  const waitingCount = firstOther < 0 ? listed.length : firstOther;
   return [
-    ...group("Mentions you", listed.slice(0, mentions)),
-    ...group("New", listed.slice(mentions)),
+    ...group("Needs you", listed.slice(0, waitingCount)),
+    ...group("New", listed.slice(waitingCount)),
   ];
 }
 

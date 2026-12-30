@@ -37,6 +37,7 @@ pub enum NoticeSource {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoticeKind {
+    Proposal,
     Question,
     Guardrail,
     Review,
@@ -125,6 +126,7 @@ impl NoticeKind {
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Question => "Question",
+            Self::Proposal => "Bot proposal",
             Self::Guardrail => "Guardrail",
             Self::Review => "Review",
             Self::Error => "Error",
@@ -137,6 +139,7 @@ impl Quote {
     fn may_be_a_notice(&self) -> bool {
         let kinds = [
             NoticeKind::Question,
+            NoticeKind::Proposal,
             NoticeKind::Guardrail,
             NoticeKind::Review,
             NoticeKind::Error,

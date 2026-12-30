@@ -12,7 +12,7 @@ import type { AccountComputer } from "./account-inbox-feed.ts";
 import { accountInboxesStore } from "./account-inboxes-store.ts";
 import { useAccountInbox } from "./use-account-inbox.ts";
 
-vi.mock("../account/computer-screen.tsx", () => ({ refusalMessages: {} }));
+vi.mock("../account/refusal-messages.ts", () => ({ refusalMessages: {} }));
 vi.mock("../environment-api.ts", () => ({ subscribeInbox: vi.fn() }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn() }));
 vi.mock("../push-notifications.ts", () => ({ clearStalePresented: vi.fn(async () => undefined) }));
@@ -69,7 +69,9 @@ it("follows the Inbox again once the computer approves this device", async () =>
   const first = () => accountInboxesStore.getState()[0];
   const computers = [{ ...COMPUTER, online: true }];
   await act(async () => renderer.render(<Probe computers={computers} active />));
-  await vi.waitFor(() => expect(first()?.refused).toContain("requires new-device approval"));
+  await vi.waitFor(() =>
+    expect(first()?.refused).toBe("This computer has to approve this phone first."),
+  );
 
   // The app may be in the background when the computer approves.
   await act(async () => renderer.render(<Probe computers={computers} />));

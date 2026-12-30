@@ -1,67 +1,62 @@
-// Home overlays: new-Bot sheet and the one-by-one queue.
-import type { TerminalReference } from "@sigo/terminals/contract";
+// What lies over the tabs: Settings, and the sheets for something new.
+import type { ComponentProps } from "react";
 
 import { NewBotModal } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
-import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
+import { ComposeSheet } from "./compose/compose-sheet.tsx";
+import type { SettingsPage } from "./settings/settings-page.ts";
+import { SettingsScreen } from "./settings/settings-screen.tsx";
 import { planPurchase } from "./workspaces/storekit-upgrade.ts";
 
 type AccountBots = ReturnType<typeof useAccountBots>;
 
 export interface HomeOverlaysProps {
-  readonly service: URL;
   readonly accountBots: AccountBots;
-  readonly openTerminal: (reference: TerminalReference, title?: string) => void;
-  readonly terminalAttentionEntries: Parameters<typeof MobileQueueScreen>[0]["terminalEntries"];
-  readonly overlays: {
-    readonly newBot: {
-      readonly open: boolean;
-      readonly computers: AccountBots["entries"] extends never
-        ? never
-        : Parameters<typeof NewBotModal>[0]["computers"];
-      readonly existingCount: number;
-      readonly onOpen: () => void;
-      readonly onClose: () => void;
-      readonly onOpenSettings: () => void;
-      readonly openBot: (ref: { environmentId: string; botId: string }) => void;
-    };
-    readonly queue: {
-      readonly open: boolean;
-      readonly onClose: () => void;
-    };
+  readonly newBot: {
+    readonly open: boolean;
+    readonly computers: ComponentProps<typeof NewBotModal>["computers"];
+    readonly onClose: () => void;
+    readonly onSeePlans: () => void;
+    readonly openBot: (ref: { environmentId: string; botId: string }) => void;
   };
+  readonly compose: ComponentProps<typeof ComposeSheet>;
+  /** The page that Settings opens with; undefined while it is closed. */
+  readonly settingsPage: SettingsPage | undefined;
+  readonly settings: Omit<ComponentProps<typeof SettingsScreen>, "initialPage">;
 }
 
-export function HomeOverlays(props: HomeOverlaysProps) {
-  const { service, accountBots, openTerminal, overlays } = props;
+export function HomeOverlays({
+  accountBots,
+  newBot,
+  compose,
+  settingsPage,
+  settings,
+}: HomeOverlaysProps) {
   return (
     <>
       <NewBotModal
-        visible={overlays.newBot.open}
-        computers={overlays.newBot.computers}
+        visible={newBot.open}
+        computers={newBot.computers}
         cloudUsage={accountBots.cloudUsage}
-        existingCount={overlays.newBot.existingCount}
-        onClose={() => overlays.newBot.onClose()}
+        existingCount={accountBots.entries.length}
+        onClose={newBot.onClose}
         onUpgrade={
           planPurchase &&
           (() => {
-            overlays.newBot.onClose();
-            overlays.newBot.onOpenSettings();
+            newBot.onClose();
+            newBot.onSeePlans();
           })
         }
         onProvisionCloud={() => accountBots.provisionCloudEnvironment()}
         onCreate={async (environmentId, request) => {
           const created = await accountBots.createBotOnEnvironment(environmentId, request);
-          overlays.newBot.openBot({ environmentId, botId: created.id });
+          newBot.openBot({ environmentId, botId: created.id });
         }}
       />
-      <MobileQueueScreen
-        visible={overlays.queue.open}
-        service={service}
-        terminalEntries={props.terminalAttentionEntries}
-        onClose={() => overlays.queue.onClose()}
-        onOpenTerminal={(reference, title) => openTerminal(reference, title)}
-      />
+      <ComposeSheet {...compose} />
+      {settingsPage && (
+        <SettingsScreen key={settingsPage} {...settings} initialPage={settingsPage} />
+      )}
     </>
   );
 }

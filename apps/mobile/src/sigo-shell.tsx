@@ -1,19 +1,21 @@
-// Mobile app shell: narrow Root Tabs stack and the iPad split sidebar/detail columns.
-import type { ReactNode } from "react";
+// Mobile app shell: narrow Root Tabs stack and the two columns of a wide screen.
+import type { TerminalReference } from "@sigo/terminals/contract";
+import { useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
-import { MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
+import { DetailItem, MobileScreenStack, type MobileStackEntry } from "./mobile-stack.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
-import { PageStack } from "./page-header/page-stack.tsx";
 import { ScreenModalOutlet } from "./page-header/screen-modal.tsx";
-import { HIDDEN_SPLIT_ROOT_HEADER, SIDEBAR_HEADER } from "./sigo-detail-pages.tsx";
+import { useThemeColors } from "./platform/theme/useThemeColors.ts";
+import { EMPTY_DETAIL_HEADER, HIDDEN_SPLIT_ROOT_HEADER } from "./sigo-detail-pages.tsx";
 import { sigoStyles as styles } from "./sigo-styles.ts";
+import { ListButton } from "./split/list-button.tsx";
+import { NothingOpen } from "./split/nothing-open.tsx";
 import type { SplitLayout } from "./split/split-layout.ts";
 import { SplitShell } from "./split/split-shell.tsx";
 import { Callout } from "./ui/index.ts";
-import { ShellKeyboardAvoidingView } from "./ui/infra/keyboard/ShellKeyboardAvoidingView.tsx";
 
 export interface MobileShellEntry {
   readonly key: string;
@@ -28,7 +30,7 @@ export type RenderMobileEntry = (
 ) => ReactNode;
 
 export interface MobileAppShellProps {
-  readonly layout: SplitLayout | { readonly split: false };
+  readonly layout: SplitLayout;
   readonly pushFailed: boolean;
   readonly signedIn: boolean;
   readonly home: ReactNode;
@@ -37,16 +39,15 @@ export interface MobileAppShellProps {
   readonly onDismiss: (key: string) => void;
   readonly entries: readonly MobileShellEntry[];
   readonly renderEntry: RenderMobileEntry;
-  readonly inlineReply: ReactNode;
-  readonly hasInlineReply: boolean;
-  readonly emptyDetail: ReactNode;
+  /** The terminal that is open. */
+  readonly current: TerminalReference | undefined;
 }
 
 function PushDecryptBanner() {
   return (
     <View style={styles.alert}>
       <Callout tone="destructive" alert testID="push-decrypt-error">
-        Unable to decrypt this notification. Check Inbox to view it.
+        Sigo could not read this notification. What needs you is in the list.
       </Callout>
     </View>
   );
@@ -96,12 +97,21 @@ function SplitAppShell({
   pushFailed,
   home,
   joinOverlay,
+  onDismiss,
   entries,
   renderEntry,
-  inlineReply,
-  hasInlineReply,
-  emptyDetail,
-}: MobileAppShellProps & { readonly layout: SplitLayout }) {
+  current,
+}: MobileAppShellProps & { readonly layout: SplitLayout & { readonly split: true } }) {
+  const colors = useThemeColors();
+  const { top, bottom } = useSafeAreaInsets();
+  const [listHidden, setListHidden] = useState(false);
+  // Without an open page the list is all there is.
+  if (listHidden && entries.length === 0) setListHidden(false);
+  const page = {
+    canvasStyle: { backgroundColor: colors.surfaceCanvas },
+    insetStyle: { paddingTop: top, paddingBottom: bottom, paddingLeft: 0, paddingRight: 0 },
+    onDismiss,
+  };
   return (
     <ScreenStack style={styles.root}>
       <ScreenStackItem
@@ -113,51 +123,62 @@ function SplitAppShell({
         gestureEnabled={false}
         fullScreenSwipeEnabled={false}
       >
-        {/* No top edge: each column's native bar owns the status bar inset, so its Liquid Glass and scroll edge effect
-            extend under the status bar like the phone bars (decision 0126 §6). */}
-        <SafeAreaView style={styles.root} edges={["bottom", "left", "right"]}>
-          <ShellKeyboardAvoidingView style={styles.screen}>
-            {pushFailed && (
-              <SafeAreaView edges={["top"]}>
-                <PushDecryptBanner />
-              </SafeAreaView>
-            )}
-            <SplitShell
-              layout={layout}
-              showSidebar
-              // Each column has its own pinned native bar (decision 0126 §6), declared here from the first frame and refined
-              // by the pages inside through the page header slot, exactly like the phone stack. The sidebar pages add the
-              // jump search, the Computer filter, and Settings.
-              sidebar={
-                <PageStack screenId="sidebar" header={SIDEBAR_HEADER}>
-                  {home}
-                </PageStack>
-              }
-              detail={
-                <>
-                  {entries.map((entry) => {
-                    const visible = entry.isTop && !hasInlineReply;
-                    const content = renderEntry(entry, entry.isTop, visible);
-                    if (!content) return null;
-                    return (
-                      <View key={entry.key} style={visible ? styles.screen : styles.hidden}>
-                        {/* Same description as the phone page; the detail column is a root, so no back button. */}
-                        <PageStack
-                          screenId={entry.key}
-                          header={{ ...entry.header, hideBackButton: true }}
-                        >
-                          {content}
-                        </PageStack>
-                      </View>
-                    );
-                  })}
-                  {inlineReply}
-                  {!hasInlineReply && emptyDetail}
-                </>
-              }
-            />
-            {joinOverlay}
-          </ShellKeyboardAvoidingView>
+        {/* The top and the bottom belong to the columns: their bars and lists run on under the system's. */}
+        <SafeAreaView style={styles.root} edges={["left", "right"]}>
+          {pushFailed && (
+            <SafeAreaView edges={["top"]}>
+              <PushDecryptBanner />
+            </SafeAreaView>
+          )}
+          <SplitShell
+            listWidth={layout.sidebarWidth}
+            listHidden={listHidden}
+            list={home}
+            detail={
+              // What is open has a stack of its own, so a page over it comes and goes as on the phone.
+              <ScreenStack style={styles.screen}>
+                {entries.length === 0 && (
+                  <DetailItem
+                    key="detail-empty"
+                    first
+                    screen={{
+                      key: "detail-empty",
+                      header: EMPTY_DETAIL_HEADER,
+                      content: <NothingOpen />,
+                    }}
+                    {...page}
+                  />
+                )}
+                {entries.map((entry, index) => {
+                  const content = renderEntry(entry, entry.isTop, entry.isTop);
+                  if (!content) return null;
+                  const first = index === 0;
+                  const header = first
+                    ? {
+                        ...entry.header,
+                        hideBackButton: true,
+                        lead: (
+                          <ListButton
+                            listHidden={listHidden}
+                            current={current}
+                            onPress={() => setListHidden(!listHidden)}
+                          />
+                        ),
+                      }
+                    : entry.header;
+                  return (
+                    <DetailItem
+                      key={entry.key}
+                      first={first}
+                      screen={{ key: entry.key, header, content }}
+                      {...page}
+                    />
+                  );
+                })}
+              </ScreenStack>
+            }
+          />
+          {joinOverlay}
         </SafeAreaView>
       </ScreenStackItem>
       <ScreenModalOutlet />

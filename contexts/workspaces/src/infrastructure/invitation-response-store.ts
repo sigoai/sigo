@@ -185,7 +185,10 @@ export async function declineInvitation(
   profiles: MemberProfiles,
   write: WriteContext,
   input: RespondInvitationInput,
-): Promise<{ readonly ok: true; readonly declined: true } | InvitationStoreRefusal> {
+): Promise<
+  | { readonly ok: true; readonly declined: true; readonly workspaceId: string }
+  | InvitationStoreRefusal
+> {
   const row = await resolveAuthorizedInvitation(db, profiles, write.accountId, input);
   if (!row) return { ok: false, reason: "not_found" };
 
@@ -195,7 +198,7 @@ export async function declineInvitation(
     .where(and(eq(workspaces.id, row.workspaceId), isNull(workspaces.deletedAt)));
   if (!liveWorkspace) return { ok: false, reason: "not_found" };
 
-  if (row.status === "declined") return { ok: true, declined: true };
+  if (row.status === "declined") return { ok: true, declined: true, workspaceId: row.workspaceId };
   if (row.status === "revoked") return { ok: false, reason: "invitation_revoked" };
   if (row.status === "accepted") return { ok: false, reason: "invitation_already_accepted" };
   if (row.expiresAt <= write.now) return { ok: false, reason: "invitation_expired" };
@@ -213,14 +216,15 @@ export async function declineInvitation(
     )
     .returning({ id: workspaceInvitations.id });
 
-  if (updated) return { ok: true, declined: true };
+  if (updated) return { ok: true, declined: true, workspaceId: row.workspaceId };
 
   const [raced] = await db
     .select({ status: workspaceInvitations.status, expiresAt: workspaceInvitations.expiresAt })
     .from(workspaceInvitations)
     .where(eq(workspaceInvitations.id, row.id));
   if (!raced) return { ok: false, reason: "not_found" };
-  if (raced.status === "declined") return { ok: true, declined: true };
+  if (raced.status === "declined")
+    return { ok: true, declined: true, workspaceId: row.workspaceId };
   if (raced.status === "revoked") return { ok: false, reason: "invitation_revoked" };
   if (raced.status === "accepted") return { ok: false, reason: "invitation_already_accepted" };
   if (raced.expiresAt <= write.now) return { ok: false, reason: "invitation_expired" };

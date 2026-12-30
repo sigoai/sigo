@@ -8,6 +8,8 @@ mod stream;
 mod uploads;
 mod viewport;
 
+pub use viewport::GridPoint;
+
 use sigo_types::id::PaneId;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -51,7 +53,7 @@ use crate::types::{
     TerminalAddress, TerminalClientError, TerminalFontSettings, TerminalPaneConfig,
     TerminalViewModel, UploadReceipt, WakeSink,
 };
-use crate::wheel::{WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
+use crate::wheel::{CellPoints, WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;

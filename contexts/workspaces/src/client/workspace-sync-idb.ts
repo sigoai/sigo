@@ -50,7 +50,7 @@ export function supersededWorkspaceSyncDbNames(
   const names: string[] = [];
   for (let version = WORKSPACE_SYNC_CONTRACT_VERSION - 1; version >= 1; version -= 1) {
     if (accountId) names.push(versionedDbName(version, [serviceOrigin, accountId, workspaceId]));
-    names.push(versionedDbName(version, [serviceOrigin, workspaceId]));
+    else names.push(versionedDbName(version, [serviceOrigin, workspaceId]));
   }
   // Account replicas used the shared sync name before the version became part of it.
   if (accountId)

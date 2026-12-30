@@ -160,7 +160,7 @@
           "alpha": 1,
           "hex": "#0f0f12"
         },
-        "$description": "Sidebar surface (desktop panel, iPad sidebar)."
+        "$description": "Sidebar surface (desktop panel)."
       },
       "surface-vibrancy": {
         "$value": {
@@ -242,7 +242,7 @@
           "alpha": 0.07,
           "hex": "#ffffff"
         },
-        "$description": "Neutral selected-row fill (desktop, iPhone). The iPad sidebar selection uses accent-dim instead."
+        "$description": "Neutral selected-row fill, and the row that is open beside the list on a wide screen."
       },
       "fill-hover": {
         "$value": {
@@ -307,7 +307,7 @@
           "alpha": 1,
           "hex": "#ededef"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -333,7 +333,7 @@
           "alpha": 0.1,
           "hex": "#ffffff"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": "{web-dark.color.accent}",
@@ -1908,7 +1908,7 @@
           "alpha": 1,
           "hex": "#f7f7f8"
         },
-        "$description": "Sidebar surface (desktop panel, iPad sidebar)."
+        "$description": "Sidebar surface (desktop panel)."
       },
       "surface-vibrancy": {
         "$value": {
@@ -1990,7 +1990,7 @@
           "alpha": 0.05,
           "hex": "#000000"
         },
-        "$description": "Neutral selected-row fill (desktop, iPhone). The iPad sidebar selection uses accent-dim instead."
+        "$description": "Neutral selected-row fill, and the row that is open beside the list on a wide screen."
       },
       "fill-hover": {
         "$value": {
@@ -2055,7 +2055,7 @@
           "alpha": 1,
           "hex": "#18181b"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -2081,7 +2081,7 @@
           "alpha": 0.07,
           "hex": "#000000"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": "{web-light.color.accent}",
@@ -3672,7 +3672,7 @@
           "alpha": 1,
           "hex": "#111113"
         },
-        "$description": "Sidebar surface (desktop panel, iPad sidebar)."
+        "$description": "Sidebar surface (desktop panel)."
       },
       "fg-muted": {
         "$value": {
@@ -3745,7 +3745,7 @@
           "alpha": 0.1,
           "hex": "#ffffff"
         },
-        "$description": "Neutral selected-row fill (desktop, iPhone). The iPad sidebar selection uses accent-dim instead."
+        "$description": "Neutral selected-row fill, and the row that is open beside the list on a wide screen."
       },
       "fill-primary": {
         "$value": "{ios-dark.color.accent}",
@@ -3770,7 +3770,7 @@
           "alpha": 1,
           "hex": "#ffffff"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -3796,7 +3796,7 @@
           "alpha": 0.14,
           "hex": "#ffffff"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": "{ios-dark.color.accent}",
@@ -5157,7 +5157,7 @@
           "alpha": 1,
           "hex": "#f2f2f7"
         },
-        "$description": "Sidebar surface (desktop panel, iPad sidebar)."
+        "$description": "Sidebar surface (desktop panel)."
       },
       "fg-muted": {
         "$value": {
@@ -5230,7 +5230,7 @@
           "alpha": 0.06,
           "hex": "#000000"
         },
-        "$description": "Neutral selected-row fill (desktop, iPhone). The iPad sidebar selection uses accent-dim instead."
+        "$description": "Neutral selected-row fill, and the row that is open beside the list on a wide screen."
       },
       "fill-primary": {
         "$value": "{ios-light.color.accent}",
@@ -5255,7 +5255,7 @@
           "alpha": 1,
           "hex": "#000000"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -5281,7 +5281,7 @@
           "alpha": 0.07,
           "hex": "#000000"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": "{ios-light.color.accent}",
@@ -6731,7 +6731,7 @@
           "alpha": 1,
           "hex": "#e4e4e7"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -6757,7 +6757,7 @@
           "alpha": 1,
           "hex": "#3a3a3f"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": {
@@ -8085,7 +8085,7 @@
           "alpha": 1,
           "hex": "#1b1b1e"
         },
-        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -8111,7 +8111,7 @@
           "alpha": 1,
           "hex": "#dcdce0"
         },
-        "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
+        "$description": "Accent tinted fill: selected chip, Android primary-container."
       },
       "fg-on-accent-dim": {
         "$value": {

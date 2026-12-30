@@ -24,7 +24,7 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
     }
     case "leader_state": {
       if (runtime.leader) return;
-      if (message.seq > runtime.seq) runtime.seq = message.seq;
+      // A leader can already be ahead of its storage queue. Only applied rows advance our cursor.
       if (message.scopeKey) runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       runtime.setPendingCount(message.pendingCount);
@@ -92,7 +92,6 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
     }
     case "snapshot_applied": {
       if (runtime.leader) return;
-      runtime.seq = message.seq;
       runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       void runtime.hydrateFromStorage().then(() => {

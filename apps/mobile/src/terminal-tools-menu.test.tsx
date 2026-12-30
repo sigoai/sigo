@@ -47,12 +47,8 @@ vi.mock("./ui/index.ts", async () => ({
 const href = "sigo://remote?terminal=t2";
 function TerminalMenu({ capture }: { capture: (item: PageHeaderItem) => void }) {
   const tools = useTerminalTools({
-    address: "t2",
-    coreId: "machine-2",
     href,
     terminalId: "vps/t2",
-    folder: undefined,
-    computer: undefined,
     viewSwitch: { current: "terminal", onSelect: () => undefined },
     destinations: {
       changes: { count: 4, open: openChanges },
@@ -116,7 +112,7 @@ describe("Terminal More copy actions", () => {
     writeClipboard.mockResolvedValue(true);
     const menu = renderMenu();
 
-    expect(await menu.select("copy-id")).toBe("Copy terminal ID, vps/t2");
+    expect(await menu.select("copy-id")).toBe("Copy ID for an agent, vps/t2");
     expect(writeClipboard).toHaveBeenNthCalledWith(1, "vps/t2");
     expect(announce).toHaveBeenLastCalledWith("Terminal ID copied");
     expect(menu.container.queryAll((el) => el.type === "Tag")[0]?.props.children).toBe(
@@ -140,7 +136,14 @@ describe("Terminal More copy actions", () => {
       {
         platform: "ios",
         liquidGlass: true,
-        colors: { fg: "", accent: "", surfaceCanvas: "", surfaceCard: "" },
+        colors: {
+          fg: "",
+          accent: "",
+          surfaceCanvas: "",
+          surfaceCard: "",
+          surfaceGrouped: "",
+          surfaceTerminal: "",
+        },
       },
     );
     const more = config.headerRightBarButtonItems?.[0];
@@ -155,11 +158,11 @@ describe("Terminal More copy actions", () => {
     });
     expect(changes).toMatchObject({ type: "action", title: "Changes", subtitle: "4 files" });
     expect(settings).toMatchObject({ type: "action", title: "Model and limits" });
-    expect(panes).toMatchObject({ type: "action", title: "Panes", subtitle: "3" });
+    expect(panes).toMatchObject({ type: "action", title: "Other terminals", subtitle: "3" });
     expect(clipboard).toMatchObject({
       type: "submenu",
       displayInline: true,
-      items: [{ title: "Copy terminal ID", subtitle: "vps/t2" }, { title: "Copy terminal link" }],
+      items: [{ title: "Copy link" }, { title: "Copy ID for an agent", subtitle: "vps/t2" }],
     });
     if (
       changes?.type !== "action" ||
@@ -174,7 +177,7 @@ describe("Terminal More copy actions", () => {
     expect(openSettings).toHaveBeenCalledOnce();
     expect(openChanges).toHaveBeenCalledOnce();
     expect(openPanes).toHaveBeenCalledOnce();
-    const [copyID] = clipboard.items;
+    const copyID = clipboard.items[1];
     if (copyID?.type !== "action") throw new Error("Missing Copy terminal ID");
     await act(async () => copyID.onPress());
     expect(writeClipboard).toHaveBeenCalledExactlyOnceWith("vps/t2");

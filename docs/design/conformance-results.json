@@ -279,6 +279,174 @@
       "status": "over-threshold"
     },
     {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-createdElsewhere__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-createdElsewhere__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-creating__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-creating__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-failed__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-failed__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-failed__bare-true.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-failed__bare-true.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-full__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-full__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-needsSignIn__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-needsSignIn__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-noModel__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-noModel__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-now__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-now__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-offline__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-offline__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-onMessage__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-onMessage__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-open__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-open__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-open__bare-true.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-open__bare-true.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-outsideText__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-outsideText__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-signIn__bare-false.dark.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
+      "board": "BotProposalCard",
+      "file": "platform-desk__state-signIn__bare-false.light.png",
+      "fixture": "gallery:bot-proposal-card",
+      "status": "over-threshold"
+    },
+    {
       "board": "ChatBlocks",
       "file": "block-attachments.dark.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatBlocks.fixture.tsx",

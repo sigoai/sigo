@@ -76,10 +76,11 @@ export function formatBotRelativeTime(timestampMs: number, nowMs: number): strin
  */
 export function isBotFirstMessageState(options: {
   readonly items: readonly BotConversationItem[];
+  readonly responsibility?: string | undefined;
   readonly activeTurn?: ActiveBotTurn | null | undefined;
   readonly hasEarlierMessages?: boolean | undefined;
 }): boolean {
-  if (options.hasEarlierMessages) return false;
+  if (options.responsibility || options.hasEarlierMessages) return false;
   if (options.activeTurn != null) return false;
   let hasCreatedNotice = false;
   let assistantMessages = 0;

@@ -122,11 +122,10 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
         },
         Command::Update {
             bootstrap,
-            install_command,
             bin_dir,
             computer,
         } => {
-            return update::run_update(bootstrap, install_command, bin_dir, computer, output).await;
+            return update::run_update(bootstrap, bin_dir, computer, output).await;
         }
         Command::Terminal { command } => {
             return match command {
@@ -186,6 +185,13 @@ pub(super) async fn run(command: Command, output: &mut OutputWriter<'_>) -> Exit
                 web,
             } => {
                 workspace::run_view(workspace_arg.as_deref(), workspace.as_deref(), web, output)
+                    .await
+            }
+            WorkspaceCommand::Recovery {
+                workspace_arg,
+                workspace,
+            } => {
+                workspace::run_recovery(workspace_arg.as_deref().or(workspace.as_deref()), output)
                     .await
             }
             WorkspaceCommand::Unsent { discard, yes } => {

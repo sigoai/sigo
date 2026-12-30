@@ -187,6 +187,18 @@ impl ConnectorsServiceState {
                 },
             );
         }
+        if missing.step == AccessStep::Connect
+            && self
+                .store
+                .proposal_level(bot_id, &missing.connector_id)
+                .await?
+                == Some(GrantLevel::Off)
+        {
+            return Ok(AccessStanding::Withdrawn(format!(
+                "{} was turned off for this Bot.",
+                missing.service
+            )));
+        }
         let gone = missing.connection_id.is_some() && asked.is_none();
         let from_catalog = self.catalog_entry(missing.connector_id.as_str()).is_some();
         Ok(match missing.step {

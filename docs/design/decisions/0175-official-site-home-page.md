@@ -7,7 +7,7 @@ date: 2026-12-23
 
 # 0175 The official site home page: dark tiles, a night sky of stars, the product as the picture, and it tells the main line
 
-> 2026-12-23, drafted with the boards. The first draft was a restrained page: one column, a faint dot grid, the nebula mark as the only color. The owner asked the same day for a bolder page with more of a technology feel and named the Rex page of Superlogical as the kind of thing meant. The second draft answered with a field of halftone dots in the nebula colors; the owner found the dots too colorful and too regular, and asked for a starry sky and the Milky Way. This is the third draft. The owner has not yet reviewed its rendered boards. Open points are listed at the end.
+> 2026-12-23, drafted with the boards. The first draft was a restrained page: one column, a faint dot grid, the nebula mark as the only color. The owner asked the same day for a bolder page with more of a technology feel and named the Rex page of Superlogical as the kind of thing meant. The second draft answered with a field of halftone dots in the nebula colors; the owner found the dots too colorful and too regular, and asked for a starry sky and the Milky Way. The third draft drew that sky. On 2026-12-29 the owner looked at its rendered boards, asked whether the page was too complex, and agreed to cut it from seven parts to five. This is the fourth draft; the owner accepted its rendered boards the same day. Open points are listed at the end.
 
 ## Background
 
@@ -20,23 +20,23 @@ Boards: [`WebHome`](../WebHome.dc.html) (1440 wide) and [`WebHomePhone`](../WebH
 ### The look
 
 - **The page is made of tiles.** Every section is a tile with `radius-bubble`, 8px from the next and from the edge of the window, on `surface-ground`.
-- **Four tiles are dark in both themes**: the hero, "How it works", "Add a computer" and the closing call. They carry the color and the product pictures. The tiles between them follow the theme (`surface-card`), so a light page is light tiles between dark ones.
+- **Three tiles are dark in both themes**: the hero, "Your computers" and the closing call. They carry the color and the product pictures. The tiles between them follow the theme (`surface-card`), so a light page is light tiles between dark ones.
 - **The sky is the decoration.** The new board [`BrandField`](../BrandField.dc.html) draws a night sky: white stars of a few sizes, each a crisp point, scattered and never on a grid. It stays clean: no dim gray stars, no fog, no rings of light, no clumps, and the band thins out evenly to both sides. In the hero the Milky Way rises from behind the product window, through the gap between the headline and the lead text. In the closing call the stars gather into the S of the mark, far larger than its tile, like a spiral galaxy. It is black and white, the mark's first version ([0042](./0042-brand-mark-halftone-s.md)); the nebula colors are not used on the page. A night sky needs a dark ground, which is why these tiles stay dark. No color gradient, no glow behind buttons, no sparkle icons, no chat bubbles.
-- **The picture is the product.** The hero shows the Desktop workbench and a phone lock screen; "How it works" shows Home, tilted and cut by the tile. These are the product boards themselves (`MainOverview`, `IOSLockScreen`, `DeskHome`), imported, not redrawn. The four step pictures use the product's own parts and words (`RequestCard` is imported).
-- **Type is large.** Inter for text, JetBrains Mono for labels, step numbers, counts and commands. The display scale, for the official site only: 96/92 for the headline and the closing call (46/46 and 52/50 on a phone), 72/72 for "How it works" (44/44), 56/58 for the other section titles (36/38), 32/36 for step titles (26/30), 18/28 for lead text. A headline is two sentences; the second one is in `fg-subtle`.
-- **One filled button on a screen**, in the neutral primary color ([0170](./0170-one-primary-button-color.md)). The accent is not used for buttons. Status colors appear with their words: in the product pictures and in the three counts.
+- **The picture is the product.** The hero shows the Desktop workbench and a phone lock screen. These are the product boards themselves (`MainCards`, `IOSLockScreen`), imported, not redrawn. The three step pictures use the product's own parts and words (`RequestCard` is imported).
+- **Type is large.** Inter for text, JetBrains Mono for labels, step numbers and commands. The display scale, for the official site only: 96/92 for the headline and the closing call (46/46 and 52/50 on a phone), 56/58 for the section titles (36/38), 32/36 for step titles (26/30), 18/28 for lead text. A headline is two sentences; the second one is in `fg-subtle`.
+- **One filled button on a screen**, in the neutral primary color ([0170](./0170-one-primary-button-color.md)). The accent is not used for buttons. Status colors appear with their words, in the product pictures only.
 - **The mark** in the navigation is the small version, from the new component board [`BrandMark`](../BrandMark.dc.html).
 - **Radii** come from the existing tiers. The phone in the hero is drawn with `radius-bubble`, squarer than a real phone, so the page needs no new tier.
 
 ### What the page says, top to bottom
 
-1. **Hero** (dark tile): navigation, the label `AI workbench for coding agents`, the headline `Run agents on your computers. Answer them from anywhere.`, one sentence that names real terminals and your own computers, the buttons, then the workbench and the phone, cut by the bottom of the tile.
+Five parts, and each thing is said once.
+
+1. **Hero** (dark tile): navigation, the label `AI workbench for coding agents`, the headline `Run agents on your computers. Answer them from anywhere.`, one sentence that names real terminals and your own computers, the buttons, then the workbench and the phone side by side, cut by the bottom of the tile. The phone never covers a terminal.
 2. **Agents**, one line in mono: Claude Code, Codex, Antigravity, anything that runs in a terminal. Names as text, no logos.
-3. **How it works** (dark tile): `Hand it off. Answer when called.`, the sentence about the one thing that waits, and three counts (`Needs you`, `In progress`, `Done today`) that match the phone in the hero. Then four tiles, the main line ([0169](./0169-one-main-line-and-home.md)) in its own words: `Hand it off`, `It runs on your computers`, `Answer when called`, `Look at the result`. The last one carries "next".
-4. **Add a computer** (dark tile): `Any machine becomes one of yours.` and the four `sigo` commands that do it.
-5. **Security**: six plain facts, one tile each: real terminals, computers you own, end-to-end encrypted, devices you can revoke, self-host, open source.
-6. **Closing call** (dark tile): `Hand off the first one.`, the same button as the hero, and the other platforms as links.
-7. **Footer**: wordmark and four links.
+3. **How it works**: `One thing waits for you. Everything else keeps running.`, then three tiles: `Hand it off`, `Answer when called`, `Look at the result`. They are the main line ([0169](./0169-one-main-line-and-home.md)) without `It runs on your computers`, which the hero and the next part already say. The last one carries "next".
+4. **Your computers** (dark tile): `Your computers. Your code.` On the left the two `sigo` commands that add a computer: `sigo login`, which offers to link it, and `sigo daemon install`, which keeps it reachable. On the right three facts: end-to-end encrypted, devices you can revoke, open source and self-host.
+5. **Closing call** (dark tile): `Hand off the first one.`, the same button as the hero, and the other platforms as links. The footer has the wordmark and four links.
 
 ### The first button depends on who reads
 
@@ -47,7 +47,7 @@ Boards: [`WebHome`](../WebHome.dc.html) (1440 wide) and [`WebHomePhone`](../WebH
 | iPhone (`WebHomePhone`, `store=ios`)      | `Get Sigo for iPhone`  | `See how it works`     | Sigo Desktop is for Mac; open sigo.sh there              |
 | Android (`WebHomePhone`, `store=android`) | `Get Sigo for Android` | `See how it works`     | The same                                                 |
 
-`Get the phone app` jumps to the closing call, where iPhone and Android are links. `Add a Linux computer` jumps to "Add a computer". Nobody is offered a download that does not run on the device they hold.
+`Get the phone app` jumps to the closing call, where iPhone and Android are links. `Add a Linux computer` jumps to "Your computers". Nobody is offered a download that does not run on the device they hold.
 
 ### What moves
 
@@ -57,7 +57,6 @@ Boards: [`WebHome`](../WebHome.dc.html) (1440 wide) and [`WebHomePhone`](../WebH
   2. A tap on the first answer on the phone.
   3. The pane on the Mac goes from `Needs you` to `In progress`, and its red dot in the sidebar leaves.
   4. The pane ends on `Done`.
-- **Home in "How it works"** drifts a few pixels with the scroll.
 
 With reduced motion nothing moves and the hero stays on frame 1. Frames 2 to 4 are not drawn yet.
 
@@ -68,11 +67,15 @@ With reduced motion nothing moves and the hero stays on frame 1. Frames 2 to 4 a
 - Many agents on many computers, and you look up only when one calls: a sky of small lights with a few bright ones says that without a diagram.
 - Stars, not a color gradient: a gradient with a glow is how every AI product looks now. Black and white is the mark's first version and sits with every status color in the product pictures.
 - An editor in the hero would read as an IDE replacement, which ADR-0055 rules out. The hero shows terminals and summary cards.
-- Telling the main line on the home page means the page and the app teach the same five words.
-- Real commands in "Add a computer" say "your own machines" more plainly than a diagram could.
+- The page tells the main line in the words the app uses, so what a visitor learns here still holds in the app. It leaves one step out: a visitor has to understand the product first (P1, P3), and the app teaches the rest.
+- The third draft said "an agent asks, you answer", "on your own computers" and "real terminals" four times each. A shorter page that says each once is read to the end.
+- Real commands in "Your computers" say "your own machines" more plainly than a diagram could.
 
 ## Rejected
 
+- The third draft's large "How it works" tile with a tilted, cropped Chat and three counts: enlarged chat text does not show the product, and it reads as one more chat window.
+- Six equal security tiles: nothing stood out, and three of them repeated the hero.
+- Only the hero and a button: the product touches code and terminals, so the security facts have to be answered before the download.
 - The restrained first draft, for the reason above.
 - The second draft's halftone dots in the nebula colors, on a grid: the owner found them too colorful and too regular.
 - A photographic or smooth-gradient wallpaper behind the product: bold, but it belongs to nobody.

@@ -5,7 +5,7 @@ public class ExpoLibghosttyModule: Module {
     Name("ExpoLibghostty")
 
     View(ExpoLibghosttyView.self) {
-      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onContentRows", "onModifiersUsed")
+      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onContentRows", "onModifiersUsed", "onScrolledUp")
 
       Prop("readOnly") { (view: ExpoLibghosttyView, value: Bool?) in
         view.readOnly = value ?? false
@@ -18,6 +18,14 @@ public class ExpoLibghosttyModule: Module {
       Prop("modifiers") { (view: ExpoLibghosttyView, modifiers: TerminalModifiersRecord?) in
         view.setModifiers(modifiers)
       }
+
+      Prop("scrollsProgram") { (view: ExpoLibghosttyView, value: Bool?) in
+        view.scrollsProgram = value ?? false
+      }
+
+      AsyncFunction("scrollToEnd") { (view: ExpoLibghosttyView) in
+        view.scrollToEnd()
+      }.runOnQueue(.main)
 
       Prop("allowTerminalReplies") { (view: ExpoLibghosttyView, allowed: Bool?) in
         view.allowTerminalReplies = allowed ?? false

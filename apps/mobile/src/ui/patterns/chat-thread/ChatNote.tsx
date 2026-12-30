@@ -117,12 +117,15 @@ const TONES = {
 export function ChatCapsule({
   label,
   tone,
+  half = false,
   disabled = false,
   testID,
   onPress,
 }: {
   readonly label: string;
   readonly tone: keyof typeof TONES;
+  /** One of two beside each other; large text puts them under each other. */
+  readonly half?: boolean;
   readonly disabled?: boolean | undefined;
   readonly testID?: string | undefined;
   readonly onPress: () => void;
@@ -135,10 +138,10 @@ export function ChatCapsule({
       testID={testID}
       disabled={disabled}
       onPress={onPress}
-      className={`items-center justify-center rounded-full px-[20px] py-[8px] active:opacity-70 ${tap} ${disabled && tone !== "plain" ? TONES.regular.fill : TONES[tone].fill}`}
+      className={`items-center justify-center rounded-full py-[8px] active:opacity-70 ${half ? "min-h-[48px] grow px-[10px]" : `px-[20px] ${tap}`} ${disabled && tone !== "plain" ? TONES.regular.fill : TONES[tone].fill}`}
     >
       <Text
-        className={`text-center text-title ${strong} ${disabled ? "text-fg-disabled" : TONES[tone].text}`}
+        className={`text-center ${half ? "text-callout" : "text-title"} ${strong} ${disabled ? "text-fg-disabled" : TONES[tone].text}`}
       >
         {label}
       </Text>

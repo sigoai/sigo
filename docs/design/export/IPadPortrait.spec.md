@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings | ipad | not-started | 0 |
+| state=agent / keyboard / terminal / whole / changes / bots / tasks / calm / offline / spaces / compose / search / settings | ipad | partial | 1 |
 
 State screenshots (run `pnpm design:render IPadPortrait` into `docs/design/export/IPadPortrait/`, 2×, not committed):
 

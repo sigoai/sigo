@@ -119,3 +119,4 @@ export {
   useBotConversationChanges,
   type BotConversationChanges,
 } from "./use-bot-conversation-changes.ts";
+export { useNewBotProposal } from "./use-new-bot-proposal.ts";

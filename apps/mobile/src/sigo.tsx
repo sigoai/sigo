@@ -4,9 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Linking, Modal, useWindowDimensions } from "react-native";
 
 import { accountApi } from "./account/account-api.ts";
-import type { OpenedComputer } from "./account/account-home.tsx";
 import { PairScreen } from "./account/pair-screen.tsx";
-import { spacesPollingActive } from "./account/spaces-activity.ts";
 import { usePhonePairing } from "./account/use-phone-pairing.ts";
 import { useServiceChoice } from "./account/use-service-choice.ts";
 import {
@@ -18,11 +16,12 @@ import {
 } from "./app-signals.ts";
 import { useLostSignIn } from "./bots/connectors/lost-sign-in.ts";
 import { MobileExplainerContext } from "./explainers/explainer-context.ts";
-import type { InboxVerification, InlineQuickReply } from "./inbox/inbox-screen.tsx";
+import { showComputer } from "./inbox/terminals-space-store.ts";
+import type { InboxVerification } from "./inbox/use-inbox-verification.ts";
 import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
-import { readMobileLink, resolveMobileLaunch, type MobileDestination } from "./mobile-launch.ts";
+import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
 import {
   clearMobileNavigationEnvironment,
   openBotFromPush,
@@ -37,17 +36,16 @@ import {
   topMobileDetail,
   type MobileNavigationState,
 } from "./mobile-navigation.ts";
-import { PageStack } from "./page-header/page-stack.tsx";
 import { mobileAccess } from "./security/access-scopes.ts";
 import { DetailContent } from "./sigo-detail-content.tsx";
-import { detailPageHeader, EMPTY_DETAIL_HEADER, MobileInlineReply } from "./sigo-detail-pages.tsx";
+import { detailPageHeader } from "./sigo-detail-pages.tsx";
 import { MobileHome } from "./sigo-home.tsx";
 import { useMobileNavigationActions } from "./sigo-navigation-actions.ts";
 import { MobileAppShell, type MobileShellEntry } from "./sigo-shell.tsx";
-import { NoTerminalSelected } from "./split/terminal-page-header.tsx";
+import { useOpenFirstWaiting } from "./split/first-waiting.ts";
 import { useSplitLayout } from "./split/use-split-layout.ts";
-import { terminalLink } from "./terminal-link.ts";
-import { openMobilePush } from "./workspaces/mobile-push.ts";
+import { terminalLink, type TerminalPlace } from "./terminal-link.ts";
+import { openMobilePush, useTaskPush } from "./workspaces/mobile-push.ts";
 import { useWorkspaceJoin } from "./workspaces/use-workspace-join.ts";
 import { WorkspaceJoinOverlay } from "./workspaces/workspace-join-overlay.tsx";
 import type { MobileJoinViewerSummary } from "./workspaces/workspace-join-state.ts";
@@ -71,45 +69,39 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }, [foreground.active, network.online]);
   const [nav, setNav] = useState<MobileNavigationState>(() => initialMobileNavigation(destination));
   const now = useNow();
-  /** Inline quick reply open in the iPad right pane. */
-  const [inlineReply, setInlineReply] = useState<InlineQuickReply>();
   const [viewed, setViewed] = useState<TerminalReference>();
-  /** Expanded state of the Spaces section on wide windows (iPad); collapsing stops layout polling (SIGO-195 review A9). */
-  const [spacesOpen, setSpacesOpen] = useState(true);
   const [verification, setVerification] = useState<InboxVerification>();
-  const [activeWorkspace, setActiveWorkspace] = useState<{
-    readonly id: string;
-    readonly name: string;
-  }>();
+  const [activeWorkspace, setActiveWorkspace] = useState<Readonly<{ id: string; name: string }>>();
   const [viewerInfo, setViewerInfo] = useState<{
     readonly viewer?: MobileJoinViewerSummary;
     readonly signOut: () => Promise<void>;
   }>();
   const push = usePushResponses(foreground.active, openPush);
-  const serviceChoice = useServiceChoice();
-  const service = serviceChoice.service;
-  const join = useWorkspaceJoin(destination, serviceChoice);
-  const [paired, setPaired] = useState<{ computer: OpenedComputer; nonce: number }>();
+  const { service, choose } = useServiceChoice();
+  const task = useTaskPush(service, foreground.active, signedIn);
+  const join = useWorkspaceJoin(destination, { service, choose });
+  /** Counts the pairings: each one starts the home again. */
+  const [paired, setPaired] = useState(0);
   const pairing = usePhonePairing(
     destination?.kind === "pair" ? destination.code : undefined,
-    serviceChoice,
+    { service, choose },
     (computer, switched) => {
       if (switched) {
         setActiveWorkspace(undefined);
         join.reset();
         setViewerInfo(undefined);
       }
-      setNav((current) => resetMobileNavigationToTab(current, "spaces"));
-      setInlineReply(undefined);
+      setNav((current) => resetMobileNavigationToTab(current, "inbox"));
       setVerification(undefined);
-      setPaired((current) => ({ computer, nonce: (current?.nonce ?? 0) + 1 }));
+      showComputer(computer.id);
+      setPaired((count) => count + 1);
     },
   );
 
   const serviceOrigin = service?.origin;
-  const [pendingDecision, setPendingDecision] = useState<
-    Extract<MobileDestination, { kind: "decision" }> | undefined
-  >(destination?.kind === "decision" ? destination : undefined);
+  const [pendingDecision, setPendingDecision] = useState(
+    destination?.kind === "decision" ? destination : undefined,
+  );
   useEffect(() => {
     if (!signedIn || !serviceOrigin || !pendingDecision) return;
     const controller = new AbortController();
@@ -122,7 +114,6 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         if (!result.ok || result.metadata.web?.replace(/\/$/, "") !== pendingDecision.origin)
           return;
         setNav((current) => openBotFromPush(current, pendingDecision));
-        setInlineReply(undefined);
         setVerification(undefined);
       })
       .catch(() => {
@@ -138,23 +129,17 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         if (scope.kind === "service") {
           setSignedIn(false);
           setNav(clearMobileNavigationService);
-          setInlineReply(undefined);
           setVerification(undefined);
           setViewed(undefined);
-          setPaired(undefined);
           setActiveWorkspace(undefined);
         } else {
           setNav((current) => clearMobileNavigationEnvironment(current, scope.environmentId));
-          setInlineReply((current) =>
-            current?.entry.reference.environmentId === scope.environmentId ? undefined : current,
-          );
         }
       }),
     [serviceOrigin],
   );
 
   function dismissDetailOverlays() {
-    setInlineReply(undefined);
     setVerification(undefined);
     push.dismiss();
   }
@@ -163,18 +148,22 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     selectTerminalFromHome,
     selectTerminalFromBot,
     selectBotFromHome,
-    selectSpaceFromHome,
-    selectTerminalFromSpace,
+    selectBotFromBot,
+    selectChangesFromHome,
     popDetail,
     dismissDetail,
     goToInbox,
-    goToSpaces,
     terminalDetails,
-  } = useMobileNavigationActions({
-    setNav,
-    dismissOverlays: dismissDetailOverlays,
-    clearInlineReply: () => setInlineReply(undefined),
-  });
+  } = useMobileNavigationActions({ setNav, dismissOverlays: dismissDetailOverlays });
+
+  function openTerminal(reference: TerminalReference, title?: string, place?: TerminalPlace) {
+    if (service)
+      selectTerminalFromHome(
+        terminalLink(service, reference.environmentId, reference),
+        title,
+        place,
+      );
+  }
 
   function handleSignedIn(nextSignedIn: boolean) {
     setSignedIn(nextSignedIn);
@@ -182,10 +171,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   }
 
   function openPush(push: PushInbox) {
+    if (task.open(push, service, choose)) return;
     openMobilePush(push, {
       service,
       accountCache,
-      chooseService: serviceChoice.choose,
+      chooseService: choose,
       goToInbox,
       dismissDetailOverlays,
       setNav,
@@ -220,59 +210,45 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
 
   const hasDetail = hasMobileDetail(nav);
 
-  // Hardware back on phones follows the navigation stack: pairing -> pop top detail -> OS exit on root tabs.
+  // Hardware back follows the navigation stack: pairing -> pop top detail -> OS exit. Beside the list the first page
+  // has no Back, so there it stays.
   useMobileBack({
-    enabled: !layout.split,
+    enabled: true,
     pairing: pairing.pending !== undefined,
-    canPop: hasDetail,
+    canPop: layout.split ? nav.stack.length > 1 : hasDetail,
     onClosePairing: pairing.close,
     onPop: popDetail,
   });
 
-  // Narrow window: Root Tabs (Inbox / Bots / Spaces) push detail screens onto the stack and unmount them on pop.
-  // Wide window (iPad split): sidebar and detail pane stay visible side by side with the same navigation state.
+  useOpenFirstWaiting(layout.split, hasDetail, ({ reference, title }) =>
+    openTerminal(reference, title),
+  );
+
+  // A narrow window pushes what is open over the tabs; a wide one shows it beside the list, from the same state.
   const top = topMobileDetail(nav);
   const topTerminal = top?.kind === "terminal" ? top : undefined;
   const topBot = top?.kind === "bot" ? top : undefined;
-  const terminalVisible = topTerminal !== undefined && !(layout.split && inlineReply !== undefined);
-  // In split mode, Spaces polls only when expanded; in narrow windows, only when the Spaces root tab is visible (SIGO-195 review A9).
-  const spacesActive = spacesPollingActive({
-    foreground: foreground.active,
-    split: layout.split,
-    spacesOpen,
-    tab: nav.tab,
-    showHome: !hasDetail,
-  });
+  const terminalVisible = topTerminal !== undefined;
 
   const home = (
     <MobileHome
       service={service}
       split={layout.split}
       foregroundActive={foreground.active}
-      currentEnvironmentId={
-        topTerminal?.link.reference.environmentId ??
-        topBot?.ref.environmentId ??
-        (top?.kind === "space" ? top.target.environmentId : undefined)
-      }
-      spacesActive={spacesActive}
+      currentEnvironmentId={topTerminal?.link.reference.environmentId ?? topBot?.ref.environmentId}
       inboxActive={foreground.active && (layout.split || (nav.tab === "inbox" && !hasDetail))}
-      spacesOpen={spacesOpen}
       networkEpoch={network.reconnectEpoch}
       tab={nav.tab}
       terminalVisible={terminalVisible}
       topTerminal={topTerminal}
       topBot={topBot}
       viewed={viewed}
-      inlineReplyEnabled={layout.split}
       verification={verification}
-      pairedComputer={paired?.computer}
-      pairedNonce={paired?.nonce ?? 0}
+      pairedNonce={paired}
       activeContainer={activeWorkspace}
       onTab={(nextTab) => setNav((current) => selectMobileTab(current, nextTab))}
-      onSpacesOpen={setSpacesOpen}
-      onInlineReply={setInlineReply}
       onScan={() => pairing.show()}
-      onChangeService={serviceChoice.choose}
+      onChangeService={choose}
       onSignedIn={handleSignedIn}
       onViewerChange={setViewerInfo}
       onContainerJoined={(container) =>
@@ -283,16 +259,12 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         setActiveWorkspace(undefined);
         join.open({ kind: "removed", workspaceName: containerName });
       }}
+      onOpenTask={task.openTask}
       onOpenBot={selectBotFromHome}
-      onOpenSpace={selectSpaceFromHome}
-      onOpenTerminal={(reference, viaInbox, title, place) =>
-        selectTerminalFromHome(
-          terminalLink(service!, reference.environmentId, reference),
-          viaInbox,
-          title,
-          place,
-        )
+      onOpenChanges={(reference, title) =>
+        selectChangesFromHome(terminalLink(service!, reference.environmentId, reference), title)
       }
+      onOpenTerminal={openTerminal}
     />
   );
 
@@ -309,6 +281,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       <DetailContent
         entry={entry}
         isTop={isTop}
+        overTerminal={nav.stack.at(-2)?.kind === "terminal"}
         entryVisible={entryVisible}
         service={service}
         split={layout.split}
@@ -320,17 +293,11 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
         headerHidden={!layout.split && width > height && keyboardVisible}
         onPopDetail={popDetail}
         onGoToInbox={goToInbox}
-        onGoToSpaces={goToSpaces}
         terminalDetails={terminalDetails}
+        onOpenBot={(botId, environmentId) => selectBotFromBot({ botId, environmentId })}
+        onNext={(waiting) => openTerminal(waiting.reference, waiting.title)}
         onOpenBotTerminal={(reference, title) =>
           selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
-        }
-        onOpenSpaceTerminal={(reference, title, place) =>
-          selectTerminalFromSpace(
-            terminalLink(service!, reference.environmentId, reference),
-            title,
-            place,
-          )
         }
         onViewing={setViewed}
       />
@@ -365,18 +332,13 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           : undefined
       }
     >
+      {task.page()}
       <LendingHost
         service={signedIn ? service : undefined}
         places={{
-          openTerminal: (reference, title) =>
-            service &&
-            selectTerminalFromHome(
-              terminalLink(service, reference.environmentId, reference),
-              false,
-              title,
-            ),
+          openTerminal,
           newBot: () => setNav((current) => resetMobileNavigationToTab(current, "bots")),
-          newTerminal: goToSpaces,
+          newTerminal: goToInbox,
         }}
       >
         <MobileAppShell
@@ -389,24 +351,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
           onDismiss={dismissDetail}
           entries={detailEntries}
           renderEntry={renderEntry}
-          inlineReply={
-            inlineReply && service ? (
-              <MobileInlineReply
-                service={service}
-                reply={inlineReply}
-                onClose={() => setInlineReply(undefined)}
-                onOpenTerminal={selectTerminalFromHome}
-              />
-            ) : undefined
-          }
-          hasInlineReply={inlineReply !== undefined}
-          emptyDetail={
-            hasDetail ? null : (
-              <PageStack screenId="detail-empty" header={EMPTY_DETAIL_HEADER}>
-                <NoTerminalSelected />
-              </PageStack>
-            )
-          }
+          current={topTerminal?.link.reference}
         />
       </LendingHost>
       {pairing.pending && (

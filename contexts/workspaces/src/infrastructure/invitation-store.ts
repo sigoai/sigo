@@ -12,8 +12,6 @@ export type {
   InvitationStoreDeps,
   InvitationStoreRefusal,
   SendInvitationEmail,
-  SendWorkspaceInvitationPush,
-  WorkspaceInvitationPushInput,
 } from "./invitation-store-types.ts";
 export {
   countPendingInvitationsByInviter,

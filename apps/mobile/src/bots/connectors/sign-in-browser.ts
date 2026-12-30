@@ -1,6 +1,7 @@
 // The browser window of the system over the app (rule T16): it has the sign-ins of the browser and closes by itself.
 import { MOBILE_SCHEME } from "@sigo/accounts/contract";
 import { parseOAuthCallbackFragment } from "@sigo/connectors/client";
+import type { ConnectorCatalogEntry } from "@sigo/connectors/contract";
 import type {
   BotConnectionRow,
   BrowserSignInRequest,
@@ -39,16 +40,25 @@ export function closeServicePage(): void {
   if (Platform.OS === "ios") dismissAuthSession();
 }
 
+/** A sign-in from a Bot proposal has a service but no account yet. */
+export type SignInRow =
+  | BotConnectionRow
+  | {
+      readonly entry: ConnectorCatalogEntry;
+      readonly name: string;
+      readonly connection?: undefined;
+    };
+
 /** What the page of a service is asked for. Undefined where the first way in is a code or a token. */
 export function signInRequestOf(
-  { entry, connection }: BotConnectionRow,
+  { entry, connection }: SignInRow,
   botId: string,
 ): BrowserSignInRequest | undefined {
   if (entry)
     return entry.signIn[0] === "oauth"
-      ? { botId, connectorId: entry.id, reconnectConnectionId: connection.id }
+      ? { botId, connectorId: entry.id, reconnectConnectionId: connection?.id }
       : undefined;
-  const { serverUrl } = connection;
+  const serverUrl = connection?.serverUrl;
   return serverUrl === undefined ? undefined : { botId, serverUrl };
 }
 

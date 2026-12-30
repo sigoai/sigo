@@ -54,6 +54,7 @@ vi.mock("react-native", async () => ({
 vi.mock("react-native-reanimated", async () =>
   (await import("../../test/reanimated.ts")).createReanimatedMock(),
 );
+vi.mock("react-native-svg", async () => (await import("../../test/bot-chat.tsx")).svgMock());
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
 }));
@@ -141,19 +142,34 @@ describe("the conversation", () => {
     expect(readDetail).toHaveBeenCalledTimes(2);
   });
 
-  it("ends a turn that changed files with the files and two messages to go on with", async () => {
+  it("leads from the files of an earlier turn to Changes", async () => {
     const onOpenChanges = vi.fn();
-    const { renderer, send: sent } = open(chatSnapshot({ rows: CHAT_RESULT_ROWS }), {
-      onOpenChanges,
-    });
+    const { renderer } = open(chatSnapshot({ rows: CHAT_RESULT_ROWS }), { onOpenChanges });
+    expect(shows(renderer, "chat-result")).toBe(false);
     await press(renderer, "2 files changed, 38 lines added, 12 removed. Show changes");
     expect(onOpenChanges).toHaveBeenCalledWith(undefined);
-    await press(renderer, "Open a pull request");
-    expect(sent).toHaveBeenCalledWith({
-      text: "Open a pull request",
-      images: [],
-      replaceDraft: false,
-    });
+  });
+
+  it("shows a new result in place of the field, and goes on or takes words about it (rule T20)", async () => {
+    const finished = chatSnapshot({ rows: CHAT_RESULT_ROWS });
+    const props = { newResult: true, onHome: vi.fn() };
+    const { renderer } = open(finished, props);
+    expect(shows(renderer, "chat-field-input")).toBe(false);
+    await press(renderer, "Looks good");
+    await wait(NEW_CARD_MS);
+    await press(renderer, "Back to Terminals");
+    expect(props.onHome).toHaveBeenCalledOnce();
+
+    const writer = open(finished, props).renderer;
+    await press(writer, "Change something\u2026");
+    expect(input(writer).autoFocus).toBe(true);
+    expect(all(writer)).toContain("2 files changed");
+
+    // Said on the page of the changes; and a draft is never taken away.
+    const judged = open(finished, props);
+    judged.update(finished, { verdict: "good" });
+    expect(all(judged.renderer)).toContain("Back to Terminals");
+    expect(shows(open(finished, { ...props, draft: "Docs" }).renderer, "chat-result")).toBe(false);
   });
 
   it("shows what runs now, the queued messages, and Stop while there is nothing to send", async () => {
@@ -706,7 +722,7 @@ describe("a question", () => {
   it("leaves with the answer, and shows what waits next", async () => {
     const onOpen = vi.fn();
     const { renderer, update } = open(asks(QUESTIONS.options), {
-      next: { name: "relay", question: "Deploy now?", onOpen },
+      next: { name: "relay", question: "Deploy now?", left: 2, onOpen },
       onHome: vi.fn(),
     });
     await wait(NEW_CARD_MS);
@@ -716,7 +732,7 @@ describe("a question", () => {
     act(() => void byTestID(renderer, "chat-next").props.onPress());
     expect(onOpen).not.toHaveBeenCalled();
     await wait(NEW_CARD_MS);
-    await press(renderer, "Next: relay, needs you. Deploy now?");
+    await press(renderer, "Next, 2 left. relay: Deploy now?");
     expect(onOpen).toHaveBeenCalledOnce();
   });
 
@@ -830,7 +846,7 @@ describe("without a conversation", () => {
     expect(all(renderer)).not.toContain("Still waiting");
     await wait(8000);
     expect(all(renderer)).toContain("Still waiting for MacBook Pro");
-    await press(renderer, "Back to Home");
+    await press(renderer, "Back to Terminals");
     expect(onHome).toHaveBeenCalledOnce();
   });
 

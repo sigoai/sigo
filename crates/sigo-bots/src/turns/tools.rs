@@ -186,7 +186,9 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | super::reply::DECIDE_REPLY
         // Changes only the title of its own conversation, and refuses in a tainted turn.
         | super::conversation_tools::NAME_CONVERSATION => Some(ToolEffect::Read),
-        super::proposals::PROPOSE_TASK
+        super::new_bot::PROPOSE_BOT
+        | super::questions::ASK_OWNER
+        | super::proposals::PROPOSE_TASK
         | "bot_create_task"
         | "bot_dispatch_task"
         | "bot_present_result"

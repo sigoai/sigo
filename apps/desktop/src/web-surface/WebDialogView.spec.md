@@ -10,7 +10,7 @@ A dialog that the Web app draws (New Bot), over the whole main window (decision 
 
 - Ready: the window's one Web view, see-through, over everything. The page draws only the dialog.
 - Not ready: a 480px card in the place of the dialog, with the page's title, a close button and what `WebHostStatus` would say.
-- `OutOfFocus` blurs and dims the window behind it. The stage keeps what was open before; a page there is a picture of itself, because the one Web view is in the dialog.
+- `OutOfFocus` dims the window behind it. The stage keeps what was open before; a page there is a picture of itself, because the one Web view is in the dialog.
 
 ## Variants
 
@@ -37,4 +37,4 @@ A dialog that the Web app draws (New Bot), over the whole main window (decision 
 
 ## Do not
 
-- Do not put it inside `OutOfFocus`: it would be blurred with the rest.
+- Do not put it inside `OutOfFocus`: it would be dimmed with the rest.

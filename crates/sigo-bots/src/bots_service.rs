@@ -23,7 +23,7 @@ use crate::presets::{
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
-use crate::store::InsertBotRecord;
+use crate::store::{BotStore, InsertBotRecord};
 use crate::turns::{TurnEngine, TurnEnginePorts, TurnSupervisor};
 
 mod foreman_work;
@@ -239,124 +239,20 @@ impl BotsServiceState {
     }
 
     pub(crate) async fn create(&self, req: BotDraft) -> Result<BotOverview, BotError> {
-        let name = req.name.trim();
-        let name_len = name.chars().count();
-        if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
-            return Err(BotError::InvalidRequest(
-                "Bot name must be 1..=80 characters.",
-            ));
-        }
-        if !is_valid_preset(&req.preset) {
-            return Err(BotError::InvalidRequest("Invalid Bot preset."));
-        }
-        let avatar = req
-            .avatar
-            .ok_or_else(|| BotError::InvalidRequest("Bot avatar is required."))?;
-        if !(1..=9999).contains(&avatar.seed) || !(1..=5).contains(&avatar.tone) {
-            return Err(BotError::InvalidRequest("Invalid Bot avatar seed or tone."));
-        }
-        if req.responsibility.chars().count() > MAX_BOT_RESPONSIBILITY_CHARS {
-            return Err(BotError::InvalidRequest(
-                "Bot responsibility exceeds 2000 characters.",
-            ));
-        }
-        let runtime = if req.runtime.is_empty() {
-            "local"
-        } else {
-            req.runtime.as_str()
-        };
-        if !is_valid_runtime_target(runtime) {
-            return Err(BotError::InvalidRequest("Invalid Bot runtime target."));
-        }
-        let agent_driver = if req.agent_driver.is_empty() {
-            "claude-code"
-        } else {
-            req.agent_driver.as_str()
-        };
-        if !is_valid_agent_driver(agent_driver) {
-            return Err(BotError::InvalidRequest("Invalid Bot agent driver."));
-        }
-
-        let (imported_soul, imported_memory, imported_agents) = match req.imports.as_ref() {
-            Some(imp) => {
-                if imp.soul.chars().count() > MAX_BOT_IMPORT_CHARS
-                    || imp.memory.chars().count() > MAX_BOT_IMPORT_CHARS
-                    || imp.agents.chars().count() > MAX_BOT_IMPORT_CHARS
-                {
-                    return Err(BotError::InvalidRequest(
-                        "Imported document exceeds 128,000 characters.",
-                    ));
-                }
-                (
-                    (!imp.soul.is_empty()).then_some(imp.soul.as_str()),
-                    (!imp.memory.is_empty()).then_some(imp.memory.as_str()),
-                    (!imp.agents.is_empty()).then_some(imp.agents.as_str()),
-                )
-            }
-            None => (None, None, None),
-        };
-
-        let responsibility = req.responsibility.trim().to_owned();
-        let soul_content = build_initial_soul_markdown(
-            name,
-            &req.preset,
-            &responsibility,
-            imported_soul,
-            imported_agents,
-        );
-        let memory_content = build_initial_memory_markdown(imported_memory);
-        let memory_note_count = count_memory_notes(&memory_content);
-
         let bot_id: BotId = format!("bot_{}", short_hex_12()).parse()?;
-        let now_ms = self.core.now_ms();
-
-        self.core
-            .files
-            .write_document(&bot_id, "soul", &soul_content)
+        let opening = build_opening_assistant_message(req.name.trim());
+        let skills = self.skills.clone();
+        let preset = req.preset.clone();
+        let id = bot_id.clone();
+        let (bot, items) = self
+            .core
+            .create_bot(bot_id.clone(), req, opening, move |tx| {
+                if let Some(skills) = skills {
+                    skills.bind_preset_official_skill_tx(tx, &id, &preset)?;
+                }
+                Ok(())
+            })
             .await?;
-        self.core
-            .files
-            .write_document(&bot_id, "memory", &memory_content)
-            .await?;
-
-        let opening_text = build_opening_assistant_message(name);
-        let opening_preview = truncate_preview(&opening_text, 160);
-        let created_notice_text =
-            format_bot_created_notice(runtime, self.core.environment_name.as_deref());
-
-        let record = InsertBotRecord {
-            id: bot_id.clone(),
-            environment_id: self.core.environment_id.clone(),
-            name: name.to_owned(),
-            preset: req.preset,
-            avatar_seed: avatar.seed,
-            avatar_tone: avatar.tone,
-            responsibility,
-            runtime: runtime.to_owned(),
-            agent_driver: agent_driver.to_owned(),
-            now_ms,
-            memory_note_count,
-            notice_item_id: format!("item_{}", short_hex_12()).parse()?,
-            created_notice_text,
-            greeting_item_id: format!("item_{}", short_hex_12()).parse()?,
-            opening_turn_id: format!("turn_{}", short_hex_12()).parse()?,
-            opening_text,
-            opening_preview,
-        };
-
-        let (bot, items) = match self.core.bot_store.insert_bot_with_opening(record).await {
-            Ok(pair) => pair,
-            Err(err) => {
-                let _ = self.core.files.delete_bot_files(&bot_id).await;
-                return Err(err.into());
-            }
-        };
-
-        if let Some(skills) = self.skills.as_ref() {
-            skills
-                .bind_preset_official_skill(&bot_id, &bot.preset)
-                .await;
-        }
         self.turns.auto_assign_ready_coding_plan(&bot_id).await;
         let (bot, items) = if bot.preset == "blank" {
             (bot, items)
@@ -554,6 +450,134 @@ impl BotsServiceState {
     }
 }
 
+impl BotCore {
+    /// Create a Bot with its opening conversation and any caller-owned writes in one transaction.
+    /// The writer also owns file replacement and cleanup, even if the caller stops waiting.
+    pub(crate) async fn create_bot(
+        &self,
+        bot_id: BotId,
+        req: BotDraft,
+        opening_text: String,
+        extras: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), StoreError> + Send + 'static,
+    ) -> Result<(BotSummary, Vec<BotConversationItem>), BotError> {
+        let name = req.name.trim();
+        let name_len = name.chars().count();
+        if name_len == 0 || name_len > MAX_BOT_NAME_CHARS {
+            return Err(BotError::InvalidRequest(
+                "Bot name must be 1..=80 characters.",
+            ));
+        }
+        if !is_valid_preset(&req.preset) {
+            return Err(BotError::InvalidRequest("Invalid Bot preset."));
+        }
+        let avatar = req
+            .avatar
+            .ok_or_else(|| BotError::InvalidRequest("Bot avatar is required."))?;
+        if !(1..=9999).contains(&avatar.seed) || !(1..=5).contains(&avatar.tone) {
+            return Err(BotError::InvalidRequest("Invalid Bot avatar seed or tone."));
+        }
+        if req.responsibility.chars().count() > MAX_BOT_RESPONSIBILITY_CHARS {
+            return Err(BotError::InvalidRequest(
+                "Bot responsibility exceeds 2000 characters.",
+            ));
+        }
+        let runtime = if req.runtime.is_empty() {
+            "local"
+        } else {
+            req.runtime.as_str()
+        };
+        if !is_valid_runtime_target(runtime) {
+            return Err(BotError::InvalidRequest("Invalid Bot runtime target."));
+        }
+        let agent_driver = if req.agent_driver.is_empty() {
+            "claude-code"
+        } else {
+            req.agent_driver.as_str()
+        };
+        if !is_valid_agent_driver(agent_driver) {
+            return Err(BotError::InvalidRequest("Invalid Bot agent driver."));
+        }
+
+        let (imported_soul, imported_memory, imported_agents) = match req.imports.as_ref() {
+            Some(imp) => {
+                if imp.soul.chars().count() > MAX_BOT_IMPORT_CHARS
+                    || imp.memory.chars().count() > MAX_BOT_IMPORT_CHARS
+                    || imp.agents.chars().count() > MAX_BOT_IMPORT_CHARS
+                {
+                    return Err(BotError::InvalidRequest(
+                        "Imported document exceeds 128,000 characters.",
+                    ));
+                }
+                (
+                    (!imp.soul.is_empty()).then_some(imp.soul.as_str()),
+                    (!imp.memory.is_empty()).then_some(imp.memory.as_str()),
+                    (!imp.agents.is_empty()).then_some(imp.agents.as_str()),
+                )
+            }
+            None => (None, None, None),
+        };
+
+        let responsibility = req.responsibility.trim().to_owned();
+        let soul_content = build_initial_soul_markdown(
+            name,
+            &req.preset,
+            &responsibility,
+            imported_soul,
+            imported_agents,
+        );
+        let memory_content = build_initial_memory_markdown(imported_memory);
+        let memory_note_count = count_memory_notes(&memory_content);
+
+        let now_ms = self.now_ms();
+
+        let opening_preview = truncate_preview(&opening_text, 160);
+        let created_notice_text =
+            format_bot_created_notice(runtime, self.environment_name.as_deref());
+
+        let record = InsertBotRecord {
+            id: bot_id.clone(),
+            environment_id: self.environment_id.clone(),
+            name: name.to_owned(),
+            preset: req.preset,
+            avatar_seed: avatar.seed,
+            avatar_tone: avatar.tone,
+            responsibility,
+            runtime: runtime.to_owned(),
+            agent_driver: agent_driver.to_owned(),
+            now_ms,
+            memory_note_count,
+            notice_item_id: format!("item_{}", short_hex_12()).parse()?,
+            created_notice_text,
+            greeting_item_id: format!("item_{}", short_hex_12()).parse()?,
+            opening_turn_id: format!("turn_{}", short_hex_12()).parse()?,
+            opening_text,
+            opening_preview,
+        };
+
+        let files = self.files.clone();
+        Ok(self
+            .store
+            .sqlite()
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                // Reserve the ID before touching files. A duplicate must never overwrite a live Bot.
+                let created = BotStore::insert_bot_with_opening_tx(&tx, record)?;
+                files.prepare_initial_documents(&bot_id)?;
+                let result = (|| {
+                    files.write_initial_documents(&bot_id, &soul_content, &memory_content)?;
+                    extras(&tx)?;
+                    tx.commit()?;
+                    Ok(created)
+                })();
+                if result.is_err() {
+                    files.discard_initial_documents(&bot_id);
+                }
+                result
+            })
+            .await?)
+    }
+}
+
 fn build_onboarding_connect_payload(preset: &str) -> serde_json::Value {
     let mut connector_ids: Vec<&str> = sigo_connectors::catalog_ids().collect();
     let wanted: Option<&[&str]> = match preset {
@@ -622,5 +646,77 @@ async fn drop_time_limit(core: &BotCore, bot: &BotId) -> std::io::Result<()> {
     match soul.as_deref().and_then(soul_without_time_limit) {
         Some(soul) => core.files.write_document(bot, "soul", &soul).await,
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ActivityLease;
+    use crate::store::BotsStore;
+    use sigo_types::time::SystemClock;
+
+    struct NoActivity;
+
+    impl ActivityPort for NoActivity {
+        fn acquire_lease(&self) -> ActivityLease {
+            Box::new(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_fixed_id_retry_replaces_interrupted_documents_and_preserves_a_live_bot() {
+        let dir = std::env::temp_dir().join(format!("sigo-create-{}", Uuid::new_v4()));
+        let core = BotCore::new(
+            "env".parse().unwrap(),
+            None,
+            BotsStore::open_in_state_dir(&dir).await.unwrap(),
+            &dir,
+            Arc::new(SystemClock),
+            Arc::new(NoActivity),
+        );
+        let id: BotId = "bot_fixed".parse().unwrap();
+        let materials = dir.join("bots").join(id.as_str());
+        sigo_store::ensure_private_dir(&materials).unwrap();
+        let soul = materials.join("SOUL.md");
+        let memory = materials.join("MEMORY.md");
+        std::fs::write(&soul, "Interrupted").unwrap();
+        std::fs::write(&memory, "Interrupted").unwrap();
+
+        let draft = || BotDraft {
+            name: "Iris".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+            responsibility: "Watch deploys.".to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            imports: None,
+        };
+        let (bot, items) = core
+            .create_bot(id.clone(), draft(), "Ready.".to_owned(), |_| Ok(()))
+            .await
+            .unwrap();
+        assert_eq!(bot.id, id);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].parts[0].text, "Ready.");
+        assert!(
+            std::fs::read_to_string(&soul)
+                .unwrap()
+                .contains("Watch deploys.")
+        );
+        assert_eq!(
+            std::fs::read_to_string(&memory).unwrap(),
+            "# Memory\n\nNo saved notes yet.\n"
+        );
+
+        std::fs::write(&memory, "Keep this note").unwrap();
+        let duplicate = core
+            .create_bot(id, draft(), "Again.".to_owned(), |_| Ok(()))
+            .await;
+        assert!(duplicate.is_err());
+        assert_eq!(std::fs::read_to_string(&memory).unwrap(), "Keep this note");
+        assert_eq!(core.bot_store.list_bots().await.unwrap().len(), 1);
+        core.store.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

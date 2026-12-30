@@ -7,7 +7,7 @@ date: 2026-12-25
 
 # 0200 Terminal input on the phone: the terminal takes the keys, the message box opens above them
 
-> Amended by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): the key bar and the message box stand 16pt from the edges, not 12pt.
+> Amended by [0234](./0234-the-phone-starts-with-terminals.md) (2026-12-29): the key bar and the message box stand 16pt from the edges, not 12pt, and the message box moves the last lines of the terminal up instead of covering them.
 
 > 2026-12-25, decided by the owner: the input of the terminal page is the one of the Herdr mobile app, its look and its behavior. Measured on Herdr 1.0.9 on an iPhone 16. Replaces the input parts of [0128](./0128-mobile-terminal-message-box-first.md) and [0129](./0129-mobile-terminal-input-implementation.md). Board: [`IOSTerminal`](../IOSTerminal.dc.html).
 

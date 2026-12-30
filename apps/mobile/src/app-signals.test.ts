@@ -9,6 +9,7 @@ const native = vi.hoisted(() => {
     network: [] as ((event: NetworkEvent) => void)[],
     initialNetwork: [] as ((event: NetworkEvent) => void)[],
     keyboard: [] as (() => void)[],
+    response: vi.fn(),
     remove: vi.fn(),
     probe: vi.fn(),
     foreground: vi.fn(),
@@ -40,7 +41,10 @@ vi.mock("expo-network", () => ({
   },
 }));
 vi.mock("expo-notifications", () => ({
-  addNotificationResponseReceivedListener: () => ({ remove: native.remove }),
+  addNotificationResponseReceivedListener: (listener: (response: unknown) => void) => {
+    native.response.mockImplementation(listener);
+    return { remove: native.remove };
+  },
   clearLastNotificationResponse: vi.fn(),
   DEFAULT_ACTION_IDENTIFIER: "default",
   getLastNotificationResponse: () => null,
@@ -57,7 +61,6 @@ vi.mock("./push-actions.ts", () => ({ isBotQuestionAction: vi.fn(), pushActionIn
 vi.mock("./push-notifications.ts", () => ({
   CONFIRM_ACTIONS_IN_APP: true,
   decodePush: vi.fn(),
-  decodeWorkspacePush: vi.fn(),
 }));
 
 const offline = { isConnected: false, isInternetReachable: false };
@@ -109,4 +112,24 @@ test("isolates Mobile roots and ignores stale native callbacks and startup snaps
   expect(native.remove).toHaveBeenCalledTimes(15);
   expect(native.probe).toHaveBeenCalledOnce();
   expect(native.foreground.mock.calls).toEqual([[true], [true], [false], [true], [true]]);
+});
+
+test("opens a newer notification on the same Android tag while deduplicating the original tap", () => {
+  const signals = createAppSignals();
+  const detach = signals.attach();
+  const tap = (date: number) => ({
+    actionIdentifier: "default",
+    notification: { date, request: { identifier: "same-task" } },
+  });
+  try {
+    native.response(tap(1));
+    expect(signals.store.getState().response).toEqual(tap(1));
+    signals.store.setState({ response: undefined });
+    native.response(tap(1));
+    expect(signals.store.getState().response).toBeUndefined();
+    native.response(tap(2));
+    expect(signals.store.getState().response).toEqual(tap(2));
+  } finally {
+    detach();
+  }
 });

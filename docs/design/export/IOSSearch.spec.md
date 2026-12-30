@@ -27,10 +27,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=android, state=recent / results / noMatch | android | not-started | 0 |
-| platform=ios, state=recent / results / noMatch / offline | ios | not-started | 0 |
-| — | ipad | not-started | 0 |
-| platform=android, state=offline | android | not-started | 0 |
+| platform=android, state=recent / results / noMatch | android | partial | 2 |
+| platform=ios, state=recent / results / noMatch / offline | ios | partial | 2 |
+| — | ipad | partial | 0 |
+| platform=android, state=offline | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSSearch` into `docs/design/export/IOSSearch/`, 2×, not committed):
 

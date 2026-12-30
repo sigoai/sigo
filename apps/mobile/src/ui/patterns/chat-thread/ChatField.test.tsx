@@ -3,7 +3,7 @@ import type { TestInstance } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 import { byTestID, render, shows, textOf } from "../../../test/chat-harness.ts";
-import { ChatField } from "./ChatField.tsx";
+import { ChatField, ChatFieldMic } from "./ChatField.tsx";
 
 vi.mock("react-native", () => ({
   ActivityIndicator: "ActivityIndicator",
@@ -40,7 +40,7 @@ function field(props: Partial<ComponentProps<typeof ChatField>> = {}) {
   return {
     renderer,
     /** Lays the field out: a 358pt row with a 290pt slot between the controls, 22pt lines. */
-    measure(draftWidth: number, wrappedHeight: number) {
+    measure(draftWidth: number, wrappedHeight: number, lineHeight = 22) {
       const [line, draft, wrapped] = renderer.container.queryAll(
         ({ type, props: { onLayout } }) => type === "Text" && onLayout !== undefined,
       ) as [TestInstance, TestInstance, TestInstance];
@@ -48,7 +48,7 @@ function field(props: Partial<ComponentProps<typeof ChatField>> = {}) {
       layout(row, { width: 358 });
       const slot = measured(row);
       layout(slot, { x: 14, width: 290 });
-      layout(line, { height: 22 });
+      layout(line, { height: lineHeight });
       layout(draft, { width: draftWidth });
       layout(wrapped, { height: wrappedHeight });
       return slot;
@@ -62,6 +62,9 @@ it("keeps one line in the row between the controls", () => {
   const { measure, height } = field({ value: "Short", canSend: true });
   expect(measure(40, 22).props.style).toEqual({ flex: 1, height: 50 });
   expect(height()).toBe(50);
+  // The largest text sizes: the row holds the whole line.
+  measure(40, 60, 60);
+  expect(height()).toBe(74);
 });
 
 it("lifts a draft wider than its slot above the controls, at the card's full width", () => {
@@ -98,4 +101,18 @@ it("has Stop in Send's place while given", () => {
   expect(shows(renderer, "chat-field-send")).toBe(false);
   act(() => byTestID(renderer, "chat-field-stop").props.onPress());
   expect(onStop).toHaveBeenCalledOnce();
+});
+
+it("has the microphone in Send's place until something is written", () => {
+  const onPress = vi.fn();
+  const whenEmpty = <ChatFieldMic recording={false} onPress={onPress} />;
+  const { renderer } = field({ whenEmpty });
+  expect(shows(renderer, "chat-field-send")).toBe(false);
+  act(() => byTestID(renderer, "chat-field-mic").props.onPress());
+  expect(onPress).toHaveBeenCalledOnce();
+  for (const props of [{ value: "Hello", canSend: true }, { ticked: 2 }, { waiting: "Sending" }]) {
+    const written = field({ whenEmpty, ...props }).renderer;
+    expect(shows(written, "chat-field-mic")).toBe(false);
+    expect(shows(written, "chat-field-send")).toBe(true);
+  }
 });

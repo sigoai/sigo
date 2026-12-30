@@ -51,3 +51,22 @@ fn local_fields(time: UnixMs) -> Option<libc::tm> {
     // SAFETY: `localtime_r` succeeded, so it filled `local`.
     Some(unsafe { local.assume_init() })
 }
+
+/// Local calendar and wall time including the instant's offset, even across DST changes.
+pub fn local_timestamp(time: UnixMs) -> Option<String> {
+    let t = local_fields(time)?;
+    let offset = t.tm_gmtoff;
+    let minutes = offset.unsigned_abs() / 60;
+    Some(format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}:{:02} UTC{}{:02}:{:02}",
+        t.tm_year.checked_add(1900)?,
+        t.tm_mon + 1,
+        t.tm_mday,
+        t.tm_hour,
+        t.tm_min,
+        t.tm_sec,
+        if offset < 0 { "-" } else { "+" },
+        minutes / 60,
+        minutes % 60
+    ))
+}

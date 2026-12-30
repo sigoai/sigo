@@ -83,6 +83,8 @@ export const accountPushTokens: Table<
     platform: NotNull<Text<"platform">>;
     registeredAt: NotNull<Timestamp<"registered_at">>;
     development: Flag<"development">;
+    encryptionKey: NotNull<Text<"encryption_key">>;
+    gatewayCredential: Text<"gateway_credential">;
   }
 > = sqliteTable(
   "account_push_tokens",
@@ -93,10 +95,42 @@ export const accountPushTokens: Table<
     platform: text("platform").notNull(),
     registeredAt: timestamp("registered_at").notNull(),
     development: developmentBuild(),
+    encryptionKey: text("encryption_key").notNull(),
+    gatewayCredential: text("gateway_credential"),
   },
   (table) => [
     primaryKey({ columns: [table.accountId, table.device] }),
     index("account_push_tokens_token_idx").on(table.token),
+  ],
+);
+
+/** Accepted Workspace alerts, keyed by the original alert and phone. No message content. */
+export const accountPushDeliveries: Table<
+  "account_push_deliveries",
+  {
+    accountId: NotNull<Text<"account_id">>;
+    device: NotNull<Text<"device">>;
+    alertId: NotNull<Text<"alert_id">>;
+    collapseId: NotNull<Text<"collapse_id">>;
+    token: NotNull<Text<"token">>;
+    acceptedAt: NotNull<Timestamp<"accepted_at">>;
+    ticket: Text<"ticket">;
+  }
+> = sqliteTable(
+  "account_push_deliveries",
+  {
+    accountId: text("account_id").notNull(),
+    device: text("device").notNull(),
+    alertId: text("alert_id").notNull(),
+    collapseId: text("collapse_id").notNull(),
+    token: text("token").notNull(),
+    acceptedAt: timestamp("accepted_at").notNull(),
+    ticket: text("ticket"),
+  },
+  (table) => [
+    primaryKey({ columns: [table.accountId, table.alertId, table.device] }),
+    index("account_push_deliveries_subject_idx").on(table.accountId, table.collapseId),
+    index("account_push_deliveries_due_idx").on(table.acceptedAt),
   ],
 );
 

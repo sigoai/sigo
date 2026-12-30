@@ -128,6 +128,7 @@ vi.mock("react-native-keyboard-controller", async () => {
   const closed = { value: 0, get: () => 0, set: () => undefined };
   return {
     KeyboardProvider: ({ children }: { children?: unknown }) => children,
+    KeyboardAvoidingView: "KeyboardAvoidingView",
     // A host "ScrollView" whose ref scrolls nowhere: tests read its props and drive its events.
     KeyboardChatScrollView: ({ ref, ...props }: Record<string, unknown>) => {
       useImperativeHandle(ref as never, () => ({

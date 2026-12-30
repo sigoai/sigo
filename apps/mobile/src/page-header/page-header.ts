@@ -23,6 +23,8 @@ interface PageHeaderItemBase {
   /** Test anchor for the Android JS fallback; iOS native bar items cannot carry testIDs. */
   readonly testID?: string;
   readonly disabled?: boolean;
+  /** iOS 26+: false leaves out the glass behind the button, for a bar that is one line of text (PhoneTerminals). */
+  readonly glass?: boolean;
 }
 
 /** Bar button that runs an action. */
@@ -70,6 +72,8 @@ export interface PageHeaderSearch {
   readonly onCancel?: () => void;
   /** iOS: collapse the field together with the large title while scrolling. Defaults to true. */
   readonly hideWhenScrolling?: boolean;
+  /** iOS: the page of the search tab. The system draws the field in the tab bar, over the keyboard. */
+  readonly inTabBar?: boolean;
 }
 
 export interface PageHeader {
@@ -82,6 +86,10 @@ export interface PageHeader {
   readonly titleMode?: "large" | "standard";
   /** Leading items (after the system back button on pushed pages). */
   readonly left?: readonly PageHeaderItem[];
+  /** iOS: the page's own view in the place of `left`, without glass (PhoneTerminals: what the list shows). */
+  readonly leadingView?: ReactNode;
+  /** Stands before everything else at the left. Only the shell of a wide screen sets it, where a page has no Back. */
+  readonly lead?: ReactNode;
   /** Trailing items, in visual order from the leading edge. */
   readonly right?: readonly PageHeaderItem[];
   /** Overrides the system back title; defaults to the previous page's title. */
@@ -98,6 +106,8 @@ export interface PageHeader {
    * (measured layouts such as the terminal viewport that must not resize under the bar).
    */
   readonly contentBehindBar?: boolean;
+  /** The bar lies on the ground of the page: `grouped` is the gray one, `terminal` that of a terminal. Defaults to the canvas. */
+  readonly ground?: "grouped" | "terminal";
   /**
    * Temporarily hides the bar while keeping `title` as the next page's back title (e.g. Terminal in landscape with
    * the keyboard up). Only toggle it on pushed pages: in modal stacks a visibility change remounts the content.

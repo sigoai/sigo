@@ -12,6 +12,7 @@ import { botDrafts } from "../terminal-drafts.ts";
 import { botConversation, localTask } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
+import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
@@ -33,8 +34,7 @@ vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
-  // The sheet of a phone is closed here; the column of an iPad shows the same pages.
-  Sheet: () => null,
+  Sheet: (await import("../ui/infra/sheet/Sheet.tsx")).Sheet,
 }));
 vi.mock("./use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnForeground: () => undefined,
@@ -120,17 +120,18 @@ async function open(tasks: readonly LocalTask[]) {
   const onOpenTerminal = vi.fn<(terminal: TerminalReference, title?: string) => void>();
   const root = render(
     <QueryClientProvider client={queries}>
-      <BotChatScreen
-        service={new URL("https://relay.example")}
-        environmentId="env-mac"
-        environmentName="Studio"
-        online
-        botId="iris"
-        active
-        tablet
-        now={62_000}
-        onOpenTerminal={onOpenTerminal}
-      />
+      <SheetPresenceProvider>
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-mac"
+          environmentName="Studio"
+          online
+          botId="iris"
+          active
+          now={62_000}
+          onOpenTerminal={onOpenTerminal}
+        />
+      </SheetPresenceProvider>
     </QueryClientProvider>,
   );
   await wait(NEW_CARD_MS + 20);

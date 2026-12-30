@@ -26,6 +26,7 @@ pub(crate) use side::TITLE_CHARS;
 pub(crate) use side::list_conn as owner_conversations_conn;
 pub use side_changes::{DeletedSide, NotSide, OwnerChange};
 pub(crate) use turns::context_tainted_conn;
+pub(super) use turns::insert_quiet_turn_tx;
 pub use types::*;
 
 use crate::records::{BotConversationItem, BotSummary};

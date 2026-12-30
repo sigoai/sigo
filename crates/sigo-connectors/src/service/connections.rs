@@ -72,11 +72,26 @@ impl ConnectorsServiceState {
             .ok_or_else(|| invalid_request(format!("Unknown connector \"{connector_id}\".")))
     }
 
+    pub(super) async fn prepare_sign_in(
+        &self,
+        mut request: SignInRequest,
+    ) -> Result<SignInRequest, ConnectorsError> {
+        if let Some(bot) = &request.bot_id {
+            request.from_proposal = self
+                .store
+                .proposal_level(bot, &request.connector_id)
+                .await?
+                .is_some();
+        }
+        Ok(request)
+    }
+
     pub(crate) async fn connect_with_token(
         &self,
         req: ConnectToken,
     ) -> Result<Connected, ConnectorsError> {
         let ConnectToken { request, token } = req;
+        let request = self.prepare_sign_in(request).await?;
         let entry = self.require_catalog_entry(&request.connector_id)?;
         if !entry.accepts_token() {
             return Err(invalid_request(format!(
@@ -134,6 +149,7 @@ impl ConnectorsServiceState {
             bot_id,
             level: request.grant_level,
             default_level: GrantLevel::Write,
+            from_proposal: request.from_proposal,
         });
         let saved = self
             .store
