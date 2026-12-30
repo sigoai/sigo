@@ -214,7 +214,7 @@ async fn read_task_reference(
 
     let (workspace_id, number, task_id) = match parsed {
         ParsedRef::Id(id) => {
-            let ws = select_workspace(&catalog.workspaces, selection, is_json)?;
+            let ws = select_workspace(state_dir, &catalog.workspaces, selection, is_json).await?;
             (ws.id, None, Some(id))
         }
         ParsedRef::Number { key, number } => {
@@ -228,14 +228,18 @@ async fn read_task_reference(
                 let requested = workspace_flag.or(if matches.len() > 1 { selection } else { None });
                 let ws = match (matches.as_slice(), requested) {
                     ([only], None) => only.clone(),
-                    _ => select_workspace(&matches, requested, is_json)?,
+                    _ => select_workspace(state_dir, &matches, requested, is_json).await?,
                 };
                 (ws.id, Some(number), None)
+            } else if let Some(error) = crate::workspace::paused_access(state_dir, &key).await {
+                return Err(error);
             } else if catalog.cache.is_none() {
                 let selected_id = match selection {
-                    Some(sel) => {
-                        Some(select_workspace(&catalog.workspaces, Some(sel), is_json)?.id)
-                    }
+                    Some(sel) => Some(
+                        select_workspace(state_dir, &catalog.workspaces, Some(sel), is_json)
+                            .await?
+                            .id,
+                    ),
                     None => None,
                 };
                 let identifier = format!("{key}-{number}");
@@ -296,7 +300,7 @@ async fn choose_task(
     let catalog = read_catalog(state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selection = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selection, is_json)?;
+    let workspace = select_workspace(state_dir, &catalog.workspaces, selection, is_json).await?;
     let WorkspaceReply::TaskList(list) = workspace_request(
         state_dir,
         WorkspaceOperation::TaskList {
@@ -537,7 +541,8 @@ pub async fn run_list(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
 
     let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let assignee = match assignee.as_deref() {
@@ -896,7 +901,8 @@ pub async fn run_create(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
     assert_can_send(&workspace, CREATE_TASK_MUTATION)?;
 
     let id: TaskId = new_id()?;

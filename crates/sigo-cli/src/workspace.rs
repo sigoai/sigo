@@ -47,6 +47,7 @@ use http::read_workspace_http;
 pub(crate) use http::read_workspace_members;
 pub use http::resolve_live_task;
 pub use picker::{PickerOption, can_choose_reference, choose_reference};
+pub(crate) use selection::paused_access;
 pub use selection::{preferred_workspace_selector, select_workspace};
 pub(crate) use unsent::{announce_unsent, run_unsent};
 pub use web::open_workspace_web;
@@ -436,7 +437,8 @@ pub async fn run_use(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector = workspace_arg
         .or_else(|| preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref()));
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
     workspace_request(
         &state_dir,
         WorkspaceOperation::Select {
@@ -473,7 +475,8 @@ pub async fn run_view(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector = workspace_arg
         .or_else(|| preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref()));
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
     if web {
         return open_workspace_web(&state_dir, &workspace.id, None, output).await;
     }
@@ -512,10 +515,12 @@ pub(crate) async fn run_recovery(
     let catalog = read_catalog(&state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let workspace = select_workspace(
+        &state_dir,
         &catalog.workspaces,
         preferred_workspace_selector(&catalog, selector, env_ws.as_deref()),
         output.is_json(),
-    )?;
+    )
+    .await?;
     let account = resolve_account(&state_dir, true).await?;
     let client =
         ServiceClient::with_timeout(account.service.clone(), LIVE_HTTP_TIMEOUT).map_err(|_| {

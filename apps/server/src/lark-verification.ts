@@ -26,6 +26,7 @@ export function roster(db: Database) {
     .select({
       id: workspaces.id,
       name: workspaces.name,
+      key: workspaces.key,
       connection: bindings.connectionId,
       enabledAt: bindings.enabledAt,
       company: apps.company,
@@ -100,6 +101,7 @@ export async function verificationAccess(db: Database, accountId: string) {
           {
             id: row.id,
             name: row.name,
+            key: row.key,
             company: row.company,
             deadline: row.deadline ?? row.enabledAt + grace,
             status: row.paused ? "paused" : "pending",

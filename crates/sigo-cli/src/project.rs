@@ -87,7 +87,7 @@ async fn current_workspace(
     let catalog = read_catalog(state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
-    select_workspace(&catalog.workspaces, selector, is_json)
+    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
 }
 
 async fn choose_project(state_dir: &Path, workspace_id: &WorkspaceId) -> Result<String, CliError> {

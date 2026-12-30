@@ -287,6 +287,19 @@ test("Removing Lark requires the current impact list and pauses only the affecte
   ).toEqual(["github"]);
 });
 
+test("Desktop opens Sign-in methods at the configured Web origin without sharing a credential", async () => {
+  const service = await startService({ bindings: { SIGO_LARK_ENABLED: "true" } });
+  try {
+    const response = await service.fetch("/v1/account/sign-in-methods/browser");
+    const target = new URL(z.url().parse(response.headers.get("location")));
+    expect(target.origin).toBe(service.webOrigin);
+    expect(target.searchParams.get("settings")).toBe("methods");
+    expect(target.searchParams.get("service")).toBe(service.origin.origin);
+  } finally {
+    await service.dispose();
+  }
+});
+
 test("A deleted Workspace's app cannot be the only reason to remove a working sign-in", async () => {
   const account = await setup("placeholder@lark-sub.invalid");
   expect(await link(account.sessionToken)).toBe("added");

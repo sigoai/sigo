@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=reminder / deadline / paused / checking / slow / cancelled / failed / offline / restored | desktop | not-started | 0 |
+| platform=desktop, state=reminder / deadline / paused / checking / slow / cancelled / failed / offline / restored | desktop | partial | 1 |
 | platform=desktop, state=invitation / link / guest / ask / verified / requesting / requested / requestFailed / automatic / joining / joined / expired / wrongCompany | desktop | not-started | 0 |
 | platform=desktop, state=removalNotice / removed | desktop | not-started | 0 |
 | platform=web, state=reminder / deadline / paused / checking / slow / cancelled / failed / offline / restored | web | not-started | 0 |

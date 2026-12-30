@@ -1,6 +1,8 @@
+use std::path::Path;
+
 use super::{
-    CatalogData, CliError, ErrorCode, PickerOption, Workspace, WorkspaceId, can_choose_reference,
-    choose_reference, sanitize_display,
+    CatalogData, CliError, ErrorCode, LIVE_HTTP_TIMEOUT, PickerOption, ServiceClient, Workspace,
+    WorkspaceId, can_choose_reference, choose_reference, resolve_account, sanitize_display,
 };
 
 pub fn preferred_workspace_selector<'a>(
@@ -37,7 +39,50 @@ fn choose_by_name<'a>(entries: &'a [Workspace], selector: &str) -> Vec<&'a Works
         .collect()
 }
 
-pub fn select_workspace(
+/// A paused membership is absent from the verified catalog. Ask the Service
+/// for its reason only on a miss, preserving offline access to active entries.
+pub(crate) async fn paused_access(state_dir: &Path, selector: &str) -> Option<CliError> {
+    let account = resolve_account(state_dir, true).await.ok()?;
+    let client = ServiceClient::with_timeout(account.service.clone(), LIVE_HTTP_TIMEOUT).ok()?;
+    let paused = client
+        .paused_workspaces(account.credential.bearer.expose_secret())
+        .await
+        .ok()?;
+    let value = selector.trim().to_lowercase();
+    if value.is_empty() {
+        return None;
+    }
+    let mut matches = paused.iter().filter(|item| {
+        item.id.as_str() == selector
+            || item.key.to_lowercase() == value
+            || item.name.to_lowercase() == value
+    });
+    let item = matches.next()?;
+    if matches.next().is_some() {
+        return None;
+    }
+    let reason = if item.removed {
+        "You removed your Lark sign-in method."
+    } else {
+        "The Lark verification deadline passed."
+    };
+    Some(CliError::new(
+        ErrorCode::Failed,
+        format!(
+            "Your access to {} is paused. {reason}",
+            sanitize_display(&item.name)
+        ),
+        format!(
+            "Open {}/v1/lark/verify?workspaceId={} and choose Continue with Lark to verify with {}.",
+            account.service.as_str(),
+            item.id,
+            sanitize_display(&item.company)
+        ),
+    ))
+}
+
+pub async fn select_workspace(
+    state_dir: &Path,
     workspaces: &[Workspace],
     selector: Option<&str>,
     is_json: bool,
@@ -58,6 +103,9 @@ pub fn select_workspace(
                 format!("Workspace reference is ambiguous. Matches: {joined}."),
                 "sigo workspace list",
             ));
+        }
+        if let Some(error) = paused_access(state_dir, sel).await {
+            return Err(error);
         }
         return Err(CliError::new(
             ErrorCode::Usage,

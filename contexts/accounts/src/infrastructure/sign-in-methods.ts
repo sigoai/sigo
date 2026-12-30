@@ -213,6 +213,19 @@ export async function handleSignInMethods({
     });
   const hooks = lifecycle.signInMethods;
   if (!hooks) return cors.apply(request, error("unavailable", 404));
+  if (rest === "browser" && request.method === "GET" && config.webOrigin) {
+    const target = new URL("/", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("settings", "methods");
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: target.href,
+        "Cache-Control": "no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
   if (rest === "launch" && request.method === "GET")
     return launchMethod(db, config, await auth(), request);
   if (rest) return cors.apply(request, error("unavailable", 404));

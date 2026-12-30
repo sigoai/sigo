@@ -1,7 +1,7 @@
 import { and, eq, gt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 
-import { accountProviderSchema } from "../contract.ts";
+import { accountProviderSchema, desktopSignInApprovalSchema } from "../contract.ts";
 import {
   CLI_SIGN_IN_REQUESTS_PATH,
   CLI_SIGN_IN_VERSION,
@@ -17,7 +17,7 @@ import {
   type AuthRuntime,
 } from "./auth.ts";
 import { encodeBase64Url } from "./encoding.ts";
-import { readJsonBody } from "./http.ts";
+import { readBearer, readJsonBody, WebCors } from "./http.ts";
 import { consumeRateLimit } from "./rate-limit.ts";
 import { accounts, accountSessions, authVerifications } from "./schema.ts";
 import { startSignIn } from "./sign-in-handoff.ts";
@@ -105,7 +105,8 @@ async function start(db: AccountsDatabase, config: AccountServiceConfig, request
   }
   const input = cliSignInStartSchema.safeParse(value);
   if (!input.success) return json({ code: "invalid_request" }, 400);
-  if (providers(config).length === 0) return json({ code: "providers_unavailable" }, 503);
+  if (providers(config).length === 0 && !(config.lark && config.webOrigin))
+    return json({ code: "providers_unavailable" }, 503);
   if (!(await consumeRateLimit(db, request, { bucket: "cli_sign_in", windowSeconds: 60, max: 10 })))
     return json({ code: "rate_limited" }, 429);
 
@@ -287,6 +288,44 @@ async function approve(
   return changed.length === 0 ? unavailable() : returnToBrowser(serviceOrigin, id.data);
 }
 
+// The hosted Web chooser uses an explicit bearer approval. The standalone
+// chooser continues to use the same-origin OAuth callback and cookie form.
+async function webRequest(
+  db: AccountsDatabase,
+  auth: () => Promise<AuthRuntime>,
+  request: Request,
+  key: SQL,
+  action: string | undefined,
+) {
+  if (!action && request.method === "GET") {
+    const record = await find(db, key);
+    if (!record) return unavailable();
+    if (record.state === "claimed") return json({ state: "complete" });
+    if (record.state === "denied") return json({ state: "canceled" });
+    if (record.state === "authenticated") return unavailable();
+    return json({ state: record.state });
+  }
+  if (action !== "approve" || request.method !== "POST") return unavailable();
+  const token = readBearer(request.headers);
+  const account = token
+    ? await (await auth()).authenticate(new Headers({ Authorization: `Bearer ${token}` }))
+    : undefined;
+  if (account?.credentialClass !== "session" || !account.appSession)
+    return json({ code: "session_required" }, 401);
+  const approval = desktopSignInApprovalSchema.safeParse(await readJsonBody(request, 1_024));
+  if (!approval.success) return json({ code: "invalid_request" }, 400);
+  if (approval.data.accountId !== account.accountId) return json({ code: "account_changed" }, 409);
+  const changed = await db
+    .update(authVerifications)
+    .set({
+      value: sql`json_set(${payload}, '$.state', 'approved', '$.accountId', ${account.accountId})`,
+      updatedAt: new Date(),
+    })
+    .where(sql`${key} AND ${state} = 'waiting'`)
+    .returning({ id: authVerifications.id });
+  return changed.length ? json({ state: "approved" }) : json({ code: "request_unavailable" }, 409);
+}
+
 export async function handleCliSignInRequest(
   db: AccountsDatabase,
   config: AccountServiceConfig,
@@ -311,7 +350,19 @@ export async function handleCliSignInRequest(
     return claim(db, request, id, key);
   if (isBrowser && rest === "oauth")
     return complete(db, auth, request, requestId.data, key, config.serviceOrigin);
-  if (!isBrowser) return unavailable();
+  if (!isBrowser) {
+    if (!config.lark || !config.webOrigin || request.headers.get("origin") !== config.webOrigin)
+      return unavailable();
+    const cors = new WebCors(config.webOrigin);
+    if (request.method === "OPTIONS")
+      return cors.preflight(request, {
+        methods: "GET, POST",
+        headers: "Authorization, Content-Type",
+      });
+    const [, action, extra] = rest.split("/");
+    if (extra !== undefined) return unavailable();
+    return cors.apply(request, await webRequest(db, auth, request, key, action));
+  }
 
   const record = await find(db, key);
   if (!record)
@@ -326,6 +377,14 @@ export async function handleCliSignInRequest(
   }
   if (record.state !== "waiting")
     return browserStatus("Return to your terminal to finish signing in.");
+
+  if (config.lark && config.webOrigin) {
+    if (rest !== "browser") return unavailable();
+    const target = new URL("/cli/connected", config.webOrigin);
+    target.searchParams.set("service", config.serviceOrigin);
+    target.searchParams.set("cli_request", requestId.data);
+    return new Response(null, { status: 302, headers: { ...NO_STORE, Location: target.href } });
+  }
 
   const offered = providers(config);
   if (rest === "browser")
