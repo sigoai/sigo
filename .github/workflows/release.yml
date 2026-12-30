@@ -30,7 +30,7 @@ on:
         options: [release, rollback, inspect-coverage]
         default: release
       sha:
-        description: Commit on main to release (40 characters). Leave empty for rollback.
+        description: Commit approved on main to release (40 characters). Leave empty for rollback.
         type: string
         required: false
         default: ""
@@ -99,30 +99,36 @@ jobs:
         env:
           SHA: ${{ inputs.sha }}
           EVENT: ${{ github.event_name }}
+          SCOPE: ${{ inputs.scope }}
           HEAD_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a 40-character commit SHA"; exit 1; }
-          git merge-base --is-ancestor "$SHA" origin/main || { echo "$SHA is not on main"; exit 1; }
+          branch=main
+          if ! git merge-base --is-ancestor "$SHA" origin/main; then
+            [[ "$EVENT" == workflow_dispatch && "$SCOPE" == web ]]
+            branch=$(node --input-type=module -e 'import { clientRelease } from "./tooling/check/client-release.mjs"; console.log(clientRelease(process.cwd(), process.argv[1]).branch)' "$SHA")
+            git merge-base --is-ancestor "$SHA" "origin/$branch"
+          fi
           if [[ "$EVENT" == push ]]; then
             test "$SHA" = "$HEAD_SHA"
           elif [[ "$EVENT" == workflow_dispatch ]]; then
             # A failed promotion can make CI red even though its required ci-ok job passed.
             # Check that job on the latest exact-SHA push run of this repository's CI workflow.
             run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f event=push -f branch=main -f head_sha="$SHA" --paginate |
-              jq -sr --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
+              -f event=push -f branch="$branch" -f head_sha="$SHA" --paginate |
+              jq -sr --arg branch "$branch" --arg sha "$SHA" --arg repo "$GITHUB_REPOSITORY" '
                 [.[].workflow_runs[] |
-                  select(.event == "push" and .head_branch == "main" and .head_sha == $sha and
+                  select(.event == "push" and .head_branch == $branch and .head_sha == $sha and
                     .head_repository.full_name == $repo and .path == ".github/workflows/ci.yml")] |
                 max_by(.run_number) | .id // empty')
-            [[ "$run" =~ ^[1-9][0-9]*$ ]] || { echo "No CI push run found for $SHA on main"; exit 1; }
+            [[ "$run" =~ ^[1-9][0-9]*$ ]] || { echo "No CI push run found for $SHA on $branch"; exit 1; }
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest&per_page=100" --paginate |
               jq -se --arg sha "$SHA" '
                 [.[].jobs[] | select(.name == "ci-ok" and .head_sha == $sha)] |
                 length == 1 and .[0].conclusion == "success"' >/dev/null ||
-              { echo "The ci-ok job for $SHA on main did not pass"; exit 1; }
+              { echo "The ci-ok job for $SHA on $branch did not pass"; exit 1; }
           else
             echo "Unsupported release event $EVENT"
             exit 1
@@ -166,6 +172,7 @@ jobs:
     uses: ./.github/workflows/build-official-service.yml
     with:
       sha: ${{ needs.plan.outputs.sha }}
+      web-only: ${{ needs.plan.outputs.units == 'web' }}
   authorize:
     needs: [plan, build]
     if: >-

@@ -40,6 +40,7 @@ const manifestSchema = z.strictObject({
   mode: z.literal(MODE),
   sha: shaSchema,
   origin: originSchema,
+  webOnly: z.boolean().optional(),
 });
 
 function githubOrigin(attempt: string | undefined) {
@@ -200,7 +201,7 @@ function validateConfig(input: unknown, target: (typeof TARGETS)[number]) {
   return config;
 }
 
-function checkLayout(directory: string, sha: string) {
+function checkLayout(directory: string, sha: string, webOnly: boolean) {
   const web = z.object({ service: z.literal("sigo-web"), sha: shaSchema, mode: z.literal(MODE) });
   const version = web.safeParse(json(join(directory, "apps/web/dist/version.json")));
   if (!version.success || version.data.sha !== sha) {
@@ -208,13 +209,17 @@ function checkLayout(directory: string, sha: string) {
   }
   readFileSync(join(directory, "apps/web/dist/index.html"));
   if (
+    !webOnly &&
     !readdirSync(join(directory, MIGRATIONS_DIRECTORY, "migrations")).some((file) =>
       file.endsWith(".sql"),
     )
   ) {
     throw new Error("Release archive has no D1 migrations");
   }
+  if (webOnly && readdirSync(join(directory, "apps")).some((name) => name !== "web"))
+    throw new Error("Web-only archive contains a Service target");
   for (const target of TARGETS) {
+    if (webOnly && target.unit !== "web") continue;
     const app = join(directory, target.directory);
     const config = validateConfig(json(join(app, "wrangler.json")), target);
     if (target.runtimeVars) {
@@ -255,11 +260,17 @@ function checkTar(archive: string) {
   }
 }
 
-export async function packArtifact(workspace: string, archive: string, sha: string) {
+export async function packArtifact(
+  workspace: string,
+  archive: string,
+  sha: string,
+  webOnly = false,
+) {
   const origin = githubOrigin(process.env["GITHUB_RUN_ATTEMPT"]);
   const directory = mkdtempSync(join(tmpdir(), "sigo-release-pack-"));
   try {
     for (const target of TARGETS) {
+      if (webOnly && target.unit !== "web") continue;
       const source = join(workspace, target.directory);
       const destination = join(directory, target.directory);
       mkdirSync(destination, { recursive: true });
@@ -273,18 +284,20 @@ export async function packArtifact(workspace: string, archive: string, sha: stri
       writeFileSync(join(destination, "wrangler.json"), JSON.stringify(config));
       cpSync(join(source, "dist"), join(destination, "dist"), { recursive: true });
     }
-    const source = join(workspace, MIGRATIONS_DIRECTORY, "migrations");
-    const destination = join(directory, MIGRATIONS_DIRECTORY, "migrations");
-    mkdirSync(destination);
-    for (const file of readdirSync(source, { withFileTypes: true })) {
-      if (file.isFile() && file.name.endsWith(".sql")) {
-        cpSync(join(source, file.name), join(destination, file.name));
+    if (!webOnly) {
+      const source = join(workspace, MIGRATIONS_DIRECTORY, "migrations");
+      const destination = join(directory, MIGRATIONS_DIRECTORY, "migrations");
+      mkdirSync(destination);
+      for (const file of readdirSync(source, { withFileTypes: true })) {
+        if (file.isFile() && file.name.endsWith(".sql")) {
+          cpSync(join(source, file.name), join(destination, file.name));
+        }
       }
     }
-    checkLayout(directory, sha);
+    checkLayout(directory, sha, webOnly);
     writeFileSync(
       join(directory, MANIFEST),
-      JSON.stringify({ schema: 1, mode: MODE, origin, sha }),
+      JSON.stringify({ schema: 1, mode: MODE, origin, sha, webOnly }),
     );
     const output = resolve(archive);
     tar(["-czf", output, "-C", directory, MANIFEST, "apps"]);
@@ -300,7 +313,7 @@ export async function withVerifiedArtifact<T>(
   expectedDigest: string,
   sha: string,
   buildAttempt: string,
-  use: (directory: string) => T | Promise<T>,
+  use: (directory: string, webOnly: boolean) => T | Promise<T>,
 ): Promise<T> {
   if ((await digest(archive)) !== expectedDigest)
     throw new Error("Release archive digest mismatch");
@@ -322,8 +335,9 @@ export async function withVerifiedArtifact<T>(
         throw new Error("Release archive trusted build origin mismatch");
       }
     }
-    checkLayout(directory, sha);
-    return await use(directory);
+    const webOnly = manifest.webOnly ?? false;
+    checkLayout(directory, sha, webOnly);
+    return await use(directory, webOnly);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

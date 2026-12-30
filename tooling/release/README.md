@@ -75,12 +75,25 @@ the commit of each unit, and a rollback undoes the last release, whichever units
 moved. The first release in an environment needs both. See
 [Releases that raise a version](../../docs/agents/desktop-release-operations.md#releases-that-raise-a-version).
 
-The release plan verifies that the candidate is on `main` and advances forward
+The release plan verifies that the candidate is approved on `main` and advances forward
 from active production. The build is bound to the current workflow attempt and
 the promotion uses its immutable artifact ID and digest. Per ADR-0041, browser
 E2E, isolated real-Core, and hardware GPU suites run on nightly schedules and
 `ci:full` PRs rather than blocking Official Service promotion; post-deploy smoke
 checks and automatic rollback protect staging and production.
+
+### Client release during the Workspace upgrade
+
+The `release/workspace-v5` branch builds clients for the deployed Workspace protocol.
+`tooling/check/client-release.json` on `main` pins the exact candidate and Service.
+The client check compares the Service sources, migrations, bindings and Workspace
+contracts with the deployed commit. It requires green CI, macOS and Desktop preview
+on the pinned commit. Only a manual Web promotion from `main` can use this approval.
+The archive contains only Web. The live Service must still match the approved SHA.
+
+Once the Service accepts the newer clients, remove the approval and use the normal
+release path. If production still serves the client branch's Web build, use its
+exact SHA as `rebaseline-from` for the first Web release from `main`.
 
 When active production runs a commit that is not an ancestor of `main` (for
 example, after a repository history reset), automatic pushes fail closed. To

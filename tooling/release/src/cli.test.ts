@@ -77,6 +77,19 @@ beforeAll(() => {
   digest = JSON.parse(pack.stdout).digest;
 });
 
+it("packages just the Web Worker for a client release", () => {
+  const web = join(artifactDirectory, "web.tar.gz");
+  const packed = spawnSync(
+    process.execPath,
+    [CLI, "pack-artifact", "--workspace", artifactDirectory, "--archive", web, "--sha", NEW_SHA],
+    { env: { ...process.env, ...github, WEB_ONLY: "true" }, encoding: "utf8" },
+  );
+  expect(packed.status).toBe(0);
+  const entries = spawnSync("tar", ["-tzf", web], { encoding: "utf8" }).stdout;
+  expect(entries).toContain("apps/web/dist/version.json");
+  expect(entries).not.toMatch(/apps\/(server|relay)/u);
+});
+
 it("preserves the Browser Run binding only in staged and production API configs", () => {
   for (const target of ["server", "web", "relay"]) {
     const extracted = spawnSync("tar", ["-xOzf", artifact, `apps/${target}/wrangler.json`], {

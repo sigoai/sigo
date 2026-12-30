@@ -60,6 +60,7 @@ async function main() {
         resolve(path.parse(values.workspace)),
         resolve(path.parse(values.archive)),
         shaSchema.parse(values.sha),
+        process.env["WEB_ONLY"] === "true",
       );
       console.log(JSON.stringify(artifact));
       return;
@@ -79,12 +80,14 @@ async function main() {
       const env = releaseEnvironmentSchema.parse(values.env);
       const id = githubIdSchema.parse(values["artifact-id"]);
       const release = githubIdSchema.parse(values.release);
-      await withVerifiedArtifact(archive, digest, sha, attempt, (directory) => {
+      await withVerifiedArtifact(archive, digest, sha, attempt, (directory, webOnly) => {
         const authorization = readAuthorization(values.authorization, sha, release, {
           id,
           digest,
           attempt,
         });
+        if (webOnly && authorization.plan.units.includes("service"))
+          throw new Error("A Web-only archive cannot deploy the Service");
         return deploy(env, sha, release, directory, authorization, values.staged);
       });
       return;

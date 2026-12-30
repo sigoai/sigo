@@ -1,6 +1,7 @@
 import { appendFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
+import { clientRelease } from "./client-release.mjs";
 import { git } from "./git.mjs";
 
 const shaPattern = /^[0-9a-f]{40}$/u;
@@ -42,7 +43,19 @@ export function planRelease(cwd, sha, units, snapshot, options = {}) {
     throw new Error("The Workspace drill exception must match the full release candidate SHA");
   }
   const baseline = snapshot;
-  requireAncestor(cwd, candidate, "refs/remotes/origin/main", "The candidate is not on main");
+  const client = clientRelease(cwd, candidate);
+  if (client) {
+    if (units.length !== 1 || units[0] !== "web" || client.service !== shas?.service)
+      throw new Error("A client release can only publish Web against its approved Service");
+    requireAncestor(
+      cwd,
+      candidate,
+      "refs/remotes/origin/" + client.branch,
+      "Missing client release",
+    );
+  } else {
+    requireAncestor(cwd, candidate, "refs/remotes/origin/main", "The candidate is not on main");
+  }
   const active = new Set(shas ? units.map((unit) => shas[unit]) : []);
   if (rebaselineFrom !== "" && !active.delete(rebaselineFrom)) {
     throw new Error("The rebaseline SHA does not match the active production SHA");
