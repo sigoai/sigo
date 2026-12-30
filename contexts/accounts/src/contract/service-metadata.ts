@@ -109,6 +109,8 @@ export function checkServiceMetadata(
       reason: "web_not_allowed",
       ...(allowedWeb !== undefined && { web: allowedWeb }),
     };
-  if (metadata.providers.length === 0) return { ok: false, reason: "no_providers" };
+  // Lark callbacks require the configured Web origin, including for loopback pages.
+  const webLark = metadata.lark && webOrigin !== undefined && webOrigin === allowedWeb;
+  if (metadata.providers.length === 0 && !webLark) return { ok: false, reason: "no_providers" };
   return { ok: true, metadata };
 }
