@@ -103,6 +103,7 @@ fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
         unread: last_message_seq > read_seq,
         last_activity_at: row.get(7)?,
         archived_at: row.get(8)?,
+        waiting_turn: None,
     })
 }
 
@@ -128,7 +129,11 @@ impl super::TurnStore {
     ) -> Result<Vec<BotConversationSummary>, StoreError> {
         let bot = bot.clone();
         self.sqlite
-            .read_async(move |conn| list_conn(conn, &bot))
+            .read_async(move |conn| {
+                let mut listed = list_conn(conn, &bot)?;
+                super::slots::add_waits(conn, &bot, &mut listed)?;
+                Ok(listed)
+            })
             .await
     }
 
@@ -142,7 +147,7 @@ impl super::TurnStore {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         self.sqlite
             .read_async(move |conn| {
-                Ok(conn
+                let mut listed = conn
                     .query_row(
                         &format!(
                             "SELECT {SUMMARY_COLUMNS} FROM bot_conversations
@@ -152,7 +157,9 @@ impl super::TurnStore {
                         [bot.as_str(), conversation.as_str()],
                         map_summary,
                     )
-                    .optional()?)
+                    .optional()?;
+                super::slots::add_waits(conn, &bot, listed.as_mut_slice())?;
+                Ok(listed)
             })
             .await
     }

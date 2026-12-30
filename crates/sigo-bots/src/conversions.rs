@@ -95,6 +95,11 @@ impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
             unread: value.unread,
             last_activity_at: value.last_activity_at,
             archived_at: value.archived_at,
+            waiting_turn: value.waiting_turn.map(|wait| wire::BotTurnWait {
+                turn_id: wait.turn_id.into_inner(),
+                busy_owner_conversations: wait.busy_owner_conversations,
+                busy_outside_conversations: wait.busy_outside_conversations,
+            }),
         }
     }
 }

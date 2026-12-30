@@ -12,6 +12,7 @@ mod lark_recovery;
 mod lark_topics;
 mod notices;
 mod routines;
+mod slots;
 
 use super::{
     Arc, MuxSession, PathBuf, RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle,

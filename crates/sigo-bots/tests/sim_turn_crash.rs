@@ -15,7 +15,11 @@
 //! 8. one Routine hit has at most one conversation and one report;
 //! 9. a conversation has at most one turn that runs. Admission keeps this, and the random traces
 //!    start turns without it, so the Side boundaries check it where admission left the turns;
-//! 10. one operation creates at most one conversation.
+//! 10. one operation creates at most one conversation;
+//! 11. a turn that waits for a slot still waits after a crash, and the line starts in the same
+//!     order: the turns of the owner first, then the others, each as they arrived. The oracle is
+//!     the machine of one conversation and knows no slots, so the random traces have no line;
+//!     the waiting boundaries check this on a fixed one.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -2214,3 +2218,5 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
 mod routine;
 #[path = "sim_turn_crash/side.rs"]
 mod side;
+#[path = "sim_turn_crash/waiting.rs"]
+mod waiting;
