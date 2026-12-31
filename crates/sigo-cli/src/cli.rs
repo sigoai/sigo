@@ -475,15 +475,8 @@ enum TaskCommand {
     /// Computer service: without it the comment carries only your name.
     Comment {
         task: String,
-        /// Markdown, up to 65,536 characters.
-        text: String,
-        /// Reply to this thread. `sigo task view` shows the ID.
-        #[arg(long, value_name = "THREAD")]
-        thread: Option<String>,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
+        #[command(flatten)]
+        options: crate::task::TaskCommentOptions,
     },
 }
 

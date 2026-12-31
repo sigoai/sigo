@@ -16,14 +16,19 @@ use sigo_workspace_replica::{
 };
 use uuid::Uuid;
 
+mod attachments;
 mod comments;
 mod fields;
+mod labels;
 
+use attachments::{read_comment_files, upload_comment_files};
 use comments::{comment_thread_text, find_comment_thread};
 use fields::{
-    assignee_argument, completed_status, normalized_filter, read_task_list, resolve_assignee,
-    resolve_task_fields,
+    assignee_argument, completed_status, normalized_filter, read_comment_body, read_task_list,
+    resolve_assignee, resolve_task_fields,
 };
+
+use labels::LabeledTask;
 
 use crate::codes::ErrorCode;
 use crate::comment_mentions::link_mentions;
@@ -77,13 +82,32 @@ pub struct TaskWriteOptions {
     pub parent: Option<String>,
 }
 
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskCommentOptions {
+    /// Markdown, up to 65,536 characters.
+    pub text: Option<String>,
+    /// Read the text from a UTF-8 file, or use - for stdin.
+    #[arg(long, value_name = "FILE", conflicts_with = "text")]
+    pub body_file: Option<std::path::PathBuf>,
+    /// Attach a file of up to 25 MB. Repeat to attach more. This needs a connection to the Service.
+    #[arg(long, value_name = "FILE")]
+    pub attach: Vec<std::path::PathBuf>,
+    /// Reply to this thread. `sigo task view` shows the ID.
+    #[arg(long, value_name = "THREAD")]
+    pub thread: Option<String>,
+    #[arg(long)]
+    pub workspace: Option<String>,
+    #[arg(long)]
+    pub no_wait: bool,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TaskListRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     workspace: &'a Workspace,
-    tasks: &'a [TaskListRow],
+    tasks: Vec<LabeledTask<'a, TaskListRow>>,
     statuses: &'a [TaskStatusRow],
     cache: &'a Option<CacheInfo>,
 }
@@ -94,7 +118,7 @@ struct TaskViewRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     workspace: &'a Workspace,
-    task: &'a TaskRow,
+    task: LabeledTask<'a, TaskRow>,
     status: &'a Option<TaskStatusRow>,
     comment_threads: &'a [TaskCommentThreadView],
     project: &'a Option<TaskProjectContext>,
@@ -607,7 +631,10 @@ pub async fn run_list(
         &TaskListRecord {
             record_type: "task_list",
             workspace: &result.workspace,
-            tasks: &resolved_tasks,
+            tasks: resolved_tasks
+                .iter()
+                .map(|task| LabeledTask::new(task, &task.label_ids, &result.labels))
+                .collect(),
             statuses: &live_statuses,
             cache: &result.cache,
         },
@@ -823,21 +850,17 @@ pub async fn run_view(
         };
         sections.push(format!("Parent: {parent}"));
     }
+    let vocabulary = if result.task.label_ids.is_empty() {
+        Vec::new()
+    } else {
+        read_task_list(&state_dir, &result.workspace.id)
+            .await
+            .map(|list| list.labels)
+            .unwrap_or_default()
+    };
+    let task = LabeledTask::new(&result.task, &result.task.label_ids, &vocabulary);
     if !result.task.label_ids.is_empty() {
-        let list = read_task_list(&state_dir, &result.workspace.id).await;
-        let names: Vec<_> = result
-            .task
-            .label_ids
-            .iter()
-            .map(|id| {
-                let label = list
-                    .as_ref()
-                    .ok()
-                    .and_then(|list| list.labels.iter().find(|label| label.id == *id));
-                sanitize_display(label.map_or(id.as_str(), |label| &label.name))
-            })
-            .collect();
-        sections.push(format!("Labels: {}", names.join(", ")));
+        sections.push(format!("Labels: {}", task.label_text()));
     }
 
     let desc: String = result
@@ -861,7 +884,7 @@ pub async fn run_view(
         &TaskViewRecord {
             record_type: "task_view",
             workspace: &result.workspace,
-            task: &result.task,
+            task,
             status: &result.status,
             comment_threads: &result.comment_threads,
             project: &result.project,
@@ -1001,21 +1024,25 @@ pub async fn run_done(
 
 pub async fn run_comment(
     selector: String,
-    body: String,
-    thread: Option<&str>,
-    workspace_flag: Option<&str>,
-    no_wait: bool,
+    opts: TaskCommentOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    let body = read_comment_body(&opts)?;
+    let files = read_comment_files(&opts.attach)?;
     let state_dir = cli_state_dir();
-    let viewed =
-        read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
+    let viewed = read_task_reference(
+        &state_dir,
+        opts.workspace.as_deref(),
+        &selector,
+        output.is_json(),
+    )
+    .await?;
     assert_can_send(&viewed.workspace, POST_COMMENT_MUTATION)?;
 
     let body = link_mentions(&state_dir, &viewed.workspace.id, body).await?;
     let id: TaskCommentId = new_id()?;
-    let payload = match thread {
-        None => json!({ "id": id, "subject":{"kind":"task","id":viewed.task.id}, "body": body }),
+    let (target, target_id) = match opts.thread.as_deref() {
+        None => ("subject", json!({ "kind": "task", "id": viewed.task.id })),
         Some(reference) => {
             let Some(view) = find_comment_thread(&viewed.comment_threads, reference) else {
                 return Err(CliError::new(
@@ -1024,14 +1051,20 @@ pub async fn run_comment(
                     format!("sigo task view {}", sanitize_display(&selector)),
                 ));
             };
-            json!({ "id": id, "threadId": view.thread.id, "body": body })
+            ("threadId", json!(view.thread.id))
         }
     };
+    // Everything that can be wrong with the command is known by now, so no upload is in vain.
+    let mut parts = upload_comment_files(&state_dir, &viewed.workspace.id, files).await?;
+    if !body.trim().is_empty() {
+        parts.insert(0, body);
+    }
+    let payload = json!({ "id": id, (target): target_id, "body": parts.join("\n\n") });
     write_task(
         TaskWriteParams {
             state_dir: &state_dir,
             workspace: &viewed.workspace,
-            no_wait,
+            no_wait: opts.no_wait,
             operation: "comment",
             mutation_type: POST_COMMENT_MUTATION,
             id: WrittenId::Comment(id),

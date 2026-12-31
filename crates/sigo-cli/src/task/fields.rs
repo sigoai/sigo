@@ -13,7 +13,7 @@ use sigo_workspace_replica::{
     task_status_for_role,
 };
 
-use super::TaskWriteOptions;
+use super::{TaskCommentOptions, TaskWriteOptions};
 use crate::account::resolve_account;
 use crate::codes::ErrorCode;
 use crate::failure::{FailureContext, service_failure};
@@ -184,29 +184,54 @@ pub(super) async fn assignee_argument(
     }
 }
 
-fn read_description(options: &TaskWriteOptions) -> Result<Option<String>, CliError> {
+/// Reads UTF-8 text of up to `max_units` UTF-16 units from a file, or from stdin for `-`.
+fn read_text(path: &Path, max_units: usize) -> Option<String> {
     // UTF-8 is at most three bytes per UTF-16 unit. Bound the read before decoding.
-    const MAX_BYTES: u64 = 3 * 524_288;
+    let max_bytes = max_units as u64 * 3 + 1;
+    let mut text = String::new();
+    if path == Path::new("-") {
+        std::io::stdin().take(max_bytes).read_to_string(&mut text)
+    } else {
+        std::fs::File::open(path).and_then(|file| file.take(max_bytes).read_to_string(&mut text))
+    }
+    .ok()?;
+    (text.encode_utf16().count() <= max_units).then_some(text)
+}
+
+fn read_description(options: &TaskWriteOptions) -> Result<Option<String>, CliError> {
     let Some(path) = &options.description_file else {
         return Ok(options.description.clone());
     };
-    let mut text = String::new();
-    let read = if path == Path::new("-") {
-        std::io::stdin()
-            .take(MAX_BYTES + 1)
-            .read_to_string(&mut text)
-    } else {
-        std::fs::File::open(path)
-            .and_then(|file| file.take(MAX_BYTES + 1).read_to_string(&mut text))
-    };
-    if read.is_err() || text.encode_utf16().count() > 524_288 {
-        return Err(CliError::new(
+    read_text(path, 524_288).map(Some).ok_or_else(|| {
+        CliError::new(
             ErrorCode::Usage,
             "Read a UTF-8 description of up to 524288 UTF-16 units from --description-file.",
             "sigo task edit --help",
+        )
+    })
+}
+
+/// The text of a comment, which can be empty when the comment has files. A final line break of the
+/// file is not part of the comment.
+pub(super) fn read_comment_body(options: &TaskCommentOptions) -> Result<String, CliError> {
+    let usage =
+        |message: &str| CliError::new(ErrorCode::Usage, message, "sigo task comment --help");
+    let body = match (&options.text, &options.body_file) {
+        (Some(text), _) => text.clone(),
+        (None, Some(path)) => {
+            let text = read_text(path, 65_536).ok_or_else(|| {
+                usage("Read a UTF-8 comment of up to 65,536 characters from --body-file.")
+            })?;
+            text.trim_end_matches(['\r', '\n']).to_owned()
+        }
+        (None, None) => String::new(),
+    };
+    if body.trim().is_empty() && options.attach.is_empty() {
+        return Err(usage(
+            "Write a comment, or give it with --body-file or --attach.",
         ));
     }
-    Ok(Some(text))
+    Ok(body)
 }
 
 fn resolve_labels(
