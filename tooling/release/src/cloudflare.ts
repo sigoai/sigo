@@ -151,7 +151,10 @@ const bindingsResponse = z.object({
   success: z.literal(true),
   result: z.object({
     resources: z.object({
-      bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
+      // Only plain-text bindings carry `text`.
+      bindings: z.array(
+        z.object({ name: z.string(), type: z.string(), text: z.string().optional() }),
+      ),
     }),
   }),
 });
