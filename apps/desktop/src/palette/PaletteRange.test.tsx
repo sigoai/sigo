@@ -19,13 +19,13 @@ test("a search starts on the listed computer, and its last row searches all with
   expect(app.shows(ROW)).toBe(false);
   await app.type("id:command-palette-input", "zzzz");
   await app.waitFor(ROW);
-  expect(app.shows("↵ Search")).toBe(true);
+  expect(app.shows("id:palette-foot-choose")).toBe(true);
 
   await app.press(ROW);
   await app.waitFor("No results found");
   expect([app.shows("All computers"), app.shows(ROW)]).toEqual([true, false]);
   // The words stay in the field.
-  expect(app.shows("esc Clear")).toBe(true);
+  expect(app.value("id:command-palette-input")).toBe("zzzz");
 });
 
 test("the button in the search field widens the search and narrows it again", async () => {

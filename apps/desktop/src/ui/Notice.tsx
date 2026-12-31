@@ -1,6 +1,7 @@
 import { type Accessor, computed, effect, signal, Text, View, split } from "nsh";
 
 import { Button, CapsuleButton, IconButton } from "./Button.tsx";
+import { glassClass, glassStyle } from "./Glass.ts";
 import { Icon } from "./Icon.tsx";
 
 export interface NoticeAction {
@@ -72,7 +73,8 @@ export function NoticeCard(props: NoticeContent) {
       : `py-1 rounded-(--radius-capsule) ${hasButton() ? "pr-1" : "pr-4"}`;
   return (
     <View
-      class={`min-h-[36px] max-w-[560px] flex-row items-center gap-1 pl-4 bg-surface-popover border-[0.5px] border-line shadow-md ${shape()}`}
+      class={`min-h-[36px] max-w-[560px] flex-row items-center gap-1 pl-4 ${glassClass("bg-surface-popover border-[0.5px] border-line shadow-md")} ${shape()}`}
+      style={glassStyle()}
     >
       {props.busy ? (
         <Icon name="loader-2" size="sm" tone="muted" class="mr-1.5 animate-spin" />

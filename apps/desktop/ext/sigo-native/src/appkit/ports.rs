@@ -4,6 +4,7 @@ use super::pane::viewport::PaneViewport;
 use super::webview::policy::WebOriginMode;
 use sigo_command_client::TerminalKeyRoute;
 use sigo_layout_client::{SolvedLayoutGeometry, SplitDirection, StageSize};
+use sigo_shell_client::FileAnswer;
 use sigo_shell_client::explainer_ready::CursorLine;
 use sigo_terminal_client::{LinkTarget, TerminalPane};
 use sigo_types::id::{AccountId, PaneId, SplitId};
@@ -32,6 +33,9 @@ pub(crate) trait PanePort: Send + Sync {
     fn sync_security(&self, focused: bool, password: bool);
     fn sync_snapshot(&self);
     fn activate_link(&self, pane: &TerminalPane, target: LinkTarget);
+    /// Asks the terminal's computer whether it has `file`. `answer` runs on any thread
+    /// and gets `None` when the computer could not be asked.
+    fn check_file(&self, pane: &TerminalPane, file: LinkTarget, answer: FileAnswer);
     fn drop_files(&self, pane: &TerminalPane, paths: &[std::path::PathBuf]) -> bool;
     fn copy(&self, pane: &TerminalPane, selection_changed: bool) -> bool;
     fn paste(&self, pane: &TerminalPane);

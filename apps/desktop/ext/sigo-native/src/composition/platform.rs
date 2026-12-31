@@ -10,7 +10,7 @@ use crate::runtime::RuntimeSpawner;
 use crate::workbench::PaneRenderMetrics;
 use sigo_command_client::TerminalKeyRoute;
 use sigo_layout_client::{SolvedLayoutGeometry, SplitDirection, StageSize};
-use sigo_shell_client::explainer_ready::CursorLine;
+use sigo_shell_client::{FileAnswer, explainer_ready::CursorLine};
 use sigo_terminal_client::{LinkTarget, TerminalPane};
 use sigo_types::id::{PaneId, SplitId};
 use sigo_web_surface_client::{PageZoom, WebHostFailure};
@@ -77,6 +77,13 @@ impl PanePort for CompositionRoot {
 
     fn activate_link(&self, pane: &TerminalPane, target: LinkTarget) {
         let _ = self.workbench.activate_pane_link(pane, target);
+    }
+
+    fn check_file(&self, pane: &TerminalPane, file: LinkTarget, answer: FileAnswer) {
+        let terminal = pane.address().clone();
+        self.files
+            .projection()
+            .check_terminal_file(terminal, file, answer);
     }
 
     fn drop_files(&self, pane: &TerminalPane, paths: &[std::path::PathBuf]) -> bool {

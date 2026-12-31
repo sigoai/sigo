@@ -2,7 +2,7 @@ use super::{
     Candidate, CoreId, EnvironmentId, InboxTarget, PaletteBotItem, PaletteCommandInput,
     PaletteComputerItem, PaletteInboxItem, PaletteItemId, PaletteQueryRequest, PaletteResultRow,
     PaletteRowLead, PaletteSpaceItem, PaletteTargetId, PaletteTerminalItem, PaletteWebResultItem,
-    PaletteWorkspaceItem, SpaceId, TerminalId, plain_span, tile_initial, tile_tone_for_key,
+    PaletteWorkspaceItem, SpaceId, TerminalId, plain_span,
 };
 
 pub(super) fn status_dot_for_agent_state(state: Option<&str>) -> Option<String> {
@@ -81,11 +81,7 @@ pub(super) fn space_candidate(
             id: id.parse().ok()?,
             item_kind: String::from("space"),
             kind_label: String::from("Space"),
-            lead: PaletteRowLead {
-                kind: String::from("tile"),
-                value: tile_initial(&display_name),
-                tone: tile_tone_for_key(space.space_id.as_str()),
-            },
+            lead: PaletteRowLead::space(),
             title: plain_span(&display_name),
             full_title: display_name.clone(),
             meta_match: None,
@@ -172,15 +168,6 @@ pub(super) fn terminal_candidate(terminal: &PaletteTerminalItem) -> Option<Candi
         meta_parts.push(machine_name);
     }
     let meta = meta_parts.join(" · ");
-    let tile_source = terminal
-        .space_name
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or(&title);
-    let tile_key = terminal
-        .space_id
-        .as_ref()
-        .map_or(terminal.terminal_id.as_str(), SpaceId::as_str);
     let mut search_fields = vec![terminal.computer_name.clone()];
     if let Some(space_name) = &terminal.space_name {
         search_fields.push(space_name.clone());
@@ -204,11 +191,7 @@ pub(super) fn terminal_candidate(terminal: &PaletteTerminalItem) -> Option<Candi
             id,
             item_kind: String::from("terminal"),
             kind_label: String::from("Terminal"),
-            lead: PaletteRowLead {
-                kind: String::from("tile"),
-                value: tile_initial(tile_source),
-                tone: tile_tone_for_key(tile_key),
-            },
+            lead: PaletteRowLead::program(terminal.program_key.as_deref()),
             title: plain_span(&title),
             full_title: title,
             meta_match: None,
@@ -305,6 +288,7 @@ pub(super) fn computer_candidate(computer: &PaletteComputerItem) -> Option<Candi
 pub(super) fn inbox_candidate(
     entry: &PaletteInboxItem,
     terminals: &[PaletteTerminalItem],
+    bots: &[PaletteBotItem],
 ) -> Option<Candidate> {
     let title = if !entry.title.trim().is_empty() {
         entry.title.clone()
@@ -329,12 +313,7 @@ pub(super) fn inbox_candidate(
         meta_parts.push(&entry.computer_name);
     }
     let meta = meta_parts.join(" · ");
-    let tile_source = if entry.space_name.is_empty() {
-        &title
-    } else {
-        &entry.space_name
-    };
-    let (id, target_id, kind_label, tone_key, disabled) = match &entry.target {
+    let (id, target_id, kind_label, disabled) = match &entry.target {
         InboxTarget::Terminal(target) => (
             format!(
                 "inbox:{}:{}:{}",
@@ -342,7 +321,6 @@ pub(super) fn inbox_candidate(
             ),
             PaletteTargetId::of(&target.terminal_id)?,
             "Terminal",
-            entry.space_name.as_str(),
             entry.computer_offline,
         ),
         // The Bot page explains an offline Computer itself, so the row stays usable.
@@ -350,7 +328,6 @@ pub(super) fn inbox_candidate(
             format!("inbox:bot:{}:{}", target.bot_id, target.task_id),
             PaletteTargetId::of(&target.task_id)?,
             "Bot",
-            target.bot_id.as_str(),
             false,
         ),
         // Its card explains an offline Computer as well.
@@ -358,9 +335,21 @@ pub(super) fn inbox_candidate(
             format!("inbox:task:{}:{}", target.bot_id, target.task_id),
             PaletteTargetId::of(&target.task_id)?,
             "Bot",
-            target.bot_id.as_str(),
             false,
         ),
+    };
+    let bot_id = match &entry.target {
+        InboxTarget::Terminal(_) => None,
+        InboxTarget::BotConversation(target) | InboxTarget::LocalTask(target) => {
+            Some(&target.bot_id)
+        }
+    };
+    let lead = match bot_id {
+        None => PaletteRowLead::program(Some(&entry.agent)),
+        Some(id) => bots
+            .iter()
+            .find(|bot| bot.bot_id == *id)
+            .map_or_else(|| PaletteRowLead::icon("bot"), bot_lead),
     };
     let indexed = entry.target.as_terminal().and_then(|target| {
         terminals.iter().find(|terminal| {
@@ -374,11 +363,7 @@ pub(super) fn inbox_candidate(
             id: id.parse().ok()?,
             item_kind: String::from("inbox"),
             kind_label: String::from(kind_label),
-            lead: PaletteRowLead {
-                kind: String::from("tile"),
-                value: tile_initial(tile_source),
-                tone: tile_tone_for_key(tone_key),
-            },
+            lead,
             title: plain_span(&title),
             full_title: title,
             meta_match: None,
@@ -422,6 +407,10 @@ pub(super) fn inbox_candidate(
     })
 }
 
+fn bot_lead(bot: &PaletteBotItem) -> PaletteRowLead {
+    PaletteRowLead::bot(bot.avatar_seed, bot.avatar_tone)
+}
+
 pub(super) fn bot_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
     let name = if bot.name.trim().is_empty() {
         String::from("Bot")
@@ -444,11 +433,7 @@ pub(super) fn bot_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
             id: id.parse().ok()?,
             item_kind: String::from("bot"),
             kind_label: String::from("Bot"),
-            lead: PaletteRowLead {
-                kind: String::from("tile"),
-                value: tile_initial(&name),
-                tone: tile_tone_for_key(bot.bot_id.as_str()),
-            },
+            lead: bot_lead(bot),
             title: plain_span(&name),
             full_title: name,
             meta_match: None,
@@ -678,10 +663,8 @@ pub(super) fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             title: plain_span(&cmd.title),
             full_title: cmd.title.clone(),
             meta_match: None,
-            meta: cmd
-                .unavailable_reason
-                .clone()
-                .unwrap_or_else(|| cmd.subtitle.clone()),
+            // What it needs, when it cannot run. Where it acts is said by its name.
+            meta: cmd.unavailable_reason.clone().unwrap_or_default(),
             open_count_label: None,
             status_dot: None,
             kbd,

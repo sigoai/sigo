@@ -1,6 +1,6 @@
 import { type Accessor, computed, View } from "nsh";
 
-import { Button } from "../ui/index.ts";
+import { Button, glassClass, glassStyle } from "../ui/index.ts";
 import { NO_TERMINAL_REASON } from "./terminal-actions.ts";
 
 export interface LineRange {
@@ -26,7 +26,8 @@ export function FileSelectionToolbar(props: FileSelectionToolbarProps) {
       testID="file-peek-selection-toolbar"
       role="toolbar"
       accessibilityLabel="Selection actions"
-      class="absolute right-4 bottom-4 p-1 flex-row items-center gap-1 rounded-(--radius-capsule) bg-surface-popover border border-line-overlay"
+      class={`absolute right-4 bottom-4 p-1 flex-row items-center gap-1 rounded-(--radius-capsule) ${glassClass("bg-surface-popover border border-line-overlay")}`}
+      style={glassStyle()}
     >
       <Button
         testID="file-peek-send-selection"
