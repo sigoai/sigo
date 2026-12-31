@@ -14,14 +14,30 @@ export type TaskActivityEntry =
 /** One line of the Activity, or a fold that hides several system lines. */
 export type TaskActivityItem = CollapsedTimelineItem<TaskActivityEntry>;
 
+/** A result and the decision about it move the Task in the same write, which their own lines already say. */
+function withoutImpliedMoves(events: readonly ActivityEvent[]): readonly ActivityEvent[] {
+  const moments = new Set(
+    events
+      .filter(
+        ({ kind, payload }) =>
+          kind === "review_decided" || (kind === "work_ended" && payload && "revision" in payload),
+      )
+      .map(({ createdAt }) => createdAt),
+  );
+  return events.filter(
+    ({ kind, createdAt }) => kind !== "status_changed" || !moments.has(createdAt),
+  );
+}
+
 /**
  * Puts what happened and what was said in one order: a thread stands at the time of its first comment.
  * One that this device has not sent yet stands last, where it will be when the Service has it.
  */
 export function taskActivityItems(
-  events: readonly ActivityEvent[],
+  recorded: readonly ActivityEvent[],
   threads: readonly DiscussionThread[],
 ): readonly TaskActivityItem[] {
+  const events = withoutImpliedMoves(recorded);
   const entries: TaskActivityEntry[] = [];
   let next = 0;
   // Label changes merge only between two threads, so that no merged line moves across one.
@@ -51,6 +67,7 @@ export function taskActivityItems(
       entry.event.kind !== "unknown" &&
       entry.event.kind !== "work_started" &&
       entry.event.kind !== "work_ended" &&
+      entry.event.kind !== "review_decided" &&
       entry.event.kind !== "labels_changed",
   });
 }

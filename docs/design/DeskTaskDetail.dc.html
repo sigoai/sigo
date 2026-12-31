@@ -288,7 +288,7 @@ class Component extends DCLogic {
       'review-writing': { title: 'What should change in r2?', ...writing },
       'review-changes': { title: 'You asked for changes', text: 'The next agent that starts PAY-41 gets them with the Task.', buttons: [btn('Copy command', 'filled', '⌘⏎')] },
       'review-working': null,
-      'review-superseded': { title: 'What should change in r3?', problem: 'Not sent. r3 came in while you wrote about r2. Look at it first.', ...writing },
+      'review-superseded': { title: 'What should change in r3?', problem: 'Not sent. r3 came in after r2. Look at it first.', ...writing },
       'review-offline': { title: 'You accepted r2', text: 'It is sent when you are online.', buttons: [] },
       'review-teammate': { title: 'r2 waits for Leen’s review', text: 'Whoever has the Task decides. You can look and comment, or take it.', buttons: [btn('Review it myself')] },
       'review-unassigned': { title: 'Nobody is asked to review r2', text: 'Whoever has the Task decides about it.', buttons: [btn('Assign to me', 'filled', '⌘⏎'), btn('Assign to…')] },

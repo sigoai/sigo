@@ -37,7 +37,7 @@ export function StrandedTaskComments({
   const all = useStore(drafts, (state) => state);
   const hasField = (target: string) => {
     const { kind, id } = readDraftTarget(target);
-    if (kind === "task" || kind === "document") return true;
+    if (kind === "task" || kind === "document" || kind === "review") return true;
     if (kind === "thread") return threads.some((thread) => thread.id === id);
     return threads.some(({ comments }) =>
       comments.some((said) => said.id === id && said.body !== null),
@@ -61,19 +61,25 @@ export function StrandedTaskComments({
   );
 }
 
-function UnsentTaskComment({
+export function UnsentTaskComment({
   target,
   text,
+  problem,
   onDiscard,
 }: {
   readonly target: string;
   readonly text: string;
+  /** Why, where nothing else on the page says it. */
+  readonly problem?: string | undefined;
   readonly onDiscard?: () => void;
 }) {
+  const { kind } = readDraftTarget(target);
   const title =
-    readDraftTarget(target).kind === "comment"
+    kind === "comment"
       ? "Your edit was not saved"
-      : "Your comment was not posted";
+      : kind === "review"
+        ? "Your request was not sent"
+        : "Your comment was not posted";
   const [copied, setCopied] = useState<string | null>(null);
   async function copy() {
     const done = await copyText(text, "Could not copy. Select the text and copy it instead.");
@@ -103,6 +109,7 @@ function UnsentTaskComment({
           </Button>
         )}
       </div>
+      {problem && <p className="m-0 mb-1.5 text-danger">{problem}</p>}
       <div className="max-h-60 overflow-y-auto">
         <CommentBody markdown={text} />
       </div>

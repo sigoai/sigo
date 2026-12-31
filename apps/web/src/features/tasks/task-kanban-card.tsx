@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
@@ -17,6 +18,7 @@ import {
   TaskStatusGlyph,
 } from "./task-glyphs.tsx";
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { NeedsYouDot, REVIEW_WAITS, taskRowSigns } from "./task-news.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
 import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
@@ -47,7 +49,7 @@ export function TaskKanbanCard({
   onMoveKeyDown,
   onMoveBlur,
   preview,
-  hasNews = false,
+  update,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -73,7 +75,8 @@ export function TaskKanbanCard({
   readonly onMoveBlur?: (() => void) | undefined;
   readonly preview?: boolean;
   /** This person has not read everything about it. */
-  readonly hasNews?: boolean;
+  /** What this person has not read or done about it. */
+  readonly update?: SubjectUpdate | undefined;
   readonly onMoveToEdge?:
     | ((edge: import("@sigo/tasks/contract").ManualOrderEdge) => void)
     | undefined;
@@ -83,6 +86,7 @@ export function TaskKanbanCard({
       ? formatShortDueDate(task.dueDate)
       : null;
   const [labelsOpen, setLabelsOpen] = useState(false);
+  const { hasNews, needsReview } = taskRowSigns(update);
   return (
     <article
       ref={dragRef}
@@ -109,6 +113,7 @@ export function TaskKanbanCard({
             </>
           )}
         </span>
+        {needsReview && <NeedsYouDot label={REVIEW_WAITS} />}
         {moveMenu}
         {canMutate && (
           <TaskStatusPicker
@@ -132,7 +137,7 @@ export function TaskKanbanCard({
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
-        aria-label={`${task.identifier ? `${task.identifier} ` : ""}${task.title}${waitingOn ? `, ${waitingLabel(waitingOn)}` : ""}${hasNews ? ", has updates" : ""}`}
+        aria-label={`${task.identifier ? `${task.identifier} ` : ""}${task.title}${waitingOn ? `, ${waitingLabel(waitingOn)}` : ""}${needsReview ? ", waits for your review" : ""}${hasNews ? ", has updates" : ""}`}
         onClick={(event) => {
           event.preventDefault();
           if (selection && (event.shiftKey || event.metaKey || event.ctrlKey)) {

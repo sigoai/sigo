@@ -1,14 +1,16 @@
-import { assigneeAccountId, memberAssignee } from "@sigo/tasks/contract";
 import {
   findTaskStatusByRole,
   indexLiveTaskChildren,
   resolveTaskStatus,
-  TASK_PRIORITY_LABELS,
   selectSubTaskProgress,
-  type TaskPriority,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
+import {
+  useTaskDeliveries,
+  useTaskUpdates,
+  useWorkspaceTaskStatuses,
+  useWorkspaceTasks,
+} from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
 
 import {
@@ -31,15 +33,16 @@ export type {
 } from "./task-detail-view-types.ts";
 import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { taskAncestors } from "./task-detail-tree.ts";
-import { formatShortDueDate } from "./task-glyphs.tsx";
 import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskPageScroll } from "./task-page-scroll.tsx";
 import { TaskParentPicker } from "./task-parent-picker.tsx";
-import { resolvedTaskStatusChange } from "./task-status-resolution.ts";
+import { TaskResult } from "./task-result.tsx";
+import { TaskReviewCard } from "./task-review-card.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
-import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
+import { useTaskDetailChanges } from "./use-task-detail-changes.ts";
+import { formatTaskNumber, formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useTaskRelations } from "./use-task-relations.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -89,6 +92,8 @@ export function TaskDetailView({
   const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
+  const delivered = useTaskDeliveries(session, task.id);
+  const newest = delivered.deliveries[0];
   const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
   const statuses = statusesQuery.items;
@@ -147,62 +152,25 @@ export function TaskDetailView({
   const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
 
   const refLabel = formatTaskRef(task, workspaceKey);
-  const pendingNumber = task.number === null;
-  const displayIdentifier = pendingNumber
-    ? `${workspaceKey}-\u2026`
-    : workspaceKey
-      ? `${workspaceKey}-${String(task.number)}`
-      : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+
+  const displayIdentifier = formatTaskNumber(task, workspaceKey);
 
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
   const canceledStatus = findTaskStatusByRole(statuses, "canceled");
   const canCancelTask =
     canMutate && canceledStatus !== undefined && currentStatus?.category !== "canceled";
 
-  function handleChangeStatus(statusId: string) {
-    setActivePicker(null);
-    const target = resolvedTaskStatusChange(statusId, statusById);
-    if (!canMutate || target.id === (currentStatus?.id ?? task.statusId)) return;
-    updateTask(task, { statusId: target.id }, `${refLabel} moved to ${target.name}`);
-  }
-
-  function handleChangePriority(priority: TaskPriority) {
-    setActivePicker(null);
-    if (!canMutate || priority === task.priority) return;
-    updateTask(task, { priority }, `${refLabel} priority set to ${TASK_PRIORITY_LABELS[priority]}`);
-  }
-
-  function handleChangeAssignee(accountId: string | null) {
-    setActivePicker(null);
-    if (!canMutate || accountId === assigneeAccountId(task.assignee)) return;
-    const message =
-      accountId === null
-        ? `${refLabel} unassigned`
-        : `${refLabel} assigned to ${memberNameById.get(accountId) ?? "member"}`;
-    confirmation.request([task], accountId, () =>
-      updateTask(task, { assignee: memberAssignee(accountId) }, message),
-    );
-  }
-
-  function handleChangeDueDate(dueDate: string | null) {
-    setActivePicker(null);
-    if (!canMutate || dueDate === task.dueDate) return;
-    const message =
-      dueDate === null
-        ? `${refLabel} due date cleared`
-        : `${refLabel} due ${formatShortDueDate(dueDate)}`;
-    updateTask(task, { dueDate }, message);
-  }
-
-  function handleChangeProject(projectId: string | null) {
-    if (!canMutate || task.parentTaskId !== null || task.projectId === projectId) return;
-    const name = projects.find(({ id }) => id === projectId)?.name;
-    updateTask(
-      task,
-      { projectId },
-      name ? `Moved ${displayIdentifier} to ${name}` : `Removed Project from ${displayIdentifier}`,
-    );
-  }
+  const changes = useTaskDetailChanges({
+    task,
+    reference: refLabel,
+    displayIdentifier,
+    currentStatusId: currentStatus?.id ?? task.statusId,
+    statusById,
+    memberNameById,
+    projects,
+    requestAssign: confirmation.request,
+    closePicker: () => setActivePicker(null),
+  });
 
   function handleDeleteTask() {
     if (!canMutate) return;
@@ -213,7 +181,7 @@ export function TaskDetailView({
 
   function handleCancelTask() {
     if (!canCancelTask || !canceledStatus) return;
-    handleChangeStatus(canceledStatus.id);
+    changes.changeStatus(canceledStatus.id);
   }
 
   const { copyWithConfirmedNumber, copyLinkHint, copyIdHint, deleteHint } = useTaskDetailActions({
@@ -260,14 +228,14 @@ export function TaskDetailView({
     now,
     activePicker,
     onActivePickerChange: setActivePicker,
-    onChangeStatus: handleChangeStatus,
-    onChangePriority: handleChangePriority,
-    onChangeAssignee: handleChangeAssignee,
-    onChangeDueDate: handleChangeDueDate,
+    onChangeStatus: changes.changeStatus,
+    onChangePriority: changes.changePriority,
+    onChangeAssignee: changes.changeAssignee,
+    onChangeDueDate: changes.changeDueDate,
     projects,
     project,
     parentIdentifier: parent?.identifier ?? null,
-    onChangeProject: handleChangeProject,
+    onChangeProject: changes.changeProject,
     ...(createdEventActorName ? { creatorFallbackName: createdEventActorName } : {}),
   };
 
@@ -294,7 +262,7 @@ export function TaskDetailView({
         workspaceName={workspace.name}
         project={project}
         displayIdentifier={displayIdentifier}
-        pendingNumber={pendingNumber}
+        pendingNumber={task.number === null}
         ancestors={
           <TaskAncestorBreadcrumbs
             ancestors={ancestors}
@@ -321,7 +289,7 @@ export function TaskDetailView({
         onDeleteTask={handleDeleteTask}
         onCloseTask={onCloseTask}
         onOpenProject={onOpenProject}
-        onChangeProject={handleChangeProject}
+        onChangeProject={changes.changeProject}
       />
 
       {/* Main split body: left column (Title + narrow chips + Description + Activity), right Properties/History column */}
@@ -334,7 +302,28 @@ export function TaskDetailView({
             onClose: () => updateHistoryOpen(false),
           })}
 
-        <TaskPageScroll hasNotice={toastNotice !== null}>
+        <TaskPageScroll
+          notice={
+            toastNotice &&
+            toastNotice.aboutTaskId !== task.id && (
+              <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
+            )
+          }
+          footer={
+            newest && (
+              <TaskReviewCard
+                key={task.id}
+                task={task}
+                delivery={newest}
+                isUnsent={delivered.unsentId === newest.id}
+                reference={refLabel}
+                statuses={statuses}
+                now={now}
+                onAssign={changes.changeAssignee}
+              />
+            )
+          }
+        >
           <div className="flex w-full max-w-170 flex-none flex-col gap-5">
             <div>
               <TaskDetailTitle
@@ -397,6 +386,18 @@ export function TaskDetailView({
               getToken={getAuthToken}
             />
 
+            {newest && (
+              <TaskResult
+                key={`result:${task.id}`}
+                deliveries={delivered.deliveries}
+                description={task.descriptionMarkdown}
+                workspaceId={workspace.id}
+                roster={memberNameById}
+                currentAccountId={currentAccountId}
+                now={now}
+              />
+            )}
+
             <TaskActivityTimeline
               key={`activity:${task.id}`}
               task={task}
@@ -425,9 +426,6 @@ export function TaskDetailView({
       </div>
 
       {confirmation.dialog}
-      {toastNotice && toastNotice.aboutTaskId !== task.id && (
-        <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
-      )}
     </div>
   );
 }

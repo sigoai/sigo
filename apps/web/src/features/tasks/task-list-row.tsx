@@ -39,6 +39,7 @@ import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
+import { formatTaskNumber } from "./use-task-detail-layout.ts";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 export interface TaskListRowProps {
@@ -56,6 +57,8 @@ export interface TaskListRowProps {
   readonly waitingOn?: readonly TaskRow[] | undefined;
   /** This person has not read everything about it. */
   readonly hasNews?: boolean | undefined;
+  /** Its result waits for this person. */
+  readonly needsReview?: boolean | undefined;
   /** Says what is new, in place of what is known about the Task. */
   readonly news?: TaskRowNews | undefined;
   readonly statuses: readonly TaskStatusRow[];
@@ -94,6 +97,7 @@ export function TaskListRow({
   status,
   waitingOn,
   hasNews = false,
+  needsReview = false,
   news,
   statuses,
   members,
@@ -124,11 +128,7 @@ export function TaskListRow({
   now,
 }: TaskListRowProps) {
   const isPendingNumber = task.number === null;
-  const displayIdentifier = isPendingNumber
-    ? `${workspaceKey}-\u2026`
-    : workspaceKey
-      ? `${workspaceKey}-${String(task.number)}`
-      : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+  const displayIdentifier = formatTaskNumber(task, workspaceKey);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
   const statusName = status?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
@@ -137,7 +137,7 @@ export function TaskListRow({
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${waitingOn && !news ? `, ${waitingLabel(waitingOn)}` : ""}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${waitingOn && !news ? `, ${waitingLabel(waitingOn)}` : ""}${news ? `, ${news.text}` : `${needsReview ? ", waits for your review" : ""}${hasNews ? ", has updates" : ""}`}`;
 
   const showDue = !news && shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -293,7 +293,7 @@ export function TaskListRow({
             <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
           </>
         )}
-        <TaskRowTitle title={task.title} hasNews={hasNews} news={news} />
+        <TaskRowTitle title={task.title} hasNews={hasNews} needsReview={needsReview} news={news} />
       </a>
 
       {task.work && <TaskWorkSummary work={task.work} now={now} />}

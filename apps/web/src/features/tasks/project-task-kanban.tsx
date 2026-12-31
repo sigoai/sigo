@@ -183,7 +183,7 @@ export function ProjectTaskKanban({
       progress: progressByParent.get(task.id),
       waitingOn: waitingByTask?.get(task.id),
       canMutate,
-      hasNews: updates?.has(task.id) ?? false,
+      update: updates?.get(task.id),
       labels,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
       hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",

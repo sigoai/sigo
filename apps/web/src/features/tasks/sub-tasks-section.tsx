@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
   findTaskStatusByRole,
@@ -26,6 +27,7 @@ import { SubTaskRow } from "./sub-task-row.tsx";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import { taskRowSigns } from "./task-news.tsx";
 import type { WaitingTasks } from "./task-waiting.tsx";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 import { formatTaskRef } from "./use-task-detail-layout.ts";
@@ -65,7 +67,7 @@ export function SubTasksSection({
   readonly waitingByTask?: WaitingTasks | undefined;
   readonly statuses: readonly TaskStatusRow[];
   /** What this person has not read, by Task. */
-  readonly updates?: ReadonlyMap<string, unknown> | undefined;
+  readonly updates?: ReadonlyMap<string, SubjectUpdate> | undefined;
   readonly projects: readonly WorkspaceProject[];
   readonly members: readonly WorkspaceMember[];
   readonly workspace: Workspace;
@@ -282,7 +284,7 @@ export function SubTasksSection({
             <SubTaskRow
               key={row.id}
               task={row}
-              hasNews={updates?.has(row.id) ?? false}
+              {...taskRowSigns(updates?.get(row.id))}
               move={moves.forRow(row)}
               highlighted={revealedTaskIds?.includes(row.id)}
               statuses={statuses}

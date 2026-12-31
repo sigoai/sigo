@@ -18,18 +18,28 @@ import { localPreferenceStorage } from "../preferences/local-preference-storage.
 
 const TASK_COMMENT_DRAFTS_PREFIX = "sigo:task-comment-drafts:v1:";
 
-/** The field a draft belongs to: a new comment on a Task, a reply to a thread, or the edit of a comment. */
-export type TaskCommentDraftTarget = `${"document" | "task" | "thread" | "comment"}:${string}`;
+type DraftKind = "document" | "task" | "thread" | "comment" | "review";
+
+/**
+ * The field a draft belongs to: a new comment on a Task, a reply to a thread, the edit of a comment, or what
+ * should change in the result of a Task.
+ */
+export type TaskCommentDraftTarget = `${DraftKind}:${string}`;
+/** Those that become a comment. */
+export type CommentTarget = Exclude<TaskCommentDraftTarget, `review:${string}`>;
 
 /** What a field is about. Its target is the name of its draft. */
 export function readDraftTarget(target: string): {
-  readonly kind: "document" | "task" | "thread" | "comment";
+  readonly kind: DraftKind;
   readonly id: string;
 } {
   const separator = target.indexOf(":");
   const kind = target.slice(0, separator);
   return {
-    kind: kind === "document" || kind === "task" || kind === "thread" ? kind : "comment",
+    kind:
+      kind === "document" || kind === "task" || kind === "thread" || kind === "review"
+        ? kind
+        : "comment",
     id: target.slice(separator + 1),
   };
 }
@@ -136,12 +146,7 @@ export interface TaskCommentDraftStore extends Pick<
   /** Lets go of a draft, whatever field it had. */
   discard(target: string): void;
   /** Empties a field in the same write that keeps its text until `sent`. */
-  send(
-    target: TaskCommentDraftTarget,
-    taskId: string,
-    text: string,
-    document?: true,
-  ): SendingTaskComment;
+  send(target: CommentTarget, taskId: string, text: string, document?: true): SendingTaskComment;
   /** The outbox has the text now. */
   sent(id: string): void;
   /** What an earlier start of Sigo did not see reach the outbox, in the order it was written. */

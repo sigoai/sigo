@@ -77,7 +77,10 @@ export function createTypedFacade<T extends Record<string, unknown>>(
       return readTypedItem(value);
     },
     has: (id) => belongs(state.effectiveRows.get(id)),
-    isConfirmed: (id) => belongs(state.syncedRows.get(id)),
+    getConfirmed: (id) => {
+      const value = state.syncedRows.get(id);
+      return belongs(value) ? readTypedItem(value) : undefined;
+    },
     list: readValidatedList,
     getState: readValidatedList,
     getInitialState: readValidatedList,

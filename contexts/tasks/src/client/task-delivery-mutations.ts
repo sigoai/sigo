@@ -29,11 +29,14 @@ export function decideTaskDeliveryOptimistically(
     answer,
     actor,
     statuses,
+    onQueued,
   }: {
     readonly delivery: Pick<TaskDeliveryRow, "id" | "taskId" | "revision">;
     readonly answer: TaskReviewAnswer;
     readonly actor: { readonly accountId: string; readonly name: string | null };
     readonly statuses: readonly TaskStatusRow[];
+    /** The outbox has it, so the text of a request is safe without its field. */
+    readonly onQueued?: (() => void) | undefined;
   },
 ): { readonly mutationId: string; readonly confirmed: Promise<TaskDeliveryResult> } {
   const now = Date.now();
@@ -48,6 +51,7 @@ export function decideTaskDeliveryOptimistically(
   const confirmed = session
     .mutate({
       mutationId,
+      onQueued,
       type: DECIDE_TASK_DELIVERY_MUTATION,
       payload,
       optimistic: [

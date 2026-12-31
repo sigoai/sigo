@@ -28,7 +28,13 @@ import {
   type TaskListRowState,
 } from "./task-list-row-state.ts";
 import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
-import { taskNewsText, TaskNewsTime, TaskRowEnd, TaskRowTitle } from "./task-news.tsx";
+import {
+  taskNewsText,
+  TaskNewsTime,
+  TaskRowEnd,
+  taskRowSigns,
+  TaskRowTitle,
+} from "./task-news.tsx";
 import type { WaitingTasks } from "./task-waiting.tsx";
 import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
@@ -125,7 +131,7 @@ export function TaskListItemRow({
       {...shared}
       status={status}
       waitingOn={display.waitingByTask.get(task.id)}
-      hasNews={display.updates.has(task.id)}
+      {...taskRowSigns(display.updates.get(task.id))}
       news={
         item.update && {
           text: taskNewsText(item.update.news, shared.memberNameById, status?.name),

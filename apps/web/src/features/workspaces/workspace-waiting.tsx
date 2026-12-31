@@ -39,14 +39,23 @@ const keyOf = ({ workspace, subject, commentId, since }: WorkspaceInboxWaitingIt
  */
 export function WorkspaceWaiting({
   floats,
+  openTaskKey,
 }: {
+  /** The Task whose page is open. That page asks for the review itself. */
+  readonly openTaskKey?: string | undefined;
   /** Over a list, as the board draws it. Beside anything that is read or written it takes its own room. */
   readonly floats: boolean;
 }) {
   const open = useOptionalWorkspaceTasksSession();
   const { waiting } = useAccountWorkspaceInbox();
   return open ? (
-    <OfOpenWorkspace key={open.workspace.id} open={open} inbox={waiting ?? []} floats={floats} />
+    <OfOpenWorkspace
+      key={open.workspace.id}
+      open={open}
+      inbox={waiting ?? []}
+      floats={floats}
+      openTaskKey={openTaskKey}
+    />
   ) : (
     <OneCard waiting={waiting ?? []} openId={undefined} floats={floats} />
   );
@@ -56,10 +65,12 @@ function OfOpenWorkspace({
   open,
   inbox,
   floats,
+  openTaskKey,
 }: {
   readonly open: WorkspaceTasksContextValue;
   readonly inbox: readonly WorkspaceInboxWaitingItem[];
   readonly floats: boolean;
+  readonly openTaskKey: string | undefined;
 }) {
   const { waiting: here, isCurrent } = useOpenWorkspaceWaiting(open);
   const { id } = open.workspace;
@@ -69,7 +80,14 @@ function OfOpenWorkspace({
   const others = inbox.filter((item) =>
     item.workspace.id === id ? !isCurrent && !known.has(keyOf(item)) : true,
   );
-  const waiting = [...here, ...others].sort((a, b) => a.since - b.since);
+  const isAskedByPage = ({ workspace, reason, subject }: WorkspaceInboxWaitingItem) =>
+    workspace.id === id &&
+    reason === "review" &&
+    subject.kind === "task" &&
+    (subject.key === openTaskKey || subject.id === openTaskKey);
+  const waiting = [...here, ...others]
+    .filter((item) => !isAskedByPage(item))
+    .sort((a, b) => a.since - b.since);
   return <OneCard waiting={waiting} openId={id} floats={floats} />;
 }
 
