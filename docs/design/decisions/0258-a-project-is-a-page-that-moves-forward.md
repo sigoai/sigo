@@ -7,7 +7,7 @@ date: 2026-12-31
 
 # 0258 A Project is a page that moves toward its goal with your own Bot
 
-> 2026-12-31. The owner decided the points under "Decided by the owner". The rest was proposed by an agent and is **not reviewed**. Desktop only. Nothing of it is built: it depends on [ADR-0131](../../adr/0131-a-bot-moves-a-project-forward.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md), which are both proposed. Amends [0123](./0123-projects.md) and [0208](./0208-one-review-card-and-the-failed-question.md).
+> 2026-12-31. The owner decided the points under "Decided by the owner". The rest was proposed by an agent and is **not reviewed**. Desktop only. Nothing of it is built: it depends on [ADR-0131](../../adr/0131-a-bot-moves-a-project-forward.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md), which are both proposed. Amends [0123](./0123-projects.md), [0208](./0208-one-review-card-and-the-failed-question.md) and the tab `Tasks` of [0255](./0255-a-bot-says-who-it-is.md).
 
 ## Background
 
@@ -28,17 +28,17 @@ A Project was a form with a brief and a list of Tasks ([0123](./0123-projects.md
 
 - **The page** ([DeskProjectHome](../DeskProjectHome.dc.html)): outcomes as a spine with only the open Tasks under each, one quiet line on what is new, and one card at the bottom that asks and has the message field in it.
 - **What the Bot asks has options that look alike,** with their numbers (rule [A5](../rules/answering.md)). What the Bot would do is in the text.
-- **A Review opens beside the page,** where a terminal opens, and not in a dialog over it. The outcome that it serves stays in sight, and the card asks nothing meanwhile.
+- **A Review opens beside the page,** where a terminal opens, and not in a dialog over it. The outcome that it serves stays in sight. Beside a Review or a terminal the card asks nothing, and the rows that need this person still say so.
 - **Before the plan** the page shows what the Bot has read on the line where the plan will stand. The marks there are gray, because green is an outcome that is met.
-- **`What Iris may do…`** shows the range that `Start` approved and changes it: repositories, agents at once, and what it does without asking. What always asks is said and has no switch.
+- **`What Iris may do…`** shows the range that `Start` approved and changes it: repositories, agents at once up to the three that one computer runs ([ADR-0104](../../adr/0104-bot-as-foreman-attempts-on-the-computer.md)), and what it does without asking. What always asks is said and has no switch.
 - **The first message to a Bot names it here.** There is no step to set one up. A notice says so and offers `Undo`.
-- **A Project from before** keeps its brief and its Tasks. The Bot offers to sort them, and `Only sort them` is a separate answer from `Start`.
+- **A Project from before** keeps its brief and its Tasks. The Bot offers to sort them, and `Only sort them` is a separate answer from `Start`. What it read in the brief as a decision says `Suggested, from your brief` until one of the two is pressed.
 - **The list of Projects** says `Needs you` or `Working` on the rows where it is true and puts what needs this person first in its group. Nothing is said of the others.
 - **The dots of the page** have `Copy link`, `Change name and icon…`, `Earlier versions`, `Activity`, `Pause Project` and `Delete`. `Delete` does not ask: a notice offers `Undo`, and the Project can be restored for 30 days.
 - **A Project has no field for its status.** It is planned until `Start`, then in progress, paused from the menu and completed with `Finish Project`. The list keeps its groups.
 - **A decision is written where it will stand:** the `+` beside `Decisions` opens a field on top of the list. The person who made it and the lead have `Edit` and `Take back` in the dots of its row. `Take back` does not ask; a notice offers `Undo`, and `Activity` keeps that it was there.
 - **Earlier versions** hold the text at the top and the outcomes. Restoring one changes no Task.
-- **Bot home gets a page `Projects`.** Where it opens from is open: it was drawn as a name in the title row, which [0255](./0255-a-bot-says-who-it-is.md) replaced with four tabs in the panel, and a fifth tab does not fit there.
+- **The Projects of a Bot stand on top of its tab `Tasks`** (board `DeskBotMaterials`, view `tasksProjects`). That tab says what the Bot does, and a Project is the largest thing it does. Each has one row with its icon, its name and the one thing that matters now, and the row opens the Project in its Workspace. A Task of a Project is not repeated under `Now`, `Not started` or `Done`. Without a Project there is no such group, so a Bot that has none sees nothing new.
 
 The rules are in [Projects](../rules/projects.md), with who sees what, narrow windows and the keyboard.
 
@@ -60,6 +60,7 @@ People open a Project to see whether it is on its way and whether they are in th
 
 - **A chat as the page.** Everything is said and nothing can be found; a teammate reads somebody else's talk.
 - **An agent of the Project for everybody.** Its model, its access and its computer would belong to nobody (ADR-0131).
+- **A page or a fifth tab `Projects` in Bot home.** The panel is 332px wide and the four tabs of [0255](./0255-a-bot-says-who-it-is.md) fill it. A page of its own would need a way in, and it would hold two rows most of the time.
 - **A Review in a dialog over the page.** It hides the outcome that the result is judged against.
 - **A filled button for what the Bot recommends.** A tired person presses it without reading.
 - **A step that asks a member to choose a Bot first.** It asks before the person knows what the Bot is good for here.
@@ -72,8 +73,11 @@ People open a Project to see whether it is on its way and whether they are in th
 ## Not covered
 
 - Phone and tablet, and the Web page beyond what it shares with Desktop.
-- The way into the page `Projects` of Bot home. The boards keep the four tabs of 0255.
+- The page of a Project that is finished, paused or canceled, and the way back from each.
+- A Project without a Bot after `Create Project`: who names it, and how a person writes outcomes and Tasks by hand.
+- Who says that an outcome is met: the Bot from the evidence, or a person.
+- A Task that belongs to no outcome.
 
 ## Corresponding check rules
 
-- Rules R1 to R24 in [Projects](../rules/projects.md), checked by eye on `DeskProjectHome`. `answer-equal-options`, `answer-one-shortcut` and `sample-data` read the board.
+- Rules R1 to R25 in [Projects](../rules/projects.md), checked by eye on `DeskProjectHome`. `answer-equal-options`, `answer-one-shortcut` and `sample-data` read the board.

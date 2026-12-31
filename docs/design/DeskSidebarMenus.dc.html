@@ -241,7 +241,7 @@ class Component extends DCLogic {
         cell('Pinned Project', 'A row names its Workspace only when they come from several', [
           row('Projects', { head: true }), row('Payments v2', { icon: I.card, extra: 'Payments', ends: 'needs', on: true }), row('First customers', { icon: I.flag, extra: 'Side project' })
         ], [92, 136], [
-          item('go', 'Open', { on: true }), item('link', 'Copy link'), sep, item('pin', 'Unpin')
+          item('go', 'Open', { on: true }), item('link', 'Copy link'), item('pin', 'Unpin'), sep, item('trash', 'Delete')
         ]),
         cell('Agents without a tab', 'Idle, or done for more than a day. A click shows one over the page', [
           row('Agents', { head: true, count: 4 }), row('Without a tab', { head: true, group: true, count: 37, on: true, extra: '\u203a' })

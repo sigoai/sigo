@@ -3,7 +3,7 @@
 # Desktop · Project home (draft) (DeskProjectHome)
 
 - Source: [DeskProjectHome.dc.html](../DeskProjectHome.dc.html)
-- Source hash: `sha256:51b7e60ae53016a2`
+- Source hash: `sha256:8c882ba26f225fba`
 - Page title: Desktop · Project home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -191,7 +191,7 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 
 ## Shared components
 
-- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform=desktop, bots=populated, workspaces=shared, workspaces-active={{inWorkspace}}, projects={{projects}}, worktree={{worktree}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform=desktop, bots={{bots}}, workspaces=shared, workspaces-active={{inWorkspace}}, projects={{projects}}, worktree={{worktree}}, offline-machine={{offlineMachine}}, inbox={{inbox}})
 - **DeskWorkspaceBar** (width={{shellWidth}}, theme={{theme}}, platform=desktop, tab=projects, offline={{netOffline}}, guest={{guest}}, menu=closed, workspace=payments, primary=false)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{mover.who}}, quiet={{mover.quiet}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who}}, size=16)
@@ -518,21 +518,21 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{may.alone}}` as `q`
         - button role=“switch” aria-checked=“{{q.on}}” type=“button” “{{q.text}}”
     - “Always asks you first”
-    - p “Merging into main, touching live payments or customer data, and changing what the Project is for”
+    - p “Merging into main, touching live payments or customer data, and changing the goal”
     - button type=“button” “Cancel”
     - button type=“button”
       - “Save”
       - “⌘⏎”
 - if `{{swap}}`
-  - section role=“alertdialog” aria-label=“Let Iris go on with Payments v2?” aria-modal=“true”
-    - h2 “Let Iris go on with Payments v2?”
+  - section role=“alertdialog” aria-label=“Switch to Iris for Payments v2?” aria-modal=“true”
+    - h2 “Switch to Iris for Payments v2?”
     - p “Iris starts from the goal, the Tasks and the decisions of the Project.”
     - each `{{swap}}` as `w`
       - “{{w.name}}”
       - “{{w.text}}”
     - button type=“button” “Cancel”
     - button type=“button”
-      - “Let Iris go on”
+      - “Switch to Iris”
       - “⌘⏎”
 
 ## Copy
@@ -592,11 +592,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Agents at once”
 - “Without asking”
 - “Always asks you first”
-- “Merging into main, touching live payments or customer data, and changing what the Project is for”
+- “Merging into main, touching live payments or customer data, and changing the goal”
 - “Save”
-- “Let Iris go on with Payments v2?”
+- “Switch to Iris for Payments v2?”
 - “Iris starts from the goal, the Tasks and the decisions of the Project.”
-- “Let Iris go on”
+- “Switch to Iris”
 
 ### Script (default data and state-switched copy)
 
@@ -713,7 +713,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “包含，用负数标出”
 - “不包含，和现在一样”
 - “This takes longer than usual”
-- “The pages of Apple have not answered for 5 minutes. Iris can make the plan without them and mark what it could not check.”
+- “Apple’s pages have not answered for 5 minutes. Iris can make the plan without them and mark what it could not check.”
 - “Plan without them”
 - “Reading acme/pay”
 - “Iris cannot open acme/pay”
@@ -758,7 +758,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Start”
 - “Mac mini is offline”
 - “Sentry on-call goes on by itself when it is back. Mei and Leen go on now, and you can still review.”
-- “Let Iris go on instead…”
+- “Switch to Iris…”
 - “Start with this plan?”
 - “Iris starts two Tasks now and the others when they can start.”
 - “It works on staging, but Apple has not confirmed the merchant ID. Switched on now, it can fail for customers. Iris would keep the old path.”
@@ -777,6 +777,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “导出对账单时保留已退款的结算，并用负数标出，同时写清楚退款到账的日期和原来的订单号”
 - “正在补充跨月退款的测试”
 - “Safari 上点不动的付款按钮”
+- “旧订单的退款也写进新账本”
 - “欧洲的银行卡付款不用跳转两次”
 - “把 3-D Secure 的错误显示在卡号旁边”
 - “Open Tasks”
@@ -830,23 +831,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pause Iris here”
 - “Open Iris”
 - “M5.500 10.500l5-5M6.500 5.500h4v4”
-- “Added acme/ledger”
-- “Mei, 1d”
-- “Moved the target from January 9 to January 16”
+- “Added the outcome “Safari and Apple Pay work as well as Chrome””
 - “You, Dec 18”
-- “Added the outcome “European cards pass 3-D Secure without a second redirect””
+- “Moved the target from January 9 to January 16”
 - “Mei, Dec 14”
+- “Added the outcome “European cards pass 3-D Secure without a second redirect””
 - “Decided: Refunds and disputes stay on the old ledger for now”
 - “Leen, Dec 14”
-- “Gave the lead to zio-314”
-- “Took back “Apple Pay moves first””
+- “Added acme/ledger”
 - “You, Dec 9”
-- “Changed the name from Payments rewrite”
+- “Took back “Apple Pay moves first””
+- “Gave the lead to zio-314”
+- “Leen, Dec 8”
+- “Gave the lead to Leen”
 - “You, Dec 2”
+- “Changed the name from Payments rewrite”
 - “Decided: Write to the ledger only through its client”
 - “You, Nov 28”
 - “Started the Project”
-- “Unpin from sidebar”
+- “Unpin”
 - “Pin to sidebar”
 - “所有银行卡收款改走新账本，同一笔付款不会记两次。商户当天收到货款，旧的结算页面在 1 月 16 日关闭。”
 - “All card payments move to the new ledger, so no payment is booked twice and European cards are paid without leaving the page. The old checkout is switched off”
@@ -865,7 +868,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “two of these stand in your brief, the third I read from the Tasks. All 14 Tasks have a place, and none was changed.”
 - “the card form you have can be used again. Only reading the card is new. I left offline payments out, as you said.”
 - “I took over from Iris, and its work goes on. One thing is still open, so I ask you.”
-- “This is how it was at 9:12. What Iris and the others did since then shows when you are back online.”
+- “This is how it was at 9:12. Iris goes on here. What the others did since then shows when you are back online.”
 - “the Safari pay click is fixed. I went on with saved cards.”
 - “Read”
 - “Reading”
@@ -904,10 +907,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Apple Pay stays on the old path until January 16”
 - “You,”
 - “not sent yet”
-- “Apple Pay stayed on the old path until Apple confirmed”
 - “You, Dec 23”
 - “Refunds and disputes stay on the old ledger for now”
-- “From your brief”
+- “Suggested, from your brief”
 - “Write to the ledger only through its client”
 - “zio-314, Nov 28”
 - “Checkout runbook”
@@ -944,7 +946,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris asks you what is still open.”
 - “Stays ready for your review.”
 - “Your conversation with Sentry on-call”
-- “Stays here. Iris reads it when Mac mini is back.”
+- “Stays on Mac mini. Iris gets a summary when it is back.”
 - “Cancel”
 - “M4 6.5h16v11H4zM4 10.5h16”
 - “商户即时到账”

@@ -56,9 +56,9 @@ A Bot does not have to remember to look again. Code starts a turn in the Project
 ### One approval for a range of work (P1)
 
 - **The first turn only reads.** The Bot looks at the goal, the repositories and the Tasks that exist, asks what it has to know and shows a plan. It creates nothing before `Start`.
-- **A Project from before this is sorted the same way.** The Bot reads the brief and the Tasks and suggests outcomes. `Only sort them` stores the outcomes and where each Task belongs; `Start` does that and approves a range as well. No Task changes its status or its Assignee, and the brief stays as people wrote it, among the earlier versions.
+- **A Project from before this is sorted the same way.** The Bot reads the brief and the Tasks and suggests outcomes. `Only sort them` stores the outcomes, the decisions that the brief holds and where each Task belongs; `Start` does that and approves a range as well. No Task changes its status or its Assignee, and the brief stays as people wrote it, among the earlier versions.
 - **`Start` approves a range:** the goal, the repositories and how many agents at once. In it the Bot adds, splits and starts Tasks without asking. Outside of it, it asks. A Guardrail is a person's as before, and every result is accepted by a person.
-- **The range is the approval of one person for one Project.** They change it under `What Iris may do...`. Less than before stops no agent at work and holds for what starts next.
+- **The range is the approval of one person for one Project.** They change it under `What Iris may do...`, where they can also have it ask before it adds or starts a Task. One computer runs three agents at most (ADR-0104), whatever the range says. Less than before stops no agent at work and holds for what starts next.
 - **The Bot assigns Tasks to itself only.** For a member it suggests, and they take the Task. When several members have a Bot on a Project, only the one of the Project lead proposes a plan for the whole of it.
 - **It starts nothing new while results pile up,** by the limit of ADR-0118.
 

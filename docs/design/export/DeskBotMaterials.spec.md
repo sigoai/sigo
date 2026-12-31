@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:dde8fa8331ff2016`
+- Source hash: `sha256:ec3e6e630dfac2eb`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / about / aboutNew / aboutWaits / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
+| `view` | enum | tasks / tasksProjects / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / about / aboutNew / aboutWaits / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -24,6 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | view=tasks / tasksEmpty | web | partial | 0 |
+| view=tasksProjects | web | not-started | 0 |
 | view=rules / memory | web | implemented | 1 |
 | view=skill / skillOfficial / skillUntrusted | web | implemented | 4 |
 | view=import / importError | web | implemented | 1 |
@@ -50,6 +51,8 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=tasks | light | `DeskBotMaterials/view-tasks.light.png` |
 | view=tasksEmpty | dark | `DeskBotMaterials/view-tasksEmpty.dark.png` |
 | view=tasksEmpty | light | `DeskBotMaterials/view-tasksEmpty.light.png` |
+| view=tasksProjects | dark | `DeskBotMaterials/view-tasksProjects.dark.png` |
+| view=tasksProjects | light | `DeskBotMaterials/view-tasksProjects.light.png` |
 | view=rules | dark | `DeskBotMaterials/view-rules.dark.png` |
 | view=rules | light | `DeskBotMaterials/view-rules.light.png` |
 | view=memory | dark | `DeskBotMaterials/view-memory.dark.png` |
@@ -154,7 +157,7 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -231,6 +234,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{m.sub}}` “{{m.sub}}”
         - each `{{g.rows}}` as `r`
           - if `{{r.lead}}`
+            - if `{{r.tile}}`
+              - svg
             - if `{{r.who}}`
               - component **MarkIcon**
             - if `{{r.next}}`
@@ -475,6 +480,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click”
 - “Show the end date of coupons”
 - “Show all 12”
+- “Projects”
+- “Payments v2”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “Fix Safari pay click waits for your review”
+- “Instant payouts”
+- “M9 1.750L4 9h4l-1 5.250L12 7H8z”
+- “Claude Code is checking the payout export”
+- “Show all 11”
 - “Where it runs”
 - “Computer”
 - “MacBook Pro”

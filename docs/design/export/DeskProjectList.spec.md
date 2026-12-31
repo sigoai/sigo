@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:db06944cac8edcb5`
+- Source hash: `sha256:b71b261fb4d58edd`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -167,7 +167,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Instant payouts”
 - “Needs you”
 - “Working”
-- “Unpin from sidebar”
+- “Unpin”
 - “Pin to sidebar”
 - “Open”
 - “M7 17L17 7M8 7h9v9”

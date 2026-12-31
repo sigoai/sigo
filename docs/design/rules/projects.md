@@ -16,19 +16,20 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 | R2  | From top to bottom: the name, at most two sentences on what it is and what it is good for, one quiet line on what is new, the outcomes, and the card at the bottom. `About` holds what does not change from day to day.                             |
 | R3  | **An outcome is a sentence that is true or not**, never a phase or a topic. Under it stand its open Tasks; finished ones are a number. One that is met shows what proves it.                                                                        |
 | R4  | With more than five open Tasks under an outcome, those that only wait fold into one line, `9 more wait`. What needs this person or is at work never folds.                                                                                          |
-| R5  | **The card at the bottom is the only place that asks**, one thing at a time, and the message field is in it. While a Review is open beside the page the card asks nothing.                                                                          |
+| R5  | **The card at the bottom is the only place that asks**, one thing at a time, and the message field is in it. While a terminal or a Review is open beside the page the card asks nothing, and its field speaks about what is open.                   |
 | R6  | A Task opens beside the page: its terminal, or its Review. The page stays, so the outcome that it serves stays in sight.                                                                                                                            |
 | R7  | The line on what is new speaks for the Bot of this person and has its face. Without a Bot, and for a Guest, it has no face and is put together from the record. It goes when it was read.                                                           |
 
 ### Who sees what
 
-| No. | Rule                                                                                                                                                   |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| R8  | **A red dot is only for what this person can answer.** What waits for somebody else says for whom, `Waits for Leen’s review`, and never what is asked. |
-| R9  | A conversation, a terminal and a diff are their owner's. The conversation says `Only you see it`.                                                      |
-| R10 | The first message to a Bot names it for this person in this Project, and a notice says so with `Undo`. It approves no work.                            |
-| R11 | When an answer becomes a decision of a Project that somebody else leads, the question says so before it is given.                                      |
-| R12 | A Guest has no Bot, no conversation, no `+` and no card, except for a Review that names them.                                                          |
+| No. | Rule                                                                                                                                                                                                    |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R8  | **A red dot is only for what this person can answer.** What waits for somebody else says for whom, `Waits for Leen’s review`, and never what is asked.                                                  |
+| R9  | A conversation, a terminal and a diff are their owner's. The conversation says `Only you see it`.                                                                                                       |
+| R10 | The first message to a Bot names it for this person in this Project, and a notice says so with `Undo`. It approves no work.                                                                             |
+| R11 | When an answer becomes a decision of a Project that somebody else leads, the question says so before it is given.                                                                                       |
+| R12 | A Guest has no Bot, no conversation, no `+` and no card, except for a Review that names them.                                                                                                           |
+| R25 | **On the page of a Bot its Projects are the first group of the tab `Tasks`,** and only while there is one. A row says the one thing that matters now. The Tasks of a Project are not repeated below it. |
 
 ### A narrow window and large text
 
@@ -36,7 +37,7 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 | --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | R13 | `About` stands beside the page while the page keeps 720px, the conversation while it keeps 480px. Otherwise they lie over it, below its title row (rule [M15](./main-window.md)). A terminal and a Review are 560px everywhere, so no terminal changes its size. |
 | R14 | A conversation that lies over the page has the message field itself, because the card is under the veil.                                                                                                                                                         |
-| R15 | The name of a Project and an outcome wrap and are never cut. In a row the name of the Task is cut before what is said of it.                                                                                                                                     |
+| R15 | The name of a Project and an outcome wrap and are never cut. In a row the name of the Task is cut before what is said of it. Beside a terminal or a Review a row says how it stands only when it needs this person, because a red dot alone says too little.     |
 
 ### The keyboard
 
@@ -70,8 +71,9 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 
 ## Boards that show it
 
-`DeskProjectHome` · `DeskProjectList` (`moving`, `rowMenu`) · `DeskBotChat` (`projectAsked`, panel `projects`) · `DeskSidebarMenus` · `DeskShell` (`projects`)
+`DeskProjectHome` · `DeskProjectList` (`moving`, `rowMenu`) · `DeskBotChat` (`projectAsked`, panel `tasksProjects`) · `DeskBotMaterials` (`tasksProjects`) · `DeskSidebarMenus` · `DeskShell` (`projects`)
 
 ## Not settled
 
+- The page of a Project that is finished, paused or canceled; a Project without a Bot after `Create Project`; who says that an outcome is met; and a Task that belongs to no outcome ([0258](../decisions/0258-a-project-is-a-page-that-moves-forward.md)).
 - Japanese and Korean names, and rare Chinese characters. The renderer has a font for the common Chinese ones only.
