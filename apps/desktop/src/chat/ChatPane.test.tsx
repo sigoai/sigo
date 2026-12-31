@@ -503,7 +503,9 @@ test("a file the agent names opens with a press, and its menu has what this comp
   const { app, done } = await openChat([{ rows: [reply("a1", named)] }], {
     openInFinder: () => refusal,
   });
-  const file = "text:src/menus.ts:42";
+  // The room around code is part of what a press finds, so these are patterns.
+  const file = "text:/^\\W*src.menus.ts:42\\W*$/";
+  const folder = "text:/^\\W*~.notes\\W*$/";
   const labels = () => app.menu()?.flatMap(({ label }) => (label ? [label] : []));
   await app.press(file);
   await app.waitFor("Opened /Users/ada/code/sigo/src/menus.ts");
@@ -513,7 +515,7 @@ test("a file the agent names opens with a press, and its menu has what this comp
   await app.chooseMenuItem("Open in default app");
   await app.rightClick(file);
   await app.chooseMenuItem("Reveal in Finder");
-  await app.press("text:~/notes");
+  await app.press(folder);
   expect(app.shows("Opened /Users/ada/notes")).toBe(false);
   expect(done().map(([name]) => name)).toEqual([
     "openExternally",
@@ -522,7 +524,7 @@ test("a file the agent names opens with a press, and its menu has what this comp
   ]);
 
   refusal = "not_directory";
-  await app.press("text:~/notes");
+  await app.press(folder);
   await app.waitFor("Opened /Users/ada/notes");
 
   await app.press("Switch computer");
@@ -535,7 +537,7 @@ test("a web page and an address the agent names open outside, also in the look o
     "Read [the guide](https://sigo.sh/guide), open `http://localhost:5173` or ask [Ada](mailto:ada@sigo.sh).";
   const { app, done } = await openChat([{ rows: [reply("a1", text)] }]);
   await app.press("the guide");
-  await app.press("text:http://localhost:5173");
+  await app.press("text:/^\\W*http:..localhost:5173\\W*$/");
   await app.press("Ada");
   expect(done()).toEqual([
     ["openUrl", "https://sigo.sh/guide"],
@@ -544,4 +546,17 @@ test("a web page and an address the agent names open outside, also in the look o
   ]);
   await app.rightClick("the guide");
   expect(app.menu()?.map(({ label }) => label)).toEqual(["Open Link", "Copy Link"]);
+});
+
+test("Copy in a code block says Copied, and only the one that was pressed", async () => {
+  const text = "One:\n\n```sh\npnpm check\n```\n\nTwo:\n\n```sh\npnpm test\n```";
+  const { app } = await openChat([{ rows: [reply("a1", text)] }]);
+  const words = () => app.texts().filter((shown) => /^Cop(?:y|ied)$/.test(shown));
+  await app.waitUntil(() => words().length === 2);
+  await app.hover("text:Copy >> nth=0");
+  await app.press("Copy code >> nth=0");
+  await app.waitUntil(() => words().includes("Copied"));
+  expect(words()).toEqual(["Copied", "Copy"]);
+  await app.wait(2000);
+  expect(words()).toEqual(["Copy", "Copy"]);
 });

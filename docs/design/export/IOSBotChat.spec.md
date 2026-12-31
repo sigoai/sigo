@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:4ad46024362865e1`
+- Source hash: `sha256:e07709b254ba19d0`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -654,7 +654,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{m.via}}`
         - p “{{m.via}}”
       - if `{{m.iris}}`
-        - p “{{m.iris}}”
+        - p
+          - “{{m.iris}}”
+          - if `{{m.code}}`
+            - code “{{m.code}}”
+            - “{{m.rest}}”
+      - if `{{m.snippet}}`
+        - “{{m.before}}”
+        - “ts”
+        - button type=“button” “Copy”
+        - pre “{{m.snippet}}”
       - if `{{m.block}}`
         - component **BotBlocks**
       - if `{{m.card}}`
@@ -893,6 +902,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Seen”
+- “ts”
+- “Copy”
 - “Loading”
 - “Bots and Tasks”
 - “Add”
@@ -965,6 +976,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “One of these needs a moment from you. The rest goes on by itself.”
 - “Update Vite to 7.2, please.”
 - “Adding the index”
+- “I found it in”
+- “. Safari holds the click back until the payment window is ready.”
 - “Planning the next step”
 - “People can’t pay in Safari. And two coupons should work together.”
 - “These are separate, so two agents are on it.”

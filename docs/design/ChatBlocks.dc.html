@@ -36,6 +36,9 @@ body{margin:0}
       <sc-for list="{{rows}}" as="r" hint-placeholder-count="3"><div role="row" style="{{r.style}}"><sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3"><span role="{{r.role}}">{{c}}</span></sc-for></div></sc-for>
     </div>
     <blockquote style="{{s.quote}}">Undo and redo keep ⌘Z and ⇧⌘Z in every app.</blockquote>
+    <!-- A divider is a hairline with the same 16px around it as every block. Keys look like code -->
+    <hr style="{{s.rule}}">
+    <p style="{{s.p}}">Try it: <kbd style="{{s.code}}">⌘</kbd> <kbd style="{{s.code}}">D</kbd> splits the window.</p>
   </sc-if>
 
   <!-- A file the agent names opens with a click, in the peek of Files. A right click has the menu of a file in Files, as far as it helps here (decision 0247). Other code stays plain -->
@@ -153,12 +156,13 @@ class Component extends DCLogic {
         root: 'min-height: 100vh; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; gap: 16px; background: var(--surface-pane); color: var(--fg); font-family: var(--font-sans); font-size: 15px; line-height: 24px; -webkit-font-smoothing: antialiased;',
         p: 'margin: 0; text-wrap: pretty;', h: 'margin: 6px 0 -8px; font-size: 15px; line-height: 24px; font-weight: 600;', ul: 'margin: 0; padding-left: 20px;',
         bubble, mine: 'align-self: flex-end; max-width: 78%; ' + bubble,
-        code: 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px;',
-        path: 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px; color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; overflow-wrap: anywhere;',
+        code: 'padding: 2px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px;',
+        path: 'padding: 2px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px; color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px; overflow-wrap: anywhere;',
         menu: 'align-self: flex-start; margin: -8px 0 0 100px; width: 208px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px; line-height: 18px;',
         link: 'color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px;',
         pre: 'position: relative; padding: 12px 14px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 13px; line-height: 20px;',
         copy: 'position: absolute; top: 8px; right: 8px; height: 28px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-subtle); font-family: var(--font-sans); font-size: 12px; line-height: 16px;',
+        rule: 'width: 100%; height: 0; margin: 0; border: 0; border-top: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);',
         // Quoted text stands in, in the quieter color; no bar at its side
         quote: 'margin: 0; padding-left: 20px; color: var(--fg-muted); font-style: italic;',
         output: 'margin: 0; padding: 12px 14px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 19px; white-space: pre-wrap;',

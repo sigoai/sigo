@@ -223,7 +223,7 @@ class Component extends DCLogic {
         root: 'height: ' + (bare ? '100%' : '100vh') + '; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-pane)') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased;',
         // The list stands at its end, where a conversation is read; loading earlier messages is the one state at the top
         list: 'flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: ' + (state === 'older' ? 'column' : 'column-reverse') + ';',
-        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 20px 20px ' + (state === 'newMessages' ? 56 : 24) + 'px; display: flex; flex-direction: column; gap: 16px; font-size: ' + size + 'px; line-height: ' + line + 'px;',
+        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 20px 20px ' + (state === 'newMessages' ? 56 : 40) + 'px; display: flex; flex-direction: column; gap: 16px; font-size: ' + size + 'px; line-height: ' + line + 'px;',
         center: 'align-self: center; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
         bubble: 'padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
         mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',

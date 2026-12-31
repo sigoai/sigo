@@ -194,7 +194,9 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
         .queryAll((node) => node.type === "ScrollView" && node.props.horizontal)
         .map((node) => node.props.accessibilityLabel),
     ).toEqual(["Table", "Code"]);
-    expect(textOf(message)).not.toContain("example.invalid");
+    // A picture and an HTML tag are words here: nothing is loaded.
+    expect(message.queryAll((node) => node.props.source !== undefined)).toEqual([]);
+    expect(textOf(message)).toContain("No fetch <img src=");
     act(() => root.unmount());
   });
 

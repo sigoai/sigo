@@ -12,7 +12,7 @@ export function ChatSkeleton() {
       role="status"
       aria-busy="true"
       aria-label="Loading the conversation"
-      className="mx-auto box-border flex min-h-0 w-full max-w-180 flex-1 flex-col justify-end gap-5.5 px-5 pt-5 pb-6"
+      className="mx-auto box-border flex min-h-0 w-full max-w-180 flex-1 flex-col justify-end gap-5.5 px-5 pt-5 pb-10"
     >
       <span className="h-10.5 w-[46%] self-end rounded-bubble bg-fill-faint" />
       <span className="flex flex-col gap-3">

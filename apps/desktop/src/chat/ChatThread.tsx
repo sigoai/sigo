@@ -70,7 +70,8 @@ export function ChatThread(props: ChatThreadProps) {
         maintainVisibleContentPosition={{ autoscrollToBottomThreshold: FOLLOW_SLACK }}
         onLoadMoreAtStart={loadOlder}
         onScroll={follow.onScroll}
-        contentStyle={{ paddingTop: 20, paddingBottom: 8 }}
+        // With the 16 under every row: 40 between the last message and the message field.
+        contentStyle={{ paddingTop: 20, paddingBottom: 24 }}
         style={{ flex: 1 }}
         header={() =>
           loadingOlder() ? (

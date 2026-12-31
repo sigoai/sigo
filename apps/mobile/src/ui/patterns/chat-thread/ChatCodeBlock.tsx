@@ -53,9 +53,11 @@ function renderTokens(tokens: readonly (string | Token)[]): ReactNode {
 export function ChatCodeBlock({
   text,
   language,
+  ground,
 }: {
   readonly text: string;
   readonly language?: string | undefined;
+  readonly ground: string;
 }) {
   const [copy, setCopy] = useState<{ readonly text: string; readonly label: string }>();
   const grammarName = language ? LANGUAGES[language.toLowerCase()] : undefined;
@@ -64,7 +66,7 @@ export function ChatCodeBlock({
   const content =
     grammar && text.length < 16000 ? renderTokens(Prism.tokenize(text, grammar)) : text;
   return (
-    <View className="overflow-hidden rounded-[20px] bg-surface-card-plain">
+    <View className={`overflow-hidden rounded-[20px] ${ground}`}>
       <View className="h-[44px] flex-row items-center justify-between gap-[8px] pl-[16px] pr-[6px]">
         <Text numberOfLines={1} className="flex-1 text-label text-fg-muted">
           {language ?? ""}
@@ -88,6 +90,8 @@ export function ChatCodeBlock({
       <ScrollView
         horizontal
         accessibilityLabel="Code"
+        // In a bubble as wide as its words, a scroll view that may grow takes all the height.
+        className="grow-0"
         contentContainerClassName="px-[16px] pb-[14px]"
       >
         <Text selectable className="font-mono text-[14px] leading-[21px] text-fg">

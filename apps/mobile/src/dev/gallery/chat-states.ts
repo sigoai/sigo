@@ -225,7 +225,7 @@ export const CHAT_BLOCK_ROWS: readonly ChatRow[] = [
         text: [
           "### Settled state",
           "",
-          "The card keeps the question and says where it was answered:",
+          "The card in `settled-card.tsx` keeps the question and says where it was answered:",
           "",
           "```tsx",
           'if (settled) return <Settled by="iPhone" at={answeredAt} />;',
@@ -235,7 +235,7 @@ export const CHAT_BLOCK_ROWS: readonly ChatRow[] = [
           "| State | Title | Body |",
           "| --- | --- | --- |",
           "| Waiting | The question | Options |",
-          "| Answered | Answered on iPhone | The choice |",
+          "| `settled` | Answered on iPhone | The choice |",
         ].join("\n"),
       },
     },

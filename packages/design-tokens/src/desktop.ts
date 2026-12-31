@@ -53,6 +53,18 @@ const SHADCN_ROLE_ALIASES: Readonly<Record<string, string>> = {
   "sidebar-ring": "var(--line-focus)",
 };
 
+/** NSH colors code by its own role names; these two make code in a reply look as on the web. */
+const CODE_ROLE_ALIASES: Readonly<Record<string, string>> = {
+  "syntax-title": "var(--syntax-function)",
+  "syntax-attribute": "var(--syntax-variable)",
+};
+
+/**
+ * NSH sets Chinese wider when PingFang is named: it then loses the spacing macOS gives its own fallback, which is the
+ * one browsers use.
+ */
+const DESKTOP_FONT_SANS = FONT_SANS.replace('"PingFang SC", ', "");
+
 function colorVars(mode: Mode): Record<string, string> {
   const vars: Record<string, string> = {};
   for (const [name, token] of Object.entries(
@@ -61,7 +73,7 @@ function colorVars(mode: Mode): Record<string, string> {
     const value = resolveTokenValue(token.values[mode]);
     if (value !== undefined) vars[name] = value;
   }
-  for (const [alias, ref] of Object.entries(SHADCN_ROLE_ALIASES)) {
+  for (const [alias, ref] of Object.entries({ ...SHADCN_ROLE_ALIASES, ...CODE_ROLE_ALIASES })) {
     vars[alias] = ref;
   }
   return vars;
@@ -75,7 +87,7 @@ function themeVars(): Record<string, string> {
     vars[`radius-${name}`] = `${px}px`;
   }
   vars["radius-capsule"] = CAPSULE_RADIUS;
-  vars["font-sans"] = FONT_SANS;
+  vars["font-sans"] = DESKTOP_FONT_SANS;
   vars["font-mono"] = FONT_MONO;
   for (const [step, metrics] of Object.entries(WEB_TYPE_RAMP)) {
     vars[`text-${step}`] = `${metrics.size}px`;

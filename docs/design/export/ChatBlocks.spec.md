@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:c8b1607dc926ec67`
+- Source hash: `sha256:f074bc16726d7ffb`
 - Page title: Component · Chat blocks
 - Group: Shared components
 - Preview size: 640 × 680
@@ -90,6 +90,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - each `{{r.cells}}` as `c`
           - span role=“{{r.role}}” “{{c}}”
   - “Undo and redo keep ⌘Z and ⇧⌘Z in every app.”
+  - p
+    - “Try it:”
+    - kbd “⌘”
+    - kbd “D”
+    - “splits the window.”
 - if `{{files}}`
   - “Where is the list of shortcuts?”
   - p
@@ -175,6 +180,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy”
 - “Shortcuts”
 - “Undo and redo keep ⌘Z and ⇧⌘Z in every app.”
+- “Try it:”
+- “⌘”
+- “D”
+- “splits the window.”
 - “Where is the list of shortcuts?”
 - “The list is in”
 - “/Users/demo/code/sigo/docs/terminal/shortcuts-by-platform.md”

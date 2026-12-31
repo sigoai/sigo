@@ -80,8 +80,6 @@
     "expo-task-manager": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "mdast-util-from-markdown": "2.1.0",
-    "mdast-util-gfm-table": "2.0.1",
-    "micromark-extension-gfm-table": "2.1.2",
     "nativewind": "~4.2.5",
     "prismjs": "1.30.0",
     "react": "19.3.0",
@@ -111,6 +109,8 @@
     "@types/react": "~19.3.0",
     "babel-plugin-react-compiler": "^1.0.0",
     "babel-preset-expo": "58.0.20",
+    "mdast-util-gfm-table": "2.0.1",
+    "micromark-extension-gfm-table": "2.1.2",
     "sf-symbols-typescript": "^2.2.0",
     "test-renderer": "1.1.0",
     "vitest": "5.1.1"

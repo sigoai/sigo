@@ -1,7 +1,9 @@
 import { completeStreamingMarkdown } from "@sigo/streaming-render";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Streamdown,
+  defaultRehypePlugins,
+  defaultRemarkPlugins,
   parseMarkdownIntoBlocks,
   type Components,
   type ExtraProps,
@@ -12,11 +14,64 @@ import { thinScrollPointer } from "../lib/thin-scroll.ts";
 import { cn } from "../lib/utils.ts";
 import { ReplyCodeBlock } from "./markdown-pre.tsx";
 import { rehypeHonestLinks, safeUrl } from "./reply-links.ts";
+import { remarkPlainText } from "./reply-plain-text.ts";
 
-const REHYPE_PLUGINS: NonNullable<StreamdownProps["rehypePlugins"]> = [rehypeHonestLinks];
+type RehypePlugins = NonNullable<StreamdownProps["rehypePlugins"]>;
+
+// One set for every reply: Streamdown renders all of a reply again when any of these is a new object.
+const REMARK_PLUGINS: NonNullable<StreamdownProps["remarkPlugins"]> = [
+  ...Object.values(defaultRemarkPlugins),
+  remarkPlainText,
+];
+const REHYPE_PLUGINS: RehypePlugins = [rehypeHonestLinks];
+/** Streamdown's own way with HTML: read it, then keep only what is on its list of safe tags. */
+const HTML_PLUGINS: RehypePlugins = [
+  ...readHtml(defaultRehypePlugins["raw"], defaultRehypePlugins["sanitize"]),
+  rehypeHonestLinks,
+];
+/** Reading HTML costs time, so only a reply with a tag does it. */
+const HTML_TAG = /<\/?[a-z][^>]*>/i;
+/** `$$ … $$`, or `$…$` that is not a price or a shell variable. */
+const FORMULA = /\$\$|(?<![\\$\w])\$(?!\s)[^$\n]*[^\s$\\]\$(?![\d\w$])/;
 const REHYPE_OPTIONS = { allowDangerousHtml: false };
 const LINK_SAFETY = { enabled: false };
 const HIDDEN_ELEMENTS = ["img"];
+
+/** The list of safe tags lacks three that `reply-plain-text.ts` lets through. Never reads HTML without the list. */
+function readHtml(
+  raw: RehypePlugins[number] | undefined,
+  sanitize: RehypePlugins[number] | undefined,
+): RehypePlugins {
+  if (!raw || !Array.isArray(sanitize)) return [];
+  const [plugin, schema] = sanitize as [never, { tagNames?: string[] }];
+  const tagNames = [...(schema.tagNames ?? []), "mark", "small", "u"];
+  return [raw, [plugin, { ...schema, tagNames }] as RehypePlugins[number]];
+}
+
+type MathPlugins = NonNullable<StreamdownProps["plugins"]>;
+let mathPlugins: MathPlugins | undefined;
+
+/** The formula plugin, once a reply with a formula has brought it. */
+function useMath(text: string): MathPlugins | undefined {
+  const wanted = FORMULA.test(text);
+  const [, setLoaded] = useState(mathPlugins !== undefined);
+  useEffect(() => {
+    if (!wanted || mathPlugins) return;
+    let isShown = true;
+    import("./reply-math.ts").then(
+      ({ math }) => {
+        mathPlugins ??= { math };
+        if (isShown) setLoaded(true);
+      },
+      // Without KaTeX a formula reads as it was written; the next reply with one tries again.
+      () => {},
+    );
+    return () => {
+      isShown = false;
+    };
+  }, [wanted]);
+  return wanted ? mathPlugins : undefined;
+}
 
 function safeLink(url: string, key: string, node: Readonly<{ tagName: string }>) {
   if (key !== "href" || node.tagName !== "a") return null;
@@ -62,6 +117,12 @@ const REPLY_CLASS = [
   "[&_table]:m-0 [&_table]:table-auto [&_table]:text-body-lg [&_:is(td,th)]:border-0 [&_:is(td,th)]:pl-0 [&_:is(td,th)]:pr-4 [&_td]:py-2",
   "[&_th]:bg-transparent [&_th]:pt-0 [&_th]:pb-2 [&_th]:text-body [&_th]:font-medium [&_th]:text-fg-muted",
   "[&_tr]:border-t-[0.5px] [&_tr]:border-line [&_thead_tr]:border-t-0",
+  "[&_hr]:h-0 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-solid [&_hr]:border-fg/15",
+  "[&_kbd]:rounded-inner [&_kbd]:bg-fill-regular [&_kbd]:px-1.5 [&_kbd]:py-0.5 [&_kbd]:font-mono [&_kbd]:text-body",
+  "[&_mark]:rounded-inner [&_mark]:bg-accent-dim [&_mark]:px-0.5 [&_mark]:text-inherit",
+  "[&_summary]:cursor-pointer [&_details[open]]:space-y-4",
+  // oxlint-disable-next-line sigo/web-text-size -- relative to the text around it: KaTeX letters are smaller than Inter
+  "[&_.katex]:text-[1.05em]! [&_.katex-display]:m-0!",
   "[&_blockquote]:pl-5 [&_blockquote]:text-fg-muted [&_blockquote]:italic",
 ].join(" ");
 
@@ -115,17 +176,21 @@ export function ReplyMarkdown({
   /** Another size and color for the same text. */
   className?: string;
 }) {
+  const plugins = useMath(text);
+  const hasHtml = HTML_TAG.test(text);
   return (
     <Streamdown
+      {...(plugins ? { plugins } : {})}
+      {...(plugins || hasHtml ? { remarkPlugins: REMARK_PLUGINS } : {})}
       className={cn(REPLY_CLASS, className)}
       mode={live ? "streaming" : "static"}
       parseIncompleteMarkdown={false}
       parseMarkdownIntoBlocksFn={splitLiveMarkdown}
       components={COMPONENTS}
-      skipHtml
+      skipHtml={!hasHtml}
       disallowedElements={HIDDEN_ELEMENTS}
-      rehypePlugins={REHYPE_PLUGINS}
-      remarkRehypeOptions={REHYPE_OPTIONS}
+      rehypePlugins={hasHtml ? HTML_PLUGINS : REHYPE_PLUGINS}
+      {...(hasHtml ? {} : { remarkRehypeOptions: REHYPE_OPTIONS })}
       urlTransform={safeLink}
       linkSafety={LINK_SAFETY}
       controls={false}

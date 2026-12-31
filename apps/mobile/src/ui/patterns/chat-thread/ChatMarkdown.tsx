@@ -1,41 +1,37 @@
-// What an agent and a Bot write, at phone size: Chat as on the IOSChat board, the Bot chat in its own smaller type.
+// What an agent or a Bot wrote, at phone size (IOSChat, IOSBotChat). Both read the same; a Bot's stands in a bubble.
 // Code blocks and tables scroll sideways instead of wrapping.
-import { completeStreamingMarkdown } from "@sigo/streaming-render";
 import { memo, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 
 import { openLink } from "../../../platform/open-link.ts";
-import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
+import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
+import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
-import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
+import { updateChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
 import { useChatLook } from "./useChatLook.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
-  code: "rounded-sm bg-fill-regular font-mono text-[15px]",
+  code: "bg-fill-strong font-mono text-[15px]",
   bold: "font-semibold",
   em: "italic",
   link: "text-accent underline",
 };
-const BOT_CODE = "rounded-sm bg-fill-key font-mono text-keycap text-accent";
+/** Text inside text has no padding: a small space that does not break stands at both ends of code. */
+const CODE_EDGE = <Text className="text-[8px]">{"\u00a0"}</Text>;
 
-function Inlines({
-  inlines,
-  bot = false,
-}: {
-  readonly inlines: readonly ChatInline[];
-  readonly bot?: boolean;
-}) {
+function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
   return inlines.map((inline, index) =>
-    inline.kind === "text" ? (
+    inline.kind === "text" && !inline.struck ? (
       inline.text
     ) : (
       <Text
         // oxlint-disable-next-line react/no-array-index-key -- inlines of one block are parsed in source order
         key={index}
         className={[
-          bot && inline.kind === "code" ? BOT_CODE : INLINE_CLASS[inline.kind],
+          inline.kind !== "text" && INLINE_CLASS[inline.kind],
           inline.bold && "font-semibold",
           inline.italic && "italic",
+          inline.struck && "line-through",
         ]
           .filter(Boolean)
           .join(" ")}
@@ -44,42 +40,43 @@ function Inlines({
           onPress: () => void openLink(inline.href ?? ""),
         })}
       >
+        {inline.kind === "code" && CODE_EDGE}
         {inline.text}
+        {inline.kind === "code" && CODE_EDGE}
       </Text>
     ),
   );
 }
 
-function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot?: boolean }) {
+function Block({ block, bubble }: { readonly block: ChatBlock; readonly bubble: boolean }) {
   const look = useChatLook();
-  const reading = bot ? "text-callout leading-[23px]" : look.reading;
+  const { reading } = look;
+  // What lies in a bubble has its color, so code and tables there take the page's.
+  const ground = bubble ? "bg-surface-canvas" : "bg-surface-card-plain";
   switch (block.kind) {
     case "heading":
       return (
-        <Text
-          accessibilityRole="header"
-          className={`text-fg ${bot ? "text-title font-semibold" : `text-title-lg ${look.strong}`}`}
-        >
-          <Inlines inlines={block.inlines} bot={bot} />
+        <Text accessibilityRole="header" className={`text-title-lg text-fg ${look.strong}`}>
+          <Inlines inlines={block.inlines} />
         </Text>
       );
     case "paragraph":
       return (
-        <Text selectable={!bot} className={`text-fg ${reading}`}>
-          <Inlines inlines={block.inlines} bot={bot} />
+        <Text selectable={!bubble} className={`text-fg ${reading}`}>
+          <Inlines inlines={block.inlines} />
         </Text>
       );
     case "quote":
       return (
         <View className="border-l-[2px] border-line pl-[10px]">
           <Text className={`text-fg-muted ${reading}`}>
-            <Inlines inlines={block.inlines} bot={bot} />
+            <Inlines inlines={block.inlines} />
           </Text>
         </View>
       );
     case "list":
       return (
-        <View className={bot ? "gap-[4px]" : "gap-[2px]"}>
+        <View className="gap-[2px]">
           {block.items.map((item, index) => (
             <View
               // oxlint-disable-next-line react/no-array-index-key -- items of one list are parsed in order and never reorder
@@ -87,37 +84,31 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
               className="flex-row gap-[8px]"
               style={{ paddingLeft: item.depth * 16 }}
             >
-              <Text className={`min-w-[14px] text-fg-muted ${reading}`}>{item.marker}</Text>
-              <Text selectable={!bot} className={`${bot ? "shrink" : "flex-1"} text-fg ${reading}`}>
-                <Inlines inlines={item.inlines} bot={bot} />
+              {item.checked === undefined ? (
+                <Text className={`min-w-[14px] text-fg-muted ${reading}`}>{item.marker}</Text>
+              ) : (
+                <TaskMark done={item.checked} />
+              )}
+              <Text
+                selectable={!bubble}
+                className={`${bubble ? "shrink" : "flex-1"} text-fg ${reading}`}
+              >
+                <Inlines inlines={item.inlines} />
               </Text>
             </View>
           ))}
         </View>
       );
     case "code":
-      if (!bot) return <ChatCodeBlock text={block.text} language={block.language} />;
-      return (
-        <View className="overflow-hidden rounded-[12px] border-[0.5px] border-line-hair bg-fill-faint">
-          <ScrollView
-            horizontal
-            // In a bubble as wide as its words, a scroll view that may grow takes all the height.
-            className="grow-0"
-            accessibilityLabel="Code"
-            contentContainerClassName="px-[12px] py-[8px]"
-          >
-            <Text className="font-mono text-label text-fg">{block.text}</Text>
-          </ScrollView>
-        </View>
-      );
+      return <ChatCodeBlock text={block.text} language={block.language} ground={ground} />;
     case "table":
-      if (bot) return <BotMarkdownTable block={block} />;
       return (
         <ScrollView
           horizontal
           accessibilityLabel="Table"
           showsHorizontalScrollIndicator={false}
-          className="rounded-[20px] bg-surface-card-plain"
+          // In a bubble as wide as its words, a scroll view that may grow takes all the height.
+          className={`grow-0 rounded-[20px] ${ground}`}
           contentContainerClassName="min-w-full"
         >
           <View className="flex-1">
@@ -146,110 +137,56 @@ function Block({ block, bot = false }: { readonly block: ChatBlock; readonly bot
   }
 }
 
-export function ChatMarkdown({ text }: { readonly text: string }) {
+function TaskMark({ done }: { readonly done: boolean }) {
+  const { fgOnPrimary } = useThemeColors();
   return (
-    <View className="gap-[14px]">
-      {parseChatMarkdown(text).map((block, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- a message's blocks are parsed in order; streaming only appends
-        <Block key={index} block={block} />
-      ))}
+    <View
+      accessible
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: done, disabled: true }}
+      accessibilityLabel={done ? "Done" : "Not done"}
+      className={`mt-[4px] h-[17px] w-[17px] items-center justify-center rounded-[5px] ${done ? "bg-fill-primary" : "border-[1.5px] border-fg-subtle"}`}
+    >
+      {done && <Icon name="checkmark" size={12} color={fgOnPrimary} />}
     </View>
   );
 }
 
-function BotMarkdownTable({ block }: { readonly block: Extract<ChatBlock, { kind: "table" }> }) {
-  return (
-    <ScrollView
-      horizontal
-      accessibilityLabel="Table"
-      className="grow-0 rounded-[10px] border-[0.5px] border-line-hair"
-    >
-      <View className="flex-row">
-        {block.header.map((header, column) => (
-          // oxlint-disable-next-line react/no-array-index-key -- cells keep their column position as rows arrive
-          <View key={column} className="min-w-[96px]">
-            <Text
-              style={{ textAlign: block.align?.[column] ?? "left" }}
-              className="bg-fill-faint px-[12px] py-[6px] text-keycap font-semibold text-fg"
-            >
-              <Inlines inlines={header} bot />
-            </Text>
-            {block.rows.map((row, index) => (
-              <Text
-                // oxlint-disable-next-line react/no-array-index-key -- streamed rows append in source order
-                key={index}
-                style={{ textAlign: block.align?.[column] ?? "left" }}
-                className="border-t-[0.5px] border-line-hair px-[12px] py-[6px] text-keycap text-fg-muted"
-              >
-                <Inlines inlines={row[column] ?? []} bot />
-              </Text>
-            ))}
-          </View>
-        ))}
-      </View>
-    </ScrollView>
-  );
-}
+const StableBlock = memo(Block);
 
-function updateBotMarkdown(
-  source: string,
-  streaming: boolean,
-  previous?: ReturnType<typeof parseBotMarkdownBlocks>,
-) {
-  // Leave room for lookahead, such as a table header followed by an arriving divider.
-  // A definition can resolve references in any earlier block, even inside a list or quote.
-  const hasDefinitions = source.includes("]:");
-  const stable = hasDefinitions ? [] : (previous?.slice(0, -2) ?? []);
-  const offset = hasDefinitions ? 0 : (previous?.at(-2)?.start ?? 0);
-  const tail = source.slice(offset);
-  const blocks = parseBotMarkdownBlocks(streaming ? completeStreamingMarkdown(tail) : tail);
-  return [
-    ...stable,
-    ...blocks.map((block, index) => {
-      const start = offset + block.start;
-      const old = previous?.[stable.length + index];
-      return old &&
-        old.start === start &&
-        old.source === block.source &&
-        (!hasDefinitions || JSON.stringify(old.block) === JSON.stringify(block.block))
-        ? old
-        : { block: block.block, source: block.source, start };
-    }),
-  ];
-}
-
-export function BotMarkdown({
+/** What an agent or a Bot wrote. `bubble` when it stands in a Bot's bubble. */
+export function ChatMarkdown({
   text,
   streaming = false,
+  bubble = false,
 }: {
   readonly text: string;
   readonly streaming?: boolean;
+  readonly bubble?: boolean;
 }) {
   const source = text.replace(/\r\n?/g, "\n");
   const [cached, setCached] = useState(() => ({
     source,
     streaming,
-    blocks: updateBotMarkdown(source, streaming),
+    pieces: updateChatMarkdown(source, streaming),
   }));
-  let { blocks } = cached;
+  let { pieces } = cached;
   if (source !== cached.source || streaming !== cached.streaming) {
-    blocks = updateBotMarkdown(
+    pieces = updateChatMarkdown(
       source,
       streaming,
-      streaming && source.startsWith(cached.source) ? cached.blocks : undefined,
+      streaming && source.startsWith(cached.source) ? cached.pieces : undefined,
     );
-    setCached({ source, streaming, blocks });
+    setCached({ source, streaming, pieces });
   }
   return (
-    <View className="gap-[10px]">
-      {blocks.map(({ block, start }) => (
-        <BotMarkdownBlock key={start} block={block} />
-      ))}
+    <View className={bubble ? "gap-[12px]" : "gap-[14px]"}>
+      {pieces.flatMap(({ start, blocks }) =>
+        blocks.map((block, index) => (
+          // oxlint-disable-next-line react/no-array-index-key -- blocks of one piece are read in source order
+          <StableBlock key={`${start}.${index}`} block={block} bubble={bubble} />
+        )),
+      )}
     </View>
   );
 }
-
-// Stable parsed blocks can skip streamed renders across the dynamic block mapping.
-const BotMarkdownBlock = memo(function BotMarkdownBlock({ block }: { readonly block: ChatBlock }) {
-  return <Block block={block} bot />;
-});

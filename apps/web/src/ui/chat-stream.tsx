@@ -158,7 +158,7 @@ export function ChatStream({
         <div
           ref={contentRef}
           onClickCapture={onClickCapture}
-          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-4 px-5 pt-5 pb-6 text-body-xl"
+          className="mx-auto mt-auto box-border flex w-full max-w-180 flex-col gap-4 px-5 pt-5 pb-10 text-body-xl"
         >
           {loadingOlder && (
             <div role="status" className="self-center text-label">

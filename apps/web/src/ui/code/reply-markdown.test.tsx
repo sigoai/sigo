@@ -113,3 +113,80 @@ test("joined emoji in a link stay whole", () => {
   render(<ReplyMarkdown text={`[${family}](https://example.test)`} />);
   expect(screen.getByRole("link").textContent).toBe(family);
 });
+
+test.each([false, true])("shaping tags shape the text (live=%s)", (live) => {
+  const { container } = render(
+    <ReplyMarkdown
+      live={live}
+      text={
+        "<kbd>D</kbd> H<sub>2</sub>O <mark>new</mark><br>next\n\n<details><summary>More</summary>\n\nInside\n\n</details>"
+      }
+    />,
+  );
+  for (const [tag, text] of [
+    ["kbd", "D"],
+    ["sub", "2"],
+    ["mark", "new"],
+    ["summary", "More"],
+  ] as const)
+    expect(container.querySelector(tag)?.textContent).toBe(text);
+  expect(container.querySelector("br")).not.toBeNull();
+  expect(screen.getByText("Inside").closest("details")).not.toBeNull();
+});
+
+test.each([false, true])("HTML that does more than shape text does nothing (live=%s)", (live) => {
+  const { container } = render(
+    <ReplyMarkdown
+      live={live}
+      text={[
+        '<b onclick="alert(1)" style="position:fixed" class="fixed" id="root">bold</b>',
+        '<a href="javascript:alert(1)">link</a> <script>alert(1)</script> <style>*{display:none}</style>',
+        '<img src=x onerror="alert(1)"> <svg onload="alert(1)"></svg> <iframe src="https://evil.example"></iframe>',
+        '<form action="https://evil.example"><input name="password"><button>Go</button></form>',
+        '<b><img src="https://evil.example/pixel.png"></b>',
+        '<details ontoggle="alert(1)" open><summary>More</summary>\n\ntext\n\n</details>',
+      ].join("\n\n")}
+    />,
+  );
+  expect(
+    container.querySelector("a,script,style,img,svg,iframe,form,input,button,object,embed"),
+  ).toBeNull();
+  const attributes = [...container.querySelectorAll("b, details, summary")].flatMap((one) =>
+    one.getAttributeNames(),
+  );
+  expect(attributes.filter((name) => /^(?:on|style|class)/.test(name))).toEqual([]);
+  expect(container.querySelector("b")?.textContent).toBe("bold");
+  expect(container.textContent).toContain("<script>alert(1)</script>");
+});
+
+test.each([
+  "Use Vec<string> and Map<K, V> here",
+  "It costs $5 and $10, or $5-$10",
+  "$HOME/$USER and ${PATH}",
+  "**$5** and $10 or $ 7 $",
+])("what only looks like a tag or a formula stays as written: %s", (text) => {
+  const { container } = render(<ReplyMarkdown text={text} />);
+  expect(container.textContent).toBe(text.replaceAll("*", ""));
+});
+
+test("draws formulas, and leaves prices beside them alone", async () => {
+  const { container } = render(
+    <ReplyMarkdown text={"Costs $5, then $E = mc^2$ and $10.\n\n$$\na^2 + b^2\n$$"} />,
+  );
+  await waitFor(() => expect(container.querySelectorAll(".katex").length).toBe(2));
+  expect(container.querySelectorAll(".katex-display")).toHaveLength(1);
+  expect(container.textContent).toMatch(/^Costs \$5, then /);
+  expect(container.textContent).toContain(" and $10.");
+});
+
+test("a formula cannot carry a link or HTML", async () => {
+  const { container } = render(
+    <ReplyMarkdown
+      text={
+        "$\\href{javascript:alert(1)}{x}$ $\\htmlStyle{position:fixed}{y}$ $\\includegraphics{https://evil.example/a.png}$"
+      }
+    />,
+  );
+  await waitFor(() => expect(container.querySelector(".katex")).not.toBeNull());
+  expect(container.querySelector("a, img, [style*=fixed]")).toBeNull();
+});

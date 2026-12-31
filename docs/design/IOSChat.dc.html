@@ -464,7 +464,7 @@ class Component extends DCLogic {
         stream: (fold ? 'flex: none; height: ' + (fold - 20) + 'px;' : 'flex: 1; min-height: 0;') + ' overflow: hidden; box-sizing: border-box; padding: ' + (top + (ios ? 64 : 76)) + 'px ' + (side + 28) + 'px 18px; display: flex; flex-direction: column; justify-content: ' + (is('older') ? 'flex-start' : 'flex-end') + '; gap: 20px; ' + typeSize,
         text: 'margin: 0; text-wrap: pretty;', heading: 'margin: 4px 0 -4px; font-size: 20px; line-height: 26px; font-weight: ' + strong + ';',
         list: 'margin: -4px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px;',
-        code: "font-family: 'JetBrains Mono', monospace; font-size: 15px; padding: 1px 5px; border-radius: 6px; background: var(--fill-regular); overflow-wrap: anywhere;",
+        code: "font-family: 'JetBrains Mono', monospace; font-size: 15px; padding: 1px 5px; border-radius: 6px; background: var(--fill-strong); overflow-wrap: anywhere;",
         user: 'align-self: flex-end; max-width: 80%; box-sizing: border-box; padding: 10px 16px; border-radius: 22px; background: var(--surface-card-plain); text-wrap: pretty;',
         picture: 'align-self: flex-end; width: 132px; height: 96px; margin-bottom: -6px; display: grid; place-items: center; border-radius: 22px; background: var(--surface-card-plain); color: var(--fg-subtle);',
         calls: 'align-self: flex-start; min-height: 44px; margin: -10px 0; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 15px; line-height: 20px; text-align: left;',

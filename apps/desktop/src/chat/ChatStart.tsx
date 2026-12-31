@@ -71,7 +71,7 @@ export function ChatLoading() {
       testID="chat-loading"
       role="status"
       accessibilityLabel="Loading the conversation"
-      class="w-full max-w-[720px] flex-1 self-center justify-end gap-[22px] px-5 pt-5 pb-6"
+      class="w-full max-w-[720px] flex-1 self-center justify-end gap-[22px] px-5 pt-5 pb-10"
     >
       <View class="w-[46%] h-[42px] self-end rounded-(--radius-bubble) bg-fill-faint" />
       {BARS.map((paragraph) => (

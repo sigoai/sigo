@@ -11,8 +11,8 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 
 ## Structure
 
-- Messages: one column, at most 680 wide with its 28 at the sides (`READING_COLUMN`, rules T12 and T25), 20 between rows, at the bottom of the screen. The day stands above its first message.
-  - What the person said: `surface-card-plain`, radius 22, at most 80% wide, at the right, its pictures above it. What the agent said has no bubble (`ChatMarkdown`: headings, lists, code with its colors, tables that scroll sideways).
+- Messages: one column, at most 680 wide with its 28 at the sides (`READING_COLUMN`, rules T12 and T27), 20 between rows, at the bottom of the screen. The day stands above its first message.
+  - What the person said: `surface-card-plain`, radius 22, at most 80% wide, at the right, its pictures above it. What the agent said has no bubble. `ChatMarkdown` draws it, and what a Bot says in its bubble: headings, lists, tasks, code with its colors, tables that scroll sideways. In a bubble code and tables lie on `surface-canvas`. Code in a line has a small space at both ends and, on iOS, a rounded ground (`modules/code-ground`).
   - Steps: one quiet line, or the step itself when there is one. It opens to the steps, and a step to its output, its change or its result, read from the computer when it opens (`ChatSteps.tsx`).
   - A subagent: its name and task, then what it does. A notice: words in `fg-muted`, or a line across for a new conversation or a compaction.
   - The files of an earlier turn: one row that opens Changes, at the file when there is only one. Those of the last turn are on the result.

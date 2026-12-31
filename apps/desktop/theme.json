@@ -9,7 +9,7 @@
       "radius-inner": "6px",
       "radius-bubble": "24px",
       "radius-capsule": "9999px",
-      "font-sans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"PingFang SC\", \"Inter Variable\", Inter, ui-sans-serif, system-ui, sans-serif",
+      "font-sans": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Inter Variable\", Inter, ui-sans-serif, system-ui, sans-serif",
       "font-mono": "\"JetBrains Mono\", \"JetBrains Mono Variable\", ui-monospace, SFMono-Regular, Menlo, monospace",
       "text-caption": "11px",
       "text-caption--line-height": "16px",
@@ -161,7 +161,7 @@
       "syntax-variable": "#334155",
       "syntax-operator": "#4B5563",
       "syntax-tag": "#BE123C",
-      "syntax-attribute": "#854D0E",
+      "syntax-attribute": "var(--syntax-variable)",
       "background": "var(--surface-ground)",
       "foreground": "var(--fg)",
       "card": "var(--surface-card)",
@@ -186,7 +186,8 @@
       "sidebar-accent": "var(--fill-selected)",
       "sidebar-accent-foreground": "var(--fg)",
       "sidebar-border": "var(--line-hair)",
-      "sidebar-ring": "var(--line-focus)"
+      "sidebar-ring": "var(--line-focus)",
+      "syntax-title": "var(--syntax-function)"
     },
     "dark": {
       "surface-canvas": "#0B0B0D",
@@ -294,7 +295,7 @@
       "syntax-variable": "#E2E8F0",
       "syntax-operator": "#B4B7C5",
       "syntax-tag": "#FDA4AF",
-      "syntax-attribute": "#FCD34D",
+      "syntax-attribute": "var(--syntax-variable)",
       "background": "var(--surface-ground)",
       "foreground": "var(--fg)",
       "card": "var(--surface-card)",
@@ -319,7 +320,8 @@
       "sidebar-accent": "var(--fill-selected)",
       "sidebar-accent-foreground": "var(--fg)",
       "sidebar-border": "var(--line-hair)",
-      "sidebar-ring": "var(--line-focus)"
+      "sidebar-ring": "var(--line-focus)",
+      "syntax-title": "var(--syntax-function)"
     }
   }
 }

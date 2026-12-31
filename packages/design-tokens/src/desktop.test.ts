@@ -38,6 +38,11 @@ describe("desktop NSH theme.json generation", () => {
       if (light !== undefined) expectedLight[name] = light;
       if (dark !== undefined) expectedDark[name] = dark;
     }
+    for (const [role, color] of [
+      ["syntax-title", "var(--syntax-function)"],
+      ["syntax-attribute", "var(--syntax-variable)"],
+    ] as const)
+      expectedLight[role] = expectedDark[role] = color;
     expect(parsed.cssVars.light).toMatchObject(expectedLight);
     expect(parsed.cssVars.dark).toMatchObject(expectedDark);
   });
