@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:ec3e6e630dfac2eb`
+- Source hash: `sha256:4ca38637d789fe27`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -157,7 +157,7 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`
+`--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -292,6 +292,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - svg
     - section aria-label=“What happened”
       - h4 “What happened”
+      - div role=“textbox” aria-label=“{{task.tell}}” “{{task.tell}}”
       - each `{{task.steps}}` as `p`
         - component **MarkIcon**
         - if `{{p.on}}`
@@ -301,6 +302,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - component **StateMark**
         - if `{{p.now}}`
           - button type=“button” “Open terminal”
+        - if `{{p.said}}`
+          - p “{{p.said}}”
     - button type=“button”
       - “{{task.page}}”
       - svg
@@ -603,6 +606,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “On its way from MacBook Pro”
 - “Removed by you”
 - “The pay button on the checkout page does not respond to clicks in Safari.”
+- “Message Iris about this Task”
 - “The pay window opens within 300 ms in Safari 17”
 - “Chrome and Firefox behave as before”
 - “It opens only once in Safari 16”
@@ -612,6 +616,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Z”
 - “Claude Code is fixing Safari 16”
 - “PR acceptance saw the pay window open twice in Safari 16”
+- “Iris answered 3 requests”
+- “Yes to pnpm test pay-safari. It only runs the tests of this Task.”
 - “Claude Code made it work in Safari 17”
 - “PAY-41 in Payments”
 - “answers what it can judge and brings you the rest.”
