@@ -3,7 +3,7 @@
 # Desktop · Project home (draft) (DeskProjectHome)
 
 - Source: [DeskProjectHome.dc.html](../DeskProjectHome.dc.html)
-- Source hash: `sha256:8c882ba26f225fba`
+- Source hash: `sha256:14b3b4a4c44dd61f`
 - Page title: Desktop · Project home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | new / newRepository / newNoBot / reading / readingLong / readingFailed / asks / plan / back / ready / calm / watch / review / failed / done / bot / offline / switch / handover / noBot / firstMessage / notLead / guest / oldEmpty / oldTasks / sorted / about / menu / limits / history / historyOne / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus / decisionNew / decisionMenu / decisionTaken / activity / chinese / chineseWatch | "back" |
+| `state` | enum | new / newRepository / newNoBot / reading / readingLong / readingFailed / asks / plan / back / ready / calm / watch / review / failed / done / bot / offline / switch / handover / noBot / firstMessage / notLead / guest / oldEmpty / oldTasks / sorted / about / menu / limits / history / historyOne / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus / decisionNew / decisionMenu / decisionTaken / activity / chinese / chineseWatch / made / byHand / outcomeMenu / reopened / finished / paused / canceled / unsorted | "back" |
 | `width` | enum | wide / narrow / small | "wide" |
 | `text` | enum | 100 / 125 | "100" |
 | `pinned` | boolean | true / false | false |
@@ -35,6 +35,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=activity / history, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
 | state=chinese / chineseWatch, pinned=true, width=wide, text=100 | desktop | not-started | 0 |
 | state=chinese, pinned=true, width=small, text=100 | desktop | not-started | 0 |
+| state=made / byHand / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=byHand / unsorted, pinned=false, width=small, text=100 | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/export/DeskProjectHome/`, 2×, not committed):
 
@@ -188,6 +190,26 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=chineseWatch, width=wide, text=100, pinned=true | light | `DeskProjectHome/state-chineseWatch__width-wide__text-100__pinned-true.light.png` |
 | state=chinese, width=small, text=100, pinned=true | dark | `DeskProjectHome/state-chinese__width-small__text-100__pinned-true.dark.png` |
 | state=chinese, width=small, text=100, pinned=true | light | `DeskProjectHome/state-chinese__width-small__text-100__pinned-true.light.png` |
+| state=made, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-made__width-wide__text-100__pinned-false.dark.png` |
+| state=made, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-made__width-wide__text-100__pinned-false.light.png` |
+| state=byHand, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-byHand__width-wide__text-100__pinned-false.dark.png` |
+| state=byHand, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-byHand__width-wide__text-100__pinned-false.light.png` |
+| state=outcomeMenu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-outcomeMenu__width-wide__text-100__pinned-false.dark.png` |
+| state=outcomeMenu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-outcomeMenu__width-wide__text-100__pinned-false.light.png` |
+| state=reopened, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-reopened__width-wide__text-100__pinned-false.dark.png` |
+| state=reopened, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-reopened__width-wide__text-100__pinned-false.light.png` |
+| state=finished, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.dark.png` |
+| state=finished, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.light.png` |
+| state=paused, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.dark.png` |
+| state=paused, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.light.png` |
+| state=canceled, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.dark.png` |
+| state=canceled, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.light.png` |
+| state=unsorted, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-unsorted__width-wide__text-100__pinned-false.dark.png` |
+| state=unsorted, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-unsorted__width-wide__text-100__pinned-false.light.png` |
+| state=byHand, width=small, text=100, pinned=false | dark | `DeskProjectHome/state-byHand__width-small__text-100__pinned-false.dark.png` |
+| state=byHand, width=small, text=100, pinned=false | light | `DeskProjectHome/state-byHand__width-small__text-100__pinned-false.light.png` |
+| state=unsorted, width=small, text=100, pinned=false | dark | `DeskProjectHome/state-unsorted__width-small__text-100__pinned-false.dark.png` |
+| state=unsorted, width=small, text=100, pinned=false | light | `DeskProjectHome/state-unsorted__width-small__text-100__pinned-false.light.png` |
 
 ## Shared components
 
@@ -308,6 +330,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - h1
       - svg
       - “{{name}}”
+      - if `{{naming}}`
+        - span role=“textbox” aria-label=“Name this Project” “Name this Project”
     - p
       - each `{{about}}` as `a`
         - span role=“{{a.role}}” “{{a.text}}”
@@ -336,6 +360,17 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h2
           - span role=“{{o.role}}” “{{o.title}}”
           - “{{o.count}}”
+          - if `{{o.menu}}`
+            - button aria-label=“More” aria-expanded=“true” type=“button” title=“More”
+              - svg
+        - if `{{o.menu}}`
+          - div role=“menu” aria-label=“{{o.title}}”
+            - each `{{o.menu}}` as `m`
+              - if `{{m.line}}`
+                - div role=“separator”
+              - button role=“menuitem” type=“button”
+                - svg
+                - “{{m.name}}”
         - if `{{o.proof}}`
           - p “{{o.proof}}”
           - each `{{o.shows}}` as `v`
@@ -360,6 +395,18 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button aria-expanded=“false” type=“button”
             - “{{o.more}}”
             - svg
+        - if `{{o.add}}`
+          - button type=“button”
+            - svg
+            - “Add Task”
+    - if `{{write}}`
+      - div role=“textbox” aria-label=“What has to be true?” “{{write}}”
+      - button type=“button” “Cancel”
+      - button type=“button” “Add”
+    - if `{{addOutcome}}`
+      - button type=“button”
+        - svg
+        - “Add outcome”
     - if `{{limits}}`
       - section aria-label=“What Iris may do”
         - each `{{limits}}` as `l`
@@ -394,7 +441,9 @@ Only semantic elements, control flow (if / each) and component references are ke
               - button type=“button”
                 - “{{b.text}}”
                 - if `{{b.keys}}` “⌘⏎”
-      - component **ChatComposer**
+        - if `{{hasField}}`
+      - if `{{hasField}}`
+        - component **ChatComposer**
     - if `{{rail}}`
       - aside aria-label=“About this Project”
         - each `{{rail.facts}}` as `f`
@@ -553,9 +602,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Project”
 - “What should be true when it is done?”
 - “Repositories”
+- “Name this Project”
 - “What Iris has read”
 - “Show the whole brief”
 - “{{r.name}}, {{r.said}}”
+- “Add Task”
+- “What has to be true?”
+- “Cancel”
+- “Add”
+- “Add outcome”
 - “What Iris may do”
 - “Undo”
 - “Close message”
@@ -565,8 +620,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “About this Project”
 - “{{f.name}}: {{f.value}}”
 - “What was decided?”
-- “Cancel”
-- “Add”
 - “Activity”
 - “Close”
 - “MacBook Pro”
@@ -649,6 +702,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “When Apple confirms the merchant ID”
 - “Tried with test cards of four banks. All stayed on the page.”
 - “Recording, 1:12”
+- “Edit”
+- “M10.500 3l2.500 2.500L5.500 13H3v-2.500z”
+- “Add Task”
+- “M8 3v10M3 8h10”
+- “Not met yet”
+- “M6 4L2.500 7.500 6 11M2.500 7.500h7a3.500 3.500 0 0 1 0 7H8”
+- “Remove”
+- “M2.750 4.250h10.500M6.250 4.250V2.750h3.500v1.500M4 4.250l.750 9h6.500l.750-9”
+- “Not started”
+- “You”
+- “Unassigned”
+- “After the pause”
+- “Nobody works on it”
+- “You opened it again just now.”
 - “Failed”
 - “Leen’s MacBook, 12m”
 - “Waits for Leen’s decision”
@@ -658,12 +725,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “After the refund flow”
 - “Every payout can be checked against the books”
 - “Audit payout CSV export”
-- “Not started”
-- “You”
 - “Merchants get a receipt they can read”
 - “Send payout receipts in the merchant’s language”
 - “January 8”
-- “Unassigned”
 - “Show saved cards to returning customers, also when one of them has expired”
 - “Safari and Apple Pay work as well as Chrome, on every iPhone and Mac that Apple still updates”
 - “Outcome”
@@ -722,6 +786,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reconnect”
 - “Keep Apple Pay on the old path until January 16?”
 - “Answered on iPhone: Keep the old path”
+- “A Bot can plan the rest”
+- “It reads your code, suggests what has to be true and makes the Tasks. You can also write all of it here by hand.”
+- “New Bot…”
+- “You finished this Project on January 15”
+- “No Bot works on it any more. The page, its decisions and its Tasks stay.”
+- “Reopen”
+- “You paused this Project”
+- “Agents at work finish what they began, and nothing new starts. You can still review.”
+- “Continue”
+- “You canceled this Project”
+- “No Bot starts anything here. Its Tasks stay as they are, and people can go on with them.”
 - “Everything is met”
 - “Leen leads this Project and can finish it.”
 - “Remind Leen”
@@ -781,8 +856,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “欧洲的银行卡付款不用跳转两次”
 - “把 3-D Secure 的错误显示在卡号旁边”
 - “Open Tasks”
+- “Not sorted yet”
+- “Check the new fees page on small phones”
 - “Conversation”
 - “About”
+- “Outcome opened again”
 - “Decision taken back”
 - “Iris is your Bot in this Project now”
 - “PR acceptance took over from Iris”
@@ -790,15 +868,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy link”
 - “M6.500 9.500l3-3M7 4.500l1.250-1.250a3 3 0 0 1 4.500 4.500L11.500 9M9 11.500l-1.250 1.250a3 3 0 0 1-4.500-4.500L4.500 7”
 - “Change name and icon…”
-- “M10.500 3l2.500 2.500L5.500 13H3v-2.500z”
 - “Earlier versions”
 - “M2.750 8a5.250 5.250 0 1 0 1.500-3.700M2.750 2.750v2.500h2.500M8 5.250V8l2 1.250”
 - “Activity”
 - “M2.500 8h2.500l2-4.500 2.500 9 1.500-4.500h2.500”
 - “Pause Project”
 - “M6 4v8M10 4v8”
+- “Cancel Project”
+- “M8 2.500a5.500 5.500 0 1 0 0 11 5.500 5.500 0 0 0 0-11M4.200 4.200l7.600 7.600”
 - “Delete”
-- “M2.750 4.250h10.500M6.250 4.250V2.750h3.500v1.500M4 4.250l.750 9h6.500l.750-9”
 - “Add and split Tasks for this goal”
 - “Start a Task when nothing is in its way”
 - “Create Project”
@@ -811,7 +889,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add repository”
 - “Choose a repository”
 - “Repository: acme/pay”
-- “M8 3v10M3 8h10”
 - “New Bot”
 - “Bot: Iris”
 - “New Project”
@@ -861,6 +938,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Shops take card payments on an iPhone, without buying a reader. A market stall can start to sell on the day it signs up.”
 - “All card payments move to the new ledger, so no payment is booked twice and European cards are paid without leaving the page. The old checkout is switched off on January 16.”
 - “昨晚以来：付款按钮在 Safari 上又能点了。我接着做了对账单导出。”
+- “European cards now pass. Mei added a Task, and I am finding the outcome it belongs to.”
 - “European cards now pass, tried with four banks. The next thing you will see here is saved cards, ready for your review.”
 - “I work on the export, because that Task is yours. The plan is Mei’s, so I leave the rest as it is.”
 - “Mei put the 3-D Secure errors on staging, and one Task is finished.”
@@ -919,9 +997,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add a Document”
 - “Add a decision”
 - “None yet”
-- “Edit”
 - “Take back”
-- “M6 4L2.500 7.500 6 11M2.500 7.500h7a3.500 3.500 0 0 1 0 7H8”
+- “Tell Iris what is missing”
+- “Ask Iris about this Project”
 - “Or answer in your own words”
 - “Or tell Iris what to try”
 - “Add something Iris should know”

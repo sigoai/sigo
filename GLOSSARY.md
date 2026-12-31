@@ -524,7 +524,7 @@ The long-form description of a Project's goal and context. Bots working one of t
 _Avoid_: Project description (for the one-line summary), spec, PRD (unless it is a Document)
 
 **Outcome**:
-A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks stand. All outcomes together say when the Project is done. It is `Met` when a person can see that it is true from its evidence, not when its last Task is finished ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks stand. All outcomes together say when the Project is done. It is `Met` when its evidence shows that it is true, not when its last Task is finished: a Bot says so with that evidence, or a person does, and a person can open it again ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Milestone, phase, epic, key result
 
 **Project decision**:

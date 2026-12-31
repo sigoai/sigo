@@ -19158,6 +19158,34 @@
       "status": "not-started"
     },
     {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "made|byHand|outcomeMenu|reopened|finished|paused|canceled|unsorted",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "byHand|unsorted",
+        "pinned": "false",
+        "width": "small",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",

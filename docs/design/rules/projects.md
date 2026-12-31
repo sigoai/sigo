@@ -10,15 +10,19 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 
 ### The page
 
-| No. | Rule                                                                                                                                                                                                                                                |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1  | **A Project stays in its Workspace.** The bar of the Workspace is on its page, also when it was opened from the sidebar. It is in the sidebar only when this person pinned it, from its page, its row in the list or a menu. There is no `+` there. |
-| R2  | From top to bottom: the name, at most two sentences on what it is and what it is good for, one quiet line on what is new, the outcomes, and the card at the bottom. `About` holds what does not change from day to day.                             |
-| R3  | **An outcome is a sentence that is true or not**, never a phase or a topic. Under it stand its open Tasks; finished ones are a number. One that is met shows what proves it.                                                                        |
-| R4  | With more than five open Tasks under an outcome, those that only wait fold into one line, `9 more wait`. What needs this person or is at work never folds.                                                                                          |
-| R5  | **The card at the bottom is the only place that asks**, one thing at a time, and the message field is in it. While a terminal or a Review is open beside the page the card asks nothing, and its field speaks about what is open.                   |
-| R6  | A Task opens beside the page: its terminal, or its Review. The page stays, so the outcome that it serves stays in sight.                                                                                                                            |
-| R7  | The line on what is new speaks for the Bot of this person and has its face. Without a Bot, and for a Guest, it has no face and is put together from the record. It goes when it was read.                                                           |
+| No. | Rule                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1  | **A Project stays in its Workspace.** The bar of the Workspace is on its page, also when it was opened from the sidebar. It is in the sidebar only when this person pinned it, from its page, its row in the list or a menu. There is no `+` there.                       |
+| R2  | From top to bottom: the name, at most two sentences on what it is and what it is good for, one quiet line on what is new, the outcomes, and the card at the bottom. `About` holds what does not change from day to day.                                                   |
+| R3  | **An outcome is a sentence that is true or not**, never a phase or a topic. Under it stand its open Tasks; finished ones are a number. One that is met shows what proves it.                                                                                              |
+| R4  | With more than five open Tasks under an outcome, those that only wait fold into one line, `9 more wait`. What needs this person or is at work never folds.                                                                                                                |
+| R5  | **The card at the bottom is the only place that asks**, one thing at a time, and the message field is in it. While a terminal or a Review is open beside the page the card asks nothing, and its field speaks about what is open.                                         |
+| R6  | A Task opens beside the page: its terminal, or its Review. The page stays, so the outcome that it serves stays in sight.                                                                                                                                                  |
+| R7  | The line on what is new speaks for the Bot of this person and has its face. Without a Bot, and for a Guest, it has no face and is put together from the record. It goes when it was read.                                                                                 |
+| R26 | **What a Bot can write here a person can write too,** where it stands: the name, the text at the top, outcomes and Tasks. With a Bot on the Project the buttons come under the pointer and with the keyboard; without one, `Add outcome` and `Add Task` are always there. |
+| R27 | **`Met` comes from a Bot with its evidence, or from a person.** `Not met yet` opens an outcome again without asking, and a notice offers `Undo`. Only a person finishes a Project.                                                                                        |
+| R28 | A Project that is finished, paused or canceled keeps its page. The card says so and has the way back. It asks nothing else. While it is paused, a result that waits for this person still has its red dot.                                                                |
+| R29 | A Task that no outcome has yet is in the last group, `Not sorted yet`, which has no ring. Without such a Task there is no group.                                                                                                                                          |
 
 ### Who sees what
 
@@ -60,14 +64,17 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 
 ## Words
 
-| Use                                    | For                                   | Not                                   |
-| -------------------------------------- | ------------------------------------- | ------------------------------------- |
-| `What should be true when it is done?` | The one question of a new Project     | `Describe your project`               |
-| `Iris is on it`                        | The Bot that this person named here   | `Agent`, `coordinator`, `Assigned to` |
-| `Start`                                | Approves the plan and a range of work | `Approve`, `Run`                      |
-| `What Iris may do…`                    | The range, and the place to change it | `Permissions`, `Settings`             |
-| `Met`                                  | An outcome with its proof             | `Done`, `Completed`                   |
-| `Pin to sidebar`, `Unpin`              | The sidebar of this person            | `Favorite`, `Star`                    |
+| Use                                    | For                                            | Not                                   |
+| -------------------------------------- | ---------------------------------------------- | ------------------------------------- |
+| `What should be true when it is done?` | The one question of a new Project              | `Describe your project`               |
+| `Iris is on it`                        | The Bot that this person named here            | `Agent`, `coordinator`, `Assigned to` |
+| `Start`                                | Approves the plan and a range of work          | `Approve`, `Run`                      |
+| `What Iris may do…`                    | The range, and the place to change it          | `Permissions`, `Settings`             |
+| `Met`                                  | An outcome with its proof                      | `Done`, `Completed`                   |
+| `Not met yet`, `Mark as met`           | An outcome, by a person                        | `Undo`, `Reject`                      |
+| `Reopen`, `Continue`                   | The way back: finished or canceled, and paused | `Restart`, `Resume`                   |
+| `Not sorted yet`                       | Tasks that no outcome has yet                  | `Other`, `Backlog`                    |
+| `Pin to sidebar`, `Unpin`              | The sidebar of this person                     | `Favorite`, `Star`                    |
 
 ## Boards that show it
 
@@ -75,5 +82,5 @@ What holds for the page of a Project that a Bot moves forward. It is drawn and p
 
 ## Not settled
 
-- The page of a Project that is finished, paused or canceled; a Project without a Bot after `Create Project`; who says that an outcome is met; and a Task that belongs to no outcome ([0258](../decisions/0258-a-project-is-a-page-that-moves-forward.md)).
+- Moving a Task to another outcome by hand, and who may finish, pause, cancel and reopen ([0258](../decisions/0258-a-project-is-a-page-that-moves-forward.md)).
 - Japanese and Korean names, and rare Chinese characters. The renderer has a font for the common Chinese ones only.

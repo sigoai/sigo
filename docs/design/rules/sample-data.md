@@ -180,6 +180,7 @@ Where a board shows a Project as a page that a Bot moves forward (`DeskProjectHo
 - Only where a board has to show a lot: Payments v2 with 38 Tasks, 31 of them open, or under the name `Move all card payments to the new ledger before January ends` (60 characters).
 - Only where a board has to show Chinese names: Payments v2 is `把所有银行卡收款迁移到新账本，并在一月底之前关闭旧的结算页面` and Instant payouts `商户即时到账`. An outcome is `部分退款之后，每一笔结算仍然能和银行对账单一一对上，不需要人工再去核对`, a Task `修复退款金额对不上的问题`, a long one `导出对账单时保留已退款的结算，并用负数标出，同时写清楚退款到账的日期和原来的订单号`, a branch `fix/退款金额对不上`, a decision `先只支持人民币结算，外币等一月之后再说`. Iris asks `导出的对账单要包含已退款的结算吗？` with `包含，用负数标出` and `不包含，和现在一样`. The words of Sigo itself stay English.
 - Decided in Instant payouts by zio-314, without a Bot: `One payout a day, at 18:00`.
+- Only where a board needs a Task that no outcome has yet: Mei adds `Check the new fees page on small phones` to Payments v2, which then has 15 Tasks. zio-314 finishes Payments v2 on January 15.
 - zio-314 approved what Iris may do in Payments v2 on Dec 9: `acme/pay` and `acme/ledger`, 3 agents at once. `acme/ledger` was added the same day, one day after Leen gave the lead to zio-314.
 
 Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.

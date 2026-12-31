@@ -24,6 +24,15 @@ A Project was a form with a brief and a list of Tasks ([0123](./0123-projects.md
 - **What was changed in a Project can be read** under `Activity` in the dots of the page.
 - **A result can be accepted while the computer is offline,** as ADR-0115 proposes for a Workspace Task.
 
+## Agreed in the review of 2026-12-31
+
+The owner agreed to these four directions and has not looked at the boards yet.
+
+- **Everything on the page can be written by hand,** by every Owner and Member, with a Bot or without one: the name, the text at the top, the outcomes and the Tasks. Each is written where it stands, as a decision is. Somebody who has no Bot starts in the name (state `made`) and goes on with the outcomes (`byHand`). The card only offers a Bot and has no message field, because there is nobody to write to.
+- **A Bot marks an outcome as `Met`, with what proves it.** Every Owner and Member can open it again with `Not met yet` in its dots (`outcomeMenu`); a notice offers `Undo`, and the field asks what is missing (`reopened`). Without a Bot a person marks it with `Mark as met` in the same place. `Finish Project` is the one confirmation by a person.
+- **A Project that is finished, paused or canceled stays the same page** (`finished`, `paused`, `canceled`). The card says so and has the way back, `Reopen` or `Continue`. `Cancel Project` is in the dots of the page. `Backlog` goes away: when this is built, a migration turns such Projects into planned ones, and [ADR-0064](../../adr/0064-project-lifecycle-and-workspace-content-naming.md) is amended.
+- **A Task that no outcome has yet stands in the last group, `Not sorted yet`** (`unsorted`). It counts in the progress of the Project. The Bot of the lead gives it a place, or a person does.
+
 ## Proposed, not reviewed by the owner
 
 - **The page** ([DeskProjectHome](../DeskProjectHome.dc.html)): outcomes as a spine with only the open Tasks under each, one quiet line on what is new, and one card at the bottom that asks and has the message field in it.
@@ -34,8 +43,8 @@ A Project was a form with a brief and a list of Tasks ([0123](./0123-projects.md
 - **The first message to a Bot names it here.** There is no step to set one up. A notice says so and offers `Undo`.
 - **A Project from before** keeps its brief and its Tasks. The Bot offers to sort them, and `Only sort them` is a separate answer from `Start`. What it read in the brief as a decision says `Suggested, from your brief` until one of the two is pressed.
 - **The list of Projects** says `Needs you` or `Working` on the rows where it is true and puts what needs this person first in its group. Nothing is said of the others.
-- **The dots of the page** have `Copy link`, `Change name and icon…`, `Earlier versions`, `Activity`, `Pause Project` and `Delete`. `Delete` does not ask: a notice offers `Undo`, and the Project can be restored for 30 days.
-- **A Project has no field for its status.** It is planned until `Start`, then in progress, paused from the menu and completed with `Finish Project`. The list keeps its groups.
+- **The dots of the page** have `Copy link`, `Change name and icon…`, `Earlier versions`, `Activity`, `Pause Project`, `Cancel Project` and `Delete`. `Delete` does not ask: a notice offers `Undo`, and the Project can be restored for 30 days.
+- **A Project has no field for its status.** It is planned until `Start`, then in progress, paused or canceled from the menu and completed with `Finish Project`. The list keeps its groups.
 - **A decision is written where it will stand:** the `+` beside `Decisions` opens a field on top of the list. The person who made it and the lead have `Edit` and `Take back` in the dots of its row. `Take back` does not ask; a notice offers `Undo`, and `Activity` keeps that it was there.
 - **Earlier versions** hold the text at the top and the outcomes. Restoring one changes no Task.
 - **The Projects of a Bot stand on top of its tab `Tasks`** (board `DeskBotMaterials`, view `tasksProjects`). That tab says what the Bot does, and a Project is the largest thing it does. Each has one row with its icon, its name and the one thing that matters now, and the row opens the Project in its Workspace. A Task of a Project is not repeated under `Now`, `Not started` or `Done`. Without a Project there is no such group, so a Bot that has none sees nothing new.
@@ -73,11 +82,9 @@ People open a Project to see whether it is on its way and whether they are in th
 ## Not covered
 
 - Phone and tablet, and the Web page beyond what it shares with Desktop.
-- The page of a Project that is finished, paused or canceled, and the way back from each.
-- A Project without a Bot after `Create Project`: who names it, and how a person writes outcomes and Tasks by hand.
-- Who says that an outcome is met: the Bot from the evidence, or a person.
-- A Task that belongs to no outcome.
+- Moving a Task from one outcome to another by hand has no drawing yet. It is `Move to…` in the menu of the Task.
+- Who may finish, pause, cancel and reopen. The boards show the lead.
 
 ## Corresponding check rules
 
-- Rules R1 to R25 in [Projects](../rules/projects.md), checked by eye on `DeskProjectHome`. `answer-equal-options`, `answer-one-shortcut` and `sample-data` read the board.
+- Rules R1 to R29 in [Projects](../rules/projects.md), checked by eye on `DeskProjectHome`. `answer-equal-options`, `answer-one-shortcut` and `sample-data` read the board.
