@@ -20,6 +20,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::task::AbortHandle;
 use tokio_util::task::TaskTracker;
 
+use crate::actor::reply_from;
 use crate::config::{CoreHostPort, core_session_timing};
 use crate::events::CoreStreamEvent;
 use crate::handoff::{HandoffCore, HandoffCredit};
@@ -92,7 +93,7 @@ impl CoreConnectionPool {
 
     async fn request<T>(&self, command: Command, rx: oneshot::Receiver<T>) -> Option<T> {
         self.tx.send(command).await.ok()?;
-        rx.await.ok()
+        reply_from(&self.tx, rx).await
     }
 
     pub(crate) async fn live_control(&self) -> Vec<(CoreId, PathBuf, CoreSession)> {

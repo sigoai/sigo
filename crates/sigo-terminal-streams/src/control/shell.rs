@@ -21,6 +21,7 @@ use super::core::{
     Broadcast, ControlCore, TakeOutcome, TakeRequest, TakeStep, TakeToken, Viewer, ViewerId,
 };
 use super::{Departure, HandedOverControl, LastControl, PtyInstance};
+use crate::actor::reply_from;
 use crate::terminal_images::MountImages;
 
 /// Where a mount receives `control` records and which file landings a control move cancels.
@@ -168,7 +169,7 @@ impl TerminalControl {
 
     async fn request<T>(&self, command: Command, rx: oneshot::Receiver<T>) -> Option<T> {
         self.tx.send(command).await.ok()?;
-        rx.await.ok()
+        reply_from(&self.tx, rx).await
     }
 
     /// Adds a mount and returns its first `control` record; `None` when the actor already exited
