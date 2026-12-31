@@ -202,7 +202,10 @@ async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform
         ["wide", "narrow"],
         { includeTaskToast: true },
       );
-      await expect(page.getByText("Parent removed", { exact: true })).toBeVisible();
+      const activity = page.getByRole("region", { name: "Activity", exact: true });
+      await expect(
+        activity.getByRole("listitem").filter({ hasText: "Parent removed" }),
+      ).toContainText(`Its former parent ${task.parentIdentifier} was deleted.`);
     }
   } finally {
     await fixture.dispose();

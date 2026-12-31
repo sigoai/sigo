@@ -102,6 +102,7 @@ function SignedInWorkspacesView({
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
+  const [switcherMenu, setSwitcherMenu] = useState({ open: false, openedAt: 0 });
   const [newProjectWorkspace, setNewProjectWorkspace] = useState<string | null>(null);
   const [liveRoleOverride, setLiveRoleOverride] = useState<
     { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
@@ -229,6 +230,8 @@ function SignedInWorkspacesView({
         onRestore={(id) => restore.mutate({ id })}
         onNewWorkspace={() => setCreating(true)}
         onOpenSettings={() => void navigate(workspaceSettingsLink())}
+        menu={switcherMenu}
+        onMenuChange={setSwitcherMenu}
       />
     ) : (
       // Until the list loads there is nothing to switch to, so the top bar shows a plain title instead.

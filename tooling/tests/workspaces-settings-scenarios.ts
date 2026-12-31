@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, type Browser, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { certifyGrantChange } from "../../apps/server/test/grant-fixtures.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
@@ -306,6 +307,7 @@ export async function ownerInvitesByEmailScenario(
       body: { name: "Payments", key: "PAY", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
+    const { id: workspaceId } = (await created.json()) as { id: string };
     const workspacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
 
     // Owner opens Workspace settings > Members and invites Mei plus a second address to exercise Pending tab.
@@ -343,10 +345,12 @@ export async function ownerInvitesByEmailScenario(
     await expect(page.getByText("Invited 2 people")).toBeVisible();
 
     // Backdate tomas's expiry to 18 hours from now to verify the <24h attention highlight in Pending.
-    await d1
-      .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE email = ?")
-      .bind(Date.now() + 18 * 60 * 60 * 1000, "tomas@example.com")
-      .run();
+    await certifyGrantChange(d1, workspaceId, () =>
+      d1
+        .prepare("UPDATE workspace_invitations SET expires_at = ? WHERE email = ?")
+        .bind(Date.now() + 18 * 60 * 60 * 1000, "tomas@example.com")
+        .run(),
+    );
     await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 
     await settingsDialog.getByRole("radio", { name: "Pending, 2" }).click();
@@ -498,12 +502,14 @@ export async function ownerInvitesByEmailScenario(
       (item) => item.to === "tomas@example.com",
     );
     const tomasLink = tomasEmails[tomasEmails.length - 1]?.links[0] ?? "";
-    await d1
-      .prepare(
-        "UPDATE workspace_invitations SET expires_at = ? WHERE email = ? AND status = 'pending'",
-      )
-      .bind(Date.now() - 1_000, "tomas@example.com")
-      .run();
+    await certifyGrantChange(d1, workspaceId, () =>
+      d1
+        .prepare(
+          "UPDATE workspace_invitations SET expires_at = ? WHERE email = ? AND status = 'pending'",
+        )
+        .bind(Date.now() - 1_000, "tomas@example.com")
+        .run(),
+    );
     await inviteePage.goto(tomasLink, { waitUntil: "domcontentloaded" });
     await expect(
       inviteePage.getByRole("heading", { name: "This invitation expired", level: 1 }),

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
+import { certifyGrantChange } from "../../apps/server/test/grant-fixtures.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
@@ -181,10 +182,12 @@ test.describe("Workspaces: settings General", () => {
           body: { version: launch.version },
         });
         expect(removed.status).toBe(200);
-        await d1
-          .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
-          .bind(Date.now() - 6.5 * 24 * 60 * 60 * 1000, launch.id)
-          .run();
+        await certifyGrantChange(d1, launch.id, () =>
+          d1
+            .prepare("UPDATE workspaces SET deleted_at = ? WHERE id = ?")
+            .bind(Date.now() - 6.5 * 24 * 60 * 60 * 1000, launch.id)
+            .run(),
+        );
         const memberWorkspaces = async () =>
           (
             (await (await api(service, member.sessionToken, "/v1/workspaces")).json()) as {
@@ -252,6 +255,36 @@ test.describe("Workspaces: settings General", () => {
           memberCount: 2,
         });
         expect(await memberWorkspaces()).toEqual(["Payments"]);
+      },
+      page,
+    );
+  });
+
+  test("the Workspace menu stays open while access is checked", async ({ page }) => {
+    await withWorkbench(
+      "workspace-menu-access",
+      async ({ service, open }) => {
+        const owner = await createTestAccount(await service.d1(), { name: "Zio" });
+        const created = await api(service, owner.sessionToken, "/v1/workspaces", {
+          method: "POST",
+          body: { name: "Payments", key: "PAY", color: "tile-1" },
+        });
+        expect(created.ok).toBe(true);
+        const checked = Promise.withResolvers<void>();
+        await page.route(/\/v1\/workspaces\/[^/]+\/recovery$/, async (route) => {
+          await checked.promise;
+          await route.continue();
+        });
+        await open(owner.sessionToken);
+        await expect(page.getByText("Checking Workspace access")).toBeVisible();
+        await page.getByRole("button", { name: "Payments, switch Workspace" }).click();
+        const menu = page.getByRole("menu", { name: "Workspaces" });
+        await expect(menu).toBeVisible();
+        checked.resolve();
+        await expect(page.getByText("Checking Workspace access")).toBeHidden();
+        await expect(menu).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(menu).toBeHidden();
       },
       page,
     );
