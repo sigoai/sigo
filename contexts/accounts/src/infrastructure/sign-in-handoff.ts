@@ -7,8 +7,10 @@ import {
   appleNativeSignInSchema,
   isAllowedWebOrigin,
   larkProofSchema,
+  readSignInConflict,
   WEB_HANDOFF_PATH,
   WEB_SIGN_IN_ORIGIN_PARAM,
+  writeSignInConflict,
 } from "../contract.ts";
 import { signInNatively, storeAppleRefreshToken } from "./apple.ts";
 import { type AccountsDatabase, type AccountServiceConfig, type AuthRuntime } from "./auth.ts";
@@ -162,7 +164,10 @@ export async function completeWebSignIn(
     if (params.get("lark") === "link" && attempt.success) fragment.set("linkAttempt", attempt.data);
     target.hash = fragment.toString();
   } else {
-    target.hash = "error=sign_in_failed";
+    const fragment = new URLSearchParams({ error: "sign_in_failed" });
+    const conflict = readSignInConflict(params);
+    if (conflict) writeSignInConflict(fragment, conflict);
+    target.hash = fragment.toString();
   }
   headers.set("Location", target.href);
   return new Response(null, { status: 302, headers });

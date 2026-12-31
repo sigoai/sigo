@@ -9,7 +9,8 @@ import { Icon, PersonMark, Sheet, Spinner, type SheetController } from "../ui/in
 import { accountApi } from "./account-api.ts";
 import { useLarkAddress } from "./lark-address.tsx";
 import type { AccountUser, ParkedAccount } from "./parked-accounts.ts";
-import { notSignedIn, SignInWays } from "./sign-in-ways.tsx";
+import { notSignedIn } from "./sign-in-problem.ts";
+import { SignInWays } from "./sign-in-ways.tsx";
 import {
   dropSession,
   signInNextAccount,
@@ -186,8 +187,11 @@ function AddWays({
     let next: Awaited<ReturnType<typeof signInNextAccount>>;
     try {
       next = await signInNextAccount(service, provider);
-    } catch {
+    } catch (error) {
       // The browser, Apple's sheet or the Service: whatever it was, the account in use is as it was.
+      setSigningIn(undefined);
+      setProblem(notSignedIn(provider, error));
+      return;
     }
     setSigningIn(undefined);
     if (!next) setProblem(notSignedIn(provider));

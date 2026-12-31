@@ -8,19 +8,10 @@ import { Platform, Pressable, StyleSheet, Text, useColorScheme, View } from "rea
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, ConnectorMark, GoogleMark, Icon } from "../ui/index.ts";
 import { isOfficial } from "./service-choice.ts";
+import { PROVIDER_LABELS } from "./sign-in-problem.ts";
 
 // The ways to sign in, on the sign-in page and in the sheet that adds an account (boards IOSStateEmpty and IOSAccounts,
 // decision 0243): Apple, GitHub and Google, then the code of a computer.
-
-export const PROVIDER_LABELS: Record<AccountProvider, string> = {
-  github: "GitHub",
-  google: "Google",
-  apple: "Apple",
-};
-
-export function notSignedIn(provider: AccountProvider): string {
-  return `${PROVIDER_LABELS[provider]} did not sign you in. Try again.`;
-}
 
 /** Apple's rules ask for the system button. It is native, so while it works a button that looks the same stands in. */
 function AppleButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {

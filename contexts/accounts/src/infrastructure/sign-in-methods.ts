@@ -1,6 +1,11 @@
 import { and, eq, exists, gt, inArray, sql, type SQL } from "drizzle-orm";
 
-import { accountProviderSchema, removeMethodSchema, type SignInMethodsList } from "../contract.ts";
+import {
+  accountProviderSchema,
+  removeMethodSchema,
+  type SignInConflict,
+  type SignInMethodsList,
+} from "../contract.ts";
 import {
   accountAcceptsRegistration,
   type AccountServiceConfig,
@@ -54,6 +59,31 @@ export function configuredProviders(
   return accountProviderSchema.options.filter((provider) =>
     provider === "apple" ? !!config.apple : !!config.providers[provider],
   );
+}
+
+/** How an account can sign in right now. */
+export async function accountMethods(
+  db: AccountsDatabase,
+  config: AccountServiceConfig,
+  account: string,
+): Promise<SignInConflict["methods"]> {
+  const [social, lark] = await db.batch([
+    db
+      .select({ provider: accountIdentities.providerId })
+      .from(accountIdentities)
+      .where(eq(accountIdentities.ownerAccountId, account)),
+    db
+      .select({ id: larkIdentities.accountId })
+      .from(larkIdentities)
+      .where(eq(larkIdentities.accountId, account))
+      .limit(1),
+  ]);
+  return [
+    ...configuredProviders(config).filter((provider) =>
+      social.some((item) => item.provider === provider),
+    ),
+    ...(config.lark && lark.length ? (["lark"] as const) : []),
+  ];
 }
 
 async function list(
@@ -211,8 +241,7 @@ export async function handleSignInMethods({
       methods: "GET, POST, DELETE",
       headers: "Authorization, Content-Type",
     });
-  const hooks = lifecycle.signInMethods;
-  if (!hooks) return cors.apply(request, error("unavailable", 404));
+  const hooks = lifecycle.signInMethods ?? {};
   if (rest === "browser" && request.method === "GET" && config.webOrigin) {
     const target = new URL("/", config.webOrigin);
     target.searchParams.set("service", config.serviceOrigin);

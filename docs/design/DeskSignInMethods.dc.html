@@ -158,7 +158,7 @@ body{margin:0}
           </ul>
         </sc-if>
         <div class="set-actions">
-          <button type="button" class="set-btn">Cancel</button>
+          <button type="button" class="set-btn">{{cancel}}</button>
           <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn {{tone}}">{{action}}</button></sc-if>
         </div>
       </section>
@@ -166,7 +166,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","suggest","last","add","browser","added","remove","impact","removed","conflict","failed","offline","changed"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","suggest","last","add","browser","added","remove","impact","removed","conflict","failed","offline","changed","refused"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -179,21 +179,22 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
       isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : ''
     };
-    const only = is('last', 'suggest', 'removed', 'changed', 'add', 'browser', 'conflict');
-    const lark = !is('removed', 'changed', 'add', 'browser', 'conflict');
+    const only = is('last', 'suggest', 'removed', 'changed', 'add', 'browser', 'conflict', 'refused');
+    const lark = !is('removed', 'changed', 'add', 'browser', 'conflict', 'refused');
     const github = !is('last', 'suggest');
     const add = is('add');
     const impact = is('impact');
-    const dialog = add || impact || is('remove', 'browser', 'conflict');
+    const dialog = add || impact || is('remove', 'browser', 'conflict', 'refused');
     const page = {
       add: { title: 'Add a sign-in method', body: 'Sign in with the account you want to add.' },
       browser: { title: 'Finish in your browser', body: 'Sign in with Lark, then return here.', action: 'Open browser again' },
       remove: { title: 'Remove GitHub?', body: 'You can still sign in with Lark. Your Bots and computers stay with you.', action: 'Remove GitHub' },
       impact: { title: 'Remove Lark?', body: 'You can still sign in with GitHub. Your access to these Workspaces pauses until you verify again.', action: 'Remove Lark' },
-      conflict: { title: 'Lark is already linked', body: 'This Lark account belongs to acme-zio. Switch to that account to use it.', action: 'Switch account' }
+      conflict: { title: 'Lark is already linked', body: 'This Lark account belongs to acme-zio. Switch to that account to use it.', action: 'Switch account' },
+      refused: { title: 'Add Google to your account?', body: 'Next time you can sign in with GitHub or Google.', action: 'Add Google', cancel: 'Not now' }
     }[state] ?? {};
     return {
-      ...frame, action: '', ...page, lark, github, only, last: String(only && lark), onlyGithub: String(only && github),
+      ...frame, action: '', cancel: 'Cancel', ...page, lark, github, only, last: String(only && lark), onlyGithub: String(only && github),
       suggest: is('suggest'), offer: !is('suggest'), dialog, add, impact,
       choices: ['Google', 'Lark'], workspaces: ['Payments', 'Design Crit'],
       tone: is('remove', 'impact') ? 'danger' : 'main',

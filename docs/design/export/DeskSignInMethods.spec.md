@@ -3,7 +3,7 @@
 # Desktop · Sign-in methods (DeskSignInMethods)
 
 - Source: [DeskSignInMethods.dc.html](../DeskSignInMethods.dc.html)
-- Source hash: `sha256:33a33299c4299717`
+- Source hash: `sha256:d1d9fbd05fc1c7b8`
 - Page title: Desktop · Sign-in methods
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | "list" |
+| `state` | enum | list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed / refused | "list" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, state=list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | desktop | partial | 1 |
+| platform=desktop, state=refused | desktop | not-started | 0 |
 | platform=web, state=list / suggest / last / add / browser / added / remove / impact / removed / conflict / failed / offline / changed | web | partial | 2 |
+| platform=web, state=refused | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskSignInMethods` into `docs/design/export/DeskSignInMethods/`, 2×, not committed):
 
@@ -56,6 +58,8 @@ State screenshots (run `pnpm design:render DeskSignInMethods` into `docs/design/
 | platform=desktop, state=offline | light | `DeskSignInMethods/platform-desktop__state-offline.light.png` |
 | platform=desktop, state=changed | dark | `DeskSignInMethods/platform-desktop__state-changed.dark.png` |
 | platform=desktop, state=changed | light | `DeskSignInMethods/platform-desktop__state-changed.light.png` |
+| platform=desktop, state=refused | dark | `DeskSignInMethods/platform-desktop__state-refused.dark.png` |
+| platform=desktop, state=refused | light | `DeskSignInMethods/platform-desktop__state-refused.light.png` |
 | platform=web, state=list | dark | `DeskSignInMethods/platform-web__state-list.dark.png` |
 | platform=web, state=list | light | `DeskSignInMethods/platform-web__state-list.light.png` |
 | platform=web, state=suggest | dark | `DeskSignInMethods/platform-web__state-suggest.dark.png` |
@@ -82,6 +86,8 @@ State screenshots (run `pnpm design:render DeskSignInMethods` into `docs/design/
 | platform=web, state=offline | light | `DeskSignInMethods/platform-web__state-offline.light.png` |
 | platform=web, state=changed | dark | `DeskSignInMethods/platform-web__state-changed.dark.png` |
 | platform=web, state=changed | light | `DeskSignInMethods/platform-web__state-changed.light.png` |
+| platform=web, state=refused | dark | `DeskSignInMethods/platform-web__state-refused.dark.png` |
+| platform=web, state=refused | light | `DeskSignInMethods/platform-web__state-refused.light.png` |
 
 ## Shared components
 
@@ -145,7 +151,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - ul aria-label=“Workspaces where access will pause”
           - each `{{workspaces}}` as `name`
             - li “{{name}}”
-      - button type=“button” “Cancel”
+      - button type=“button” “{{cancel}}”
       - if `{{action}}`
         - button type=“button” “{{action}}”
 
@@ -172,7 +178,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add another method before you remove this one.”
 - “Continue with {{choice}}”
 - “Workspaces where access will pause”
-- “Cancel”
 
 ### Script (default data and state-switched copy)
 
@@ -190,6 +195,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Lark is already linked”
 - “This Lark account belongs to acme-zio. Switch to that account to use it.”
 - “Switch account”
+- “Add Google to your account?”
+- “Next time you can sign in with GitHub or Google.”
+- “Add Google”
+- “Not now”
+- “Cancel”
 - “Google”
 - “Lark”
 - “Payments”
