@@ -2,6 +2,7 @@
 // (`IOSAddProvider`, `IOSModels`, and `IOSBotChat` `sheet=settings`).
 // Named `feature-*.tsx` so `gallery-coverage.test.ts` distinguishes feature surfaces from `ui/index.ts` primitives while `design:check` discovers them.
 import type { GalleryEntry } from "../gallery-types.ts";
+import { aboutGalleryEntries } from "./feature-bots-about.tsx";
 import { addProviderGalleryEntry } from "./feature-bots-add-provider.tsx";
 import { botAnsweringGalleryEntry } from "./feature-bots-answering.tsx";
 import { attachmentGalleryEntries } from "./feature-bots-attachments.tsx";
@@ -34,6 +35,7 @@ export const botFeatureEntries: readonly GalleryEntry[] = [
   connectorCardGalleryEntry,
   chatAppsGalleryEntry,
   ...lendingGalleryEntries,
+  ...aboutGalleryEntries,
   ...outsideGalleryEntries,
   ...attachmentGalleryEntries,
   pictureTrayGalleryEntry,

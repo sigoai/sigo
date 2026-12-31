@@ -42,6 +42,40 @@ export function groupSkillsForDisplay(skills: readonly SkillSummary[]): GroupedS
   return { official, custom, untrusted, checkout };
 }
 
+/** An untrusted skill stays out of the Skill catalog until you write its description. */
+export function skillNeedsReview(
+  skill: Pick<SkillSummary, "tainted" | "userAuthoredDescription">,
+): boolean {
+  return skill.tainted && !skill.userAuthoredDescription;
+}
+
+/** Every skill in one list, those that wait to be read first. */
+export function skillsInOrder(skills: readonly SkillSummary[]): readonly SkillSummary[] {
+  const { official, custom, untrusted, checkout } = groupSkillsForDisplay(skills);
+  return [
+    ...untrusted.filter(skillNeedsReview),
+    ...official,
+    ...custom,
+    ...untrusted.filter((skill) => !skillNeedsReview(skill)),
+    ...checkout,
+  ];
+}
+
+/** How many skills the Bot uses, and the one that waits to be read. `undefined` while they were not read. */
+export function skillsSummary(skills: readonly SkillSummary[]):
+  | {
+      readonly inUse: number;
+      readonly waiting: SkillSummary | undefined;
+    }
+  | undefined {
+  // The Official ones are always there.
+  if (skills.length === 0) return undefined;
+  return {
+    inUse: skills.filter((skill) => skill.enabledForBot && !skillNeedsReview(skill)).length,
+    waiting: skills.find(skillNeedsReview),
+  };
+}
+
 /** Extract the live `/` slash completion query when the composer starts with `/<token>` (before first space). */
 export function extractSlashQuery(draft: string): string | undefined {
   if (!draft.startsWith("/")) return undefined;

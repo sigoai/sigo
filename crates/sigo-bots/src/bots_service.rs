@@ -333,6 +333,7 @@ impl BotsServiceState {
         bot_id: &BotId,
         action: &str,
         name: &str,
+        avatar: Option<BotAvatar>,
     ) -> Result<BotSummary, BotError> {
         let now_ms = self.core.now_ms();
         let updated = match action {
@@ -359,6 +360,13 @@ impl BotsServiceState {
                 self.core
                     .bot_store
                     .rename_bot(bot_id, trimmed, now_ms)
+                    .await?
+            }
+            "change_avatar" => {
+                let avatar = valid_avatar(avatar)?;
+                self.core
+                    .bot_store
+                    .change_avatar(bot_id, &avatar, now_ms)
                     .await?
             }
             _ => return Err(BotError::InvalidRequest("Invalid update action.")),
@@ -497,12 +505,7 @@ impl BotCore {
         if !is_valid_preset(&req.preset) {
             return Err(BotError::InvalidRequest("Invalid Bot preset."));
         }
-        let avatar = req
-            .avatar
-            .ok_or_else(|| BotError::InvalidRequest("Bot avatar is required."))?;
-        if !(1..=9999).contains(&avatar.seed) || !(1..=5).contains(&avatar.tone) {
-            return Err(BotError::InvalidRequest("Invalid Bot avatar seed or tone."));
-        }
+        let avatar = valid_avatar(req.avatar)?;
         if req.responsibility.chars().count() > MAX_BOT_RESPONSIBILITY_CHARS {
             return Err(BotError::InvalidRequest(
                 "Bot responsibility exceeds 2000 characters.",
@@ -649,6 +652,14 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
+}
+
+fn valid_avatar(avatar: Option<BotAvatar>) -> Result<BotAvatar, BotError> {
+    let avatar = avatar.ok_or(BotError::InvalidRequest("Bot avatar is required."))?;
+    if !(1..=9999).contains(&avatar.seed) || !(1..=5).contains(&avatar.tone) {
+        return Err(BotError::InvalidRequest("Invalid Bot avatar seed or tone."));
+    }
+    Ok(avatar)
 }
 
 /// Sessions have no time limit any more (ADR-0104), so the sentence that Sigo wrote about it into

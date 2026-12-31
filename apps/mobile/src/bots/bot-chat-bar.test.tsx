@@ -55,7 +55,6 @@ vi.mock("./chat-apps-page.tsx", () => ({
   ChatAppsRow: "ChatAppsRow",
 }));
 vi.mock("./bot-home-settings.tsx", () => ({
-  BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
 }));
 vi.mock("./bot-model-section.tsx", () => ({
@@ -217,7 +216,7 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     const root = render(inBar());
     // The name of the app comes from outside, so its direction stays its own.
     expect(textOf(root.container)).toContain("via \u2068\u05d0\u05d1 (Chat)\u2069");
-    const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks and Settings");
+    const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks, About and Settings");
     await act(async () => (more?.type === "button" ? more.onPress() : undefined));
     act(() => byTestID(root, "bot-home-tab-settings").props.onPress());
     const [settings] = root.container.queryAll(({ type }) => type === "BotHomeSettings");

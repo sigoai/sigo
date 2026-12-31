@@ -1,4 +1,4 @@
-// Tasks and Settings of a Bot, as its chat fills and closes them (IOSBotChat board, decision 0225).
+// Tasks, About and Settings of a Bot, as its chat fills and closes them (IOSBotChat board, decision 0255).
 import type { BotSummary } from "@sigo/bots/contract";
 import { unreadTasks, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";

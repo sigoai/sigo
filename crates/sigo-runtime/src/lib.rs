@@ -265,6 +265,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     action: "pause".to_owned(),
                     name: String::new(),
+                    avatar: None,
                 },
                 RpcCallOptions::default(),
             )
@@ -279,6 +280,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     action: "rename".to_owned(),
                     name: "Guardian".to_owned(),
+                    avatar: None,
                 },
                 RpcCallOptions::default(),
             )
@@ -292,6 +294,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     action: "resume".to_owned(),
                     name: String::new(),
+                    avatar: None,
                 },
                 RpcCallOptions::default(),
             )

@@ -28,7 +28,7 @@ export function OutsideGallery({ bot }: { readonly bot: BotSummary }) {
           <BotPanelFrame key={String(offline)}>
             <BotHomePage
               title={BOT_HOME_TITLES.outsideList}
-              to={BOT_HOME_TITLES.knowledge}
+              to={BOT_HOME_TITLES.chatApps}
               onBack={noop}
             >
               <OutsideList

@@ -638,7 +638,7 @@ describe("Import of Rules and Memory (SIGO-644)", () => {
       { kind: "memory", content: memory },
     ]);
     expect(screen.getByRole("textbox", { name: "Rules" })).toHaveValue(soul);
-    press("Back to Knowledge");
+    press("Back to About");
     press(/^Memory/);
     expect(screen.getByRole("textbox", { name: "Memory" })).toHaveValue(memory);
   });
@@ -682,6 +682,7 @@ test("a chat label is isolated below its message and device messages have no lab
         { ...message, seq: 2, id: "m2", source: { kind: "chat_account", label } },
       ]}
       bot={iris}
+      memory={{ documents: irisDocuments, onOpen: vi.fn(), onForget: undefined }}
       cardsById={new Map()}
       activeTurn={null}
       taskCards={null}

@@ -62,8 +62,6 @@ describe("Start fresh in the Settings of a Bot (IOSBotChat fresh)", () => {
             online: true,
           }}
           bot={sampleBot()}
-          documents={[]}
-          outsideConversations={[]}
           onTryAgain={vi.fn()}
           modelReadiness={undefined}
           freshStart={{ ...freshStart, reset, start }}

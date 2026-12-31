@@ -54,12 +54,13 @@ export function ChatAppsRow({
 
 export function ChatAppsPage({
   onTryAgain,
+  outsideConversations,
+  onOpenOutside,
   onOpenModel,
   ...target
 }: ChatAppsTarget & {
   readonly onTryAgain: () => void;
-  readonly onOpenModel: () => void;
-}) {
+} & Omit<ChatAppsViewProps, "page" | "botName">) {
   const { bot, place } = target;
   // Both hooks stay in one component: a step that follows a write has to see the accounts after it.
   const { api, offline } = useChatAccounts(target);
@@ -69,12 +70,23 @@ export function ChatAppsPage({
     offline,
     onTryAgain,
   });
-  return <ChatAppsView page={page} botName={bot.name} onOpenModel={onOpenModel} />;
+  return (
+    <ChatAppsView
+      page={page}
+      botName={bot.name}
+      outsideConversations={outsideConversations}
+      onOpenOutside={onOpenOutside}
+      onOpenModel={onOpenModel}
+    />
+  );
 }
 
 interface ChatAppsViewProps {
   readonly page: ChatAppsPageState;
   readonly botName: string;
+  /** How many conversations other people had with it. They stay when their app is removed. */
+  readonly outsideConversations: number;
+  readonly onOpenOutside: () => void;
   readonly onOpenModel: () => void;
 }
 
@@ -94,7 +106,13 @@ export function ChatAppsView(props: ChatAppsViewProps) {
   );
 }
 
-function Accounts({ page, botName, onOpenModel }: ChatAppsViewProps) {
+function Accounts({
+  page,
+  botName,
+  outsideConversations,
+  onOpenOutside,
+  onOpenModel,
+}: ChatAppsViewProps) {
   const add = page.add && (
     <SettingsRow
       testID="chat-apps-add"
@@ -119,6 +137,18 @@ function Accounts({ page, botName, onOpenModel }: ChatAppsViewProps) {
           </SettingsGroup>
           {page.empty.help && <HomeText>{page.empty.help}</HomeText>}
         </View>
+      )}
+      {(!page.empty || outsideConversations > 0) && (
+        <SettingsGroup onSheet>
+          <SettingsRow
+            testID="chat-apps-outside"
+            accessibilityRole="button"
+            label="Outside conversations"
+            value={String(outsideConversations)}
+            chevron
+            onPress={onOpenOutside}
+          />
+        </SettingsGroup>
       )}
       {!page.empty && add && (
         <View className="mt-2">

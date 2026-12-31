@@ -6,9 +6,15 @@ import {
   messageOutcome,
   type MessageOutcome,
 } from "@sigo/bots/client";
-import type { BotDecisionAnswer, BotDecisionCardView, BotMessageInput } from "@sigo/bots/contract";
+import {
+  memoryWithout,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type BotMessageInput,
+  type MemoryReceipt,
+} from "@sigo/bots/contract";
 import { withTextBack } from "@sigo/conversations/client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
@@ -26,6 +32,7 @@ export function useBotChatHandlers(
   pictures: Pick<BotPictures, "send">,
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
+  const forgetting = useRef(false);
 
   function giveBack(words: string | undefined) {
     if (words) setDraft((current) => withTextBack(current, words));
@@ -82,7 +89,22 @@ export function useBotChatHandlers(
     }
   }
 
-  return { problem, setProblem, answerCard, replyCard, send, stop };
+  /** Takes a line that the Bot wrote out of Memory again. */
+  async function forget(receipt: MemoryReceipt): Promise<void> {
+    // A save puts the whole text in its place, so the next one starts from what this one left.
+    const content = memoryWithout(conversation.state.documents, receipt);
+    if (content === undefined || forgetting.current) return;
+    forgetting.current = true;
+    setProblem(null);
+    try {
+      await conversation.saveDocument("memory", content);
+    } catch {
+      setProblem({ text: "Could not undo it. The line is still in Memory. Try again." });
+    }
+    forgetting.current = false;
+  }
+
+  return { problem, setProblem, answerCard, replyCard, send, stop, forget };
 }
 
 /** The connection is no part of it when the computer answered that it has lost what was uploaded. */

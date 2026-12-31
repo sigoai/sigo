@@ -729,10 +729,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         page.getByText("Earlier cold-archive prompt decrypted with zero container wake."),
       ).toBeVisible();
 
-      // The place after the name says how much of the day is left, and so does the Computer menu of Settings.
-      await expect(page.locator('[data-slot="bot-place"]')).toHaveText(
-        /^Cloud computer · \d+% left today$/,
-      );
+      // The Computer menu of Settings says how much of the day is left. Nothing keeps the Bot from working yet.
+      await expect(page.locator('[data-slot="bot-hindrance"]')).toHaveCount(0);
       const settings = await openBotHome(page, "settings");
       await settings.locator('[data-slot="bot-computer-menu"]').click();
       await expect(cloudPlace).toContainText("left today");

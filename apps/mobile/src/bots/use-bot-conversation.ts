@@ -13,7 +13,6 @@ import {
   type OpenBotConversation,
   type OpenLivePreviewResponse,
   type UpdateBotPolicyRequest,
-  type UpdateBotRequest,
 } from "@sigo/bots/contract";
 import {
   freshStartOf,
@@ -83,7 +82,7 @@ export interface BotConversationActions {
     answer: BotDecisionAnswer,
   ) => Promise<Awaited<ReturnType<typeof answerDecisionCard>>>;
   readonly replyCard: (cardId: string, text: string) => Promise<void>;
-  readonly updateBotAction: (action: UpdateBotRequest["action"], name?: string) => Promise<void>;
+  readonly updateBotAction: (action: "pause" | "resume") => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   readonly freshStart: FreshStart;
@@ -248,8 +247,8 @@ export function useBotConversation({
     async replyCard(cardId, text) {
       await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
     },
-    async updateBotAction(action, name) {
-      await mutations.updateBot.mutateAsync({ action, ...(name !== undefined && { name }) });
+    async updateBotAction(action) {
+      await mutations.updateBot.mutateAsync({ action });
     },
     async updatePolicy(input) {
       await mutations.updatePolicy.mutateAsync(input);

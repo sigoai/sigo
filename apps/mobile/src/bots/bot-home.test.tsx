@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { botHomeTabStore } from "../storage/preferences-storage.ts";
 import { freshStart, localTask, native, sampleBot } from "../test/bot-chat.tsx";
 import { outsideTarget } from "../test/bot-outside.ts";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
@@ -201,7 +202,7 @@ describe("BotHome (IOSBotChat), its pages", () => {
     expect(page).toContain("b.csvOn its way from MacBook");
     expect(page).toContain("Waits for \u2068b.csv\u2069");
   });
-  it("opens Routines from Settings and explains why an offline computer cannot start one", async () => {
+  it("opens Routines from About and explains why an offline computer cannot start one", async () => {
     const { root, header, back } = open({
       place: {
         service: new URL("https://relay.example"),
@@ -210,12 +211,12 @@ describe("BotHome (IOSBotChat), its pages", () => {
         online: false,
       },
     });
-    await press(root, "Settings");
-    act(() => byTestID(root, "bot-routines-open").props.onPress());
+    await press(root, "About");
+    act(() => byTestID(root, "bot-about-routines").props.onPress());
     expect(header()["title"]).toBe("Routines");
     expect(textOf(root.container)).toContain("Computer offline");
     back();
-    expect(shows(root, "bot-home-settings")).toBe(true);
+    expect(shows(root, "bot-home-about")).toBe(true);
   });
   it("switches the listed Routine with the version on screen and opens its history", async () => {
     const routine = {
@@ -240,8 +241,8 @@ describe("BotHome (IOSBotChat), its pages", () => {
       outsideTarget: { ...outsideTarget(sampleBot()), rpc: createFakeRpcClient(call) },
       onOpenRoutine,
     });
-    await press(root, "Settings");
-    act(() => byTestID(root, "bot-routines-open").props.onPress());
+    await press(root, "About");
+    act(() => byTestID(root, "bot-about-routines").props.onPress());
     await vi.waitFor(() => expect(textOf(root.container)).toContain("Morning digest"));
     expect(textOf(root.container)).toContain("Next");
     await press(root, "Switch Morning digest");
@@ -254,19 +255,119 @@ describe("BotHome (IOSBotChat), its pages", () => {
     await press(root, "Morning digest");
     expect(onOpenRoutine).toHaveBeenCalledWith(expect.objectContaining({ id: "daily" }));
   });
-  it("goes from Settings to a page behind a row, and back the same way", async () => {
+  it("goes from About to a page behind a row, and back the same way", async () => {
     const { root, header, back } = open();
-    await press(root, "Settings");
-    expect(shows(root, "bot-home-settings")).toBe(true);
-    act(() => byTestID(root, "bot-knowledge-open").props.onPress());
-    act(() => byTestID(root, "bot-knowledge-rules").props.onPress());
+    await press(root, "About");
+    expect(shows(root, "bot-home-about")).toBe(true);
+    act(() => byTestID(root, "bot-about-rules").props.onPress());
     expect(header()["title"]).toBe("Rules");
     expect(shows(root, "bot-doc-soul")).toBe(true);
     back();
-    expect(header()["title"]).toBe("Knowledge");
-    back();
-    expect(shows(root, "bot-home-settings")).toBe(true);
+    expect(shows(root, "bot-home-about")).toBe(true);
     expect(header()["onBack"]).toBeUndefined();
+  });
+
+  it("reads the skills of the Bot, and names the one that waits to be read", async () => {
+    const skill = {
+      id: "s1",
+      slug: "release-notes",
+      name: "Release notes",
+      description: "Draft them from what was merged",
+      userAuthoredDescription: true,
+      sourceKind: "user",
+      trustStatus: "trusted",
+      tainted: false,
+      enabled: true,
+      enabledForBot: false,
+      inCatalog: false,
+      activeVersionNumber: 1,
+      versionCount: 1,
+      referenceCount: 0,
+      readOnly: false,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const lint = {
+      ...skill,
+      id: "s2",
+      slug: "team-lint",
+      name: "Team lint",
+      sourceKind: "imported",
+      trustStatus: "untrusted",
+      tainted: true,
+      userAuthoredDescription: false,
+    };
+    const catalog = {
+      entries: [],
+      excludedTaintedCount: 1,
+      truncatedCount: 0,
+      estimatedTokens: 0,
+      maxTokens: 2_000,
+      promptText: "",
+    };
+    const call = vi.fn(({ method }: { method: string }) => {
+      if (method === "ListSkills") return { skills: [skill, lint], catalog };
+      if (method === "GetSkill")
+        return {
+          skill: {
+            summary: skill,
+            skillMarkdown: "---\nname: Release notes\n---\n\nRead what was merged.",
+            references: [],
+            versions: [],
+          },
+        };
+      return { routines: [] };
+    });
+    const { root, header, back } = open({
+      outsideTarget: { ...outsideTarget(sampleBot()), rpc: createFakeRpcClient(call) },
+    });
+    await press(root, "About");
+    await vi.waitFor(() =>
+      expect(byTestID(root, "bot-about-skills").props.accessibilityLabel).toContain(
+        "Team lint waits for you to read it, Needs you",
+      ),
+    );
+    act(() => byTestID(root, "bot-about-skills").props.onPress());
+    expect(textOf(byTestID(root, "bot-skills"))).toContain(
+      "To add or change one, use your computer.",
+    );
+    act(() => byTestID(root, "bot-skill-release-notes").props.onPress());
+    await vi.waitFor(() => expect(shows(root, "bot-skill")).toBe(true));
+    back();
+    expect(header()["title"]).toBe("Skills");
+    back();
+    expect(shows(root, "bot-home-about")).toBe(true);
+  });
+
+  it("says what the Bot is for, or asks for it, and leads to Rules", () => {
+    const { root, header, show } = open();
+    act(() => {
+      root.container
+        .queryAll(({ props }) => props.accessibilityLabel === "About")[0]
+        ?.props.onPress();
+    });
+    expect(textOf(byTestID(root, "bot-purpose"))).toBe("Say what Iris is for");
+    show({
+      documents: [
+        {
+          kind: "soul",
+          fileName: "SOUL.md",
+          content: "# Iris\n\nCheckout in acme-app\n",
+          updatedAt: 1,
+          updatedBy: "user",
+        },
+      ],
+    });
+    expect(textOf(byTestID(root, "bot-purpose"))).toBe("Checkout in acme-app");
+    act(() => byTestID(root, "bot-purpose").props.onPress());
+    expect(header()["title"]).toBe("Rules");
+  });
+
+  it("opens on the part that was open last", async () => {
+    const first = open();
+    await press(first.root, "Settings");
+    expect(botHomeTabStore.getState()).toBe("settings");
+    botHomeTabStore.setState("about");
   });
 
   it("goes back to the list when the Task it shows is gone", () => {
@@ -353,12 +454,13 @@ describe("BotHome (IOSBotChat), Tasks", () => {
 });
 
 describe("BotHome (IOSBotChat), what other people asked", () => {
-  it("lists their conversations in Knowledge, also one that the page was not told of", async () => {
+  it("lists their conversations behind Chat apps, also one that the page was not told of", async () => {
     const onOpenOutside = vi.fn();
     const { root, back } = open({ onOpenOutside, outsideTarget: outsideTarget(sampleBot()) });
     await press(root, "Settings");
-    act(() => byTestID(root, "bot-knowledge-open").props.onPress());
-    act(() => byTestID(root, "bot-knowledge-outside").props.onPress());
+    const chatApps = () => root.container.queryAll(({ type }) => type === "ChatAppsPage")[0];
+    act(() => root.container.queryAll(({ type }) => type === "ChatAppsRow")[0]?.props.onOpen());
+    act(() => chatApps()?.props.onOpenOutside());
     const list = () => byTestID(root, "bot-outside-list");
     await act(() => vi.waitFor(() => expect(textOf(list())).toContain("Payout export")));
     expect(textOf(list())).toContain("#eng (Telegram)");
@@ -369,7 +471,7 @@ describe("BotHome (IOSBotChat), what other people asked", () => {
     );
     expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group");
     back();
-    expect(shows(root, "bot-knowledge-outside")).toBe(true);
+    expect(chatApps()).toBeDefined();
   });
 });
 

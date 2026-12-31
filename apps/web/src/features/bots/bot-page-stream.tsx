@@ -9,7 +9,7 @@ import type {
 import type { ComponentProps, RefObject } from "react";
 
 import type { RoutineReports } from "../routines/routine-reports.tsx";
-import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline, type TimelineMemory } from "./bot-chat-timeline.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
@@ -34,6 +34,7 @@ export function BotPageStream({
   conversation,
   bot,
   cardsById,
+  memory,
   environmentId,
   earlier,
   routines,
@@ -59,6 +60,7 @@ export function BotPageStream({
   readonly conversation: BotConversationStore;
   readonly bot: BotSummary;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
+  readonly memory: TimelineMemory;
   readonly environmentId: string;
   /** The messages of the Main conversation that this device has not loaded yet. */
   readonly earlier: {
@@ -109,6 +111,7 @@ export function BotPageStream({
           conversation={conversation}
           bot={bot}
           cardsById={cardsById}
+          memory={memory}
           environmentId={environmentId}
           hasEarlierMessages={has}
           loadingEarlier={loading}

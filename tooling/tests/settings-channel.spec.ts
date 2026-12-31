@@ -9,7 +9,7 @@ import { createBot } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
 import { getModelAccessOverview } from "../../contexts/model-access/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
-import { openBotSettings } from "./bot-home.ts";
+import { openBotAbout, openBotSettings } from "./bot-home.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
@@ -71,8 +71,7 @@ async function exerciseSettings(options: {
   await connectorDialog.getByRole("button", { name: /^Allow 1 tool/ }).click();
   await expect(connectors.locator('[data-connector-id="mcp"]')).toContainText("Connected");
 
-  await home.getByRole("button", { name: "Back to Settings" }).click();
-  await openBotSettings(page, "routines");
+  await openBotAbout(page, "routines");
   await home.locator('[data-slot="routine-add-button"]').click();
   await home.locator('[data-slot="routine-name-input"]').fill("Morning triage");
   await home.locator('[data-slot="routine-repeat-select"]').selectOption("cron");

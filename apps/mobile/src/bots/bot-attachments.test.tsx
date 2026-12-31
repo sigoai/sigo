@@ -429,6 +429,8 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         onOpenBot={vi.fn()}
         onOpenRoutine={vi.fn()}
         onOpenOutside={vi.fn()}
+        onOpenMemory={vi.fn()}
+        onForget={undefined}
         onChangeModel={onChangeModel}
       />
     </QueryClientProvider>,

@@ -25,8 +25,7 @@ import {
   type BotConversationActions,
 } from "./bot-conversation-menu.tsx";
 import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
-import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
-import { BOT_HOME_TITLES } from "./bot-home-view.ts";
+import { BotHomeTabPage } from "./bot-home-card.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
 
 const MARK_CLASS = "h-3.5 w-2";
@@ -139,7 +138,7 @@ function ConversationRow({
 
 /**
  * The conversations of the owner with a Bot (DeskBotChat board, `panel=conversations`, decision 0238): a page of Bot
- * home like `Tasks` and `Settings`. The Main conversation is on top, the others follow by their last message, and the
+ * home like `Tasks`, `About` and `Settings`. The Main conversation is on top, the others follow by their last message, and the
  * archived ones are folded into one line at the end. The open one lies on the selected fill.
  */
 export function BotConversationsPage({
@@ -167,56 +166,51 @@ export function BotConversationsPage({
     reveal();
   };
   return (
-    <>
-      <BotHomeCardBar>
-        <h2 className={BOT_HOME_BAR_TITLE_CLASS}>{BOT_HOME_TITLES.conversations}</h2>
+    <BotHomeTabPage tab="conversations" bodyClassName="pt-0.5">
+      <button
+        type="button"
+        data-slot="bot-new-conversation-button"
+        aria-pressed={composing}
+        onClick={() => {
+          onNew();
+          reveal();
+        }}
+        className={cn(
+          "mb-1 flex h-8 w-full flex-none cursor-pointer items-center gap-1.5 rounded-row border-0 px-2 text-left text-body text-fg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+          composing ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover",
+        )}
+      >
+        <Plus aria-hidden="true" className="size-3.5 flex-none" />
+        New conversation
+      </button>
+      {view.rows.map((row) => (
+        <ConversationRow key={row.id} row={row} actions={changes} onOpen={open} />
+      ))}
+      {view.archived.length > 0 && (
         <button
           type="button"
-          data-slot="bot-new-conversation-button"
-          aria-pressed={composing}
-          onClick={() => {
-            onNew();
-            reveal();
-          }}
-          className={cn(
-            "flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-row border-0 px-2 text-body text-fg transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
-            composing ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover",
-          )}
+          data-slot="bot-archived-conversations"
+          aria-expanded={unfolded}
+          onClick={() => setUnfolded(!unfolded)}
+          className="mt-2 flex min-h-9.5 w-full flex-none cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg-subtle transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
         >
-          <Plus aria-hidden="true" className="size-3.5 flex-none" />
-          New conversation
+          <span className="flex-1">Archived</span>
+          <span>{view.archived.length}</span>
+          <ChevronRight
+            aria-hidden="true"
+            className={cn("size-3 flex-none transition-transform", unfolded && "rotate-90")}
+          />
         </button>
-      </BotHomeCardBar>
-      <BotHomeCardBody className="pt-0.5">
-        {view.rows.map((row) => (
-          <ConversationRow key={row.id} row={row} actions={changes} onOpen={open} />
+      )}
+      {unfolded &&
+        view.archived.map((row) => (
+          <ConversationRow key={row.id} row={row} archived actions={changes} onOpen={open} />
         ))}
-        {view.archived.length > 0 && (
-          <button
-            type="button"
-            data-slot="bot-archived-conversations"
-            aria-expanded={unfolded}
-            onClick={() => setUnfolded(!unfolded)}
-            className="mt-2 flex min-h-9.5 w-full flex-none cursor-pointer items-center gap-2.5 rounded-row border-0 bg-transparent px-2 text-left text-body text-fg-subtle transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
-          >
-            <span className="flex-1">Archived</span>
-            <span>{view.archived.length}</span>
-            <ChevronRight
-              aria-hidden="true"
-              className={cn("size-3 flex-none transition-transform", unfolded && "rotate-90")}
-            />
-          </button>
-        )}
-        {unfolded &&
-          view.archived.map((row) => (
-            <ConversationRow key={row.id} row={row} archived actions={changes} onOpen={open} />
-          ))}
-        {view.rows.length === 1 && view.archived.length === 0 && (
-          <p className="m-0 px-2 pt-2 text-label text-pretty text-fg-muted">
-            {oneConversationLine(botName)}
-          </p>
-        )}
-      </BotHomeCardBody>
-    </>
+      {view.rows.length === 1 && view.archived.length === 0 && (
+        <p className="m-0 px-2 pt-2 text-label text-pretty text-fg-muted">
+          {oneConversationLine(botName)}
+        </p>
+      )}
+    </BotHomeTabPage>
   );
 }

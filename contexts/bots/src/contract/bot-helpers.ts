@@ -1,4 +1,4 @@
-import { type BotSummary } from "./bot-summary-schemas.ts";
+import { type BotActivityEntry, type BotSummary } from "./bot-summary-schemas.ts";
 import {
   type ActiveBotTurn,
   type BotConversationItem,
@@ -103,9 +103,70 @@ export function isBotFirstMessageState(options: {
   return hasCreatedNotice;
 }
 
+type DocumentText = Pick<BotDocument, "kind" | "content">;
+
+function textOf(documents: readonly DocumentText[], kind: BotDocument["kind"]): string {
+  return documents.find((document) => document.kind === kind)?.content ?? "";
+}
+
+const HEADING = /^\s*#/;
+
+function saysSomething(line: string): boolean {
+  return /[\p{L}\p{N}]/u.test(line) && !HEADING.test(line);
+}
+
 /** How many things are written down in Rules: its lines without the empty ones and the headings. */
-export function countRules(documents: readonly Pick<BotDocument, "kind" | "content">[]): number {
-  const text = documents.find(({ kind }) => kind === "soul")?.content ?? "";
-  return text.split("\n").filter((line) => /[\p{L}\p{N}]/u.test(line) && !/^\s*#/.test(line))
-    .length;
+export function countRules(documents: readonly DocumentText[]): number {
+  return textOf(documents, "soul").split("\n").filter(saysSomething).length;
+}
+
+/**
+ * What the Bot is for: the first line of its Rules (decision 0255), without the mark of a list. Every new Bot gets
+ * `Default Guardrails`, which says nothing about this one, so Rules that begin with them say nothing yet.
+ */
+export function botPurpose(documents: readonly DocumentText[]): string | undefined {
+  for (const line of textOf(documents, "soul").split("\n")) {
+    if (/^\s*#+\s*Default Guardrails\s*$/.test(line)) return undefined;
+    if (saysSomething(line)) return line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim();
+  }
+  return undefined;
+}
+
+export type MemoryReceipt = Extract<BotActivityEntry, { kind: "memory_receipt" }>;
+
+const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
+  "delegated_answer",
+  "migration_receipt",
+  "skill_receipt",
+]);
+
+/**
+ * What finished work leaves in the conversation. What it read or ran is not told; what it changed or answered for its
+ * owner is (decision 0225), and what it remembered has a line of its own (decision 0255).
+ */
+export function toldActivity(entries: readonly BotActivityEntry[]): {
+  readonly steps: readonly BotActivityEntry[];
+  readonly remembered: readonly MemoryReceipt[];
+} {
+  return {
+    steps: entries.some(({ kind }) => TOLD.has(kind))
+      ? entries.filter(({ kind }) => kind !== "memory_receipt")
+      : [],
+    remembered: entries.filter((entry) => entry.kind === "memory_receipt"),
+  };
+}
+
+/** The words of a line that the Bot wrote into Memory, without the mark of the list. */
+export function rememberedWords({ addedLine }: Pick<MemoryReceipt, "addedLine">): string {
+  return addedLine.replace(/^- /, "");
+}
+
+/** Memory without this line, or `undefined` when it is not there as the Bot wrote it. */
+export function memoryWithout(
+  documents: readonly DocumentText[],
+  { addedLine }: Pick<MemoryReceipt, "addedLine">,
+): string | undefined {
+  const lines = textOf(documents, "memory").split("\n");
+  const at = lines.map((line) => line.trimEnd()).lastIndexOf(addedLine);
+  return at === -1 ? undefined : lines.filter((_, index) => index !== at).join("\n");
 }

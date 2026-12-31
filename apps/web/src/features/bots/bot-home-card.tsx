@@ -1,6 +1,6 @@
 import { formatBotRelativeTime } from "@sigo/bots/contract";
 import { ChevronLeft, X } from "lucide-react";
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   AlertDialog,
@@ -15,6 +15,8 @@ import {
   Skeleton,
   cn,
 } from "../../ui/index.ts";
+import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
+import { BOT_HOME_TABS, BOT_HOME_TITLES, type BotHomeTab } from "./bot-home-view.ts";
 
 /** Closes Bot home, from the title row of any of its pages. */
 export const CloseBotHomeContext = createContext<() => void>(() => undefined);
@@ -86,7 +88,7 @@ export function BotHomeCardBar({
   discard,
   children,
 }: {
-  /** What the way back leads to. `Tasks` and `Settings` themselves have none. */
+  /** What the way back leads to. The tabs themselves have none. */
   readonly to?: string | undefined;
   readonly onBack?: (() => void) | undefined;
   /** What unsaved text would be lost on the way back; undefined when nothing is. */
@@ -123,7 +125,7 @@ export function BotHomeCardBar({
   );
 }
 
-/** A page of rows, with what adds to it in the title row. */
+/** A page of rows behind a row, with what adds to it in the title row. */
 export function BotHomePage({
   title,
   to,
@@ -132,8 +134,8 @@ export function BotHomePage({
   children,
 }: {
   readonly title: string;
-  readonly to?: string | undefined;
-  readonly onBack?: (() => void) | undefined;
+  readonly to: string;
+  readonly onBack: () => void;
   readonly action?: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -144,6 +146,81 @@ export function BotHomePage({
         {action}
       </BotHomeCardBar>
       <BotHomeCardBody className="gap-5.5">{children}</BotHomeCardBody>
+    </>
+  );
+}
+
+/** Shows another tab of Bot home. */
+export const OpenBotHomeTabContext = createContext<(tab: BotHomeTab) => void>(() => undefined);
+
+/** How many conversations other than the open one were answered and not opened since. */
+export const BotHomeNotReadContext = createContext(0);
+
+/** The first page of a tab, with all of them at the top (decision 0255). */
+export function BotHomeTabPage({
+  tab,
+  bodyClassName = "gap-5.5",
+  children,
+}: {
+  readonly tab: BotHomeTab;
+  readonly bodyClassName?: string | undefined;
+  readonly children: ReactNode;
+}) {
+  const open = use(OpenBotHomeTabContext);
+  const notRead = use(BotHomeNotReadContext);
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step === undefined) return;
+    event.preventDefault();
+    const at = (BOT_HOME_TABS.indexOf(tab) + step + BOT_HOME_TABS.length) % BOT_HOME_TABS.length;
+    const next = BOT_HOME_TABS[at];
+    if (next) open(next);
+  }
+
+  return (
+    <>
+      <BotHomeCardBar>
+        <div
+          role="tablist"
+          aria-label="Bot home"
+          onKeyDown={onKeyDown}
+          className="flex min-w-0 flex-1 gap-0.5"
+        >
+          {BOT_HOME_TABS.map((id) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              data-slot={`bot-${id}-tab`}
+              aria-label={
+                id === "conversations" && notRead > 0
+                  ? `${BOT_HOME_TITLES[id]}, ${notRead} not read`
+                  : undefined
+              }
+              aria-selected={id === tab}
+              tabIndex={id === tab ? 0 : -1}
+              onClick={() => open(id)}
+              className={cn(
+                "flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-row border-0 px-1.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+                id === tab
+                  ? "bg-fill-selected text-fg"
+                  : "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
+              )}
+            >
+              <span className="truncate">{BOT_HOME_TITLES[id]}</span>
+              <BotConversationUnreadMark unread={id === "conversations" && notRead > 0} />
+            </button>
+          ))}
+        </div>
+      </BotHomeCardBar>
+      <div
+        role="tabpanel"
+        aria-label={BOT_HOME_TITLES[tab]}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <BotHomeCardBody className={bodyClassName}>{children}</BotHomeCardBody>
+      </div>
     </>
   );
 }

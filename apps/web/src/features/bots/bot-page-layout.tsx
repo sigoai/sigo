@@ -12,14 +12,13 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 
-import { BotAvatar, cn } from "../../ui/index.ts";
+import { BotAvatar } from "../../ui/index.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { isComposingKey } from "../keyboard/terminal-keyboard-scope.ts";
 import type { BotConversationActions } from "./bot-conversation-menu.tsx";
 import { BotConversationTitleName } from "./bot-conversation-title.tsx";
 import { BotConversationUnreadMark } from "./bot-conversation-unread-mark.tsx";
-import { CloseBotHomeContext } from "./bot-home-card.tsx";
-import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
+import { BotHomeNotReadContext, CloseBotHomeContext } from "./bot-home-card.tsx";
 import type { BotPanelHost, BotPanelState } from "./bot-panel-host.ts";
 import { BOT_HOME_MAX_WIDTH, BOT_HOME_MIN_WIDTH } from "./bot-panel-store.ts";
 import { useBotHomeResize, useBotPanelMotion, useShownWidth } from "./use-bot-panel-layout.ts";
@@ -30,27 +29,22 @@ export const RevealConversationContext = createContext<() => void>(() => undefin
 /** Bot home as the page opens and closes it, whatever stands in the two cards. */
 export interface BotPageFrame {
   readonly open: boolean;
-  /** Which of the three words is shown, or was last. */
-  readonly tab: BotHomeTab;
   readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenTab: (tab: BotHomeTab) => void;
   /** How many conversations other than the open one were answered and not opened since. */
   readonly notRead?: number | undefined;
   readonly panelHost: BotPanelHost | undefined;
 }
 
 /**
- * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0225): the conversation, and Bot home beside it
- * or, while the page leaves the conversation less than 480px, over it. `Conversations`, `Tasks` and `Settings` in the
- * title row open it, and a second press closes it. It needs nothing from the shell around it.
+ * The two cards of the Bot page (DeskBotChat board, decisions 0203 and 0255): the conversation, and Bot home beside it
+ * or, while the page leaves the conversation less than 480px, over it. The name of the Bot opens and closes it. It needs
+ * nothing from the shell around it.
  */
 export function BotPageLayout({
   label,
   title,
   open,
-  tab,
   onOpenChange,
-  onOpenTab,
   notRead = 0,
   home,
   homeLabel,
@@ -58,8 +52,8 @@ export function BotPageLayout({
   children,
 }: BotPageFrame & {
   readonly label: string;
-  /** The start of the title row: what the page is about. */
-  readonly title: ReactNode;
+  /** `undefined` while there is no Bot to name. */
+  readonly title: BotPageHeading | undefined;
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
@@ -111,35 +105,15 @@ export function BotPageLayout({
         className="bot-page-card bot-page-conversation"
       >
         <header data-slot="bot-page-title" className="bot-page-title">
-          {title}
-          {available && (
-            <nav aria-label="Beside the conversation" className="ml-auto flex flex-none gap-0.5">
-              {BOT_HOME_TABS.map(({ id, label: name }) => {
-                const on = open && tab === id;
-                const marked = id === "conversations" && notRead > 0;
-                return (
-                  <button
-                    key={id}
-                    ref={tab === id ? toggleRef : undefined}
-                    type="button"
-                    data-slot={`bot-${id}-button`}
-                    aria-pressed={on}
-                    aria-controls={homeId}
-                    aria-label={marked ? `${name}, ${notRead} not read` : undefined}
-                    onClick={() => (on ? onOpenChange(false) : onOpenTab(id))}
-                    className={cn(
-                      "flex h-7 flex-none cursor-pointer items-center gap-1.75 rounded-row border-0 px-2.5 text-body font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
-                      on
-                        ? "bg-fill-selected text-fg"
-                        : "bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
-                    )}
-                  >
-                    {name}
-                    <BotConversationUnreadMark unread={marked} />
-                  </button>
-                );
-              })}
-            </nav>
+          {title && (
+            <BotPageTitle
+              {...title}
+              open={shown}
+              notRead={notRead}
+              homeId={available ? homeId : undefined}
+              toggleRef={toggleRef}
+              onToggle={toggle}
+            />
           )}
         </header>
         <div
@@ -183,7 +157,9 @@ export function BotPageLayout({
             {...handle}
           />
           <CloseBotHomeContext value={close}>
-            <RevealConversationContext value={reveal}>{home}</RevealConversationContext>
+            <RevealConversationContext value={reveal}>
+              <BotHomeNotReadContext value={notRead}>{home}</BotHomeNotReadContext>
+            </RevealConversationContext>
           </CloseBotHomeContext>
         </aside>
       )}
@@ -266,82 +242,104 @@ function useToastRoom(width: number) {
   }, [width]);
 }
 
-export function BotPageTitle({
+/** What the page is about, in the middle of its top. */
+export interface BotPageHeading {
+  readonly bot: Pick<BotSummary, "name" | "avatar">;
+  /** What keeps the Bot from working. */
+  readonly hindrance: string | undefined;
+  /** The name of the Routine whose conversation this is. */
+  readonly routine: string | undefined;
+  /** What stands in the place of the Main conversation. */
+  readonly side?: OpenBotConversation | undefined;
+  /** What the owner can do with the Side conversation now. */
+  readonly changes?: BotConversationActions | undefined;
+  /** The way back to the Main conversation. */
+  readonly onBack: () => void;
+}
+
+/**
+ * The name of the Bot, or of its Routine, floats over the conversation as a capsule. A press opens and closes Bot home.
+ * A Side conversation has its own name beside it, which opens the menu of that conversation (decision 0255).
+ */
+function BotPageTitle({
   bot,
-  place,
-  muted,
+  hindrance,
   routine,
   side,
   changes,
   onBack,
-}: {
-  readonly bot: BotSummary;
-  readonly place: string;
-  readonly muted: boolean;
-  readonly routine: string | undefined;
-  /** What stands in the place of the conversation. A Side conversation and `New conversation` give the row their name. */
-  readonly side?: OpenBotConversation | undefined;
-  /** What the owner can do with the Side conversation now. */
-  readonly changes?: BotConversationActions | undefined;
-  readonly onBack: () => void;
+  open,
+  notRead,
+  homeId,
+  toggleRef,
+  onToggle,
+}: BotPageHeading & {
+  readonly open: boolean;
+  readonly notRead: number;
+  readonly homeId: string | undefined;
+  readonly toggleRef: RefObject<HTMLButtonElement | null>;
+  readonly onToggle: () => void;
 }) {
-  const avatar = (
-    <BotAvatar
-      seed={bot.avatar.seed}
-      tone={bot.avatar.tone}
-      size="xs"
-      className="size-4.5"
-      muted={muted}
-    />
-  );
   const stored = side?.kind === "side" ? side.summary : undefined;
-  const aside = side?.kind === "new" || side?.kind === "side";
-  if (routine === undefined && !aside)
-    return (
-      <>
-        {avatar}
-        <h1 className="m-0 truncate text-body font-semibold text-fg">{bot.name}</h1>
-        <span data-slot="bot-place" className="truncate text-body text-fg-subtle">
-          {place}
+  const aside = routine === undefined && (side?.kind === "new" || side?.kind === "side");
+  const opens =
+    routine === undefined ? "Conversations, Tasks, About and Settings" : "about this Routine";
+  const name = routine ?? bot.name;
+  const unread = notRead > 0 ? `${notRead} not read` : undefined;
+  const capsule = (
+    <button
+      ref={toggleRef}
+      type="button"
+      data-slot="bot-home-toggle"
+      aria-expanded={open}
+      aria-controls={homeId}
+      aria-label={[name, hindrance, unread, opens].filter(Boolean).join(", ")}
+      onClick={onToggle}
+      className="bot-page-capsule"
+    >
+      <BotAvatar
+        seed={bot.avatar.seed}
+        tone={bot.avatar.tone}
+        size="xs"
+        className="size-4.5"
+        muted={hindrance !== undefined}
+      />
+      <span className="truncate">{name}</span>
+      {hindrance !== undefined && (
+        <span data-slot="bot-hindrance" className="flex-none font-normal text-fg-muted">
+          {hindrance}
         </span>
-      </>
-    );
+      )}
+      <BotConversationUnreadMark unread={notRead > 0} />
+    </button>
+  );
   return (
     <>
-      <button
-        type="button"
-        // The arrow stands at the edge of the row, where the avatar stands without it (DeskBotChat board).
-        className="right-rail-icon-btn -mr-1.25 -ml-1.5"
-        aria-label={
-          routine === undefined
-            ? `Back to the conversation with ${bot.name}`
-            : "Back to " + bot.name
-        }
-        onClick={onBack}
-      >
-        <ChevronLeft className="size-4" aria-hidden="true" />
-      </button>
-      {routine === undefined && avatar}
-      {routine === undefined ? (
-        <BotConversationTitleName
-          id={stored?.id}
-          name={stored?.title ?? "New conversation"}
-          archived={stored?.archivedAt != null}
-          actions={changes}
-        />
-      ) : (
-        <h1 className="m-0 truncate text-body font-semibold text-fg">{routine}</h1>
+      {(aside || routine !== undefined) && (
+        <button
+          type="button"
+          className="right-rail-icon-btn bot-page-back"
+          aria-label={aside ? `Back to the conversation with ${bot.name}` : `Back to ${bot.name}`}
+          onClick={onBack}
+        >
+          <ChevronLeft className="size-4" aria-hidden="true" />
+        </button>
       )}
-      <span
-        data-slot="bot-place"
-        className={cn(
-          "truncate text-body text-fg-subtle",
-          // A narrow page has room for the name only (DeskBotChat board, `width=narrow`).
-          routine === undefined && "in-data-[placement=over]:hidden",
-        )}
-      >
-        {bot.name} on {place}
-      </span>
+      {aside ? (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex max-w-2/5 flex-none">{capsule}</div>
+          <div className="bot-page-name">
+            <BotConversationTitleName
+              id={stored?.id}
+              name={stored?.title ?? "New conversation"}
+              archived={stored?.archivedAt != null}
+              actions={changes}
+            />
+          </div>
+        </div>
+      ) : (
+        <h1 className="m-0 flex min-w-0">{capsule}</h1>
+      )}
     </>
   );
 }

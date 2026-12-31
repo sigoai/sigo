@@ -9,7 +9,7 @@ import {
   listBotConversationsResponseSchema,
   sendBotMessageResponseSchema,
 } from "../../contexts/bots/src/contract.ts";
-import { openBotHome } from "./bot-home.ts";
+import { botHomeToggle, openBotHome } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -126,7 +126,6 @@ async function newBot(name = "Iris") {
 
 const field = (page: Page) => page.getByLabel("Message Iris");
 const heading = (page: Page) => page.locator('[data-slot="bot-page-title"] h1');
-const word = (page: Page) => page.locator('[data-slot="bot-conversations-button"]');
 const rows = (page: Page) => page.locator('[data-slot="bot-conversation-row"]');
 const row = (page: Page, name: string) =>
   page.locator(`[data-slot="bot-conversation-row"][aria-label^="${name}"]`);
@@ -241,7 +240,7 @@ test.describe("Bot conversations", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(heading(page)).toHaveText("New conversation", { timeout: 20_000 });
     // What stands beside a conversation other than Main is the list of them.
-    await expect(word(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(botHomeToggle(page)).toHaveAttribute("aria-expanded", "true");
     await expect(add).toHaveAttribute("aria-pressed", "true");
     expect(await bot.list()).toHaveLength(1);
 
@@ -278,8 +277,8 @@ test.describe("Bot conversations", () => {
     const older = await bot.side("Older topic", "Older answer.");
     const newer = await bot.side("Newer topic", "Newer answer.");
     await open(page, bot.href);
-    await expect(word(page)).toHaveAccessibleName("Conversations, 2 not read");
-    await expect(word(page).locator('[data-slot="status-dot"]')).toHaveAttribute(
+    await expect(botHomeToggle(page)).toHaveAccessibleName(/^Iris, 2 not read, /);
+    await expect(botHomeToggle(page).locator('[data-slot="status-dot"]')).toHaveAttribute(
       "data-tone",
       "done",
     );
@@ -309,7 +308,7 @@ test.describe("Bot conversations", () => {
     await expect(row(page, "Older topic")).toHaveAttribute("aria-current", "page");
     await expect(row(page, "Older topic")).not.toHaveAttribute("data-mark");
     await expect(row(page, "Older topic").locator('[data-slot="status-dot"]')).toHaveCount(0);
-    await expect(word(page)).toHaveAccessibleName("Conversations, 1 not read");
+    await expect(botHomeToggle(page)).toHaveAccessibleName(/^Iris, 1 not read, /);
     await expect
       .poll(async () => (await bot.list()).map(({ id, unread }) => ({ id, unread })))
       .toEqual([
@@ -325,12 +324,12 @@ test.describe("Bot conversations", () => {
     );
     await expect(field(page)).toBeEditable();
     await shot(page, "side", "conversations");
-    // Without the list the conversation has the page, and the word keeps the dot of the one not read.
-    await word(page).click();
+    // Without the list the conversation has the page, and the name of the Bot keeps the dot of the one not read.
+    await botHomeToggle(page).click();
     await expect(page.locator('[data-slot="bot-page"]')).toHaveAttribute("data-panel", "closed");
-    await expect(word(page).locator('[data-slot="status-dot"]')).toBeVisible();
+    await expect(botHomeToggle(page).locator('[data-slot="status-dot"]')).toBeVisible();
     await shot(page, "side", "closed");
-    await word(page).click();
+    await botHomeToggle(page).click();
     await expect(row(page, "Older topic")).toBeVisible();
 
     // A new message moves its conversation up, under Main.
@@ -480,7 +479,7 @@ test.describe("Bot conversations", () => {
     // Its Main conversation was read all along, so the Bot stays not read until the Side conversation is opened.
     await irisRow.click();
     await expect(heading(page)).toHaveText("Iris");
-    await expect(word(page)).toHaveAccessibleName("Conversations, 1 not read");
+    await expect(botHomeToggle(page)).toHaveAccessibleName(/^Iris, 1 not read, /);
     await openBotHome(page, "conversations");
     await row(page, "Names for the Pro plan").click();
     await expect(said(page)).toHaveText("Then it stays Pro.");
@@ -544,7 +543,7 @@ test.describe("Bot conversations", () => {
     await expect(heading(page)).toHaveText("Weigh the brass scale");
     await expect.poll(() => openId(page)).toBe(sideId);
     // The list stands beside a conversation that a link opened, with that one marked.
-    await expect(word(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(botHomeToggle(page)).toHaveAttribute("aria-expanded", "true");
     await expect(waiting).toHaveAttribute("aria-current", "page");
     const shown = spoken(page).locator('[data-slot="bot-decision-card"][data-kind="error"]');
     await expect(shown).toBeVisible();
@@ -582,10 +581,8 @@ test.describe("Bot conversations", () => {
     await expect(heading(page)).toHaveText("Pricing page copy");
     await expect(said(page)).toHaveText("Shorter is better.");
     await expect(field(page)).toBeEditable();
-    // The name has the room: where the Bot works is left out.
-    await expect(page.locator('[data-slot="bot-place"]')).toBeHidden();
     await shot(page, "side", "closed", "narrow");
-    await word(page).click();
+    await botHomeToggle(page).click();
     await expect(row(page, "Pricing page copy")).toHaveAttribute("aria-current", "page");
     await shot(page, "side", "conversations", "narrow");
   });
@@ -642,7 +639,7 @@ test.describe("Bot conversations", () => {
     expect(await title()).toMatchObject({ title: "Refunds" });
 
     // In the title row the name is a button with the same menu, and the field stands in its place.
-    await word(page).click();
+    await botHomeToggle(page).click();
     const named = page.locator('[data-slot="bot-conversation-name"]');
     await named.click();
     await expect(items).toHaveText(["Rename…", "Archive", "Delete…"]);
@@ -688,7 +685,7 @@ test.describe("Bot conversations", () => {
     expect(await botUnread()).toBe(true);
     await open(page, bot.href);
     await openBotHome(page, "conversations");
-    await expect(word(page)).toHaveAccessibleName("Conversations, 1 not read");
+    await expect(botHomeToggle(page)).toHaveAccessibleName(/^Iris, 1 not read, /);
 
     // Archive asks nothing. The conversation is under Archived, and it no longer says that something was not read.
     await row(page, "Safari 15 support").click({ button: "right" });
@@ -697,7 +694,7 @@ test.describe("Bot conversations", () => {
     await expect(fold).toHaveText("Archived1");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(rows(page)).toHaveCount(1);
-    await expect(word(page)).toHaveAccessibleName("Conversations");
+    await expect(botHomeToggle(page)).not.toHaveAccessibleName(/not read/);
     expect(await botUnread()).toBe(false);
     expect((await stored())?.archivedAt).toEqual(expect.any(Number));
 

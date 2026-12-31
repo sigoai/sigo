@@ -3,8 +3,9 @@ import { useStore } from "@sigo/state/react";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
 
-// Whether Bot home is open, and how wide it is, on this device and for all Bots (decision 0203).
+// Whether Bot home is open, on which tab, and how wide it is, on this device and for all Bots (decision 0203).
 
 /** Between the two cards of the Bot page, and between a card and the edge of the page. */
 export const BOT_PAGE_GAP = 8;
@@ -26,6 +27,17 @@ const openStore = createPersistedStore({
   register: true,
 });
 
+const tabStore = createPersistedStore<BotHomeTab>({
+  key: { name: "sigo:bot-home-tab", medium: "localStorage", retention: "device" },
+  storage: localPreferenceStorage,
+  schema: z.enum(BOT_HOME_TABS),
+  // Who the Bot is comes first (decision 0255).
+  defaultValue: "about",
+  decode: (raw: string): BotHomeTab => BOT_HOME_TABS.find((tab) => tab === raw) ?? "about",
+  encode: String,
+  register: true,
+});
+
 const widthStore = createPersistedStore({
   key: { name: "sigo:bot-home-rail-width", medium: "localStorage", retention: "device" },
   storage: localPreferenceStorage,
@@ -42,9 +54,11 @@ const widthStore = createPersistedStore({
 });
 
 /** What the browser would not store; it lasts as long as the page. */
-const unstored = createStore<{ readonly open?: boolean; readonly width?: number }>(() => ({}), {
-  register: true,
-});
+const unstored = createStore<{
+  readonly open?: boolean;
+  readonly tab?: BotHomeTab;
+  readonly width?: number;
+}>(() => ({}), { register: true });
 
 export function useBotHomeOpen(): boolean {
   const stored = useStore(openStore, (open) => open);
@@ -58,6 +72,22 @@ export function setBotHomeOpen(open: boolean): void {
     unstored.setState(rest, true);
   } catch {
     unstored.setState({ ...rest, open }, true);
+  }
+}
+
+/** The tab that was open last, for any Bot. */
+export function useBotHomeTab(): BotHomeTab {
+  const stored = useStore(tabStore, (tab) => tab);
+  return useStore(unstored, ({ tab }) => tab) ?? stored;
+}
+
+export function setBotHomeTab(tab: BotHomeTab): void {
+  const { tab: _replaced, ...rest } = unstored.getState();
+  try {
+    tabStore.setState(tab);
+    unstored.setState(rest, true);
+  } catch {
+    unstored.setState({ ...rest, tab }, true);
   }
 }
 

@@ -73,8 +73,8 @@ export function OutsidePages({
   return (
     <BotHomePage
       title={BOT_HOME_TITLES.outsideList}
-      to={BOT_HOME_TITLES.knowledge}
-      onBack={() => onOpen({ page: "knowledge" })}
+      to={BOT_HOME_TITLES.chatApps}
+      onBack={() => onOpen({ page: "chatApps" })}
     >
       <OutsideList
         botName={bot.name}

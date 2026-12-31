@@ -577,6 +577,7 @@ async fn pause_and_warning_refusal_do_not_create_threads_or_block_private_messag
             bot_id: bot.clone(),
             action: action.into(),
             name: String::new(),
+            avatar: None,
         };
         async move {
             client

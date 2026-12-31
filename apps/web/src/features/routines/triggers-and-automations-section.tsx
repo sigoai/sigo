@@ -75,7 +75,7 @@ export function RoutinesPage({
   const [selectedId, setSelectedId] = useState<string | undefined>(initialId);
   const [pendingDelete, setPendingDelete] = useState<RoutineSummary | null>(null);
 
-  const page = { title: BOT_HOME_TITLES.routines, to: BOT_HOME_TITLES.settings, onBack };
+  const page = { title: BOT_HOME_TITLES.routines, to: BOT_HOME_TITLES.about, onBack };
   if (isLoading || !data) {
     return (
       <BotHomePage {...page}>

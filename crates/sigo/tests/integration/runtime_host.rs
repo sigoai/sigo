@@ -305,6 +305,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
                 bot_id: bot_id.clone(),
                 action: "rename".to_owned(),
                 name: "Sentinel Prime".to_owned(),
+                avatar: None,
             },
             RpcCallOptions::default(),
         )

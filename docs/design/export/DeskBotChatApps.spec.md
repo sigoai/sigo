@@ -3,7 +3,7 @@
 # Desktop · Bot settings · Chat apps (DeskBotChatApps)
 
 - Source: [DeskBotChatApps.dc.html](../DeskBotChatApps.dc.html)
-- Source hash: `sha256:fd54b953c4676f16`
+- Source hash: `sha256:456da7846546dd42`
 - Page title: Desktop · Bot settings · Chat apps
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -219,6 +219,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - p “Iris cannot use this model in groups.”
                     - button type=“button” “Change model”
         - button type=“button” “Remove {{a.app}}...”
+      - if `{{talks}}`
+        - “Outside conversations”
+        - “{{talks}}”
+        - svg
       - if `{{more}}`
         - button type=“button” “{{more}}”
       - if `{{note}}`
@@ -372,6 +376,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris cannot use this model in groups.”
 - “Change model”
 - “Remove {{a.app}}...”
+- “Outside conversations”
 - “Open BotFather”
 - “Bot token”
 - “Paste the token”
@@ -435,7 +440,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Payments and checkout support for the international release”
 - “Release”
 - “Paired. Send Iris a message in Telegram.”
-- “Iris no longer answers on Telegram. You can still read the conversations in Bot home.”
+- “Iris no longer answers on Telegram. You can still read the conversations here.”
 - “Iris can now look things up for #eng. Everyone there sees its answers.”
 - “Iris can no longer look things up for Payments.”
 - “Connect”
@@ -527,7 +532,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paired. Send Iris a message in Lark. To use it in a group, add it there.”
 - “M”
 - “h1v1h-1Z”
-- “Iris no longer answers in Lark. You can still read the conversations in Bot home.”
+- “Iris no longer answers in Lark. You can still read the conversations here.”
 - “Add Lark”
 - “Add Telegram”
 - “Make a bot with BotFather and paste its token.”

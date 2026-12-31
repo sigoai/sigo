@@ -47,6 +47,7 @@
     "@sigo/relay": "workspace:*",
     "@sigo/routines": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
+    "@sigo/skills": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/streaming-render": "workspace:*",
     "@sigo/tasks": "workspace:*",

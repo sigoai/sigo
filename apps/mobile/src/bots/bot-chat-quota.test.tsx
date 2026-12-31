@@ -72,7 +72,6 @@ vi.mock("./chat-apps-page.tsx", () => ({
   ChatAppsRow: "ChatAppsRow",
 }));
 vi.mock("./bot-home-settings.tsx", () => ({
-  BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
 }));
 vi.mock("./bot-model-section.tsx", () => ({

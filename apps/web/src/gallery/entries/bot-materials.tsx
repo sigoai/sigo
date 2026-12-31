@@ -2,11 +2,13 @@ import { BOT_IDEAS, localTaskHome, type BotDocument } from "@sigo/bots/contract"
 import type { BotActionTarget } from "@sigo/bots/headless";
 // oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
-import type { SkillDetail } from "@sigo/skills/contract";
+import type { SkillDetail, SkillSummary } from "@sigo/skills/contract";
+import { skillsSummary } from "@sigo/skills/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { BotAbout } from "../../features/bots/bot-about-view.tsx";
 import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { LocalTasksView } from "../../features/bots/bot-home-tasks.tsx";
 import { LocalTaskView } from "../../features/bots/local-task-view.tsx";
@@ -30,7 +32,7 @@ import {
   WITH_FILES,
 } from "./bot-tasks-fixtures.ts";
 
-// DeskBotMaterials (decisions 0142, 0203 and 0225): the pages beside the conversation of a Bot, at the size of the card.
+// DeskBotMaterials (decisions 0142, 0203 and 0255): the pages beside the conversation of a Bot, at the size of the card.
 // `Settings` reads its rows from the computer, so the browser tests cover it.
 
 const noop = () => undefined;
@@ -183,6 +185,37 @@ function SkillCard({ detail }: { readonly detail: SkillDetail }) {
   );
 }
 
+const ABOUT: readonly BotDocument[] = DOCUMENTS.map((doc) =>
+  doc.kind === "soul"
+    ? { ...doc, content: `Checkout and payments in acme-app\n${doc.content}` }
+    : doc,
+);
+
+function AboutCard({
+  documents,
+  skills,
+}: {
+  readonly documents: readonly BotDocument[];
+  readonly skills: readonly SkillSummary[];
+}) {
+  return (
+    <BotPanelFrame>
+      <BotAbout
+        environmentId={IRIS.environmentId}
+        bot={IRIS}
+        documents={documents}
+        canReadLive
+        updatingBot={false}
+        skills={skillsSummary(skills)}
+        routines={documents.length > 0 ? "Weekdays at 9:00" : "None"}
+        onRename={noop}
+        onChangeAvatar={noop}
+        onOpen={noop}
+      />
+    </BotPanelFrame>
+  );
+}
+
 function ImportCard({ withName }: { readonly withName: boolean }) {
   return (
     <BotPanelFrame>
@@ -244,6 +277,15 @@ function BotMaterialsGallery() {
               />
             </BotPanelFrame>
           ))}
+        </GalleryState>
+
+        <GalleryState
+          title="About: at work, just made, and with a skill to read"
+          code="view=about|aboutNew|aboutWaits"
+        >
+          <AboutCard documents={ABOUT} skills={SKILLS.filter(({ tainted }) => !tainted)} />
+          <AboutCard documents={[]} skills={[]} />
+          <AboutCard documents={ABOUT} skills={SKILLS} />
         </GalleryState>
 
         <GalleryState

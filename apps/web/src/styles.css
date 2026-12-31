@@ -1157,18 +1157,100 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   /* What floats inside the conversation stays below the veil and Bot home. */
   isolation: isolate;
 }
+/* The name of the Bot is a capsule in the middle of the top, and the conversation scrolls away under it (decision 0255). */
 .bot-page-title {
+  /* The window controls lie over the start of the page while the Desktop sidebar is folded. */
+  --bot-page-start: 14px;
+  position: relative;
+  z-index: 1;
   height: 44px;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   min-width: 0;
-  padding: 0 8px 0 14px;
+  /* The same on both sides, so the capsule stays in the middle; it leaves room for the way back. */
+  padding: 0 calc(var(--bot-page-start) + 34px);
+  pointer-events: none;
 }
-/* The window controls lie over the start of the page while the Desktop sidebar is folded. */
+.bot-page-title :is(button, input) {
+  pointer-events: auto;
+}
 [data-host="desktop"] .bot-page-title {
-  padding-inline-start: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+  --bot-page-start: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+}
+.bot-page-title:has(+ [data-slot="bot-page-body"] > [data-slot="bot-timeline"]:first-child),
+.bot-page-title:has(
+  + [data-slot="bot-page-body"]
+    > [data-slot="attachment-drop-area"]
+    > [data-slot="bot-timeline"]:first-child
+) {
+  margin-bottom: -44px;
+  background: linear-gradient(to bottom, var(--surface-pane) 30%, transparent);
+}
+.bot-page-title
+  + [data-slot="bot-page-body"]
+  :is([data-slot="bot-timeline"]:first-child)
+  > .chat-scroll {
+  scroll-padding-top: 64px;
+}
+.bot-page-title
+  + [data-slot="bot-page-body"]
+  :is([data-slot="bot-timeline"]:first-child)
+  > .chat-scroll
+  > * {
+  padding-top: 64px;
+}
+.bot-page-back {
+  position: absolute;
+  top: 8px;
+  left: var(--bot-page-start);
+}
+/* The name of a Side conversation, beside the capsule of its Bot (decision 0255). */
+.bot-page-name {
+  min-width: 0;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: var(--radius-capsule);
+  background: var(--surface-float);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 0.5px var(--line-overlay);
+}
+.bot-page-capsule {
+  max-width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 0 8px;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  /* The capsule stays opaque under the pointer: the conversation passes behind it. */
+  background: linear-gradient(var(--bot-page-capsule-fill, transparent) 0 0), var(--surface-float);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 0.5px var(--line-overlay);
+  color: var(--fg);
+  font: inherit;
+  /* Not the size and spacing of the heading around it. */
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  letter-spacing: normal;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  outline: none;
+}
+.bot-page-capsule:hover {
+  --bot-page-capsule-fill: var(--fill-hover);
+}
+.bot-page-capsule:focus-visible {
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 2px var(--line-focus);
 }
 .bot-page-home {
   top: 8px;
@@ -1220,7 +1302,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 .bot-page[data-dragging] .bot-page-resize::after {
   opacity: 0.7;
 }
-/* The title row of Bot home: its tabs, or the way back and the name of a page. */
+/* The title row of Bot home: the three tabs, or the way back and the name of a page. */
 .bot-home-bar {
   height: 44px;
   flex: none;

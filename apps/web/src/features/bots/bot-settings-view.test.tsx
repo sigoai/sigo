@@ -71,7 +71,7 @@ test("whom an agent asks is chosen on its page, which names what is asked in any
   expect(screen.getByRole("region", { name: "What Sigo cannot make sure of" })).toBeVisible();
   await press("Back to Asks you");
   await press("Back to Settings");
-  expect(screen.getByRole("heading", { name: "Settings" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "Settings" })).toHaveFocus();
 });
 
 test("another computer opens the way to move there, and the one it is on does nothing", async () => {
@@ -87,13 +87,10 @@ test("another computer opens the way to move there, and the one it is on does no
 test("what is read from the computer cannot be opened while it sleeps", () => {
   settings({ canReadLive: false });
   expect(screen.getByRole("button", { name: /^Connectors/ })).toBeDisabled();
-  expect(screen.getByRole("button", { name: /^Routines/ })).toBeDisabled();
-  // Rules and Memory are here already.
-  expect(screen.getByRole("button", { name: /^Knowledge/ })).toBeEnabled();
+  expect(screen.getByRole("button", { name: /^Chat apps/ })).toBeDisabled();
 });
 
 test("the Connectors that were read last can be seen while its computer is offline", () => {
   settings({ canReadLive: false, offlineComputer: "Studio" });
   expect(screen.getByRole("button", { name: /^Connectors/ })).toBeEnabled();
-  expect(screen.getByRole("button", { name: /^Routines/ })).toBeDisabled();
 });

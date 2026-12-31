@@ -1,11 +1,14 @@
 import { isModelNotReady, messageOutcome, type MessageOutcome } from "@sigo/bots/client";
-import type {
-  BotAutonomyLevel,
-  BotDecisionAnswer,
-  BotDecisionCardView,
-  BotDocumentKind,
-  BotMessageInput,
-  BotSummary,
+import {
+  memoryWithout,
+  type BotAutonomyLevel,
+  type BotAvatar,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type BotDocumentKind,
+  type BotMessageInput,
+  type BotSummary,
+  type MemoryReceipt,
 } from "@sigo/bots/contract";
 import type { OwnerConversation } from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
@@ -59,13 +62,17 @@ export interface BotChatHandlers {
   readonly handleUpdateAutonomy: (autonomyLevel: BotAutonomyLevel) => void;
   readonly handleShowTask: (taskId: string) => void;
   readonly handleSaveDocument: SaveBotDocumentFn;
+  /** Takes a line that the Bot wrote out of Memory again. */
+  readonly handleForget: (receipt: MemoryReceipt) => void;
+  readonly handleRename: (name: string) => void;
+  readonly handleChangeAvatar: (avatar: BotAvatar) => void;
   readonly handleTogglePause: () => void;
   readonly handleDelete: () => void;
 }
 
 /**
  * Conversation action handlers: send, stop, decision answers, autonomy,
- * document saves, pause/resume, and delete.
+ * document saves, name, picture, pause/resume, and delete.
  */
 export function useBotChatHandlers({
   environmentId,
@@ -183,6 +190,33 @@ export function useBotChatHandlers({
     await conversation.saveDocument.mutateAsync({ kind, content });
   }
 
+  function handleForget(receipt: MemoryReceipt) {
+    // From what Memory says now: a save puts the whole text in its place.
+    const content = memoryWithout(conversation.view.documents, receipt);
+    if (content === undefined || conversation.saveDocument.isPending) return;
+    conversation.saveDocument.mutate(
+      { kind: "memory", content },
+      {
+        onSuccess: () => toast.success("Forgotten"),
+        onError: () => toast.error("Could not undo it. The line is still in Memory. Try again."),
+      },
+    );
+  }
+
+  function handleRename(name: string) {
+    conversation.updateBot.mutate(
+      { action: "rename", name },
+      { onError: () => toast.error("Could not change the name. Try again.") },
+    );
+  }
+
+  function handleChangeAvatar(avatar: BotAvatar) {
+    conversation.updateBot.mutate(
+      { action: "change_avatar", avatar },
+      { onError: () => toast.error("Could not change the picture. Try again.") },
+    );
+  }
+
   function handleTogglePause() {
     conversation.updateBot.mutate(
       { action: isPaused ? "resume" : "pause" },
@@ -215,6 +249,9 @@ export function useBotChatHandlers({
     handleUpdateAutonomy,
     handleShowTask,
     handleSaveDocument,
+    handleForget,
+    handleRename,
+    handleChangeAvatar,
     handleTogglePause,
     handleDelete,
   };

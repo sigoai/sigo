@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { createBotResponseSchema } from "../../contexts/bots/src/contract.ts";
 import { listRoutinesResponseSchema } from "../../contexts/routines/src/contract.ts";
 import { formatRoutineTrigger } from "../../contexts/routines/src/headless/index.ts";
-import { openBotSettings } from "./bot-home.ts";
+import { openBotAbout } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
@@ -142,7 +142,7 @@ for (const kind of ["now", "routine"] as const) {
           ]);
         await expect(page.getByText("Three changes.")).toHaveCount(1, { timeout: 15_000 });
         await page.screenshot({ path: test.info().outputPath("report.png") });
-        const section = await openBotSettings(page, "routines");
+        const section = await openBotAbout(page, "routines");
         const row = section.locator('[data-slot="routine-row"]');
         await expect(row).toContainText(starts);
         await row.locator('[data-slot="routine-toggle-switch"]').click();

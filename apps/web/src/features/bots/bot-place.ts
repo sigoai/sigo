@@ -1,30 +1,21 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
-import { remainingQuotaPercent } from "@sigo/cloud-environments/headless";
 
 import type { BotBlock } from "./bot-chat-top.tsx";
 
-/** Where the Bot works and what keeps it from working, after its name in the title row. */
-export function botPlace({
+/** The composer and the title use the same reason. A paused Bot on an offline computer cannot be resumed. */
+export function botBlock({
   bot,
-  computerName,
-  usage,
   quotaExhausted,
   offline,
 }: {
-  readonly bot: Pick<BotSummary, "runtime" | "status">;
-  readonly computerName: string;
-  readonly usage: CloudUsageSummary | undefined;
+  readonly bot: Pick<BotSummary, "status">;
   readonly quotaExhausted: boolean;
   readonly offline: boolean;
-}): string {
-  if (quotaExhausted) return "Cloud computer · paused";
-  if (offline) return `${computerName} · offline`;
-  // Said also while the computer sleeps: it is what the next message will use up.
-  if (bot.runtime === "cloud" && bot.status !== "paused" && usage?.warning80)
-    return `Cloud computer · ${remainingQuotaPercent(usage)}% left today`;
-  const place = bot.runtime === "local" ? computerName : "Cloud computer";
-  return bot.status === "paused" ? `${place} · paused` : place;
+}): BotBlock | undefined {
+  if (quotaExhausted) return "quota";
+  if (offline) return "offline";
+  return bot.status === "paused" ? "paused" : undefined;
 }
 
 /** "36 min left today"; hours once there is more than one. */
@@ -34,16 +25,14 @@ export function cloudTimeLeft({ remainingSeconds }: CloudUsageSummary): string {
   return `${Math.floor(minutes / 60)} hours left today`;
 }
 
-/** What keeps a Bot from working now, and what its title row says about where it works. */
+/** What keeps a Bot from working now. */
 export function botStanding({
   bot,
-  computerName,
   usage,
   cloud,
   away,
 }: {
   readonly bot: Pick<BotSummary, "runtime" | "status">;
-  readonly computerName: string;
   readonly usage: CloudUsageSummary | undefined;
   /** The account knows its computer as a Cloud computer. */
   readonly cloud: boolean;
@@ -52,27 +41,15 @@ export function botStanding({
 }): {
   readonly isQuotaExhausted: boolean;
   readonly isLocalOffline: boolean;
-  readonly place: string;
   readonly block: BotBlock | undefined;
 } {
   const isQuotaExhausted =
     bot.status === "quota_exhausted" ||
     Boolean((bot.runtime === "cloud" || cloud) && usage?.exhausted);
   const isLocalOffline = !isQuotaExhausted && bot.runtime === "local" && away;
-  let block: BotBlock | undefined;
-  if (isQuotaExhausted) block = "quota";
-  else if (isLocalOffline) block = "offline";
-  else if (bot.status === "paused") block = "paused";
   return {
     isQuotaExhausted,
     isLocalOffline,
-    place: botPlace({
-      bot,
-      computerName,
-      usage,
-      quotaExhausted: isQuotaExhausted,
-      offline: isLocalOffline,
-    }),
-    block,
+    block: botBlock({ bot, quotaExhausted: isQuotaExhausted, offline: isLocalOffline }),
   };
 }

@@ -43,13 +43,6 @@ export function formatQuotaResetTime(isoDate: string): string {
   return `${hours}:${minutes}`;
 }
 
-/** Returns integer remaining percentage (0..100) for the 80% Bot home status notice. */
-export function remainingQuotaPercent(usage: CloudUsageSummary): number {
-  if (usage.exhausted || usage.limitSeconds <= 0) return 0;
-  const pct = Math.round((usage.remainingSeconds / usage.limitSeconds) * 100);
-  return Math.max(0, Math.min(100, pct));
-}
-
 /** Formats Cloud environment status text for Spaces headers and Plan and usage rows (Decision 0054). */
 export function formatCloudEnvironmentStatusLabel(
   state: CloudEnvironmentState,

@@ -112,8 +112,10 @@ async function send(text: string) {
 const back = async () =>
   fireEvent.click(await screen.findByRole("button", { name: /^Back to the conversation/ }));
 async function row(name: string) {
-  const word = await screen.findByRole("button", { name: /^Conversations/ });
-  if (word.getAttribute("aria-pressed") !== "true") fireEvent.click(word);
+  const toggle = await screen.findByRole("button", { name: /^Iris, .*Conversations/ });
+  if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
+  const tab = await screen.findByRole("tab", { name: /^Conversations/ });
+  if (tab.getAttribute("aria-selected") !== "true") fireEvent.click(tab);
   return waitFor(() => {
     const found = document.querySelector<HTMLElement>(
       `[data-slot="bot-conversation-row"][aria-label^="${name}"]`,

@@ -219,6 +219,9 @@ importers:
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel
+      '@sigo/skills':
+        specifier: workspace:*
+        version: link:../../contexts/skills
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state

@@ -10,13 +10,14 @@ export interface BotHomeRequest {
 }
 
 /**
- * What stands beside the conversation: `Conversations`, `Tasks`, `Settings`, or a page of one of
- * the last two (decisions 0225 and 0238).
+ * What stands beside the conversation: `Conversations`, `Tasks`, `About`, `Settings`, or a page of one of the last
+ * three (decisions 0238 and 0255).
  */
 export type BotHomeView =
   | { readonly page: "conversations" }
   | { readonly page: "tasks" }
   | { readonly page: "task"; readonly taskId: string }
+  | { readonly page: "about" }
   | { readonly page: "settings" }
   | { readonly page: "model" }
   | { readonly page: "asks" }
@@ -24,7 +25,6 @@ export type BotHomeView =
   | { readonly page: "connectors"; readonly request?: BotConnectorsRequest }
   | { readonly page: "chatApps" }
   | { readonly page: "routines"; readonly routineId?: string }
-  | { readonly page: "knowledge" }
   | { readonly page: "rules" }
   | { readonly page: "memory" }
   | { readonly page: "skills" }
@@ -35,14 +35,9 @@ export type BotHomeView =
 
 type BotHomePage = BotHomeView["page"];
 
-/** The three words in the title row of the conversation. */
-export type BotHomeTab = "conversations" | "tasks" | "settings";
-
-export const BOT_HOME_TABS: readonly { readonly id: BotHomeTab; readonly label: string }[] = [
-  { id: "conversations", label: "Conversations" },
-  { id: "tasks", label: "Tasks" },
-  { id: "settings", label: "Settings" },
-];
+/** The tabs at the top of Bot home: where it talks, what it does, who it is, and how it is set up. */
+export const BOT_HOME_TABS = ["conversations", "tasks", "about", "settings"] as const;
+export type BotHomeTab = (typeof BOT_HOME_TABS)[number];
 
 /** What a page is called, in its own bar and on the way back to it. Those that are missing have names of their own. */
 export const BOT_HOME_TITLES: Readonly<
@@ -50,6 +45,7 @@ export const BOT_HOME_TITLES: Readonly<
 > = {
   conversations: "Conversations",
   tasks: "Tasks",
+  about: "About",
   settings: "Settings",
   model: "Model",
   asks: "Asks you",
@@ -57,7 +53,6 @@ export const BOT_HOME_TITLES: Readonly<
   connectors: "Connectors",
   chatApps: "Chat apps",
   routines: "Routines",
-  knowledge: "Knowledge",
   rules: "Rules",
   memory: "Memory",
   skills: "Skills",
@@ -65,7 +60,7 @@ export const BOT_HOME_TITLES: Readonly<
   outsideList: "Outside conversations",
 };
 
-type BotHomeParent = "tasks" | "settings" | "asks" | "knowledge" | "skills" | "outsideList";
+type BotHomeParent = BotHomeTab | "asks" | "chatApps" | "skills" | "outsideList";
 
 const PARENTS: Readonly<Partial<Record<BotHomePage, BotHomeParent>>> = {
   task: "tasks",
@@ -73,24 +68,26 @@ const PARENTS: Readonly<Partial<Record<BotHomePage, BotHomeParent>>> = {
   asks: "settings",
   connectors: "settings",
   chatApps: "settings",
-  routines: "settings",
-  knowledge: "settings",
   limits: "asks",
-  rules: "knowledge",
-  memory: "knowledge",
-  skills: "knowledge",
+  rules: "about",
+  memory: "about",
+  skills: "about",
+  routines: "about",
   skill: "skills",
   importSkill: "skills",
-  outsideList: "knowledge",
+  outsideList: "chatApps",
   outside: "outsideList",
 };
 
-/** The page that a page was opened from. `Conversations`, `Tasks` and `Settings` have none. */
+/** The page that a page was opened from. The tabs have none. */
 export function botHomeParent({ page }: BotHomeView): BotHomeParent | undefined {
   return PARENTS[page];
 }
 
+/** The tab that a page is in. */
 export function botHomeTab({ page }: BotHomeView): BotHomeTab {
-  if (page === "conversations") return page;
-  return page === "tasks" || page === "task" ? "tasks" : "settings";
+  if (page === "conversations" || page === "tasks" || page === "about" || page === "settings")
+    return page;
+  const parent = PARENTS[page];
+  return parent ? botHomeTab({ page: parent }) : "about";
 }

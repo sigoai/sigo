@@ -192,10 +192,10 @@ test.describe("native Desktop Bot page @desktop-native", () => {
 
     await picture("over");
 
-    // The menu closes it, and the keyboard goes back to the button of the page.
+    // The menu closes it, and the keyboard goes back to the name of the Bot.
     expect(await client.applicationMenuItem(HIDE, true)).toBe(true);
     await expect.poll(panel).toBe("botHomeClosed");
-    await expect.poll(async () => (await page()).focus).toBe("bot-tasks-button");
+    await expect.poll(async () => (await page()).focus).toBe("bot-home-toggle");
 
     // The window comes back as it was left.
     await width(1440);

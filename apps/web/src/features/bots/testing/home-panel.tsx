@@ -17,7 +17,7 @@ import { iris, irisDocuments } from "./iris.ts";
 
 const nothing = () => undefined;
 
-/** `Tasks` and `Settings` of Iris with what the page around them does: it holds what is shown. */
+/** `Tasks`, `About` and `Settings` of Iris with what the page around them does: it holds what is shown. */
 export function HomePanel({
   first,
   ...over
@@ -70,6 +70,8 @@ export function HomePanel({
             onStartFresh={nothing}
             onTryAgain={nothing}
             onUpdateAutonomy={nothing}
+            onRename={nothing}
+            onChangeAvatar={nothing}
             onSaveDocument={async () => undefined}
             onDelete={nothing}
             onWrite={nothing}

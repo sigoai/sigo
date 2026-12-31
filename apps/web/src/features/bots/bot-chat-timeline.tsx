@@ -2,14 +2,18 @@ import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   lastPictureMessage,
+  memoryWithout,
+  rememberedWords,
+  toldActivity,
   waitingMessageId,
   type ActiveBotTurn,
-  type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
+  type BotDocument,
   type BotTurnWait,
+  type MemoryReceipt,
 } from "@sigo/bots/contract";
-import type { ReactNode, RefObject } from "react";
+import { Fragment, type ReactNode, type RefObject } from "react";
 
 import { Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
@@ -23,6 +27,14 @@ import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotTurnWaits } from "./bot-turn-waits.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
+
+/** What the Bot remembers, for the lines that say what it wrote there. */
+export interface TimelineMemory {
+  readonly documents: readonly BotDocument[];
+  readonly onOpen: () => void;
+  /** Undefined while its computer is away. */
+  readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
+}
 
 interface BotChatTimelineProps {
   /** The result that a link led to. */
@@ -38,6 +50,7 @@ interface BotChatTimelineProps {
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
+  readonly memory: TimelineMemory;
   readonly environmentId: string;
   readonly reach: AttachmentReach;
   readonly hasEarlierMessages: boolean;
@@ -46,13 +59,6 @@ interface BotChatTimelineProps {
   readonly onOpenOutside: (id: string) => void;
   readonly onChangeModel: () => void;
 }
-
-const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
-  "delegated_answer",
-  "memory_receipt",
-  "migration_receipt",
-  "skill_receipt",
-]);
 
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
@@ -69,6 +75,7 @@ export function BotChatTimeline({
   conversation,
   bot,
   cardsById,
+  memory,
   environmentId,
   reach,
   hasEarlierMessages,
@@ -185,9 +192,15 @@ export function BotChatTimeline({
           return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
         }
         if (item.kind === "activity_summary") {
-          // What it read or ran is not told; what it changed or answered for its owner is (decision 0225).
-          if (!item.entries.some(({ kind }) => TOLD.has(kind))) return null;
-          return <ActivitySummaryRow key={item.id} label={item.label} entries={item.entries} />;
+          const { steps, remembered } = toldActivity(item.entries);
+          return (
+            <Fragment key={item.id}>
+              {steps.length > 0 && <ActivitySummaryRow label={item.label} entries={steps} />}
+              {remembered.map((receipt) => (
+                <RememberedLine key={receipt.id} receipt={receipt} memory={memory} />
+              ))}
+            </Fragment>
+          );
         }
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
@@ -212,5 +225,48 @@ export function BotChatTimeline({
           </div>
         )}
     </BotTimeline>
+  );
+}
+
+const QUIET =
+  "cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
+
+/**
+ * What the Bot wrote into Memory, where it happened (DeskBotChat `state=remembered`, decision 0255). The words open
+ * Memory, and Undo is there as long as the line is there unchanged.
+ */
+function RememberedLine({
+  receipt,
+  memory: { documents, onOpen, onForget },
+}: {
+  readonly receipt: MemoryReceipt;
+  readonly memory: TimelineMemory;
+}) {
+  const words = rememberedWords(receipt);
+  return (
+    <div
+      data-slot="bot-remembered"
+      className="flex min-w-0 items-center gap-0.5 text-body text-fg-subtle"
+    >
+      <span className="flex-none">Remembered:</span>
+      <button
+        type="button"
+        title={words}
+        onClick={onOpen}
+        className={`${QUIET} min-w-0 truncate text-fg-muted`}
+      >
+        {words}
+      </button>
+      {onForget && memoryWithout(documents, receipt) !== undefined && (
+        <button
+          type="button"
+          aria-label={`Undo: forget ${words}`}
+          onClick={() => onForget(receipt)}
+          className={`${QUIET} flex-none font-medium text-fg`}
+        >
+          Undo
+        </button>
+      )}
+    </div>
   );
 }

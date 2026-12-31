@@ -14,7 +14,6 @@ use sigo_types::id::BotId;
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::bots_service::{BotDraft, BotsServiceState, ImportedDocuments};
 use crate::error::BotError;
-use crate::records::BotAvatar;
 
 pub(super) fn trailer(error: BotError) -> Trailer {
     error.into_domain_error().into()
@@ -47,10 +46,7 @@ impl BotsServiceState {
         let draft = BotDraft {
             name: request.name,
             preset: request.preset,
-            avatar: request.avatar.map(|avatar| BotAvatar {
-                seed: avatar.seed,
-                tone: avatar.tone,
-            }),
+            avatar: request.avatar.map(Into::into),
             responsibility: request.responsibility,
             runtime: request.runtime,
             agent_driver: request.agent_driver,
@@ -161,7 +157,12 @@ impl BotsServiceState {
     ) -> Result<UpdateBotResponse, Trailer> {
         let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
         let bot = self
-            .update(&bot_id, &request.action, &request.name)
+            .update(
+                &bot_id,
+                &request.action,
+                &request.name,
+                request.avatar.map(Into::into),
+            )
             .await
             .map_err(trailer)?;
         Ok(UpdateBotResponse {

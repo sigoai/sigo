@@ -84,6 +84,8 @@ function open(first?: ReturnType<typeof account>, afterCheck?: ReturnType<typeof
         computerName="MacBook Pro"
         offline={offline}
         onTryAgain={onTryAgain}
+        outsideConversations={undefined}
+        onOpenOutside={vi.fn()}
         onOpenModel={vi.fn()}
         onBack={vi.fn()}
       />

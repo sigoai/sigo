@@ -92,7 +92,15 @@ function Accounts({
     checkLarkSetup: nothing,
   };
   const page = useChatAppsPage(api, { ...PLACE, offline, onTryAgain: noop });
-  return <ChatAppsView page={page} botName={PLACE.botName} onOpenModel={noop} />;
+  return (
+    <ChatAppsView
+      page={page}
+      botName={PLACE.botName}
+      outsideConversations={accounts.length > 0 ? 3 : 0}
+      onOpenOutside={noop}
+      onOpenModel={noop}
+    />
+  );
 }
 
 const ACTIONS: LarkSetupActions = {

@@ -101,6 +101,8 @@ function open(
         computerName="MacBook Pro"
         offline={offline}
         onTryAgain={vi.fn()}
+        outsideConversations={undefined}
+        onOpenOutside={vi.fn()}
         onOpenModel={vi.fn()}
         onBack={vi.fn()}
       />

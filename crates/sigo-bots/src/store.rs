@@ -532,6 +532,29 @@ impl BotStore {
             .await
     }
 
+    pub async fn change_avatar(
+        &self,
+        bot_id: &BotId,
+        avatar: &BotAvatar,
+        now_ms: i64,
+    ) -> Result<Option<BotSummary>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        let (seed, tone) = (avatar.seed, avatar.tone);
+        self.sqlite
+            .write_async(move |conn| {
+                let changed = conn.execute(
+                    "UPDATE bot_bots SET avatar_seed = ?1, avatar_tone = ?2, updated_at = ?3
+                     WHERE id = ?4",
+                    params![seed, tone, now_ms, bot_id.as_str()],
+                )?;
+                if changed == 0 {
+                    return Ok(None);
+                }
+                query_bot_by_id(conn, &bot_id)
+            })
+            .await
+    }
+
     pub async fn record_document_saved(
         &self,
         bot_id: &BotId,

@@ -175,7 +175,8 @@ export async function updateBot(
     {
       botId: request.botId,
       action: request.action,
-      name: request.name ?? "",
+      ...(request.action === "rename" && { name: request.name }),
+      ...(request.action === "change_avatar" && { avatar: { ...request.avatar } }),
     },
     signal && { signal },
   );

@@ -1,5 +1,5 @@
 import type { SkillSummary } from "@sigo/skills/contract";
-import { groupSkillsForDisplay } from "@sigo/skills/headless";
+import { skillNeedsReview, skillsInOrder } from "@sigo/skills/headless";
 
 import { cn, Switch } from "../../ui/index.ts";
 import { BotHomePage, formatAgo } from "../bots/bot-home-card.tsx";
@@ -12,11 +12,6 @@ import {
   BotSettingsRowText,
   BotSettingsSection,
 } from "../bots/bot-settings-section.tsx";
-
-/** An untrusted skill stays out of the Skill catalog until you write its description. */
-export function skillNeedsReview(skill: Pick<SkillSummary, "tainted" | "userAuthoredDescription">) {
-  return skill.tainted && !skill.userAuthoredDescription;
-}
 
 /** The ref `toggleSkill` takes: Official skills by id, stored skills by slug. */
 export function skillToggleRef(skill: Pick<SkillSummary, "sourceKind" | "id" | "slug">): string {
@@ -101,7 +96,7 @@ function SkillRow({
   );
 }
 
-/** Skills, a page of Knowledge (DeskBotMaterials `view=skills`): those that wait to be read come first. */
+/** Skills, a page of About (DeskBotMaterials `view=skills`): those that wait to be read come first. */
 export function SkillList({
   skills,
   botName,
@@ -122,18 +117,11 @@ export function SkillList({
   readonly onImport: () => void;
   readonly onBack: () => void;
 }) {
-  const { official, custom, untrusted, checkout } = groupSkillsForDisplay(skills);
-  const ordered = [
-    ...untrusted.filter(skillNeedsReview),
-    ...official,
-    ...custom,
-    ...untrusted.filter((skill) => !skillNeedsReview(skill)),
-    ...checkout,
-  ];
+  const ordered = skillsInOrder(skills);
   return (
     <BotHomePage
       title={BOT_HOME_TITLES.skills}
-      to={BOT_HOME_TITLES.knowledge}
+      to={BOT_HOME_TITLES.about}
       onBack={onBack}
       action={
         <button
