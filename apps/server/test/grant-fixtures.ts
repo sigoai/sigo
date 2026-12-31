@@ -27,10 +27,12 @@ export const grantFixtureWorker = {
  }
  if(operation==="capture")return Response.json(await journal.capture(id));
  if(operation==="rebuild"){
-  const {point,frozen,fault}=JSON.parse(subject);
+  const {point,frozen,fault,older}=JSON.parse(subject);
   const candidate=await journal.recovery(id,{...frozen,type:"candidate"});
-  const later=row=>(row.namespace==="tasks"&&row.version>=40)||(row.namespace==="workspace-store"&&row.version>=17);
-  if(fault==="older")point.tables.find(t=>t.name==="schema_migrations").rows-=4;
+  if(older){
+   point.tables=point.tables.filter(t=>!older.tables.includes(t.name));
+   point.tables.find(t=>t.name==="schema_migrations").rows-=older.migrations.length;
+  }
   if(fault==="history")point.tables.find(t=>t.name==="collab_revisions").rows=1;
   const read=async (name,offset,roomId)=>{
    if(fault==="history"&&name==="collab_revisions")return [{
@@ -40,10 +42,10 @@ export const grantFixtureWorker = {
    changes_json:null,created_at:1,restored_from_created_at:null,superseded:0}];
    const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);
    const rows=await object.readRecoverySlice(point.pointId,name,offset);
-   if(fault==="older"&&!roomId){
-    if(name==="schema_migrations")return rows.filter(row=>!later(row));
+   if(older&&!roomId){
+    if(name==="schema_migrations")return rows.filter(row=>!older.migrations.includes(row.namespace+"/"+row.version));
     for(const row of rows){
-     if(name==="tasks")delete row.work_json;
+     for(const column of older.columns[name]??[])delete row[column];
      if(name==="task_statuses"&&row.id==="status_planned"){row.name="Planned";row.name_key="planned";}
     }
    }

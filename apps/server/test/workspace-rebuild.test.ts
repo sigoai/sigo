@@ -8,11 +8,14 @@ import {
   markdownToYjsState,
   yjsStateToMarkdown,
 } from "@sigo/collab/schema";
+import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
+import { TASKS_DO_MIGRATIONS } from "@sigo/tasks/server";
 import {
   workspaceSyncRpcBasePath,
   WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
 } from "@sigo/workspaces/contract";
+import { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "@sigo/workspaces/server";
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
@@ -64,6 +67,43 @@ async function setup() {
       generation,
     );
   return { id, svc, d1, rpc, owner, create, mutate };
+}
+
+/** What the migrations after these versions added, so that a new one does not change this test. */
+function addedSince(versions: Readonly<Record<string, number>>) {
+  const sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS];
+  const isLater = (namespace: string, version: number) => version > (versions[namespace] ?? 0);
+  const columnsOf = (migrations: typeof sets) => {
+    const store = openNodeSqliteStore(":memory:");
+    runNamespaceMigrations(store, migrations, { allowUnregisteredObjects: true });
+    const rows = store.all(
+      `SELECT t.name AS name, c.name AS field FROM sqlite_master t JOIN pragma_table_info(t.name) c
+       WHERE t.type = 'table'`,
+    );
+    store.close();
+    const columns = new Map<string, string[]>();
+    for (const row of z.array(z.object({ name: z.string(), field: z.string() })).parse(rows))
+      columns.set(row.name, [...(columns.get(row.name) ?? []), row.field]);
+    return columns;
+  };
+  const before = columnsOf(
+    sets.map((set) => ({
+      ...set,
+      migrations: set.migrations.filter(({ version }) => !isLater(set.namespace, version)),
+    })),
+  );
+  const now = [...columnsOf(sets)];
+  return {
+    migrations: sets.flatMap(({ namespace, migrations }) =>
+      migrations
+        .filter(({ version }) => isLater(namespace, version))
+        .map(({ version }) => `${namespace}/${String(version)}`),
+    ),
+    tables: now.map(([name]) => name).filter((name) => !before.has(name)),
+    columns: Object.fromEntries(
+      now.map(([name, fields]) => [name, fields.filter((it) => !before.get(name)?.includes(it))]),
+    ),
+  };
 }
 
 function requireSuccess(response: Response) {
@@ -173,10 +213,10 @@ async function prepare(
   const frozen = await rpc("recovery", command);
   expect(frozen).toMatchObject({ phase: "frozen" });
   /** Rebuilds the candidate and puts it in the place of the frozen Workspace. */
-  const recover = async (fault?: string) => {
+  const recover = async (older?: ReturnType<typeof addedSince>) => {
     const { bindingId } = z
       .object({ bindingId: z.string() })
-      .parse(await rpc("rebuild", { point, frozen, fault }));
+      .parse(await rpc("rebuild", { point, frozen, older }));
     expect(await rpc("install", { ...command, grantHash, digest: "a".repeat(64) })).toMatchObject({
       grantHash,
     });
@@ -309,7 +349,7 @@ test("restores a point from before the latest migrations and brings it up to dat
       ],
     }),
   );
-  await recover("older");
+  await recover(addedSince({ tasks: 39, "workspace-store": 16 }));
   const tasks = await items("tasks");
   expect(tasks).toHaveLength(3);
   expect(tasks).toEqual(
