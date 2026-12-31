@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::manager::handlers::{Credential, WorkspaceQuery};
@@ -372,6 +372,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
                 credential.clone(),
                 WORKSPACE_ID.parse().unwrap(),
                 cancelled,
+                &AtomicU64::new(0),
                 || {},
                 || panic!("never caught up"),
                 async || panic!("access was not revoked"),
@@ -666,4 +667,127 @@ async fn a_sender_after_restart_checks_the_generation_before_posting() {
             .await
             .is_err()
     );
+}
+
+/// Never answers a pull in time, and streams `tasks` Tasks one by one with `step` between them.
+async fn serve_large_workspace(tasks: usize, step: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut head = vec![0_u8; 16 * 1024];
+                let read = stream.peek(&mut head).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&head[..read]).into_owned();
+                let path = head.split(' ').nth(1).unwrap_or_default();
+                let body = if path == "/v1/workspaces" {
+                    json!([{
+                        "id": WORKSPACE_ID, "name": "Payments", "key": "PAY", "color": "tile-1",
+                        "version": 1, "role": "owner", "memberCount": 1, "membersCanInvite": true,
+                        "canInvite": true, "createdAt": 1, "updatedAt": 1
+                    }])
+                } else if path.ends_with("/recovery") {
+                    json!({"version":1,"phase":"open","recoveryGeneration":1})
+                } else if path.ends_with("/pull") {
+                    tokio::time::sleep(Duration::from_secs(60)).await;
+                    return;
+                } else {
+                    stream_snapshot(stream, tasks, step).await;
+                    return;
+                };
+                let _ = stream.read(&mut [0_u8; 16 * 1024]).await;
+                let body = body.to_string();
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            });
+        }
+    });
+    origin
+}
+
+async fn stream_snapshot(stream: tokio::net::TcpStream, tasks: usize, step: Duration) {
+    let select = |_: &Request, mut response: Response| -> Result<Response, ErrorResponse> {
+        response.headers_mut().insert(
+            "sec-websocket-protocol",
+            WORKSPACE_SYNC_PROTOCOL.parse().unwrap(),
+        );
+        Ok(response)
+    };
+    let mut socket = tokio_tungstenite::accept_hdr_async(stream, select)
+        .await
+        .unwrap();
+    let chunks = (0..tasks).map(|number| {
+        let mut row = valid_row(TASKS_COLLECTION);
+        row["id"] = json!(format!("large-{number}"));
+        row["number"] = json!(number + 1);
+        json!({ "type": "snapshot_chunk", "collection": TASKS_COLLECTION, "items": [row] })
+    });
+    let events = [json!({
+        "type": "snapshot_start", "seq": 5, "workspaceKey": "PAY", "role": "owner", "totalCount": tasks
+    })]
+    .into_iter()
+    .chain(chunks)
+    .chain([
+        json!({ "type": "snapshot_end", "seq": 5 }),
+        json!({ "type": "caught_up", "seq": 5, "workspaceKey": "PAY", "role": "owner" }),
+    ]);
+    let header = json!({ "i": "1", "t": 2, "p": { "s": 200 } });
+    let frames = [header].into_iter().chain(events.map(|mut event| {
+        event["recoveryGeneration"] = json!(1);
+        json!({ "i": "1", "t": 3, "p": { "e": "message", "d": { "json": event } } })
+    }));
+    for frame in frames {
+        if socket
+            .send(Message::Text(frame.to_string().into()))
+            .await
+            .is_err()
+        {
+            return;
+        }
+        tokio::time::sleep(step).await;
+    }
+    tokio::time::sleep(Duration::from_secs(60)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workspace_too_large_for_one_pull_arrives_after_a_single_command() {
+    const TASKS: usize = 20;
+    // One command, then about 800 ms of stream: longer than the pull may take and than an idle session lives.
+    let origin = serve_large_workspace(TASKS, Duration::from_millis(40)).await;
+    let dir = std::env::temp_dir().join(format!("sigo-large-{}", uuid::Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&dir).unwrap();
+    let port = Arc::new(LinkedAccount(origin.clone()));
+    let manager = WorkspaceReplicaManager::new(
+        Config::new(dir.clone(), TaskTracker::new())
+            .with_credential_port(Arc::<LinkedAccount>::clone(&port))
+            .with_account_link_port(port)
+            .with_timeouts(
+                Duration::from_millis(200),
+                Duration::from_secs(60),
+                Duration::from_millis(100),
+            ),
+    );
+    let list = || {
+        manager.handle_list_tasks(
+            WorkspaceQuery {
+                credential: Credential {
+                    service: origin.clone(),
+                    token: String::new().into(),
+                },
+                workspace_id: WORKSPACE_ID.parse().unwrap(),
+            },
+            crate::mutations::TaskFilters::default(),
+            String::new(),
+        )
+    };
+    list()
+        .await
+        .expect_err("nothing has arrived before the deadline");
+    tokio::time::sleep(Duration::from_millis(2_000)).await;
+    assert_eq!(list().await.unwrap().tasks.len(), TASKS);
+    manager.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
 }

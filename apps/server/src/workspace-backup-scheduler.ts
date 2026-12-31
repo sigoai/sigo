@@ -9,8 +9,10 @@ import {
   type VerifiedWorkspacePoint,
 } from "./workspace-backup.ts";
 import { ArchiveReadFailure } from "./workspace-file-archive.ts";
+import { CAPTURE_LIMIT_MS } from "./workspace-store-capture.ts";
 
 const minute = 60000;
+const PATIENT_CAPTURE_LIMIT_MS = 10_000;
 const record = z.strictObject({ pointId: z.uuid(), capturedAt: z.int().positive() });
 const status = record.extend({ cursor: z.string() });
 
@@ -61,13 +63,20 @@ export async function refreshCoverage(
   env: BackupBindings,
   id: string,
   createdAt: number,
-  capture: () => Promise<VerifiedWorkspacePoint | null>,
+  capture: (limit: number) => Promise<VerifiedWorkspacePoint | null>,
 ) {
   const root = backupPrefix(env, id);
   const last = await env.POINTS.get(root + "status");
   const prior = last ? status.parse(await last.json()) : null;
-  const point = await capture().catch(() => null);
   const since = prior?.capturedAt ?? createdAt;
+  const attempt = (limit: number) =>
+    capture(limit).catch((error: unknown) => {
+      console.error("Workspace capture failed", { workspaceId: id, error: String(error) });
+      return null;
+    });
+  // A large or busy Workspace may not fit in the short pause of writes. A longer one delays only the answer to an
+  // edit, which the app keeps and shows. Without a point the Workspace cannot be recovered at all.
+  const point = (await attempt(CAPTURE_LIMIT_MS)) ?? (await attempt(PATIENT_CAPTURE_LIMIT_MS));
   const gap = (point?.capturedAt ?? Date.now()) - since;
   const state =
     gap >= 15 * minute ? "incident" : gap >= 10 * minute ? "alert" : point ? "protected" : "retry";

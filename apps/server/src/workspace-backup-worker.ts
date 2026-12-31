@@ -12,9 +12,9 @@ interface Bindings extends BackupBindings, FileSources, RecoveryBindings {
   READINESS: R2Bucket;
 }
 
-async function capture(env: Bindings, id: string) {
+async function capture(env: Bindings, id: string, limit?: number) {
   const cut = await env.WORKSPACE_GRANTS.getByName(id).backupCut(id);
-  const source = await env.WORKSPACE_GRANTS.getByName(id).capture(id);
+  const source = await env.WORKSPACE_GRANTS.getByName(id).capture(id, limit);
   if (!source || source.workspaceId !== id) return null;
 
   return publishWorkspacePoint(
@@ -75,7 +75,9 @@ export default {
         cursor = id;
         seen.add(id);
         try {
-          const health = await refreshAfterDeparture(env, id, createdAt, () => capture(env, id));
+          const health = await refreshAfterDeparture(env, id, createdAt, (limit) =>
+            capture(env, id, limit),
+          );
           capturedAt = Math.min(capturedAt, health.capturedAt);
           ready &&= health.ready;
         } catch {

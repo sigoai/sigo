@@ -49,6 +49,11 @@ on:
         type: string
         required: false
         default: ""
+      accept-missing-coverage-for:
+        description: Exact candidate SHA approved for this dispatch while production has no ready Workspace backup. For a release that repairs backups. Refused when it brings D1 migrations.
+        type: string
+        required: false
+        default: ""
       scope:
         description: What to release. The Service is the API and Relay.
         type: choice
@@ -164,6 +169,7 @@ jobs:
           RELEASE_UNITS: ${{ steps.units.outputs.units }}
           RELEASE_REBASELINE_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.rebaseline-from || '' }}
           SKIP_WORKSPACE_DRILLS_FOR: ${{ github.event_name == 'workflow_dispatch' && inputs.skip-workspace-drills-for || '' }}
+          ACCEPT_MISSING_COVERAGE_FOR: ${{ github.event_name == 'workflow_dispatch' && inputs.accept-missing-coverage-for || '' }}
         run: node tooling/check/plan-official-release.mjs
   build:
     needs: plan

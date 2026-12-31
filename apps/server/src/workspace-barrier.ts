@@ -1,8 +1,9 @@
 import { z } from "zod";
 
 import type { WorkspaceGrantLog } from "./workspace-grant-log.ts";
-import type { RecoveryBindings } from "./workspace-recovery.ts";
+import { readLedger, type RecoveryBindings } from "./workspace-recovery.ts";
 import {
+  CAPTURE_LIMIT_MS,
   MissingSourceRoom,
   boundedCapture,
   captureUnderBarrier,
@@ -86,8 +87,12 @@ export class WorkspaceBarrier {
     );
   }
 
-  async capture(id: string) {
+  async capture(id: string, limit: number = CAPTURE_LIMIT_MS) {
     const { ctx, env, log } = this;
+    if (this.draining) return null;
+    const ledger = readLedger(ctx.storage, id);
+    if (!ledger) return null;
+    await env.WORKSPACE_STORE.getByName(ledger.route.bindingId).releaseRecoverySlices();
     if (this.draining) return null;
     let release: (() => void) | undefined;
     const promise = new Promise<void>((resolve) => {
@@ -104,7 +109,7 @@ export class WorkspaceBarrier {
         return ctx.blockConcurrencyWhile(() =>
           boundedCapture(() => captureUnderBarrier(ctx.storage, env, log, id, deadline), deadline),
         );
-      });
+      }, Date.now() + limit);
     } finally {
       this.draining = null;
       release?.();
