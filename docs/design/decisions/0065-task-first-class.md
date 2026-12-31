@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0065 Task is a first-class Workspace object with workflow-only status
 
+> **Amended 2026-12-31 by [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md) (not implemented yet).** An agent in a desktop app or an editor can take a Task too. `Agent` then names it and its computer in the same way, and the menu there has `End work`, because Sigo cannot see when that agent is gone.
+
 > **Revised 2026-12-28 by [ADR-0114](../../adr/0114-attempts-are-their-own-context.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md) (both proposed).** The human owner and the delegated Bot become one **Assignee**. The section [One Assignee, and who works on it](#one-assignee-and-who-works-on-it) holds. Where a decision that builds on this one says owner of a Task or delegate, read Assignee. A Project keeps its `Lead`.
 
 > **Amended 2026-12-26 by [ADR-0103](../../adr/0103-one-task-kept-on-a-computer-or-a-workspace.md).** A Task may also be kept on one computer as a **Local Task**. Everything here describes a Workspace Task.

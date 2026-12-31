@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
+> **Amended 2026-12-31 by [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md) (not implemented yet)**: under one top-level Task a blocker stops counting once it is delivered; elsewhere once it is Completed or Canceled. `Request changes` on a delivered blocker makes it count again for work that has not started. A Task cannot be blocked by its own parent or sub-task.
+
 > **Revised 2026-12-28 by [ADR-0114](../../adr/0114-attempts-are-their-own-context.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md) (both proposed)**: Owner and Bot are one property, Assignee, and `Agent` says who works on the Task ([0065](./0065-task-first-class.md#one-assignee-and-who-works-on-it)); blockers cannot form a cycle; what the work on a blocked Task starts from is settled.
 
 > "Activity and comments" is completed and partly revised by [0215](./0215-task-comments.md) (2026-12-27): threads can be resolved, the Owner may delete any comment, and a mention shows on the Workspaces icon.

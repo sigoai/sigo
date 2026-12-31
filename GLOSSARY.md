@@ -548,7 +548,7 @@ The **Assignee** of the Task, a Bot or a person. A Bot can answer the agent and 
 _Avoid_: Foreman (in UI), watcher
 
 **Blocked by**:
-A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker is accepted or canceled. Blockers never form a cycle. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet).
+A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker lets go. A blocker under the same top-level Task lets go once it is delivered, any other once it is accepted or canceled ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md)). Blockers never form a cycle. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet).
 _Avoid_: Depends on, prerequisite, parent (for a blocker)
 
 **Delivery revision**:
@@ -716,7 +716,7 @@ Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No 
 _Avoid_: Brain status, provider health
 
 **Attempt**:
-One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see who started the work, on which computer and when, and how it ended ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), [ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)).
+One go at a Task by one coding agent, from the moment it is given the Task's requirements until it ends, exactly once: it delivered, gave up, was lost, or was canceled. The agent's process stopping does not end an Attempt, and an Attempt that delivered does not finish its Task. Sending work back for changes starts a new Attempt in the same **Terminal** and **Conversation**; resuming the same Conversation after an interruption continues the same Attempt. A Task may have many Attempts but at most one unfinished, and a Terminal works at most one unfinished Attempt at a time. An agent in a desktop app or an editor works an Attempt outside of a Terminal, which only a person supervises ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md), not implemented yet). An Attempt belongs to its Task and not to a Bot: it goes on when its **Supervisor** changes. Attempts stay on the computer and are seen only by its owner; Workspace members see who started the work, on which computer and when, and how it ended ([ADR-0114](./docs/adr/0114-attempts-are-their-own-context.md), [ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)).
 _Avoid_: Run, session, job, execution, worker (the agent working an Attempt is a role, not a thing)
 
 **Dispatch**:
