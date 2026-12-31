@@ -8,7 +8,7 @@ mod sessions;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -30,7 +30,7 @@ use crate::config::{ActiveAccountLinkPort, Config, ReplicaCredentialPort};
 use crate::error::{ReplicaError, SyncContractMismatch};
 use crate::model::ReadContentError;
 use crate::store::{WorkspaceReplicaStore, pending_services_if_exists};
-use crate::sync::ReplicaCredential;
+use crate::sync::{ReplicaCredential, StreamProgress};
 use crate::types::WorkspaceReplicaScope;
 
 const MUTATION_WAIT_MS: u64 = 2_000;
@@ -53,9 +53,7 @@ pub(crate) enum CatalogRefreshOutcome {
 
 pub(crate) struct LiveStreamEntry {
     cancel_tx: CancellationToken,
-    caught_up: Arc<AtomicBool>,
-    /// Events received so far. While it grows before the stream has caught up, the session is not idle.
-    received: Arc<AtomicU64>,
+    progress: Arc<StreamProgress>,
 }
 
 pub(crate) struct LiveSession {
@@ -71,8 +69,8 @@ impl LiveSession {
     fn catching_up(&self) -> Option<u64> {
         self.streams
             .values()
-            .filter(|stream| !stream.caught_up.load(Ordering::Acquire))
-            .map(|stream| stream.received.load(Ordering::Relaxed))
+            .filter(|stream| !stream.progress.is_caught_up())
+            .map(|stream| stream.progress.received())
             .reduce(u64::wrapping_add)
     }
 

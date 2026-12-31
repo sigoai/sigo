@@ -1,18 +1,20 @@
-use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId};
+use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId, TaskStatusId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 use serde_json::Value;
 
 use crate::mutations::{OutboxEntry, TaskFilters};
+use crate::relations::{TaskRelation, TaskRelationKind};
 use crate::sort_key::{
     MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
     task_siblings,
 };
 use crate::types::{
-    CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskAssignee, TaskPriority, TaskRow,
-    TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses,
-    find_task_status_by_name, resolve_task_status, task_status_for_role,
+    CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
+    MOVE_TASK_MUTATION, TaskAssignee, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses, find_task_status_by_name,
+    resolve_task_status, task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -124,6 +126,43 @@ pub fn optimistic_task_rows(
             }
             continue;
         }
+        if mutation.mutation_type == CREATE_MANY_TASKS_MUTATION {
+            if let Some(result) = &entry.result {
+                let created = result.get("tasks").and_then(Value::as_array);
+                for task in created
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|it| it.get("task"))
+                {
+                    if let Ok(task) = TaskRow::deserialize(task) {
+                        rows.insert(task.id.clone(), task);
+                    }
+                }
+            } else {
+                let items = mutation.payload.get("tasks").and_then(Value::as_array);
+                for item in items.into_iter().flatten().filter_map(Value::as_object) {
+                    create_task(
+                        &mut rows,
+                        item,
+                        default_status_id.as_ref(),
+                        entry.queued_at,
+                        account_id,
+                    );
+                }
+            }
+            continue;
+        }
+        if mutation.mutation_type == CHANGE_TASK_RELATIONS_MUTATION {
+            if let Some(result) = &entry.result {
+                let changed = result.get("tasks").map(Vec::<TaskRow>::deserialize);
+                for task in changed.and_then(Result::ok).unwrap_or_default() {
+                    rows.insert(task.id.clone(), task);
+                }
+            } else {
+                mark_duplicates(&mut rows, &mutation.payload, statuses, entry.queued_at);
+            }
+            continue;
+        }
         if mutation.mutation_type != CREATE_TASK_MUTATION
             && mutation.mutation_type != UPDATE_TASK_MUTATION
             && !matches!(
@@ -151,95 +190,13 @@ pub fn optimistic_task_rows(
             continue;
         };
         if mutation.mutation_type == CREATE_TASK_MUTATION {
-            if !rows.contains_key(&id) {
-                let title = obj
-                    .get("title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let Some(status_id) = obj
-                    .get("statusId")
-                    .and_then(Value::as_str)
-                    .and_then(|id| id.parse().ok())
-                    .or_else(|| default_status_id.clone())
-                else {
-                    continue;
-                };
-                let (parent_task_id, sub_task_order_key, project_id) =
-                    new_task_position(obj, &rows);
-                let priority = obj
-                    .get("priority")
-                    .and_then(Value::as_str)
-                    .and_then(TaskPriority::parse)
-                    .or_else(|| {
-                        parent_task_id
-                            .as_ref()
-                            .and_then(|id| rows.get(id))
-                            .map(|parent| parent.priority)
-                    })
-                    .unwrap_or(TaskPriority::None);
-                let due_date = obj
-                    .get("dueDate")
-                    .and_then(Value::as_str)
-                    .map(ToOwned::to_owned);
-                let description_source = obj
-                    .get("descriptionSource")
-                    .and_then(Value::as_str)
-                    .unwrap_or("client")
-                    .to_owned();
-                let description_markdown = obj
-                    .get("descriptionMarkdown")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
-                let assignee = match obj.get("assignee") {
-                    Some(value) => Option::<TaskAssignee>::deserialize(value).ok().flatten(),
-                    None => parent_task_id
-                        .as_ref()
-                        .and_then(|id| rows.get(id))
-                        .and_then(|parent| parent.assignee.clone()),
-                };
-                let first = rows
-                    .values()
-                    .filter(|task| task.deleted_at.is_none())
-                    .map(|task| task.manual_order_key.as_str())
-                    .min();
-                let manual_order_key = leading_manual_order_key(first);
-                rows.insert(
-                    id.clone(),
-                    TaskRow {
-                        id: id.clone(),
-                        number: None,
-                        identifier: None,
-                        title,
-                        status_id,
-                        priority,
-                        assignee,
-                        work: None,
-                        due_date,
-                        description_markdown,
-                        description_source,
-                        project_id,
-                        parent_task_id,
-                        sub_task_order_key,
-                        manual_order_key,
-                        label_ids: obj
-                            .get("labelIds")
-                            .and_then(Value::as_array)
-                            .map(|ids| {
-                                ids.iter()
-                                    .filter_map(|id| TaskLabelId::deserialize(id).ok())
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                        created_by: account_id.to_string(),
-                        created_at: entry.queued_at,
-                        updated_at: entry.queued_at,
-                        deleted_at: None,
-                        deleted_by: None,
-                    },
-                );
-            }
+            create_task(
+                &mut rows,
+                obj,
+                default_status_id.as_ref(),
+                entry.queued_at,
+                account_id,
+            );
         } else {
             if let Some(parent) = obj.get("parentTaskId") {
                 let movement = MoveTaskPositionInput {
@@ -262,6 +219,109 @@ pub fn optimistic_task_rows(
     rows.into_values().collect()
 }
 
+/// The Task that a queued create will be, until the Service gives it its number.
+fn create_task(
+    rows: &mut HashMap<TaskId, TaskRow>,
+    obj: &serde_json::Map<String, Value>,
+    default_status_id: Option<&TaskStatusId>,
+    queued_at: i64,
+    account_id: &AccountId,
+) {
+    let id = obj.get("id").and_then(Value::as_str);
+    let Some(id) = id.and_then(|id| id.parse::<TaskId>().ok()) else {
+        return;
+    };
+    if rows.contains_key(&id) {
+        return;
+    }
+    let title = obj
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let Some(status_id) = obj
+        .get("statusId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.parse().ok())
+        .or_else(|| default_status_id.cloned())
+    else {
+        return;
+    };
+    let (parent_task_id, sub_task_order_key, project_id) = new_task_position(obj, rows);
+    let priority = obj
+        .get("priority")
+        .and_then(Value::as_str)
+        .and_then(TaskPriority::parse)
+        .or_else(|| {
+            parent_task_id
+                .as_ref()
+                .and_then(|id| rows.get(id))
+                .map(|parent| parent.priority)
+        })
+        .unwrap_or(TaskPriority::None);
+    let due_date = obj
+        .get("dueDate")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    let description_source = obj
+        .get("descriptionSource")
+        .and_then(Value::as_str)
+        .unwrap_or("client")
+        .to_owned();
+    let description_markdown = obj
+        .get("descriptionMarkdown")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let assignee = match obj.get("assignee") {
+        Some(value) => Option::<TaskAssignee>::deserialize(value).ok().flatten(),
+        None => parent_task_id
+            .as_ref()
+            .and_then(|id| rows.get(id))
+            .and_then(|parent| parent.assignee.clone()),
+    };
+    let first = rows
+        .values()
+        .filter(|task| task.deleted_at.is_none())
+        .map(|task| task.manual_order_key.as_str())
+        .min();
+    let manual_order_key = leading_manual_order_key(first);
+    rows.insert(
+        id.clone(),
+        TaskRow {
+            id,
+            number: None,
+            identifier: None,
+            title,
+            status_id,
+            priority,
+            assignee,
+            work: None,
+            due_date,
+            description_markdown,
+            description_source,
+            project_id,
+            parent_task_id,
+            sub_task_order_key,
+            manual_order_key,
+            label_ids: obj
+                .get("labelIds")
+                .and_then(Value::as_array)
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(|id| TaskLabelId::deserialize(id).ok())
+                        .collect()
+                })
+                .unwrap_or_default(),
+            created_by: account_id.to_string(),
+            created_at: queued_at,
+            updated_at: queued_at,
+            deleted_at: None,
+            deleted_by: None,
+        },
+    );
+}
+
 fn apply_move(rows: &mut HashMap<TaskId, TaskRow>, mv: &MoveTaskPositionInput, queued_at: i64) {
     let snapshot: Vec<TaskRow> = rows.values().cloned().collect();
     let patches = preview_task_move(&snapshot, mv, queued_at);
@@ -279,6 +339,28 @@ fn apply_move(rows: &mut HashMap<TaskId, TaskRow>, mv: &MoveTaskPositionInput, q
             if let Some(updated_at) = patch.updated_at {
                 task.updated_at = updated_at;
             }
+        }
+    }
+}
+
+/// A Task that becomes a duplicate goes to the status with that role. Only the Service knows which one
+/// it had before, so nothing is shown when the relation is taken away.
+fn mark_duplicates(
+    rows: &mut HashMap<TaskId, TaskRow>,
+    payload: &Value,
+    statuses: &[TaskStatusRow],
+    queued_at: i64,
+) {
+    let Some(status) = task_status_for_role(statuses, TaskStatusRole::Duplicate) else {
+        return;
+    };
+    let added = payload.get("add").map(Vec::<TaskRelation>::deserialize);
+    for relation in added.and_then(Result::ok).unwrap_or_default() {
+        if relation.kind == TaskRelationKind::DuplicateOf
+            && let Some(task) = rows.get_mut(&relation.task_id)
+        {
+            task.status_id = status.id.clone();
+            task.updated_at = queued_at;
         }
     }
 }

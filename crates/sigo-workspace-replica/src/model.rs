@@ -1,6 +1,8 @@
 use crate::comments::TaskCommentThreadView;
 use crate::mutations::{CacheInfo, ReplicaMutation};
 use crate::projects::{ProjectProgress, WorkspaceProject};
+use crate::relations::TaskRelationEntry;
+use crate::task_list::TaskRelations;
 use crate::types::{
     TaskLabel, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
     WorkspaceDocumentListItem,
@@ -52,6 +54,7 @@ pub struct UnsentChange {
 pub struct TaskListSnapshot {
     pub workspace: Workspace,
     pub tasks: Vec<TaskRow>,
+    pub relations: TaskRelations,
     pub statuses: Vec<TaskStatusRow>,
     pub labels: Vec<TaskLabel>,
     pub cache: CacheInfo,
@@ -61,6 +64,7 @@ pub struct TaskListSnapshot {
 pub struct TaskViewSnapshot {
     pub workspace: Workspace,
     pub task: TaskRow,
+    pub relations: Vec<TaskRelationEntry>,
     pub status: Option<TaskStatusRow>,
     pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,

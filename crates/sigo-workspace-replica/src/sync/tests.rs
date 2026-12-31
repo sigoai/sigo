@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::manager::handlers::{Credential, WorkspaceQuery};
@@ -21,7 +21,9 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use super::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
+use super::{
+    PullOutcome, ReplicaCredential, StreamProgress, pull_workspace_replica, sync_workspace_replica,
+};
 use crate::config::{
     ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
     StoredReplicaCredential,
@@ -79,6 +81,10 @@ fn valid_row(collection: &str) -> Value {
             "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "kind": "status",
             "actorAccountId": null, "actorName": null, "fromValue": null, "toValue": "planned",
             "createdAt": 1
+        }),
+        "task_relations" => json!({
+            "id": "blocked_by:task-1:task-2", "kind": "blocked_by", "taskId": "task-1",
+            "relatedTaskId": "task-2", "createdBy": "acct-1", "createdAt": 1
         }),
         other => panic!("add a valid {other} row"),
     }
@@ -365,6 +371,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
         let credential = credential(origin);
         let store = seeded_store(&credential.scope).await;
         let cancelled = CancellationToken::new();
+        let progress = StreamProgress::default();
         let ended = tokio::time::timeout(
             Duration::from_secs(5),
             sync_workspace_replica(
@@ -372,9 +379,8 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
                 credential.clone(),
                 WORKSPACE_ID.parse().unwrap(),
                 cancelled,
-                &AtomicU64::new(0),
+                &progress,
                 || {},
-                || panic!("never caught up"),
                 async || panic!("access was not revoked"),
             ),
         )
@@ -382,6 +388,7 @@ async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
         .expect("the loop must end by itself");
         assert_eq!(ended, Err(SyncContractMismatch { required_version }));
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert!(!progress.is_caught_up());
         assert_eq!(
             store
                 .checkpoint(&credential.scope, &WORKSPACE_ID.parse().unwrap())
@@ -604,6 +611,7 @@ async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() 
             query(),
             crate::mutations::TaskFilters::default(),
             String::new(),
+            false,
         )
         .await
         .unwrap_err();
@@ -781,6 +789,7 @@ async fn a_workspace_too_large_for_one_pull_arrives_after_a_single_command() {
             },
             crate::mutations::TaskFilters::default(),
             String::new(),
+            false,
         )
     };
     list()
@@ -790,4 +799,185 @@ async fn a_workspace_too_large_for_one_pull_arrives_after_a_single_command() {
     assert_eq!(list().await.unwrap().tasks.len(), TASKS);
     manager.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A Service with one blocked Task and no live stream, which stops answering when `answers` is false.
+async fn serve_blocked_task(answers: Arc<AtomicBool>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            if !answers.load(Ordering::SeqCst) {
+                continue;
+            }
+            let mut head = vec![0_u8; 16 * 1024];
+            let read = stream.read(&mut head).await.unwrap_or(0);
+            let head = String::from_utf8_lossy(&head[..read]).into_owned();
+            let path = head.split(' ').nth(1).unwrap_or_default();
+            let body = if path == "/v1/workspaces" {
+                json!([{
+                    "id": WORKSPACE_ID, "name": "Payments", "key": "PAY", "color": "tile-1",
+                    "version": 1, "role": "owner", "memberCount": 1, "membersCanInvite": true,
+                    "canInvite": true, "createdAt": 1, "updatedAt": 1
+                }])
+            } else if path.ends_with("/recovery") {
+                json!({"version":1,"phase":"open","recoveryGeneration":1})
+            } else if path.ends_with("/pull") {
+                let task = |id: &str, number: i64| {
+                    let mut row = valid_row(TASKS_COLLECTION);
+                    row["id"] = json!(id);
+                    row["number"] = json!(number);
+                    row
+                };
+                let statuses = serde_json::to_value(crate::default_task_statuses()).unwrap();
+                json!({ "json": {
+                    "recoveryGeneration":1, "mode": "snapshot", "seq": 2, "workspaceKey": "PAY",
+                    "role": "owner", "collections": [
+                        { "collection": "tasks", "items": [task("task-1", 1), task("task-2", 2)] },
+                        { "collection": "task_statuses", "items": statuses },
+                        { "collection": "task_relations", "items": [valid_row("task_relations")] }
+                    ]
+                }})
+            } else {
+                // The live stream is not to be had.
+                continue;
+            }
+            .to_string();
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+        }
+    });
+    origin
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_the_service_did_not_confirm_is_shown_as_old_and_decides_nothing() {
+    let answers = Arc::new(AtomicBool::new(true));
+    let origin = serve_blocked_task(Arc::clone(&answers)).await;
+    let dir = std::env::temp_dir().join(format!("sigo-current-{}", uuid::Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&dir).unwrap();
+    let port = Arc::new(LinkedAccount(origin.clone()));
+    let manager = WorkspaceReplicaManager::new(
+        Config::new(dir.clone(), TaskTracker::new())
+            .with_credential_port(Arc::<LinkedAccount>::clone(&port))
+            .with_account_link_port(port),
+    );
+    let list = |ready: bool, confirm: bool| {
+        manager.handle_list_tasks(
+            WorkspaceQuery {
+                credential: Credential {
+                    service: origin.clone(),
+                    token: String::new().into(),
+                },
+                workspace_id: WORKSPACE_ID.parse().unwrap(),
+            },
+            crate::mutations::TaskFilters {
+                ready,
+                ..Default::default()
+            },
+            String::new(),
+            confirm,
+        )
+    };
+    let start = |take_over: bool| {
+        let manager = manager.clone();
+        let origin = origin.clone();
+        async move {
+            let account = AccountId::try_from("acct-1".to_owned()).unwrap();
+            let refused = manager
+                .work_task(
+                    "",
+                    crate::WorkRequest {
+                        service: &origin,
+                        account: &account,
+                        workspace: &WORKSPACE_ID.parse().unwrap(),
+                        task: &"task-1".parse().unwrap(),
+                        environment: &"mac".parse().unwrap(),
+                        take_over,
+                    },
+                )
+                .await;
+            refused.expect_err("the Task cannot start").message
+        }
+    };
+
+    let all = list(false, false).await.unwrap();
+    assert!(all.cache.current);
+    let [waits_on] = all.relations[&"task-1".parse::<sigo_types::id::TaskId>().unwrap()].as_slice()
+    else {
+        panic!("{:?}", all.relations);
+    };
+    assert!(waits_on.holds);
+    let ready = list(true, true).await.unwrap();
+    let ids: Vec<_> = ready.tasks.iter().map(|task| task.id.as_str()).collect();
+    assert_eq!(ids, ["task-2"]);
+    for take_over in [false, true] {
+        assert_eq!(start(take_over).await, "This Task is waiting on PAY-2.");
+    }
+
+    answers.store(false, Ordering::SeqCst);
+    let old = list(false, false).await.unwrap();
+    assert_eq!(old.tasks.len(), 2, "reading stays possible");
+    assert!(!old.cache.current);
+    let why = "The Service did not answer, so the Tasks on this computer may be out of date.";
+    assert_eq!(list(true, true).await.unwrap_err().message, why);
+    for take_over in [false, true] {
+        assert_eq!(start(take_over).await, why);
+    }
+
+    answers.store(true, Ordering::SeqCst);
+    assert!(list(true, true).await.unwrap().cache.current);
+    manager.shutdown().await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_that_lost_its_connection_no_longer_counts_as_up_to_date() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let (hang_up, hung_up) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        authorize(&listener, 1).await;
+        let (stream, _) = listener.accept().await.unwrap();
+        tokio::select! {
+            () = stream_snapshot(stream, 1, Duration::ZERO) => {}
+            _ = hung_up => {}
+        }
+        // Nobody listens from here on.
+    });
+    let credential = credential(origin);
+    let store = seeded_store(&credential.scope).await;
+    let progress = Arc::new(StreamProgress::default());
+    let cancel = CancellationToken::new();
+    let watched = Arc::clone(&progress);
+    let stop = cancel.clone();
+    let stream = tokio::spawn(async move {
+        sync_workspace_replica(
+            store,
+            credential,
+            WORKSPACE_ID.parse().unwrap(),
+            stop,
+            &watched,
+            || {},
+            async || panic!("access was not revoked"),
+        )
+        .await
+    });
+    let becomes = async |caught_up: bool| {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while progress.is_caught_up() != caught_up {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("caught up never became {caught_up}"));
+    };
+    becomes(true).await;
+    hang_up.send(()).unwrap();
+    becomes(false).await;
+    cancel.cancel();
+    stream.await.unwrap().unwrap();
 }

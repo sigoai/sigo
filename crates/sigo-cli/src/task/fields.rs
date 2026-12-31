@@ -9,8 +9,8 @@ use sigo_service_client::{ServiceClient, WorkspaceRole};
 use sigo_types::id::{AccountId, TaskLabelId, WorkspaceId};
 use sigo_workspace_replica::{
     TaskAssignee, TaskFilters, TaskLabel, TaskListRow, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, find_task_status_by_name, resolve_task_status, suggest_task_statuses,
-    task_status_for_role,
+    TaskStatusRow, find_task_label, find_task_status_by_name, resolve_task_status,
+    suggest_task_statuses, task_status_for_role,
 };
 
 use super::{TaskCommentOptions, TaskWriteOptions};
@@ -33,6 +33,7 @@ pub(super) async fn read_task_list(
         WorkspaceOperation::TaskList {
             workspace_id: workspace_id.to_owned(),
             filters: TaskFilters::default(),
+            confirm: false,
         },
     )
     .await?
@@ -185,7 +186,7 @@ pub(super) async fn assignee_argument(
 }
 
 /// Reads UTF-8 text of up to `max_units` UTF-16 units from a file, or from stdin for `-`.
-fn read_text(path: &Path, max_units: usize) -> Option<String> {
+pub(super) fn read_text(path: &Path, max_units: usize) -> Option<String> {
     // UTF-8 is at most three bytes per UTF-16 unit. Bound the read before decoding.
     let max_bytes = max_units as u64 * 3 + 1;
     let mut text = String::new();
@@ -234,34 +235,16 @@ pub(super) fn read_comment_body(options: &TaskCommentOptions) -> Result<String, 
     Ok(body)
 }
 
-fn resolve_labels(
+pub(super) fn resolve_labels(
     labels: &[TaskLabel],
     values: &[String],
     adding: bool,
 ) -> Result<Vec<TaskLabelId>, CliError> {
     let mut ids = Vec::new();
     for value in values {
-        let reference = value.trim();
-        let normalized = reference.to_lowercase();
-        let label = labels
-            .iter()
-            .find(|label| label.id.as_str() == reference)
-            .or_else(|| {
-                labels
-                    .iter()
-                    .find(|label| label.name.to_lowercase() == normalized)
-            })
+        let label = find_task_label(value, labels)
             .filter(|label| !adding || label.archived_at.is_none())
-            .ok_or_else(|| {
-                CliError::new(
-                    ErrorCode::Usage,
-                    format!(
-                        "No available label matches \"{}\". Use a label name or ID.",
-                        sanitize_display(reference)
-                    ),
-                    "sigo task edit --help",
-                )
-            })?;
+            .ok_or_else(|| unknown_label(value))?;
         if !ids.contains(&label.id) {
             ids.push(label.id.clone());
         }
@@ -269,27 +252,38 @@ fn resolve_labels(
     Ok(ids)
 }
 
+pub(super) fn unknown_label(raw: &str) -> CliError {
+    CliError::new(
+        ErrorCode::Usage,
+        format!(
+            "No available label matches \"{}\". Use a label name or ID.",
+            sanitize_display(raw.trim())
+        ),
+        "sigo task edit --help",
+    )
+}
+
+/// The Task with this number or ID.
+pub(super) fn find_task<'a>(tasks: &'a [TaskListRow], raw: &str) -> Option<&'a TaskListRow> {
+    let raw = raw.trim();
+    tasks.iter().find(|task| {
+        let identifier = task.identifier.as_deref();
+        task.id.as_str() == raw || identifier.is_some_and(|it| it.eq_ignore_ascii_case(raw))
+    })
+}
+
 fn resolve_parent<'a>(
     tasks: &'a [TaskListRow],
     raw: &str,
     current: Option<&TaskRow>,
 ) -> Result<&'a TaskListRow, CliError> {
-    let find = |reference: &str| tasks.iter().find(|task| task.id.as_str() == reference);
-    let parent = find(raw)
-        .or_else(|| {
-            tasks.iter().find(|task| {
-                task.identifier
-                    .as_deref()
-                    .is_some_and(|id| id.eq_ignore_ascii_case(raw))
-            })
-        })
-        .ok_or_else(|| {
-            CliError::new(
-                ErrorCode::Usage,
-                "Choose a parent Task in the same Workspace.",
-                "sigo task list",
-            )
-        })?;
+    let parent = find_task(tasks, raw).ok_or_else(|| {
+        CliError::new(
+            ErrorCode::Usage,
+            "Choose a parent Task in the same Workspace.",
+            "sigo task list",
+        )
+    })?;
     let mut seen = std::collections::HashSet::new();
     let mut ancestor = Some(parent);
     while let Some(task) = ancestor {
@@ -303,33 +297,33 @@ fn resolve_parent<'a>(
         ancestor = task
             .parent_task_id
             .as_ref()
-            .and_then(|id| find(id.as_str()));
+            .and_then(|id| tasks.iter().find(|task| task.id == *id));
     }
     Ok(parent)
 }
 
+/// Whether the options name anything that only the Task list can resolve.
+pub(super) fn needs_task_list(options: &TaskWriteOptions, remove_labels: &[String]) -> bool {
+    options.status.is_some()
+        || options.parent.is_some()
+        || !options.add_label.is_empty()
+        || !options.relations.is_empty()
+        || !remove_labels.is_empty()
+}
+
+/// `list` is there whenever `needs_task_list` says so.
 pub(super) async fn resolve_task_fields(
     state_dir: &Path,
     workspace: &Workspace,
     options: &TaskWriteOptions,
     current: Option<&TaskRow>,
     remove_labels: &[String],
+    list: Option<&TaskListData>,
 ) -> Result<Map<String, Value>, CliError> {
     let assignee = assignee_argument(state_dir, options.assignee.as_deref()).await?;
-    let list = if options.status.is_some()
-        || options.parent.is_some()
-        || !options.add_label.is_empty()
-        || !remove_labels.is_empty()
-    {
-        Some(read_task_list(state_dir, &workspace.id).await?)
-    } else {
-        None
-    };
     let mut map = Map::new();
     if let Some(raw_status) = options.status.as_deref() {
-        let statuses = list
-            .as_ref()
-            .map_or(&[][..], |list| list.statuses.as_slice());
+        let statuses = list.map_or(&[][..], |list| list.statuses.as_slice());
         let resolved = resolve_status_argument(statuses, raw_status)?;
         map.insert(
             "statusId".to_owned(),

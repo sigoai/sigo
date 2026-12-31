@@ -416,17 +416,8 @@ enum WorkspaceCommand {
 enum TaskCommand {
     /// List Tasks from the local replica.
     List {
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        priority: Option<String>,
-        /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
-        #[arg(long)]
-        assignee: Option<String>,
-        #[arg(long)]
-        search: Option<String>,
+        #[command(flatten)]
+        options: crate::task::TaskListOptions,
     },
     /// Show a Task by its number, such as PAY-41.
     View {
@@ -435,6 +426,15 @@ enum TaskCommand {
         workspace: Option<String>,
         #[arg(long)]
         web: bool,
+    },
+    /// Show which Sub-tasks of a Task can start now, and what the others wait on.
+    ///
+    /// The first one under Ready is the one to take next. This needs a connection to the Service: what
+    /// can start is not guessed from old data.
+    Next {
+        task: String,
+        #[arg(long)]
+        workspace: Option<String>,
     },
     /// Take a Workspace Task as a coding agent, and get the requirements and the report commands.
     ///
@@ -452,37 +452,35 @@ enum TaskCommand {
         #[arg(long)]
         take_over: bool,
     },
-    /// Create a Task in a Workspace.
+    /// Create a Task in a Workspace, or a parent with its Sub-tasks from a file.
+    ///
+    /// `--from` reads JSON: `{ "parent": <task>, "subTasks": [<task>] }`. With `--parent PAY-41` the
+    /// file needs no parent of its own. A task is `{ "key", "title", "description", "status",
+    /// "priority", "labels", "assignee", "blockedBy", "relatedTo", "duplicateOf" }`, and only the title
+    /// is required. A `key` is a name of your choice. `blockedBy`, `relatedTo` and `duplicateOf` take
+    /// keys of the same file or Task numbers. All Tasks are created together, or none.
     Create {
-        title: String,
         #[command(flatten)]
-        fields: crate::task::TaskWriteOptions,
+        options: Box<crate::task::TaskCreateOptions>,
     },
-    /// Edit Task fields.
+    /// Edit Task fields and relations.
     Edit {
         task: String,
-        #[arg(long)]
-        title: Option<String>,
-        #[arg(long)]
-        remove_label: Vec<String>,
         #[command(flatten)]
-        fields: crate::task::TaskWriteOptions,
+        options: Box<crate::task::TaskEditOptions>,
     },
     /// Move a Task to the status that holds the accepted role.
     #[command(alias = "close")]
     Done {
         task: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
+        #[command(flatten)]
+        options: crate::task::TaskDoneOptions,
     },
     /// Comment on a Task. Starts a thread, or replies to one with `--thread`.
     ///
     /// `@Name` or `@email` mentions a member of the Workspace. In code, or as `\\@`, it stays text.
     ///
-    /// A comment posted from a coding agent's terminal says which agent wrote it. That needs the
-    /// Computer service: without it the comment carries only your name.
+    /// A comment that a coding agent posts says which agent wrote it.
     Comment {
         task: String,
         #[command(flatten)]

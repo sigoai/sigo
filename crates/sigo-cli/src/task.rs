@@ -1,54 +1,76 @@
-//! CLI Task commands: `sigo task list|view|start|create|edit|close|comment` (ADR-0063, SIGO-837).
+//! CLI Task commands: `sigo task list|view|next|start|create|edit|done|comment` (ADR-0063, ADR-0132).
 
-use sigo_types::id::WorkspaceMutationId;
 use sigo_types::id::{AccountId, TaskCommentId, TaskId};
 use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::{Value, json};
-use sigo_service_client::GUEST_REFUSAL_MESSAGE;
+use serde_json::{Map, Value, json};
 use sigo_workspace_replica::{
-    CREATE_TASK_MUTATION, CacheInfo, POST_COMMENT_MUTATION, ReplicaMutation,
-    TASK_COMMENT_LENGTH_RULE, TaskAssignee, TaskComment, TaskCommentThreadView, TaskFilters,
-    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
-    parse_task_identifier, resolve_task_status, validate_replica_mutation,
+    CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION, CacheInfo,
+    ChangeTaskRelations, POST_COMMENT_MUTATION, TaskAssignee, TaskComment, TaskCommentThreadView,
+    TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide, TaskRow,
+    TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label, parse_task_identifier,
+    resolve_task_status,
 };
 use uuid::Uuid;
 
 mod attachments;
+mod batch;
 mod comments;
 mod fields;
-mod labels;
+mod next;
+mod record;
+mod relations;
 mod start;
+mod write;
 
 use attachments::{read_comment_files, upload_comment_files};
 use comments::{comment_thread_text, find_comment_thread};
 use fields::{
-    assignee_argument, completed_status, normalized_filter, read_comment_body, read_task_list,
-    resolve_assignee, resolve_task_fields,
+    assignee_argument, completed_status, needs_task_list, normalized_filter, read_comment_body,
+    read_task_list, resolve_assignee, resolve_task_fields, unknown_label,
 };
-
-use labels::LabeledTask;
+use record::{TaskRecord, relation_lines, waiting_text};
+use relations::{RelationOptions, existing_relation, relation_of};
+use write::{AgentOptions, TaskWriter};
 
 use crate::codes::ErrorCode;
 use crate::comment_mentions::link_mentions;
 use crate::local_state::cli_state_dir;
-use crate::output::{CliError, OutputWriter, RequestId};
+use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply,
-    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
+    PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
 
-#[derive(Debug, Default)]
+pub use next::run_next;
+
+#[derive(Debug, Default, clap::Args)]
 pub struct TaskListOptions {
+    #[arg(long)]
     pub workspace: Option<String>,
+    #[arg(long)]
     pub status: Option<String>,
+    #[arg(long)]
     pub priority: Option<String>,
+    /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
+    #[arg(long)]
     pub assignee: Option<String>,
+    #[arg(long)]
     pub search: Option<String>,
+    /// Only the direct Sub-tasks of this Task.
+    #[arg(long, value_name = "TASK")]
+    pub parent: Option<String>,
+    /// Only Tasks with this label, by name or ID.
+    #[arg(long)]
+    pub label: Option<String>,
+    /// Only Tasks that an agent can take now: new work that nobody has and that waits on nothing.
+    /// This needs a connection to the Service.
+    #[arg(long)]
+    pub ready: bool,
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -81,6 +103,49 @@ pub struct TaskWriteOptions {
     /// Parent Task number or ID, or none to make this a top-level Task.
     #[arg(long)]
     pub parent: Option<String>,
+    #[command(flatten)]
+    pub relations: RelationOptions,
+    #[command(flatten)]
+    pub agent: AgentOptions,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskCreateOptions {
+    #[arg(required_unless_present = "from")]
+    pub title: Option<String>,
+    /// Create a parent and its Sub-tasks at once from a JSON file, or use - for stdin.
+    #[arg(long, value_name = "FILE", conflicts_with_all = [
+        "title", "status", "priority", "assignee", "due_date", "description", "description_file",
+        "add_label", "blocked_by", "related_to", "duplicate_of",
+    ])]
+    pub from: Option<std::path::PathBuf>,
+    #[command(flatten)]
+    pub fields: TaskWriteOptions,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskEditOptions {
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long)]
+    pub remove_label: Vec<String>,
+    /// Take a blocker away. Repeat for each.
+    #[arg(long, value_name = "TASK")]
+    pub remove_blocked_by: Vec<String>,
+    #[arg(long, value_name = "TASK")]
+    pub remove_related_to: Vec<String>,
+    #[command(flatten)]
+    pub fields: TaskWriteOptions,
+}
+
+#[derive(Debug, Default, clap::Args)]
+pub struct TaskDoneOptions {
+    #[arg(long)]
+    pub workspace: Option<String>,
+    #[arg(long)]
+    pub no_wait: bool,
+    #[command(flatten)]
+    pub agent: AgentOptions,
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -100,6 +165,9 @@ pub struct TaskCommentOptions {
     pub workspace: Option<String>,
     #[arg(long)]
     pub no_wait: bool,
+    /// Your name, for an agent that Sigo does not recognize, such as `Codex`.
+    #[arg(long, value_name = "AGENT")]
+    pub via: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -108,7 +176,7 @@ struct TaskListRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     workspace: &'a Workspace,
-    tasks: Vec<LabeledTask<'a, TaskListRow>>,
+    tasks: Vec<TaskRecord<'a, TaskListRow>>,
     statuses: &'a [TaskStatusRow],
     cache: &'a Option<CacheInfo>,
 }
@@ -119,58 +187,12 @@ struct TaskViewRecord<'a> {
     #[serde(rename = "type")]
     record_type: &'static str,
     workspace: &'a Workspace,
-    task: LabeledTask<'a, TaskRow>,
+    task: TaskRecord<'a, TaskRow>,
     status: &'a Option<TaskStatusRow>,
     comment_threads: &'a [TaskCommentThreadView],
     project: &'a Option<TaskProjectContext>,
     content_trust: &'a str,
     cache: &'a Option<CacheInfo>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaskWriteQueuedRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    operation: &'a str,
-    id: &'a WrittenId,
-    mutation_id: &'a WorkspaceMutationId,
-    queued: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaskWriteConfirmedTaskRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    operation: &'a str,
-    id: &'a WrittenId,
-    mutation_id: &'a WorkspaceMutationId,
-    queued: bool,
-    task: &'a TaskRow,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TaskWriteConfirmedCommentRecord<'a> {
-    #[serde(rename = "type")]
-    record_type: &'static str,
-    operation: &'a str,
-    id: &'a WrittenId,
-    mutation_id: &'a WorkspaceMutationId,
-    queued: bool,
-    comment: &'a TaskComment,
-}
-
-fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), CliError> {
-    if !workspace.role.may_send(mutation_type) {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            GUEST_REFUSAL_MESSAGE,
-            "sigo task list",
-        ));
-    }
-    Ok(())
 }
 
 async fn read_task_reference(
@@ -300,6 +322,7 @@ async fn choose_task(
         WorkspaceOperation::TaskList {
             workspace_id: workspace.id.clone(),
             filters: TaskFilters::default(),
+            confirm: false,
         },
     )
     .await?
@@ -340,176 +363,6 @@ async fn choose_task(
     }
 }
 
-#[derive(Serialize)]
-#[serde(untagged)]
-enum WrittenId {
-    Task(TaskId),
-    Comment(TaskCommentId),
-}
-
-impl std::fmt::Display for WrittenId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Task(id) => id.fmt(f),
-            Self::Comment(id) => id.fmt(f),
-        }
-    }
-}
-
-struct TaskWriteParams<'a> {
-    state_dir: &'a Path,
-    workspace: &'a Workspace,
-    no_wait: bool,
-    operation: &'static str,
-    mutation_type: &'static str,
-    id: WrittenId,
-    payload: Value,
-}
-
-async fn write_task(
-    params: TaskWriteParams<'_>,
-    output: &mut OutputWriter<'_>,
-) -> Result<(), CliError> {
-    let TaskWriteParams {
-        state_dir,
-        workspace,
-        no_wait,
-        operation,
-        mutation_type,
-        id,
-        payload,
-    } = params;
-    let mutation_id: WorkspaceMutationId = new_id()?;
-    let mutation = ReplicaMutation {
-        mutation_id: mutation_id.clone(),
-        mutation_type: mutation_type.to_owned(),
-        payload,
-    };
-    if let Err(error) = validate_replica_mutation(&mutation) {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            if mutation_type == POST_COMMENT_MUTATION {
-                TASK_COMMENT_LENGTH_RULE.to_owned()
-            } else {
-                format!("Invalid Task fields: {error}.")
-            },
-            format!("sigo task {operation} --help"),
-        ));
-    }
-
-    let reply = workspace_request(
-        state_dir,
-        WorkspaceOperation::Mutate {
-            workspace_id: workspace.id.clone(),
-            mutation,
-            wait: !no_wait,
-        },
-    )
-    .await?;
-
-    let WorkspaceReply::Mutation(outcome) = reply else {
-        return Err(CliError {
-            code: ErrorCode::Failed,
-            message: "Could not confirm the Workspace write.".to_owned(),
-            next: "sigo task list".to_owned(),
-            request_id: Some(RequestId::Mutation(mutation_id.clone())),
-            required_version: None,
-        });
-    };
-
-    match outcome {
-        MutationData::Queued {
-            mutation_id: confirmed_id,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo task list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            let text = format!("Queued Task {operation} ({id}).");
-            output.result(
-                &TaskWriteQueuedRecord {
-                    record_type: "task_write",
-                    operation,
-                    id: &id,
-                    mutation_id: &confirmed_id,
-                    queued: true,
-                },
-                &text,
-            );
-            Ok(())
-        }
-        MutationData::Confirmed {
-            mutation_id: confirmed_id,
-            result,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo task list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            if operation == "comment" {
-                let comment: TaskComment = result
-                    .get("comment")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok())
-                    .ok_or_else(|| {
-                        CliError::new(
-                            ErrorCode::Failed,
-                            "Could not confirm the Workspace write.",
-                            "sigo task list",
-                        )
-                    })?;
-                output.result(
-                    &TaskWriteConfirmedCommentRecord {
-                        record_type: "task_write",
-                        operation,
-                        id: &id,
-                        mutation_id: &confirmed_id,
-                        queued: false,
-                        comment: &comment,
-                    },
-                    "Task comment posted.",
-                );
-            } else {
-                let task: TaskRow = result
-                    .get("task")
-                    .cloned()
-                    .and_then(|v| serde_json::from_value(v).ok())
-                    .ok_or_else(|| {
-                        CliError::new(
-                            ErrorCode::Failed,
-                            "Could not confirm the Workspace write.",
-                            "sigo task list",
-                        )
-                    })?;
-                let label = task.identifier.as_deref().unwrap_or(task.id.as_str());
-                let text = format!("{label}  {}", sanitize_display(&task.title));
-                output.result(
-                    &TaskWriteConfirmedTaskRecord {
-                        record_type: "task_write",
-                        operation,
-                        id: &id,
-                        mutation_id: &confirmed_id,
-                        queued: false,
-                        task: &task,
-                    },
-                    &text,
-                );
-            }
-            Ok(())
-        }
-    }
-}
-
 // ---- Public CLI command entrypoints ----
 
 pub async fn run_list(
@@ -530,13 +383,21 @@ pub async fn run_list(
     let status = normalized_filter(opts.status.as_deref(), 128)?;
     let search = normalized_filter(opts.search.as_deref(), 500)?;
 
+    let label = normalized_filter(opts.label.as_deref(), 128)?;
+
     let state_dir = cli_state_dir();
-    let catalog = read_catalog(&state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector =
-        preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
-    let workspace =
-        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
+    // The number of a parent says which Workspace it is in, as everywhere else.
+    let (workspace, parent) = match opts.parent.as_deref() {
+        Some(parent) => {
+            let flag = opts.workspace.as_deref();
+            let viewed = read_task_reference(&state_dir, flag, parent, output.is_json()).await?;
+            (viewed.workspace, Some(viewed.task.id))
+        }
+        None => (
+            chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?,
+            None,
+        ),
+    };
 
     let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let assignee = match assignee.as_deref() {
@@ -556,7 +417,11 @@ pub async fn run_list(
                 priority,
                 assignee,
                 search,
+                parent,
+                label: label.clone(),
+                ready: opts.ready,
             },
+            confirm: opts.ready,
         },
     )
     .await?
@@ -580,6 +445,12 @@ pub async fn run_list(
         };
         fields::resolve_status_argument(statuses, raw)?;
     }
+    if let Some(raw) = label.as_deref()
+        && find_task_label(raw, &result.labels).is_none()
+    {
+        return Err(unknown_label(raw));
+    }
+    let relations = |task: &TaskId| result.relations.get(task).map_or(&[][..], Vec::as_slice);
 
     let live_statuses: Vec<TaskStatusRow> = result
         .statuses
@@ -619,10 +490,12 @@ pub async fn run_list(
             let status_name = status_names
                 .get(row.status_id.as_str())
                 .map_or("", String::as_str);
-            lines.push(format!(
-                "{ident}  {}  {status_name}",
-                sanitize_display(&row.title)
-            ));
+            let mut line = format!("{ident}  {}  {status_name}", sanitize_display(&row.title));
+            if let Some(waiting) = waiting_text(relations(&row.id)) {
+                line.push_str("  ");
+                line.push_str(&waiting);
+            }
+            lines.push(line);
         }
     }
     lines.push(String::new());
@@ -634,7 +507,9 @@ pub async fn run_list(
             workspace: &result.workspace,
             tasks: resolved_tasks
                 .iter()
-                .map(|task| LabeledTask::new(task, &task.label_ids, &result.labels))
+                .map(|task| {
+                    TaskRecord::new(task, &task.label_ids, &result.labels, relations(&task.id))
+                })
                 .collect(),
             statuses: &live_statuses,
             cache: &result.cache,
@@ -753,10 +628,17 @@ pub async fn run_view(
             .map(|list| list.labels)
             .unwrap_or_default()
     };
-    let task = LabeledTask::new(&result.task, &result.task.label_ids, &vocabulary);
+    let task = TaskRecord::new(
+        &result.task,
+        &result.task.label_ids,
+        &vocabulary,
+        &result.relations,
+    );
     if !result.task.label_ids.is_empty() {
         sections.push(format!("Labels: {}", task.label_text()));
     }
+    sections.extend(relation_lines(&result.relations));
+    sections.extend(waiting_text(&result.relations));
 
     let desc: String = result
         .task
@@ -791,47 +673,122 @@ pub async fn run_view(
     Ok(())
 }
 
+async fn chosen_workspace(
+    state_dir: &Path,
+    flag: Option<&str>,
+    is_json: bool,
+) -> Result<Workspace, CliError> {
+    let catalog = read_catalog(state_dir).await?;
+    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
+    let selector = preferred_workspace_selector(&catalog, flag, env_ws.as_deref());
+    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
+}
+
 pub async fn run_create(
-    title: String,
-    opts: TaskWriteOptions,
+    options: TaskCreateOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    let TaskCreateOptions {
+        title,
+        from,
+        fields: opts,
+    } = options;
     let state_dir = cli_state_dir();
-    let catalog = read_catalog(&state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector =
-        preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
     let workspace =
-        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
-    assert_can_send(&workspace, CREATE_TASK_MUTATION)?;
+        chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+    let writer = TaskWriter::new(
+        &state_dir,
+        &workspace,
+        "create",
+        CREATE_TASK_MUTATION,
+        opts.no_wait,
+        &opts.agent,
+    )?;
+    if let Some(file) = from {
+        return batch::create_from_file(&state_dir, &workspace, &file, &opts, &writer, output)
+            .await;
+    }
 
     let id: TaskId = new_id()?;
-    let mut payload = resolve_task_fields(&state_dir, &workspace, &opts, None, &[]).await?;
-    payload.insert("id".to_owned(), Value::String(id.to_string()));
-    payload.insert("title".to_owned(), Value::String(title));
+    let list = if needs_task_list(&opts, &[]) {
+        Some(read_task_list(&state_dir, &workspace.id).await?)
+    } else {
+        None
+    };
+    let mut task =
+        resolve_task_fields(&state_dir, &workspace, &opts, None, &[], list.as_ref()).await?;
+    task.insert("id".to_owned(), json!(id));
+    task.insert("title".to_owned(), json!(title));
+    let tasks = list.as_ref().map_or(&[][..], |list| list.tasks.as_slice());
+    let relations = opts.relations.resolve(&id, tasks)?;
+    if relations.is_empty() {
+        let written = writer.send(CREATE_TASK_MUTATION, task).await?;
+        let row: Option<TaskRow> = written.read("/task")?;
+        writer.report_task(&written, &id, row.as_ref(), output);
+    } else {
+        // One write, so nobody can start the Task before it has its order.
+        let payload = Map::from_iter([
+            ("tasks".to_owned(), json!([task])),
+            ("relations".to_owned(), json!(relations)),
+        ]);
+        let written = writer.send(CREATE_MANY_TASKS_MUTATION, payload).await?;
+        let row: Option<TaskRow> = written.read("/tasks/0/task")?;
+        writer.report_task(&written, &id, row.as_ref(), output);
+    }
+    Ok(())
+}
 
-    write_task(
-        TaskWriteParams {
-            state_dir: &state_dir,
-            workspace: &workspace,
-            no_wait: opts.no_wait,
-            operation: "create",
-            mutation_type: CREATE_TASK_MUTATION,
-            id: WrittenId::Task(id),
-            payload: Value::Object(payload),
-        },
-        output,
-    )
-    .await
+/// What `sigo task edit` changes about the relations of a Task.
+fn changed_relations(
+    viewed: &TaskViewData,
+    options: &TaskEditOptions,
+    tasks: &[TaskListRow],
+) -> Result<ChangeTaskRelations, CliError> {
+    let id = &viewed.task.id;
+    let mut remove = Vec::new();
+    for (side, names) in [
+        (TaskRelationSide::BlockedBy, &options.remove_blocked_by),
+        (TaskRelationSide::RelatedTo, &options.remove_related_to),
+    ] {
+        for raw in names {
+            remove.push(existing_relation(id, &viewed.relations, side, raw)?);
+        }
+    }
+    let named = &options.fields.relations;
+    if named.duplicate_of.as_deref() != Some("none") {
+        let add = named.resolve(id, tasks)?;
+        return Ok(ChangeTaskRelations { add, remove });
+    }
+    let original = viewed
+        .relations
+        .iter()
+        .find(|entry| entry.side == TaskRelationSide::DuplicateOf)
+        .and_then(|entry| relation_of(id, entry))
+        .ok_or_else(|| {
+            CliError::new(
+                ErrorCode::Usage,
+                "This Task is not a duplicate of another one.",
+                "sigo task view shows the relations of a Task.",
+            )
+        })?;
+    remove.push(original);
+    let others = RelationOptions {
+        blocked_by: named.blocked_by.clone(),
+        related_to: named.related_to.clone(),
+        duplicate_of: None,
+    };
+    Ok(ChangeTaskRelations {
+        add: others.resolve(id, tasks)?,
+        remove,
+    })
 }
 
 pub async fn run_edit(
     selector: String,
-    title: Option<String>,
-    remove_label: Vec<String>,
-    opts: TaskWriteOptions,
+    options: TaskEditOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    let opts = &options.fields;
     let state_dir = cli_state_dir();
     let viewed = read_task_reference(
         &state_dir,
@@ -840,53 +797,94 @@ pub async fn run_edit(
         output.is_json(),
     )
     .await?;
-    assert_can_send(&viewed.workspace, UPDATE_TASK_MUTATION)?;
+    let writer = TaskWriter::new(
+        &state_dir,
+        &viewed.workspace,
+        "edit",
+        UPDATE_TASK_MUTATION,
+        opts.no_wait,
+        &opts.agent,
+    )?;
 
+    let list = if needs_task_list(opts, &options.remove_label) {
+        Some(read_task_list(&state_dir, &viewed.workspace.id).await?)
+    } else {
+        None
+    };
     let mut fields = resolve_task_fields(
         &state_dir,
         &viewed.workspace,
-        &opts,
+        opts,
         Some(&viewed.task),
-        &remove_label,
+        &options.remove_label,
+        list.as_ref(),
     )
     .await?;
-    if let Some(title) = title {
-        fields.insert("title".to_owned(), Value::String(title));
+    if let Some(title) = &options.title {
+        fields.insert("title".to_owned(), json!(title));
     }
-    if fields.is_empty() {
+    let tasks = list.as_ref().map_or(&[][..], |list| list.tasks.as_slice());
+    let relations = changed_relations(&viewed, &options, tasks)?;
+    let has_relations = !relations.add.is_empty() || !relations.remove.is_empty();
+    if fields.is_empty() && !has_relations {
         return Err(CliError::new(
             ErrorCode::Usage,
             "Provide at least one Task field to edit.",
             "sigo task edit --help",
         ));
     }
-    fields.insert("id".to_owned(), Value::String(viewed.task.id.to_string()));
 
-    write_task(
-        TaskWriteParams {
-            state_dir: &state_dir,
-            workspace: &viewed.workspace,
-            no_wait: opts.no_wait,
-            operation: "edit",
-            mutation_type: UPDATE_TASK_MUTATION,
-            id: WrittenId::Task(viewed.task.id),
-            payload: Value::Object(fields),
-        },
-        output,
-    )
-    .await
+    let id = viewed.task.id.clone();
+    // The relations go first: the Service can refuse them for reasons that only it knows.
+    let changed = if has_relations {
+        let payload = relations::payload(&relations);
+        Some(writer.send(CHANGE_TASK_RELATIONS_MUTATION, payload).await?)
+    } else {
+        None
+    };
+    if fields.is_empty()
+        && let Some(written) = changed
+    {
+        // Only a duplicate changes its row, and the Service returns the rows that changed.
+        let rows: Vec<TaskRow> = written.read("/tasks")?.unwrap_or_default();
+        let row = rows.into_iter().find(|row| row.id == id);
+        writer.report_task(&written, &id, Some(&row.unwrap_or(viewed.task)), output);
+        return Ok(());
+    }
+    fields.insert("id".to_owned(), json!(id));
+    let written = writer
+        .send(UPDATE_TASK_MUTATION, fields)
+        .await
+        .map_err(|mut error| {
+            if changed.is_some() {
+                error.message = format!(
+                    "The relations are saved, but not the other fields. {}",
+                    error.message
+                );
+            }
+            error
+        })?;
+    let row: Option<TaskRow> = written.read("/task")?;
+    writer.report_task(&written, &id, row.as_ref(), output);
+    Ok(())
 }
 
 pub async fn run_done(
     selector: String,
-    workspace_flag: Option<&str>,
-    no_wait: bool,
+    options: TaskDoneOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let viewed =
-        read_task_reference(&state_dir, workspace_flag, &selector, output.is_json()).await?;
-    assert_can_send(&viewed.workspace, UPDATE_TASK_MUTATION)?;
+    let flag = options.workspace.as_deref();
+    let viewed = read_task_reference(&state_dir, flag, &selector, output.is_json()).await?;
+    let writer = TaskWriter::new(
+        &state_dir,
+        &viewed.workspace,
+        "done",
+        UPDATE_TASK_MUTATION,
+        options.no_wait,
+        &options.agent,
+    )?;
 
     let statuses = read_task_list(&state_dir, &viewed.workspace.id)
         .await?
@@ -898,23 +896,15 @@ pub async fn run_done(
             "sigo task list --json",
         ));
     };
-    let payload = json!({
-        "id": viewed.task.id,
-        "statusId": status.id,
-    });
-    write_task(
-        TaskWriteParams {
-            state_dir: &state_dir,
-            workspace: &viewed.workspace,
-            no_wait,
-            operation: "done",
-            mutation_type: UPDATE_TASK_MUTATION,
-            id: WrittenId::Task(viewed.task.id),
-            payload,
-        },
-        output,
-    )
-    .await
+    let id = viewed.task.id;
+    let payload = Map::from_iter([
+        ("id".to_owned(), json!(id)),
+        ("statusId".to_owned(), json!(status.id)),
+    ]);
+    let written = writer.send(UPDATE_TASK_MUTATION, payload).await?;
+    let row: Option<TaskRow> = written.read("/task")?;
+    writer.report_task(&written, &id, row.as_ref(), output);
+    Ok(())
 }
 
 pub async fn run_comment(
@@ -932,7 +922,18 @@ pub async fn run_comment(
         output.is_json(),
     )
     .await?;
-    assert_can_send(&viewed.workspace, POST_COMMENT_MUTATION)?;
+    let agent = AgentOptions {
+        via: opts.via,
+        reason: None,
+    };
+    let writer = TaskWriter::new(
+        &state_dir,
+        &viewed.workspace,
+        "comment",
+        POST_COMMENT_MUTATION,
+        opts.no_wait,
+        &agent,
+    )?;
 
     let body = link_mentions(&state_dir, &viewed.workspace.id, body).await?;
     let id: TaskCommentId = new_id()?;
@@ -954,20 +955,22 @@ pub async fn run_comment(
     if !body.trim().is_empty() {
         parts.insert(0, body);
     }
-    let payload = json!({ "id": id, (target): target_id, "body": parts.join("\n\n") });
-    write_task(
-        TaskWriteParams {
-            state_dir: &state_dir,
-            workspace: &viewed.workspace,
-            no_wait: opts.no_wait,
-            operation: "comment",
-            mutation_type: POST_COMMENT_MUTATION,
-            id: WrittenId::Comment(id),
-            payload,
-        },
-        output,
-    )
-    .await
+    let payload = Map::from_iter([
+        ("id".to_owned(), json!(id)),
+        (target.to_owned(), target_id),
+        ("body".to_owned(), Value::String(parts.join("\n\n"))),
+    ]);
+    let written = writer.send(POST_COMMENT_MUTATION, payload).await?;
+    let comment: Option<TaskComment> = written.read("/comment")?;
+    let (more, text) = match comment {
+        Some(comment) => (
+            Some(("comment", json!(comment))),
+            "Task comment posted.".to_owned(),
+        ),
+        None => (None, format!("Queued Task comment ({id}).")),
+    };
+    writer.report(&written, id.as_str(), more, &text, output);
+    Ok(())
 }
 
 #[cfg(test)]

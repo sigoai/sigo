@@ -11,18 +11,16 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-use crate::comments::POST_COMMENT_MUTATION;
 use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
 use crate::store::WorkspaceReplicaStore;
 use crate::sync::ReplicaCredential;
-use crate::types::MOVE_TASK_MUTATION;
 
 const MUTATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIAL_RETRY_MS: u64 = 250;
 const MAX_RETRY_MS: u64 = 8_000;
 
-fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<MutationOutcome> {
+fn classify_rejection(err: &ServiceError) -> Option<MutationOutcome> {
     match err {
         ServiceError::Unauthorized => Some(MutationOutcome::Rejected {
             code: "sign_in_required".to_owned(),
@@ -54,17 +52,11 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             }
             let detail = if code_str == "GUEST_READ_ONLY" {
                 Some(GUEST_REFUSAL_MESSAGE.to_owned())
-            } else if mutation_type.starts_with("projects.")
-                || matches!(
-                    mutation_type,
-                    MOVE_TASK_MUTATION | POST_COMMENT_MUTATION | "tasks.startWork"
-                )
-            {
+            } else {
+                // Only the Service knows which Task closes a circle or was deleted meanwhile.
                 message
                     .as_deref()
                     .map(|m| m.chars().take(512).collect::<String>())
-            } else {
-                None
             };
             Some(MutationOutcome::Rejected {
                 code: "usage".to_owned(),
@@ -202,7 +194,7 @@ where
                 if let ServiceError::SyncContractMismatch { required_version } = err {
                     return Err(SyncContractMismatch { required_version });
                 }
-                if let Some(rejected) = classify_rejection(&err, &entry.mutation.mutation_type) {
+                if let Some(rejected) = classify_rejection(&err) {
                     let _ = store
                         .finish_mutation(&credential.scope, entry, rejected)
                         .await;
@@ -219,20 +211,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_refused_comment_says_why_the_service_refused_it() {
+    fn a_refused_write_says_why_the_service_refused_it() {
+        let message = "PAY-1 already waits for PAY-3, so PAY-3 cannot wait for it.";
         let conflict = ServiceError::Status {
             status: 409,
             code: Some("CONFLICT".to_owned()),
-            message: Some("PAY-1 was deleted by Bea".to_owned()),
-        };
-        let told = |mutation_type| match classify_rejection(&conflict, mutation_type) {
-            Some(MutationOutcome::Rejected { message, .. }) => message,
-            other => panic!("expected a rejection, not {other:?}"),
+            message: Some(message.to_owned()),
         };
         assert_eq!(
-            told(POST_COMMENT_MUTATION).as_deref(),
-            Some("PAY-1 was deleted by Bea")
+            classify_rejection(&conflict),
+            Some(MutationOutcome::Rejected {
+                code: "usage".to_owned(),
+                message: Some(message.to_owned()),
+            })
         );
-        assert_eq!(told("tasks.update"), None);
     }
 }

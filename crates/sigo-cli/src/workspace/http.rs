@@ -1,16 +1,17 @@
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
     FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
-    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, POST_COMMENT_MUTATION,
-    PROJECTS_COLLECTION, Path, ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount,
-    ResolvedTask, ServiceClient, ServiceError, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskCommentThreadView, TaskFilters, TaskId, TaskListData, TaskListRow, TaskProjectContext,
-    TaskRow, TaskStatusRow, TaskViewData, Value, Workspace, WorkspaceDocument,
-    WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember, WorkspaceMutateInput,
-    WorkspaceOperation, WorkspaceProject, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply,
-    effective_task_project_id, json, matching_workspace_projects, read_workspace_default,
-    resolve_account, resolve_task_status, save_workspace_default, select_task_rows,
-    service_failure, sort_workspace_projects, task_project_progress, unconfirmed_service_write,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECTS_COLLECTION, Path,
+    ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount, ResolvedTask,
+    ServiceClient, ServiceError, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskFilters, TaskGraph,
+    TaskId, TaskListData, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, TaskTable,
+    TaskViewData, Value, Workspace, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId,
+    WorkspaceMember, WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject,
+    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply, effective_task_project_id, json,
+    matching_workspace_projects, read_workspace_default, resolve_account, resolve_task_status,
+    save_workspace_default, service_failure, sort_workspace_projects, task_project_progress,
+    unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -92,6 +93,8 @@ pub(super) async fn read_workspace_http(
         WorkspaceOperation::TaskList {
             workspace_id,
             filters,
+            // Every read here is an answer of the Service.
+            confirm: _,
         } => {
             let workspace = find_live_workspace(workspaces, &workspace_id)?;
             task_list(&client, &account, workspace, filters).await
@@ -128,8 +131,6 @@ async fn mutate(
     wait: bool,
 ) -> Result<WorkspaceReply, CliError> {
     let project_write = mutation.mutation_type.starts_with("projects.");
-    // Rules such as a duplicate Project name or a deleted Task are only known to the Service.
-    let explained = project_write || mutation.mutation_type == POST_COMMENT_MUTATION;
     let next_cmd = if project_write {
         "sigo project list"
     } else {
@@ -173,7 +174,6 @@ async fn mutate(
             service_failure(err),
             FailureContext::WorkspaceWrite {
                 project_write,
-                explained,
                 mutation_id: &mutation.mutation_id,
             },
         )),
@@ -231,45 +231,27 @@ async fn task_view(
             "sigo task list",
         ));
     }
-    let mut detail: LiveTaskContext = serde_json::from_value(output.result).map_err(|_| {
+    let detail: LiveTaskContext = serde_json::from_value(output.result).map_err(|_| {
         CliError::new(
             ErrorCode::Failed,
             "Could not read your Workspace from the Service.",
             "sigo workspace list",
         )
     })?;
-    let status_is_live = detail.status.as_ref().is_some_and(|status| {
-        status.deleted_at.is_none()
-            && status.merged_into_id.is_none()
-            && status.id == detail.task.status_id
-    });
-    if !status_is_live {
-        let pulled = client
-            .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-            .await
-            .map_err(workspace_read_error)?;
-        if let WorkspacePullOutput::Snapshot { collections, .. } = pulled {
-            let mut statuses = Vec::new();
-            for col in collections {
-                if col.collection == TASK_STATUSES_COLLECTION {
-                    for item in col.items {
-                        if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                            statuses.push(status);
-                        }
-                    }
-                }
-            }
-            if !statuses.is_empty() {
-                detail.status = resolve_task_status(&detail.task.status_id, &statuses).cloned();
-            }
-        }
-    }
+    // The query has neither the relations nor the status that a merged one stands for now.
+    let table = pull_task_table(client, account, &workspace.id).await?;
+    let relations =
+        TaskGraph::new(&table.tasks, &table.statuses, &table.relations).entries(&detail.task.id);
+    let status = resolve_task_status(&detail.task.status_id, &table.statuses)
+        .cloned()
+        .or(detail.status);
     Ok(WorkspaceReply::TaskView(Box::new(TaskViewData {
         workspace,
         task: detail.task,
-        status: detail.status,
+        status,
         comment_threads: detail.comment_threads,
         project: detail.project,
+        relations,
         content_trust: detail.content_trust,
         cache: None,
     })))
@@ -281,60 +263,68 @@ async fn task_list(
     workspace: Workspace,
     filters: TaskFilters,
 ) -> Result<WorkspaceReply, CliError> {
-    let pulled = client
-        .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
-        .await
-        .map_err(workspace_read_error)?;
-    let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
-        return Err(CliError::new(
+    let mut table = pull_task_table(client, account, &workspace.id).await?;
+    let (tasks, relations) = table.list(&filters, &account.account.id);
+    Ok(WorkspaceReply::TaskList(TaskListData {
+        workspace,
+        tasks: tasks.into_iter().map(TaskListRow::from).collect(),
+        statuses: table.statuses,
+        labels: table.labels,
+        relations,
+        cache: None,
+    }))
+}
+
+/// Everything about Tasks in one read, as the replica of a computer holds it.
+async fn pull_task_table(
+    client: &ServiceClient,
+    account: &ResolvedAccount,
+    workspace: &WorkspaceId,
+) -> Result<TaskTable, CliError> {
+    fn rows<T: serde::de::DeserializeOwned>(items: Vec<Value>) -> Result<Vec<T>, CliError> {
+        items
+            .into_iter()
+            .map(serde_json::from_value)
+            .collect::<Result<_, _>>()
+            .map_err(|_| unreadable())
+    }
+    fn unreadable() -> CliError {
+        CliError::new(
             ErrorCode::Failed,
             "Could not read your Workspace from the Service.",
             "sigo workspace list",
-        ));
+        )
+    }
+
+    let pulled = client
+        .pull_workspace(account.credential.bearer.expose_secret(), workspace, 0)
+        .await
+        .map_err(workspace_read_error)?;
+    let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
+        return Err(unreadable());
     };
-    let mut tasks = Vec::new();
-    let mut statuses = Vec::new();
-    let mut labels = Vec::new();
+    let mut table = TaskTable {
+        tasks: Vec::new(),
+        statuses: Vec::new(),
+        labels: Vec::new(),
+        relations: Vec::new(),
+    };
     for col in collections {
-        if col.collection == TASKS_COLLECTION {
-            for item in col.items {
-                if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
-                    tasks.push(task);
-                }
-            }
-        } else if col.collection == sigo_workspace_replica::TASK_LABELS_COLLECTION {
-            for item in col.items {
-                let label: sigo_workspace_replica::TaskLabel = serde_json::from_value(item)
-                    .map_err(|_| {
-                        CliError::new(
-                            ErrorCode::Failed,
-                            "Could not read Task labels.",
-                            "sigo task list",
-                        )
-                    })?;
-                if label.is_live() {
-                    labels.push(label);
-                }
-            }
-        } else if col.collection == TASK_STATUSES_COLLECTION {
-            for item in col.items {
-                if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                    statuses.push(status);
-                }
-            }
+        match col.collection.as_str() {
+            TASKS_COLLECTION => table.tasks.extend(rows(col.items)?),
+            TASK_STATUSES_COLLECTION => table.statuses.extend(rows(col.items)?),
+            TASK_LABELS_COLLECTION => table.labels.extend(rows(col.items)?),
+            TASK_RELATIONS_COLLECTION => table.relations.extend(rows(col.items)?),
+            _ => {}
         }
     }
-    let selected = select_task_rows(tasks, &statuses, &filters, &account.account.id)
-        .into_iter()
-        .map(TaskListRow::from)
-        .collect();
-    Ok(WorkspaceReply::TaskList(TaskListData {
-        workspace,
-        tasks: selected,
-        statuses,
-        labels,
-        cache: None,
-    }))
+    if table.statuses.is_empty() {
+        table.statuses = sigo_workspace_replica::default_task_statuses();
+    }
+    table
+        .relations
+        .sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    Ok(table)
 }
 
 async fn document_list(

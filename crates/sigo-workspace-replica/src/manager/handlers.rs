@@ -1,6 +1,8 @@
 //! RPC handler implementations over the Workspace replica manager.
 
-use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
+use sigo_types::id::{
+    AccountId, DocumentId, EnvironmentId, TaskId, WorkspaceId, WorkspaceMutationId,
+};
 use std::time::{Duration, Instant};
 
 use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceQueryInput};
@@ -11,6 +13,7 @@ use sigo_types::time::UnixMs;
 
 use crate::comments::{POST_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
 use crate::error::ReplicaError;
+use crate::manager::sessions::AskService;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
 use crate::model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
@@ -35,6 +38,17 @@ pub(crate) struct WorkspaceQuery {
     pub workspace_id: WorkspaceId,
 }
 
+/// A Task that an agent on this computer asks for.
+pub struct WorkRequest<'a> {
+    pub service: &'a str,
+    pub account: &'a AccountId,
+    pub workspace: &'a WorkspaceId,
+    pub task: &'a TaskId,
+    pub environment: &'a EnvironmentId,
+    /// End the work that another agent has here first.
+    pub take_over: bool,
+}
+
 impl WorkspaceReplicaManager {
     pub(crate) async fn handle_catalog(
         &self,
@@ -43,13 +57,15 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        self.ensure_catalog_fresh(&store, &credential, &guard.key)
+        let current = self
+            .ensure_catalog_fresh(&store, &credential, &guard.key)
             .await?;
-        let snapshot = store
+        let mut snapshot = store
             .catalog(&credential.scope)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?
             .ok_or_else(ReplicaError::sync_pending)?;
+        snapshot.cache.current = current;
         Ok(snapshot)
     }
 
@@ -81,6 +97,7 @@ impl WorkspaceReplicaManager {
         req: WorkspaceQuery,
         mut filters: TaskFilters,
         priority: String,
+        confirm: bool,
     ) -> Result<TaskListSnapshot, ReplicaError> {
         let WorkspaceQuery {
             credential: cred,
@@ -89,8 +106,17 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let ask = if confirm {
+            AskService::Always
+        } else {
+            AskService::UnlessLive
+        };
+        let current = self
+            .ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id, ask)
             .await?;
+        if confirm && !current {
+            return Err(ReplicaError::not_confirmed());
+        }
         if !priority.is_empty() {
             filters.priority = Some(
                 TaskPriority::parse(&priority)
@@ -101,19 +127,26 @@ impl WorkspaceReplicaManager {
             .read_task_list(&credential.scope, &workspace_id, &filters)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        read.map_err(|err| map_read_content_error(&err))
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
+        Ok(snapshot)
     }
 
     /// Bind the Task to the same Account and Service as the native caller.
     pub async fn work_task(
         &self,
-        service: &str,
         token: &str,
-        account: &AccountId,
-        workspace: &WorkspaceId,
-        task: &TaskId,
+        request: WorkRequest<'_>,
     ) -> Result<(crate::TaskRow, i64), sigo_types::error::DomainError> {
         use sigo_types::error::{DomainError, ErrorKind, codes};
+        let WorkRequest {
+            service,
+            account,
+            workspace,
+            task,
+            environment,
+            take_over,
+        } = request;
         let refusal = |message: String, next: String| {
             DomainError::new(
                 ErrorKind::FailedPrecondition,
@@ -126,7 +159,14 @@ impl WorkspaceReplicaManager {
         if credential.scope.account_id != *account || credential.scope.service != service {
             return Err(ReplicaError::account_mismatch().into());
         }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, workspace)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                workspace,
+                AskService::Always,
+            )
             .await?;
         let generation = store
             .generation(&credential.scope, workspace)
@@ -187,6 +227,33 @@ impl WorkspaceReplicaManager {
                 format!("This Task is assigned to {name}."),
                 format!("Ask {name} to reassign the Task first."),
             ));
+        }
+        // An agent that has the Task may ask for its requirements again at any time. Everything else
+        // starts work, which needs to know what holds the Task and who has it.
+        let has_it = !take_over
+            && view
+                .task
+                .work
+                .as_ref()
+                .is_some_and(|work| work.environment_id == *environment);
+        if !has_it {
+            if !current {
+                return Err(ReplicaError::not_confirmed().into());
+            }
+            let waits_on: Vec<String> = view
+                .relations
+                .into_iter()
+                .filter(|relation| relation.holds)
+                .map(|it| it.identifier.unwrap_or_else(|| it.task_id.into_inner()))
+                .collect();
+            if !waits_on.is_empty() {
+                return Err(refusal(
+                    format!("This Task is waiting on {}.", crate::list_names(&waits_on)),
+                    "Take another Task until that is delivered or accepted. If the order is wrong, a \
+                     person can remove the relation."
+                        .into(),
+                ));
+            }
         }
         if store.generation(&credential.scope, workspace).await.ok() != Some(generation) {
             return Err(ReplicaError::unavailable_workspace().into());
@@ -306,7 +373,14 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                &workspace_id,
+                AskService::UnlessLive,
+            )
             .await?;
         self.wait_for_whole_replica(&store, &credential, &guard.key, &workspace_id)
             .await?;
@@ -320,7 +394,9 @@ impl WorkspaceReplicaManager {
             .read_task_view(&credential.scope, &workspace_id, number, task_id.as_ref())
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        read.map_err(|err| map_read_content_error(&err))
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_list_documents(
@@ -334,13 +410,22 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                &workspace_id,
+                AskService::UnlessLive,
+            )
             .await?;
         let read = store
             .read_document_list(&credential.scope, &workspace_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        read.map_err(|err| map_read_content_error(&err))
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_get_document(
@@ -356,13 +441,21 @@ impl WorkspaceReplicaManager {
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
         let document_id = document_id?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                &workspace_id,
+                AskService::UnlessLive,
+            )
             .await?;
         let read = store
             .read_document_view(&credential.scope, &workspace_id, &document_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
         let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
         // Replica stores metadata-only Documents (ADR-0069); fetch live content when online
         // and fall back to local metadata with empty content on offline/transient failures.
         if let Ok(origin) = ServiceOrigin::parse(&credential.scope.service)
@@ -384,6 +477,7 @@ impl WorkspaceReplicaManager {
             snapshot.cache = CacheInfo {
                 synced_at: UnixMs(self.inner.clock.now().0),
                 age_ms: 0,
+                current: true,
             };
         }
         Ok(snapshot)
@@ -400,13 +494,22 @@ impl WorkspaceReplicaManager {
         let (store, credential, guard) = self
             .prepare_request(&cred.service, cred.token.expose_secret())
             .await?;
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                &workspace_id,
+                AskService::UnlessLive,
+            )
             .await?;
         let read = store
             .read_project_list(&credential.scope, &workspace_id)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        read.map_err(|err| map_read_content_error(&err))
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_get_project(
@@ -427,13 +530,22 @@ impl WorkspaceReplicaManager {
                 "Enter a Project name, ID, or short reference.",
             ));
         }
-        self.ensure_workspace_fresh(&store, &credential, &guard.key, &workspace_id)
+        let current = self
+            .ensure_workspace_fresh(
+                &store,
+                &credential,
+                &guard.key,
+                &workspace_id,
+                AskService::UnlessLive,
+            )
             .await?;
         let read = store
             .read_project_view(&credential.scope, &workspace_id, reference)
             .await
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        read.map_err(|err| map_read_content_error(&err))
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
+        snapshot.cache.current = current;
+        Ok(snapshot)
     }
 
     pub(crate) async fn handle_mutate(

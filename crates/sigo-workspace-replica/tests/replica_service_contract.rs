@@ -302,6 +302,7 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             filters: None,
+            confirm: false,
         },
     )
     .await
@@ -450,7 +451,7 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
 }
 
 #[tokio::test]
-async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_claims() {
+async fn a_comment_carries_the_agent_that_this_computer_saw_before_the_one_it_claims() {
     let dir = temp_state_dir("sigo-replica-via");
     // The sender gives up on writes that are older than the Service remembers, by the real clock.
     let clock = Arc::new(FakeClock::new(SystemClock.now()));
@@ -468,6 +469,7 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             filters: None,
+            confirm: false,
         },
     )
     .await
@@ -477,7 +479,7 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
 
     for (seen, id) in [
         (Some("Codex"), "by-codex"),
-        (None, "by-a-person"),
+        (None, "by-an-agent-outside"),
         (Some("two\nlines"), "by-a-strange-agent"),
     ] {
         let rpc = WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(seen)));
@@ -525,8 +527,8 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
     assert_eq!(
         via,
         [
-            ("by-a-person".to_owned(), None),
             ("by-a-strange-agent".to_owned(), None),
+            ("by-an-agent-outside".to_owned(), Some("Claimed".to_owned())),
             ("by-codex".to_owned(), Some("Codex".to_owned())),
         ]
     );

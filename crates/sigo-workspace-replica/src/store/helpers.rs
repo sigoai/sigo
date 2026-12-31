@@ -2,11 +2,12 @@ use crate::comments::{
     TaskComment, TaskCommentThread, TaskCommentThreadView, group_task_comment_threads,
 };
 use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
+use crate::relations::TaskRelationRow;
 use crate::store::invalid_data;
 use crate::types::WorkspaceScopeKey;
 use crate::types::{
-    TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskLabel, TaskRow,
-    TaskStatusRow, format_task_identifier,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskLabel, TaskRow, TaskStatusRow, format_task_identifier,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_service_client::{Workspace, WorkspaceRole};
@@ -179,11 +180,35 @@ pub(super) fn read_task_labels(
     for raw in rows {
         let label: TaskLabel = serde_json::from_str(&raw?)
             .map_err(|err| invalid_data(format!("invalid task label: {err}")))?;
-        if label.is_live() {
+        // The name of a merged one leads to the label it went into.
+        if label.is_live() || label.merged_into_id.is_some() {
             labels.push(label);
         }
     }
     Ok(labels)
+}
+
+pub(super) fn read_task_relations(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+) -> Result<Vec<TaskRelationRow>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id.as_str(), TASK_RELATIONS_COLLECTION],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut relations: Vec<TaskRelationRow> = rows
+        .map(|raw| {
+            serde_json::from_str(&raw?)
+                .map_err(|err| invalid_data(format!("invalid task relation: {err}")))
+        })
+        .collect::<Result<_, StoreError>>()?;
+    relations.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
+    Ok(relations)
 }
 
 pub(super) fn read_task_statuses(

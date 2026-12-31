@@ -18,6 +18,7 @@ mod optimistic;
 mod project_validation;
 mod projects;
 mod proto;
+mod relations;
 mod rpc;
 mod schema;
 mod sender;
@@ -26,6 +27,8 @@ pub use short_id::{DocumentShortId, ProjectShortId};
 mod sort_key;
 mod store;
 mod sync;
+mod task_graph;
+mod task_list;
 mod types;
 
 pub use comments::{
@@ -43,7 +46,7 @@ pub use config::{
 };
 pub use documents::{create_workspace_document_list_item, queued_documents};
 pub use error::{ReplicaError, SyncContractMismatch};
-pub use manager::WorkspaceReplicaManager;
+pub use manager::{WorkspaceReplicaManager, handlers::WorkRequest};
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
     ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,
@@ -77,8 +80,13 @@ pub use proto::{
     document_from_proto, document_list_item_from_proto, document_list_item_to_proto,
     document_to_proto, project_context_from_proto, project_context_to_proto, project_from_proto,
     project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
-    status_to_proto, task_from_proto, task_label_from_proto, task_to_proto, workspace_from_proto,
-    workspace_role_from_str, workspace_role_to_str, workspace_to_proto,
+    status_to_proto, task_from_proto, task_label_from_proto, task_relation_from_proto,
+    task_relation_to_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
+    workspace_role_to_str, workspace_to_proto,
+};
+pub use relations::{
+    ChangeTaskRelations, TASK_RELATION_CHANGE_LIMIT, TaskRelation, TaskRelationEntry,
+    TaskRelationKind, TaskRelationRow, TaskRelationSide,
 };
 pub use rpc::WorkspaceReplicaRpc;
 pub use sort_key::{
@@ -91,17 +99,20 @@ pub use sort_key::{
 pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,
 };
+pub use task_graph::{TaskGraph, list_names};
+pub use task_list::{TaskRelations, TaskTable, find_task_label, resolve_task_label};
 pub use types::{
-    CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY,
+    CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
+    CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MAX_CREATE_TASK_BATCH_SIZE,
     MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE,
-    StoredProjectProjection, TASK_LABELS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskAssignee, TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskRow,
-    TaskStatusCategory, TaskStatusRole, TaskStatusRow, TaskWork, UPDATE_TASK_MUTATION,
-    WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument, WorkspaceDocumentListItem,
-    WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses, find_task_status_by_name,
-    format_task_identifier, is_replica_collection, is_valid_iso_date, is_valid_workspace_key,
-    parse_task_identifier, resolve_task_status, suggest_task_statuses, task_status_for_role,
-    task_status_name_key, task_status_names_similar, workspace_scope_key,
+    StoredProjectProjection, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskListRow, TaskPriority,
+    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, TaskWork,
+    UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
+    WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses,
+    find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
+    is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
+    task_status_for_role, task_status_name_key, task_status_names_similar, workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

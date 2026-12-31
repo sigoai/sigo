@@ -255,7 +255,17 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
         let task = request.task_id.parse().map_err(|_| invalid())?;
         let (row, recovery_generation) = self
             .replica
-            .work_task(&service, &credential.token, &account, &workspace, &task)
+            .work_task(
+                &credential.token,
+                sigo_workspace_replica::WorkRequest {
+                    service: &service,
+                    account: &account,
+                    workspace: &workspace,
+                    task: &task,
+                    environment: &environment,
+                    take_over: request.take_over,
+                },
+            )
             .await?;
         if matches!(
             row.assignee,
