@@ -52,6 +52,11 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **Only a person supervises it.** A Bot has nothing to read or type into, so assigning the Task to a Bot ends the work, and the question before it says so.
 - **Sigo does not know when such an agent is gone, and does not guess.** The Task shows the agent, the computer and the start, with no mark for running. There is no time limit.
 - **`sigo task start --take-over` ends the former Attempt as lost and starts a new one,** for the same person on the same computer. A person can end it on the Task page too.
+- **Taking over is two writes, an end and a start, in that order.** When the Service refuses the start, the former work is over all the same and nobody has the Task. Both agents are told at their report: the former that another agent took over, the new one why its start was refused. One write that does both would leave work on the Workspace that the computer has already given away.
+- **The new Attempt goes on from the start of the former one when it works in the same directory,** because its changes are part of the result.
+- **Sigo's own observation comes before the name an agent gives.** An agent in a terminal whose conversation Sigo cannot read counts as outside, under the name `herdr-core` reports.
+- **The agent of a Bot cannot take a Workspace Task,** and a caller that Sigo cannot place is asked to run the command again.
+- **An Attempt outside does not keep the Runtime running.** The computer learns that its work was ended on the Workspace when the agent reports or a Task is started.
 - **Trust does not change (P4).** Only a local caller on the socket of the Host daemon can start work, for the Account that the computer is linked to. No agent gets a token.
 
 ### Delivering and reviewing a Workspace Task (P1, P2)
