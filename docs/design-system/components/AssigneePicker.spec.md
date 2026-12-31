@@ -19,7 +19,7 @@ Who has a Task, and the question before it is taken away from an agent at work. 
 
 ## States
 
-- `state`: unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several
+- `state`: unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several / confirm-end
 
 `former` shows the name of someone who left, with `Former member`, and it cannot be picked. `guest-match` says why a Guest is not in the list. The `confirm-*` states come only when an agent works on the Task and the choice ends that work.
 

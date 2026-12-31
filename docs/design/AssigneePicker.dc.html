@@ -55,14 +55,14 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["unassigned","me","other","former","search","no-match","guest-match","several","filter","bots","confirm-unassign","confirm-assign","confirm-several"],"default":"unassigned"},"placed":{"editor":null},"$preview":{"width":480,"height":420}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["unassigned","me","other","former","search","no-match","guest-match","several","filter","bots","confirm-unassign","confirm-assign","confirm-several","confirm-end"],"default":"unassigned"},"placed":{"editor":null},"$preview":{"width":480,"height":420}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'unassigned', placed = this.props.placed === true || this.props.placed === 'true';
     // Who has the Task now: unassigned = nobody, me, other = Leen, former = Noor, who has left Payments (a Task that was restored after that). Noor stays readable and cannot be picked.
     // search, no-match = typing. guest-match = the name is that of a Guest, and the list says why it is not there. several = eight selected Tasks of different people. filter = the Assignee filter: Me stands for whoever looks, so a shared View works for everyone.
     // bots = your own Bots stand under you, each with its computer. They come with the second step of ADR-0115; until then the list is the one in the other states.
-    // confirm-unassign, confirm-assign, confirm-several = someone started an agent on the Task, and the choice ends that work. Handing your own Task to your Bot on the same computer, or back, ends nothing and does not ask
+    // confirm-unassign, confirm-assign, confirm-several, confirm-end = someone started an agent on the Task, and the choice ends that work. Handing your own Task to your Bot on the same computer, or back, ends nothing and does not ask
     const person = (name) => ({ who: 'person', letter: name.charAt(0).toUpperCase() });
     const BOTS = [['Iris', 'iris', 'Cloud computer'], ['PR acceptance', 'acceptance', 'MacBook Pro'], ['Sentry on-call', 'sentry', 'Mac mini']];
     const setup = {
@@ -87,9 +87,11 @@ class Component extends DCLogic {
       picker = { label: setup.label ?? 'Assignee', placeholder: setup.placeholder ?? 'Assign to…', query, noQuery: !query, multi: String(!!picked), rows, none: setup.none ?? '',
         style: 'width: 264px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);' };
     }
-    const stays = 'Its terminal and files stay there.';
+    const stays = 'Sigo does not stop the agent, and its files stay there.';
     const ask = { 'confirm-unassign': { title: 'Unassign PAY-39?', action: 'Unassign', text: 'This ends the work of Claude Code on Leen’s MacBook. ' + stays }, 'confirm-assign': { title: 'Assign PAY-39 to Mei?', action: 'Assign to Mei', text: 'This ends the work of Claude Code on Leen’s MacBook. ' + stays },
-      'confirm-several': { title: 'Assign 8 Tasks to Mei?', action: 'Assign to Mei', text: 'This ends the work of Claude Code on Leen’s MacBook for PAY-39. ' + stays } }[state];
+      'confirm-several': { title: 'Assign 8 Tasks to Mei?', action: 'Assign to Mei', text: 'This ends the work of Claude Code on Leen’s MacBook for PAY-39. ' + stays },
+      // The menu of Agent. It is how a person ends the work of an agent that is gone, and the person keeps the Task
+      'confirm-end': { title: 'End the work on PAY-39?', action: 'End work', text: 'Claude Code on Leen’s MacBook can no longer report on it. ' + stays } }[state];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', picker,
       ask: ask ? { ...ask, style: 'width: 400px; box-sizing: border-box; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line);' } : null,

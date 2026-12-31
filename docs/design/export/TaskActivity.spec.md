@@ -3,7 +3,7 @@
 # Component · TaskActivity comments of a Task (TaskActivity)
 
 - Source: [TaskActivity.dc.html](../TaskActivity.dc.html)
-- Source hash: `sha256:3cc0ff6ab7250253`
+- Source hash: `sha256:61df6c8964f4b170`
 - Page title: Component · TaskActivity comments of a Task
 - Group: Shared components
 - Preview size: 728 × 720
@@ -362,7 +362,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code”
 - “started on Leen’s MacBook”
 - “could not finish on Leen’s MacBook”
-- “ended on Leen’s MacBook when its terminal was closed”
+- “ended on Leen’s MacBook without a report”
+- “was ended on Leen’s MacBook by Leen”
 - “assigned it to Ken”
 - “ended on Leen’s MacBook because the Task went to Ken”
 - “Codex”

@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:1a0f7c31e149e070`
+- Source hash: `sha256:d2f0dc1ba887b6c4`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign | "reviewer" |
+| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -72,9 +72,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
+| state=working / confirm-unassign / confirm-assign / agent-menu / confirm-end, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
+| state=working / confirm-unassign / confirm-assign / agent-menu / confirm-end, platform=web, width=wide / narrow | web | partial | 1 |
 | state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | implemented | 0 |
 | state=history, platform=desktop, width=narrow | desktop | implemented | 0 |
 | state=history / history-open, platform=desktop, width=small | desktop | implemented | 0 |
@@ -380,6 +380,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-wide.light.png` |
 | platform=desktop, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.dark.png` |
 | platform=desktop, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.light.png` |
+| platform=desktop, state=agent-menu, width=wide | dark | `DeskTaskDetail/platform-desktop__state-agent-menu__width-wide.dark.png` |
+| platform=desktop, state=agent-menu, width=wide | light | `DeskTaskDetail/platform-desktop__state-agent-menu__width-wide.light.png` |
+| platform=desktop, state=agent-menu, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-agent-menu__width-narrow.dark.png` |
+| platform=desktop, state=agent-menu, width=narrow | light | `DeskTaskDetail/platform-desktop__state-agent-menu__width-narrow.light.png` |
+| platform=desktop, state=confirm-end, width=wide | dark | `DeskTaskDetail/platform-desktop__state-confirm-end__width-wide.dark.png` |
+| platform=desktop, state=confirm-end, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-end__width-wide.light.png` |
+| platform=desktop, state=confirm-end, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-end__width-narrow.dark.png` |
+| platform=desktop, state=confirm-end, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-end__width-narrow.light.png` |
 | platform=web, state=unassigned, width=wide | dark | `DeskTaskDetail/platform-web__state-unassigned__width-wide.dark.png` |
 | platform=web, state=unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-unassigned__width-wide.light.png` |
 | platform=web, state=unassigned, width=narrow | dark | `DeskTaskDetail/platform-web__state-unassigned__width-narrow.dark.png` |
@@ -404,6 +412,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-wide.light.png` |
 | platform=web, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.dark.png` |
 | platform=web, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.light.png` |
+| platform=web, state=agent-menu, width=wide | dark | `DeskTaskDetail/platform-web__state-agent-menu__width-wide.dark.png` |
+| platform=web, state=agent-menu, width=wide | light | `DeskTaskDetail/platform-web__state-agent-menu__width-wide.light.png` |
+| platform=web, state=agent-menu, width=narrow | dark | `DeskTaskDetail/platform-web__state-agent-menu__width-narrow.dark.png` |
+| platform=web, state=agent-menu, width=narrow | light | `DeskTaskDetail/platform-web__state-agent-menu__width-narrow.light.png` |
+| platform=web, state=confirm-end, width=wide | dark | `DeskTaskDetail/platform-web__state-confirm-end__width-wide.dark.png` |
+| platform=web, state=confirm-end, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-end__width-wide.light.png` |
+| platform=web, state=confirm-end, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-end__width-narrow.dark.png` |
+| platform=web, state=confirm-end, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-end__width-narrow.light.png` |
 | platform=desktop, state=history-open, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history-open__width-wide.dark.png` |
 | platform=desktop, state=history-open, width=wide | light | `DeskTaskDetail/platform-desktop__state-history-open__width-wide.light.png` |
 | platform=desktop, state=history-name, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history-name__width-wide.dark.png` |
@@ -530,6 +546,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{f.value}}”
         - if `{{f.note}}` “{{f.note}}”
       - button type=“button” “More”
+    - if `{{agentInLine}}`
+      - div role=“menu” aria-label=“Claude Code on Leen’s MacBook”
+        - button role=“menuitem” type=“button” “End work…”
     - if `{{assigneeInLine}}`
       - component **AssigneePicker**
     - if `{{was}}`
@@ -686,6 +705,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - component **StatusPicker**
         - if `{{assigneeMenu}}`
           - component **AssigneePicker**
+        - if `{{agentMenu}}`
+          - div role=“menu” aria-label=“Claude Code on Leen’s MacBook”
+            - button role=“menuitem” type=“button” “End work…”
         - if `{{labelMenu}}`
           - component **LabelPicker**
     - if `{{versionsOver}}`
@@ -731,6 +753,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “More”
 - “Mark as”
 - “Tasks”
+- “Claude Code on Leen’s MacBook”
+- “End work…”
 - “Mei”
 - “More for this list”
 - “This list”

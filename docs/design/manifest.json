@@ -35,7 +35,7 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "confirm-unassign|confirm-assign|confirm-several"
+        "state": "confirm-unassign|confirm-assign|confirm-several|confirm-end"
       },
       "platform": "desktop",
       "target": {
@@ -46,7 +46,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "confirm-unassign|confirm-assign|confirm-several"
+            "state": "confirm-unassign|confirm-assign|confirm-several|confirm-end"
           },
           "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
           "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
@@ -88,7 +88,7 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "confirm-unassign|confirm-assign|confirm-several"
+        "state": "confirm-unassign|confirm-assign|confirm-several|confirm-end"
       },
       "platform": "web",
       "target": {
@@ -99,7 +99,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "confirm-unassign|confirm-assign|confirm-several"
+            "state": "confirm-unassign|confirm-assign|confirm-several|confirm-end"
           },
           "what": "The confirmation shows the actual Task number and computer, with a separate line for each affected agent.",
           "reason": "A single change can end work on multiple computers. The shared alert dialog supplies the keyboard shortcut and scrim.",
@@ -8902,7 +8902,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "working|confirm-unassign|confirm-assign",
+        "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end",
         "platform": "desktop",
         "width": "wide|narrow"
       },
@@ -8915,7 +8915,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "working|confirm-unassign|confirm-assign"
+            "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end"
           },
           "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
           "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
@@ -8950,7 +8950,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "working|confirm-unassign|confirm-assign",
+        "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end",
         "platform": "web",
         "width": "wide|narrow"
       },
@@ -8963,7 +8963,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "working|confirm-unassign|confirm-assign"
+            "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end"
           },
           "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
           "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
@@ -18797,7 +18797,7 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several|confirm-end"
       },
       "platform": "desktop",
       "target": {},
@@ -18806,7 +18806,7 @@
     {
       "board": "AssigneePicker",
       "state": {
-        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several"
+        "state": "unassigned|me|other|former|search|no-match|guest-match|several|filter|bots|confirm-unassign|confirm-assign|confirm-several|confirm-end"
       },
       "platform": "web",
       "target": {},
