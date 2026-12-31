@@ -69,11 +69,12 @@ Rendering never uses host fonts or the network. The Google Fonts links in each b
 | `JetBrains Mono`, `JetBrains Mono Variable`, `SFMono-Regular`, `Menlo`, …                         | JetBrains Mono (variable)                                                                       |
 | `Roboto`                                                                                          | Roboto (variable)                                                                               |
 | `Roboto Mono`                                                                                     | Roboto Mono (variable)                                                                          |
-| Glyphs none of the above have (`⌘`, `❯`, `●`, `└`, `→`, `👍`, …)                                  | Noto Sans Symbols 2, Noto Sans Math, Noto Color Emoji (one emoji subset) inside the same family |
+| Simplified Chinese                                                                                | Noto Sans SC (variable), behind all the others inside the same family                           |
+| Other glyphs none of the above have (`⌘`, `❯`, `●`, `└`, `→`, `👍`, …)                            | Noto Sans Symbols 2, Noto Sans Math, Noto Color Emoji (one emoji subset) inside the same family |
 
 So an iOS board that asks for `-apple-system` draws Inter on macOS and Linux alike. The canvas is unaffected: it keeps loading the fonts the board declares. Elements with no `font-family` default to Inter instead of Chromium's serif.
 
-After rendering, the renderer asks Chromium (CDP `CSS.getPlatformFontsForNode`) which fonts drew each text run. If any text was drawn with a host font (a generic-only stack such as `font-family: serif`, or a glyph no bundled font covers, e.g. CJK), the render fails and names the board, state, family, and text. Fix it by mapping the family in `render-fonts.ts` or adding an OFL font file that covers the glyphs; generic keywords (`system-ui`, `sans-serif`, `monospace`) cannot be remapped, so they only work as the tail of a stack.
+After rendering, the renderer asks Chromium (CDP `CSS.getPlatformFontsForNode`) which fonts drew each text run. If any text was drawn with a host font (a generic-only stack such as `font-family: serif`, or a glyph no bundled font covers, e.g. Japanese kana, Korean or a rare Chinese character), the render fails and names the board, state, family, and text. Fix it by mapping the family in `render-fonts.ts` or adding an OFL font file that covers the glyphs (Noto Sans SC is bundled as the 20 most common slices of its npm package, about 3,500 characters; `wght.css` in the package says which slice has a rarer one); generic keywords (`system-ui`, `sans-serif`, `monospace`) cannot be remapped, so they only work as the tail of a stack.
 
 #### Deterministic capture
 
