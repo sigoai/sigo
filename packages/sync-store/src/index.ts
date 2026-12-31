@@ -19,6 +19,7 @@ import {
   appendChange,
   readRecordedMutation,
   readSeq,
+  receiptChangesJson,
   redactEntityHistory,
   replayChanges,
   type SyncChangeInput,
@@ -196,12 +197,7 @@ export class SyncStore {
       const access = input.authorize(tx);
       const scope = this.options.receiptScope;
       const generation = scope?.generation();
-      const existing = readRecordedMutation(
-        tx,
-        this.tables.mutations,
-        input.mutationId,
-        generation,
-      );
+      const existing = readRecordedMutation(tx, this.tables, input.mutationId, generation);
       if (existing) {
         const { actorAccountId, type, ...receipt } = existing;
         if (scope && (actorAccountId !== input.actorAccountId || type !== input.type))
@@ -221,7 +217,7 @@ export class SyncStore {
         input.actorAccountId,
         seq,
         JSON.stringify(result),
-        JSON.stringify(write.changes),
+        receiptChangesJson(write.changes),
         now,
         ...(generation === undefined ? [] : [generation]),
       );
