@@ -104,7 +104,7 @@ export async function refreshAfterDeparture(
   env: Bindings,
   id: string,
   createdAt: number,
-  capture: () => Promise<VerifiedWorkspacePoint | null>,
+  capture: (limit: number) => Promise<VerifiedWorkspacePoint | null>,
 ) {
   const journal = env.WORKSPACE_GRANTS.getByName(id);
   const cut = await journal.backupCut(id);

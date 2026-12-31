@@ -10,6 +10,7 @@ import {
 } from "./workspace-backup.ts";
 import { digest } from "./workspace-grant-state.ts";
 import { personalColumns, scrubGrants } from "./workspace-redaction.ts";
+import { takeSlice } from "./workspace-store-capture.ts";
 
 type Bindings = BackupBindings & FileSources;
 type Cut = { seq: number; actors: string[] };
@@ -61,8 +62,10 @@ async function rewrite(env: Bindings, id: string, key: string, cut: Cut) {
     const column = personalColumns.get(table.name);
     if (!column) continue;
     const kept: Row[] = [];
-    for (let offset = 0; offset < table.rows; offset += 8) {
-      for (const row of await read(table.name, offset))
+    for (let offset = 0; offset < table.rows;) {
+      const page = await read(table.name, offset);
+      offset += page.length;
+      for (const row of page)
         if (
           !gone.has(z.string().nullable().parse(row[column]) ?? "") ||
           (table.name === "task_views" && row.visibility !== "private")
@@ -81,7 +84,8 @@ async function rewrite(env: Bindings, id: string, key: string, cut: Cut) {
       grants: scrubGrants(source.grants, cut.actors),
     },
     async (name, offset, room) =>
-      (!room ? rows.get(name)?.slice(offset, offset + 8) : undefined) ?? read(name, offset, room),
+      (!room && rows.has(name) ? takeSlice(rows.get(name)!.slice(offset)) : undefined) ??
+      read(name, offset, room),
   );
   if (JSON.stringify(files) !== JSON.stringify(replaced.files))
     throw new Error("Workspace file inventory changed");
