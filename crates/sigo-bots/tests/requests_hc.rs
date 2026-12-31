@@ -497,10 +497,14 @@ impl Office {
 
     /// What the Main conversation shows, once no turn runs in it.
     async fn items(&self) -> Vec<String> {
+        self.items_of(&self.bot).await
+    }
+
+    async fn items_of(&self, conversation: &str) -> Vec<String> {
         eventually("the Bot to rest", async || {
             let request = GetBotConversationRequest {
                 bot_id: self.bot.clone(),
-                conversation_id: self.bot.clone(),
+                conversation_id: conversation.to_owned(),
             };
             let read = self.client.get_bot_conversation(&request, options()).await;
             let read = read.unwrap();
@@ -1075,6 +1079,74 @@ fn a_dialog_that_stays_open_after_its_request_ended_is_asked_again() {
     );
 }
 
+/// A judgement has a conversation of its own, so it holds up nobody.
+#[test]
+fn the_owner_talks_in_main_while_the_bot_judges() {
+    isolated(
+        the_owner_talks_in_main_while_the_bot_judges,
+        async |bench| {
+            let (office, _agent) = Office::at_work(&bench).await;
+            let judge = bench.brain_replies(&Reply::when("Which color").hang());
+            office
+                .desk
+                .shows(question("q1", "Which color?", &["Red", "Blue"]));
+            judge.event("prompted").await;
+            bench.brain_replies(&Reply::when("Are you there?").say("Here."));
+            office.says("Are you there?").await;
+            office.hears("Here.").await;
+            assert_eq!(
+                office.request(AgentRequestState::WithBot).await.id,
+                "q1".to_owned()
+            );
+            office.stop().await;
+        },
+    );
+}
+
+/// The owner asks on the Task, and the Bot answers there from the Task as it is now.
+#[test]
+fn a_message_on_a_task_is_answered_there() {
+    isolated(a_message_on_a_task_is_answered_there, async |bench| {
+        let (office, _agent) = Office::at_work(&bench).await;
+        let task = office.task().await;
+        assert_eq!(task.asked_in.as_ref(), Some(&office.bot));
+        let there = task.conversation_id.unwrap();
+        let before = office.items().await;
+        let brain = bench.brain_replies(&Reply::when("How far is it?").say("Half way."));
+        let request = SendBotMessageRequest {
+            conversation_id: there.clone(),
+            bot_id: office.bot.clone(),
+            text: "How far is it?".to_owned(),
+            operation_id: "op-task".to_owned(),
+            untrusted_source: String::new(),
+            opens_conversation: false,
+            attachment_ids: Vec::new(),
+        };
+        office
+            .client
+            .send_bot_message(&request, options())
+            .await
+            .unwrap();
+        let prompt = brain.event("prompted").await["prompt"].to_string();
+        assert!(prompt.contains("State: an agent works on it"), "{prompt}");
+        assert!(
+            prompt.contains("This conversation is about Task"),
+            "{prompt}"
+        );
+        eventually("the answer on the Task", async || {
+            let said = office.items_of(&there).await;
+            // The words that Sigo added are not the owner's.
+            assert!(!said[0].contains("State: an agent"), "{said:?}");
+            said.iter()
+                .any(|item| item.contains("Half way."))
+                .then_some(())
+        })
+        .await;
+        assert_eq!(office.items().await, before);
+        office.stop().await;
+    });
+}
+
 #[test]
 fn the_answer_of_a_person_in_the_terminal_wins() {
     isolated(the_answer_of_a_person_in_the_terminal_wins, async |bench| {
@@ -1103,6 +1175,8 @@ fn the_answer_of_a_person_in_the_terminal_wins() {
         })
         .await;
         // Its model still hangs, so the Bot rests only once Sigo stopped the turn.
+        let there = office.task().await.conversation_id.unwrap();
+        office.items_of(&there).await;
         office.items().await;
         bench.brain_replies(&Reply::when("Are you there?").say("Here."));
         office.says("Are you there?").await;
@@ -1146,6 +1220,8 @@ fn a_judgement_that_takes_too_long_goes_to_the_owner() {
             assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
 
             // It does not think on about what the owner decides now.
+            let there = office.task().await.conversation_id.unwrap();
+            office.items_of(&there).await;
             office.items().await;
             bench.brain_replies(&Reply::when("Are you there?").say("Here."));
             office.says("Are you there?").await;

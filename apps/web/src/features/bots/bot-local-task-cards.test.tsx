@@ -28,7 +28,10 @@ import { expect, onTestFinished, test, vi } from "vitest";
 
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
+import { LocalTaskView } from "./local-task-view.tsx";
 import { quietBottom } from "./testing/chat-bottom.ts";
+import { idleLivePreview } from "./testing/home-tasks.ts";
+import { iris } from "./testing/iris.ts";
 
 const attempt = {
   id: "a1",
@@ -131,7 +134,7 @@ type Answer = object | Error;
  * The conversation of one Bot on a computer that holds `first` and tells of every change: results in the text, and what
  * is asked at the bottom with the message field.
  */
-function showCards(first: Answer) {
+function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolean } = {}) {
   let listed = first;
   let decided: Answer = first;
   const sent: unknown[] = [];
@@ -204,7 +207,7 @@ function showCards(first: Answer) {
   /** What went to the Bot as an ordinary message. */
   const said: string[] = [];
   function Cards({ offline }: { readonly offline: boolean }) {
-    useBotConversationSubscription(target, "bot_a", {});
+    const { conversation } = useBotConversationSubscription(target, "bot_a", {});
     const tasks = useLocalTaskCards(
       target,
       "bot_a",
@@ -224,6 +227,25 @@ function showCards(first: Answer) {
           onOpenPreview={(preview) => opened.push(preview)}
           onOpenOutside={(id) => opened.push(id)}
         />
+        {onTask && tasks.tasks?.[0] && (
+          <LocalTaskView
+            target={target}
+            bot={iris}
+            task={tasks.tasks[0]}
+            conversation={conversation}
+            answers={tasks.cards}
+            onCorrect={tasks.answer}
+            computerName="Studio"
+            offline={offline}
+            livePreview={idleLivePreview}
+            onBack={vi.fn()}
+            onTell={vi.fn()}
+            onShowInChat={vi.fn()}
+            hasTerminal={() => true}
+            onOpenTerminal={vi.fn()}
+            onOpenChanges={vi.fn()}
+          />
+        )}
         <BotChatComposer
           {...quietBottom}
           asks={waitingAsks([], tasks.cards, { answering: false })}
@@ -702,6 +724,19 @@ test("the card of an agent that is not signed in says so instead of showing its 
   expect(card).not.toHaveTextContent("Not logged in");
 });
 
+test("the conversation says nothing of what the Bot answered", async () => {
+  const answered = {
+    ...question,
+    state: AgentRequestState.ANSWERED,
+    answeredByBot: true,
+    answeredAt: Date.now(),
+    answer: "Red",
+  };
+  const computer = showCards({ ...working, agentRequests: [answered] });
+  await computer.settled();
+  expect(screen.queryByText(/Iris answered/u)).toBeNull();
+});
+
 test("a request that the Bot passed on says why", async () => {
   const reason = "The Task does not say which color.";
   showCards({ ...asking, agentRequests: [{ ...question, reason }] });
@@ -716,7 +751,7 @@ test("a request to a computer that is offline waits", async () => {
   expect(screen.getByRole("button", { name: "Red" })).toBeDisabled();
 });
 
-test("the answers of the Bot are listed, and each can be corrected", async () => {
+test("the answers of the Bot are on the page of the Task, and each can be corrected", async () => {
   const answered = (id: string, answer: string) => ({
     ...question,
     id,
@@ -727,7 +762,8 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
     reason: `The Task says ${id}.`,
   });
   const requests = [answered("q1", "Red"), answered("q2", "Large")];
-  const computer = showCards({ ...working, agentRequests: requests });
+  const computer = showCards({ ...working, agentRequests: requests }, { onTask: true });
+  expect(await screen.findByText("Iris answered 2 requests")).toBeVisible();
   const list = await screen.findByRole("region", { name: "Answers of Iris" });
   expect(list).toHaveTextContent("Iris answered: Large");
   expect(list).toHaveTextContent("The Task says q2.");

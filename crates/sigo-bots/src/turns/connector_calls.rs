@@ -129,7 +129,8 @@ impl TurnEngine {
                     tool: call.name.clone(),
                     reason,
                 })?;
-            if !state.conversation_kind.owner_talks() {
+            let kind = state.conversation_kind;
+            if !kind.owner_talks() || kind == crate::ConversationKind::TASK {
                 let turn =
                     self.turn_progress(turn_id)
                         .await
@@ -138,7 +139,12 @@ impl TurnEngine {
                             reason: reason.into(),
                         })?;
                 let reply = turn.reply;
-                let refusal = super::reply::reason_to_wait(reply, &call.name).or_else(|| {
+                let wait = if kind.owner_talks() {
+                    None
+                } else {
+                    super::reply::reason_to_wait(reply, &call.name)
+                };
+                let refusal = wait.or_else(|| {
                     let offered =
                         self.turn_tools(state.conversation_kind, reply, turn.kind == "routine");
                     (!offered.iter().any(|spec| spec.name == call.name))

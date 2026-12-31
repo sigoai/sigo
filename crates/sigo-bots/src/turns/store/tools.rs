@@ -318,9 +318,10 @@ impl TurnStore {
         self.sqlite.write_async(append).await
     }
 
+    /// Opens the card in `conversation`, or in Main.
     pub fn open_decision_card<'a>(
         &'a self,
-        bot_id: &'a BotId,
+        (bot_id, conversation): (&'a BotId, Option<sigo_types::id::ConversationId>),
         kind: &'a str,
         intent_hash: &'a str,
         payload: &'a Value,
@@ -338,10 +339,14 @@ impl TurnStore {
                     if query_bot_by_id(&tx, &bot_id)?.is_none() {
                         return Ok(None);
                     }
+                    let conversation = match conversation {
+                        Some(conversation) => conversation,
+                        None => crate::store::main_conversation(&tx, &bot_id)?,
+                    };
                     let opened = super::open_card_tx(
                         &tx,
                         &bot_id,
-                        &crate::store::main_conversation(&tx, &bot_id)?,
+                        &conversation,
                         &kind,
                         &intent_hash,
                         &payload,
@@ -377,7 +382,7 @@ impl TurnStore {
                      stale_reason = ?1,
                      updated_at = ?2,
                      settled_at = ?2
-                 WHERE id = ?3 AND conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope IN ('main', 'side')) AND status = 'pending' AND version = ?5",
+                 WHERE id = ?3 AND conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?4 AND scope IN ('main', 'side', 'task')) AND status = 'pending' AND version = ?5",
                     params![
                         stale_reason,
                         now_ms,

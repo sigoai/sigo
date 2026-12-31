@@ -628,7 +628,7 @@ async fn answer_after_restart(intent: &str, payload: &Value, text: &str) -> Stri
     seed_test_bot(&bots, "bot_1").await;
     let store = TurnStore::new(bots.sqlite().clone());
     let card = store
-        .open_decision_card(&bot, "question", intent, payload, None, 2_000)
+        .open_decision_card((&bot, None), "question", intent, payload, None, 2_000)
         .await
         .unwrap()
         .unwrap()
@@ -667,7 +667,7 @@ async fn typed_words_that_answer_a_question_are_kept_as_a_message_in_the_main_co
     let store = TurnStore::new(bots.sqlite().clone());
     let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
     let card = store
-        .open_decision_card(&bot, "question", &intent, &payload, None, 2_000)
+        .open_decision_card((&bot, None), "question", &intent, &payload, None, 2_000)
         .await
         .unwrap()
         .unwrap()
@@ -729,7 +729,7 @@ async fn a_settled_connection_wait_cannot_overtake_an_owner_turn_claimed_before_
         .unwrap();
     let (intent, payload) = crate::foreman::place_question(&"task_a".parse().unwrap(), "Fix login");
     let question = store
-        .open_decision_card(&bot, "question", &intent, &payload, None, 6_000)
+        .open_decision_card((&bot, None), "question", &intent, &payload, None, 6_000)
         .await
         .unwrap()
         .unwrap()

@@ -53,7 +53,7 @@ impl From<rusqlite::Error> for NotNamed {
     }
 }
 
-/// The conversation in which `turn` works, the only one whose Attachments it can name.
+/// The conversation in which `turn` works. See [`nameable`] for the Attachments that it can name.
 pub(crate) fn conversation_of_turn(
     conn: &Connection,
     turn: &TurnId,
@@ -67,7 +67,36 @@ pub(crate) fn conversation_of_turn(
         .optional()?)
 }
 
-/// `ids` without repeats, when a Task can name them: each came with a message of `conversation`.
+/// Where the owner asked for the Task that the conversation `c` is about: Main, unless it says otherwise.
+const ASKED_IN: &str = "COALESCE(c.asked_in, (SELECT m.id FROM bot_conversations m
+    WHERE m.bot_id = c.bot_id AND m.scope = 'main'))";
+
+/// How many files of the conversation where the owner asked a Task turn is told of.
+const TOLD_LATER: u32 = 10;
+
+/// The newest files that came where the owner asked for `task` and that it does not name: the ID and the
+/// name. A turn about the Task reads nothing else that is said there.
+pub(crate) fn unnamed_where_asked(
+    conn: &Connection,
+    task: &TaskId,
+) -> Result<Vec<(AttachmentId, String)>, StoreError> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT a.id, a.name FROM bot_attachments a
+         WHERE a.item_id IS NOT NULL AND a.bytes <> 'removed'
+           AND a.conversation_id IN (SELECT {ASKED_IN} FROM bot_conversations c
+               JOIN task_tasks t ON t.id = c.task_id AND t.assignee_bot = c.bot_id
+               WHERE c.task_id = ?1)
+           AND a.id NOT IN (SELECT attachment_id FROM bot_task_attachments WHERE task_id = ?1)
+         ORDER BY a.created_at DESC, a.rowid DESC LIMIT ?2"
+    ))?;
+    let rows = stmt.query_map(params![task.as_str(), TOLD_LATER], |row| {
+        Ok((row_id(row, 0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// `ids` without repeats, when a Task can name them: each came with a message of `conversation`, or of the
+/// one in which the owner asked for the Task that `conversation` is about.
 pub(crate) fn nameable(
     conn: &Connection,
     conversation: &ConversationId,
@@ -82,8 +111,12 @@ pub(crate) fn nameable(
             return Err(NotNamed::TooMany);
         }
         let came_here: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM bot_attachments
-             WHERE id = ?1 AND conversation_id = ?2 AND item_id IS NOT NULL)",
+            &format!(
+                "SELECT EXISTS (SELECT 1 FROM bot_attachments
+             WHERE id = ?1 AND item_id IS NOT NULL AND conversation_id IN
+                 (?2, (SELECT {ASKED_IN} FROM bot_conversations c
+                       WHERE c.id = ?2 AND c.scope = 'task')))"
+            ),
             [id.as_str(), conversation.as_str()],
             |row| row.get(0),
         )?;
@@ -256,6 +289,9 @@ mod tests {
         conn.execute_batch(
             "CREATE TABLE bot_attachments (id, conversation_id, item_id, name);
              CREATE TABLE bot_task_attachments (task_id, position, attachment_id, name);
+             CREATE TABLE bot_conversations (id, bot_id, scope, asked_in);
+             INSERT INTO bot_conversations VALUES ('d', 'b', 'main', NULL), ('t', 'b', 'task', NULL),
+                 ('t2', 'b', 'task', 'c');
              WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 12)
              INSERT INTO bot_attachments SELECT 'att_' || i, 'c', 'item', i || '.png' FROM n;
              INSERT INTO bot_attachments VALUES ('att_other', 'd', 'item', 'other.png');",
@@ -287,6 +323,10 @@ mod tests {
         let elsewhere = [AttachmentId::from_static("att_other")];
         let unknown = also_name_for_task_tx(&tx, &task, &conversation, &elsewhere);
         assert!(matches!(unknown, Err(NotNamed::Unknown(_))));
+        // A turn about a Task can also name what came where the owner asked for it, or to Main.
+        let about = |id: &str| nameable(&tx, &id.parse().unwrap(), &elsewhere);
+        assert_eq!(about("t").unwrap(), elsewhere);
+        assert!(matches!(about("t2"), Err(NotNamed::Unknown(_))));
         assert_eq!(named().len(), 3);
         also_name_for_task_tx(&tx, &task, &conversation, &ids(4..=10)).unwrap();
         assert_eq!(named().len(), 10);

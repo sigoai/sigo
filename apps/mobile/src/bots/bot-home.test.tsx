@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import { localTaskHome, type LocalTask } from "@sigo/bots/contract";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -57,6 +58,9 @@ function open(props: Partial<BotHomeProps> = {}) {
   const place = {
     target: noLocalTasks().target,
     computer: "Studio",
+    conversation: createBotConversationStore("iris"),
+    cards: [],
+    onCorrect: vi.fn(),
     offline: false,
     onTell: vi.fn(),
     onShowInChat: vi.fn(),

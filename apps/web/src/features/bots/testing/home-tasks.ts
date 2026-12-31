@@ -12,6 +12,8 @@ export function homeTasks(
   const rpc = createFakeRpcClient(reply);
   return {
     tasks,
+    cards: [],
+    answer: () => undefined,
     failed: false,
     retry: () => undefined,
     target: {

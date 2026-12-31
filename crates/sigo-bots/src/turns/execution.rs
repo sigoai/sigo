@@ -281,6 +281,13 @@ impl TurnEngine {
             }
             Err(refused) => return failed(refused.to_string()),
         };
+        if let Some(told) = answer.told {
+            self.core
+                .emit_changed_items(std::slice::from_ref(&told))
+                .await;
+            self.emit_conversation_updated(bot, &told.conversation_id)
+                .await;
+        }
         if let Some((task, title)) = answer.place_missing {
             let (intent_key, payload) = foreman::place_question(&task, &title);
             let payload = crate::turn_machine::card_payload_for_turn(payload, turn_id);
@@ -294,15 +301,13 @@ impl TurnEngine {
                 ));
             }
         }
-        // A judgement is over with its decision. Another turn, or one that the owner joined, goes on.
-        if tool_name == "bot_answer_request"
-            && let Err(error) = self
-                .core
-                .turn_store
-                .decide_reply(turn_id, TurnReply::Silent)
-                .await
+        // The Task shows these, so a turn that Sigo started is over with them.
+        if matches!(
+            tool_name,
+            "bot_answer_request" | "bot_present_result" | "bot_send_back"
+        ) && let Err(error) = self.core.turn_store.end_with_decision(turn_id).await
         {
-            tracing::warn!(turn = %turn_id, %error, "A judgement goes on after its decision");
+            tracing::warn!(turn = %turn_id, %error, "A turn goes on after its decision");
         }
         let text = match agents {
             Some(agents) => format!("{}\n\n{agents}", answer.text),
@@ -537,8 +542,10 @@ impl TurnEngine {
         routine_turn: bool,
     ) -> Vec<BrainToolSpec> {
         let mut specs = self.conversation_tools(kind);
-        if kind == ConversationKind::MAIN {
+        if matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
             specs.push(super::questions::tool());
+        }
+        if kind == ConversationKind::MAIN {
             specs.push(super::new_bot::tool());
         }
         if kind.owner_talks() {
@@ -572,6 +579,13 @@ impl TurnEngine {
         let mut specs = builtin_tool_specs();
         if kind.is_routine() {
             specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
+        }
+        if kind == ConversationKind::TASK {
+            // What an agent wrote changes nothing that other conversations read.
+            specs.retain(|spec| {
+                !matches!(spec.name.as_str(), "bot_update_memory" | "save_skill")
+                    && !spec.name.starts_with("propose_routine_")
+            });
         }
         if self.ports.connectors.is_some() {
             specs.extend(connector_tool_specs());
@@ -628,6 +642,18 @@ impl TurnEngine {
         let mut sys_sections = Vec::new();
         if kind.is_routine() {
             sys_sections.push(self.core.turn_store.routine_context(conversation).await?);
+        }
+        if kind == ConversationKind::TASK
+            && let Some(task) = self
+                .core
+                .turn_store
+                .task_of_conversation(conversation)
+                .await?
+        {
+            sys_sections.push(format!(
+                "<conversation>\nThis conversation is about Task {task} and nothing else. Only the owner reads it. You \
+                 have other conversations with the owner, and nothing said there is here.\n</conversation>"
+            ));
         }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));

@@ -195,6 +195,31 @@ describe("Tasks of a Bot", () => {
     );
   });
 
+  test("a Task that nobody began can be talked about, and the words go to its own conversation", async () => {
+    const sent: unknown[] = [];
+    const reply: Parameters<typeof homeTasks>[1] = ({ method, input }) => {
+      if (method === "GetBotConversation") return Promise.resolve({ items: [] });
+      if (method === "SendBotMessage") sent.push(input);
+      return new Promise<unknown>(() => undefined);
+    };
+    const fresh = { ...waiting, conversationId: "about_payment" };
+    render(
+      <HomePanel
+        first={{ page: "task", taskId: "Old payment code" }}
+        tasks={homeTasks([fresh], reply)}
+      />,
+    );
+    const field = screen.getByPlaceholderText("Message Iris about this Task");
+    fireEvent.change(field, { target: { value: "Start with the webhook." } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() =>
+      expect(sent).toMatchObject([
+        { conversationId: "about_payment", text: "Start with the webhook." },
+      ]),
+    );
+    expect(field).toHaveValue("Start with the webhook.");
+  });
+
   test("a Task that needs you leads to its card, and its result opens beside it", () => {
     const onShowTask = vi.fn();
     const open = vi.fn();
@@ -676,6 +701,7 @@ test("a chat label is isolated below its message and device messages have no lab
   const label = "\u05d0\u05d1 (Chat)";
   render(
     <BotChatTimeline
+      onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
         { ...message, seq: 1, id: "m1", source: { kind: "trusted_device" } },

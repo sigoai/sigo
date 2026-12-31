@@ -1,6 +1,6 @@
 //! Turns that no message of the owner starts: a wake-up, a Request to judge, and an answer of the owner (ADR-0104).
 
-use super::store::{WAKE_TURNS, new_turn_id, wake_operation};
+use super::store::{QuietPlace, WAKE_TURNS, new_turn_id, wake_operation};
 use super::{
     InsertQuietTurnInput, JUDGE_TURN_KIND, QuietTurnOutcome, TurnContextError, TurnEngine,
     TurnReply, WAKE_TURN_KIND, WakeTurn,
@@ -36,16 +36,19 @@ impl TurnEngine {
     }
 
     /// Starts a turn that no message of the owner started, once for `operation_id`. `prompt` holds
-    /// what agents said, so the turn is tainted. The conversation shows only what the Bot replies.
+    /// what agents said, so the turn is tainted. It runs in the conversation of `task`, which shows only
+    /// what the Bot replies.
     pub(crate) async fn start_wake_turn(
         &self,
         bot_id: &BotId,
+        task: &TaskId,
         operation_id: &OperationId,
         prompt: String,
     ) -> Result<WakeTurn, TurnContextError> {
         self.start_when_idle(
             WAKE_TURN_KIND,
             bot_id,
+            task,
             operation_id,
             prompt,
             TurnReply::Always,
@@ -58,11 +61,12 @@ impl TurnEngine {
     pub(crate) async fn start_judging_turn(
         &self,
         bot_id: &BotId,
+        task: &TaskId,
         operation_id: &OperationId,
         prompt: String,
         reply: TurnReply,
     ) -> Result<WakeTurn, TurnContextError> {
-        self.start_when_idle(JUDGE_TURN_KIND, bot_id, operation_id, prompt, reply)
+        self.start_when_idle(JUDGE_TURN_KIND, bot_id, task, operation_id, prompt, reply)
             .await
     }
 
@@ -95,7 +99,7 @@ impl TurnEngine {
         for turn in 1..=WAKE_TURNS {
             let found = async {
                 let operation = wake_operation(effect, turn)?;
-                self.core.turn_store.main_turn(bot, &operation).await
+                self.core.turn_store.wake_turn(bot, &operation).await
             };
             let turn = match found.await {
                 Ok(Some(turn)) => turn,
@@ -121,13 +125,14 @@ impl TurnEngine {
         &self,
         kind: &'static str,
         bot_id: &BotId,
+        task: &TaskId,
         operation_id: &OperationId,
         prompt: String,
         reply: TurnReply,
     ) -> Result<WakeTurn, TurnContextError> {
         let input = InsertQuietTurnInput {
             bot_id: bot_id.to_owned(),
-            side: None,
+            place: QuietPlace::Task(task.clone()),
             turn_id: new_turn_id()?,
             operation_id: operation_id.to_owned(),
             kind: kind.to_owned(),

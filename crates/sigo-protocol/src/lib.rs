@@ -293,7 +293,9 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   deleted one with `conversation_deleted` (ADR-0116).
 /// - 11: `BotConversationSummary.waiting_turn` names the turn of a conversation that waits for a
 ///   shared slot of its Bot, and what holds those slots (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 11;
+/// - 12: Task conversations. A `task_result` item says what a result says where the owner asked for the
+///   Task, and a Decision card says when it is in the conversation of a Task (ADR-0116).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 12;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

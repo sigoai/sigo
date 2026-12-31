@@ -25,6 +25,7 @@ function timeline(entries: readonly BotActivityEntry[], over: Partial<TimelineMe
   };
   render(
     <BotChatTimeline
+      onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
         {

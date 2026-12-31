@@ -16,13 +16,15 @@ export function BotWorkCards({
   readonly rows: readonly LocalTaskRow[];
   readonly tasks: ComponentProps<typeof BotLocalTaskCards>["tasks"] &
     Pick<BotLocalTasks, "tasks" | "place">;
-  readonly lend: BotLend;
+  readonly lend: BotLend | undefined;
 }) {
   // A lent terminal has a card of its own above, with the words of its Task.
   const lent = new Set(tasks.tasks?.flatMap((task) => (task.lent ? [task.id] : [])));
   return (
     <>
-      <BotLendCards target={tasks.target} place={tasks.place} lend={lend} botName={botName} />
+      {lend && (
+        <BotLendCards target={tasks.target} place={tasks.place} lend={lend} botName={botName} />
+      )}
       <BotLocalTaskCards
         {...ways}
         botName={botName}

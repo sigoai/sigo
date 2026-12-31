@@ -171,3 +171,45 @@ test("the page of a Task tells what happened, the newest first, and counts what 
   expect(page.result).toMatchObject({ revision: 1, attemptId: "a1", captured });
   expect(page.checks).toHaveLength(2);
 });
+
+test("the page of a Task has what was said about it between what happened, and nothing about how", () => {
+  const item = { botId: "iris", conversationId: "c", turnId: "t" };
+  const page = localTaskPage(
+    task("t", { state: "working", attempts: [attempt] }),
+    { ...context, botName: "Iris" },
+    [
+      {
+        ...item,
+        kind: "user_message",
+        id: "m1",
+        seq: 1,
+        text: "How far is it?",
+        source: { kind: "trusted_device" },
+        createdAt: attempt.createdAt + MINUTE,
+      },
+      {
+        ...item,
+        kind: "activity_summary",
+        id: "m2",
+        seq: 2,
+        label: "Worked for 4s",
+        durationMs: 4000,
+        entries: [],
+        createdAt: attempt.createdAt + 2 * MINUTE,
+      },
+      {
+        ...item,
+        kind: "assistant_message",
+        id: "m3",
+        seq: 3,
+        parts: [{ id: "reply", kind: "text", text: "**Half** way." }],
+        createdAt: attempt.createdAt + 2 * MINUTE,
+      },
+    ],
+  );
+  expect(page.moments.slice(1).map(({ text, said, wrote }) => said ?? wrote ?? text)).toEqual([
+    "**Half** way.",
+    "How far is it?",
+    "Iris gave it to Claude Code",
+  ]);
+});

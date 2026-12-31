@@ -69,7 +69,7 @@ impl LocalTasks {
     ) -> Result<Option<Evidence>, LocalTaskError> {
         Ok(conn
             .query_row(
-                "SELECT summary, changes, commands, checks FROM task_delivery_evidence
+                "SELECT summary, changes, commands, checks, conclusion FROM task_delivery_evidence
                  WHERE attempt_id = ?1",
                 [attempt.as_str()],
                 |row| {
@@ -78,6 +78,7 @@ impl LocalTasks {
                         changes: parsed(row, 1)?,
                         commands: parsed(row, 2)?,
                         checks: parsed(row, 3)?,
+                        conclusion: row.get(4)?,
                     })
                 },
             )
@@ -97,6 +98,19 @@ impl LocalTasks {
                 |row| row.get(0),
             )
             .optional()?)
+    }
+
+    /// Keeps what the Bot tells the owner about the result.
+    pub fn set_conclusion(
+        conn: &Connection,
+        attempt: &AttemptId,
+        conclusion: &str,
+    ) -> Result<(), LocalTaskError> {
+        conn.execute(
+            "UPDATE task_delivery_evidence SET conclusion = ?2 WHERE attempt_id = ?1",
+            [attempt.as_str(), conclusion],
+        )?;
+        Ok(())
     }
 
     /// Keeps the checklist findings with the result.

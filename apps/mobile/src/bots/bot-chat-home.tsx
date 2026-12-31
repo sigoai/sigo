@@ -61,6 +61,9 @@ export function BotChatHome({
       unread={unreadTasks(localTasks, !live, computerName)}
       taskPlace={{
         target: localTasks.target,
+        conversation: conv.liveConversation,
+        cards: localTasks.cards,
+        onCorrect: localTasks.answer,
         computer: computerName,
         offline: !live,
         onTell: (words) => home.leave(() => onWrite(words)),

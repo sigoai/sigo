@@ -265,7 +265,7 @@ impl BotStore {
                         paused_at, soul_updated_at, soul_updated_by,
                         memory_updated_at, memory_updated_by, memory_note_count,
                         autonomy_level, guardrails_json, c.id,
-                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.kind = 'owner' AND h.scope IS NOT 'main' AND h.archived_at IS NULL AND h.last_message_seq > h.read_seq)
+                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.kind = 'owner' AND h.scope IN ('side', 'routine') AND h.archived_at IS NULL AND h.last_message_seq > h.read_seq)
                  FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner' AND c.scope = 'main'
                  ORDER BY b.last_activity_at DESC, created_at DESC",
                 )?;
@@ -731,7 +731,7 @@ pub(crate) fn query_bot_by_id(
                 paused_at, soul_updated_at, soul_updated_by,
                 memory_updated_at, memory_updated_by, memory_note_count,
                 autonomy_level, guardrails_json, c.id,
-                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.kind = 'owner' AND h.scope IS NOT 'main' AND h.archived_at IS NULL AND h.last_message_seq > h.read_seq)
+                EXISTS (SELECT 1 FROM bot_conversations h WHERE h.bot_id = b.id AND h.kind = 'owner' AND h.scope IN ('side', 'routine') AND h.archived_at IS NULL AND h.last_message_seq > h.read_seq)
          FROM bot_bots b JOIN bot_conversations c ON c.bot_id = b.id AND c.kind = 'owner' AND c.scope = 'main'
          WHERE b.id = ?1",
     )?;

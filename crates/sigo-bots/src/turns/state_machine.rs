@@ -721,6 +721,8 @@ impl TurnEngine {
         let slots = super::shared_lock(&self.model_slots, bot_id);
         let reserve = async {
             match target {
+                // An agent or the owner waits for each of these, and neither waits for the other.
+                _ if kind == crate::ConversationKind::TASK => (None, None),
                 ResolvedBrainTarget::SubscriptionCli { .. } => (Some(slots.write().await), None),
                 ResolvedBrainTarget::HttpApi { .. } => (None, Some(slots.read().await)),
             }

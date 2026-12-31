@@ -83,6 +83,19 @@ export type BotConversationItem =
       readonly seq: number;
       readonly cardId: string;
       readonly createdAt: number;
+    }
+  /** What the result of a Task says, where the owner asked for the Task. */
+  | {
+      readonly kind: "task_result";
+      readonly id: string;
+      readonly botId: string;
+      readonly conversationId: string;
+      readonly seq: number;
+      readonly taskId: string;
+      readonly title: string;
+      readonly revision: number;
+      readonly text: string;
+      readonly createdAt: number;
     };
 
 export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discriminatedUnion(
@@ -148,6 +161,18 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       cardId: z.string().min(1).max(128),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("task_result"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      conversationId: conversationIdSchema,
+      seq: z.number().int().positive(),
+      taskId: z.string().min(1).max(128),
+      title: z.string(),
+      revision: z.number().int().positive(),
+      text: z.string().min(1),
       createdAt: z.number().int(),
     }),
   ],

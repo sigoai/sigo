@@ -10,7 +10,7 @@ pub(super) const ASK_OWNER: &str = "bot_ask_owner";
 pub(super) fn tool() -> BrainToolSpec {
     BrainToolSpec {
         name: ASK_OWNER.to_owned(),
-        description: "Ask only for missing information that would be costly to guess. Ask one question at a time, at most three in total. Offer distinct choices. The owner can pick one or type an answer. End this turn after asking. The answer starts a new turn in Main.".to_owned(),
+        description: "Ask only for missing information that would be costly to guess. Ask one question at a time, at most three in total. Offer distinct choices. The owner can pick one or type an answer. End this turn after asking. The answer starts a new turn in this conversation.".to_owned(),
         parameters: json!({
             "type": "object", "additionalProperties": false,
             "properties": {
@@ -76,8 +76,11 @@ impl TurnEngine {
             documents_updated: false,
             tainted_output: false,
         };
-        if kind != ConversationKind::MAIN {
-            return result("Ask with this tool only in Main.", true);
+        if !matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
+            return result(
+                "Ask with this tool only in Main or in the conversation of a Task.",
+                true,
+            );
         }
         let Some(payload) = Question::payload(args) else {
             return result(
@@ -87,11 +90,21 @@ impl TurnEngine {
         };
         let intent = super::compute_intent_hash(&payload);
         let payload = crate::turn_machine::card_payload_for_turn(payload, turn);
-        match self
-            .open_decision_card(bot, "question", &intent, &payload, false)
-            .await
-        {
-            Ok(Some(_)) => result(
+        let asked = match self.turn_progress(turn).await {
+            Ok(turn) => self
+                .open_card_in(
+                    bot,
+                    Some(turn.conversation_id),
+                    "question",
+                    &intent,
+                    &payload,
+                )
+                .await
+                .map(|opened| opened.is_some()),
+            Err(error) => Err(error),
+        };
+        match asked {
+            Ok(true) => result(
                 "The question is open. End this turn and continue when the owner answers.",
                 false,
             ),

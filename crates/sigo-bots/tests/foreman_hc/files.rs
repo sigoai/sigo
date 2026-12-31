@@ -339,7 +339,7 @@ fn a_file_that_comes_later_reaches_the_next_agent() {
             ]);
             let second = bench.next_agent([Step::ReadFiles, Step::Stop]);
             bench.brain_replies(&creates_with(&bench.repo("app"), &[&ids[0]]));
-            bench.brain_replies(
+            let checks = bench.brain_replies(
                 &Reply::when("its agent reported it done")
                     .call(
                         "bot_send_back",
@@ -366,7 +366,10 @@ fn a_file_that_comes_later_reaches_the_next_agent() {
             assert_eq!(names(&first).await, ["1-1.png"]);
             first.event("stopped").await;
             office.report(&first, DONE, "Fixed it").await;
-            office.until_said("Not yet.").await;
+            office.until_sent_back().await;
+            // It came to Main, and the turn about the Task reads nothing of Main.
+            let prompt = checks.event("prompted").await["prompt"].to_string();
+            assert!(prompt.contains(&ids[1]), "{prompt}");
             let sent_back = office.tasks().await.remove(0);
             assert_eq!(sent_back.attachments.len(), 2);
             end_terminal(&bench, &sent_back.attempts[0].id);

@@ -13,6 +13,7 @@ mod routine;
 mod side;
 mod side_changes;
 mod slots;
+mod task_conversations;
 mod tools;
 mod turns;
 mod types;
@@ -25,8 +26,11 @@ pub(crate) use reading::ConversationPart;
 pub(crate) use side::TITLE_CHARS;
 pub(crate) use side::list_conn as owner_conversations_conn;
 pub use side_changes::{DeletedSide, NotSide, OwnerChange};
+pub(crate) use task_conversations::{
+    asked_in_tx, of_task as task_conversation, open_missing_tx, open_task_tx, task_of,
+};
 pub(super) use turns::insert_quiet_turn_tx;
-pub(crate) use turns::{UnansweredMessage, context_tainted_conn};
+pub(crate) use turns::{UnansweredMessage, context_tainted_conn, wake_turn};
 pub use types::*;
 
 use crate::records::{BotConversationItem, BotSummary};
