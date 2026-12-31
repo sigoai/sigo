@@ -1,4 +1,4 @@
-import { readWebHandoff } from "@sigo/accounts/contract";
+import { readWebHandoff, signInConflictSchema } from "@sigo/accounts/contract";
 import {
   accountEnvironmentsQueryOptions,
   accountSessionQueryOptions,
@@ -29,6 +29,7 @@ import { selectedService } from "./service-choice.ts";
 
 const accountNoticeSchema = z.union([
   z.enum(["sign-in-failed", "account-deleted"]),
+  z.object({ kind: z.literal("account-exists"), conflict: signInConflictSchema }),
   z.object({
     kind: z.literal("signed-out"),
     /** Computers that still list this browser: out of reach, or too old to let a device remove itself. */
@@ -201,7 +202,12 @@ export async function requireAccount({
       throw redirect({
         to: "/login",
         search: { redirect: back },
-        state: { accountNotice: "sign-in-failed" },
+        state: {
+          accountNotice:
+            handoff.kind === "error" && handoff.conflict
+              ? { kind: "account-exists", conflict: handoff.conflict }
+              : "sign-in-failed",
+        },
         replace: true,
       });
     }

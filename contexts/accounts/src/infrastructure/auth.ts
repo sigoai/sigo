@@ -85,6 +85,7 @@ export interface AccountServiceConfig {
 
 /** Data outside the account service that changes with account lifecycle; wired by the composition root (Worker) to other contexts. */
 export interface AccountLifecycle {
+  /** What Lark adds to sign-in methods. Omitted while Lark is not available. */
   signInMethods?: import("./sign-in-methods.ts").SignInMethods;
   /**
    * Checked before Apple revocation and before setting `accounts.deleting`: returns live multi-member Workspaces owned by
@@ -195,7 +196,7 @@ function createAuth(
     }),
     // In the domain model, better-auth's user is Account; the identity table points to the account via ownerAccountId and stores the third-party id in providerAccountId.
     user: {
-      ...(lifecycle.signInMethods && { validateUserInfo: (data) => link.validate(data) }),
+      validateUserInfo: (data) => link.validate(data),
       modelName: "accounts",
       // Account deletion: requires a session issued within default freshAge (1 day); better-auth deletes sessions, identities, and the account in order,
       // while device_id/account_id foreign-key rows such as device codes cascade. Removes EnvironmentLinks first so the cloud stops issuing credentials for this account.
@@ -246,10 +247,8 @@ function createAuth(
       modelName: "accountIdentities",
       fields: { userId: "ownerAccountId", accountId: "providerAccountId" },
       encryptOAuthTokens: true,
-      accountLinking: {
-        allowDifferentEmails: true,
-        disableImplicitLinking: !!lifecycle.signInMethods,
-      },
+      // `link.validate` decides whether a sign-in may add its provider to an existing account (ADR-0130).
+      accountLinking: { allowDifferentEmails: true },
     },
     verification: { modelName: "authVerifications" },
     // Record accounts created during this request so orphan accounts left when first-time identity insertion fails are removed (see removeOrphanAccounts).
@@ -415,14 +414,7 @@ export function createAuthRuntime(
     }
   }
   return {
-    async handler(request) {
-      const result = await auth.handler(request);
-      if (!new URL(request.url).pathname.startsWith(ACCOUNT_AUTH_PATH + "/callback/"))
-        return result;
-      const headers = new Headers(result.headers);
-      link.redirect(headers);
-      return new Response(result.body, { status: result.status, headers });
-    },
+    handler: async (request) => link.answer(request, await auth.handler(request)),
     linkMethod(sessionId, token, provider, landing) {
       link.session = sessionId;
       return auth.api.linkSocialAccount({

@@ -1,11 +1,11 @@
 ---
-id: 0256
+id: 0257
 title: "A reply looks the same on every device, and an agent and a Bot write alike"
 group: Chat (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0256 A reply looks the same on every device, and an agent and a Bot write alike
+# 0257 A reply looks the same on every device, and an agent and a Bot write alike
 
 The owner compared how the Web, Desktop and the phone draw the same Markdown and liked
 the Web best. Desktop drew the defaults of its toolkit, and on the phone the Chat of an

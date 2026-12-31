@@ -7,7 +7,8 @@ import { lastSignInProviderStore } from "../storage/preferences-storage.ts";
 import { Button, EmptyArt, FormScrollView } from "../ui/index.ts";
 import { isOfficial } from "./service-choice.ts";
 import { QuietButton, serviceProblemText, ServiceSwitch } from "./service-switch.tsx";
-import { notSignedIn, PROVIDER_LABELS, SignInWays } from "./sign-in-ways.tsx";
+import { PROVIDER_LABELS } from "./sign-in-problem.ts";
+import { SignInWays } from "./sign-in-ways.tsx";
 import type { ServiceProblem } from "./use-account.ts";
 
 /** The dots of Sigo, what the page says, and what can be done at the foot. */
@@ -82,7 +83,7 @@ export function WelcomeScreen({
   providers,
   serviceProblem,
   signingIn,
-  signInFailed,
+  signInProblem,
   accountDeleted,
   onSignIn,
   onLark,
@@ -94,7 +95,7 @@ export function WelcomeScreen({
   readonly providers: readonly AccountProvider[];
   readonly serviceProblem?: ServiceProblem | undefined;
   readonly signingIn: AccountProvider | undefined;
-  readonly signInFailed: AccountProvider | undefined;
+  readonly signInProblem: string | undefined;
   readonly accountDeleted: boolean;
   readonly onLark?: (() => void) | undefined;
   readonly onSignIn: (provider: AccountProvider) => void;
@@ -107,7 +108,7 @@ export function WelcomeScreen({
   const official = isOfficial(service);
   const last = useStore(lastSignInProviderStore, (providersUsed) => providersUsed[service.origin]);
   function problem(): string | undefined {
-    if (signInFailed) return notSignedIn(signInFailed);
+    if (signInProblem) return signInProblem;
     if (serviceProblem?.reason === "unreachable")
       return `${unreachable(service)}. Check your connection.`;
     return serviceProblem && serviceProblemText(serviceProblem);

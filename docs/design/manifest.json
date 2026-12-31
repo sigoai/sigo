@@ -2294,6 +2294,19 @@
       "status": "not-started"
     },
     {
+      "board": "WebPair",
+      "state": {
+        "mode": "webExists",
+        "lastUsed": "none"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
+      },
+      "fixture": "e2e:tooling/tests/account-exists.spec.ts#A refused provider leads to the account's own sign-in and can then be added",
+      "status": "partial"
+    },
+    {
       "board": "WebEnvironments",
       "state": {
         "state": "remove|removeFailed"
@@ -20253,6 +20266,16 @@
     {
       "board": "DeskSignInMethods",
       "state": {
+        "platform": "desktop",
+        "state": "refused"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
         "platform": "web",
         "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
       },
@@ -20280,6 +20303,29 @@
           "what": "Provider sign-in uses the current tab. A conflict asks the person to choose another identity.",
           "reason": "The browser returns to Settings without changing the current Account.",
           "ticket": "SIGO-1561"
+        }
+      ]
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "web",
+        "state": "refused"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/sign-in-suggestion.tsx#SignInSuggestion"
+      },
+      "fixture": "e2e:tooling/tests/account-exists.spec.ts#A refused provider leads to the account's own sign-in and can then be added",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "state": "refused"
+          },
+          "what": "The question stands over the page that opens after signing in.",
+          "reason": "It is asked right after sign-in (decision 0256), not in Settings."
         }
       ]
     },

@@ -19,6 +19,7 @@ import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { deleteAccount, readBearer, signIn, signOut } from "./account-client.ts";
 import { parkedAccounts, type ParkedAccount } from "./parked-accounts.ts";
 import { isOfficial } from "./service-choice.ts";
+import { notSignedIn } from "./sign-in-problem.ts";
 import {
   rememberProvider,
   staysSignedIn,
@@ -62,7 +63,7 @@ export function useAccount(service: URL) {
   const { switchTo, switching } = useSwitchAccount();
 
   const [signingIn, setSigningIn] = useState<AccountProvider>();
-  const [signInFailed, setSignInFailed] = useState<AccountProvider>();
+  const [signInProblem, setSignInProblem] = useState<string>();
   const [accountDeleted, setAccountDeleted] = useState(false);
 
   const reload = useRefreshAccountSession(service.origin);
@@ -70,12 +71,12 @@ export function useAccount(service: URL) {
   async function startSignIn(provider: AccountProvider) {
     if (signingIn) return;
     setSigningIn(provider);
-    setSignInFailed(undefined);
+    setSignInProblem(undefined);
     setAccountDeleted(false);
     try {
       const previous = await readBearer(service);
       const signedIn = await signIn(service, provider);
-      if (!signedIn) setSignInFailed(provider);
+      if (!signedIn) setSignInProblem(notSignedIn(provider));
       if (signedIn) {
         if (previous && previous !== (await readBearer(service)))
           await clearMobileService(service.origin);
@@ -85,9 +86,9 @@ export function useAccount(service: URL) {
         reload();
       }
     } catch (error) {
-      // System browser, Apple sheet, or account service failure (all Error instances): show sign-in incomplete and let the user retry.
+      // System browser, Apple sheet, or account service failure (all Error instances): say what to do now.
       if (!(error instanceof Error)) throw error;
-      setSignInFailed(provider);
+      setSignInProblem(notSignedIn(provider, error));
     } finally {
       setSigningIn(undefined);
     }
@@ -187,8 +188,8 @@ export function useAccount(service: URL) {
     accountDeleted,
     deleteAccount: async () => void (await removeAccount.mutateAsync()),
     signingIn,
-    /** The way of signing in that did not work. */
-    signInFailed,
+    /** Why the last sign-in did not work. */
+    signInProblem,
     signIn: startSignIn,
     /** Resolves with the computers that could not be told and may still list this phone. */
     signOut: async () => (await endSession.mutateAsync(undefined, { onError: reload })).unreached,

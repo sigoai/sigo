@@ -47,7 +47,7 @@ function render(props: Partial<ComponentProps<typeof WelcomeScreen>> = {}) {
         service={SERVICE}
         providers={["apple", "github", "google"]}
         signingIn={undefined}
-        signInFailed={undefined}
+        signInProblem={undefined}
         accountDeleted={false}
         onSignIn={vi.fn()}
         onChangeService={vi.fn()}
@@ -81,7 +81,11 @@ it("offers Lark on the selected Service when enabled", () => {
 it("signs in each way, and says which one did not work", () => {
   const onSignIn = vi.fn();
   const onScan = vi.fn();
-  const { all, apple, text } = render({ onSignIn, onScan, signInFailed: "github" });
+  const { all, apple, text } = render({
+    onSignIn,
+    onScan,
+    signInProblem: "GitHub did not sign you in. Try again.",
+  });
   act(() => apple()?.props.onPress());
   act(() => all("sign-in-google")[0]?.props.onPress());
   act(() => all("scan-computer-code")[0]?.props.onPress());

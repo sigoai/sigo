@@ -352,34 +352,6 @@ describe("accounts 服务入口", () => {
   );
 });
 
-test.each([false, true])(
-  "Verified GitHub email on an existing Account with Lark enabled=%s",
-  async (enabled) => {
-    const github = fakeGitHub();
-    const service = await startService({
-      outbound: github.outbound,
-      bindings: { SIGO_LARK_ENABLED: String(enabled) },
-    });
-    try {
-      const owner = await createTestAccount(await service.d1(), {
-        email: DEFAULT_GITHUB_USER.email,
-      });
-      const result = await signInWithGitHub(service, github);
-      if (enabled) {
-        assert.deepEqual(result, { handoff: null, error: "sign_in_failed" });
-        return;
-      }
-      assert.ok(result.handoff);
-      const bearer = (await redeem(service, result.handoff)).headers.get("set-auth-token");
-      assert.ok(bearer);
-      const session = accountSessionSchema.parse(await (await getSession(service, bearer)).json());
-      assert.equal(session?.user.id, owner.accountId);
-    } finally {
-      await service.dispose();
-    }
-  },
-);
-
 test("Signing in to link Lark rejects a new social account", async () => {
   const github = fakeGitHub();
   const service = await startService({ outbound: github.outbound });

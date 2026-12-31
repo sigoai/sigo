@@ -5,8 +5,10 @@ import {
   ADD_DEVICE_LOGIN_PATH,
   APPLE_NATIVE_SIGN_IN_PATH,
   MOBILE_SCHEME,
+  parseSignInConflict,
   type AccountProvider,
   type AppleNativeSignIn,
+  type SignInConflict,
 } from "@sigo/accounts/contract";
 import { createAuthClient } from "better-auth/client";
 import * as AppleAuthentication from "expo-apple-authentication";
@@ -103,6 +105,15 @@ export async function signIn(service: URL, provider: AccountProvider): Promise<b
 
 type Client = ReturnType<typeof createClient>;
 
+/** The provider's email belongs to an account that signs in another way (ADR-0130). */
+export class AccountExists extends Error {
+  readonly conflict: SignInConflict;
+  constructor(conflict: SignInConflict) {
+    super("Account exists");
+    this.conflict = conflict;
+  }
+}
+
 /** On iOS, Apple uses the native authorization sheet (idToken); other providers use the system browser. */
 async function signInOn(target: Client, service: URL, provider: AccountProvider): Promise<void> {
   if (provider === "apple") return signInWithApple(target);
@@ -139,7 +150,9 @@ async function signInWithApple(target: Client): Promise<void> {
     ...(fullName?.givenName && { givenName: fullName.givenName }),
     ...(fullName?.familyName && { familyName: fullName.familyName }),
   };
-  await target.$fetch(APPLE_NATIVE_SIGN_IN_PATH, { method: "POST", body });
+  const { error } = await target.$fetch(APPLE_NATIVE_SIGN_IN_PATH, { method: "POST", body });
+  const conflict = parseSignInConflict(error);
+  if (conflict) throw new AccountExists(conflict);
 }
 
 /** A session that the phone holds but does not use yet. */

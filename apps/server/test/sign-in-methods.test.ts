@@ -204,9 +204,17 @@ test("An old session can read methods but cannot add or remove them, even via be
   }
 });
 
-test("The methods endpoint is hidden until Lark is enabled", async () => {
+test("Sign-in methods work without Lark and offer nothing of it", async () => {
   service = await startService({ outbound: github.outbound });
-  expect((await request(await signInOnWeb(service, github))).status).toBe(404);
+  const response = await request(await signInOnWeb(service, github));
+  expect(response.status).toBe(200);
+  const data = await response.json();
+  expect(data).toMatchObject({
+    methods: [{ provider: "github" }],
+    available: ["google"],
+    lark: [],
+  });
+  expect(data).not.toHaveProperty("larkAddress");
 });
 
 test("The callback rejects a session that became stale while signing in", async () => {

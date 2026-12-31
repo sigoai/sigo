@@ -163,7 +163,7 @@ export function AccountHome({
           providers={state.providers}
           serviceProblem={state.problem}
           signingIn={account.signingIn}
-          signInFailed={account.signInFailed}
+          signInProblem={account.signInProblem}
           accountDeleted={account.accountDeleted}
           onLark={state.lark ? () => void lark.open() : undefined}
           onSignIn={(provider) => void account.signIn(provider)}
