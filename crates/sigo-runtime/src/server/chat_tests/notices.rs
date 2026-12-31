@@ -494,6 +494,30 @@ async fn an_orderly_stop_waits_for_the_answer_to_a_send() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[tokio::test]
+async fn an_orderly_stop_waits_for_the_answer_to_a_line_about_a_message() {
+    let setup = inbox::Setup::new().await;
+    let runtime = setup.start();
+    pair(&runtime, &setup.telegram).await;
+    setup
+        .telegram
+        .answer_next_send_after(Duration::from_millis(500))
+        .await;
+    let mut sticker = message(701, 9, "");
+    let said = sticker["message"].as_object_mut().unwrap();
+    said.remove("text");
+    said.insert("sticker".to_owned(), json!({"file_id": "sticker"}));
+    setup.telegram.push(sticker).await;
+    // Telegram shows the line, and its answer is still on the way.
+    wait_for_replies(&setup.telegram, 1).await;
+    runtime.stop().await;
+
+    let runtime = setup.start();
+    runtime.settled(&setup.telegram).await;
+    assert_eq!(setup.telegram.sent().await.len(), 1);
+    setup.end(runtime).await;
+}
+
 /// Replies that are still to be sent.
 fn runtime_replies(dir: &std::path::Path) -> i64 {
     let db = rusqlite::Connection::open(dir.join("bots.sqlite")).unwrap();

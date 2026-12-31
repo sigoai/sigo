@@ -24,6 +24,8 @@ pub enum Boundary {
     Stored,
     /// The chat app may know of it, and nothing of its files was asked for.
     BeforeDownload,
+    /// The conversation of a group message is there, and the Bot does not have the message.
+    Opened,
     /// The Bot is about to get it.
     BeforeTurn,
     BotCommitted,

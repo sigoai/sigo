@@ -249,10 +249,7 @@ impl OwnerMessages {
     ) -> Result<ConversationId, OutsideError> {
         let title = display_label(title)?.to_owned();
         let source = display_label(source_label)?.to_owned();
-        let id: ConversationId = format!("group_{}", uuid::Uuid::new_v4())
-            .parse()
-            .map_err(TurnCommandError::from)
-            .map_err(IntoDomainError::into_domain_error)?;
+        let id = new_outside_id()?;
         let created = self
             .0
             .core
@@ -264,8 +261,36 @@ impl OwnerMessages {
         if !created {
             return Err(TurnCommandError::BotNotFound.into_domain_error().into());
         }
-        self.0.emit_bots_updated().await;
+        self.outside_opened().await;
         Ok(id)
+    }
+
+    /// The same as [`Self::open_outside`], inside the transaction in which the caller saves what the
+    /// conversation is for, so that neither is there without the other. Once that is committed,
+    /// [`Self::outside_opened`] tells the clients.
+    pub fn open_outside_in(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
+        title: &str,
+        source_label: &str,
+        access: OutsideAccess,
+    ) -> Result<ConversationId, OutsideError> {
+        let title = display_label(title)?;
+        let source = display_label(source_label)?;
+        let id = new_outside_id()?;
+        let now = self.0.core.now_ms();
+        let created = super::store::open_outside_tx(tx, bot, &id, title, source, access, now)
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        if !created {
+            return Err(TurnCommandError::BotNotFound.into_domain_error().into());
+        }
+        Ok(id)
+    }
+
+    pub async fn outside_opened(&self) {
+        self.0.emit_bots_updated().await;
     }
 
     pub fn set_outside_access(
@@ -559,6 +584,13 @@ fn chat_source(
     Ok(MessageSource::ChatAccount {
         label: label.to_owned(),
     })
+}
+
+fn new_outside_id() -> Result<ConversationId, DomainError> {
+    format!("group_{}", uuid::Uuid::new_v4())
+        .parse()
+        .map_err(TurnCommandError::from)
+        .map_err(IntoDomainError::into_domain_error)
 }
 
 fn display_label(label: &str) -> Result<&str, DomainError> {

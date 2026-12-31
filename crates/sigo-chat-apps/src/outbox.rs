@@ -229,12 +229,9 @@ impl Context {
                 _ = moved.changed() => (unsettled, untold) = (true, true),
                 () = tokio::time::sleep_until(look_again.unwrap_or_else(Instant::now)),
                     if look_again.is_some() => {}
-                changed = notices.changed() => {
-                    if changed.is_err() {
-                        return Ok(());
-                    }
-                    (unsettled, untold) = (true, true);
-                }
+                // They end when the Runtime stops, which must not end the other work of the
+                // connection: a worker that stops lets what has begun be recorded.
+                Ok(()) = notices.changed() => (unsettled, untold) = (true, true),
             }
         }
         Ok(())
