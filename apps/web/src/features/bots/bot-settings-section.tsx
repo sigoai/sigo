@@ -1,7 +1,13 @@
 import { ChevronRight, ChevronsUpDown } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../../ui/index.ts";
+import {
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+  StatusDot,
+} from "../../ui/index.ts";
 
 // The one shape of a page of rows in Bot home (DeskBotMaterials board): sections, each with a name and what adds to
 // it, then plain rows. There are no boxes inside the card.
@@ -161,6 +167,7 @@ export function BotSettingsPageRow({
   sub,
   soft,
   marker,
+  waits = false,
   onOpen,
   ...props
 }: Omit<ComponentProps<"button">, "title" | "value" | "onClick" | "children"> & {
@@ -169,15 +176,31 @@ export function BotSettingsPageRow({
   readonly sub?: string | undefined;
   readonly soft?: boolean | undefined;
   readonly marker?: ReactNode;
+  /** Something behind it needs the person, and `sub` says what: a dot stands at the end in place of the chevron. */
+  readonly waits?: boolean | undefined;
   readonly onOpen: () => void;
 }) {
   return (
     <button type="button" onClick={onOpen} className={BOT_SETTINGS_ROW_BUTTON_CLASS} {...props}>
-      <BotSettingsRowText title={title} sub={sub} soft={soft} />
+      <BotSettingsRowText title={title} sub={sub} soft={soft} tone={waits ? "loud" : "quiet"} />
       {marker}
       {value !== undefined && <span className={VALUE}>{value}</span>}
-      <ChevronRight aria-hidden="true" className="-ml-1 size-3 flex-none text-fg-subtle" />
+      {waits ? (
+        <NeedsYou />
+      ) : (
+        <ChevronRight aria-hidden="true" className="-ml-1 size-3 flex-none text-fg-subtle" />
+      )}
     </button>
+  );
+}
+
+/** The dot of what waits for the person. */
+export function NeedsYou() {
+  return (
+    <>
+      <StatusDot status="attention" variant="dot" className="size-1.75 flex-none" />
+      <span className="sr-only">Needs you</span>
+    </>
   );
 }
 

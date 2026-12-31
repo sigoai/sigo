@@ -13,6 +13,8 @@ date: 2026-12-28
 
 > Amended by [0233](./0233-a-routine-has-a-page-and-each-time-a-conversation.md) (2026-12-29): a Routine no longer begins a turn in this conversation. It leaves one line here, which opens a conversation of its own, not the Routine. On the phone, Settings has a row `Routines`.
 
+> Amended by [0255](./0255-a-bot-says-who-it-is.md) (2026-12-29): `Tasks`, `About` and `Settings` are tabs in the panel, which the name of the Bot opens. `About` holds Rules, Memory, Skills and Routines. `Knowledge` is gone, and Outside conversations are in `Chat apps`.
+
 ## Background
 
 - **A Bot is the only chat with a card in the text for everything.** A question, an approval, a failure, a sign-in and a result look alike and scroll away, while the chat with an agent has one card at the bottom ([0199](./0199-one-card-at-the-bottom-of-a-chat.md)).

@@ -376,6 +376,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         items={items}
         bot={iris}
         cardsById={new Map()}
+        memory={{ documents: [], onOpen: vi.fn(), onForget: undefined }}
         activeTurn={null}
         taskCards={null}
         conversation={conversation}

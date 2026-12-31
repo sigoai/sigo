@@ -1,4 +1,4 @@
-// What other people asked a Bot in chat apps (decision 0219), as a page of `Knowledge` (decision 0225).
+// What other people asked a Bot in chat apps (decision 0219), as a page of `Chat apps` (decision 0255).
 import { formatBotRelativeTime, type OutsideConversation } from "@sigo/bots/contract";
 import { useOutsideList, type BotActionTarget } from "@sigo/bots/headless";
 import { Text, View } from "react-native";

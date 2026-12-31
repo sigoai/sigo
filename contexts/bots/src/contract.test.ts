@@ -1,10 +1,12 @@
 import { expect, test } from "vitest";
 
 import {
+  botActivityEntrySchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
+  botPurpose,
   countRules,
   decisionCardLine,
   createDefaultBotGuardrails,
@@ -13,6 +15,8 @@ import {
   formatBotCreatedNotice,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
+  memoryWithout,
+  toldActivity,
   type BotConversationItem,
 } from "./contract.ts";
 import { createDefaultBotResponder } from "./testing/index.ts";
@@ -144,6 +148,54 @@ test("only the lines of a Bot's rules that say something are counted", () => {
   expect(rules("# How I work\n\n- Ask before a merge\n- Never push to main\n---\n")).toBe(2);
   expect(rules("")).toBe(0);
   expect(countRules([{ kind: "memory", content: "- A note" }])).toBe(0);
+});
+
+test("what a Bot is for is the first line of its Rules, and not what every new Bot gets", () => {
+  const purpose = (content: string) => botPurpose([{ kind: "soul", content }]);
+  expect(purpose("# Iris\n\n- Checkout and payments in acme-app\n- Ask first\n")).toBe(
+    "Checkout and payments in acme-app",
+  );
+  expect(purpose("1. \u53ea\u7ba1\u652f\u4ed8\n")).toBe("\u53ea\u7ba1\u652f\u4ed8");
+  const guardrails =
+    "## Default Guardrails\n\n- Merging to main requires explicit human approval.\n";
+  expect(purpose(`# Nova\n\n${guardrails}`)).toBeUndefined();
+  expect(purpose(`# Nova\n\n## Responsibility\n\nReview PRs\n\n${guardrails}`)).toBe("Review PRs");
+  expect(purpose("")).toBeUndefined();
+  expect(botPurpose([{ kind: "memory", content: "- Use pnpm" }])).toBeUndefined();
+});
+
+test("a remembered line leaves Memory alone, and only as the Bot wrote it", () => {
+  const without = (content: string) =>
+    memoryWithout([{ kind: "memory", content }], { addedLine: "- Use pnpm" });
+  expect(without("# Memory\n\n- Use npm\n- Use pnpm\n- Ask first\n")).toBe(
+    "# Memory\n\n- Use npm\n- Ask first\n",
+  );
+  // The same words from before stay; the last ones are what was just written.
+  expect(without("- Use pnpm\n- Ask first\n- Use pnpm\n")).toBe("- Use pnpm\n- Ask first\n");
+  expect(without("- Use pnpm, always\n")).toBeUndefined();
+  expect(memoryWithout([], { addedLine: "- Use pnpm" })).toBeUndefined();
+});
+
+test("finished work tells what it remembered by itself, and other steps only when they count", () => {
+  const read = { kind: "tool_activity", id: "a", toolName: "read", summary: "Read", createdAt: 1 };
+  const kept = {
+    kind: "memory_receipt",
+    id: "b",
+    summary: "Saved",
+    addedLine: "- Use pnpm",
+    createdAt: 2,
+  };
+  const answered = { kind: "delegated_answer", id: "c", question: "Q", answer: "A", createdAt: 3 };
+  const [readEntry, keptEntry, answeredEntry] = [read, kept, answered].map((entry) =>
+    botActivityEntrySchema.parse(entry),
+  );
+  if (!readEntry || !keptEntry || !answeredEntry) throw new Error("No entries");
+  expect(toldActivity([readEntry])).toEqual({ steps: [], remembered: [] });
+  expect(toldActivity([readEntry, keptEntry])).toEqual({ steps: [], remembered: [kept] });
+  expect(toldActivity([readEntry, keptEntry, answeredEntry])).toEqual({
+    steps: [read, answered],
+    remembered: [kept],
+  });
 });
 
 test("the default guardrails are enabled and cannot be delegated", () => {

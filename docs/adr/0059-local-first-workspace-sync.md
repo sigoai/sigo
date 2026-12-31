@@ -45,5 +45,5 @@ Task lists, filters, grouping, Kanban, and keyboard actions must respond with ze
 
 - A Workspace is limited to one object's storage (10 GB) and write throughput, which is far above any single team's Task and Document volume; Workspaces scale out independently.
 - There is no server-side query across Workspaces. A cross-Workspace view (such as Tasks in `Inbox`) is computed on the client from its replicas, or each object pushes per-person summaries to D1.
-- Each object migrates its own schema on first access after a deploy, inside `blockConcurrencyWhile`; migrations must be forward-only and fast. Point-in-time recovery uses Durable Object SQLite's built-in 30-day restore.
+- Each object migrates its own schema on first access after a deploy, inside `blockConcurrencyWhile`; migrations must be forward-only and fast. SQLite point-in-time recovery covers one object for 30 days. [ADR-0129](./0129-workspace-recovery.md) defines recovery across the Workspace, its rooms, access rules, files and clients.
 - Analytics and admin views read exported events, never live object storage.

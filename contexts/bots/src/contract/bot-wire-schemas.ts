@@ -372,17 +372,27 @@ export const markBotReadResponseSchema: z.ZodType<MarkBotReadResponse> = z.objec
   bot: botSummarySchema,
 });
 
-export interface UpdateBotRequest {
-  readonly botId: string;
-  readonly action: "pause" | "resume" | "rename";
-  readonly name?: string | undefined;
-}
+/** What can be changed about a Bot itself, one thing at a time. */
+export type BotChange =
+  | { readonly action: "pause" | "resume" }
+  | { readonly action: "rename"; readonly name: string }
+  | { readonly action: "change_avatar"; readonly avatar: BotAvatar };
 
-export const updateBotRequestSchema: z.ZodType<UpdateBotRequest> = z.object({
-  botId: botIdSchema,
-  action: z.enum(["pause", "resume", "rename"]),
-  name: z.string().trim().min(1).max(80).optional(),
-});
+export type UpdateBotRequest = { readonly botId: string } & BotChange;
+
+export const updateBotRequestSchema: z.ZodType<UpdateBotRequest> = z.discriminatedUnion("action", [
+  z.object({ botId: botIdSchema, action: z.enum(["pause", "resume"]) }),
+  z.object({
+    botId: botIdSchema,
+    action: z.literal("rename"),
+    name: z.string().trim().min(1).max(80),
+  }),
+  z.object({
+    botId: botIdSchema,
+    action: z.literal("change_avatar"),
+    avatar: botAvatarSchema,
+  }),
+]);
 
 export interface UpdateBotResponse {
   readonly bot: BotSummary;

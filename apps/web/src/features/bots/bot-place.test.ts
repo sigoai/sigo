@@ -1,7 +1,7 @@
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { expect, test } from "vitest";
 
-import { botPlace, cloudTimeLeft } from "./bot-place.ts";
+import { botBlock, cloudTimeLeft } from "./bot-place.ts";
 
 const usage: CloudUsageSummary = {
   accountId: "account_1",
@@ -17,29 +17,19 @@ const usage: CloudUsageSummary = {
   environments: [],
 };
 
-const place = (over: Partial<Parameters<typeof botPlace>[0]>) =>
-  botPlace({
-    bot: { runtime: "cloud", status: "active" },
-    computerName: "Studio Mac",
-    usage: undefined,
-    quotaExhausted: false,
-    offline: false,
-    ...over,
-  });
+const block = (over: Partial<Parameters<typeof botBlock>[0]>) =>
+  botBlock({ bot: { status: "active" }, quotaExhausted: false, offline: false, ...over });
 
-test("says where the Bot works, and first what keeps it from working", () => {
-  expect(place({})).toBe("Cloud computer");
-  expect(place({ bot: { runtime: "local", status: "active" } })).toBe("Studio Mac");
-  expect(place({ bot: { runtime: "local", status: "active" }, offline: true })).toBe(
-    "Studio Mac · offline",
-  );
-  expect(place({ bot: { runtime: "cloud", status: "paused" } })).toBe("Cloud computer · paused");
-  expect(place({ usage, quotaExhausted: true })).toBe("Cloud computer · paused");
+test("the quota takes precedence over offline, and offline over paused", () => {
+  expect(block({})).toBeUndefined();
+  expect(block({ offline: true })).toBe("offline");
+  expect(block({ bot: { status: "paused" } })).toBe("paused");
+  // Its computer is away, so nobody can resume it now.
+  expect(block({ bot: { status: "paused" }, offline: true })).toBe("offline");
+  expect(block({ quotaExhausted: true, offline: true })).toBe("quota");
 });
 
-test("the time that is left is said once it gets short", () => {
-  expect(place({ usage })).toBe("Cloud computer · 19% left today");
-  expect(place({ usage: { ...usage, warning80: false } })).toBe("Cloud computer");
+test("the time that is left of a Cloud computer is said in minutes, then in hours", () => {
   expect(cloudTimeLeft(usage)).toBe("11 min left today");
   expect(cloudTimeLeft({ ...usage, remainingSeconds: 3 * 3600 })).toBe("3 hours left today");
 });

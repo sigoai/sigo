@@ -5,10 +5,12 @@ import {
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
+  memoryWithout,
+  toldActivity,
   waitingMessageId,
-  type BotActivityEntry,
   type BotConversationItem,
   type BotDecisionCardView,
+  type MemoryReceipt,
 } from "@sigo/bots/contract";
 import type { ReactNode, RefObject } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -28,6 +30,7 @@ import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
+import { RememberedLine } from "./bot-remembered-line.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
@@ -46,13 +49,6 @@ export type BotTimelineItem =
     }
   | BotConversationItem
   | { readonly kind: "live_reply"; readonly id: string; readonly turnId: string };
-
-const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
-  "delegated_answer",
-  "memory_receipt",
-  "migration_receipt",
-  "skill_receipt",
-]);
 
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
@@ -74,6 +70,8 @@ export function BotChatTimeline({
   onOpenOutside,
   onOpenBot,
   onOpenRoutine,
+  onOpenMemory,
+  onForget,
   onChangeModel,
 }: {
   readonly scroll: {
@@ -93,6 +91,9 @@ export function BotChatTimeline({
   readonly onOpenRoutine: (selection: RoutineSelection) => void;
   readonly onOpenBot: ((id: string) => void) | undefined;
   readonly onOpenOutside: (id: string) => void;
+  readonly onOpenMemory: () => void;
+  /** Takes a line that the Bot wrote out of Memory again. Undefined while its computer is away. */
+  readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
 }) {
   const colors = useThemeColors();
@@ -240,15 +241,32 @@ export function BotChatTimeline({
                 />
               </View>
             );
-          if (item.kind === "activity_summary")
+          if (item.kind === "activity_summary") {
+            const { steps, remembered } = toldActivity(item.entries);
             return (
-              <ActivitySummaryBlock
-                key={item.id}
-                id={item.id}
-                label={formatWorkedDuration(item.durationMs)}
-                entries={item.entries}
-              />
+              <View key={item.id}>
+                {steps.length > 0 && (
+                  <ActivitySummaryBlock
+                    id={item.id}
+                    label={formatWorkedDuration(item.durationMs)}
+                    entries={steps}
+                  />
+                )}
+                {remembered.map((receipt) => (
+                  <RememberedLine
+                    key={receipt.id}
+                    receipt={receipt}
+                    onOpen={onOpenMemory}
+                    onForget={
+                      onForget && memoryWithout(state.documents, receipt) !== undefined
+                        ? () => onForget(receipt)
+                        : undefined
+                    }
+                  />
+                ))}
+              </View>
             );
+          }
           if (item.kind === "decision_card") {
             const card = cardsById.get(item.cardId);
             if (card?.kind === "new_bot")
@@ -348,8 +366,10 @@ export function botTimelineItems(
   reports: readonly RoutineSelection[] = [],
 ): readonly BotTimelineItem[] {
   const visible = items.filter((item) => {
-    // What it read or ran is not told; what it changed or answered for its owner is.
-    if (item.kind === "activity_summary") return item.entries.some(({ kind }) => TOLD.has(kind));
+    if (item.kind === "activity_summary") {
+      const { steps, remembered } = toldActivity(item.entries);
+      return steps.length + remembered.length > 0;
+    }
     if (item.kind !== "decision_card") return true;
     const card = cardsById.get(item.cardId);
     // What waits stands in the card at the bottom; in the text it only leaves its line.

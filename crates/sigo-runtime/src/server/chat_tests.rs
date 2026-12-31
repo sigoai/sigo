@@ -429,6 +429,7 @@ async fn paused_messages_are_consumed_and_never_execute_after_resume() {
             bot_id: bot.clone(),
             action: action.into(),
             name: String::new(),
+            avatar: None,
         };
         async move {
             client

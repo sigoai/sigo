@@ -3,6 +3,7 @@ import {
   type SkillDetail,
   type SkillVersionRecord,
 } from "@sigo/skills/contract";
+import { skillNeedsReview } from "@sigo/skills/headless";
 import { Ellipsis } from "lucide-react";
 import { useId } from "react";
 
@@ -28,7 +29,6 @@ import {
   BotHomeUnsavedMarker,
   BOT_HOME_FORM_ACTIONS_CLASS,
 } from "../bots/bot-home-card.tsx";
-import { skillNeedsReview } from "./bot-skill-rows.tsx";
 import {
   SkillReferenceFiles,
   skillImportSource,

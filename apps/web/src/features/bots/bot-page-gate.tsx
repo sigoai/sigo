@@ -22,7 +22,7 @@ export function BotPageGate({
     <BotPageLayout
       {...page}
       label={failure ? botFailureTitle(failure.of) : "Loading Bot session"}
-      title={null}
+      title={undefined}
       home={failure ? undefined : page.open ? <BotHomeSkeleton /> : null}
       homeLabel={failure ? "Bot home" : "Loading Bot home"}
     >

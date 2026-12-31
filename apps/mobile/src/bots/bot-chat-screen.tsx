@@ -1,5 +1,5 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
-// the bottom with what waits and the message field, and Tasks and Settings behind `⋯`.
+// the bottom with what waits and the message field, and Tasks, About and Settings behind `⋯`.
 import {
   GONE_CONVERSATION_NOTICE,
   isBotFirstMessageState,
@@ -266,6 +266,8 @@ export function BotChatScreen({
             active={active}
             onProblem={say}
             onOpenOutside={setOutsideId}
+            onOpenMemory={() => home.open({ page: "memory" })}
+            onForget={live ? (receipt) => void handlers.forget(receipt) : undefined}
             taskCards={
               aside ? null : (
                 <>

@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:678239beac340ea8`
+- Source hash: `sha256:dde8fa8331ff2016`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / knowledge / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
+| `view` | enum | tasks / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / about / aboutNew / aboutWaits / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -34,13 +34,13 @@ Manifest records (`docs/design/manifest.json`):
 | view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
 | view=task / taskFiles / taskFilesAwaited / taskFilesGone / tasksDetails | web | partial | 0 |
 | view=settingsNew / settingsOn / settingsWith | web | partial | 0 |
-| view=knowledge | web | partial | 0 |
 | view=model | web | partial | 0 |
 | view=routines / routinesEmpty | web | partial | 0 |
 | view=skills | web | partial | 0 |
 | view=connectors | web | partial | 0 |
 | view=routinesTrouble | web | not-started | 0 |
 | view=oneOutsidePictures | desktop | partial | 0 |
+| view=about / aboutNew / aboutWaits | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/export/DeskBotMaterials/`, 2×, not committed):
 
@@ -120,8 +120,6 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=settingsOn | light | `DeskBotMaterials/view-settingsOn.light.png` |
 | view=settingsWith | dark | `DeskBotMaterials/view-settingsWith.dark.png` |
 | view=settingsWith | light | `DeskBotMaterials/view-settingsWith.light.png` |
-| view=knowledge | dark | `DeskBotMaterials/view-knowledge.dark.png` |
-| view=knowledge | light | `DeskBotMaterials/view-knowledge.light.png` |
 | view=model | dark | `DeskBotMaterials/view-model.dark.png` |
 | view=model | light | `DeskBotMaterials/view-model.light.png` |
 | view=routines | dark | `DeskBotMaterials/view-routines.dark.png` |
@@ -136,9 +134,16 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=routinesTrouble | light | `DeskBotMaterials/view-routinesTrouble.light.png` |
 | view=oneOutsidePictures | dark | `DeskBotMaterials/view-oneOutsidePictures.dark.png` |
 | view=oneOutsidePictures | light | `DeskBotMaterials/view-oneOutsidePictures.light.png` |
+| view=about | dark | `DeskBotMaterials/view-about.dark.png` |
+| view=about | light | `DeskBotMaterials/view-about.light.png` |
+| view=aboutNew | dark | `DeskBotMaterials/view-aboutNew.dark.png` |
+| view=aboutNew | light | `DeskBotMaterials/view-aboutNew.light.png` |
+| view=aboutWaits | dark | `DeskBotMaterials/view-aboutWaits.dark.png` |
+| view=aboutWaits | light | `DeskBotMaterials/view-aboutWaits.light.png` |
 
 ## Shared components
 
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{self.who}}, size=56)
 - **ConnectorMark** (theme={{theme}}, of={{c.of}}, quiet={{c.quiet}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=18)
 - **ConnectorMark** (theme={{theme}}, of={{k}}, size=15)
@@ -157,8 +162,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - aside aria-label=“{{label}}”
   - header
-    - if `{{tab}}`
-      - h2 “{{tab}}”
+    - if `{{tabs}}`
+      - div role=“tablist” aria-label=“{{who}}”
+        - each `{{tabs}}` as `b`
+          - button role=“tab” aria-selected=“{{b.on}}” type=“button” “{{b.name}}”
     - if `{{page}}`
       - button aria-label=“{{page.back}}” type=“button”
         - svg
@@ -170,6 +177,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
     - button aria-label=“Close” type=“button”
       - svg
+  - if `{{self}}`
+    - button aria-label=“Change picture” type=“button”
+      - component **MarkIcon**
+    - button aria-label=“Rename {{who}}” type=“button” “{{who}}”
+    - button type=“button” “{{self.text}}”
   - if `{{sections}}`
     - each `{{sections}}` as `g`
       - section aria-label=“{{g.name}}”
@@ -360,6 +372,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Add…”
 - “Close”
+- “Change picture”
+- “Rename {{who}}”
 - “Try again”
 - “Loading connectors”
 - “Off”
@@ -390,6 +404,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “Tasks”
+- “About”
 - “Settings”
 - “Offline”
 - “Sentry on-call”
@@ -474,9 +489,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “GitHub, Linear, Sentry, Acme wiki”
 - “Chat apps”
 - “Telegram”
-- “Routines”
-- “Weekdays at 9:00”
-- “Knowledge”
 - “This Bot”
 - “Pause”
 - “Start fresh…”
@@ -487,9 +499,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “What”
 - “learned by itself”
 - “Skills”
+- “Team lint waits for you to read it”
 - “What it can do step by step”
-- “Outside conversations”
-- “What people asked in chat apps”
+- “Routines”
+- “What it does by itself”
+- “Weekdays at 9:00”
 - “Provider”
 - “API key ••••4f2a · Ready”
 - “DeepSeek”
@@ -596,11 +610,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “answers your agents for you. The agent keeps your access; Sigo does not sandbox it.”
 - “What Sigo makes sure of”
 - “Add a skill”
+- “Outside conversations”
+- “Conversations”
+- “Say what Iris is for”
 - “Back to Tasks”
 - “Back to Outside conversations”
 - “Back to Skills”
 - “Back to Asks you”
-- “Back to Knowledge”
+- “Back to About”
+- “Back to Chat apps”
 - “Back to Settings”
 - “More for”
 - “Iris runs no command and writes no file itself.”

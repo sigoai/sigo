@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { VoiceDictationBackend } from "../dictation/voice-dictation.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { barItem, stackItemHeader } from "../page-header/testing.ts";
+import { botHomeTabStore } from "../storage/preferences-storage.ts";
 import { botDrafts } from "../terminal-drafts.ts";
 import {
   botConversation,
@@ -19,6 +20,7 @@ import {
   botRoutes,
 } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { nativeSheetFake } from "../test/trueSheetFake.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
@@ -57,7 +59,6 @@ vi.mock("./chat-apps-page.tsx", () => ({
   ChatAppsRow: "ChatAppsRow",
 }));
 vi.mock("./bot-home-settings.tsx", () => ({
-  BotHomeKnowledge: "BotHomeKnowledge",
   BotHomeSettings: "BotHomeSettings",
 }));
 vi.mock("./bot-model-section.tsx", () => ({
@@ -75,6 +76,7 @@ const { BotChatScreen } = await import("./bot-chat-screen.tsx");
 
 afterEach(() => {
   botDrafts.clearAll();
+  botHomeTabStore.setState("about");
   live.reset();
   vi.clearAllMocks();
 });
@@ -577,9 +579,9 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
   });
 });
 
-describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button", () => {
+describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar button", () => {
   function pressMore(root: Root) {
-    const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks and Settings");
+    const more = barItem(stackItemHeader(root.container, "bot-iris"), "Tasks, About and Settings");
     if (more?.type !== "button") throw new Error("No button");
     act(() => more.onPress());
   }
@@ -588,9 +590,58 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     const { root } = open({ state: { items: [history] } });
     expect(shows(root, "bot-home")).toBe(false);
     await act(async () => pressMore(root));
+    expect(shows(root, "bot-home-about")).toBe(true);
+    await press(root, "Tasks");
     await press(root, "Write to Iris");
     expect(native.focus).toHaveBeenCalledOnce();
     expect(shows(root, "bot-home")).toBe(false);
+    await act(async () => pressMore(root));
+    expect(shows(root, "bot-home-about")).toBe(false);
+    await press(root, "Write to Iris");
+    act(() => root.unmount());
+  });
+
+  it("opens Memory from a remembered line and undoes only that line", async () => {
+    const { root, conversation: conv } = open({
+      state: {
+        items: [
+          {
+            kind: "activity_summary",
+            id: "activity",
+            botId: "iris",
+            conversationId: "iris",
+            seq: 1,
+            turnId: "t",
+            label: "Worked for 4s",
+            durationMs: 4000,
+            createdAt: 1,
+            entries: [
+              {
+                kind: "memory_receipt",
+                id: "receipt",
+                summary: "Updated MEMORY.md",
+                addedLine: "- Use pnpm",
+                createdAt: 1,
+              },
+            ],
+          },
+        ],
+        documents: [
+          {
+            kind: "memory",
+            fileName: "MEMORY.md",
+            content: "# Memory\n- Keep this\n- Use pnpm\n",
+            updatedAt: 1,
+            updatedBy: "bot",
+          },
+        ],
+      },
+    });
+    await press(root, "Remembered: Use pnpm");
+    expect(shows(root, "bot-doc-memory")).toBe(true);
+    await act(async () => nativeSheetFake.sheet("bot-home-sheet").userDismiss());
+    await press(root, "Undo: forget Use pnpm");
+    expect(conv.saveDocument).toHaveBeenCalledExactlyOnceWith("memory", "# Memory\n- Keep this\n");
     act(() => root.unmount());
   });
 

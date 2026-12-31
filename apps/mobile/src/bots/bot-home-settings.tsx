@@ -1,13 +1,10 @@
-// `Settings` and `Knowledge` of a Bot (IOSBotChat `settings|knowledge`, decision 0225): each row is a word with its
+// `Settings` of a Bot (IOSBotChat `settings`, decision 0255): each row is a word with its
 // answer, and under them what to do with the Bot itself.
 import {
   ANSWERING_TITLE,
   answeringLevels,
-  countRules,
-  type BotDocument,
   type BotModelReadiness,
   type BotSummary,
-  type OutsideConversation,
 } from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
 import {
@@ -31,9 +28,6 @@ import { useRefetchOnReadinessPush } from "./use-discovery-refresh.ts";
 export interface BotHomeSettingsProps {
   readonly place: Omit<ConnectorsTarget, "bot">;
   readonly bot: BotSummary;
-  readonly documents: readonly BotDocument[];
-  /** What other people asked the Bot in a chat app. */
-  readonly outsideConversations: readonly OutsideConversation[];
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
@@ -47,7 +41,6 @@ export interface BotHomeSettingsProps {
 export function BotHomeSettings({
   place,
   bot,
-  documents,
   modelReadiness,
   freshStart,
   onFreshStarted,
@@ -61,7 +54,6 @@ export function BotHomeSettings({
   /** What did not work, such as `Not paused.`. */
   const [failure, setFailure] = useState<string>();
   const paused = bot.status === "paused";
-  const rules = countRules(documents);
 
   async function change(failed: string, action: () => Promise<void>) {
     setFailure(undefined);
@@ -86,21 +78,6 @@ export function BotHomeSettings({
         />
         <ConnectorsRow {...place} bot={bot} />
         <ChatAppsRow place={place} bot={bot} onOpen={() => onOpen({ page: "chatApps" })} />
-        <SettingsRow
-          testID="bot-routines-open"
-          accessibilityRole="button"
-          label="Routines"
-          chevron
-          onPress={() => onOpen({ page: "routines" })}
-        />
-        <SettingsRow
-          testID="bot-knowledge-open"
-          accessibilityRole="button"
-          label="Knowledge"
-          {...(rules > 0 && { value: rules === 1 ? "1 rule" : `${rules} rules` })}
-          chevron
-          onPress={() => onOpen({ page: "knowledge" })}
-        />
       </SettingsGroup>
       <SettingsGroup onSheet>
         <SettingsRow
@@ -137,7 +114,7 @@ export function BotHomeSettings({
       {failure !== undefined && (
         <HomeProblem>{`${failure} Check the connection to ${name} and try again.`}</HomeProblem>
       )}
-      <HomeText>Computer and skills are set on your computer.</HomeText>
+      <HomeText>{`Where ${name} runs is set on your computer.`}</HomeText>
       <BotFreshStartSheet
         controller={freshSheet}
         botName={name}
@@ -174,45 +151,5 @@ function ModelRow({
       chevron
       onPress={() => onOpen({ page: "model" })}
     />
-  );
-}
-
-/** What each of them is stands under its name, because the words alone do not say it. */
-export function BotHomeKnowledge({
-  bot,
-  documents,
-  outsideConversations,
-  onOpen,
-}: Pick<BotHomeSettingsProps, "bot" | "documents" | "outsideConversations" | "onOpen">) {
-  const rows = [
-    { page: "rules", label: "Rules", about: "What you always want", count: countRules(documents) },
-    {
-      page: "memory",
-      label: "Memory",
-      about: `What ${bot.name} learned by itself`,
-      count: bot.memoryNoteCount,
-    },
-    {
-      page: "outside",
-      label: "Outside conversations",
-      about: "What people asked in chat apps",
-      count: outsideConversations.length,
-    },
-  ] as const;
-  return (
-    <SettingsGroup onSheet>
-      {rows.map(({ page, label, about, count }) => (
-        <SettingsRow
-          key={page}
-          testID={`bot-knowledge-${page}`}
-          accessibilityRole="button"
-          label={label}
-          sub={<Text className="text-body text-fg-muted">{about}</Text>}
-          value={String(count)}
-          chevron
-          onPress={() => onOpen({ page })}
-        />
-      ))}
-    </SettingsGroup>
   );
 }

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 
 import { getRoutineResponseSchema } from "../../contexts/routines/src/contract.ts";
-import { openBotSettings } from "./bot-home.ts";
+import { openBotAbout } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 
@@ -132,8 +132,8 @@ test.describe("Standing Routines: conversational SettingsCard and Triggers and a
         (await owner("/api/routines/check-conditions", { routineId: "rtn_service1" })).status,
       ).toBe(200);
 
-      // 5. Open Settings -> Routines.
-      const section = await openBotSettings(page, "routines");
+      // 5. Open About -> Routines.
+      const section = await openBotAbout(page, "routines");
       await expect(section.locator('[data-slot="bot-triggers-and-automations"]')).toBeVisible();
 
       // Existing Webhook routine shows masked URL, never the raw token.

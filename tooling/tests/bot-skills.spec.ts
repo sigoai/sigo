@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { openBotKnowledge } from "./bot-home.ts";
+import { openBotAbout } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -66,8 +66,8 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       await expect(page).toHaveURL(new RegExp(`/computers/[^/]+/bots/${botId}(?:\\?|$)`));
       const skillsDir = join(root, "state", "skills");
 
-      // 2. Open Settings -> Knowledge -> Skills -> inspect Official `/issue-to-pr` skill and Fork it.
-      const homePanel = await openBotKnowledge(page, "skills");
+      // 2. Open About -> Skills -> inspect Official `/issue-to-pr` skill and Fork it.
+      const homePanel = await openBotAbout(page, "skills");
 
       const officialRow = homePanel.locator(
         '[data-slot="bot-skill-row"][data-skill-slug="issue-to-pr"]',
@@ -223,7 +223,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
         .poll(() => readFileSync(memoryPath, "utf8"), { timeout: 15_000 })
         .toContain("after the fresh start");
       await expect(memCard).toHaveCount(0);
-      await openBotKnowledge(page, "skills");
+      await openBotAbout(page, "skills");
 
       // 6. Cascade revocation from `vendor-playbook` previews & disables both `vendor-playbook` and `derived-rule`!
       const vendorRow = homePanel.locator(

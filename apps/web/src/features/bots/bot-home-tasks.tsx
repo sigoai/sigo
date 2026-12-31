@@ -4,8 +4,7 @@ import { Check } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { AgentMark, NobodyMark, TaskSign } from "../../ui/index.ts";
-import { BotHomePage } from "./bot-home-card.tsx";
-import { BOT_HOME_TITLES } from "./bot-home-view.ts";
+import { BotHomeTabPage } from "./bot-home-card.tsx";
 import {
   BOT_SETTINGS_PILL_ACTION_CLASS,
   BOT_SETTINGS_ROW_BUTTON_CLASS,
@@ -67,7 +66,7 @@ export function LocalTasksView({
   }
 
   return (
-    <BotHomePage title={BOT_HOME_TITLES.tasks}>
+    <BotHomeTabPage tab="tasks">
       {nothing}
       {now.length > 0 && (
         <BotSettingsSection label="Now" quiet>
@@ -97,7 +96,7 @@ export function LocalTasksView({
           )}
         </BotSettingsSection>
       )}
-    </BotHomePage>
+    </BotHomeTabPage>
   );
 }
 

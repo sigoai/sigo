@@ -37,7 +37,8 @@ function conversationPlace(bot: BotSummary, place: Place): string {
 }
 
 /**
- * The bar of a page of a Bot. The Main conversation has the way to the other conversations, and to Tasks and Settings.
+ * The bar of a page of a Bot. The Main conversation has the way to the other conversations, and to Tasks, About and
+ * Settings.
  * The list of conversations and a Side conversation have their own name, and a Side conversation has its menu.
  */
 export function useBotChatHeader({
@@ -86,10 +87,10 @@ export function useBotChatHeader({
       {
         kind: "button",
         icon: "ellipsis-vertical",
-        accessibilityLabel: "Tasks and Settings",
+        accessibilityLabel: "Tasks, About and Settings",
         testID: "bot-chat-more",
         glass: false,
-        onPress: () => home.open({ page: "tasks" }),
+        onPress: () => home.open(),
       },
     ];
   }

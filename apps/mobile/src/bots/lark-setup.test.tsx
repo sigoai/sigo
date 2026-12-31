@@ -148,6 +148,8 @@ async function open(first?: ReturnType<typeof lark>) {
             }}
             bot={{ id: "bot", name: "Iris" }}
             onTryAgain={onTryAgain}
+            outsideConversations={0}
+            onOpenOutside={vi.fn()}
             onOpenModel={vi.fn()}
           />
         </QueryClientProvider>,

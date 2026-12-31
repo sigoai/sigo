@@ -4,6 +4,7 @@ import type {
   BotModelReadiness,
   CoreTerminalRef,
   LocalTaskHome,
+  OutsideConversation,
 } from "@sigo/bots/contract";
 import { unreadTasks, type OutsideWindow, type ReviewChangesRef } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
@@ -25,19 +26,17 @@ import { RoutinesPage } from "../routines/triggers-and-automations-section.tsx";
 import { BotSkillsSection } from "../skills/bot-skills-section.tsx";
 import { SkillDetailView } from "../skills/skill-detail-view.tsx";
 import { SkillImportView } from "../skills/skill-import-form.tsx";
+import { BotAboutPage, type BotAboutPageProps } from "./bot-about-view.tsx";
 import { BotAsksPage, BotLimitsPage } from "./bot-answering-settings.tsx";
 import { BotDocumentView } from "./bot-document-view.tsx";
+import { OpenBotHomeTabContext } from "./bot-home-card.tsx";
 import { LocalTasksView } from "./bot-home-tasks.tsx";
-import { botHomeParent, type BotHomeView } from "./bot-home-view.ts";
+import { botHomeParent, botHomeTab, type BotHomeView } from "./bot-home-view.ts";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import { BotModelDialog, BotModelPage } from "./bot-model-settings.tsx";
 import { OutsidePages } from "./bot-outside-conversation.tsx";
 import { RevealConversationContext } from "./bot-page-layout.tsx";
-import {
-  BotKnowledgePage,
-  BotSettingsPage,
-  type BotSettingsPageProps,
-} from "./bot-settings-view.tsx";
+import { BotSettingsPage, type BotSettingsPageProps } from "./bot-settings-view.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
 import { ChatAppsPage } from "./chat-apps-section.tsx";
 import { LocalTaskChangesDialog } from "./local-task-card.tsx";
@@ -45,7 +44,7 @@ import { LocalTaskView } from "./local-task-view.tsx";
 import { useBotModel } from "./use-bot-model.ts";
 import type { useLivePreview } from "./use-live-preview.ts";
 
-/** A page that opens takes the keyboard from the row that it replaced: to the way back, or to the first row. */
+/** A page that opens takes the keyboard from what it replaced: to the way back, or to its tab. */
 function useViewFocus(view: BotHomeView) {
   const ref = useRef<HTMLDivElement>(null);
   const shown = useRef(view);
@@ -53,9 +52,12 @@ function useViewFocus(view: BotHomeView) {
     if (shown.current === view) return;
     shown.current = view;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
-    const back = botHomeParent(view) && '[data-slot="bot-home-card-bar"] button';
     ref.current
-      ?.querySelector<HTMLElement>(back ?? '[data-slot="bot-home-scroll"] button')
+      ?.querySelector<HTMLElement>(
+        botHomeParent(view)
+          ? '[data-slot="bot-home-card-bar"] button'
+          : '[role="tab"][aria-selected="true"]',
+      )
       ?.focus();
   }, [view]);
   return ref;
@@ -67,10 +69,12 @@ export type BotHomeLocalTasks = Pick<
   "tasks" | "failed" | "retry" | "target" | "place" | "hasTerminal"
 >;
 
-export interface BotHomePanelProps extends Omit<
-  BotSettingsPageProps,
-  "model" | "target" | "onDelete" | "onOpen"
-> {
+export interface BotHomePanelProps
+  extends
+    Omit<BotSettingsPageProps, "model" | "target" | "onDelete" | "onOpen">,
+    Omit<BotAboutPageProps, "onOpen"> {
+  /** What other people asked the Bot in a chat app. Undefined while that is not known. */
+  readonly outsideConversations?: readonly OutsideConversation[] | undefined;
   readonly routineContext?: RoutineContext;
   /** The page `Conversations`. The Bot's page owns which conversation is open, so it draws the list. */
   readonly conversations: ReactNode;
@@ -101,8 +105,8 @@ export interface BotHomePanelProps extends Omit<
 }
 
 /**
- * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203, 0225 and 0238): `Conversations`,
- * `Tasks` or `Settings`, and the pages behind their rows, each with a way back. The page around it owns the card, its width and
+ * What stands beside the conversation of a Bot (DeskBotMaterials board, decisions 0203, 0238 and 0255):
+ * `Conversations`, `Tasks`, `About` or `Settings`, and the pages behind their rows, each with a way back. The page around it owns the card, its width and
  * whether it is open.
  */
 export function BotHomePanel(props: BotHomePanelProps) {
@@ -114,12 +118,14 @@ export function BotHomePanel(props: BotHomePanelProps) {
 
   return (
     <div ref={ref} data-slot="bot-home-panel" className="flex min-h-0 flex-1 flex-col">
-      <BotHomePageOf
-        {...props}
-        model={model}
-        onOpenChanges={setChanges}
-        onDelete={() => setAskingDelete(true)}
-      />
+      <OpenBotHomeTabContext value={(page) => props.onViewChange({ page })}>
+        <BotHomePageOf
+          {...props}
+          model={model}
+          onOpenChanges={setChanges}
+          onDelete={() => setAskingDelete(true)}
+        />
+      </OpenBotHomeTabContext>
 
       <BotModelDialog
         environmentId={environmentId}
@@ -173,12 +179,13 @@ function BotHomePageOf({
   const { bot, canReadLive, documents, environmentId, offlineComputer, tasks, view } = props;
   const revealConversation = use(RevealConversationContext);
   const open = props.onViewChange;
-  const parent = botHomeParent(view) ?? "settings";
+  const parent = botHomeParent(view) ?? botHomeTab(view);
   const onBack = () => open({ page: parent });
   const offline = !tasks.place.live;
   const settingsPage = () => (
     <BotSettingsPage {...props} target={tasks.target} model={model} onOpen={open} />
   );
+  const aboutPage = () => <BotAboutPage {...props} onOpen={open} />;
   const write = (draft?: string) => {
     revealConversation();
     props.onWrite(draft);
@@ -225,6 +232,8 @@ function BotHomePageOf({
         />
       );
     }
+    case "about":
+      return aboutPage();
     case "settings":
       return settingsPage();
     case "model":
@@ -269,6 +278,8 @@ function BotHomePageOf({
           computerName={props.computerName}
           offline={offlineComputer !== undefined}
           onTryAgain={props.onTryAgain}
+          outsideConversations={props.outsideConversations?.length}
+          onOpenOutside={() => open({ page: "outsideList" })}
           onOpenModel={() => open({ page: "model" })}
           onBack={onBack}
         />
@@ -301,13 +312,11 @@ function BotHomePageOf({
           onBack={onBack}
         />
       );
-    case "knowledge":
-      return <BotKnowledgePage {...props} onOpen={open} onBack={onBack} />;
     case "rules":
     case "memory": {
       const kind = view.page === "rules" ? "soul" : "memory";
       const doc = documents.find((item) => item.kind === kind);
-      if (!doc) return <BotKnowledgePage {...props} onOpen={open} onBack={onBack} />;
+      if (!doc) return aboutPage();
       return (
         <BotDocumentView
           key={kind}

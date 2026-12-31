@@ -12,7 +12,7 @@ use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, CreateBotRequest, DeleteBotRequest, GetBotConversationRequest,
     GetBotRequest, MarkBotReadRequest, NewBotAttachment, OutsideConversation,
     PutBotAttachmentRequest, RenameBotConversationRequest, SaveBotDocumentRequest,
-    SendBotMessageRequest, put_bot_attachment_request::Target,
+    SendBotMessageRequest, UpdateBotRequest, put_bot_attachment_request::Target,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::id::BotId;
@@ -184,6 +184,33 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         .unwrap();
     assert_eq!(read.read_seq, bot.last_message_seq);
     assert!(!read.unread);
+
+    // The picture changes to one that can be drawn, and to nothing else.
+    let picture = |avatar| UpdateBotRequest {
+        bot_id: bot_id.clone(),
+        action: "change_avatar".to_owned(),
+        avatar,
+        ..Default::default()
+    };
+    let changed = BotAvatar { seed: 41, tone: 5 };
+    let updated = state.update_bot(&picture(Some(changed))).await.unwrap();
+    assert_eq!(updated.bot.unwrap().avatar, Some(changed));
+    for avatar in [
+        None,
+        Some(BotAvatar { seed: 0, tone: 1 }),
+        Some(BotAvatar { seed: 1, tone: 6 }),
+    ] {
+        let error = state.update_bot(&picture(avatar)).await.unwrap_err();
+        assert_eq!(error.status_code(), StatusCode::InvalidArgument);
+    }
+    let kept = state
+        .get_bot(&GetBotRequest {
+            bot_id: bot_id.clone(),
+            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+        })
+        .await
+        .unwrap();
+    assert_eq!(kept.bot.unwrap().avatar, Some(changed));
 
     // 2. Protocol mismatch carries the stable domain code.
     let mismatch = state

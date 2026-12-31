@@ -69,7 +69,7 @@ export function BotDocumentView({
 
   return (
     <>
-      <BotHomeCardBar to={BOT_HOME_TITLES.knowledge} onBack={onBack}>
+      <BotHomeCardBar to={BOT_HOME_TITLES.about} onBack={onBack}>
         <h2 className={BOT_HOME_BAR_TITLE_CLASS}>{title}</h2>
         <BotDocumentMenu title={title} saving={saving} onSaveDocument={onSaveDocument} />
       </BotHomeCardBar>

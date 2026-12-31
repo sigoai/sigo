@@ -56,7 +56,7 @@ test("a page that goes away saves its text too", () => {
   const save = vi.fn<SaveBotDocumentFn>(async () => undefined);
   render(rules(save));
   write("New rules");
-  press("Back to Knowledge");
+  press("Back to About");
   expect(save).toHaveBeenCalledExactlyOnceWith("soul", "New rules");
 });
 
@@ -78,7 +78,7 @@ test("a text that could not be saved waits for its own Bot, and its row says so"
   const save = vi.fn<SaveBotDocumentFn>().mockRejectedValue(new Error("offline"));
   const { rerender } = render(rules(save));
   write("New rules");
-  press("Back to Knowledge");
+  press("Back to About");
   expect(await screen.findByRole("button", { name: /^Rules.*Unsaved/ })).toBeVisible();
 
   rerender(rules(save, { bot: { ...iris, id: "bot_other", name: "Nova" } }));

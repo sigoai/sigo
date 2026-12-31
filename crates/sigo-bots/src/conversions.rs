@@ -5,6 +5,15 @@ use sigo_protocol::bots::v1 as wire;
 
 use crate::records as domain;
 
+impl From<wire::BotAvatar> for domain::BotAvatar {
+    fn from(value: wire::BotAvatar) -> Self {
+        Self {
+            seed: value.seed,
+            tone: value.tone,
+        }
+    }
+}
+
 impl From<domain::BotAvatar> for wire::BotAvatar {
     fn from(value: domain::BotAvatar) -> Self {
         Self {

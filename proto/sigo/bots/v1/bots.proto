@@ -473,8 +473,10 @@ message DeleteBotConversationResponse {
 
 message UpdateBotRequest {
   string bot_id = 1;
+  // "pause", "resume", "rename" with `name`, or "change_avatar" with `avatar`.
   string action = 2;
   string name = 3;
+  BotAvatar avatar = 4;
 }
 
 message UpdateBotResponse {

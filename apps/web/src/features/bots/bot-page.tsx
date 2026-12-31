@@ -19,16 +19,11 @@ import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { BotConversationsPage } from "./bot-conversations-page.tsx";
 import { useBotDraft, useBotDrafts } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
-import {
-  BOT_HOME_TITLES,
-  botHomeTab,
-  type BotHomeRequest,
-  type BotHomeTab,
-} from "./bot-home-view.ts";
+import { BOT_HOME_TITLES, botHomeTab, type BotHomeRequest } from "./bot-home-view.ts";
 import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotPageConversation } from "./bot-page-conversation.tsx";
 import { BotPageGate } from "./bot-page-gate.tsx";
-import { BotPageLayout, BotPageTitle } from "./bot-page-layout.tsx";
+import { BotPageLayout } from "./bot-page-layout.tsx";
 import { answerProblemOf, isFirstPage } from "./bot-page-state.ts";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botStanding } from "./bot-place.ts";
@@ -44,9 +39,9 @@ import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
 /**
- * A Bot's page (DeskBotChat board, decisions 0050, 0055, 0203, 0225, 0238): its Main conversation, or a Side or
- * Routine conversation in its place, and `Conversations`, `Tasks` or `Settings` beside or over it. It is the same page
- * in the browser and in a Desktop tab.
+ * A Bot's page (DeskBotChat board, decisions 0050, 0055, 0203, 0238, 0255): its Main conversation, or a Side or
+ * Routine conversation in its place, and `Conversations`, `Tasks`, `About` or `Settings` beside or over it. It is the
+ * same page in the browser and in a Desktop tab.
  */
 export function BotPage(props: BotPageProps) {
   // Another Bot is another page: nothing typed or chosen for one may reach the other.
@@ -166,9 +161,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
 
   const page = {
     open: home.open,
-    tab: botHomeTab(home.view),
-    onOpenChange: home.setOpen,
-    onOpenTab: (tab: BotHomeTab) => home.show({ page: tab }),
+    onOpenChange(open: boolean) {
+      // Over the conversation of a Routine, the name is the one of the Routine.
+      if (open && routine) home.show({ page: "routines", routineId: routine.hit.routineId });
+      else home.setOpen(open);
+    },
     notRead: standing.list.notRead,
     panelHost,
   };
@@ -182,9 +179,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     );
   }
 
-  const { isQuotaExhausted, isLocalOffline, place, block } = botStanding({
+  const { isQuotaExhausted, isLocalOffline, block } = botStanding({
     bot,
-    computerName,
     usage: cloudUsage.data,
     cloud: cloudEnv !== undefined,
     away: readOnlySource === "snapshot",
@@ -230,17 +226,14 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
       <BotPageLayout
         {...page}
         label={`${bot.name} session`}
-        title={
-          <BotPageTitle
-            bot={bot}
-            place={place}
-            muted={isPaused || isQuotaExhausted || isLocalOffline}
-            routine={routine?.name}
-            side={open}
-            changes={standing.changes}
-            onBack={() => (routine ? setRoutine(undefined) : standing.show(undefined))}
-          />
-        }
+        title={{
+          bot,
+          hindrance: block === "quota" ? "paused" : block,
+          routine: routine?.name,
+          side: open,
+          changes: standing.changes,
+          onBack: () => (routine ? setRoutine(undefined) : standing.show(undefined)),
+        }}
         homeLabel={`${bot.name}: ${BOT_HOME_TITLES[botHomeTab(home.view)]}`}
         home={
           home.mounted ? (
@@ -286,6 +279,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               onOpenTask={openTask}
               onShowTask={handlers.handleShowTask}
               onSaveDocument={handlers.handleSaveDocument}
+              onRename={handlers.handleRename}
+              onChangeAvatar={handlers.handleChangeAvatar}
               onTogglePause={handlers.handleTogglePause}
               onUpdateAutonomy={handlers.handleUpdateAutonomy}
               onDelete={handlers.handleDelete}
@@ -341,6 +336,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               waits: standing.waits,
               conversation,
               cardsById,
+              memory: {
+                documents,
+                onOpen: () => home.show({ page: "memory" }),
+                onForget: canReadLive ? handlers.handleForget : undefined,
+              },
               earlier: {
                 has: hasEarlierMessages,
                 loading: loadingEarlier,

@@ -304,7 +304,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
 
     // 2. Open Settings of the Bot -> add MCP Connector + Routine over carrier.
-    await clickWebViewSelector(session, '[data-slot="bot-settings-button"]');
+    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
+    await clickWebViewSelector(session, '[data-slot="bot-settings-tab"]');
     await clickWebViewSelector(session, '[data-slot="bot-connectors-row"]');
 
     await clickWebViewSelector(session, '[data-slot="connector-add"]');
@@ -316,6 +317,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await waitForWebViewSelector(session, '[data-connector-id="mcp"][data-state="connected"]');
 
     await clickWebViewSelector(session, 'button[aria-label="Back to Settings"]');
+    await clickWebViewSelector(session, '[data-slot="bot-about-tab"]');
     await clickWebViewSelector(session, '[data-slot="bot-routines-row"]');
     await clickWebViewSelector(session, '[data-slot="routine-add-button"]');
     await setWebViewInputValue(session, '[data-slot="routine-name-input"]', "Morning triage");
@@ -563,7 +565,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     );
     await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Iris");
-    await clickWebViewSelector(session, '[data-slot="bot-settings-button"]');
+    await clickWebViewSelector(session, '[data-slot="bot-home-toggle"]');
+    await clickWebViewSelector(session, '[data-slot="bot-settings-tab"]');
     await clickWebViewSelector(session, '[data-slot="bot-connectors-row"]');
     await clickWebViewSelector(session, '[data-slot="connector-add"]');
     await client.clearExternalUrls();

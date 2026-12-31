@@ -10,10 +10,10 @@ import {
 } from "../client.ts";
 import { markBotDeleted, type BotConversationsState } from "../client/conversation-reducer.ts";
 import type {
+  BotChange,
   BotDocumentKind,
   BotSummary,
   UpdateBotPolicyRequest,
-  UpdateBotRequest,
 } from "../contract.ts";
 import {
   applyBotWrite,
@@ -38,7 +38,7 @@ type ActionMutation<
 
 /** What is done to the Bot itself. `useOwnerConversation` sends and stops in one of its conversations. */
 export interface BotMutations {
-  readonly updateBot: ActionMutation<typeof updateBot, Omit<UpdateBotRequest, "botId">>;
+  readonly updateBot: ActionMutation<typeof updateBot, BotChange>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
   readonly startFresh: ActionMutation<typeof startCleanBotContext, string | undefined>;
@@ -92,9 +92,9 @@ export function useBotMutations(
   return {
     updateBot: useMutation({
       ...policy,
-      mutationFn(request: Omit<UpdateBotRequest, "botId">) {
+      mutationFn(change: BotChange) {
         requireLive();
-        return updateBot(rpc, { botId, ...request }, mutationSignal?.(20_000));
+        return updateBot(rpc, { botId, ...change }, mutationSignal?.(20_000));
       },
       onSuccess: (response) => write(response.bot),
     }),

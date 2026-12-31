@@ -188,6 +188,8 @@ body{margin:0}
           </sc-if>
           <div class="group end"><div class="line"><button type="button" class="remove" disabled="{{locked}}">Remove {{a.app}}...</button></div></div>
         </sc-for>
+        <!-- What people asked there, to read (decision 0219). It is there as long as one was kept, also after the app was removed -->
+        <sc-if value="{{talks}}" hint-placeholder-val="{{ true }}"><div class="group more"><div class="line"><span class="grow">Outside conversations</span><span class="muted">{{talks}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="muted"><path d="m9 6 6 6-6 6"></path></svg></div></div></sc-if>
         <sc-if value="{{more}}" hint-placeholder-val="{{ true }}"><div class="group more"><div class="line"><button type="button" class="add" disabled="{{locked}}">{{more}}</button></div></div></sc-if>
         <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p class="hint aside" role="status">{{note}}</p></sc-if>
       </section>
@@ -353,7 +355,7 @@ class Component extends DCLogic {
     }
     const note = {
       paired: 'Paired. Send Iris a message in Telegram.',
-      removed: 'Iris no longer answers on Telegram. You can still read the conversations in Bot home.',
+      removed: 'Iris no longer answers on Telegram. You can still read the conversations here.',
       canRead: 'Iris can now look things up for #eng. Everyone there sees its answers.',
       answerOnly: 'Iris can no longer look things up for Payments.',
       long: '30 allowed groups'
@@ -466,7 +468,8 @@ class Component extends DCLogic {
       themeClass: (platform === 'ios' ? 'si-' : platform === 'android' ? 'sa-' : 'sd-') + theme,
       chat: online && !phone && accounts[0] === telegram ? 'viaTelegram' : 'working', mark: phone ? 24 : 16, panel: phone ? 'phone' : 'settings',
       settings: !phone || !title, empty, locked, accounts,
-      note: view === 'larkRemoved' ? 'Iris no longer answers in Lark. You can still read the conversations in Bot home.' : empty ? note : '',
+      note: view === 'larkRemoved' ? 'Iris no longer answers in Lark. You can still read the conversations here.' : empty ? note : '',
+      talks: empty && !note ? '' : '6',
       more: accounts.length === 1 ? (accounts[0] === telegram ? 'Add Lark' : 'Add Telegram') : '',
       apps: view === 'choose' ? [
         { telegram: true, name: 'Telegram', detail: 'Make a bot with BotFather and paste its token.' },

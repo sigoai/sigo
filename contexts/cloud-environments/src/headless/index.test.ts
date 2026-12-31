@@ -8,7 +8,6 @@ import {
   formatQuotaResetTime,
   formatRemainingQuota,
   newBotMeans,
-  remainingQuotaPercent,
   resolveNewBotCreateDisabledReason,
   resolveNewBotRuntimeChoice,
   shouldShowPlanBadge,
@@ -64,8 +63,6 @@ describe("cloud-environments headless helpers", () => {
       warning80: false,
     };
 
-    assert.equal(remainingQuotaPercent(usageFree), 0);
-    assert.equal(remainingQuotaPercent(usagePro), 20);
     assert.equal(shouldShowPlanBadge({ signedIn: false, cloudUsage: usagePro }), undefined);
     assert.equal(shouldShowPlanBadge({ signedIn: true, cloudUsage: usageFree }), undefined);
     assert.equal(shouldShowPlanBadge({ signedIn: true, cloudUsage: usagePro }), "Pro");

@@ -16,6 +16,7 @@ import {
   BOT_SETTINGS_ROW_BUTTON_CLASS,
   BOT_SETTINGS_ROW_CLASS,
   BOT_SETTINGS_VALUE_MENU_CLASS,
+  BotSettingsPageRow,
   BotSettingsRowText,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
@@ -28,10 +29,16 @@ interface Props {
   readonly bot: { readonly id: string; readonly name: string };
   readonly computerName: string;
   readonly offline: boolean;
+  /** How many conversations other people had with it. They stay when their app is removed. */
+  readonly outsideConversations: number | undefined;
+  readonly onOpenOutside: () => void;
   readonly onTryAgain: () => void;
   readonly onOpenModel: () => void;
   readonly onBack: () => void;
 }
+
+/** A line above what is not one of the accounts. */
+const RULED = "mt-2 border-0 border-t border-solid border-line-hair pt-3";
 
 /** Where people reach the Bot (decisions 0220 and 0226), as a page of Settings (decision 0225). */
 export function ChatAppsPage({
@@ -40,6 +47,8 @@ export function ChatAppsPage({
   bot,
   computerName,
   offline,
+  outsideConversations = 0,
+  onOpenOutside,
   onTryAgain,
   onOpenModel,
   onBack,
@@ -78,13 +87,20 @@ export function ChatAppsPage({
           <NextStep row={page.empty} busy={page.busy} />
         </BotSettingsSection>
       )}
+      {(page.accounts.length > 0 || outsideConversations > 0) && (
+        <div className={RULED}>
+          <BotSettingsPageRow
+            title={BOT_HOME_TITLES.outsideList}
+            value={outsideConversations}
+            data-slot="bot-outside-row"
+            onOpen={onOpenOutside}
+          />
+        </div>
+      )}
       {page.accounts.length > 0 && page.add && (
         <button
           type="button"
-          className={cn(
-            BOT_SETTINGS_ROW_BUTTON_CLASS,
-            "mt-2 rounded-none border-t border-solid border-line-hair pt-3 font-medium",
-          )}
+          className={cn(BOT_SETTINGS_ROW_BUTTON_CLASS, RULED, "rounded-none font-medium")}
           onClick={page.add.start}
         >
           {page.add.label}

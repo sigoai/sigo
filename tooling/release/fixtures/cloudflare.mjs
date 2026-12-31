@@ -220,6 +220,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
           result: {
             resources: {
               bindings: [
+                { name: "DB", type: "d1", id: "database" },
                 { name: "SIGO_RELEASE_SHA", type: "plain_text", text: current.sha },
                 ...(target === "server" && !existsSync(join(directory, "unfenced-" + id))
                   ? [{ name: "SIGO_WORKSPACE_ISOLATION", type: "plain_text", text: "1" }]

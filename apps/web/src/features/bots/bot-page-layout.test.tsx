@@ -2,8 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
-import type { BotHomeTab } from "./bot-home-view.ts";
-import { BotPageLayout, BotPageTitle } from "./bot-page-layout.tsx";
+import { BotPageLayout, type BotPageHeading } from "./bot-page-layout.tsx";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { setBotHomeWidth, useBotHomeWidth } from "./bot-panel-store.ts";
 import { iris } from "./testing/iris.ts";
@@ -19,25 +18,27 @@ beforeEach(() => {
 function Page({
   host,
   home = true,
+  title,
   notRead,
 }: {
   host?: BotPanelHost;
   home?: boolean;
+  title?: Partial<BotPageHeading>;
   notRead?: number;
 }) {
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<BotHomeTab>("tasks");
   return (
     <BotPageLayout
       label="Iris session"
-      title={<h1>Iris</h1>}
-      open={open}
-      tab={tab}
-      onOpenChange={setOpen}
-      onOpenTab={(next) => {
-        setTab(next);
-        setOpen(true);
+      title={{
+        bot: iris,
+        hindrance: undefined,
+        routine: undefined,
+        onBack: () => undefined,
+        ...title,
       }}
+      open={open}
+      onOpenChange={setOpen}
       notRead={notRead}
       home={home ? <button type="button">In Bot home</button> : undefined}
       homeLabel="Iris home"
@@ -53,7 +54,7 @@ function SavedWidth() {
   return <output>{useBotHomeWidth()}</output>;
 }
 
-const toggle = () => screen.getByRole("button", { name: "Tasks", hidden: true });
+const toggle = () => screen.getByRole("button", { name: /^Iris, /, hidden: true });
 const home = () => document.querySelector('[data-slot="bot-home"]');
 const body = () => document.querySelector('[data-slot="bot-page-body"]');
 const page = () => document.querySelector('[data-slot="bot-page"]');
@@ -70,18 +71,26 @@ test("beside the conversation, both stay in use", () => {
   expect(page()).toHaveAttribute("data-panel", "open");
 });
 
-test("the words switch between their pages, and a second press closes", () => {
+test("the name of the Bot opens Bot home, and a second press closes it", () => {
   pageWidth = 1000;
-  render(<Page />);
-  const settings = screen.getByRole("button", { name: "Settings" });
+  render(<Page title={{ hindrance: "offline" }} />);
+  expect(toggle()).toHaveTextContent("Irisoffline");
+  expect(toggle()).toHaveAttribute("aria-expanded", "false");
   fireEvent.click(toggle());
-  expect(toggle()).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(settings);
-  expect(page()).toHaveAttribute("data-panel", "open");
-  expect(settings).toHaveAttribute("aria-pressed", "true");
-  expect(toggle()).toHaveAttribute("aria-pressed", "false");
-  fireEvent.click(settings);
+  expect(toggle()).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(toggle());
   expect(page()).toHaveAttribute("data-panel", "closed");
+});
+
+test("over the conversation of a Routine, its name stands there with the way back", () => {
+  pageWidth = 1000;
+  const onBack = vi.fn();
+  render(<Page title={{ routine: "Morning digest", onBack }} />);
+  expect(
+    screen.getByRole("button", { name: "Morning digest, about this Routine" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(screen.getByRole("button", { name: "Back to Iris" }));
+  expect(onBack).toHaveBeenCalledOnce();
 });
 
 test("over the conversation it takes the keyboard, and Esc gives it to the button", () => {
@@ -192,74 +201,48 @@ test("over the conversation, Bot home takes the keyboard that nothing had, and h
   expect(toggle()).toHaveFocus();
 });
 
-test("the title row has three words, and Conversations opens its page like the other two", () => {
+test("the name of the Bot has the dot of Done and says how many conversations were not read", () => {
   pageWidth = 1000;
-  render(<Page />);
-  const words = screen.getByRole("navigation", { name: "Beside the conversation" });
-  expect([...words.querySelectorAll("button")].map((word) => word.textContent)).toEqual([
-    "Conversations",
-    "Tasks",
-    "Settings",
-  ]);
-  const conversations = screen.getByRole("button", { name: "Conversations" });
-  expect(conversations.querySelector('[data-slot="status-dot"]')).toBeNull();
-  fireEvent.click(conversations);
-  expect(page()).toHaveAttribute("data-panel", "open");
-  expect(conversations).toHaveAttribute("aria-pressed", "true");
-  fireEvent.click(conversations);
-  expect(page()).toHaveAttribute("data-panel", "closed");
-});
-
-test("Conversations has the dot of Done and says how many were not read", () => {
-  pageWidth = 1000;
-  render(<Page notRead={2} />);
-  const conversations = screen.getByRole("button", { name: "Conversations, 2 not read" });
-  expect(conversations.querySelector('[data-slot="status-dot"]')).toHaveAttribute(
-    "data-tone",
-    "done",
+  const { rerender } = render(<Page />);
+  expect(toggle().querySelector('[data-slot="status-dot"]')).toBeNull();
+  rerender(<Page notRead={2} />);
+  expect(toggle()).toHaveAccessibleName(
+    "Iris, 2 not read, Conversations, Tasks, About and Settings",
   );
-  // The other words never have it.
-  expect(screen.getByRole("button", { name: "Tasks" }).querySelector("[data-slot]")).toBeNull();
+  expect(toggle().querySelector('[data-slot="status-dot"]')).toHaveAttribute("data-tone", "done");
 });
 
-test("a Side conversation has its name and the way back in the title row", () => {
+test("a Side conversation has its name beside the one of the Bot, which still opens Bot home", () => {
+  pageWidth = 1000;
   const onBack = vi.fn();
-  const { rerender } = render(
-    <BotPageTitle
-      bot={iris}
-      place="Studio"
-      muted={false}
-      routine={undefined}
-      side={{
-        kind: "side",
-        id: "side_refunds",
-        summary: {
+  render(
+    <Page
+      title={{
+        side: {
+          kind: "side",
           id: "side_refunds",
-          scope: "side",
-          title: "Refunds after a partial capture",
-          titleSource: "first_words",
-          lastMessagePreview: "",
-          lastMessageSeq: 0,
-          readSeq: 0,
-          unread: false,
-          lastActivityAt: 0,
-          archivedAt: null,
+          summary: {
+            id: "side_refunds",
+            scope: "side",
+            title: "Refunds after a partial capture",
+            titleSource: "first_words",
+            lastMessagePreview: "",
+            lastMessageSeq: 0,
+            readSeq: 0,
+            unread: false,
+            lastActivityAt: 0,
+            archivedAt: null,
+          },
         },
+        onBack,
       }}
-      onBack={onBack}
     />,
   );
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
     "Refunds after a partial capture",
   );
-  expect(document.querySelector('[data-slot="bot-place"]')).toHaveTextContent("Iris on Studio");
+  fireEvent.click(toggle());
+  expect(page()).toHaveAttribute("data-panel", "open");
   fireEvent.click(screen.getByRole("button", { name: "Back to the conversation with Iris" }));
   expect(onBack).toHaveBeenCalledOnce();
-
-  rerender(
-    <BotPageTitle bot={iris} place="Studio" muted={false} routine={undefined} onBack={onBack} />,
-  );
-  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Iris");
-  expect(screen.queryByRole("button")).toBeNull();
-  expect(document.querySelector('[data-slot="bot-place"]')).toHaveTextContent("Studio");
 });

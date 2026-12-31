@@ -1,31 +1,18 @@
-import {
-  ANSWERING_TITLE,
-  answeringLevels,
-  countRules,
-  type BotDocument,
-  type BotSummary,
-  type OutsideConversation,
-} from "@sigo/bots/contract";
+import { ANSWERING_TITLE, answeringLevels, type BotSummary } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import { chatAppsSummary, useBotChatAccounts } from "@sigo/chat-apps/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 import { connectionStateOf, listBotConnections } from "@sigo/connectors/headless";
 import { botComputerName } from "@sigo/model-access/headless";
-import { formatRoutineTrigger, localOffsetMinutes } from "@sigo/routines/headless";
 
 import {
   ConnectorMark,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  StatusDot,
   cn,
 } from "../../ui/index.ts";
 import { useBotConnectors } from "../connectors/connectors-api.ts";
-import { useBotRoutines } from "../routines/routines-api.ts";
-import { skillNeedsReview } from "../skills/bot-skill-rows.tsx";
-import { useBotSkills } from "../skills/skills-api.ts";
-import { useUnsavedBotDocuments } from "./bot-document-drafts.ts";
-import { BotHomePage, BotHomeUnsavedMarker } from "./bot-home-card.tsx";
+import { BotHomeTabPage } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES, type BotHomeView } from "./bot-home-view.ts";
 import { BotModelRow } from "./bot-model-row.tsx";
 import { cloudTimeLeft } from "./bot-place.ts";
@@ -35,6 +22,7 @@ import {
   BotSettingsMenuRow,
   BotSettingsPageRow,
   BotSettingsSection,
+  NeedsYou,
 } from "./bot-settings-section.tsx";
 import type { BotModel } from "./use-bot-model.ts";
 
@@ -46,9 +34,6 @@ export interface BotSettingsPageProps {
   readonly bot: BotSummary;
   readonly target: BotActionTarget;
   readonly model: BotModel;
-  readonly documents: readonly BotDocument[];
-  /** What other people asked the Bot in a chat app. Undefined while that is not known. */
-  readonly outsideConversations?: readonly OutsideConversation[] | undefined;
   /** The name of the computer that the Bot is on. */
   readonly computerName: string;
   /** False while the computer is away: what is read from it cannot be opened then. */
@@ -68,7 +53,7 @@ export interface BotSettingsPageProps {
 }
 
 /**
- * Settings (DeskBotMaterials `view=settings`, decision 0225): a few rows, each a word with its answer, and what to do
+ * Settings (DeskBotMaterials `view=settings`, decision 0255): a few rows, each a word with its answer, and what to do
  * with the Bot itself.
  */
 export function BotSettingsPage({
@@ -76,7 +61,6 @@ export function BotSettingsPage({
   bot,
   target,
   model,
-  documents,
   computerName,
   canReadLive,
   offlineComputer,
@@ -104,7 +88,7 @@ export function BotSettingsPage({
   const row = { environmentId, botId: bot.id, enabled: canReadLive, onOpen };
 
   return (
-    <BotHomePage title={BOT_HOME_TITLES.settings}>
+    <BotHomeTabPage tab="settings">
       <BotSettingsSection label="Where it runs" quiet lined>
         <BotSettingsMenuRow
           title="Computer"
@@ -149,8 +133,6 @@ export function BotSettingsPage({
           target={target}
           disabled={!canReadLive && offlineComputer === undefined}
         />
-        <RoutinesRow {...row} />
-        <KnowledgeRow {...row} documents={documents} />
       </BotSettingsSection>
 
       <BotSettingsSection label="This Bot" quiet lined>
@@ -181,70 +163,7 @@ export function BotSettingsPage({
           Delete…
         </button>
       </BotSettingsSection>
-    </BotHomePage>
-  );
-}
-
-/**
- * What the Bot knows (DeskBotMaterials `view=knowledge`). What each of them is stands under its name, because the
- * words alone do not say it.
- */
-export function BotKnowledgePage({
-  environmentId,
-  bot,
-  documents,
-  outsideConversations,
-  canReadLive,
-  onBack,
-  onOpen,
-}: Pick<
-  BotSettingsPageProps,
-  "environmentId" | "bot" | "documents" | "outsideConversations" | "canReadLive" | "onOpen"
-> & {
-  readonly onBack: () => void;
-}) {
-  const skills = useSkillCounts(environmentId, bot.id, canReadLive);
-  const unsaved = useUnsavedBotDocuments({ environmentId, botId: bot.id }, documents);
-  return (
-    <BotHomePage title={BOT_HOME_TITLES.knowledge} to={BOT_HOME_TITLES.settings} onBack={onBack}>
-      <BotSettingsSection label="Knowledge" quiet lined>
-        <BotSettingsPageRow
-          title={BOT_HOME_TITLES.rules}
-          sub="What you always want"
-          value={countRules(documents)}
-          marker={unsaved.includes("soul") && <BotHomeUnsavedMarker />}
-          data-slot="bot-knowledge-row"
-          data-of="rules"
-          onOpen={() => onOpen({ page: "rules" })}
-        />
-        <BotSettingsPageRow
-          title={BOT_HOME_TITLES.memory}
-          sub={`What ${bot.name} learned by itself`}
-          value={bot.memoryNoteCount}
-          marker={unsaved.includes("memory") && <BotHomeUnsavedMarker />}
-          data-slot="bot-knowledge-row"
-          data-of="memory"
-          onOpen={() => onOpen({ page: "memory" })}
-        />
-        <BotSettingsPageRow
-          title={BOT_HOME_TITLES.skills}
-          sub="What it can do step by step"
-          value={skills.inUse}
-          marker={skills.waits && <NeedsYou />}
-          data-slot="bot-knowledge-row"
-          data-of="skills"
-          onOpen={() => onOpen({ page: "skills" })}
-        />
-        <BotSettingsPageRow
-          title={BOT_HOME_TITLES.outsideList}
-          sub="What people asked in chat apps"
-          value={outsideConversations?.length}
-          data-slot="bot-knowledge-row"
-          data-of="outside"
-          onOpen={() => onOpen({ page: "outsideList" })}
-        />
-      </BotSettingsSection>
-    </BotHomePage>
+    </BotHomeTabPage>
   );
 }
 
@@ -309,67 +228,5 @@ function ChatAppsRow({
       data-slot="bot-chat-apps-row"
       onOpen={() => onOpen({ page: "chatApps" })}
     />
-  );
-}
-
-function RoutinesRow({ environmentId, botId, enabled, onOpen }: PageRowProps) {
-  const { data } = useBotRoutines(environmentId, botId, enabled);
-  const active = data?.routines.filter((routine) => routine.enabled) ?? [];
-  const [first] = active;
-  let value: string | undefined;
-  if (first?.trigger && active.length === 1)
-    value = formatRoutineTrigger(first.trigger, localOffsetMinutes());
-  else if (first) value = `${active.length} on`;
-  else if (data) value = data.routines.length > 0 ? "Off" : "None";
-  return (
-    <BotSettingsPageRow
-      title={BOT_HOME_TITLES.routines}
-      value={value}
-      disabled={!enabled && !data}
-      data-slot="bot-routines-row"
-      onOpen={() => onOpen({ page: "routines" })}
-    />
-  );
-}
-
-function KnowledgeRow({
-  environmentId,
-  botId,
-  enabled,
-  documents,
-  onOpen,
-}: PageRowProps & { readonly documents: readonly BotDocument[] }) {
-  const rules = countRules(documents);
-  const skills = useSkillCounts(environmentId, botId, enabled);
-  const parts = [
-    rules > 0 && (rules === 1 ? "1 rule" : `${rules} rules`),
-    skills.inUse > 0 && (skills.inUse === 1 ? "1 skill" : `${skills.inUse} skills`),
-  ].filter(Boolean);
-  return (
-    <BotSettingsPageRow
-      title={BOT_HOME_TITLES.knowledge}
-      value={parts.join(", ") || undefined}
-      marker={skills.waits && <NeedsYou />}
-      data-slot="bot-knowledge-open"
-      onOpen={() => onOpen({ page: "knowledge" })}
-    />
-  );
-}
-
-/** How many skills the Bot uses, and whether one waits to be read. */
-function useSkillCounts(environmentId: string, botId: string, enabled: boolean) {
-  const { skills } = useBotSkills(environmentId, botId, enabled);
-  return {
-    inUse: skills.filter((skill) => skill.enabledForBot && !skillNeedsReview(skill)).length,
-    waits: skills.some(skillNeedsReview),
-  };
-}
-
-function NeedsYou() {
-  return (
-    <>
-      <StatusDot status="attention" variant="dot" className="size-1.75 flex-none" />
-      <span className="sr-only">Needs you</span>
-    </>
   );
 }

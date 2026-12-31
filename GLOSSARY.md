@@ -359,6 +359,10 @@ _Avoid_: Space (herdr-core's unit of tabs), organization, team, board, design bo
 A Workspace its Owner deleted: hidden from every member at once and listed under `Recently deleted` for its Owner, who can restore it for 7 days before it and its content are permanently deleted.
 _Avoid_: Archived Workspace, trashed Workspace
 
+**Workspace recovery point**:
+A verified state of one Workspace's shared content at a specific time. Recovering it keeps the Workspace's current access rules and respects permanent deletions.
+_Avoid_: Earlier version (one body), Recently deleted (an Owner's undo window)
+
 **Plan**:
 The tier of a Workspace: `Free` or `Business`. It sets that Workspace's active Tasks, version history, and storage, and Business adds **Lark verification**. Business is billed for the Owner and each Member; Guests, Bots, coding agents, and Members whose access is paused are not billed. An Account has no plan, and personal features such as Bots and Routines are free within operational limits that are equal for everyone. Going over a limit never deletes anything or removes anyone. The Owner pays through Stripe on the web ([ADR-0127](./docs/adr/0127-workspaces-are-billed-and-personal-features-are-free.md), not implemented yet).
 _Avoid_: Account plan, Pro, Max, subscription tier (in UI), credits
@@ -652,7 +656,7 @@ A conversation between a bot and the people in one thread of a **Chat app**, sep
 _Avoid_: Side thread, group chat, guest conversation, external conversation
 
 **Bot home**:
-The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with three pages, `Conversations`, `Tasks` and `Settings` ([Design Decision 0238](./docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md) added the first to the two of [Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
+The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with four tabs, `Conversations`, `Tasks`, `About` and `Settings` ([Design Decision 0255](./docs/design/decisions/0255-a-bot-says-who-it-is.md) and [Design Decision 0238](./docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md) amend [Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
 
 **Bot turn**:

@@ -48,11 +48,23 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
   );
 }
 
-function Block({ block, bubble }: { readonly block: ChatBlock; readonly bubble: boolean }) {
+function Block({
+  block,
+  bubble,
+  onSheet,
+}: {
+  readonly block: ChatBlock;
+  readonly bubble: boolean;
+  readonly onSheet: boolean;
+}) {
   const look = useChatLook();
   const { reading } = look;
-  // What lies in a bubble has its color, so code and tables there take the page's.
-  const ground = bubble ? "bg-surface-canvas" : "bg-surface-card-plain";
+  // What lies in a bubble has its color, so code and tables there take the page's. A sheet has it too in dark.
+  const ground = bubble
+    ? "bg-surface-canvas"
+    : onSheet
+      ? "bg-fill-regular"
+      : "bg-surface-card-plain";
   switch (block.kind) {
     case "heading":
       return (
@@ -154,15 +166,17 @@ function TaskMark({ done }: { readonly done: boolean }) {
 
 const StableBlock = memo(Block);
 
-/** What an agent or a Bot wrote. `bubble` when it stands in a Bot's bubble. */
+/** What an agent or a Bot wrote. `bubble` when it stands in a Bot's bubble, `onSheet` when it stands on a sheet. */
 export function ChatMarkdown({
   text,
   streaming = false,
   bubble = false,
+  onSheet = false,
 }: {
   readonly text: string;
   readonly streaming?: boolean;
   readonly bubble?: boolean;
+  readonly onSheet?: boolean;
 }) {
   const source = text.replace(/\r\n?/g, "\n");
   const [cached, setCached] = useState(() => ({
@@ -184,7 +198,7 @@ export function ChatMarkdown({
       {pieces.flatMap(({ start, blocks }) =>
         blocks.map((block, index) => (
           // oxlint-disable-next-line react/no-array-index-key -- blocks of one piece are read in source order
-          <StableBlock key={`${start}.${index}`} block={block} bubble={bubble} />
+          <StableBlock key={`${start}.${index}`} block={block} bubble={bubble} onSheet={onSheet} />
         )),
       )}
     </View>

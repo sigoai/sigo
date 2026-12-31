@@ -1,62 +1,76 @@
-// Tasks and Settings of a Bot over its chat (IOSBotChat board, decision 0225): which page is open, and the way out of it.
+// Tasks, About and Settings of a Bot over its chat (IOSBotChat board, decision 0255): which page is open, and the way out of it.
 import { ANSWERING_TITLE } from "@sigo/bots/contract";
+import { useStore } from "@sigo/state/react";
 import { useRef, useState } from "react";
 
+import { botHomeTabStore, type BotHomeTab } from "../storage/preferences-storage.ts";
 import { useSheet, type SheetController } from "../ui/index.ts";
 
 export type BotHomePage =
-  | "tasks"
+  | BotHomeTab
   | "task"
-  | "settings"
   | "model"
   | "asks"
   | "limits"
   | "chatApps"
   | "routines"
-  | "knowledge"
   | "rules"
   | "memory"
+  | "skills"
+  | "skill"
   | "outside";
 
 export type BotHomeView =
-  | { readonly page: Exclude<BotHomePage, "task"> }
-  | { readonly page: "task"; readonly taskId: string };
+  | { readonly page: Exclude<BotHomePage, "task" | "skill"> }
+  | { readonly page: "task"; readonly taskId: string }
+  | { readonly page: "skill"; readonly slug: string };
 
 export const BOT_HOME_TITLES: Readonly<Record<BotHomePage, string>> = {
   tasks: "Tasks",
   task: "Task",
+  about: "About",
   settings: "Settings",
   model: "Model",
   asks: ANSWERING_TITLE,
   limits: "What Sigo makes sure of",
   chatApps: "Chat apps",
   routines: "Routines",
-  knowledge: "Knowledge",
   rules: "Rules",
   memory: "Memory",
+  skills: "Skills",
+  skill: "Skill",
   outside: "Outside conversations",
 };
 
-/** The page that a page was opened from. `Tasks` and `Settings` have none. */
+/** The page that a page was opened from. The three parts have none. */
 export const BOT_HOME_PARENTS: Readonly<
-  Partial<Record<BotHomePage, "tasks" | "settings" | "asks" | "knowledge">>
+  Partial<Record<BotHomePage, BotHomeTab | "asks" | "skills" | "chatApps">>
 > = {
   task: "tasks",
   model: "settings",
   asks: "settings",
   limits: "asks",
   chatApps: "settings",
-  routines: "settings",
-  knowledge: "settings",
-  rules: "knowledge",
-  memory: "knowledge",
-  outside: "knowledge",
+  outside: "chatApps",
+  rules: "about",
+  memory: "about",
+  skills: "about",
+  skill: "skills",
+  routines: "about",
 };
+
+/** The part that a page is in. */
+export function botHomeTab(page: BotHomePage): BotHomeTab {
+  if (page === "tasks" || page === "about" || page === "settings") return page;
+  const parent = BOT_HOME_PARENTS[page];
+  return parent ? botHomeTab(parent) : "about";
+}
 
 export interface BotHomeController {
   readonly view: BotHomeView;
   readonly sheet: SheetController<void>;
-  readonly open: (view: BotHomeView) => void;
+  /** Without a page, the part that was open last. */
+  readonly open: (view?: BotHomeView) => void;
   readonly show: (view: BotHomeView) => void;
   /** `then` runs once the sheet is gone, so what it opens is not behind it. */
   readonly leave: (then?: () => void) => void;
@@ -65,7 +79,8 @@ export interface BotHomeController {
 
 export function useBotHome(): BotHomeController {
   const sheet = useSheet();
-  const [view, setView] = useState<BotHomeView>({ page: "tasks" });
+  const [view, setView] = useState<BotHomeView>();
+  const lastTab = useStore(botHomeTabStore, (tab) => tab);
   const after = useRef<() => void>(undefined);
 
   async function present() {
@@ -75,12 +90,17 @@ export function useBotHome(): BotHomeController {
     then?.();
   }
 
+  function show(next: BotHomeView) {
+    setView(next);
+    botHomeTabStore.setState(botHomeTab(next.page));
+  }
+
   return {
-    view,
+    view: view ?? { page: lastTab },
     sheet,
-    show: setView,
-    open(next) {
-      setView(next);
+    show,
+    open(next = { page: lastTab }) {
+      show(next);
       void present();
     },
     leave(then) {

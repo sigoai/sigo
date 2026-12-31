@@ -68,6 +68,19 @@ export const botPreferencesStore = createPersistedStore({
   register: true,
 });
 
+/** The parts of the sheet over the chat of a Bot, in their order (decision 0255). */
+export const BOT_HOME_TABS = ["tasks", "about", "settings"] as const;
+export type BotHomeTab = (typeof BOT_HOME_TABS)[number];
+
+/** The part that was open last, for any Bot. Who the Bot is comes first. */
+export const botHomeTabStore = createPersistedStore<BotHomeTab>({
+  key: { name: "sigo.bot-home-tab", medium: "expo-sqlite/kv-store", retention: "device" },
+  schema: z.enum(BOT_HOME_TABS),
+  storage: sqlite,
+  defaultValue: "about",
+  register: true,
+});
+
 export const APPEARANCE_PREFERENCES = ["system", "light", "dark"] as const;
 export type AppearancePreference = (typeof APPEARANCE_PREFERENCES)[number];
 

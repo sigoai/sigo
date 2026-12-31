@@ -106,6 +106,8 @@ test("the page pairs Telegram with the Bot using the link displayed on the phone
             }}
             bot={{ id: "bot", name: "Iris" }}
             onTryAgain={vi.fn()}
+            outsideConversations={0}
+            onOpenOutside={vi.fn()}
             onOpenModel={vi.fn()}
           />
         </QueryClientProvider>,
@@ -219,6 +221,8 @@ test.each([
               }}
               bot={{ id: "bot", name: "Iris" }}
               onTryAgain={vi.fn()}
+              outsideConversations={0}
+              onOpenOutside={vi.fn()}
               onOpenModel={vi.fn()}
             />
           </QueryClientProvider>,

@@ -49,6 +49,7 @@ test("Main links just the report first line in time order, skipping quiet hits",
       }}
       bot={iris}
       cardsById={new Map()}
+      memory={{ documents: [], onOpen: vi.fn(), onForget: undefined }}
       activeTurn={null}
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
