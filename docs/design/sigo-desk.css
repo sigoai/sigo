@@ -14,6 +14,7 @@
   --fg-on-card: var(--fg);
   --surface-popover: #26262D;
   --fg-on-popover: var(--fg);
+  --surface-glass-tint: color-mix(in oklch, transparent, var(--surface-popover) 42%);
   --surface-modal: #1B1B20;
   --surface-sidebar: #0F0F12;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
@@ -115,6 +116,7 @@
   --elevation-lift: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
   --elevation-rest: 0 0 0 1px rgba(255, 255, 255, 0.06);
   --elevation-sidebar: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   --elevation-composer: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 4px 20px rgba(0, 0, 0, 0.3);
   --elevation-composer-focus: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 4px 20px rgba(0, 0, 0, 0.45);
   --radius-panel: 16px;
@@ -140,6 +142,7 @@
   --fg-on-card: var(--fg);
   --surface-popover: #FFFFFF;
   --fg-on-popover: var(--fg);
+  --surface-glass-tint: color-mix(in oklch, transparent, var(--surface-popover) 34%);
   --surface-modal: #F4F4F6;
   --surface-sidebar: #F7F7F8;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
@@ -241,6 +244,7 @@
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
   --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
   --elevation-sidebar: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.1);
   --elevation-composer: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 20px rgba(0, 0, 0, 0.035);
   --elevation-composer-focus: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 4px 20px rgba(0, 0, 0, 0.075);
   --radius-panel: 16px;

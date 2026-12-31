@@ -12,7 +12,17 @@ import {
   type ViewRef,
 } from "nsh";
 
-import { CutText, Icon, type IconName, List, Popover, Tooltip, WorkingText } from "../ui/index.ts";
+import {
+  CutText,
+  glassClass,
+  glassStyle,
+  Icon,
+  type IconName,
+  List,
+  Popover,
+  Tooltip,
+  WorkingText,
+} from "../ui/index.ts";
 import type { CommandMenu } from "./chat-commands.ts";
 import type { ChatCommand } from "./chat-state.ts";
 
@@ -61,7 +71,8 @@ export function ChatCommandList(props: { readonly menu: CommandMenu }) {
   return (
     <View
       testID="chat-commands"
-      class="absolute inset-x-0 bottom-full mb-1.5 rounded-(--radius-card) corner-squircle border border-line-overlay bg-surface-popover shadow-lg"
+      class={`absolute inset-x-0 bottom-full mb-1.5 rounded-(--radius-card) corner-squircle ${glassClass("border border-line-overlay bg-surface-popover shadow-lg")}`}
+      style={glassStyle()}
     >
       <If when={menu.words()} else={<CommandRows menu={menu} />}>
         {(words) => <CommandWords words={words} onRetry={menu.retry} />}

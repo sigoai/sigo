@@ -1,6 +1,6 @@
 import { type Accessor, computed, effect, List, signal, Text, untracked, View } from "nsh";
 
-import { Icon, WorkingText } from "../ui/index.ts";
+import { glassClass, glassStyle, Icon, WorkingText } from "../ui/index.ts";
 import { imagePath } from "./chat-attachments.ts";
 import { type ChatFollow, FOLLOW_SLACK } from "./chat-follow.ts";
 import type { ChatModel } from "./chat-model.ts";
@@ -113,7 +113,8 @@ export function ChatThread(props: ChatThreadProps) {
           <View
             testID="chat-jump-to-latest"
             role="button"
-            class="h-[28px] flex-row items-center gap-1.5 rounded-(--radius-capsule) bg-surface-popover border-[0.5px] border-line shadow-md pl-2.5 pr-3 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
+            class={`h-[28px] flex-row items-center gap-1.5 rounded-(--radius-capsule) ${glassClass("bg-surface-popover border-[0.5px] border-line shadow-md")} pl-2.5 pr-3 hover:opacity-90 focus-visible:outline-2 focus-visible:outline-line-focus cursor-default`}
+            style={glassStyle()}
             onPress={() => follow.toEnd(true)}
           >
             <Icon name="arrow-down" size="xs" />

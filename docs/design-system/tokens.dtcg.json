@@ -13,8 +13,7 @@
           "line-glass": "Surface does not exist on Desk / Web boards",
           "line-glass-highlight": "Surface does not exist on Desk / Web boards",
           "fill-key": "Surface does not exist on Desk / Web boards",
-          "fill-key-active": "Surface does not exist on Desk / Web boards",
-          "elevation-floating": "Web has no floating glass controls"
+          "fill-key-active": "Surface does not exist on Desk / Web boards"
         }
       }
     },
@@ -135,6 +134,19 @@
       "fg-on-popover": {
         "$value": "{web-dark.color.fg}",
         "$description": "Text on surface-popover."
+      },
+      "surface-glass-tint": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.149,
+            0.149,
+            0.1765
+          ],
+          "alpha": 0.42,
+          "hex": "#26262d"
+        },
+        "$description": "Tint of the native Liquid Glass of small Desktop surfaces that float over content: popover, notice, selection bar (decision 0261)."
       },
       "surface-modal": {
         "$value": {
@@ -1624,6 +1636,96 @@
         ],
         "$description": "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055)."
       },
+      "floating": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.48,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.42,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 6,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                1,
+                1,
+                1
+              ],
+              "alpha": 0.14,
+              "hex": "#ffffff"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            },
+            "inset": true
+          }
+        ],
+        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox), and the small glass surfaces of Desktop (decision 0261), whose dark light line is an inset because glass refracts an outer one."
+      },
       "composer": {
         "$value": [
           {
@@ -1761,8 +1863,7 @@
           "line-glass": "Surface does not exist on Desk / Web boards",
           "line-glass-highlight": "Surface does not exist on Desk / Web boards",
           "fill-key": "Surface does not exist on Desk / Web boards",
-          "fill-key-active": "Surface does not exist on Desk / Web boards",
-          "elevation-floating": "Web has no floating glass controls"
+          "fill-key-active": "Surface does not exist on Desk / Web boards"
         }
       }
     },
@@ -1883,6 +1984,19 @@
       "fg-on-popover": {
         "$value": "{web-light.color.fg}",
         "$description": "Text on surface-popover."
+      },
+      "surface-glass-tint": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 0.34,
+          "hex": "#ffffff"
+        },
+        "$description": "Tint of the native Liquid Glass of small Desktop surfaces that float over content: popover, notice, selection bar (decision 0261)."
       },
       "surface-modal": {
         "$value": {
@@ -3380,6 +3494,67 @@
         ],
         "$description": "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055)."
       },
+      "floating": {
+        "$value": [
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.16,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 0,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 0,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0.5,
+              "unit": "px"
+            }
+          },
+          {
+            "color": {
+              "colorSpace": "srgb",
+              "components": [
+                0,
+                0,
+                0
+              ],
+              "alpha": 0.1,
+              "hex": "#000000"
+            },
+            "offsetX": {
+              "value": 0,
+              "unit": "px"
+            },
+            "offsetY": {
+              "value": 6,
+              "unit": "px"
+            },
+            "blur": {
+              "value": 20,
+              "unit": "px"
+            },
+            "spread": {
+              "value": 0,
+              "unit": "px"
+            }
+          }
+        ],
+        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox), and the small glass surfaces of Desktop (decision 0261), whose dark light line is an inset because glass refracts an outer one."
+      },
       "composer": {
         "$value": [
           {
@@ -3511,6 +3686,7 @@
         "absent": {
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
@@ -4985,7 +5161,7 @@
             }
           }
         ],
-        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox)."
+        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox), and the small glass surfaces of Desktop (decision 0261), whose dark light line is an inset because glass refracts an outer one."
       }
     }
   },
@@ -4996,6 +5172,7 @@
         "absent": {
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
@@ -6489,7 +6666,7 @@
             }
           }
         ],
-        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox)."
+        "$description": "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox), and the small glass surfaces of Desktop (decision 0261), whose dark light line is an inset because glass refracts an outer one."
       }
     }
   },
@@ -6500,6 +6677,7 @@
         "absent": {
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
           "surface-sidebar": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-selected": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
@@ -7854,6 +8032,7 @@
         "absent": {
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
           "surface-sidebar": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-selected": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
