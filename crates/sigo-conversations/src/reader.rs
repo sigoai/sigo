@@ -12,9 +12,10 @@ use crate::chat::{ChatDetail, ChatStep};
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
+use crate::hooks::HookReport;
 use crate::log::{Change, Line, LineParser, Log};
-use crate::look::{Look, same_words};
-use crate::model::{Entry, PermissionEntry, PlanEntry, ToolCallEntry, ToolKind};
+use crate::look::Look;
+use crate::model::{Entry, PlanEntry, ToolCallEntry, ToolKind};
 use crate::record::{AttemptRecord, record};
 
 const UNREADABLE: &str = "Sigo could not read this conversation.";
@@ -22,8 +23,6 @@ const UNREADABLE: &str = "Sigo could not read this conversation.";
 const LONGEST_TURN: u64 = 32 * 1024 * 1024;
 /// A Bot checks an Attempt that can be many turns long.
 const LONGEST_RECORD: u64 = 128 * 1024 * 1024;
-/// How far a permission report and the state core has may be apart to be about the same request.
-const SAME_REQUEST_MS: i64 = 30_000;
 
 /// No two readers share an epoch, so that a client never takes one for the other.
 static EPOCHS: AtomicU64 = AtomicU64::new(1);
@@ -246,21 +245,11 @@ impl Reader {
             .or_else(|| crate::detail::detail(id, &open.seed.background, &HashMap::new(), groups))
     }
 
-    /// What the hook wrote about the request the agent waits on now. The dialog shows a moment before core knows that
-    /// the agent waits, so a report of the command on the screen is taken whatever core says.
-    pub(crate) fn report(&self, terminal: &TerminalFacts, look: &Look) -> Option<PermissionEntry> {
+    /// The last permission request on record. It can be about a dialog that is over.
+    pub(crate) fn report(&self, look: &Look) -> Option<HookReport> {
         let open = self.open.as_ref()?;
         let report = open.permission.as_ref()?;
-        let entry = (report.read)(&report.path, &open.id, look)?;
-        let near = (terminal.state_ms - entry.at).abs() < SAME_REQUEST_MS;
-        let waits = terminal.blocked() && (near || entry.question == terminal.blocked_msg);
-        let shows = match (look, &entry.command) {
-            (Look::List(list), Some(command)) => {
-                !list.command.is_empty() && !list.cut && same_words(&list.command, command)
-            }
-            _ => false,
-        };
-        (waits || shows).then_some(entry)
+        (report.read)(&report.path, &open.id, look)
     }
 
     pub(crate) fn before(&self) -> Option<Before> {

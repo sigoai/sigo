@@ -112,9 +112,7 @@ fn find(
         },
         permission: permission.map(|path| PermissionReport {
             path,
-            read: |path, session, _| {
-                read_permission_report(path, |json, at| claude_permission_entry(json, session, at))
-            },
+            read: |path, session, _| read_permission_report(path, session, claude_permission_entry),
         }),
         plan: None,
         subagents: Some(list_subagents),

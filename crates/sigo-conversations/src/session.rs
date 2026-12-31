@@ -33,6 +33,9 @@ use crate::words::now_ms;
 
 /// How often a screen is looked at that can change without a report.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How often a report is looked for that a dialog waits for. The system may tell late, or not at all, that
+/// the file changed.
+const REPORTED_AGAIN: Duration = Duration::from_millis(200);
 /// Some agents open a dialog just after a turn without saying that they wait.
 pub(crate) const SETTLES_WITHIN: Duration = Duration::from_secs(5);
 /// How long a drawing agent may show nothing Sigo knows before an action gives up on it.
@@ -54,6 +57,7 @@ pub(crate) struct Host {
 }
 
 mod files;
+mod pairing;
 mod sends;
 mod settings;
 mod status;
@@ -479,6 +483,9 @@ impl Session {
             return self.panel.as_ref().map(|_| LOOK_AGAIN);
         }
         let seen = self.seen.as_ref()?;
+        if seen.waits_for_report {
+            return Some(REPORTED_AGAIN);
+        }
         let settles = self
             .rested_at
             .is_some_and(|at| at.elapsed() < SETTLES_WITHIN);

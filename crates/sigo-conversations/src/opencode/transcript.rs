@@ -12,6 +12,7 @@ use crate::claude::transcript::{
     EVERY_MATCH, change_file, cut_output, kept_hunks, parse_ask_input, parse_todo_plan,
 };
 use crate::constants::truncate_chars;
+use crate::hooks::HookReport;
 use crate::look::{List, Look, same_words};
 use crate::model::{
     CommandEntry, CommandOutputEntry, Entry, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
@@ -269,11 +270,7 @@ fn questions(input: &Map<String, Value>) -> Option<Vec<crate::model::AskQuestion
 /// What the dialog on the screen would allow, from the one open call it is about. A call that waits for permission is
 /// in the database with all of its input, and nothing there says that it waits. A subagent has a session of its own, so
 /// what it asks for matches no call here and stays on `OpenCode`'s own screen.
-pub(super) fn permission(
-    path: &Path,
-    session: &CliSessionId,
-    look: &Look,
-) -> Option<PermissionEntry> {
+pub(super) fn permission(path: &Path, session: &CliSessionId, look: &Look) -> Option<HookReport> {
     let Look::List(list) = look else {
         return None;
     };
@@ -285,7 +282,10 @@ pub(super) fn permission(
         .iter()
         .filter_map(|call| permission_of(call, list, &directory));
     let only = matching.next()?;
-    matching.next().is_none().then_some(only)
+    matching.next().is_none().then(|| HookReport {
+        id: only.id.clone(),
+        entry: Some(only),
+    })
 }
 
 fn permission_of(call: &Value, list: &List, directory: &str) -> Option<PermissionEntry> {

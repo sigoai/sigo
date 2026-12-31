@@ -68,8 +68,7 @@ pub(crate) fn phase(
             if from_record && let Some(questions) = questions() {
                 return questions;
             }
-            let permission = !list.command.is_empty()
-                || (terminal.blocked() && terminal.blocked_kind == Some(BlockedKind::Permission));
+            let permission = asks_permission(terminal, list);
             let whole = !list.cut
                 && list.rows.len() > 1
                 && list.rows.iter().all(|row| row.checked.is_none());
@@ -107,8 +106,14 @@ pub(crate) fn phase(
     }
 }
 
+/// Whether the agent asks with `list` for a permission.
+pub(crate) fn asks_permission(terminal: &TerminalFacts, list: &List) -> bool {
+    !list.command.is_empty()
+        || (terminal.blocked() && terminal.blocked_kind == Some(BlockedKind::Permission))
+}
+
 /// A card can show, exactly, all that a `Yes` allows. Where it cannot, the person decides on the agent's own screen.
-fn shows_all(list: &List, report: Option<&PermissionEntry>) -> bool {
+pub(crate) fn shows_all(list: &List, report: Option<&PermissionEntry>) -> bool {
     match report {
         Some(PermissionEntry {
             command: Some(command),
