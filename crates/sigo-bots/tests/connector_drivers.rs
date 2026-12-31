@@ -2184,7 +2184,23 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
                 .report_attempt(&report, sigo_rpc::RpcCallOptions::default())
                 .await
                 .unwrap();
-            bench.says("I have the result.").await;
+            eventually("the Bot to say it on the Task", async || {
+                let listed = sigo_protocol::bots::v1::ListLocalTasksRequest {
+                    bot_id: bench.bot_id.clone(),
+                };
+                let listed = tasks.list_local_tasks(&listed, sigo_rpc::RpcCallOptions::default());
+                let task = listed.await.unwrap().tasks.pop()?;
+                let read = GetBotConversationRequest {
+                    bot_id: bench.bot_id.clone(),
+                    conversation_id: task.conversation_id?,
+                };
+                let read = bench.state.get_bot_conversation(&read).await.unwrap();
+                let mut items = read.items.iter();
+                items
+                    .any(|item| item.payload_json.contains("I have the result."))
+                    .then_some(())
+            })
+            .await;
             let lines = port.proposal_lines(&bot, &group).await.unwrap();
             assert_eq!(
                 lines

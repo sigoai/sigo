@@ -9,6 +9,8 @@ date: 2026-12-11
 
 > Revised 2026-12-15 by [0146](./0146-explainers.md). The top bar gains a fifth tab, `Explainers`, after `Designs`.
 
+> **Amended 2026-12-31 by [0258](./0258-a-project-is-a-page-that-moves-forward.md), proposed and not built.** The Project page, New Project and the list become a page that a Bot moves forward. Until that is built, this decision describes the app.
+
 > **Amended 2026-12-12 by [ADR-0064](../../adr/0064-project-lifecycle-and-workspace-content-naming.md).** Adds the `Backlog` status and a Project color, starts a Project by itself when its first Task starts, restores deleted Projects for 30 days like Tasks, and links Projects by a short id.
 
 > 2026-12-11, decided by the owner. Implements [ADR-0058](../../adr/0058-projects-group-tasks-and-name-repositories-by-remote.md). Revises [0065](./0065-task-first-class.md), [0066](./0066-task-detail.md), [0072](./0072-task-properties-relations-subtasks.md), and [0076](./0076-workspace-top-bar-tasks-documents-designs.md).

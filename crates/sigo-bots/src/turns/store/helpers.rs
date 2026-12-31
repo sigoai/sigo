@@ -118,6 +118,80 @@ pub(super) fn append_item_with_id_tx(
         Some(turn) => turn_conversation(conn, bot_id, turn)?,
         None => crate::store::main_conversation(conn, bot_id)?,
     };
+    append_item_in_tx(
+        conn,
+        bot_id,
+        &conversation,
+        kind,
+        turn_id,
+        payload,
+        created_at,
+        preview,
+        mark_read,
+        item_id,
+    )
+}
+
+/// The kind of the item that says what a result says.
+const TASK_RESULT: &str = "task_result";
+
+/// Tells the owner what the result of `task` says, where they asked for it. It belongs to no turn there, and
+/// no model reads it there: an agent had a part in the words.
+pub(crate) fn tell_result_tx(
+    tx: &Connection,
+    bot: &BotId,
+    task: &sigo_types::id::TaskId,
+    title: &str,
+    revision: u32,
+    conclusion: &str,
+    now_ms: i64,
+) -> Result<BotConversationItem, StoreError> {
+    let asked_in = super::task_conversation(tx, bot, task)?.and_then(|it| it.asked_in);
+    let conversation = match asked_in {
+        Some(conversation) => conversation,
+        None => crate::store::main_conversation(tx, bot)?,
+    };
+    let item_id = ConversationItemId::try_from(format!("item_{}", short_hex_12()))
+        .map_err(std::io::Error::other)?;
+    let payload = serde_json::json!({
+        "kind": TASK_RESULT,
+        "taskId": task,
+        "title": title,
+        "revision": revision,
+        "text": conclusion,
+    });
+    let preview = crate::presets::truncate_preview(conclusion, 160);
+    let (item, _) = append_item_in_tx(
+        tx,
+        bot,
+        &conversation,
+        TASK_RESULT,
+        None,
+        &payload,
+        now_ms,
+        Some(&preview),
+        false,
+        &item_id,
+    )?;
+    Ok(item)
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the columns of one item and where it goes"
+)]
+fn append_item_in_tx(
+    conn: &Connection,
+    bot_id: &BotId,
+    conversation: &ConversationId,
+    kind: &str,
+    turn_id: Option<&TurnId>,
+    payload: &Value,
+    created_at: i64,
+    preview: Option<&str>,
+    mark_read: bool,
+    item_id: &ConversationItemId,
+) -> Result<(BotConversationItem, BotSummary), StoreError> {
     let next_seq: u32 = conn.query_row(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE conversation_id = ?1",
         params![conversation.as_str()],
@@ -144,7 +218,7 @@ pub(super) fn append_item_with_id_tx(
     update_conversation_activity(
         conn,
         bot_id,
-        &conversation,
+        conversation,
         next_seq,
         preview,
         mark_read,
@@ -790,7 +864,9 @@ pub(crate) fn map_tool_row(row: &Row<'_>) -> rusqlite::Result<ToolIdempotencyRec
 pub(crate) fn card_columns() -> String {
     format!(
         "id, scope_id, kind, status, version, payload_json, answer_json, answered_by, stale_reason,
-         created_at, updated_at, expires_at, settled_at, conversation_id, {}",
+         created_at, updated_at, expires_at, settled_at, conversation_id, {},
+         EXISTS (SELECT 1 FROM bot_conversations c
+                 WHERE c.id = bot_decision_cards.conversation_id AND c.scope = 'task')",
         card_attachments_column()
     )
 }
@@ -855,5 +931,6 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
         expires_at: row.get(11)?,
         settled_at: row.get(12)?,
         attachments: read_attachments_column(&row.get::<_, String>(14)?)?,
+        in_task_conversation: row.get(15)?,
     })
 }

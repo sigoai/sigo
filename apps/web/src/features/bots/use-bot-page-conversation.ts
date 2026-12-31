@@ -44,7 +44,7 @@ export function useBotPageConversation(
   controller: ReturnType<typeof useBotConversation>,
   address: BotConversationAddress,
   drafts: Pick<BotPageDrafts, "move">,
-  /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
+  /** What the Local Tasks of the Bot ask. Each asks where the owner asked for it. */
   tasks: Pick<LocalTaskCards, "cards" | "loading">,
 ) {
   const online = controller.readOnlySource === "live";

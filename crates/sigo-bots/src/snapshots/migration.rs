@@ -46,7 +46,7 @@ use sigo_routines::{
 /// version 14 the topics of the owner's direct chat in a chat app: which conversation each one is, where
 /// a reply goes, and which conversation every delivered part came from (ADR-0116). Any other version is
 /// refused with the computer to update, because a part that nobody reads would be lost without a word.
-const BUNDLE_VERSION: u32 = 14;
+const BUNDLE_VERSION: u32 = 15;
 
 /// How long a move waits for the turns at work before it asks the owner.
 const TURN_WAIT: Duration = Duration::from_secs(5);
@@ -200,6 +200,7 @@ pub struct BotCoreMigrationData {
     pub routine_hits: Vec<super::moved_routines::RoutineHistory>,
     pub routine_deliveries: Vec<sigo_routines::MovedDelivery>,
     pub side_conversations: Vec<super::moved_side::SideMigrationData>,
+    pub task_conversations: Vec<super::moved_tasks::TaskConversationMigrationData>,
     /// Those of every conversation above. No item names them.
     pub attachments: Vec<MovedAttachment>,
     pub work: MovedRows,
@@ -369,6 +370,8 @@ pub(super) async fn build_migration_bundle(
                 ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &bid)?)?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
             let sides = super::moved_side::SideMigrationData::read_all(conn, &bid)?;
+            let task_conversations =
+                super::moved_tasks::TaskConversationMigrationData::read_all(conn, &bid)?;
             let extensions = match migration {
                 Some(port) => port.export(conn, &bid)?,
                 None => None,
@@ -397,6 +400,7 @@ pub(super) async fn build_migration_bundle(
                 routine_hits: hits,
                 routine_deliveries: deliveries,
                 side_conversations: sides,
+                task_conversations,
                 attachments,
             };
             Ok((core, skills, grants, extensions))
@@ -633,6 +637,7 @@ fn validate_conversations(bundle: &BotMigrationBundle, bot: &BotId) -> Result<()
     }
     super::moved_routines::validate(bundle, bot, &mut ids)?;
     super::moved_side::validate(bundle, bot, &mut ids)?;
+    super::moved_tasks::validate(bundle, bot, &mut ids)?;
     for card in &core.decision_cards {
         let is_proposal = card["payload"].get("proposal").is_some();
         let origin = &card["origin"];
@@ -696,6 +701,7 @@ fn validate_attachments(core: &BotCoreMigrationData) -> Result<(), MigrationErro
         .chain(outside)
         .chain(routine)
         .chain(side)
+        .chain(core.task_conversations.iter().map(|one| &one.items))
         .flatten()
     {
         if item.get("attachments").is_some() {

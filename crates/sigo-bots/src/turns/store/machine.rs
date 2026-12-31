@@ -239,7 +239,7 @@ pub(super) fn conversation_kind(
             let scope = OwnerScope::parse(scope).ok_or(rusqlite::Error::InvalidQuery)?;
             let webhook = match scope {
                 OwnerScope::Routine => row.get::<_, Option<bool>>(column + 3)?,
-                OwnerScope::Main | OwnerScope::Side => None,
+                OwnerScope::Main | OwnerScope::Side | OwnerScope::Task => None,
             };
             Ok(webhook.map_or(ConversationKind::Owner(scope), |verified| {
                 ConversationKind::Webhook { verified }
@@ -628,7 +628,13 @@ pub(super) fn expire_card_tx(
     card_id: &DecisionCardId,
     now_ms: i64,
 ) -> Result<(), StoreError> {
-    let Some(state) = load_main_state(conn, bot_id)? else {
+    let Some(conversation) = super::query_card_by_id(conn, card_id)?
+        .filter(|card| card.bot_id == *bot_id)
+        .map(|card| card.conversation_id)
+    else {
+        return Ok(());
+    };
+    let Some(state) = load_conversation_state_conn(conn, &conversation, "")? else {
         return Ok(());
     };
     let Some(card) = state.card(card_id) else {

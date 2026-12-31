@@ -1,4 +1,4 @@
-import { NEW_BOT_CONVERSATION, localTaskHome } from "@sigo/bots/contract";
+import { NEW_BOT_CONVERSATION, localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import { decisionTarget, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
@@ -199,11 +199,14 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     standing,
     localTasks,
   );
-  const asks = waitingAsks(
-    aside ? standing.sideCards : standing.mainCards,
-    aside ? [] : localTasks.cards,
-    { answering: activeTurn !== null, taskId, linked: linked?.key },
-  );
+  // Each Local Task is shown where the owner asked for it.
+  const sideId = open.kind === "side" ? open.id : undefined;
+  const here = workOfConversation(aside ? sideId : bot.ownerConversationId, localTasks, view);
+  const asks = waitingAsks(aside ? standing.sideCards : standing.mainCards, here.cards, {
+    answering: activeTurn !== null,
+    taskId,
+    linked: linked?.key,
+  });
   const routineContext = {
     cards: decisionCards,
     openId: routine?.hit.conversationId,
@@ -348,9 +351,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               },
               routines: { conversations, now, open: setRoutine },
               work: {
-                lend,
-                rows: [...taskHome.now, ...taskHome.notStarted],
-                tasks: localTasks,
+                lend: aside ? undefined : lend,
+                rows: [...taskHome.now, ...taskHome.notStarted].filter(({ id }) =>
+                  here.taskIds.has(id),
+                ),
+                tasks: { ...localTasks, cards: here.cards },
               },
               onOpenTask: openTask,
               onRequestChanges: (card) => {

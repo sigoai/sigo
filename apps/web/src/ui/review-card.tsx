@@ -126,7 +126,12 @@ export function ReviewCard({
       </div>
       <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
-      {(away || checklist.length === 0) && review.agentSummary && (
+      {away && review.conclusion && (
+        <div className="mt-0.5">
+          <CardText raw>{review.conclusion}</CardText>
+        </div>
+      )}
+      {!review.conclusion && (away || checklist.length === 0) && review.agentSummary && (
         <div className="mt-0.5">
           <CardText raw>
             <span className="text-fg-subtle">The agent says:</span> {review.agentSummary}

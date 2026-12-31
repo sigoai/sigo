@@ -14,10 +14,13 @@ import { z } from "zod";
  * Each alias family is a stack of faces: the primary font (Inter, JetBrains Mono, Roboto, Roboto Mono) is declared last so it
  * wins, and the symbol (Noto Sans Symbols 2, Noto Sans Math) and emoji (Noto Color Emoji) fonts are declared before it with their own unicode-range, so a glyph the primary subset lacks
  * (`⌘`, `❯`, `└`, `👍`) still resolves inside the same family instead of falling through to a host font.
+ *
+ * Simplified Chinese (Noto Sans SC) is the lowest fallback, so it draws only what no other bundled font has. It is the 20 most
+ * common of the slices its npm package is cut into, about 3,500 characters. A rarer one fails the render, which names it: add its slice.
  */
 export const FONTS_DIR = fileURLToPath(new URL("../fonts/", import.meta.url));
 
-const ROLES = ["sans", "mono", "roboto", "roboto-mono", "symbols", "math", "emoji"] as const;
+const ROLES = ["sans", "mono", "roboto", "roboto-mono", "symbols", "math", "emoji", "sc"] as const;
 type Role = (typeof ROLES)[number];
 
 const fontsSchema = z.strictObject({
@@ -36,7 +39,7 @@ const fontsSchema = z.strictObject({
 export type BundledFace = z.infer<typeof fontsSchema>["faces"][number];
 
 /** Host family names each primary role stands in for. Generic keywords (`system-ui`, `monospace`) cannot be redefined. */
-export const FONT_ALIASES: Record<Exclude<Role, "symbols" | "math" | "emoji">, string[]> = {
+export const FONT_ALIASES: Record<Exclude<Role, "symbols" | "math" | "emoji" | "sc">, string[]> = {
   sans: [
     "-apple-system",
     "BlinkMacSystemFont",
@@ -65,7 +68,7 @@ export const FONT_ALIASES: Record<Exclude<Role, "symbols" | "math" | "emoji">, s
 };
 
 /** Lowest priority first: within one alias family the face declared last is tried first. */
-const FALLBACK_ORDER: Role[] = ["emoji", "math", "symbols"];
+const FALLBACK_ORDER: Role[] = ["sc", "emoji", "math", "symbols"];
 
 export function readBundledFaces(dir = FONTS_DIR): BundledFace[] {
   return fontsSchema.parse(JSON.parse(readFileSync(join(dir, "fonts.json"), "utf8"))).faces;

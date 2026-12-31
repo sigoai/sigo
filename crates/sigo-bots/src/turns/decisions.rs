@@ -93,15 +93,19 @@ impl TurnEngine {
                 Some(item.id),
             )
         };
-        // The turn of a Side conversation is tried again where it failed.
-        let side = store
+        // The turn of a Side or a Task conversation is tried again where it failed.
+        let apart = store
             .conversation_kind(&card.bot_id, &card.conversation_id)
             .await?
-            .is_some_and(|kind| kind == crate::ConversationKind::SIDE)
-            .then(|| card.conversation_id.clone());
+            .is_some_and(is_apart);
+        let place = if apart {
+            super::store::QuietPlace::There(card.conversation_id.clone())
+        } else {
+            super::store::QuietPlace::Main
+        };
         let input = InsertQuietTurnInput {
             bot_id: card.bot_id.clone(),
-            side,
+            place,
             turn_id: new_turn_id()?,
             operation_id: format!("{RETRY_OPERATION_PREFIX}{}", card.id)
                 .parse()
@@ -111,6 +115,7 @@ impl TurnEngine {
             attachments,
             // What is sent again keeps its taint even after a clean context start.
             tainted: original.is_none_or(|original| original.tainted),
+            reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
             now_ms: self.core.now_ms(),
         };
@@ -461,14 +466,14 @@ impl TurnEngine {
         let turn_id: TurnId = format!("turn_{}", short_hex_12()).parse()?;
         let prompt = format!("[Reply to {title}]: {text}");
         let ts = &self.core.turn_store;
-        // A reply to a card of a Side conversation is a message in that conversation.
-        let in_side = ts
+        // A reply to a card of a Side or a Task conversation is a message in that conversation.
+        let apart = ts
             .conversation_kind(&bot_id, &card.conversation_id)
             .await?
-            .is_some_and(|kind| kind == crate::ConversationKind::SIDE);
+            .is_some_and(is_apart);
         let input = InsertUserTurnInput {
             opens: None,
-            conversation_id: if in_side {
+            conversation_id: if apart {
                 card.conversation_id.clone()
             } else {
                 self.core
@@ -526,6 +531,11 @@ impl TurnEngine {
             user_item: outcome.user_item,
         })
     }
+}
+
+/// The owner talks there, and it is not Main.
+fn is_apart(kind: crate::ConversationKind) -> bool {
+    kind.owner_talks() && kind != crate::ConversationKind::MAIN
 }
 
 /// The answer that a quoted reply gives to an open card, or `None` when it only sends the text.

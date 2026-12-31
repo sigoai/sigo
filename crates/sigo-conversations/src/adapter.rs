@@ -11,12 +11,13 @@ use crate::chat::ChatChoice;
 use herdr_client::types::{AgentStatusState, BlockedKind, Terminal, TerminalState};
 
 use crate::commands::Listed;
+use crate::hooks::HookReport;
 use crate::keys::KeyFacts;
 use crate::lending::PermissionMode;
 use crate::limits::Reading;
 use crate::log::Source;
 use crate::look::{Look, ScreenFacts};
-use crate::model::{PermissionEntry, PlanEntry};
+use crate::model::PlanEntry;
 use crate::paint::Screen;
 use crate::query::Queries;
 
@@ -108,10 +109,11 @@ pub(crate) struct Conversation {
     pub watch: Vec<PathBuf>,
 }
 
-/// Where a permission request is recorded, and what reads it for this conversation and what the screen shows.
+/// Where permission requests are recorded, and what reads the last one of a conversation. It may be about a dialog that
+/// is over.
 pub(crate) struct PermissionReport {
     pub path: PathBuf,
-    pub read: fn(&Path, &CliSessionId, &Look) -> Option<PermissionEntry>,
+    pub read: fn(&Path, &CliSessionId, &Look) -> Option<HookReport>,
 }
 
 #[derive(Debug, Clone)]

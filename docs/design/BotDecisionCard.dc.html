@@ -35,7 +35,7 @@ body{margin:0}
   <sc-if value="{{answers}}" hint-placeholder-val="{{ false }}">
     <button type="button" aria-expanded="false" style="{{s.small}} align-self: flex-start">2 earlier answers</button>
     <div style="{{s.answer}}">
-      <span style="{{s.checkBody}}"><span style="color: var(--fg-muted)"><span style="font-weight: 500">{{answers.result}}</span> · {{answers.note}}</span><span style="color: var(--fg-subtle)">{{answers.asked}}</span><sc-if value="{{answers.words}}" hint-placeholder-val="{{ false }}"><span style="color: var(--fg-subtle)">{{answers.words}}</span></sc-if></span>
+      <span style="{{s.checkBody}}"><span style="color: var(--fg-muted)"><span style="font-weight: 500">{{answers.result}}</span> · {{answers.note}}</span><span style="color: var(--fg-subtle)">{{answers.asked}}</span><span style="color: var(--fg-subtle)">{{answers.why}}</span><sc-if value="{{answers.words}}" hint-placeholder-val="{{ false }}"><span style="color: var(--fg-subtle)">{{answers.words}}</span></sc-if></span>
       <sc-if value="{{answers.corrects}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Correct the answer to: {{answers.asked}}" style="{{s.small}}">Correct…</button></sc-if>
     </div>
   </sc-if>
@@ -326,7 +326,7 @@ class Component extends DCLogic {
       s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Question, failed: ' : '') + c.title,
       head: !bare || !!(c.what || c.of), line: kind === 'agentAnswers' ? null : line, card: settled || kind === 'agentAnswers' ? null : c,
-      answers: kind !== 'agentAnswers' ? null : noting || state === 'note' ? { result: 'You corrected Iris', note: 'The agent does not have it yet', asked: 'pnpm add -D @playwright/test', words: 'Use the runner that is there.', corrects: false } : { result: 'Iris approved', note: '2m', asked: 'pnpm add -D @playwright/test', words: '', corrects: true }, rows, buttons, group: c.options && !noting && !rows ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
+      answers: kind !== 'agentAnswers' ? null : noting || state === 'note' ? { result: 'You corrected Iris', note: 'The agent does not have it yet', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: 'Use the runner that is there.', corrects: false } : { result: 'Iris approved', note: '2m', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: '', corrects: true }, rows, buttons, group: c.options && !noting && !rows ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
       cut: longText ? 'Cut here. ' + (bare && phone ? '1,426' : '1,083') + ' more characters' : longTask ? 'Cut here. 640 more characters and 3 checks' : '', waitsFor: longTask ? 'Show the full text to start it.' : 'Show the full text to approve.',
       taskCut: longTask,

@@ -103,17 +103,27 @@ pub(super) fn validate(
         {
             return Err(MigrationError::BundleMismatch);
         }
-        let mut seq = 0;
-        for item in &side.items {
-            let next = item["seq"].as_u64().ok_or(MigrationError::BundleMismatch)?;
-            if next <= seq
-                || item["botId"] != bot.as_str()
-                || item["conversationId"] != side.id.as_str()
-            {
-                return Err(MigrationError::BundleMismatch);
-            }
-            seq = next;
+        validate_items(&side.items, bot, &side.id)?;
+    }
+    Ok(())
+}
+
+/// The items are of this conversation of the Bot, in order.
+pub(super) fn validate_items(
+    items: &[Value],
+    bot: &BotId,
+    conversation: &ConversationId,
+) -> Result<(), MigrationError> {
+    let mut seq = 0;
+    for item in items {
+        let next = item["seq"].as_u64().ok_or(MigrationError::BundleMismatch)?;
+        if next <= seq
+            || item["botId"] != bot.as_str()
+            || item["conversationId"] != conversation.as_str()
+        {
+            return Err(MigrationError::BundleMismatch);
         }
+        seq = next;
     }
     Ok(())
 }

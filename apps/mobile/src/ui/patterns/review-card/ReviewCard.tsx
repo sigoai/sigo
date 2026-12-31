@@ -101,7 +101,8 @@ export function ReviewCard({
       {count && <Text className="mt-0.5 text-body tabular-nums text-fg-muted">{count}</Text>}
       <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
       {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
-      {(away || checklist.length === 0) && review.agentSummary !== "" && (
+      {away && review.conclusion !== undefined && <CardText>{review.conclusion}</CardText>}
+      {!review.conclusion && (away || checklist.length === 0) && review.agentSummary !== "" && (
         <CardText>{`The agent says: ${review.agentSummary}`}</CardText>
       )}
 

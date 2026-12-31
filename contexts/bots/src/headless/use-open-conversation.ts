@@ -9,6 +9,7 @@ import {
   NEW_BOT_CONVERSATION,
   cardsOfConversation,
   conversationOfCard,
+  conversationOfTask,
   mainConversationSummary,
   openBotConversation,
   type BotConversationSummary,
@@ -151,16 +152,18 @@ type CardsView = Parameters<typeof cardsOfConversation>[1];
 export function waitingConversations(
   { list, working }: Pick<OpenConversation, "list" | "working">,
   view: CardsView,
-  /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
+  /** What the Local Tasks of the Bot ask, each where the owner asked for it. */
   taskCards: readonly LocalTaskCard[],
 ): ReadonlySet<string> {
   return new Set(
     list
       .filter(
-        ({ id, scope }) =>
-          waitingAsks(cardsOfConversation(id, view), scope === "main" ? taskCards : [], {
-            answering: working.includes(id),
-          }).length > 0,
+        ({ id }) =>
+          waitingAsks(
+            cardsOfConversation(id, view),
+            taskCards.filter(({ task }) => conversationOfTask(task, view) === id),
+            { answering: working.includes(id) },
+          ).length > 0,
       )
       .map(({ id }) => id),
   );
@@ -169,12 +172,13 @@ export function waitingConversations(
 /** The conversation in which something waits longest for the owner: Main when nothing does. */
 export function longestWaitingConversation(
   view: CardsView,
-  /** What the Local Tasks of the Bot ask. They ask in its Main conversation. */
+  /** What the Local Tasks of the Bot ask, each where the owner asked for it. */
   taskCards: readonly LocalTaskCard[],
 ): string | undefined {
   const [first] = waitingAsks(view.decisionCards, taskCards, { answering: false });
   return (
-    (first?.from === "bot" ? conversationOfCard(first.card, view) : undefined) ??
-    view.bot?.ownerConversationId
+    (first?.from === "bot"
+      ? conversationOfCard(first.card, view)
+      : first && conversationOfTask(first.card.task, view)) ?? view.bot?.ownerConversationId
   );
 }

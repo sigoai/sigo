@@ -16,6 +16,7 @@ use crate::turn_machine::{ConversationKind, OwnerScope};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotSide {
     Main,
+    Task,
     Routine,
     Outside,
 }
@@ -50,6 +51,9 @@ fn refusal<T>(
         Some(ConversationKind::Owner(OwnerScope::Side)) => None,
         Some(ConversationKind::Owner(OwnerScope::Main)) => {
             Some(OwnerChange::Refused(NotSide::Main))
+        }
+        Some(ConversationKind::Owner(OwnerScope::Task)) => {
+            Some(OwnerChange::Refused(NotSide::Task))
         }
         Some(ConversationKind::Owner(OwnerScope::Routine) | ConversationKind::Webhook { .. }) => {
             Some(OwnerChange::Refused(NotSide::Routine))

@@ -2,7 +2,11 @@ import { expect, test } from "vitest";
 
 import { newBotCard } from "../proposal-fixtures.ts";
 import { sideConversation } from "../testing/bot-computer.ts";
-import { cardsOfConversation, conversationOfCard } from "./conversation-cards.ts";
+import {
+  cardsOfConversation,
+  conversationOfCard,
+  conversationOfTask,
+} from "./conversation-cards.ts";
 
 const places = {
   bot: { ownerConversationId: "main" },
@@ -38,4 +42,18 @@ test("each conversation has its own cards, and an unknown one has none", () => {
   expect(ids("side_refunds")).toEqual(["card_side_refunds"]);
   expect(ids("side_gone")).toEqual([]);
   expect(ids(undefined)).toEqual([]);
+});
+
+test("a card of a Task conversation is asked in Main, which every list has", () => {
+  const card = { conversationId: "conversation_task", inTaskConversation: true };
+  expect(conversationOfCard(card, places)).toBe("main");
+});
+
+test("a Task is shown where the owner asked for it, while that conversation is in the list", () => {
+  expect(conversationOfTask({ askedIn: "side_refunds" }, places)).toBe("side_refunds");
+  expect(conversationOfTask({}, places)).toBe("main");
+  expect(conversationOfTask({ askedIn: "side_gone" }, places)).toBe("main");
+  const archived = { ...sideConversation("side_refunds"), archivedAt: 5 };
+  const view = { ...places, conversationList: [archived] };
+  expect(conversationOfTask({ askedIn: "side_refunds" }, view)).toBe("main");
 });

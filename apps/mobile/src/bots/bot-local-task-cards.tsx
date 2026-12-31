@@ -133,7 +133,8 @@ export function BotLocalTaskCards({
           </Button>
         </View>
       )}
-      {cards.filter(({ open }) => !open).map(show)}
+      {/* What the Bot answered for its owner is on the page of the Task. */}
+      {cards.filter(({ kind, open }) => !open && kind !== "answers").map(show)}
       {rows.length > 0 && <LocalTaskRows tasks={rows} onOpen={onOpenTask} />}
       {results.map(show)}
       {changes && (

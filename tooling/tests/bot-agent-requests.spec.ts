@@ -71,6 +71,7 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
           taskId: { copy: String.raw`on Task (\S+) waits for an answer` },
           requestId: { copy: String.raw`for the request ID (\S+)\.` },
           option: 2,
+          reason: "The Task names this font.",
         },
       },
       { do: "say", text: "Decided." },
@@ -92,9 +93,14 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     const row = needsYou.getByRole("button", { name: /Fix the login page/ });
 
     // The Bot answered this one, so it waits for nobody.
+    // It is told on the page of the Task, and the conversation says nothing of it.
     const answers = chat.getByRole("region", { name: "Answers of Iris" });
+    await chat.getByRole("button", { name: /^Fix the login page/ }).click(ARRIVES);
     await expect(answers).toContainText("Which font?", ARRIVES);
     await expect(answers).toContainText("Georgia");
+    await expect(answers).toContainText("The Task names this font.");
+    await expect(chat.getByText("Decided.")).toHaveCount(0);
+    await capture(chat, "bot-agent-requests-task");
     await expect.poll(() => agent.events("quiet").length, ARRIVES).toBe(1);
     await expect(row).toBeHidden();
 

@@ -2,10 +2,13 @@
 //! Codex, for Claude Code a status line that also saves what it is given, and for Pi an extension.
 
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use sigo_types::id::CliSessionId;
 use uuid::Uuid;
 
 use crate::model::PermissionEntry;
@@ -37,19 +40,33 @@ pub(crate) fn is_valid_chat_token(token: &str) -> bool {
     true
 }
 
-/// Path where the Claude Code PermissionRequest hook for `token` writes its report.
-/// Reads the permission request a hook left in the file at `path`, dated by its mtime.
-pub(crate) fn read_permission_report(
-    path: &Path,
-    entry: impl FnOnce(&Value, i64) -> Option<PermissionEntry>,
-) -> Option<PermissionEntry> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    let meta = std::fs::metadata(path).ok()?;
-    let mtime_ms = crate::words::system_ms(meta.modified().ok()?);
-    let json: Value = serde_json::from_str(&raw).ok()?;
-    entry(&json, mtime_ms)
+/// The last permission request that was recorded.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct HookReport {
+    /// No two requests of one conversation share it.
+    pub id: String,
+    /// `None` when it is about something that only the screen can tell.
+    pub entry: Option<PermissionEntry>,
 }
 
+/// Reads what the hook left at `path`. `None` when there is nothing from `session`.
+pub(crate) fn read_permission_report(
+    path: &Path,
+    session: &CliSessionId,
+    entry: fn(&Value, &CliSessionId, i64) -> Option<PermissionEntry>,
+) -> Option<HookReport> {
+    let mut file = File::open(path).ok()?;
+    let at = crate::words::system_ms(file.metadata().ok()?.modified().ok()?);
+    let mut raw = String::new();
+    file.read_to_string(&mut raw).ok()?;
+    let json: Value = serde_json::from_str(&raw).ok()?;
+    (json.get("session_id").and_then(Value::as_str) == Some(session.as_str())).then(|| HookReport {
+        id: at.to_string(),
+        entry: entry(&json, session, at),
+    })
+}
+
+/// Path where the Claude Code `PermissionRequest` hook for `token` writes its report.
 pub(crate) fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.permission.json")))
 }

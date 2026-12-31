@@ -107,7 +107,7 @@ pub(crate) fn read_part_conn(
         if text.trim().is_empty() {
             continue;
         }
-        let untrusted = scope == OwnerScope::Routine || row.get(9)?;
+        let untrusted = matches!(scope, OwnerScope::Routine | OwnerScope::Task) || row.get(9)?;
         let length = text.chars().count();
         if length > left {
             if !messages.is_empty() {

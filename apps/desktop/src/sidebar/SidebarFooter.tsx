@@ -1,7 +1,8 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import type { AccountSnapshot, SidebarBotsSliceVm } from "sigo-native";
+import type { AccountSnapshot, SidebarBotsSliceVm, UpdaterSnapshot } from "sigo-native";
 
 import { AttentionDot, Icon, IconButton, Tooltip } from "../ui/index.ts";
+import { FootUpdateButton } from "../updater/FootUpdateButton.tsx";
 import type { SidebarActions } from "./sidebar-actions.ts";
 
 export interface SidebarFooterProps {
@@ -13,13 +14,15 @@ export interface SidebarFooterProps {
   readonly computerNotice: Accessor<boolean>;
   /** A device waits for approval on this computer. */
   readonly deviceWaiting: Accessor<boolean>;
-  readonly actions: Pick<SidebarActions, "openSettings">;
+  readonly updater: Accessor<UpdaterSnapshot | undefined>;
+  readonly actions: Pick<SidebarActions, "openSettings" | "runUpdate">;
   readonly onOpenTasks: () => void;
 }
 
 /**
  * The foot of the sidebar (`DeskShell.dc.html`, decision 0239): Tasks at the left, Settings at the
- * right. Signed out, `Sign in` stands in the place of Tasks.
+ * right. Signed out, `Sign in` stands in the place of Tasks. The next version of Sigo waits
+ * between them (decision 0260).
  */
 export function SidebarFooter(props: SidebarFooterProps) {
   const signedIn = computed(
@@ -95,6 +98,11 @@ export function SidebarFooter(props: SidebarFooterProps) {
         ) : null
       }
       {() => (signedIn() ? <View class="flex-1" /> : null)}
+      <FootUpdateButton
+        updater={props.updater}
+        onRun={props.actions.runUpdate}
+        onShowProgress={() => props.actions.openSettings("general")}
+      />
       <View class="relative shrink-0 mr-[3px]">
         <IconButton
           testID="sidebar-settings"

@@ -66,15 +66,16 @@ fn next_conversation(
     tx: &Transaction<'_>,
     bot: &BotId,
 ) -> Result<Option<ConversationId>, StoreError> {
-    let slots = super::slots::shared_slots(tx, bot)?;
+    let tasks = super::slots::free_slots(tx, bot, super::slots::SlotGroup::Tasks)?;
+    let others = super::slots::free_slots(tx, bot, super::slots::SlotGroup::Others)?;
     let mut candidates = tx.prepare(&format!(
         "SELECT t.conversation_id, t.id, t.kind = 'routine' {CAN_GO_ON_SQL} AND t.bot_id = ?1
-         AND (owner.scope = 'main' OR ?2 > 0)
+         AND (owner.scope = 'main' OR CASE WHEN owner.scope IS 'task' THEN ?2 ELSE ?3 END > 0)
          AND NOT EXISTS (SELECT 1 FROM bot_turns busy WHERE busy.conversation_id = t.conversation_id
              AND busy.status IN ('running','compacting'))
          ORDER BY t.started_at, t.id"
     ))?;
-    let mut rows = candidates.query(params![bot.as_str(), slots])?;
+    let mut rows = candidates.query(params![bot.as_str(), tasks, others])?;
     'candidate: while let Some(row) = rows.next()? {
         if row.get::<_, bool>(2)? {
             let turn = row_id::<TurnId>(row, 1)?;

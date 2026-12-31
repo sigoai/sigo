@@ -105,6 +105,7 @@ export function reviewView(
     taskTitle: task.title,
     revision: revision.number,
     waiting: formatBotRelativeTime(revision.presentedAt, context.now),
+    ...(revision.conclusion && { conclusion: revision.conclusion }),
     agentSummary: revision.summary,
     checklist: checklistItems(task, revision),
     changes:
@@ -256,11 +257,12 @@ export function agentRequestView(
     readonly replied?: { readonly reply: AgentRequestReply; readonly at: number };
   },
 ): AgentRequestView {
-  const { about, agentNotSignedIn, command, files, guardrail } = request;
+  const { about, agentNotSignedIn, command, files, guardrail, reason } = request;
   return {
     taskTitle: task.title,
     waiting: formatBotRelativeTime(request.askedAt, context.now),
     ...(guardrail !== undefined && { guardrail }),
+    ...(reason && { passedOn: reason }),
     // The card says it itself, better than the screen of the agent does.
     about: agentNotSignedIn ? "" : about,
     command,
@@ -310,12 +312,13 @@ export function delegatedAnswerView(
   now: number,
   delivery: AnswerDelivery<"correct">,
 ): DelegatedAnswerView {
-  const { about, answer, command, correction, files } = request;
+  const { about, answer, command, correction, files, reason } = request;
   const attempt = task.attempts.find(({ id }) => id === request.attemptId);
   return {
     requestId: request.id,
     asked: command || files[0]?.path || request.questions[0]?.text || about,
     answer,
+    ...(reason && { reason }),
     when: formatBotRelativeTime(request.answeredAt ?? request.askedAt, now),
     ...(correction && { correction: { text: correction, waiting: request.correctionWaiting } }),
     canCorrect:

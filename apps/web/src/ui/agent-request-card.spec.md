@@ -8,7 +8,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 
 ## Structure
 
-- In the conversation it is the top of the card at the bottom, above the message field: the mark of the agent and its Task, the question, one sentence, the command and the changed files word for word. No time and no field: words go in the message field, and in a permission they decline.
+- In the conversation it is the top of the card at the bottom, above the message field: the mark of the agent and its Task, the question, one sentence (why the Bot passed it on, or the Guardrail), the command and the changed files word for word. No time and no field: words go in the message field, and in a permission they decline.
 - Away from it, over the page from `Needs you` and on the phone's Home, it has the surface, header and field of [ReviewCard](./review-card.spec.md).
 - The options as rows with all their words, one question at a time. The count goes back. The number stands before the words, at 55% while the card does not have the focus.
 - Stopped by a Guardrail: `Decline` and `Approve`, and no option of the agent. A long action is cut, and `Approve` waits until all of it was shown.
@@ -26,7 +26,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 
 ## DelegatedAnswers
 
-One line for each answer: `Iris answered: Yes`, since when, and what was asked. The last one is shown, and `2 earlier answers` opens the others. `Correct…` is there while the agent works, and once for each answer. After it the line says `You corrected Iris`, and `The agent does not have it yet` until it does.
+One line for each answer: `Iris answered: Yes`, since when, what was asked, and why the Bot answered so. The last one is shown, and `2 earlier answers` opens the others. `Correct…` is there while the agent works, and once for each answer. After it the line says `You corrected Iris`, and `The agent does not have it yet` until it does.
 
 ## Accessibility
 

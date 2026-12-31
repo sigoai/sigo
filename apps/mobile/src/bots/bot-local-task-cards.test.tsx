@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import { localTaskHome, type LocalTask } from "@sigo/bots/contract";
 import { botQueryKeys, useLocalTaskCards, type LivePreviewTarget } from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
@@ -6,10 +7,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act, createRef, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 
-import { localTask } from "../test/bot-chat.tsx";
+import { localTask, sampleBot } from "../test/bot-chat.tsx";
 import { press, render, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
+import { LocalTaskView } from "./local-task-view.tsx";
 
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
@@ -34,6 +36,8 @@ vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => (await import("../test/bot-chat.tsx")).uiMock());
 vi.mock("../page-header/page-stack.tsx", () => ({ PageStack: "PageStack" }));
 vi.mock("../page-header/screen-modal.tsx", () => ({ ScreenModal: "ScreenModal" }));
+
+const STORE = createBotConversationStore("iris");
 
 const attempt: LocalTask["attempts"][number] = {
   id: "a1",
@@ -83,7 +87,8 @@ function showCards(
     live = false,
     offline = false,
     linked,
-  }: { live?: boolean; offline?: boolean; linked?: string } = {},
+    onTask = false,
+  }: { live?: boolean; offline?: boolean; linked?: string; onTask?: boolean } = {},
 ) {
   const sent: unknown[] = [];
   const previews: LivePreviewTarget[] = [];
@@ -108,6 +113,28 @@ function showCards(
       { live, offline, computer: { kind: "own", name: "Studio" }, now: 62_000 },
       () => "click",
     );
+    const [first] = tasks;
+    if (onTask && first)
+      return (
+        <LocalTaskView
+          bot={sampleBot()}
+          task={first}
+          now={62_000}
+          place={{
+            target,
+            conversation: STORE,
+            cards: local.cards,
+            onCorrect: local.answer,
+            computer: "Studio",
+            offline,
+            onTell: vi.fn(),
+            onShowInChat: vi.fn(),
+            openTerminal: () => undefined,
+            onOpenChanges: vi.fn(),
+            onOpenPreview: vi.fn(),
+          }}
+        />
+      );
     return (
       <BotLocalTaskCards
         ref={handle}
@@ -252,7 +279,7 @@ it("shows only the newest result of a Task as a card", () => {
   expect(card.controls("Accept")).toHaveLength(1);
 });
 
-it("corrects an answer of the Bot", async () => {
+it("corrects an answer of the Bot on the page of its Task", async () => {
   const answered: LocalTask["agentRequests"][number] = {
     id: "q1",
     attemptId: "a1",
@@ -270,15 +297,15 @@ it("corrects an answer of the Bot", async () => {
     askedAt: 2000,
     cut: false,
   };
-  const card = showCards([
-    {
-      ...review,
-      attempts: [{ ...attempt, state: "running" }],
-      revisions: [],
-      openDecisions: [],
-      agentRequests: [answered],
-    },
-  ]);
+  const answeredTask: LocalTask = {
+    ...review,
+    attempts: [{ ...attempt, state: "running" }],
+    revisions: [],
+    openDecisions: [],
+    agentRequests: [answered],
+  };
+  expect(showCards([answeredTask]).text()).not.toContain("answered: Red");
+  const card = showCards([answeredTask], { onTask: true });
   expect(card.text()).toContain("Iris answered: Red");
   await card.press("Correct the answer to: Which color?");
   card.write("Use blue.");

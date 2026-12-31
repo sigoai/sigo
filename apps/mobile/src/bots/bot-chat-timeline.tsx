@@ -17,7 +17,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Button, useColumnWidth } from "../ui/index.ts";
+import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import {
   BotAttachments,
@@ -66,6 +66,7 @@ export function BotChatTimeline({
   taskCards,
   onProblem,
   onOpenOutside,
+  onOpenTask,
   onOpenBot,
   onOpenRoutine,
   onOpenMemory,
@@ -90,6 +91,8 @@ export function BotChatTimeline({
   readonly onOpenRoutine: (selection: RoutineSelection) => void;
   readonly onOpenBot: ((id: string) => void) | undefined;
   readonly onOpenOutside: (id: string) => void;
+  /** Opens the page of a Task. */
+  readonly onOpenTask: (taskId: string) => void;
   readonly onOpenMemory: () => void;
   /** Takes a line that the Bot wrote out of Memory again. Undefined while its computer is away. */
   readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
@@ -183,6 +186,23 @@ export function BotChatTimeline({
             )}
           </View>
           <BotSkippedAttachments skipped={item.skippedAttachments} botName={botName} side="start" />
+        </View>
+      );
+    if (item.kind === "task_result")
+      return (
+        <View testID={`bot-task-result-${item.seq}`} className="items-start gap-1">
+          <BotReplyBubble text={item.text} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Open the Task: ${item.title}`}
+            onPress={() => onOpenTask(item.taskId)}
+            className="min-h-12 max-w-full flex-row items-center gap-1 px-[16px]"
+          >
+            <Text numberOfLines={1} className="shrink text-label text-fg-muted">
+              {item.title}
+            </Text>
+            <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgMuted} />
+          </Pressable>
         </View>
       );
     if (item.kind === "activity_summary") {

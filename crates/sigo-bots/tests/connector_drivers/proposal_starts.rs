@@ -150,7 +150,7 @@ async fn a_side_conversation_opens_no_question_in_main() {
     assert!(
         requests.lock().unwrap()[1]["messages"]
             .to_string()
-            .contains("Ask with this tool only in Main.")
+            .contains("Ask with this tool only in Main or in the conversation of a Task.")
     );
     assert_eq!(bench.bot().await.decision_cards_json, Vec::<String>::new());
     bench.state.shutdown();

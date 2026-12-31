@@ -380,7 +380,7 @@ impl TurnEngine {
                         sessions: Some(self.core.sessions_of_turn(conversation, &pictures)),
                     },
                     epoch,
-                    (&initial_turn, kind),
+                    (&turn, kind),
                     &turn_token,
                     &cancel_tx,
                     &cancel_rx,
@@ -431,7 +431,9 @@ impl TurnEngine {
 
             match step_outcome {
                 ProviderStepOutcome::Aborted { partial_text } => {
-                    if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target {
+                    if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target
+                        && is_in_conversation(&turn, kind)
+                    {
                         let _ = self
                             .core
                             .turn_store
@@ -695,7 +697,7 @@ impl TurnEngine {
                 }
             }
         }
-        if turn.reply == TurnReply::Undecided {
+        if turn.reply == TurnReply::Undecided && !kind.owner_talks() {
             system_prompt.push_str("\n\n");
             system_prompt.push_str(super::reply::INSTRUCTIONS);
         }
@@ -719,6 +721,8 @@ impl TurnEngine {
         let slots = super::shared_lock(&self.model_slots, bot_id);
         let reserve = async {
             match target {
+                // An agent or the owner waits for each of these, and neither waits for the other.
+                _ if kind == crate::ConversationKind::TASK => (None, None),
                 ResolvedBrainTarget::SubscriptionCli { .. } => (Some(slots.write().await), None),
                 ResolvedBrainTarget::HttpApi { .. } => (None, Some(slots.read().await)),
             }
@@ -746,6 +750,9 @@ impl TurnEngine {
         let messages = request.messages.clone();
         // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
         let (mode_delta, resume_session_id, send_messages) = match target {
+            ResolvedBrainTarget::SubscriptionCli { .. } if !is_in_conversation(turn, kind) => {
+                (false, None, messages.clone())
+            }
             ResolvedBrainTarget::SubscriptionCli {
                 adapter, model_id, ..
             } => match self
@@ -802,10 +809,14 @@ impl TurnEngine {
             let engine_for_stream = self.clone();
             let bot_for_stream = bot_id.clone();
             let turn_for_stream = turn_id.clone();
+            let shows_text = is_in_conversation(turn, kind);
             let stream_task = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
                     while let Some(evt) = ev_rx.recv().await {
+                        if !shows_text && matches!(evt, ProviderStreamEvent::TextDelta(_)) {
+                            continue;
+                        }
                         engine_for_stream
                             .apply_provider_stream_event(&bot_for_stream, &turn_for_stream, evt)
                             .await;
@@ -969,6 +980,12 @@ impl From<TurnContextError> for ProviderFailure {
             other => local_failure("model_error", other.to_string()),
         }
     }
+}
+
+/// Whether the turn is part of what the owner reads. A judgement is not: it has a session of its own, so the one of
+/// the conversation stays warm, and what it writes is not shown.
+fn is_in_conversation(turn: &TurnRecord, kind: crate::ConversationKind) -> bool {
+    turn.reply.is_known() || !kind.owner_talks()
 }
 
 /// An interrupted unattended turn resumes on startup. Outside turns can also resume

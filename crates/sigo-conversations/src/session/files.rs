@@ -2,16 +2,14 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use sigo_types::id::CliSessionId;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::LOOK_AGAIN;
+use super::pairing::{Pairing, Pairs};
 use crate::adapter::{Adapter, AdapterPaths, Setting, Settings, TerminalFacts};
-use crate::chat::ChatRequestKind;
-use crate::constants::CLAUDE_CHAT_LABEL;
 use crate::fold::{Folded, Seed};
 use crate::limits::Reading;
 use crate::look::{Look, look};
@@ -19,9 +17,6 @@ use crate::model::PermissionEntry;
 use crate::paint::Screen;
 use crate::phase::{self, Phase};
 use crate::reader::{Before, Reader};
-
-/// Core knows which agent runs a moment before it knows its process, which leads to its files.
-const NAMED_WITHIN: Duration = Duration::from_secs(3);
 
 /// Work that takes too long to wait for. It runs beside the reader and comes back as [`Late`].
 pub(crate) enum Work {
@@ -58,7 +53,7 @@ pub(super) struct Files {
     limits_at: Option<Instant>,
     /// The conversation whose earlier part was given out to be read.
     seeded: Option<CliSessionId>,
-    made_at: Instant,
+    pairs: Pairs,
 }
 
 /// What one look found.
@@ -66,6 +61,8 @@ pub(super) struct Seen {
     pub(super) look: Look,
     pub(super) phase: Phase,
     pub(super) report: Option<PermissionEntry>,
+    /// A dialog is on the screen whose report has yet to come.
+    pub(super) waits_for_report: bool,
     pub(super) folded: Arc<Folded>,
     pub(super) conversation: Option<CliSessionId>,
     pub(super) epoch: u64,
@@ -96,7 +93,7 @@ impl Files {
             limits_for: None,
             limits_at: None,
             seeded: None,
-            made_at: Instant::now(),
+            pairs: Pairs::default(),
         }
     }
 
@@ -126,15 +123,14 @@ impl Files {
             .asked
             .as_ref()
             .filter(|asked| Some(asked.id.as_str()) != done_with);
-        let report = self.reader.report(terminal, &look);
+        let pairing = self.pairs.pair(terminal, &look, self.reader.report(&look));
+        let report = match &pairing {
+            Pairing::Reported(entry) => Some(entry.clone()),
+            Pairing::NoDialog | Pairing::Waiting | Pairing::ScreenOnly => None,
+        };
         let mut phase = phase::phase(terminal, &look, asked, folded.open_turn, report.as_ref());
-        // The screen alone wraps the command, and answers to it would be for another request than the one that the hook
-        // of this agent tells of.
-        if matches!(phase, Phase::Choose(ChatRequestKind::Permission, _))
-            && terminal.pid.is_none()
-            && terminal.label(CLAUDE_CHAT_LABEL).is_some()
-            && self.made_at.elapsed() < NAMED_WITHIN
-        {
+        // A question from the transcript needs no report.
+        if pairing == Pairing::Waiting && !matches!(phase, Phase::Questions(_)) {
             phase = Phase::Working;
         }
         if live && matches!(phase, Phase::Idle { .. }) {
@@ -167,6 +163,7 @@ impl Files {
             look,
             phase,
             report,
+            waits_for_report: pairing == Pairing::Waiting,
             folded,
             conversation,
             epoch: self.reader.epoch(),

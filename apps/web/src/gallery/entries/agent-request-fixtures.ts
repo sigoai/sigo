@@ -115,6 +115,7 @@ const ANSWER: DelegatedAnswerView = {
   requestId: "q3",
   asked: "pnpm add -D @playwright/test",
   answer: "Yes",
+  reason: "The Task asks for a browser test, and this can be undone.",
   when: "2m",
   canCorrect: true,
   delivery: { state: "idle" },
@@ -125,9 +126,16 @@ const EARLIER: readonly DelegatedAnswerView[] = [
     requestId: "q1",
     asked: "Which test folder?",
     answer: "apps/checkout/tests",
+    reason: "The other checkout tests are there.",
     when: "9m",
   },
-  { ...ANSWER, requestId: "q2", asked: "pnpm test pay-safari", when: "6m" },
+  {
+    ...ANSWER,
+    requestId: "q2",
+    asked: "pnpm test pay-safari",
+    reason: "It only runs the tests of this Task.",
+    when: "6m",
+  },
 ];
 export const DELEGATED: DelegatedAnswersView = { answers: [...EARLIER, ANSWER] };
 export const CORRECTED: DelegatedAnswersView = {
