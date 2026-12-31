@@ -83,7 +83,8 @@ pub struct ReportingTerminal {
 
 /// An Attempt whose agent reports now, with what its evidence is captured from.
 pub struct Reporting {
-    pub workspace: bool,
+    /// The items that the report has to answer. `None` on a Local Task, where a Bot judges them.
+    pub checklist: Option<Vec<String>>,
     pub attempt: AttemptId,
     pub assignee: sigo_tasks::LocalAssignee,
     pub created_at_ms: i64,
@@ -132,7 +133,11 @@ impl Attempts {
                 })
                 .transpose()?;
             Ok(Reporting {
-                workspace: super::workspace::keeps(conn, &task)?,
+                checklist: if super::workspace::keeps(conn, &task)? {
+                    Some(this.requirements_in(conn, &task)?.description.items())
+                } else {
+                    None
+                },
                 attempt,
                 assignee: this.supervisor(conn, &task)?,
                 created_at_ms: record.created_at_ms,

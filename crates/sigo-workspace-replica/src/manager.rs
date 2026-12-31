@@ -29,6 +29,7 @@ use zeroize::Zeroizing;
 use crate::config::{ActiveAccountLinkPort, Config, ReplicaCredentialPort};
 use crate::error::{ReplicaError, SyncContractMismatch};
 use crate::model::ReadContentError;
+use crate::report_files::ReportFiles;
 use crate::store::{WorkspaceReplicaStore, pending_services_if_exists};
 use crate::sync::{ReplicaCredential, StreamProgress};
 use crate::types::WorkspaceReplicaScope;
@@ -251,6 +252,10 @@ impl WorkspaceReplicaManager {
             ),
             None => ReplicaError::failed(format!("Workspace replica store error: {err}")),
         })?;
+        if let Ok(reports) = store.reports().await {
+            let files = ReportFiles::new(&self.inner.state_dir);
+            tokio::task::spawn_blocking(move || files.sweep(&reports));
+        }
         *guard = Some(store.clone());
         Ok(store)
     }

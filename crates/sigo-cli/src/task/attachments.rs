@@ -19,22 +19,26 @@ use crate::workspace::sanitize_display;
 const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 
 #[derive(Debug)]
-pub(super) struct CommentFile {
-    name: String,
-    content: Vec<u8>,
+pub(crate) struct AttachedFile {
+    pub(crate) name: String,
+    pub(crate) content: Vec<u8>,
 }
 
-/// Reads every file before the first one is sent, so that a wrong path uploads nothing.
-pub(super) fn read_comment_files(paths: &[PathBuf]) -> Result<Vec<CommentFile>, CliError> {
-    paths.iter().map(|path| read_comment_file(path)).collect()
+/// Reads every file before the first one is sent, so that a wrong path uploads nothing. `help` is the
+/// command that a wrong path leads to.
+pub(crate) fn read_attached_files(
+    paths: &[PathBuf],
+    help: &'static str,
+) -> Result<Vec<AttachedFile>, CliError> {
+    paths.iter().map(|path| read_file(path, help)).collect()
 }
 
-fn read_comment_file(path: &Path) -> Result<CommentFile, CliError> {
+fn read_file(path: &Path, help: &'static str) -> Result<AttachedFile, CliError> {
     let refuse = |why: &str| {
         CliError::new(
             ErrorCode::Usage,
             format!("{} {why}", sanitize_display(&path.display().to_string())),
-            "sigo task comment --help",
+            help,
         )
     };
     let metadata = std::fs::metadata(path).map_err(|_| refuse("could not be read."))?;
@@ -53,14 +57,14 @@ fn read_comment_file(path: &Path) -> Result<CommentFile, CliError> {
         .to_string_lossy()
         .into_owned();
     let content = std::fs::read(path).map_err(|_| refuse("could not be read."))?;
-    Ok(CommentFile { name, content })
+    Ok(AttachedFile { name, content })
 }
 
 /// Uploads the files in order and returns the lines that carry them.
 pub(super) async fn upload_comment_files(
     state_dir: &Path,
     workspace_id: &WorkspaceId,
-    files: Vec<CommentFile>,
+    files: Vec<AttachedFile>,
 ) -> Result<Vec<String>, CliError> {
     if files.is_empty() {
         return Ok(Vec::new());
@@ -71,7 +75,7 @@ pub(super) async fn upload_comment_files(
     })?;
     let bearer = account.credential.bearer;
     let mut lines = Vec::with_capacity(files.len());
-    for CommentFile { name, content } in files {
+    for AttachedFile { name, content } in files {
         let size = content.len() as u64;
         let uploaded = client
             .upload_workspace_attachment(
@@ -111,8 +115,9 @@ fn upload_failure(name: &str, error: ServiceError) -> CliError {
     }
 }
 
-/// The types that Sigo shows as pictures. The Service offers everything else as a download.
-fn content_type(name: &str) -> &'static str {
+/// The types that Sigo shows as pictures or plays. The Service itself shows pictures only and offers
+/// everything else as a download.
+pub(crate) fn content_type(name: &str) -> &'static str {
     let extension = Path::new(name)
         .extension()
         .and_then(|extension| extension.to_str())
@@ -123,6 +128,9 @@ fn content_type(name: &str) -> &'static str {
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("avif") => "image/avif",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
         _ => "application/octet-stream",
     }
 }
@@ -209,7 +217,8 @@ mod tests {
     #[test]
     fn a_path_that_is_no_file_is_refused_before_anything_is_sent() {
         let folder = std::env::temp_dir();
-        let error = read_comment_files(&[folder]).expect_err("a folder");
+        let error =
+            read_attached_files(&[folder], "sigo task comment --help").expect_err("a folder");
         assert_eq!(error.code, ErrorCode::Usage);
         assert!(error.message.contains("is not a file"), "{}", error.message);
     }

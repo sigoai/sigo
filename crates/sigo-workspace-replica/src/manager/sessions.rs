@@ -16,6 +16,7 @@ use crate::manager::{
     ActiveScope, CatalogRefreshOutcome, LiveSession, LiveStreamEntry, OutboxEntryState, ScopeGuard,
     WorkspaceReplicaManager,
 };
+use crate::report_files::ReportFiles;
 use crate::sender::run_workspace_outbox;
 use crate::store::WorkspaceReplicaStore;
 use crate::sync::{
@@ -317,6 +318,7 @@ impl WorkspaceReplicaManager {
                     cred_clone.clone(),
                     cancel_rx.clone(),
                     Arc::clone(&wake),
+                    ReportFiles::new(&mgr.inner.state_dir),
                     async move || {
                         !mgr_can.inner.shutdown.is_cancelled()
                             && mgr_can.link_matches(&scope_can).await

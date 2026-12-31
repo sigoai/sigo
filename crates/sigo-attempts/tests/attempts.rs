@@ -1246,7 +1246,15 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
             .start_workspace(workspace_request())
             .await
             .unwrap();
-        let summary = "Private report";
+        let summary = "What the agent says";
+        let published = sigo_types::delivery::Report {
+            summary: summary.into(),
+            findings: Vec::new(),
+            checks: Vec::new(),
+            pull_request: None,
+            files: Vec::new(),
+            source: sigo_types::delivery::Source::NotRecorded,
+        };
         let evidence = (outcome == "completed").then(|| sigo_attempts::evidence::Evidence {
             summary: summary.into(),
             changes: sigo_attempts::evidence::Changes::NotCaptured {
@@ -1257,6 +1265,7 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
             },
             checks: Vec::new(),
             conclusion: String::new(),
+            published: Some(published),
         });
         let work = bench.attempts.running().await.unwrap().pop().unwrap();
         bench
@@ -1292,13 +1301,21 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
             .next()
             .unwrap();
         assert_ne!(start.id, end.id);
-        assert_eq!(end.mutation, "tasks.endWork");
-        assert_eq!(
-            end.payload,
-            serde_json::json!({
+        let (mutation, payload) = if outcome == "completed" {
+            let payload = serde_json::json!({
+                "taskId": "t1", "environmentId": "computer", "workId": start.id,
+                "summary": summary, "findings": [], "checks": [], "pullRequest": null, "files": [],
+                "source": { "kind": "not_recorded" }
+            });
+            ("tasks.deliver", payload)
+        } else {
+            let payload = serde_json::json!({
                 "taskId": "t1", "environmentId": "computer", "workId": start.id, "outcome": outcome
-            })
-        );
+            });
+            ("tasks.endWork", payload)
+        };
+        assert_eq!(end.mutation, mutation);
+        assert_eq!(end.payload, payload);
         let bench = bench.restart().await;
         assert_eq!(
             bench
@@ -1744,7 +1761,7 @@ async fn a_result_outside_is_what_changed_in_its_directory() {
         }
         let done = sigo_types::report_command::ReportOutcome::Done;
         capture
-            .report(started.token, done, "Fixed it".into())
+            .report(started.token, done, "Fixed it".into(), None)
             .await
             .unwrap();
         let (summary, changes): (String, String) = bench
@@ -1778,4 +1795,99 @@ async fn a_result_outside_is_what_changed_in_its_directory() {
         };
         assert_eq!(files, expected);
     }
+}
+
+/// A report that does not answer the checklist ends nothing, and its token works for the next try.
+#[tokio::test]
+async fn a_report_answers_every_item_or_is_refused_with_the_same_token() {
+    use sigo_attempts::evidence::{Handed, HandedFile};
+    use sigo_types::delivery::{Claims, Finding, ItemFinding, ReportRefused, Source};
+    use sigo_types::report_command::ReportOutcome;
+
+    let bench = Bench::new().await;
+    let directory = bench.dir.join("project");
+    std::fs::create_dir(&directory).unwrap();
+    git(&directory, &["init", "-q", "-b", "fix/pay"]);
+    std::fs::write(directory.join("pay.txt"), "one\n").unwrap();
+    git(&directory, &["add", "."]);
+    git(&directory, &["commit", "-qm", "Start"]);
+    let capture = sigo_attempts::evidence::EvidenceCapture {
+        attempts: bench.attempts.clone(),
+        profiles: Arc::new(NoProfiles),
+        state_dir: bench.dir.clone(),
+        terminals: None,
+        workspace_work: None,
+    };
+    let mut request = outside_request(&directory);
+    request.description = "Fix it.\n\n- [ ] It works\n- [ ] A test covers it\n".into();
+    let token = capture.start_workspace(request).await.unwrap().token;
+    std::fs::write(directory.join("pay.txt"), "two\n").unwrap();
+    git(&directory, &["commit", "-qam", "Fix"]);
+
+    let said = |item: &str, finding, note: &str| ItemFinding {
+        item: item.into(),
+        finding,
+        note: note.into(),
+    };
+    let report = async |findings: Vec<ItemFinding>| {
+        let handed = Handed {
+            claims: Claims {
+                findings,
+                ..Claims::default()
+            },
+            files: vec![HandedFile {
+                name: "shot.png".into(),
+                content_type: "image/png".into(),
+                content: vec![7; 9],
+            }],
+        };
+        let summary = "Fixed it".to_owned();
+        let done = ReportOutcome::Done;
+        capture
+            .report(token.clone(), done, summary, Some(handed))
+            .await
+    };
+    let refused = report(vec![said("It works", Finding::Met, "")]).await;
+    assert!(
+        matches!(&refused, Err(AttemptsError::ReportRefused(ReportRefused::Missing(items))) if items == &["A test covers it"]),
+        "{refused:?}"
+    );
+    assert!(!bench.dir.join("report-files").exists());
+    assert!(bench.attempts.reporting(&token).await.is_ok());
+
+    let reported = report(vec![
+        said("A test covers it", Finding::NotVerified, "No runner here."),
+        said("It works", Finding::Met, ""),
+    ])
+    .await
+    .unwrap();
+    assert!(reported.workspace);
+    assert!(matches!(
+        report(Vec::new()).await,
+        Err(AttemptsError::AlreadyReported)
+    ));
+
+    let start = bench.attempts.pending_workspace_writes().await.unwrap();
+    let id = start.into_iter().next().unwrap().id;
+    bench.attempts.ack_workspace_write(id).await.unwrap();
+    let queued = bench.attempts.pending_workspace_writes().await.unwrap();
+    let queued = queued.into_iter().next().unwrap();
+    assert_eq!(queued.mutation, "tasks.deliver");
+    let sent: sigo_types::delivery::Report = serde_json::from_value(queued.payload).unwrap();
+    assert_eq!(sent.findings[1].item, "A test covers it");
+    let waiting = bench.dir.join("report-files").join(&sent.files[0].id);
+    assert_eq!(std::fs::read(waiting).unwrap(), [7; 9]);
+    let Source::Recorded {
+        branch,
+        commit,
+        uncommitted,
+        total_files,
+        ..
+    } = sent.source
+    else {
+        panic!("{:?}", sent.source);
+    };
+    assert_eq!(branch.as_deref(), Some("fix/pay"));
+    assert_eq!(commit.map(|it| it.len()), Some(40));
+    assert_eq!((uncommitted, total_files), (false, 1));
 }

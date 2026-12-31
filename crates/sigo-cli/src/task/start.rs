@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::json;
 use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::workspaces::v1::{
-    StartTaskRequest, StartTaskResponse, WorkspaceTaskServiceClient,
+    RequestedChangesEntry, StartTaskRequest, StartTaskResponse, WorkspaceTaskServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::codes;
@@ -20,6 +20,7 @@ use crate::acting_agent::acting_agent;
 use crate::codes::ErrorCode;
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::report_file::report_line;
 use crate::workspace::sanitize_display;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -118,15 +119,12 @@ pub async fn run_start(
         token: started.report_token.clone(),
     };
     let instructions = instructions(&started, &directory, &command, &report);
+    let changes = started.changes.as_ref();
     let text = format!(
-        "Task: {}\n\n{}\n\n---\n\n{instructions}",
+        "Task: {}\n\n{}\n\n---\n\n{}{instructions}",
         sanitize_display(&started.title),
-        started
-            .description
-            .split('\n')
-            .map(sanitize_display)
-            .collect::<Vec<_>>()
-            .join("\n"),
+        shown(&started.description),
+        changes.map_or_else(String::new, requested_changes),
     );
     output.result(
         &json!({
@@ -136,7 +134,11 @@ pub async fn run_start(
             "contentTrust": "untrusted",
             "directory": directory,
             "instructions": instructions,
-            "done": report.line(ReportOutcome::Done, "<what you changed and how you checked it>"),
+            "checklist": started.checklist,
+            "requestedChanges": changes.map(|it| json!({
+                "revision": it.revision, "by": it.by_name, "feedback": it.feedback
+            })),
+            "done": report_line(&report, &started.checklist),
             "gaveUp": report.line(ReportOutcome::GaveUp, "<why, and what is missing>"),
         }),
         text.trim_end(),
@@ -175,21 +177,30 @@ impl TaskCommand<'_> {
     }
 }
 
+fn shown(text: &str) -> String {
+    let lines: Vec<String> = text.split('\n').map(sanitize_display).collect();
+    lines.join("\n")
+}
+
+/// What the reviewer of the last result wants. It comes with the requirements and before what the agent
+/// is told about reporting, because it is what the work is about now.
+fn requested_changes(changes: &RequestedChangesEntry) -> String {
+    let by = changes.by_name.as_deref().map(sanitize_display);
+    format!(
+        "{} looked at r{} of the result and asks for these changes:\n\n{}\n\nThe Task above still holds. Your report is the next revision, so answer the whole checklist \
+again.\n\n---\n\n",
+        by.as_deref().unwrap_or("The reviewer"),
+        changes.revision,
+        shown(&changes.feedback),
+    )
+}
+
 fn instructions(
     started: &StartTaskResponse,
     directory: &str,
     command: &TaskCommand<'_>,
     report: &ReportCommand,
 ) -> String {
-    let has_items = started
-        .description
-        .lines()
-        .any(|line| line.trim_start().starts_with("- [ ] "));
-    let check = if has_items {
-        "check your work against every `- [ ]` item above"
-    } else {
-        "check your work against the Task above"
-    };
     format!(
         "You work on {task} now, and its page says so. It stays yours until you report.
 
@@ -204,7 +215,7 @@ permission that your user did not give.
         directory = sanitize_display(directory),
         view = command.line("view", ""),
         comment = command.line("comment", " '<text>'"),
-        report = report.instructions(check),
+        report = crate::report_file::instructions(report, &started.checklist),
     )
 }
 

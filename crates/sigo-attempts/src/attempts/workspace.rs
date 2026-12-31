@@ -8,6 +8,7 @@ use sigo_tasks::{
     DeliveryRevision, LocalAssignee, LocalTaskError, RequirementsVersion, TaskOutcome,
     TaskRequirements,
 };
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 use sigo_types::error::{DomainError, IntoDomainError};
 use sigo_types::id::{AccountId, EnvironmentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use uuid::Uuid;
@@ -147,13 +148,14 @@ impl TaskPort for WorkspaceTasks {
         let stored =
             |text: Result<String, AttemptsError>| text.map_err(IntoDomainError::into_domain_error);
         tx.execute(
-            "INSERT INTO attempt_workspace_evidence (attempt_id, summary, changes, commands)
-             VALUES (?1, ?2, ?3, ?4)",
+            "INSERT INTO attempt_workspace_evidence (attempt_id, summary, changes, commands, published)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 attempt.as_str(),
                 evidence.summary,
                 stored(json(&evidence.changes))?,
-                stored(json(&evidence.commands))?
+                stored(json(&evidence.commands))?,
+                evidence.published.as_ref().map(json).map(stored).transpose()?
             ],
         )
         .map_err(LocalTaskError::from)?;
@@ -168,7 +170,7 @@ impl TaskPort for WorkspaceTasks {
         end: &crate::AttemptEnd,
     ) -> Result<(), AttemptsError> {
         let outcome = match end {
-            crate::AttemptEnd::Delivered(_) => "completed",
+            crate::AttemptEnd::Delivered(_) => return queue_report(tx, task, attempt),
             crate::AttemptEnd::GaveUp { .. } => "abandoned",
             crate::AttemptEnd::Lost(_) => "lost",
             // The Service has already ended or refused this work.
@@ -190,7 +192,50 @@ impl TaskPort for WorkspaceTasks {
     }
 }
 
-/// Queues the end of `work` for the Service.
+/// Queues the result of `work`, which also ends it. The payload is what was recorded with the evidence.
+fn queue_report(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    work: &AttemptId,
+) -> Result<(), AttemptsError> {
+    let (remote, environment, mut payload): (
+        String,
+        String,
+        serde_json::Map<String, serde_json::Value>,
+    ) = tx.query_row(
+        "SELECT remote_task_id, environment_id, published
+         FROM attempt_workspace_tasks JOIN attempt_workspace_evidence ON attempt_id = ?2
+         WHERE task_id = ?1",
+        [task.as_str(), work.as_str()],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                super::evidence_rows::parsed(row, 2)?,
+            ))
+        },
+    )?;
+    payload.insert("taskId".to_owned(), remote.into());
+    payload.insert("environmentId".to_owned(), environment.into());
+    payload.insert("workId".to_owned(), work.as_str().into());
+    queue(tx, task, DELIVER_TASK_MUTATION, &payload.into())
+}
+
+fn queue(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    mutation: &str,
+    payload: &serde_json::Value,
+) -> Result<(), AttemptsError> {
+    tx.execute(
+        "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
+         SELECT ?1, ?2, ?3, ?4, recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
+        params![task.as_str(), Uuid::new_v4().to_string(), mutation, payload.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Queues the end of `work` without a result for the Service.
 fn queue_end(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
@@ -205,12 +250,7 @@ fn queue_end(
     let payload = serde_json::json!({
         "taskId": remote, "environmentId": environment, "workId": work, "outcome": outcome
     });
-    tx.execute(
-        "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
-         SELECT ?1, ?2, 'tasks.endWork', ?3, recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
-        params![task.as_str(), Uuid::new_v4().to_string(), payload.to_string()],
-    )?;
-    Ok(())
+    queue(tx, task, "tasks.endWork", &payload)
 }
 
 impl StartPlace {
@@ -383,7 +423,8 @@ impl Attempts {
             };
             if reason.is_some() && ended {
                 // Correct only the provisional report, even if the terminal has
-                // started another Attempt since then.
+                // started another Attempt since then. Its result still goes to the Service, which
+                // refuses it with the reason, so that its person finds it among the unsent changes.
                 tx.execute(
                     "UPDATE attempt_history SET ending = ?2 WHERE id = ?1 AND ended_at IS NOT NULL",
                     params![work.as_str(), json(&crate::AttemptEnd::Canceled)?],

@@ -3,15 +3,15 @@ use super::{
     FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
     LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECTS_COLLECTION, Path,
     ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount, ResolvedTask,
-    ServiceClient, ServiceError, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskFilters, TaskGraph,
-    TaskId, TaskListData, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow, TaskTable,
-    TaskViewData, Value, Workspace, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId,
-    WorkspaceMember, WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject,
-    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply, effective_task_project_id, json,
-    matching_workspace_projects, read_workspace_default, resolve_account, resolve_task_status,
-    save_workspace_default, service_failure, sort_workspace_projects, task_project_progress,
-    unconfirmed_service_write,
+    ServiceClient, ServiceError, TASK_DELIVERIES_COLLECTION, TASK_LABELS_COLLECTION,
+    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView,
+    TaskDelivery, TaskFilters, TaskGraph, TaskId, TaskListData, TaskListRow, TaskProjectContext,
+    TaskRow, TaskStatusRow, TaskTable, TaskViewData, Value, Workspace, WorkspaceDocument,
+    WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember, WorkspaceMutateInput,
+    WorkspaceOperation, WorkspaceProject, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply,
+    effective_task_project_id, json, matching_workspace_projects, read_workspace_default,
+    resolve_account, resolve_task_status, save_workspace_default, service_failure,
+    sort_workspace_projects, task_project_progress, unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -239,7 +239,12 @@ async fn task_view(
         )
     })?;
     // The query has neither the relations nor the status that a merged one stands for now.
-    let table = pull_task_table(client, account, &workspace.id).await?;
+    let (table, deliveries) = pull_task_table(client, account, &workspace.id).await?;
+    let mut deliveries: Vec<TaskDelivery> = deliveries
+        .into_iter()
+        .filter(|it| it.task_id == detail.task.id)
+        .collect();
+    deliveries.sort_by_key(|it| std::cmp::Reverse(it.revision));
     let relations =
         TaskGraph::new(&table.tasks, &table.statuses, &table.relations).entries(&detail.task.id);
     let status = resolve_task_status(&detail.task.status_id, &table.statuses)
@@ -252,6 +257,7 @@ async fn task_view(
         comment_threads: detail.comment_threads,
         project: detail.project,
         relations,
+        deliveries,
         content_trust: detail.content_trust,
         cache: None,
     })))
@@ -263,7 +269,7 @@ async fn task_list(
     workspace: Workspace,
     filters: TaskFilters,
 ) -> Result<WorkspaceReply, CliError> {
-    let mut table = pull_task_table(client, account, &workspace.id).await?;
+    let (mut table, _) = pull_task_table(client, account, &workspace.id).await?;
     let (tasks, relations) = table.list(&filters, &account.account.id);
     Ok(WorkspaceReply::TaskList(TaskListData {
         workspace,
@@ -280,7 +286,7 @@ async fn pull_task_table(
     client: &ServiceClient,
     account: &ResolvedAccount,
     workspace: &WorkspaceId,
-) -> Result<TaskTable, CliError> {
+) -> Result<(TaskTable, Vec<TaskDelivery>), CliError> {
     fn rows<T: serde::de::DeserializeOwned>(items: Vec<Value>) -> Result<Vec<T>, CliError> {
         items
             .into_iter()
@@ -309,12 +315,14 @@ async fn pull_task_table(
         labels: Vec::new(),
         relations: Vec::new(),
     };
+    let mut deliveries = Vec::new();
     for col in collections {
         match col.collection.as_str() {
             TASKS_COLLECTION => table.tasks.extend(rows(col.items)?),
             TASK_STATUSES_COLLECTION => table.statuses.extend(rows(col.items)?),
             TASK_LABELS_COLLECTION => table.labels.extend(rows(col.items)?),
             TASK_RELATIONS_COLLECTION => table.relations.extend(rows(col.items)?),
+            TASK_DELIVERIES_COLLECTION => deliveries.extend(rows(col.items)?),
             _ => {}
         }
     }
@@ -324,7 +332,7 @@ async fn pull_task_table(
     table
         .relations
         .sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
-    Ok(table)
+    Ok((table, deliveries))
 }
 
 async fn document_list(

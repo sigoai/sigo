@@ -9,6 +9,7 @@
 mod comments;
 mod completion;
 mod config;
+mod deliveries;
 mod documents;
 mod error;
 mod manager;
@@ -19,6 +20,7 @@ mod project_validation;
 mod projects;
 mod proto;
 mod relations;
+mod report_files;
 mod rpc;
 mod schema;
 mod sender;
@@ -44,9 +46,16 @@ pub use config::{
     ActiveAccountLink, ActiveAccountLinkPort, CallerAgentPort, Config, ReplicaCredentialPort,
     StoredReplicaCredential,
 };
+pub use deliveries::{
+    TASK_DELIVERIES_COLLECTION, TaskDelivery, TaskDeliveryDecision, TaskDeliveryState,
+    TaskDeliverySummary,
+};
 pub use documents::{create_workspace_document_list_item, queued_documents};
 pub use error::{ReplicaError, SyncContractMismatch};
-pub use manager::{WorkspaceReplicaManager, handlers::WorkRequest};
+pub use manager::{
+    WorkspaceReplicaManager,
+    handlers::{TaskToWork, WorkRequest},
+};
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
     ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,

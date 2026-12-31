@@ -1,9 +1,11 @@
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId, TaskStatusId};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::mutations::{OutboxEntry, TaskFilters};
 use crate::relations::{TaskRelation, TaskRelationKind};
 use crate::sort_key::{
@@ -167,7 +169,7 @@ pub fn optimistic_task_rows(
             && mutation.mutation_type != UPDATE_TASK_MUTATION
             && !matches!(
                 mutation.mutation_type.as_str(),
-                "tasks.startWork" | "tasks.endWork"
+                "tasks.startWork" | "tasks.endWork" | DELIVER_TASK_MUTATION
             )
         {
             continue;
@@ -182,6 +184,13 @@ pub fn optimistic_task_rows(
         let Some(obj) = mutation.payload.as_object() else {
             continue;
         };
+        if mutation.mutation_type == DELIVER_TASK_MUTATION {
+            let task = obj.get("taskId").and_then(Value::as_str);
+            if let Some(task) = task.and_then(|id| rows.get_mut(id)) {
+                show_delivered(task, statuses, entry.queued_at);
+            }
+            continue;
+        }
         let Some(id) = obj
             .get("id")
             .and_then(Value::as_str)
@@ -217,6 +226,20 @@ pub fn optimistic_task_rows(
     }
 
     rows.into_values().collect()
+}
+
+/// A report that waits to be sent, as the Service will write it.
+fn show_delivered(task: &mut TaskRow, statuses: &[TaskStatusRow], queued_at: i64) {
+    let last = task.delivery.map_or(0, |delivery| delivery.revision);
+    task.work = None;
+    task.delivery = Some(TaskDeliverySummary {
+        revision: last + 1,
+        state: TaskDeliveryState::Open,
+    });
+    if let Some(review) = task_status_for_role(statuses, TaskStatusRole::ReviewRequested) {
+        task.status_id = review.id.clone();
+    }
+    task.updated_at = queued_at;
 }
 
 /// The Task that a queued create will be, until the Service gives it its number.
@@ -297,6 +320,7 @@ fn create_task(
             priority,
             assignee,
             work: None,
+            delivery: None,
             due_date,
             description_markdown,
             description_source,

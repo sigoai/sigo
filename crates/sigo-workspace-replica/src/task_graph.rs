@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use sigo_types::id::{TaskId, TaskStatusId};
 
+use crate::deliveries::TaskDeliveryState;
 use crate::relations::{TaskRelationEntry, TaskRelationKind, TaskRelationRow, TaskRelationSide};
 use crate::types::{
     TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, resolve_task_status,
@@ -27,7 +28,8 @@ pub struct TaskGraph<'a> {
     tasks: HashMap<&'a TaskId, &'a TaskRow>,
     relations: HashMap<&'a TaskId, Vec<&'a TaskRelationRow>>,
     statuses: &'a [TaskStatusRow],
-    /// The status that says a result was delivered. `None` when it says something else too.
+    /// The status with which a person says that a Task without a revision is delivered. `None` when it
+    /// says something else too.
     delivered: Option<&'a TaskStatusId>,
     new_task: Option<&'a TaskStatusId>,
 }
@@ -40,9 +42,6 @@ impl<'a> TaskGraph<'a> {
         relations: &'a [TaskRelationRow],
     ) -> Self {
         let holder = |role| task_status_for_role(statuses, role).map(|status| &status.id);
-        // Delivery revisions are not on the Workspace yet, so the status for review requests stands
-        // for a delivered one. One that also means started work or requested changes says nothing.
-        // The revision replaces this (ADR-0132, part 3).
         let delivered = holder(TaskStatusRole::ReviewRequested).filter(|review| {
             holder(TaskStatusRole::WorkStarted) != Some(review)
                 && holder(TaskStatusRole::ChangesRequested) != Some(review)
@@ -66,6 +65,8 @@ impl<'a> TaskGraph<'a> {
         }
     }
 
+    /// A revision says it, whatever status the Task has. A Task without one was not delivered by an
+    /// agent, and then the status for review requests is the word of a person.
     fn delivery(&self, task: &TaskRow) -> Delivery {
         match resolve_task_status(&task.status_id, self.statuses) {
             Some(status)
@@ -76,8 +77,17 @@ impl<'a> TaskGraph<'a> {
             {
                 Delivery::Closed
             }
-            Some(status) if self.delivered == Some(&status.id) => Delivery::Delivered,
-            _ => Delivery::Open,
+            status => {
+                let is_delivered = match task.delivery {
+                    Some(delivery) => delivery.state != TaskDeliveryState::ChangesRequested,
+                    None => status.is_some_and(|it| self.delivered == Some(&it.id)),
+                };
+                if is_delivered {
+                    Delivery::Delivered
+                } else {
+                    Delivery::Open
+                }
+            }
         }
     }
 

@@ -5,16 +5,19 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use sigo_store::StoreError;
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 
 use super::helpers::{
     parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comment_threads,
-    read_task_labels, read_task_relations, read_task_statuses, read_workspace_tx,
+    read_task_deliveries, read_task_labels, read_task_relations, read_task_statuses,
+    read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use super::projects::read_projected_project_rows;
 use crate::comments::optimistic_task_comment_threads;
+use crate::deliveries::{TaskDeliveryState, optimistic_deliveries};
 use crate::model::{ReadContentError, TaskListSnapshot, TaskViewSnapshot};
-use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, TaskFilters};
+use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, ReplicaMutation, TaskFilters};
 use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
 use crate::projects::WorkspaceProject;
 use crate::relations::{TaskRelationEntry, TaskRelationRow, optimistic_relations};
@@ -23,8 +26,8 @@ use crate::task_graph::TaskGraph;
 use crate::task_list::TaskTable;
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
-    MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, TaskStatusRow, WorkspaceReplicaScope,
-    default_task_statuses, resolve_task_status,
+    MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
+    WorkspaceReplicaScope, default_task_statuses, resolve_task_status,
 };
 
 pub(super) const START_REFUSED: &str = "The Service refused this start.";
@@ -112,6 +115,41 @@ impl WorkspaceReplicaStore {
                 Ok(crate::WorkCheck::Ended(reason.into()))
             })
             .await
+    }
+
+    /// The number of the revision that waits for a review, when `mutation` is an agent that would close
+    /// its Task as completed. The Service refuses it too; this says so at once, also offline.
+    pub(crate) async fn review_in_the_way(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace: &WorkspaceId,
+        mutation: &ReplicaMutation,
+    ) -> Result<Option<u32>, StoreError> {
+        let field = |name| mutation.payload.get(name).and_then(Value::as_str);
+        let (Some(task), Some(status), Some(_), UPDATE_TASK_MUTATION) = (
+            field("id").and_then(|id| id.parse::<TaskId>().ok()),
+            field("statusId").and_then(|id| id.parse().ok()),
+            field("via"),
+            mutation.mutation_type.as_str(),
+        ) else {
+            return Ok(None);
+        };
+        let view = self
+            .read_task_view(scope, workspace, None, Some(&task))
+            .await?;
+        let waits = view.ok().and_then(|view| view.task.delivery);
+        let Some(delivery) = waits.filter(|it| it.state == TaskDeliveryState::Open) else {
+            return Ok(None);
+        };
+        let key = scope.scope_key();
+        let workspace = workspace.clone();
+        let statuses = self
+            .backend
+            .read(move |conn| read_task_statuses(conn, &key, &workspace))
+            .await?;
+        let closes = resolve_task_status(&status, &statuses)
+            .is_some_and(|it| it.category == crate::TaskStatusCategory::Completed);
+        Ok(closes.then_some(delivery.revision))
     }
 
     pub async fn read_task_list(
@@ -230,6 +268,7 @@ impl WorkspaceReplicaStore {
                                 | CHANGE_TASK_RELATIONS_MUTATION
                                 | "tasks.manualOrder"
                                 | "tasks.boardMove"
+                                | DELIVER_TASK_MUTATION
                         )
                 });
                 let tree: Option<HashMap<TaskId, TaskRow>> = if needs_tree {
@@ -336,8 +375,16 @@ impl WorkspaceReplicaStore {
                 );
                 let relations = related_tasks(&task, &statuses, &relations, find_task);
 
+                let deliveries = optimistic_deliveries(
+                    read_task_deliveries(conn, &scope_id, &workspace_id, &task.id)?,
+                    &overlay,
+                    &task.id,
+                    &account_id,
+                );
+
                 Ok(Ok(TaskViewSnapshot {
                     relations,
+                    deliveries,
                     workspace,
                     task,
                     status,

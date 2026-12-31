@@ -26,12 +26,13 @@ use sigo_service_client::{
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
-    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_LABELS_COLLECTION,
-    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView,
-    TaskFilters, TaskGraph, TaskLabel, TaskListRow, TaskProjectContext, TaskRelationEntry,
-    TaskRelations, TaskRow, TaskStatusRow, TaskTable, WorkspaceDocument, WorkspaceDocumentListItem,
-    WorkspaceProject, effective_task_project_id, matching_workspace_projects, resolve_task_status,
-    sort_workspace_projects, task_project_progress,
+    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_DELIVERIES_COLLECTION,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskDelivery, TaskFilters, TaskGraph, TaskLabel, TaskListRow,
+    TaskProjectContext, TaskRelationEntry, TaskRelations, TaskRow, TaskStatusRow, TaskTable,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject, effective_task_project_id,
+    matching_workspace_projects, resolve_task_status, sort_workspace_projects,
+    task_project_progress,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -100,6 +101,8 @@ pub struct TaskViewData {
     pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,
     pub relations: Vec<TaskRelationEntry>,
+    /// The Delivery revisions, the newest first.
+    pub deliveries: Vec<TaskDelivery>,
     pub content_trust: String,
     pub cache: Option<CacheInfo>,
 }

@@ -2,6 +2,7 @@ use crate::comments::{
     COMMENT_THREADS_COLLECTION, COMMENTS_COLLECTION, POST_COMMENT_MUTATION, TaskComment,
     TaskCommentThread, is_agent_name, validate_post_comment,
 };
+use crate::deliveries::{TASK_DELIVERIES_COLLECTION, TaskDelivery};
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
     CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
@@ -19,6 +20,7 @@ use crate::types::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
+use sigo_types::delivery::{DELIVER_TASK_MUTATION, Report};
 use sigo_types::id::{
     ProjectId, TaskCommentId, TaskId, TaskLabelId, TaskStatusId, WorkspaceId, WorkspaceMutationId,
 };
@@ -384,6 +386,20 @@ pub fn parse_replica_entity(
                 data_json: value.to_string(),
             }))
         }
+        TASK_DELIVERIES_COLLECTION => {
+            let row = TaskDelivery::deserialize(&value).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task delivery",
+                    source,
+                }
+            })?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: row.id,
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
         _ => Ok(None),
     }
 }
@@ -424,6 +440,24 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
         }
         "tasks.startWork" | "tasks.endWork" => {
             validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
+        }
+        DELIVER_TASK_MUTATION => {
+            for field in ["taskId", "environmentId", "workId"] {
+                if obj
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(ReplicaValidationError::Missing(field));
+                }
+            }
+            Report::deserialize(&mutation.payload).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task report",
+                    source,
+                }
+            })?;
+            Ok(())
         }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
         POST_COMMENT_MUTATION => validate_post_comment(obj),

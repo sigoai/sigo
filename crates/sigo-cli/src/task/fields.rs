@@ -186,7 +186,7 @@ pub(super) async fn assignee_argument(
 }
 
 /// Reads UTF-8 text of up to `max_units` UTF-16 units from a file, or from stdin for `-`.
-pub(super) fn read_text(path: &Path, max_units: usize) -> Option<String> {
+pub(crate) fn read_text(path: &Path, max_units: usize) -> Option<String> {
     // UTF-8 is at most three bytes per UTF-16 unit. Bound the read before decoding.
     let max_bytes = max_units as u64 * 3 + 1;
     let mut text = String::new();

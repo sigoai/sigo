@@ -33,11 +33,14 @@ use crate::manager::WorkspaceReplicaManager;
 use crate::mutations::{
     ReplicaMutation, ReplicaValidationError, WorkspaceSyncMetadata, parse_replica_entity,
 };
+use crate::report_files::ReportFiles;
 use crate::sender::run_workspace_outbox;
 use crate::store::WorkspaceReplicaStore;
 use crate::types::{TASKS_COLLECTION, WorkspaceReplicaScope, is_replica_collection};
 
 const WORKSPACE_ID: &str = "ws-1";
+
+mod reports;
 
 fn valid_row(collection: &str) -> Value {
     match collection {
@@ -85,6 +88,13 @@ fn valid_row(collection: &str) -> Value {
         "task_relations" => json!({
             "id": "blocked_by:task-1:task-2", "kind": "blocked_by", "taskId": "task-1",
             "relatedTaskId": "task-2", "createdBy": "acct-1", "createdAt": 1
+        }),
+        "task_deliveries" => json!({
+            "id": "work-1", "taskId": "task-1", "revision": 1, "environmentName": "Mac",
+            "agentName": "Codex", "deliveredBy": "acct-1", "deliveredByName": "Ada",
+            "deliveredAt": 1, "summary": "Done", "findings": [], "checks": [],
+            "pullRequest": null, "files": [], "source": { "kind": "no_repository" },
+            "decision": null
         }),
         other => panic!("add a valid {other} row"),
     }
@@ -443,6 +453,7 @@ async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
         sending.clone(),
         cancelled,
         Arc::new(Notify::new()),
+        ReportFiles::new(&std::env::temp_dir()),
         async || true,
     )
     .await;
@@ -659,6 +670,7 @@ async fn a_sender_after_restart_checks_the_generation_before_posting() {
         credential.clone(),
         CancellationToken::new(),
         Arc::new(Notify::new()),
+        ReportFiles::new(&std::env::temp_dir()),
         async || true,
     );
     let (result, ()) = tokio::join!(

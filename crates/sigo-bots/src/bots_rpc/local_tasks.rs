@@ -4,21 +4,20 @@
 
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
-    CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
-    ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview,
-    DeliveryReviewState, EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason,
-    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    MessageWaitReason, OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest,
-    ReviewAnswer, TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
-    TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
-    delivery_evidence::Changes as ShownChanges, local_task::Branch, open_task_decision::Decision,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, BotTerminalRef, CancelLocalTaskRequest,
+    CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand, ChecklistCheck,
+    ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview, DeliveryReviewState,
+    EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason, LentTerminalRef,
+    ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState, MessageWaitReason,
+    OpenTaskDecision, RequestDeliveryChangesRequest, ReviewAnswer, TaskAttempt, TaskAttemptFailure,
+    TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
+    checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
+    local_task::Branch, open_task_decision::Decision,
 };
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
-use sigo_types::report_command::ReportOutcome;
 
 use super::agent_requests::show_requests;
 use super::lending::{proposals_in, show_loan};
@@ -37,7 +36,6 @@ use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Find
 use crate::live_preview::{PreviewState, preview_in};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 
-const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
 /// Enough to see the result of a command on a card.
 const MAX_SHOWN_OUTPUT_CHARS: usize = 2_000;
 const MAX_OPERATION_ID_CHARS: usize = 128;
@@ -421,26 +419,6 @@ impl LocalTaskWork {
                 .collect(),
         })
     }
-}
-
-/// The outcome and the trimmed summary of a report.
-pub(crate) fn read_report(
-    request: &ReportAttemptRequest,
-) -> Result<(ReportOutcome, String), Trailer> {
-    let outcome = match request.outcome() {
-        AttemptReportOutcome::Done => ReportOutcome::Done,
-        AttemptReportOutcome::GaveUp => ReportOutcome::GaveUp,
-        AttemptReportOutcome::Unspecified => {
-            return Err(invalid_request("Say whether the work is done or given up."));
-        }
-    };
-    let summary = request.summary.trim();
-    if summary.is_empty() || summary.chars().count() > MAX_REPORT_SUMMARY_CHARS {
-        return Err(invalid_request(format!(
-            "Write a summary of 1 to {MAX_REPORT_SUMMARY_CHARS} characters."
-        )));
-    }
-    Ok((outcome, summary.to_owned()))
 }
 
 fn message_waits(

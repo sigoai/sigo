@@ -1,6 +1,7 @@
 use crate::comments::{
     TaskComment, TaskCommentThread, TaskCommentThreadResolution, TaskCommentThreadView,
 };
+use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
@@ -187,6 +188,12 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
                 TaskAssignee::Bot { bot_id } => Target::BotId(bot_id.to_string()),
             }),
         }),
+        delivery: task.delivery.map(|delivery| {
+            sigo_protocol::workspaces::v1::TaskDeliverySummaryEntry {
+                revision: i64::from(delivery.revision),
+                state: delivery.state.as_str().to_owned(),
+            }
+        }),
         work: task
             .work
             .as_ref()
@@ -249,6 +256,12 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
             }),
             None => None,
         },
+        delivery: entry.delivery.and_then(|delivery| {
+            Some(TaskDeliverySummary {
+                revision: delivery.revision.try_into().ok()?,
+                state: TaskDeliveryState::parse(&delivery.state)?,
+            })
+        }),
         work: entry
             .work
             .map(|work| -> Result<_, IdError> {
@@ -750,6 +763,7 @@ pub(crate) fn unsent_change_to_proto(change: &UnsentChange) -> UnsentChangeEntry
         mutation_type: change.mutation.mutation_type.clone(),
         payload_json: change.mutation.payload.to_string(),
         queued_at: change.queued_at,
+        refusal: change.refusal.clone(),
         state: change.state.into(),
         recovery_generation: change.recovery_generation,
     }

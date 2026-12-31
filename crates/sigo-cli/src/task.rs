@@ -9,8 +9,8 @@ use serde_json::{Map, Value, json};
 use sigo_workspace_replica::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION, CacheInfo,
     ChangeTaskRelations, POST_COMMENT_MUTATION, TaskAssignee, TaskComment, TaskCommentThreadView,
-    TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide, TaskRow,
-    TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label, parse_task_identifier,
+    TaskDelivery, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide,
+    TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label, parse_task_identifier,
     resolve_task_status,
 };
 use uuid::Uuid;
@@ -18,6 +18,7 @@ use uuid::Uuid;
 mod attachments;
 mod batch;
 mod comments;
+mod delivery;
 mod fields;
 mod next;
 mod record;
@@ -25,8 +26,10 @@ mod relations;
 mod start;
 mod write;
 
-use attachments::{read_comment_files, upload_comment_files};
+use attachments::upload_comment_files;
+pub(crate) use attachments::{content_type, read_attached_files};
 use comments::{comment_thread_text, find_comment_thread};
+pub(crate) use fields::read_text;
 use fields::{
     assignee_argument, completed_status, needs_task_list, normalized_filter, read_comment_body,
     read_task_list, resolve_assignee, resolve_task_fields, unknown_label,
@@ -190,6 +193,7 @@ struct TaskViewRecord<'a> {
     task: TaskRecord<'a, TaskRow>,
     status: &'a Option<TaskStatusRow>,
     comment_threads: &'a [TaskCommentThreadView],
+    deliveries: &'a [TaskDelivery],
     project: &'a Option<TaskProjectContext>,
     content_trust: &'a str,
     cache: &'a Option<CacheInfo>,
@@ -651,6 +655,7 @@ pub async fn run_view(
         sections.push(format!("\n{desc}\n"));
     }
 
+    sections.extend(delivery::result_text(&result.deliveries));
     if !result.comment_threads.is_empty() {
         sections.push("Comments".to_owned());
         sections.extend(result.comment_threads.iter().map(comment_thread_text));
@@ -664,6 +669,7 @@ pub async fn run_view(
             task,
             status: &result.status,
             comment_threads: &result.comment_threads,
+            deliveries: &result.deliveries,
             project: &result.project,
             content_trust: &result.content_trust,
             cache: &result.cache,
@@ -913,7 +919,7 @@ pub async fn run_comment(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let body = read_comment_body(&opts)?;
-    let files = read_comment_files(&opts.attach)?;
+    let files = read_attached_files(&opts.attach, "sigo task comment --help")?;
     let state_dir = cli_state_dir();
     let viewed = read_task_reference(
         &state_dir,

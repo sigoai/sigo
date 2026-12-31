@@ -2179,6 +2179,7 @@ fn a_proposal_wakes_the_owner_conversation_and_delivers_only_the_pr_link() {
                 token: agent.report_token().await,
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Private notes https://github.com.evil.example/a/b/pull/9 https://github.com/o/r/pull/5?token=secret [Fix login](https://github.com/o/r/pull/42).".to_owned(),
+                details: None,
             };
             tasks
                 .report_attempt(&report, sigo_rpc::RpcCallOptions::default())

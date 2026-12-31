@@ -1,5 +1,6 @@
 //! RPC handler implementations over the Workspace replica manager.
 
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 use sigo_types::id::{
     AccountId, DocumentId, EnvironmentId, TaskId, WorkspaceId, WorkspaceMutationId,
 };
@@ -12,6 +13,7 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 
 use crate::comments::{POST_COMMENT_MUTATION, TASK_COMMENT_LENGTH_RULE};
+use crate::deliveries::{TaskDelivery, TaskDeliveryDecision};
 use crate::error::ReplicaError;
 use crate::manager::sessions::AskService;
 use crate::manager::{MUTATION_WAIT_MS, WorkspaceReplicaManager, map_read_content_error};
@@ -47,6 +49,15 @@ pub struct WorkRequest<'a> {
     pub environment: &'a EnvironmentId,
     /// End the work that another agent has here first.
     pub take_over: bool,
+}
+
+/// A Task that the agent may take.
+#[derive(Debug)]
+pub struct TaskToWork {
+    pub task: crate::TaskRow,
+    pub recovery_generation: i64,
+    /// The newest result, when its reviewer sent it back.
+    pub sent_back: Option<TaskDelivery>,
 }
 
 impl WorkspaceReplicaManager {
@@ -137,7 +148,7 @@ impl WorkspaceReplicaManager {
         &self,
         token: &str,
         request: WorkRequest<'_>,
-    ) -> Result<(crate::TaskRow, i64), sigo_types::error::DomainError> {
+    ) -> Result<TaskToWork, sigo_types::error::DomainError> {
         use sigo_types::error::{DomainError, ErrorKind, codes};
         let WorkRequest {
             service,
@@ -258,7 +269,17 @@ impl WorkspaceReplicaManager {
         if store.generation(&credential.scope, workspace).await.ok() != Some(generation) {
             return Err(ReplicaError::unavailable_workspace().into());
         }
-        Ok((view.task, generation))
+        let sent_back = view.deliveries.into_iter().next().filter(|delivery| {
+            matches!(
+                delivery.decision,
+                Some(TaskDeliveryDecision::ChangesRequested { .. })
+            )
+        });
+        Ok(TaskToWork {
+            task: view.task,
+            recovery_generation: generation,
+            sent_back,
+        })
     }
 
     /// The Runtime hands off public work mutations only. A replay after a lost
@@ -276,7 +297,7 @@ impl WorkspaceReplicaManager {
             .map_err(|_| ReplicaError::usage("Invalid Task work mutation."))?;
         if !matches!(
             mutation.mutation_type.as_str(),
-            "tasks.startWork" | "tasks.endWork"
+            "tasks.startWork" | "tasks.endWork" | DELIVER_TASK_MUTATION
         ) {
             return Err(ReplicaError::usage("Expected a Task work mutation."));
         }
@@ -566,7 +587,7 @@ impl WorkspaceReplicaManager {
         let mutation_id = mutation.mutation_id.clone();
         if matches!(
             mutation.mutation_type.as_str(),
-            "tasks.startWork" | "tasks.endWork"
+            "tasks.startWork" | "tasks.endWork" | DELIVER_TASK_MUTATION
         ) {
             return Err(ReplicaError::usage(
                 "Start work from the agent terminal and end it with its report command.",
@@ -586,6 +607,15 @@ impl WorkspaceReplicaManager {
 
         if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
             return Err(mismatch.into());
+        }
+        let review = store
+            .review_in_the_way(&credential.scope, &workspace_id, &mutation)
+            .await
+            .map_err(|err| ReplicaError::failed(err.to_string()))?;
+        if let Some(revision) = review {
+            return Err(ReplicaError::usage(format!(
+                "r{revision} of this Task waits for a review. A person accepts it on the page of the Task."
+            )));
         }
         // A submitted write survives RPC cancellation. Keep its scope and wake the
         // sender in the same tracked task, even if the caller no longer awaits its reply.

@@ -110,6 +110,22 @@ struct CallingAgent {
     terminal: Option<AgentTerminal>,
 }
 
+/// What the reviewer asked for, for the agent that goes on.
+fn requested_changes(
+    delivery: sigo_workspace_replica::TaskDelivery,
+) -> Option<sigo_protocol::workspaces::v1::RequestedChangesEntry> {
+    let sigo_workspace_replica::TaskDeliveryDecision::ChangesRequested { name, feedback, .. } =
+        delivery.decision?
+    else {
+        return None;
+    };
+    Some(sigo_protocol::workspaces::v1::RequestedChangesEntry {
+        revision: i64::from(delivery.revision),
+        by_name: name,
+        feedback,
+    })
+}
+
 impl WorkspaceTasks {
     /// Finds the agent behind `peer`. `says` is how it names itself, which counts only where Sigo
     /// does not see an agent.
@@ -253,7 +269,11 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
         }
         let workspace = request.workspace_id.parse().map_err(|_| invalid())?;
         let task = request.task_id.parse().map_err(|_| invalid())?;
-        let (row, recovery_generation) = self
+        let sigo_workspace_replica::TaskToWork {
+            task: row,
+            recovery_generation,
+            sent_back,
+        } = self
             .replica
             .work_task(
                 &credential.token,
@@ -322,6 +342,8 @@ impl sigo_protocol::workspaces::v1::WorkspaceTaskService<crate::rpc_auth::Daemon
             title: started.title,
             description: started.description,
             report_token: started.report_token,
+            checklist: started.checklist,
+            changes: sent_back.and_then(requested_changes),
         })
     }
 }

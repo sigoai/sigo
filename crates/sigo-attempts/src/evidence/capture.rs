@@ -7,7 +7,8 @@ use std::time::Duration;
 use sigo_types::report_command::ReportOutcome;
 use uuid::Uuid;
 
-use super::{Changes, Commands, Evidence};
+use super::publish::StoredFiles;
+use super::{Changes, Commands, Evidence, Handed};
 use crate::SupervisorProfile;
 use crate::attempts::{Attempts, AttemptsError, Reporting, WorkspaceStart, WorkspaceStarted};
 use crate::terminals::{AttemptTerminalsPort, BotsTerminal};
@@ -26,6 +27,35 @@ pub struct EvidenceCapture {
     pub state_dir: PathBuf,
     pub terminals: Option<Arc<dyn AttemptTerminalsPort>>,
     pub workspace_work: Option<Arc<dyn crate::WorkspaceWorkObserver>>,
+}
+
+/// A report that Sigo has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reported {
+    /// The result goes to a Workspace, now or when the computer is online.
+    pub workspace: bool,
+}
+
+/// What a finished report has to hold, which only a Workspace Task asks for.
+fn check_handed(
+    reporting: &Reporting,
+    handed: Option<Handed>,
+) -> Result<Option<Handed>, AttemptsError> {
+    let Some(checklist) = &reporting.checklist else {
+        return match handed {
+            Some(_) => Err(AttemptsError::ReportTakesSummaryOnly),
+            None => Ok(None),
+        };
+    };
+    let items: Vec<&str> = checklist.iter().map(String::as_str).collect();
+    let Handed { claims, files } = handed.unwrap_or_default();
+    let claims = claims
+        .checked(&items)
+        .map_err(AttemptsError::ReportRefused)?;
+    Ok(Some(Handed {
+        claims: super::publish::without_tokens(claims),
+        files,
+    }))
 }
 
 impl EvidenceCapture {
@@ -55,9 +85,10 @@ impl EvidenceCapture {
         token: String,
         outcome: ReportOutcome,
         summary: String,
-    ) -> Result<(), AttemptsError> {
+        handed: Option<Handed>,
+    ) -> Result<Reported, AttemptsError> {
         let reporting = self.attempts.reporting(&token).await?;
-        if reporting.workspace
+        if reporting.checklist.is_some()
             && let Some(observer) = &self.workspace_work
         {
             self.attempts
@@ -72,12 +103,43 @@ impl EvidenceCapture {
                 .await?
                 .map_or_else(String::new, |bot| bot.name),
         };
-        let _held = self.attempts.hold_for_report(&reporting.attempt);
-        let evidence = match outcome {
-            ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
+        // Before anything is captured or ends: the agent corrects its report and sends it again.
+        let handed = match outcome {
+            ReportOutcome::Done => check_handed(&reporting, handed)?,
             ReportOutcome::GaveUp => None,
         };
-        self.attempts.report(&token, summary, evidence).await
+        let _held = self.attempts.hold_for_report(&reporting.attempt);
+        let mut files = None;
+        let evidence = match outcome {
+            ReportOutcome::Done => {
+                let mut evidence = self.capture(&reporting, bot_name, summary.clone()).await;
+                if let Some(Handed {
+                    claims,
+                    files: contents,
+                }) = handed
+                {
+                    let stored = StoredFiles::write(&self.state_dir, contents).await?;
+                    let published = super::publish::report(
+                        &evidence.summary,
+                        claims,
+                        stored.files.clone(),
+                        &evidence.changes,
+                        reporting.directory.as_deref(),
+                    );
+                    evidence.published = Some(published.await?);
+                    files = Some(stored);
+                }
+                Some(evidence)
+            }
+            ReportOutcome::GaveUp => None,
+        };
+        self.attempts.report(&token, summary, evidence).await?;
+        if let Some(files) = files {
+            files.keep();
+        }
+        Ok(Reported {
+            workspace: reporting.checklist.is_some(),
+        })
     }
 
     async fn capture(&self, reporting: &Reporting, bot_name: String, summary: String) -> Evidence {
@@ -103,6 +165,7 @@ impl EvidenceCapture {
             commands,
             checks: Vec::new(),
             conclusion: String::new(),
+            published: None,
         }
     }
 

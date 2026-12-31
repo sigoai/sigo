@@ -121,6 +121,14 @@ pub(super) async fn call_daemon_replica(
                     .transpose()
                     .map_err(|err| invalid_replica_id(&err))?,
                 relations: relations(resp.relations).map_err(|err| invalid_replica_id(&err))?,
+                deliveries: resp
+                    .deliveries_json
+                    .iter()
+                    .map(|row| serde_json::from_str(row))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| {
+                        LocalClientError::Rpc("unreadable Delivery revision".to_owned())
+                    })?,
                 content_trust: if resp.content_trust.is_empty() {
                     "untrusted".to_owned()
                 } else {

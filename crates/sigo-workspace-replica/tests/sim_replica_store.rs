@@ -445,6 +445,7 @@ impl Model {
                                 .and_then(TaskPriority::parse)
                                 .unwrap_or(TaskPriority::None),
                             work: None,
+                            delivery: None,
                             assignee: obj
                                 .get("assignee")
                                 .and_then(|value| serde_json::from_value(value.clone()).unwrap()),

@@ -147,6 +147,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         self.state_publisher.publish_now().await;
         Ok(sigo_protocol::runtime::v1::StartWorkspaceTaskResponse {
             title: started.requirements.title.as_str().to_owned(),
+            checklist: started.requirements.description.items(),
             description: started.requirements.description.as_str().to_owned(),
             report_token: started.token,
         })

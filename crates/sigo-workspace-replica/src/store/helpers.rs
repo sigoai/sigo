@@ -1,6 +1,7 @@
 use crate::comments::{
     TaskComment, TaskCommentThread, TaskCommentThreadView, group_task_comment_threads,
 };
+use crate::deliveries::TaskDelivery;
 use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
 use crate::relations::TaskRelationRow;
 use crate::store::invalid_data;
@@ -209,6 +210,29 @@ pub(super) fn read_task_relations(
         .collect::<Result<_, StoreError>>()?;
     relations.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     Ok(relations)
+}
+
+pub(super) fn read_task_deliveries(
+    conn: &Connection,
+    scope_id: &WorkspaceScopeKey,
+    workspace_id: &WorkspaceId,
+    task: &TaskId,
+) -> Result<Vec<TaskDelivery>, StoreError> {
+    // The literal lets SQLite use `replica_deliveries_by_task`.
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = 'task_deliveries'
+           AND json_extract(data, '$.taskId') = ?3",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id.as_str(), task.as_str()],
+        |row| row.get::<_, String>(0),
+    )?;
+    rows.map(|raw| {
+        serde_json::from_str(&raw?)
+            .map_err(|err| invalid_data(format!("invalid task delivery: {err}")))
+    })
+    .collect()
 }
 
 pub(super) fn read_task_statuses(

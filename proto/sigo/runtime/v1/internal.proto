@@ -67,6 +67,8 @@ message StartWorkspaceTaskResponse {
   string title = 1;
   string description = 2;
   string report_token = 3;
+  // The items that the report has to answer.
+  repeated string checklist = 4;
 }
 
 // Only the public start and end payloads cross back to the Host.

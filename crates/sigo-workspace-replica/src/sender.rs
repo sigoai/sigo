@@ -8,11 +8,13 @@ use tokio::time::Instant;
 
 use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceMutateInput};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
+use crate::report_files::ReportFiles;
 use crate::store::WorkspaceReplicaStore;
 use crate::sync::ReplicaCredential;
 
@@ -74,6 +76,7 @@ pub(crate) async fn run_workspace_outbox<F>(
     credential: ReplicaCredential,
     cancel: CancellationToken,
     wake: Arc<Notify>,
+    files: ReportFiles,
     can_send: F,
 ) -> Result<(), SyncContractMismatch>
 where
@@ -82,7 +85,7 @@ where
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
         return Ok(());
     };
-    let Ok(client) = ServiceClient::with_timeout(origin, MUTATE_REQUEST_TIMEOUT) else {
+    let Ok(client) = ServiceClient::with_timeout(origin.clone(), MUTATE_REQUEST_TIMEOUT) else {
         return Ok(());
     };
 
@@ -151,6 +154,23 @@ where
             _ => continue,
         }
 
+        // The files come first, so that no revision ever names one that is not there.
+        let uploaded = tokio::select! {
+            uploaded = files.upload(&origin, credential.bearer.expose_secret(), entry) => uploaded,
+            () = cancel.cancelled() => return Ok(()),
+        };
+        match uploaded {
+            Ok(()) => {}
+            Err(None) => continue,
+            Err(Some(refused)) => {
+                let _ = store
+                    .finish_mutation(&credential.scope, entry, refused)
+                    .await;
+                retries.remove(&entry.workspace_id);
+                continue;
+            }
+        }
+
         let input = WorkspaceMutateInput {
             mutation_id: entry.mutation.mutation_id.clone(),
             mutation_type: entry.mutation.mutation_type.clone(),
@@ -174,7 +194,7 @@ where
                     continue;
                 }
                 if !cancel.is_cancelled() {
-                    let _ = store
+                    let confirmed = store
                         .finish_mutation(
                             &credential.scope,
                             entry,
@@ -184,6 +204,9 @@ where
                             },
                         )
                         .await;
+                    if confirmed.is_ok() {
+                        files.forget(entry).await;
+                    }
                 }
                 retries.remove(&entry.workspace_id);
             }
@@ -193,6 +216,12 @@ where
                 }
                 if let ServiceError::SyncContractMismatch { required_version } = err {
                     return Err(SyncContractMismatch { required_version });
+                }
+                // A report waits for the person to sign in again. Nobody can write it a second time.
+                if matches!(err, ServiceError::Unauthorized)
+                    && entry.mutation.mutation_type == DELIVER_TASK_MUTATION
+                {
+                    continue;
                 }
                 if let Some(rejected) = classify_rejection(&err) {
                     let _ = store

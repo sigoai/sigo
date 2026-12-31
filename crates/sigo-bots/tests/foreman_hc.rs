@@ -222,6 +222,7 @@ impl Office {
             token: agent.report_token().await,
             outcome: outcome.into(),
             summary: summary.to_owned(),
+            details: None,
         };
         let reported = self.tasks.report_attempt(&request, options()).await;
         reported.unwrap();

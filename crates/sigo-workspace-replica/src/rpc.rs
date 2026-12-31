@@ -227,6 +227,11 @@ where
                 .into_iter()
                 .map(task_relation_to_proto)
                 .collect(),
+            deliveries_json: snapshot
+                .deliveries
+                .iter()
+                .filter_map(|delivery| serde_json::to_string(delivery).ok())
+                .collect(),
             content_trust: snapshot.content_trust,
             cache: Some(cache_to_proto(snapshot.cache)),
         })

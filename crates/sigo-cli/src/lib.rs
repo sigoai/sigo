@@ -33,6 +33,7 @@ pub mod open_place;
 pub mod output;
 pub mod project;
 pub mod remote_computer;
+mod report_file;
 pub mod status;
 pub mod table;
 pub mod task;

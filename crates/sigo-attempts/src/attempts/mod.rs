@@ -104,6 +104,11 @@ pub enum AttemptsError {
     /// An agent of the same person has the Task on this computer.
     #[error("This Task is already being worked on this computer.")]
     AlreadyWorked,
+    /// The report cannot stand as it is. Its token still works.
+    #[error(transparent)]
+    ReportRefused(sigo_types::delivery::ReportRefused),
+    #[error("This Task takes only a summary. Leave out --from.")]
+    ReportTakesSummaryOnly,
     #[error("Sigo does not know this token.")]
     ReportUnknown,
     /// The place that keeps the Task refused.
@@ -158,6 +163,9 @@ impl IntoDomainError for AttemptsError {
             Self::Store(error) => return error.into_domain_error(),
             Self::AlreadyReported | Self::ReportTooLate | Self::ReportTakenOver => {
                 (ErrorKind::FailedPrecondition, codes::ATTEMPT_REPORT_CLOSED)
+            }
+            Self::ReportRefused(_) | Self::ReportTakesSummaryOnly => {
+                (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
             Self::ReportUnknown => (ErrorKind::NotFound, codes::ATTEMPT_REPORT_UNKNOWN),
             Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),

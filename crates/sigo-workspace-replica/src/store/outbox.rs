@@ -4,6 +4,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_CONTRACT_VERSION, Workspace};
 use sigo_store::StoreError;
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 use sigo_types::id::{ReceiptId, WorkspaceId, WorkspaceMutationId};
 
 use super::helpers::read_workspace_tx;
@@ -124,6 +125,10 @@ impl WorkspaceReplicaStore {
             })
             .await
     }
+    pub(crate) async fn reports(&self) -> Result<Vec<OutboxEntry>, StoreError> {
+        self.backend.read(read_reports).await
+    }
+
     pub async fn next_mutation(
         &self,
         scope: &WorkspaceReplicaScope,
@@ -436,6 +441,22 @@ pub(super) fn read_mutation_overlay(
     Ok(out)
 }
 
+/// Every report that is still here, also a refused one, with the files that it names.
+pub(super) fn read_reports(conn: &Connection) -> Result<Vec<OutboxEntry>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT workspace_id, mutation, queued_at, first_attempt_at, ack_seq, result, error_code, finished_at, recovery_generation
+         FROM replica_outbox WHERE json_extract(mutation, '$.type') = ?1",
+    )?;
+    let mut rows = stmt.query([DELIVER_TASK_MUTATION])?;
+    let mut reports = Vec::new();
+    while let Some(row) = rows.next()? {
+        reports.push(parse_outbox_row(row)?);
+    }
+    Ok(reports)
+}
+
+/// Ends a write. A refused report is kept for its person, who finds it with `sigo workspace unsent`:
+/// the agent that wrote it is gone.
 pub(super) fn finish_mutation_tx(
     conn: &Connection,
     scope_id: &WorkspaceScopeKey,
@@ -464,7 +485,8 @@ pub(super) fn finish_mutation_tx(
     };
     conn.execute(
         "UPDATE replica_outbox
-         SET finished_at = ?1, ack_seq = ?2, result = ?3, error_code = ?4
+         SET finished_at = ?1, ack_seq = ?2, result = ?3, error_code = ?4,
+             archived = max(archived, ?4 IS NOT NULL AND json_extract(mutation, '$.type') = ?8)
          WHERE scope_id = ?5 AND workspace_id = ?6 AND mutation_id = ?7 AND finished_at IS NULL",
         params![
             now_ms,
@@ -473,7 +495,8 @@ pub(super) fn finish_mutation_tx(
             error_code,
             scope_id,
             workspace_id.as_str(),
-            mutation_id.as_str()
+            mutation_id.as_str(),
+            DELIVER_TASK_MUTATION
         ],
     )?;
     Ok(())
