@@ -386,6 +386,8 @@ pub struct PaneWordsVm {
     pub pane_id: JsId<PaneId>,
     /// What the person last asked the agent.
     pub asked: Option<String>,
+    /// The branch the agent works on now, or the name of its checkout when that is on none.
+    pub branch: Option<String>,
     /// The last line that a program without an agent wrote.
     pub last_line: Option<String>,
 }
@@ -395,6 +397,7 @@ impl From<sigo_shell_client::PaneWords> for PaneWordsVm {
         Self {
             pane_id: words.pane_id.into(),
             asked: words.asked,
+            branch: words.branch,
             last_line: words.last_line,
         }
     }

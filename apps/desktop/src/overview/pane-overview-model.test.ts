@@ -55,7 +55,7 @@ test("a card goes by the name a person gave, a prompt by its folder, a file by i
 
 test("the second line says the state, the time and a branch that tells something", () => {
   expect(cards().map(({ meta }) => meta)).toEqual([
-    "Needs you · 12m · Open now · fix/relay",
+    "Needs you · 12m · fix/relay · Open now",
     "With SIGO-13 wrap-up",
     "With SIGO-13 wrap-up",
     // main says nothing.
@@ -65,13 +65,19 @@ test("the second line says the state, the time and a branch that tells something
   ]);
 });
 
-test("a branch is not said again beside the first pane of the tab, unless the search found it", () => {
+test("two agents of a tab both say their branch", () => {
   const panes = [
     makeAgent("p1", "t1", "One", "Idle", { branch: "fix/relay" }),
     makeAgent("p2", "t1", "Two", "Idle", { branch: "fix/relay" }),
   ];
-  expect(card("p2", "", {}, { panes }).meta).toBe("Idle · 12m");
-  expect(card("p2", "relay", {}, { panes }).meta).toBe("Idle · 12m · fix/relay");
+  expect(card("p2", "", {}, { panes }).meta).toBe("Idle \u00b7 12m \u00b7 fix/relay");
+});
+
+test("an agent that went to a worktree has the branch of it, and the search finds that one", () => {
+  const words = { p4: { branch: "feat/pane-overview" }, p5: { branch: "main" } };
+  expect(card("p4", "", words).meta).toBe("Done \u00b7 1h \u00b7 feat/pane-overview");
+  expect(card("p5", "", words).meta).toBe("Idle \u00b7 2h");
+  expect(cards("pane-over", words).map(({ paneId }) => paneId)).toEqual(["p4"]);
 });
 
 test("an agent shows its question, else what the person asked it, else what it said", () => {
@@ -94,6 +100,14 @@ test("an agent shows its question, else what the person asked it, else what it s
     text: "hmr update /src/reply.tsx",
   });
   expect(card("p6", "", words).words).toBe(null);
+});
+
+test("what the person asked is not said again under the title that says it", () => {
+  const words = { p4: { asked: "Audit terminal shortcuts" } };
+  expect(card("p4", "", words).words).toEqual({
+    kind: "said",
+    text: "All 64 shortcuts are checked.",
+  });
 });
 
 test("an offline computer keeps the last words and says no state", () => {

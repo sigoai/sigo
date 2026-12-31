@@ -2,14 +2,14 @@
 
 use crate::ChatTerminal;
 use sigo_protocol::chat::v1::{
-    ChatService, ChatServiceAnswerRequest, ChatServiceAnswerResponse, ChatServicePressRequest,
-    ChatServicePressResponse, ChatServicePutImageRequest, ChatServicePutImageResponse,
+    ChatAgentWork, ChatService, ChatServiceAnswerRequest, ChatServiceAnswerResponse,
+    ChatServicePressRequest, ChatServicePressResponse, ChatServicePutImageRequest,
+    ChatServicePutImageResponse, ChatServiceReadAgentWorkRequest, ChatServiceReadAgentWorkResponse,
     ChatServiceReadChoicesRequest, ChatServiceReadChoicesResponse, ChatServiceReadCommandsRequest,
     ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
-    ChatServiceReadLastAskedRequest, ChatServiceReadLastAskedResponse, ChatServiceReadOlderRequest,
-    ChatServiceReadOlderResponse, ChatServiceSendRequest, ChatServiceSendResponse,
-    ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest, ChatServiceStopResponse,
-    ChatServiceWatchRequest, ChatServiceWatchResponse,
+    ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
+    ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest,
+    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
 };
 use sigo_protocol::conversations::v1::{
     ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
@@ -145,11 +145,11 @@ where
         })
     }
 
-    async fn read_last_asked(
+    async fn read_agent_work(
         &self,
         _caller: A::WorkbenchCtx,
-        request: ChatServiceReadLastAskedRequest,
-    ) -> Result<ChatServiceReadLastAskedResponse, Trailer> {
+        request: ChatServiceReadAgentWorkRequest,
+    ) -> Result<ChatServiceReadAgentWorkResponse, Trailer> {
         if request.terminals.len() > MOST_AGENTS {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
@@ -162,9 +162,15 @@ where
             .into_iter()
             .map(|one| terminal(Some(one)))
             .collect::<Result<_, _>>()?;
-        let asked = self.host.last_asked(terminals).await;
-        Ok(ChatServiceReadLastAskedResponse {
-            asked: asked.into_iter().map(Option::unwrap_or_default).collect(),
+        let agents = self.host.agent_work(terminals).await;
+        Ok(ChatServiceReadAgentWorkResponse {
+            agents: agents
+                .into_iter()
+                .map(|work| ChatAgentWork {
+                    asked: work.asked.unwrap_or_default(),
+                    branch: work.branch.unwrap_or_default(),
+                })
+                .collect(),
         })
     }
 

@@ -17,6 +17,8 @@ pub struct PaneWords {
     pub pane_id: PaneId,
     /// What the person last asked the agent.
     pub asked: Option<String>,
+    /// The branch the agent works on now, or the name of its checkout when that is on none.
+    pub branch: Option<String>,
     /// The last line that a program without an agent wrote.
     pub last_line: Option<String>,
 }
@@ -41,31 +43,34 @@ pub async fn read_pane_words(
             .collect(),
     };
     let (of_agents, of_others) = (of(&agents), of(&others));
-    let (asked, lines) = tokio::join!(
-        env.last_asked(&of_agents),
+    let (work, lines) = tokio::join!(
+        env.agent_work(&of_agents),
         env.last_lines(&of_others, LINES)
     );
-    let asked = asked.unwrap_or_else(|err| {
-        tracing::debug!(%err, "cannot read what the agents were asked last");
+    let work = work.unwrap_or_else(|err| {
+        tracing::debug!(%err, "cannot read what the agents work on");
         Vec::new()
     });
     let lines = lines.unwrap_or_else(|err| {
         tracing::debug!(%err, "cannot read the last lines of the terminals");
         Vec::new()
     });
-    let asked = agents.iter().zip(asked).map(|(pane, asked)| PaneWords {
+    let work = agents.iter().zip(work).map(|(pane, work)| PaneWords {
         pane_id: pane.pane_id.clone(),
-        asked: Some(asked).filter(|asked| !asked.is_empty()),
+        asked: Some(work.asked).filter(|asked| !asked.is_empty()),
+        branch: Some(work.branch).filter(|branch| !branch.is_empty()),
         last_line: None,
     });
     let lines = others.iter().zip(lines).map(|(pane, screen)| PaneWords {
         pane_id: pane.pane_id.clone(),
         asked: None,
+        branch: None,
         last_line: last_output(&screen, pane.rest),
     });
-    asked
-        .chain(lines)
-        .filter(|words| words.asked.is_some() || words.last_line.is_some())
+    work.chain(lines)
+        .filter(|words| {
+            words.asked.is_some() || words.branch.is_some() || words.last_line.is_some()
+        })
         .collect()
 }
 
@@ -152,6 +157,18 @@ mod tests {
                 said("shell", "output of shell"),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn an_agent_has_the_branch_it_works_on() {
+        let connected = FakeHost::connect("env-1").await;
+        let overview = PaneOverviewSlice {
+            panes: vec![pane("agent", true, PaneRest::Busy)],
+            ..PaneOverviewSlice::default()
+        };
+        let environment = EnvironmentId::from_static("env-1");
+        let words = read_pane_words(&connected.client, &environment, &overview).await;
+        assert_eq!(words.first().unwrap().branch.as_deref(), Some("fix/agent"));
     }
 
     #[tokio::test]

@@ -1,8 +1,8 @@
-//! What was said in a terminal last, for a list of panes (design decision 0261).
+//! What an agent works on and what a terminal printed last, for a list of panes (design decision 0261).
 
 use prost::Message as _;
 use sigo_protocol::chat::v1::{
-    ChatServiceReadLastAskedRequest, ChatServiceReadLastAskedResponse, chat_service,
+    ChatAgentWork, ChatServiceReadAgentWorkRequest, ChatServiceReadAgentWorkResponse, chat_service,
 };
 use sigo_protocol::terminals::v1::{
     ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse, TerminalRef,
@@ -14,7 +14,7 @@ use crate::EnvironmentClient;
 use crate::error::{CallError, EnvironmentClientError};
 
 /// The most that the Host daemon answers for in one call.
-const ASKED_AT_ONCE: usize = 64;
+const AGENTS_AT_ONCE: usize = 64;
 const SCREENS_AT_ONCE: usize = 16;
 
 /// Terminals of one Computer.
@@ -40,30 +40,30 @@ impl TerminalsOf {
 }
 
 impl EnvironmentClient {
-    /// What the person last asked the agent of each terminal, in the same order; empty when there is nothing to say.
-    pub async fn last_asked(
+    /// What the agent of each terminal works on and where, in the same order; empty when there is nothing to say.
+    pub async fn agent_work(
         &self,
         of: &TerminalsOf,
-    ) -> Result<Vec<String>, EnvironmentClientError> {
-        let mut asked = Vec::with_capacity(of.terminals.len());
-        for terminals in of.batches(ASKED_AT_ONCE) {
+    ) -> Result<Vec<ChatAgentWork>, EnvironmentClientError> {
+        let mut agents = Vec::with_capacity(of.terminals.len());
+        for terminals in of.batches(AGENTS_AT_ONCE) {
             let count = terminals.len();
-            let request = ChatServiceReadLastAskedRequest { terminals }.encode_to_vec();
+            let request = ChatServiceReadAgentWorkRequest { terminals }.encode_to_vec();
             let raw = self
-                .unary_rpc_bytes(chat_service::methods::READ_LAST_ASKED, request, true)
+                .unary_rpc_bytes(chat_service::methods::READ_AGENT_WORK, request, true)
                 .await?;
-            let answer = ChatServiceReadLastAskedResponse::decode(raw.as_slice())
+            let answer = ChatServiceReadAgentWorkResponse::decode(raw.as_slice())
                 .map_err(CallError::invalid_decode)?;
             // The order is all that says which answer is whose.
-            if answer.asked.len() != count {
+            if answer.agents.len() != count {
                 return Err(CallError::invalid_response(
                     "The Host daemon did not answer for every terminal.",
                 )
                 .into());
             }
-            asked.extend(answer.asked);
+            agents.extend(answer.agents);
         }
-        Ok(asked)
+        Ok(agents)
     }
 
     /// The last `lines` lines on the screen of each terminal, in the same order; empty when it cannot be read.

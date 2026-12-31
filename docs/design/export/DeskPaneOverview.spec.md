@@ -3,7 +3,7 @@
 # Desktop · All panes of a Space (DeskPaneOverview)
 
 - Source: [DeskPaneOverview.dc.html](../DeskPaneOverview.dc.html)
-- Source hash: `sha256:55141991f98bcd65`
+- Source hash: `sha256:bbd7af99ae1f3abc`
 - Page title: Desktop · All panes of a Space
 - Group: Desktop / Web
 - Preview size: 1440 × 900

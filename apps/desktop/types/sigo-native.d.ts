@@ -2103,6 +2103,8 @@ export interface PaneWordsVm {
   paneId: string;
   /** What the person last asked the agent. */
   asked?: string | null;
+  /** The branch the agent works on now, or the name of its checkout when that is on none. */
+  branch?: string | null;
   /** The last line that a program without an agent wrote. */
   lastLine?: string | null;
 }

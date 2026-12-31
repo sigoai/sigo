@@ -2,6 +2,7 @@
 //! (ADR-0102, ADR-0082 sections 1 and 3).
 
 mod adapter;
+mod agent_work;
 mod agy;
 mod attempt_rpc;
 mod chat;
@@ -15,7 +16,6 @@ mod fold;
 mod hooks;
 mod images;
 mod keys;
-mod last_asked;
 mod lending;
 mod limits;
 mod lists;

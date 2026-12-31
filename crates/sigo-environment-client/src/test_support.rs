@@ -333,20 +333,24 @@ impl EnvironmentConnectionPort for FakeHost {
                     .encode_to_vec())
                 }
                 // The agent `quiet` was asked nothing yet, and the Host `older` does not know the call.
-                sigo_protocol::chat::v1::chat_service::methods::READ_LAST_ASKED
+                sigo_protocol::chat::v1::chat_service::methods::READ_AGENT_WORK
                     if self.environment_id.as_str() != "older" =>
                 {
                     use sigo_protocol::chat::v1::{
-                        ChatServiceReadLastAskedRequest, ChatServiceReadLastAskedResponse,
+                        ChatAgentWork, ChatServiceReadAgentWorkRequest,
+                        ChatServiceReadAgentWorkResponse,
                     };
-                    let req = ChatServiceReadLastAskedRequest::decode(request.as_slice()).unwrap();
+                    let req = ChatServiceReadAgentWorkRequest::decode(request.as_slice()).unwrap();
                     assert!(req.terminals.len() <= 64);
-                    let asked = req.terminals.iter().map(|one| match &*one.terminal_id {
-                        "quiet" => String::new(),
-                        id => format!("asked {id}"),
+                    let agents = req.terminals.iter().map(|one| match &*one.terminal_id {
+                        "quiet" => ChatAgentWork::default(),
+                        id => ChatAgentWork {
+                            asked: format!("asked {id}"),
+                            branch: format!("fix/{id}"),
+                        },
                     });
-                    Ok(ChatServiceReadLastAskedResponse {
-                        asked: asked.collect(),
+                    Ok(ChatServiceReadAgentWorkResponse {
+                        agents: agents.collect(),
                     }
                     .encode_to_vec())
                 }

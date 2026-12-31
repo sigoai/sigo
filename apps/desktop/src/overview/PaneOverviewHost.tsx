@@ -39,9 +39,9 @@ function readWords(): Accessor<ReadonlyMap<string, PaneWords>> {
     const said = await SigoProjection.readPaneWords();
     words.set(
       new Map(
-        said.map(({ paneId, asked, lastLine }): [string, PaneWords] => [
+        said.map(({ paneId, asked, branch, lastLine }): [string, PaneWords] => [
           paneId,
-          { ...(asked && { asked }), ...(lastLine && { lastLine }) },
+          { ...(asked && { asked }), ...(branch && { branch }), ...(lastLine && { lastLine }) },
         ]),
       ),
     );

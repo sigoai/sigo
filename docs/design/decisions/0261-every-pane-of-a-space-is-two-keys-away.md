@@ -23,6 +23,8 @@ With ten tabs and twenty panes, a pane is hard to find. A tab shows the name of 
 - **The pane used before this one is chosen**, so Command twice and Return goes back and forth between two.
 - **Cards stand in the order of the tabs and never move by state.**
 - **A card has what a person knows the pane by**: the name they gave it, else its title; its state, time and branch; and what they last asked the agent, or its question while it needs them. A terminal at a prompt goes by its folder and says which agent it stands beside. A file goes by its name.
+- **The branch is the one the agent works on now.** An agent goes to a worktree while its terminal stays in the folder it began in, so the Host daemon takes the folder from the transcript and the branch from its checkout. Every agent says its own; the default branch is left out, so no branch means that one.
+- **The first thing they asked is the title until the agent names its work**, also when it was a command such as `/goal`. It has no line of its own: a title that the agent gave already sums it up. An agent whose transcript cannot be told, as Codex in its daemon mode, is read from its screen.
 - **What the person asked is read when the overview opens and is not stored.** It can hold a secret.
 - **The window behind is blurred, here only.** With Reduce transparency, or where the blur costs frames, a darker veil takes its place.
 - **A zoomed pane that hides the chosen one gives up its zoom.**

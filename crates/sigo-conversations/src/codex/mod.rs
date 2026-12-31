@@ -67,6 +67,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    folder: Some(|line| line.pointer("/payload/cwd")?.as_str()),
     permission_mode: codex_permission_mode,
     asks_silently: false,
 };

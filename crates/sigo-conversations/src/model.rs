@@ -16,6 +16,18 @@ pub(crate) enum Entry {
 }
 
 impl Entry {
+    /// What the person asked the agent here. A command without words after it, such as `/model`, asks for nothing.
+    pub(crate) fn asked(&self) -> Option<&str> {
+        match self {
+            Self::Message(message) if message.kind == MessageKind::User => Some(&message.text),
+            Self::Command(command) => {
+                let (name, words) = command.text.split_once(char::is_whitespace)?;
+                (name.starts_with('/') && !words.trim().is_empty()).then_some(&command.text)
+            }
+            _ => None,
+        }
+    }
+
     /// The stable id that tells a repeated record.
     pub(crate) fn id(&self) -> &str {
         match self {

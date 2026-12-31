@@ -14,6 +14,8 @@ const MAX_COLUMNS = 4;
 export interface PaneWords {
   /** What the person last asked the agent. */
   readonly asked?: string;
+  /** Where the agent works now, which need not be where its terminal is. */
+  readonly branch?: string;
   /** The last line a terminal printed. */
   readonly lastLine?: string;
 }
@@ -87,6 +89,7 @@ const holds = (text: string | null | undefined, term: string) =>
 
 function wordsOf(
   pane: PaneCardSliceVm,
+  title: string,
   { asked, lastLine }: PaneWords,
   online: boolean,
   terms: readonly string[],
@@ -97,7 +100,10 @@ function wordsOf(
     return { kind: "question", text: message };
   }
   const foundInMessage = terms.some((term) => holds(message, term) && !holds(asked, term));
-  if (asked && !(message && foundInMessage)) return { kind: "said", text: `You: ${asked}` };
+  // An agent that has not named its work goes by the first thing it was asked.
+  const saidByTitle = asked === title;
+  if (asked && !(message && (foundInMessage || saidByTitle)))
+    return { kind: "said", text: `You: ${asked}` };
   return message ? { kind: "said", text: message } : null;
 }
 
@@ -105,21 +111,21 @@ function metaOf(
   pane: PaneCardSliceVm,
   lead: PaneCardSliceVm,
   online: boolean,
+  branch: string,
   { now }: CardContext,
   terms: readonly string[],
 ): string {
   if (pane.filePath) return segments(pane.filePath).slice(-3, -1).join("/");
-  const branch = pane.branch ?? "";
   const foundInBranch = terms.some((term) => holds(branch, term));
   if (!pane.program.isAgent && pane !== lead && !foundInBranch) return `With ${titleOf(lead)}`;
   if (!online) return "Offline";
   const state = agentMarkState(pane.program.agentState);
-  const known = isDefaultBranch(branch) || (pane !== lead && branch === lead.branch);
   return [
     pane.program.agentState === "Error" ? "Error" : state && AGENT_STATE_WORDS[state],
     state && pane.since ? age(pane.since, now) : "",
+    // No branch means the default one, so each card says its own.
+    isDefaultBranch(branch) && !foundInBranch ? "" : branch,
     pane.focused ? "Open now" : "",
-    known && !foundInBranch ? "" : branch,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -137,7 +143,8 @@ export function overviewCards(
     leads.set(pane.tabId, lead);
     const read = context.words.get(pane.paneId) ?? {};
     const title = titleOf(pane);
-    const searched = [title, pane.branch, pane.filePath, pane.message, read.asked, read.lastLine];
+    const branch = read.branch ?? pane.branch ?? "";
+    const searched = [title, branch, pane.filePath, pane.message, read.asked, read.lastLine];
     if (!terms.every((term) => searched.some((text) => holds(text, term)))) return [];
     const mark = agentMarkState(pane.program.agentState);
     return [
@@ -147,8 +154,8 @@ export function overviewCards(
         programKey: pane.program.programKey ?? null,
         title,
         mark: overview.online && mark !== "idle" ? mark : null,
-        meta: metaOf(pane, lead, overview.online, context, terms),
-        words: wordsOf(pane, read, overview.online, terms),
+        meta: metaOf(pane, lead, overview.online, branch, context, terms),
+        words: wordsOf(pane, title, read, overview.online, terms),
         focused: pane.focused,
       },
     ];
