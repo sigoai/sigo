@@ -147,27 +147,40 @@ export async function workerSha(
   return readRuntimeSha(versionResponse.parse(await response.json()).result);
 }
 
+const bindingsResponse = z.object({
+  success: z.literal(true),
+  result: z.object({
+    resources: z.object({
+      bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
+    }),
+  }),
+});
+
+// Unreadable metadata is an error, never proof that a version lacks isolation.
+export async function hasWorkspaceIsolation(
+  env: ReleaseEnvironment,
+  version: string,
+  token?: string,
+) {
+  const response = await accountRequest(
+    `workers/scripts/${workerName("server", env)}/versions/${encodeURIComponent(version)}`,
+    "GET",
+    undefined,
+    token,
+  );
+  if (!response.ok)
+    throw new Error(`Reading ${env} Workspace isolation failed (HTTP ${response.status})`);
+  return bindingsResponse
+    .parse(await response.json())
+    .result.resources.bindings.some(
+      (b) => b.name === "SIGO_WORKSPACE_ISOLATION" && b.type === "plain_text" && b.text === "1",
+    );
+}
+
 // Check the immutable version, including on automatic rollback. An old API
 // would bypass both the route and the admission journal on every request.
 export async function requireWorkspaceIsolation(env: ReleaseEnvironment, version: string) {
-  const response = await accountRequest(
-    `workers/scripts/${workerName("server", env)}/versions/${encodeURIComponent(version)}`,
-  );
-  const metadata = z.object({
-    success: z.literal(true),
-    result: z.object({
-      resources: z.object({
-        bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
-      }),
-    }),
-  });
-  const parsed = metadata.safeParse(response.ok ? await response.json() : null);
-  if (
-    !parsed.success ||
-    !parsed.data.result.resources.bindings.some(
-      (b) => b.name === "SIGO_WORKSPACE_ISOLATION" && b.type === "plain_text" && b.text === "1",
-    )
-  )
+  if (!(await hasWorkspaceIsolation(env, version)))
     throw new Error("Rollback blocked. Verify Workspace isolation on the destination API version.");
 }
 
