@@ -42,6 +42,7 @@ function parseAllArgs(argv = [], env = {}) {
   let macos = false;
   let linux = false;
   let only;
+  let partition;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -79,6 +80,11 @@ function parseAllArgs(argv = [], env = {}) {
         throw new Error("--only requires a comma-separated list of check tools.");
       }
       only = [...(only ?? []), ...tools];
+    } else if (arg === "--partition") {
+      partition = argv[++i];
+      if (!/^[1-9]\d*\/[1-9]\d*$/.test(partition ?? "")) {
+        throw new Error("--partition requires <index>/<count>.");
+      }
     } else if (arg === "-p") {
       const next = argv[i + 1];
       if (!next || next.startsWith("-")) throw new Error("-p requires a crate name.");
@@ -106,6 +112,7 @@ function parseAllArgs(argv = [], env = {}) {
     macos,
     linux,
     only,
+    partition,
   };
 }
 
@@ -300,7 +307,7 @@ const WASM_TARGET = "wasm32-unknown-unknown";
 
 const AUTOMATION_CLIPPY = ["clippy", "--locked", "-p", "sigo-native", "--features", "automation"];
 
-function buildChecks({ scoped, scope, packages, ci }) {
+function buildChecks({ scoped, scope, packages, ci, partition }) {
   return [
     // Dependency graph, manifest, lock and source rules in seconds, before the heavy checks
     // (ADR-0097 section 4). It always checks the whole workspace.
@@ -383,6 +390,8 @@ function buildChecks({ scoped, scope, packages, ci }) {
         // A single crate may have no tests; the whole workspace must have some.
         ...(scoped ? ["--no-tests=pass"] : []),
         ...(ci ? ["--profile", "ci"] : []),
+        // A slice deals the tests out in turn, so the slow ones of one crate spread over all runners.
+        ...(partition ? ["--partition", `slice:${partition}`] : []),
       ],
       fallback: ["test", "--locked", ...scope],
     },
@@ -528,7 +537,7 @@ async function main() {
     options = parseAllArgs(process.argv.slice(2), process.env);
   } catch (error) {
     console.error(
-      "Usage: pnpm rust:check [--strict] [-p <crate>... | --macos] [--linux] [--only <tool>,...] [--affected-base <ref>] [--plan-only] [--github-output]",
+      "Usage: pnpm rust:check [--strict] [-p <crate>... | --macos] [--linux] [--only <tool>,...] [--partition <index>/<count>] [--affected-base <ref>] [--plan-only] [--github-output]",
     );
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
@@ -588,7 +597,11 @@ async function main() {
     const knownTools = [
       ...new Set(buildChecks({ scoped: false, scope, packages, ci }).map(({ tool }) => tool)),
     ];
-    CHECKS = selectChecks(buildChecks({ scoped, scope, packages, ci }), options.only, knownTools);
+    CHECKS = selectChecks(
+      buildChecks({ scoped, scope, packages, ci, partition: options.partition }),
+      options.only,
+      knownTools,
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);

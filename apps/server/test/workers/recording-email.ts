@@ -7,9 +7,15 @@ import {
 } from "@sigo/notifications/email";
 import { z } from "zod";
 
-import { handleApiRequest, sweepApi, type ApiEnv, type RelayControlPort } from "../../src/api.ts";
+import {
+  handleApiRequest,
+  sweepApi,
+  WorkspaceStore as ServerWorkspaceStore,
+  type ApiEnv,
+  type RelayControlPort,
+} from "../../src/api.ts";
 
-export { CloudEnvironmentDO, CollabRoom, ExplainerStore, WorkspaceStore } from "../../src/api.ts";
+export { CloudEnvironmentDO, CollabRoom, ExplainerStore } from "../../src/api.ts";
 
 // Test-only Worker entry: the official API Worker with a recording `EmailSender`, so API tests can read the emails a
 // route sent (recipient, subject, bodies, links) and switch delivery failures (`failed`, `rate_limited`) to exercise
@@ -32,6 +38,33 @@ const controllableSender: EmailSender = {
     return recorder.send(email);
   },
 };
+
+/** The real store, whose alerts a test can bring nearer instead of waiting 10 seconds, or 30 after a failed send. */
+export class WorkspaceStore extends ServerWorkspaceStore {
+  /**
+   * Moves every alert that is due later `ms` nearer and wakes the store. Returns how many moved: none while a send is
+   * in progress, because its alert gets the next due time only when the send ends.
+   */
+  async elapse(ms: number): Promise<number> {
+    const now = Date.now();
+    const waiting = this.store.all(
+      "UPDATE waiting_alerts SET due = due - ? WHERE due > ? RETURNING due",
+      ms,
+      now,
+    ).length;
+    const { meta } = await this.env.DB.prepare(
+      "UPDATE workspace_membership_alerts SET due = due - ? WHERE workspace_id = ? AND due > ?",
+    )
+      .bind(ms, this.ctx.id.name ?? "", now)
+      .run();
+    const moved = waiting + meta.changes;
+    if (moved > 0) {
+      this.store.run("UPDATE ws_alarms SET scheduled_at = scheduled_at - ?", ms);
+      await this.ctx.storage.setAlarm(now);
+    }
+    return moved;
+  }
+}
 
 interface Env extends ApiEnv {
   RELAY_CONTROL: RelayControlPort;

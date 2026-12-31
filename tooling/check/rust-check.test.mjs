@@ -439,3 +439,11 @@ describe("resolveRustCheckPlan", () => {
     expect(warnings[1]).toContain("unable to load Cargo metadata");
   });
 });
+
+test("--partition gives nextest one slice and rejects a malformed one", () => {
+  const { output } = rustCheck({
+    args: ["--partition", "2/4", "--only", "cargo-nextest"],
+  });
+  expect(output).toContain("--partition slice:2/4");
+  expect(rustCheck({ args: ["--partition", "0/4"] }).status).toBe(2);
+});

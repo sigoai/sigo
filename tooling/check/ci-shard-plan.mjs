@@ -4,6 +4,8 @@ export function plannedShardIds(webCount = "1") {
   }
   return {
     "test-web": Array.from({ length: Number(webCount) }, (_, index) => index + 1),
+    "test-server": [1, 2, 3],
+    "rust-test": [1, 2, 3, 4],
     e2e: [1, 2, 3, 4, 5],
     "e2e-real-core": [1, 2, 3, 4, 5, 6, 7],
   };

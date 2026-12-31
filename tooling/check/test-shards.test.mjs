@@ -41,6 +41,8 @@ test("verifies actual report identities independently of execution order", () =>
 test("uses the same complete shard matrix for planning and discovery", () => {
   assert.deepEqual(plannedShardIds(), {
     "test-web": [1],
+    "test-server": [1, 2, 3],
+    "rust-test": [1, 2, 3, 4],
     e2e: [1, 2, 3, 4, 5],
     "e2e-real-core": [1, 2, 3, 4, 5, 6, 7],
   });

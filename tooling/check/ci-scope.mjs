@@ -38,6 +38,7 @@ export function planCi({ event, labels, files }) {
       "test-discovery",
       "test-web",
       "test-integration",
+      "test-server",
       "sigo-bin",
       "cli-binary",
       "mobile-bundle",

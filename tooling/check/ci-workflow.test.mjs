@@ -167,7 +167,10 @@ function rustJobChecks() {
     /run: node tooling\/check\/rust-check\.mjs --only \$\{\{ matrix\.checks \}\}\n/,
   );
   assert.match(lint, /^ {6}fail-fast: false$/m);
-  const direct = workflow.match(/run: pnpm rust:check --only (\S+)\n/)?.[1] ?? "";
+  const direct =
+    workflow.match(
+      /run: pnpm rust:check --partition \S+ matrix\.shard \S+ strategy\.job-total \}\} --only (\S+)\n/,
+    )?.[1] ?? "";
   return [...lint.matchAll(/^ {12}checks: (\S+)$/gm)].map(([, list]) => list).concat(direct);
 }
 
