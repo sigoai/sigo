@@ -102,6 +102,7 @@ export {
   type TaskDraft,
   type TaskWords,
 } from "./use-task-actions.ts";
+export { useTaskConversation } from "./use-task-conversation.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";
 export {
   useOutsideList,

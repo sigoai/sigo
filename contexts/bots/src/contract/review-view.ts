@@ -121,6 +121,8 @@ export interface ReviewView {
   readonly revision: number;
   /** How long it has waited, such as `18m`. */
   readonly waiting: string;
+  /** What the Bot says about the result. In the conversation it stands above the card already. */
+  readonly conclusion?: string;
   /** A claim of the agent. Untrusted text, never Markdown. */
   readonly agentSummary: string;
   /** Empty when the Task has no checklist. */

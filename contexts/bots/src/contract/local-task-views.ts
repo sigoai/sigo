@@ -105,6 +105,7 @@ export function reviewView(
     taskTitle: task.title,
     revision: revision.number,
     waiting: formatBotRelativeTime(revision.presentedAt, context.now),
+    ...(revision.conclusion && { conclusion: revision.conclusion }),
     agentSummary: revision.summary,
     checklist: checklistItems(task, revision),
     changes:

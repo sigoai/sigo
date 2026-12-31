@@ -66,7 +66,7 @@ function useViewFocus(view: BotHomeView) {
 /** What the panel needs of the Local Tasks of a Bot. */
 export type BotHomeLocalTasks = Pick<
   BotLocalTasks,
-  "tasks" | "failed" | "retry" | "target" | "place" | "hasTerminal"
+  "tasks" | "cards" | "answer" | "failed" | "retry" | "target" | "place" | "hasTerminal"
 >;
 
 export interface BotHomePanelProps
@@ -217,6 +217,11 @@ function BotHomePageOf({
           target={tasks.target}
           bot={bot}
           task={task}
+          conversation={props.conversation}
+          answers={tasks.cards.filter(
+            (card) => card.task.id === task.id && card.kind === "answers",
+          )}
+          onCorrect={tasks.answer}
           computerName={tasks.place.computer}
           offline={offline}
           livePreview={props.livePreview}

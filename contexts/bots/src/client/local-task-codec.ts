@@ -253,6 +253,7 @@ function decodeRevision(proto: ProtoRevision): TaskDeliveryRevision {
     attemptId: proto.attemptId,
     review,
     summary: proto.summary,
+    ...(proto.conclusion && { conclusion: proto.conclusion }),
     presentedAt: proto.presentedAt,
     ...(proto.supersededBy !== undefined && { supersededBy: proto.supersededBy }),
     ...(proto.answer && { answeredAt: proto.answer.answeredAt }),
@@ -327,6 +328,8 @@ export function decodeLocalTask(reply: ProtoLocalTask | undefined): LocalTask {
     ...(proto.coreUnreachable && { coreUnreachable: true }),
     agentRequests: proto.agentRequests.map(decodeRequest),
     ...(proto.lent && { lent: decodeLentWork(proto.lent) }),
+    ...(proto.conversationId !== undefined && { conversationId: proto.conversationId }),
+    ...(proto.askedIn !== undefined && { askedIn: proto.askedIn }),
     ...(proto.outsideOrigin && { outsideOrigin: proto.outsideOrigin }),
   };
 }

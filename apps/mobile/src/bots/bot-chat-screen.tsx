@@ -4,6 +4,7 @@ import {
   GONE_CONVERSATION_NOTICE,
   isBotFirstMessageState,
   localTaskHome,
+  workOfConversation,
 } from "@sigo/bots/contract";
 import {
   decisionTarget,
@@ -208,8 +209,10 @@ export function BotChatScreen({
     localTasks,
     !online,
   );
-  // Local Tasks belong to the Bot, and their work is told in its Main conversation.
-  const asks = waitingAsks(conv.cards, aside ? [] : localTasks.cards, {
+  // Each Local Task is shown where the owner asked for it.
+  const sideId = conv.open?.kind === "side" ? conv.open.id : undefined;
+  const here = workOfConversation(aside ? sideId : bot?.ownerConversationId, localTasks, state);
+  const asks = waitingAsks(conv.cards, here.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
@@ -229,7 +232,7 @@ export function BotChatScreen({
   }
 
   function showTask(id: string) {
-    if (aside) return routes.showTask(id);
+    if (aside && !here.taskIds.has(id)) return routes.showTask(id);
     setTaskId(id);
     if (!localTasks.cards.some((card) => card.task.id === id && isTaskAsk(card)))
       results.current?.showTask(id);
@@ -265,30 +268,29 @@ export function BotChatScreen({
             onOpenOutside={setOutsideId}
             onOpenMemory={() => home.open({ page: "memory" })}
             onForget={live ? (receipt) => void handlers.forget(receipt) : undefined}
+            onOpenTask={openTask}
             taskCards={
-              aside ? null : (
-                <>
-                  <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />
-                  <BotLocalTaskCards
-                    ref={results}
-                    botName={bot.name}
-                    linked={linked?.key}
-                    show={shownTask}
-                    rows={[...taskHome.now, ...taskHome.notStarted].filter(
-                      ({ id }) => !lent.has(id),
-                    )}
-                    tasks={tasks}
-                    onOpenTask={openTask}
-                    onOpenPreview={(preview) => void livePreview.open(preview)}
-                    onOpenOutside={setOutsideId}
-                    onRequestChanges={(card) => {
-                      setChangesTo(card);
-                      write();
-                    }}
-                    onShowCard={(fromEnd) => timeline.scrollToFooter(fromEnd, page.barInset)}
-                  />
-                </>
-              )
+              <>
+                {!aside && <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />}
+                <BotLocalTaskCards
+                  ref={results}
+                  botName={bot.name}
+                  linked={linked?.key}
+                  show={shownTask}
+                  rows={[...taskHome.now, ...taskHome.notStarted].filter(
+                    ({ id }) => here.taskIds.has(id) && !lent.has(id),
+                  )}
+                  tasks={{ ...tasks, cards: here.cards }}
+                  onOpenTask={openTask}
+                  onOpenPreview={(preview) => void livePreview.open(preview)}
+                  onOpenOutside={setOutsideId}
+                  onRequestChanges={(card) => {
+                    setChangesTo(card);
+                    write();
+                  }}
+                  onShowCard={(fromEnd) => timeline.scrollToFooter(fromEnd, page.barInset)}
+                />
+              </>
             }
           />
         )}
