@@ -35,6 +35,8 @@ use crate::sync::{ReplicaCredential, StreamProgress};
 use crate::types::WorkspaceReplicaScope;
 
 const MUTATION_WAIT_MS: u64 = 2_000;
+const FIRST_RESUME_WAIT: Duration = Duration::from_secs(1);
+const LAST_RESUME_WAIT: Duration = Duration::from_secs(30);
 
 fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
@@ -173,6 +175,8 @@ impl WorkspaceReplicaManager {
 
     /// Starts outbox senders at daemon boot ONLY if `workspace-replica.sqlite` already exists
     /// and contains pending outbox mutations; otherwise stays completely idle with zero DB handles.
+    /// A computer that starts without a connection may not know its account yet, so what is pending
+    /// is tried again until a sender has it.
     pub fn resume_pending_outboxes_at_boot(&self) {
         let Some(port) = self.inner.credential_port.clone() else {
             return;
@@ -180,32 +184,44 @@ impl WorkspaceReplicaManager {
         let manager = self.clone();
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
-            for service in pending_services_if_exists(&manager.inner.state_dir).await {
-                if manager.inner.shutdown.is_cancelled() {
-                    return;
+            let mut wait = FIRST_RESUME_WAIT;
+            while !manager.resume_pending_outboxes(port.as_ref()).await {
+                tokio::select! {
+                    () = tokio::time::sleep(wait) => {}
+                    () = manager.inner.shutdown.cancelled() => return,
                 }
-                let Ok(origin) = ServiceOrigin::parse(&service) else {
-                    continue;
-                };
-                let origin_str = origin.as_str().to_owned();
-                let saved = port.read(&origin_str).await;
-                if let Some(saved) = saved
-                    && !manager.inner.shutdown.is_cancelled()
-                {
-                    let cred = ReplicaCredential {
-                        scope: WorkspaceReplicaScope {
-                            service: origin.as_str().to_owned(),
-                            account_id: saved.account_id,
-                            receipt_id: saved.receipt_id,
-                        },
-                        bearer: saved.bearer,
-                    };
-                    if let Ok(store) = manager.ensure_store().await {
-                        manager.ensure_outbox(&store, &cred).await;
-                    }
-                }
+                wait = (wait * 2).min(LAST_RESUME_WAIT);
             }
         });
+    }
+
+    /// Whether nothing is left that needs another try.
+    async fn resume_pending_outboxes(&self, port: &dyn ReplicaCredentialPort) -> bool {
+        let mut is_settled = true;
+        for service in pending_services_if_exists(&self.inner.state_dir).await {
+            let Ok(origin) = ServiceOrigin::parse(&service) else {
+                continue;
+            };
+            let Some(saved) = port.read(origin.as_str()).await else {
+                is_settled = false;
+                continue;
+            };
+            if self.inner.shutdown.is_cancelled() {
+                return true;
+            }
+            let credential = ReplicaCredential {
+                scope: WorkspaceReplicaScope {
+                    service: origin.as_str().to_owned(),
+                    account_id: saved.account_id,
+                    receipt_id: saved.receipt_id,
+                },
+                bearer: saved.bearer,
+            };
+            if let Ok(store) = self.ensure_store().await {
+                self.ensure_outbox(&store, &credential).await;
+            }
+        }
+        is_settled
     }
 
     /// Stops all active live subscriptions, outbox senders, and closes `workspace-replica.sqlite`.
