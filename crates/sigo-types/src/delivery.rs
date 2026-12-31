@@ -204,6 +204,8 @@ fn is_link(link: &str) -> bool {
                 && !rest.starts_with('/')
                 && !rest.contains(|c: char| c.is_whitespace() || c.is_control())
         })
+        // The Service refuses what a browser cannot open, when the agent is long gone.
+        && url::Url::parse(link).is_ok()
 }
 
 impl Claims {
@@ -346,6 +348,10 @@ mod tests {
             ("http://github.com/x", false),
             ("https://", false),
             ("https:///etc/passwd", false),
+            ("https://<host>/pull/1", false),
+            ("https://host:99999/", false),
+            ("https://[x", false),
+            ("https://a%zz/", false),
             ("file:///etc/passwd", false),
             ("https://a b", false),
         ] {

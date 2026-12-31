@@ -116,9 +116,9 @@ async fn a_report_goes_after_its_files_and_its_files_go_with_it() {
     let (state, file) = state_with_file();
     let mutation_id = Arc::new(Mutex::new(String::new()));
     let known = Arc::clone(&mutation_id);
-    // The first upload fails, so the report waits for the second.
+    // The first upload fails, and so does the first try to send the report.
     let (origin, seen) = serve(move |place| match place {
-        0 => (503, json!({})),
+        0 | 2 => (503, json!({})),
         1 => (
             201,
             json!({ "url": "/x", "contentType": "image/png", "filename": "shot.png" }),
@@ -154,9 +154,18 @@ async fn a_report_goes_after_its_files_and_its_files_go_with_it() {
     let put = format!("PUT {FILE}");
     assert_eq!(
         *seen.lock().unwrap(),
-        [put.clone(), put, "POST mutate".to_owned()]
+        [
+            put.clone(),
+            put,
+            "POST mutate".to_owned(),
+            "POST mutate".to_owned()
+        ],
+        "a file is not uploaded twice"
     );
-    assert!(!file.exists());
+    assert_eq!(
+        std::fs::read_dir(file.parent().unwrap()).unwrap().count(),
+        0
+    );
     let outcome = store
         .outcome(&credential.scope, &workspace, &mutation.mutation_id)
         .await
@@ -192,8 +201,31 @@ async fn a_refused_report_stays_with_its_reason() {
     assert_eq!(unsent[0].state, "refused");
     assert_eq!(unsent[0].refusal.as_deref(), Some(refusal));
     assert_eq!(store.announce_unsent(&credential.scope).await.unwrap(), 1);
-    assert!(file.exists());
+    assert!(file.with_extension("uploaded").exists());
     std::fs::remove_dir_all(state).unwrap();
+}
+
+#[tokio::test]
+async fn a_report_is_sent_however_long_it_waited() {
+    let credential = credential("http://127.0.0.1:1".to_owned());
+    let store = seeded_store(&credential.scope).await;
+    let workspace = WORKSPACE_ID.parse().unwrap();
+    let queue =
+        |mutation| store.enqueue_with_origin(&credential.scope, &workspace, mutation, 1, Some(1));
+    queue(report()).await.unwrap();
+    let mut other = report();
+    other.mutation_id = "0194731b-23b1-747d-b017-daf1bd95a653".parse().unwrap();
+    other.mutation_type = "tasks.endWork".to_owned();
+    queue(other).await.unwrap();
+    let pending = store.pending_mutations(&credential.scope).await.unwrap();
+    assert_eq!(pending.len(), 1, "only the other write is given up");
+    assert_eq!(pending[0].mutation.mutation_type, DELIVER_TASK_MUTATION);
+    assert!(
+        store
+            .begin_attempt(&credential.scope, &pending[0])
+            .await
+            .unwrap()
+    );
 }
 
 #[tokio::test]
@@ -202,7 +234,7 @@ async fn a_file_that_nothing_names_goes_when_it_is_old() {
     let credential = credential("http://127.0.0.1:1".to_owned());
     let (store, _) = queue(&credential).await;
     let files = ReportFiles::new(&state);
-    let old = std::time::SystemTime::now() - Duration::from_hours(30 * 24);
+    let old = std::time::SystemTime::now() - Duration::from_hours(100 * 24);
     let handle = std::fs::File::options().write(true).open(&file).unwrap();
     handle.set_modified(old).unwrap();
     files.sweep(&store.reports().await.unwrap());

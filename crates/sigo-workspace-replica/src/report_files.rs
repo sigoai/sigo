@@ -11,10 +11,13 @@ use sigo_types::delivery::{DELIVER_TASK_MUTATION, DeliveredFile, REPORT_FILES_FO
 
 use crate::mutations::{MutationOutcome, OutboxEntry};
 
-/// A file of 25 MB needs more time than a write.
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(120);
-/// Longer than a report is sent again by itself. Only one that nothing names is ever that old.
-const KEPT: Duration = Duration::from_hours(14 * 24);
+/// An upload gets a minute, and a second more for each of these. A slow connection sends a file of
+/// 25 MB in that time as well.
+const SLOWEST_BYTES_PER_SECOND: u64 = 50 * 1024;
+/// Longer than a computer is left alone with a report that it could not queue yet.
+const KEPT: Duration = Duration::from_hours(90 * 24);
+/// A file that the Service has. It is not uploaded again when the report is.
+const UPLOADED: &str = "uploaded";
 
 #[derive(Clone)]
 pub(crate) struct ReportFiles(PathBuf);
@@ -49,10 +52,15 @@ impl ReportFiles {
                 message: Some(message),
             })
         };
-        let client =
-            ServiceClient::with_timeout(origin.clone(), UPLOAD_TIMEOUT).map_err(|_| None)?;
         for file in files {
             let path = self.path(&file);
+            let uploaded_as = path.as_ref().map(|path| path.with_extension(UPLOADED));
+            if uploaded_as.as_ref().is_some_and(|path| path.exists()) {
+                continue;
+            }
+            let timeout = Duration::from_secs(60 + file.size / SLOWEST_BYTES_PER_SECOND);
+            let client = ServiceClient::with_timeout(origin.clone(), timeout).map_err(|_| None)?;
+            let waiting = path.clone();
             let content = match path {
                 Some(path) => tokio::task::spawn_blocking(move || std::fs::read(path)).await,
                 None => Ok(Err(std::io::ErrorKind::InvalidInput.into())),
@@ -71,7 +79,12 @@ impl ReportFiles {
                 )
                 .await;
             match uploaded {
-                Ok(()) => {}
+                Ok(()) => {
+                    // Without the mark it is uploaded again, which changes nothing.
+                    if let Some((from, to)) = waiting.zip(uploaded_as) {
+                        let _ = tokio::fs::rename(from, to).await;
+                    }
+                }
                 Err(ServiceError::Status {
                     status: 400 | 409 | 411 | 413,
                     message,
@@ -90,6 +103,7 @@ impl ReportFiles {
         let paths: Vec<PathBuf> = files_of(entry)
             .iter()
             .filter_map(|file| self.path(file))
+            .flat_map(|path| [path.with_extension(UPLOADED), path])
             .collect();
         if paths.is_empty() {
             return;
@@ -120,7 +134,7 @@ impl ReportFiles {
                     .duration_since(at)
                     .is_ok_and(|age| age > KEPT)
             });
-            if is_old && !named.contains(&file.path()) {
+            if is_old && !named.contains(&file.path().with_extension("")) {
                 let _ = std::fs::remove_file(file.path());
             }
         }

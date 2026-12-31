@@ -17,6 +17,13 @@ fn retry_cutoff(now: i64) -> i64 {
     now.saturating_sub(crate::types::WORKSPACE_MUTATION_RETENTION_MS - 60_000)
 }
 
+/// The Service forgets most writes after a while, so an old one that may have arrived is not sent
+/// again. It finds a report by the work that made it for as long as the Task exists, and nobody can
+/// write one a second time.
+fn may_expire(mutation_type: &str) -> bool {
+    mutation_type != DELIVER_TASK_MUTATION
+}
+
 impl WorkspaceReplicaStore {
     pub async fn enqueue(
         &self,
@@ -95,9 +102,11 @@ impl WorkspaceReplicaStore {
                     });
                 }
                 let current = super::recovery::matches_generation(&tx, &scope_id, &workspace_id, generation)?;
-                let paused = !current || first_attempt.is_some_and(|first| {
-                    first <= 0 || first > now_ms || first <= retry_cutoff(now_ms)
-                });
+                let paused = !current
+                    || (may_expire(&mutation.mutation_type)
+                        && first_attempt.is_some_and(|first| {
+                            first <= 0 || first > now_ms || first <= retry_cutoff(now_ms)
+                        }));
                 let added = tx.execute(
                     "INSERT INTO replica_outbox
                    (scope_id, workspace_id, mutation_id, mutation, queued_at, contract_version, recovery_generation,
@@ -211,7 +220,7 @@ impl WorkspaceReplicaStore {
             };
             // Read the durable first attempt, even if the sender holds an older entry.
             let cutoff = retry_cutoff(now_ms);
-            if tx.execute(
+            if may_expire(&mutation_type) && tx.execute(
                 "UPDATE replica_outbox SET finished_at = ?1, error_code = 'unconfirmed', archived = 1
                  WHERE scope_id = ?2 AND workspace_id = ?3 AND mutation_id = ?4 AND finished_at IS NULL
                    AND (?1 <= 0 OR first_attempt_at <= 0 OR first_attempt_at > ?1 OR first_attempt_at <= ?5)",

@@ -45,7 +45,7 @@ impl std::fmt::Debug for HandedFile {
     }
 }
 
-/// The files of a report on this disk. Dropping it removes them, unless the report was stored.
+/// The files of a report on this disk. Dropping it removes them until the report is about to be stored.
 pub(super) struct StoredFiles {
     folder: PathBuf,
     pub(super) files: Vec<DeliveredFile>,
@@ -80,7 +80,10 @@ impl StoredFiles {
                 let path = stored.folder.join(&id);
                 stored.files.push(DeliveredFile {
                     id,
-                    name: name.chars().take(MAX_FILE_NAME_CHARS).collect(),
+                    name: redact_report_tokens(&name)
+                        .chars()
+                        .take(MAX_FILE_NAME_CHARS)
+                        .collect(),
                     content_type,
                     size: content.len() as u64,
                 });
@@ -93,8 +96,15 @@ impl StoredFiles {
         written.await.map_err(std::io::Error::other)?
     }
 
-    pub(super) fn keep(mut self) {
+    /// From here only a refusal removes them. The caller can go away while the report is being stored,
+    /// and a report without its files would be refused by the Service.
+    pub(super) fn keep(&mut self) {
         self.kept = true;
+    }
+
+    /// The report was not stored.
+    pub(super) fn discard(mut self) {
+        self.kept = false;
     }
 }
 
@@ -120,11 +130,12 @@ pub(super) fn without_tokens(claims: Claims) -> Claims {
     }
     for check in &mut checks {
         check.name = redact_report_tokens(&check.name);
+        check.url = check.url.as_deref().map(redact_report_tokens);
     }
     Claims {
         findings,
         checks,
-        pull_request,
+        pull_request: pull_request.as_deref().map(redact_report_tokens),
     }
 }
 
@@ -306,9 +317,14 @@ mod tests {
         };
         drop(StoredFiles::write(&state, handed()).await.unwrap());
         assert_eq!(count(), 0);
-        let stored = StoredFiles::write(&state, handed()).await.unwrap();
+        let mut refused = StoredFiles::write(&state, handed()).await.unwrap();
+        refused.keep();
+        refused.discard();
+        assert_eq!(count(), 0);
+        let mut stored = StoredFiles::write(&state, handed()).await.unwrap();
         assert_eq!(stored.files[0].size, 3);
         stored.keep();
+        drop(stored);
         assert_eq!(count(), 1);
         std::fs::remove_dir_all(state).unwrap();
     }

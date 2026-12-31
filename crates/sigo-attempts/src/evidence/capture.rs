@@ -133,9 +133,14 @@ impl EvidenceCapture {
             }
             ReportOutcome::GaveUp => None,
         };
-        self.attempts.report(&token, summary, evidence).await?;
-        if let Some(files) = files {
+        if let Some(files) = &mut files {
             files.keep();
+        }
+        if let Err(refused) = self.attempts.report(&token, summary, evidence).await {
+            if let Some(files) = files {
+                files.discard();
+            }
+            return Err(refused);
         }
         Ok(Reported {
             workspace: reporting.checklist.is_some(),
