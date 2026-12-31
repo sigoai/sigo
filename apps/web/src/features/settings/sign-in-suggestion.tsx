@@ -1,5 +1,7 @@
+import type { AccountProvider, SignInMethodsList } from "@sigo/accounts/contract";
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
+import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { z } from "zod";
@@ -13,9 +15,10 @@ import {
   DialogTitle,
 } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import { clearRefusedProvider, readRefusedProvider } from "../account/refused-provider.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { settingsLink } from "./settings-links.ts";
-import { useMethods } from "./sign-in-methods-api.ts";
+import { addMethod, useMethods } from "./sign-in-methods-api.ts";
 
 const dismissed = createPersistedStore({
   key: { name: "sigo:sign-in-suggestion", medium: "localStorage", retention: "device" },
@@ -39,10 +42,63 @@ export function SignInSuggestion({ service }: { service?: URL }) {
   return selected && <Suggestion service={selected} />;
 }
 
+const NAMES = { github: "GitHub", google: "Google", apple: "Apple", lark: "Lark" } as const;
+
+/** Asked once after signing in, when the provider chosen first was new to this account (ADR-0130). */
+function AddRefusedProvider({
+  service,
+  provider,
+  methods,
+  close,
+}: {
+  service: URL;
+  provider: AccountProvider;
+  methods: SignInMethodsList["methods"];
+  close: () => void;
+}) {
+  const add = useMutation({
+    mutationFn: () => {
+      // The browser leaves for the provider. Coming back without its consent does not ask again.
+      clearRefusedProvider(service);
+      return addMethod(service, provider);
+    },
+    retry: false,
+  });
+  const name = NAMES[provider];
+  const ways = [...new Set(methods.map((method) => NAMES[method.provider])), name].join(" or ");
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !add.isPending) close();
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>Add {name} to your account?</DialogTitle>
+        <DialogDescription>Next time you can sign in with {ways}.</DialogDescription>
+        {add.isError && (
+          <p role="alert" className="text-body text-danger">
+            Check your connection and try again.
+          </p>
+        )}
+        <DialogFooter>
+          <Button variant="secondary" disabled={add.isPending} onClick={close}>
+            Not now
+          </Button>
+          <Button variant="primary" loading={add.isPending} onClick={() => add.mutate()}>
+            Add {name}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Suggestion({ service }: { service: URL }) {
   const { query, account } = useMethods(service, true);
   const navigate = useNavigate();
   const [skipped, setSkipped] = useState(false);
+  const [refused, setRefused] = useState(() => readRefusedProvider(service));
   const methods = query.data;
   const ending = methods?.ending ?? [];
   const key = JSON.stringify([service.origin, account, methods?.methods[0]?.id]);
@@ -75,8 +131,21 @@ function Suggestion({ service }: { service: URL }) {
         </DialogContent>
       </Dialog>
     );
+  if (refused && methods.fresh && methods.available.includes(refused))
+    return (
+      <AddRefusedProvider
+        service={service}
+        provider={refused}
+        methods={methods.methods}
+        close={() => {
+          clearRefusedProvider(service);
+          setRefused(undefined);
+        }}
+      />
+    );
+  // Only removing a Lark app can leave an account without a method, or with Lark alone.
   if (
-    (!methods.available.length && !methods.lark.length && !methods.larkAddress) ||
+    !methods.larkAddress ||
     methods.methods.length > 1 ||
     (methods.methods.length === 1 && methods.methods[0]?.provider !== "lark")
   )

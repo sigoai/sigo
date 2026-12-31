@@ -35,6 +35,7 @@ import {
 import { handleCliSignInRequest } from "./cli-sign-in-request.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
 import {
+  appSignInFailure,
   cliUpdateRequired,
   desktopUpdateRequired,
   standaloneOAuthFailure,
@@ -254,7 +255,10 @@ async function handleAuth(
       headers: "Authorization, Content-Type",
     });
 
-  const path = new URL(request.url).pathname.replace(/\/+$/, "");
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (path === ACCOUNT_AUTH_PATH + "/error" && request.method === "GET")
+    return appSignInFailure(url.searchParams);
   if (
     path === SESSION_LIST_PATH ||
     path === ACCOUNT_AUTH_PATH + "/link-social" ||

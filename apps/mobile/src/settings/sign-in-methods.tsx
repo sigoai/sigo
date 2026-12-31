@@ -9,7 +9,7 @@ import {
   useSignInMethods,
   type Method,
 } from "../account/sign-in-methods.ts";
-import { PROVIDER_LABELS } from "../account/sign-in-ways.tsx";
+import { PROVIDER_LABELS } from "../account/sign-in-problem.ts";
 import { useVerifyWithLark } from "../account/use-verify-with-lark.ts";
 import { Button, Sheet, useSheet } from "../ui/index.ts";
 import { Group, Row } from "./settings-parts.tsx";

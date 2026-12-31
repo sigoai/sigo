@@ -1,3 +1,4 @@
+import { describeSignInConflict, type AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
@@ -19,6 +20,7 @@ import { DesktopUpdatePage } from "./desktop-update-page.tsx";
 import { larkAddressFlow } from "./lark-login.ts";
 import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.ts";
 import { leaveApp } from "./page-location.ts";
+import { clearRefusedProvider, saveRefusedProvider } from "./refused-provider.ts";
 import { selectedService } from "./service-choice.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
 import { PROVIDERS } from "./sign-in-providers.tsx";
@@ -145,7 +147,16 @@ export function SignInPage({
       />
     );
   }
-  const notTold = unreached ?? (typeof notice === "object" ? notice.unreached : []);
+  const notTold =
+    unreached ??
+    (typeof notice === "object" && notice.kind === "signed-out" ? notice.unreached : []);
+  const conflict =
+    typeof notice === "object" && notice.kind === "account-exists" ? notice.conflict : undefined;
+  // The ways that lead into the account come first.
+  const isKnown = (provider: AccountProvider) => conflict?.methods.includes(provider) ?? false;
+  const providers = probe?.ok
+    ? probe.metadata.providers.toSorted((a, b) => Number(isKnown(b)) - Number(isKnown(a)))
+    : [];
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
       <header data-layout="plain">
@@ -176,6 +187,11 @@ export function SignInPage({
             <Alert variant="destructive">
               <AlertDescription>Could not sign out. Try again.</AlertDescription>
             </Alert>
+          )}
+          {conflict && (
+            <p role="alert" className="m-0 text-center text-body-lg text-balance text-fg">
+              {describeSignInConflict(conflict)}
+            </p>
           )}
           {notice === "sign-in-failed" && (
             <Alert variant="destructive">
@@ -261,43 +277,50 @@ export function SignInPage({
           ) : (
             <div className="flex flex-col gap-2">
               {metadata.isPending && <Skeleton className="h-10 w-full rounded-capsule" />}
-              {probe?.ok &&
-                probe.metadata.providers.map((provider) => {
-                  const { label, icon, variant } = PROVIDERS[provider];
-                  return (
-                    <Button
-                      key={provider}
-                      type="button"
-                      variant={variant}
-                      size="large"
-                      leftIcon={icon}
-                      className={
-                        variant === "primary"
-                          ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
-                          : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
-                      }
-                      onClick={() => {
-                        saveLastUsedProvider(service, provider);
-                        // OAuth leaves this origin and returns to Web home; save returnPath so guards restore it.
-                        saveReturnPath(service, returnPath);
-                        leaveApp(signInHref(service, provider));
-                      }}
-                    >
-                      <span>{label}</span>
-                      {lastUsedProvider === provider && (
-                        <span
-                          className={
-                            variant === "primary"
-                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/15 px-2 text-caption font-medium text-fg-on-primary"
-                              : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
-                          }
-                        >
-                          Last used
-                        </span>
-                      )}
-                    </Button>
-                  );
-                })}
+              {providers.map((provider) => {
+                const { label, icon, ...usual } = PROVIDERS[provider];
+                const variant = !conflict?.methods.length
+                  ? usual.variant
+                  : isKnown(provider)
+                    ? "primary"
+                    : "secondary";
+                return (
+                  <Button
+                    key={provider}
+                    type="button"
+                    variant={variant}
+                    size="large"
+                    leftIcon={icon}
+                    className={
+                      variant === "primary"
+                        ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
+                        : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
+                    }
+                    onClick={() => {
+                      saveLastUsedProvider(service, provider);
+                      if (conflict && isKnown(provider))
+                        saveRefusedProvider(service, conflict.provider);
+                      else clearRefusedProvider(service);
+                      // OAuth leaves this origin and returns to Web home; save returnPath so guards restore it.
+                      saveReturnPath(service, returnPath);
+                      leaveApp(signInHref(service, provider));
+                    }}
+                  >
+                    <span>{label}</span>
+                    {!conflict && lastUsedProvider === provider && (
+                      <span
+                        className={
+                          variant === "primary"
+                            ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/15 px-2 text-caption font-medium text-fg-on-primary"
+                            : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
+                        }
+                      >
+                        Last used
+                      </span>
+                    )}
+                  </Button>
+                );
+              })}
               {canUseLark && (
                 <Button
                   variant="secondary"

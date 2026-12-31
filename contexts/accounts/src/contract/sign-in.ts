@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { accountProviderSchema, type AccountProvider } from "./service-metadata.ts";
+
 /** Web starts sign-in via top-level navigation so cross-origin fetch does not lose the OAuth state cookie. */
 export const WEB_SIGN_IN_PATH = "/v1/web/sign-in";
 /** After sign-in completes, the service returns a one-time handoff token in the Web URL fragment (`#handoff=`). */
@@ -31,13 +33,78 @@ export const accountSessionSchema: z.ZodNullable<
   .nullable();
 export type AccountSession = z.infer<typeof accountSessionSchema>;
 
+/**
+ * The provider's email belongs to an account that does not have this provider yet (ADR-0130). The code travels as
+ * `error` in a redirect and as `code` in a JSON answer, with the fields of `SignInConflict` beside it.
+ */
+export const ACCOUNT_EXISTS_CODE = "account_exists";
+
+const signInMethodSchema: z.ZodEnum<{
+  github: "github";
+  google: "google";
+  apple: "apple";
+  lark: "lark";
+}> = z.enum(["github", "google", "apple", "lark"]);
+
+export interface SignInConflict {
+  /** The provider that was refused. */
+  provider: AccountProvider;
+  /** How that account signs in. Empty when the provider did not prove that the person owns the email. */
+  methods: z.infer<typeof signInMethodSchema>[];
+}
+
+export const signInConflictSchema: z.ZodType<SignInConflict> = z.object({
+  provider: accountProviderSchema,
+  methods: z.array(signInMethodSchema),
+});
+
+/** Conflict in the JSON answer of a native sign-in, or undefined for any other answer. */
+export function parseSignInConflict(body: unknown): SignInConflict | undefined {
+  const parsed = z
+    .object({ code: z.literal(ACCOUNT_EXISTS_CODE) })
+    .and(signInConflictSchema)
+    .safeParse(body);
+  return parsed.success
+    ? { provider: parsed.data.provider, methods: parsed.data.methods }
+    : undefined;
+}
+
+export function writeSignInConflict(params: URLSearchParams, conflict: SignInConflict): void {
+  params.set("error", ACCOUNT_EXISTS_CODE);
+  params.set("provider", conflict.provider);
+  params.set("methods", conflict.methods.join(","));
+}
+
+/** Conflict in the parameters of a redirect. Anyone can write such a URL, so only known names pass. */
+export function readSignInConflict(params: URLSearchParams): SignInConflict | undefined {
+  return parseSignInConflict({
+    code: params.get("error"),
+    provider: params.get("provider"),
+    methods: params.get("methods")?.split(",").filter(Boolean) ?? [],
+  });
+}
+
+const METHOD_NAMES = { github: "GitHub", google: "Google", apple: "Apple", lark: "Lark" } as const;
+
+/** What to do now, in the same words on every page that offers the ways to sign in. */
+export function describeSignInConflict({ methods }: SignInConflict): string {
+  const names = methods.map((method) => METHOD_NAMES[method]).join(" or ");
+  return names
+    ? `This email already has a Sigo account. Continue with ${names} to use it.`
+    : "This email already has a Sigo account. Sign in the way you did before.";
+}
+
 /** Sign-in result carried in the URL fragment when Web returns to the home page. */
-export type WebHandoff = { kind: "token"; token: string } | { kind: "error" };
+export type WebHandoff =
+  | { kind: "token"; token: string }
+  | { kind: "error"; conflict?: SignInConflict };
 
 export function readWebHandoff(hash: string): WebHandoff | undefined {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const token = params.get("handoff");
   if (token && /^[A-Za-z0-9_-]{16,128}$/.test(token)) return { kind: "token", token };
+  const conflict = readSignInConflict(params);
+  if (conflict) return { kind: "error", conflict };
   if (params.has("handoff") || params.has("error")) return { kind: "error" };
 }
 

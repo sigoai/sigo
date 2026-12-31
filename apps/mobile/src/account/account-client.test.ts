@@ -20,8 +20,20 @@ vi.mock("expo-linking", () => ({
 }));
 vi.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: device.openAuthSession }));
-vi.mock("expo-apple-authentication", () => ({}));
-vi.mock("expo-crypto", () => ({ getRandomBytesAsync: async () => new Uint8Array(32) }));
+vi.mock("expo-apple-authentication", () => ({
+  AppleAuthenticationScope: { FULL_NAME: 0, EMAIL: 1 },
+  signInAsync: async () => ({
+    identityToken: "identity",
+    authorizationCode: "code",
+    fullName: null,
+  }),
+}));
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  digestStringAsync: async () => "digest",
+  getRandomBytesAsync: async () => new Uint8Array(32),
+  randomUUID: () => crypto.randomUUID(),
+}));
 vi.mock("expo-secure-store", () => ({
   getItem: (key: string) => device.secure.get(key) ?? null,
   getItemAsync: async (key: string) => device.secure.get(key) ?? null,
@@ -33,15 +45,18 @@ vi.mock("./service-choice.ts", () => ({
   isOfficial: (service: URL) => service.origin === "https://api.sigo.test",
 }));
 
-import { readBearer, readStoredBearer, signIn, signOut } from "./account-client.ts";
+import { AccountExists, readBearer, readStoredBearer, signIn, signOut } from "./account-client.ts";
 import { signInWithLark } from "./lark-login.ts";
 
 /** Every request that left the phone: its URL and all header values. */
 let requests: { url: string; headers: string }[];
+/** What the Service answers to the native sheet of Apple. */
+let appleAnswer: unknown;
 
 beforeEach(() => {
   device.secure.clear();
   requests = [];
+  appleAnswer = undefined;
   // The system browser comes back with a session that the official Service issued.
   device.openAuthSession.mockReset().mockResolvedValue({
     type: "success",
@@ -52,6 +67,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     requests.push({ url: request.url, headers: JSON.stringify([...request.headers]) });
+    if (appleAnswer && request.url.endsWith("/apple/native-sign-in"))
+      return Response.json(appleAnswer, { status: 409 });
     return request.url.endsWith("/sign-in/social")
       ? Response.json({ url: "https://github.com/login/oauth/authorize", redirect: true })
       : Response.json(null);
@@ -142,6 +159,15 @@ test("browser sign-in to the official Service keeps and uses its session", async
   expect(readStoredBearer(OFFICIAL)).toBe(OFFICIAL_TOKEN);
   await useSession(OFFICIAL);
   expect(sentTo(OFFICIAL, OFFICIAL_TOKEN)).not.toEqual([]);
+  await expect(readBearer(OFFICIAL)).resolves.toBeUndefined();
+});
+
+test("Apple names the way in when its email belongs to another account", async () => {
+  const conflict = { provider: "apple", methods: ["google"] };
+  appleAnswer = { code: "account_exists", ...conflict };
+  const refused = signIn(OFFICIAL, "apple");
+  await expect(refused).rejects.toBeInstanceOf(AccountExists);
+  await expect(refused).rejects.toMatchObject({ conflict });
   await expect(readBearer(OFFICIAL)).resolves.toBeUndefined();
 });
 

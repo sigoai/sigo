@@ -9,10 +9,12 @@ import { sql } from "drizzle-orm";
 
 import {
   accountProviderSchema,
+  describeSignInConflict,
   DESKTOP_DOWNLOAD_URL,
   type DesktopSignInAccount,
   desktopSignInApprovalSchema,
   type DesktopSignInState,
+  readSignInConflict,
 } from "../contract.ts";
 import { publicEmail } from "./account-profiles.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
@@ -101,6 +103,15 @@ export function standaloneOAuthFailure(): Response {
   );
 }
 
+/** Where the browser of a phone stops when sign-in fails: the app offers the other ways. */
+export function appSignInFailure(params: URLSearchParams): Response {
+  const conflict = readSignInConflict(params);
+  return page(
+    "Sign-in did not complete",
+    `<p>${conflict ? describeSignInConflict(conflict) : "Try again."} Close this page to return to Sigo.</p>`,
+  );
+}
+
 export function desktopSignInStatusPage(
   state: Exclude<DesktopSignInState, "waiting">,
   status = 200,
@@ -177,6 +188,7 @@ export async function desktopSignInBrowser(
   }
 
   const oauthFailed = url.searchParams.has("error");
+  const conflict = readSignInConflict(url.searchParams);
   const choose = request.method === "GET" && (url.searchParams.has("choose") || oauthFailed);
   const accountId = choose ? undefined : await browserAccountId(await auth(), request);
   if (request.method === "POST") {
@@ -243,7 +255,7 @@ export async function desktopSignInBrowser(
     .join("");
   return page(
     title,
-    `${oauthFailed ? '<p role="alert">Sign-in did not complete. Choose a provider to try again.</p>' : "<p>Choose a provider to verify your account.</p>"}
+    `${oauthFailed ? `<p role="alert">${conflict ? describeSignInConflict(conflict) : "Sign-in did not complete. Choose a provider to try again."}</p>` : "<p>Choose a provider to verify your account.</p>"}
 <div class="actions">${links}</div>`,
   );
 }

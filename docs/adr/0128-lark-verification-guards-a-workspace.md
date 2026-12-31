@@ -22,7 +22,7 @@ The first team customer works in Lark and wants its people to enter Sigo with th
 
 - **A Lark identity is the region, the App ID and the `open_id`.** Sigo never links or creates by email: anyone can create a Lark company and give a member any address.
 - **An unknown identity asks before it creates anything:** `Create account` or `I already use Sigo`. The second signs in the usual way and links. An identity that belongs to another Account offers to switch to it. Accounts are never merged.
-- **After a first sign-in with Lark, Sigo asks for a second way to sign in,** so that leaving the company does not cost the person their Account. This needs `Settings > Sign-in methods`, which no client has today.
+- **After a first sign-in with Lark, Sigo asks for a second way to sign in,** so that leaving the company does not cost the person their Account. [ADR-0130](./0130-an-email-alone-does-not-open-an-account.md) says when another provider may join an Account. This needs `Settings > Sign-in methods`, which no client has today.
 - **From a link, the Workspace is known.** From the sign-in page, `Continue with Lark` asks for the **Workspace address** and then remembers it. An address is unique on the Service. After a change the old one keeps leading to the same Workspace and is never given to another, so nobody can take it over to imitate a sign-in page.
 
 ### Sigo keeps no person's Lark token (P4)

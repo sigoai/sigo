@@ -171,6 +171,27 @@ describe("auth guards", () => {
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
 
+  test("a refused provider names the account's own way in and clears the hash", async () => {
+    const router = renderAt(
+      `/?service=${encodeURIComponent(SERVICE)}#error=account_exists&provider=github&methods=google`,
+      seededClient(null),
+    );
+    expect(
+      await screen.findByText(
+        "This email already has a Sigo account. Continue with Google to use it.",
+      ),
+    ).toBeVisible();
+    expect(router.state.location.hash).toBe("");
+  });
+
+  test("an unknown method in the hash falls back to the retry notice", async () => {
+    renderAt(
+      `/?service=${encodeURIComponent(SERVICE)}#error=account_exists&provider=github&methods=evil`,
+      seededClient(null),
+    );
+    expect(await screen.findByText("Sign-in did not complete. Please try again.")).toBeVisible();
+  });
+
   test("malformed device code in URL shows expired device code state", async () => {
     const router = renderAt(deviceHref("ABC-12"), seededClient(ADA));
     expect(await screen.findByRole("heading", { name: "Device code expired" })).toBeVisible();
