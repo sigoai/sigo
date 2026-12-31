@@ -710,6 +710,15 @@ fn input_bytes(records: &[UpstreamRecord]) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn the_published_view_model_counts_the_input_just_sent() {
+    let (session, pane, _down_tx, _up_rx, _dec) = setup_controlled_pane(80, 24).await;
+    let before = pane.view_model().input_bytes;
+    assert_eq!(pane.send_text("abc"), 3);
+    assert_eq!(pane.view_model().input_bytes, before + 3);
+    session.shutdown().await;
+}
+
+#[tokio::test]
 async fn trackpad_wheel_over_a_mouse_tracking_program_reports_rows_travelled() {
     let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;
     feed_and_wait(&down_tx, &pane, b"\x1b[?1000h\x1b[?1006h").await;
