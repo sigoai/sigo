@@ -6,14 +6,16 @@ import type {
   NativeSyntheticEvent,
 } from "react-native";
 
-/**
- * Native MVCP config for inverted chat lists: keeps the reader's position locked while scrolled up when new messages
- * or streaming tokens arrive at index 0, and smoothly stays at y = 0 when already at the latest message.
- */
+/** Native MVCP config for inverted chat lists: stays at y = 0 when a new message arrives at index 0. */
 export const TIMELINE_MVCP = {
   minIndexForVisible: 0,
   autoscrollToTopThreshold: 10,
 };
+/**
+ * While the reader is scrolled up. The row at index 0 grows at its visual bottom as a reply streams, which does not move
+ * its origin, so the row before it is the one to hold in place.
+ */
+const READING_MVCP = { minIndexForVisible: 1 };
 const BOTTOM_TOLERANCE = 2;
 /** Visual bottom padding of the inverted list (`paddingTop` in flipped coordinates). */
 const END_PADDING = 24;
@@ -81,7 +83,7 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
   return {
     atLatest,
     topScrolled,
-    maintainVisibleContentPosition: TIMELINE_MVCP,
+    maintainVisibleContentPosition: atLatest ? TIMELINE_MVCP : READING_MVCP,
     onScroll,
     onUserScrollBegin,
     onUserMomentumBegin,

@@ -88,6 +88,21 @@ describe("useBotTimelineScroll", () => {
     hook.unmount();
   });
 
+  it("holds the row before the newest while the reader is scrolled up, so a growing reply does not move the text", () => {
+    const hook = mountHook();
+    act(() => {
+      hook.state.onUserScrollBegin(scrollEvent(0));
+      hook.state.onScroll(scrollEvent(120));
+      hook.state.onUserScrollEnd(scrollEvent(120));
+    });
+    // No threshold either: nothing pulls the reader back to the end.
+    expect(hook.state.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1 });
+
+    act(() => hook.state.jumpToLatest());
+    expect(hook.state.maintainVisibleContentPosition).toBe(TIMELINE_MVCP);
+    hook.unmount();
+  });
+
   it("snaps to offset 0 on jumpToLatest and ignores programmatic scroll events", () => {
     const hook = mountHook();
     act(() => {

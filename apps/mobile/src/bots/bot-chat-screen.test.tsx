@@ -237,10 +237,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       list.props.onScroll(scrollTo(60));
     });
     expect(shows(root, "chat-jump")).toBe(true);
-    expect(timeline().props.maintainVisibleContentPosition).toEqual({
-      minIndexForVisible: 0,
-      autoscrollToTopThreshold: 10,
-    });
+    expect(timeline().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1 });
 
     act(() => {
       // The finger is up: programmatic or layout scroll events must not resume following.
