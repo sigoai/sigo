@@ -378,7 +378,10 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
 
     // 3. The rows of the real-shape Claude transcript arrive.
     await says("pane-claude", "[redacted user text]");
-    expect((await chatOf("pane-claude")).connection).toBe("live");
+    // They may be the rows kept from the toggles above, shown while the stream opens again.
+    await expect
+      .poll(async () => (await chatOf("pane-claude")).connection, { timeout: 25_000 })
+      .toBe("live");
 
     // 4. A reply with a Rust code block arrives live.
     core("keys", claude, "a", "enter");
