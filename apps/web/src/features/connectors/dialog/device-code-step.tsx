@@ -53,15 +53,8 @@ export function DeviceCodeStep({
     quiet: onUseToken && { label: "Use a token instead", onPress: onUseToken },
     onCancel,
   } satisfies Partial<StepFrameProps>;
-  const copyCode = (code: DeviceCode, then?: () => void) =>
-    copy(async () => {
-      const done = await copyText(
-        code.userCode,
-        "Could not copy the code. Type it on the page instead.",
-      );
-      then?.();
-      return done;
-    });
+  const copyCode = (code: DeviceCode) =>
+    copy(() => copyText(code.userCode, "Could not copy the code. Type it on the page instead."));
   const open = (code: DeviceCode) => {
     openBeside(code.verificationUrl);
     setOpened(code.userCode);
@@ -153,8 +146,11 @@ export function DeviceCodeStep({
               : {
                   label: `Copy and open ${name}`,
                   tone: "main",
-                  // The page takes the focus, and the clipboard refuses a page without it.
-                  onPress: () => copyCode(code, () => open(code)),
+                  // Preserve the user gesture for opening the service page before awaiting the clipboard.
+                  onPress: () => {
+                    open(code);
+                    copyCode(code);
+                  },
                 }
           }
         >
