@@ -1495,6 +1495,7 @@ fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
             office.desk.waits(false);
             office.giving(&lent.id, Giving::Given).await;
             let presents = json!({
+                "conclusion": "The page works in Safari.",
                 "taskId": { "copy": r"on Task (\S+) has ended" },
                 "attemptId": { "copy": r"Attempt (\S+) on Task \S+ has ended" },
             });

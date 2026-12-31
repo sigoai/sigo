@@ -25,6 +25,7 @@ fn done<T>(asked: Asked, change: OwnerChange<T>) -> Result<T, TurnCommandError> 
             },
             this_is: match why {
                 NotSide::Main => "The Main conversation",
+                NotSide::Task => "The conversation of a Task",
                 NotSide::Routine => "A Routine conversation",
                 NotSide::Outside => "An Outside conversation",
             },

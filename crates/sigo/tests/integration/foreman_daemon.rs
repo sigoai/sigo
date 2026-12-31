@@ -302,7 +302,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
             &Reply::when("its agent reported it done")
                 .call(
                     "bot_present_result",
-                    json!({ "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT } }),
+                    json!({ "conclusion": "The page works in Safari.", "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT } }),
                 )
                 .say("Have a look."),
         );
@@ -1021,7 +1021,13 @@ fn the_files_of_an_agent_outlive_a_kill_of_the_runtime_and_not_its_attempt() {
             };
             let feedback = json!({ "feedback": "The button is still gray." });
             bench.brain_replies(&ends("bot_send_back", feedback).say("Not yet."));
-            bench.brain_replies(&ends("bot_present_result", json!({})).say("Have a look."));
+            bench.brain_replies(
+                &ends(
+                    "bot_present_result",
+                    json!({ "conclusion": "The page works in Safari." }),
+                )
+                .say("Have a look."),
+            );
             let message = SendBotMessageRequest {
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),

@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use sigo_types::id::{BotId, TaskId};
 
 use super::requests::Records;
-use crate::attachments::{AttachmentBytes, Named, named_by_task, spoken};
+use crate::attachments::{AttachmentBytes, Named, named_by_task, spoken, unnamed_where_asked};
 use crate::attempt_machine::{
     AskedOf, Attempt, AttemptEnd, AttemptStatus, AttemptTerminal, LossReason, RequestStatus,
     ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, WorkDirectory,
@@ -34,7 +34,39 @@ pub(super) fn describe_task(
 ) -> Result<String, AttemptsError> {
     let mut text = String::new();
     write_task(&mut text, work, conn, task)?;
+    write_unnamed(&mut text, conn, task)?;
     Ok(fence(&text, &format!("sigo:task/{task}")))
+}
+
+/// The files that a turn about `task` can hand to its agents and would not know of otherwise.
+pub(super) fn write_unnamed(
+    text: &mut String,
+    conn: &Connection,
+    task: &TaskId,
+) -> Result<(), AttemptsError> {
+    let later = unnamed_where_asked(conn, task)?;
+    if !later.is_empty() {
+        text.push_str(
+            "Files the owner sent where they asked for this Task, which it does not name. Give an agent only \
+             the ones that are for this Task, with their ID in attachments:\n",
+        );
+        for (id, name) in later {
+            let _ = writeln!(text, "- \"{}\", attachment ID {id}", spoken(&name));
+        }
+    }
+    Ok(())
+}
+
+/// The Task as it is now, for an answer to its owner.
+pub(crate) async fn describe_for_owner(
+    work: &LocalTaskWork,
+    task: &TaskId,
+) -> Result<String, AttemptsError> {
+    let (work, task) = (work.clone(), task.clone());
+    let attempts = work.attempts.clone();
+    attempts
+        .snapshot(move |_, conn| describe_task(&work, conn, &task))
+        .await
 }
 
 /// One line for each Task that `bot` took on at `since_ms` or later, also one that the owner began by
@@ -146,6 +178,10 @@ fn write_task(
             revision.number.0,
             revision.attempt.as_str()
         );
+        let evidence = sigo_tasks::LocalTasks::evidence(conn, &revision.attempt)?;
+        if let Some(evidence) = evidence.filter(|it| !it.conclusion.is_empty()) {
+            let _ = writeln!(text, "You told the owner: {}", evidence.conclusion);
+        }
     }
     Ok(())
 }

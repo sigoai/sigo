@@ -322,6 +322,8 @@ pub enum OwnerScope {
     Routine,
     /// A topic that the owner opened. Its first message creates it (ADR-0116).
     Side,
+    /// Everything about one Task: what happens to it, and what the owner and the Bot say about it.
+    Task,
 }
 
 impl OwnerScope {
@@ -330,6 +332,7 @@ impl OwnerScope {
             Self::Main => "main",
             Self::Routine => "routine",
             Self::Side => "side",
+            Self::Task => "task",
         }
     }
 
@@ -338,6 +341,7 @@ impl OwnerScope {
             "main" => Some(Self::Main),
             "routine" => Some(Self::Routine),
             "side" => Some(Self::Side),
+            "task" => Some(Self::Task),
             _ => None,
         }
     }
@@ -348,10 +352,12 @@ impl ConversationKind {
     pub const MAIN: Self = Self::Owner(OwnerScope::Main);
     pub const SIDE: Self = Self::Owner(OwnerScope::Side);
 
-    /// The owner talks to the Bot here: Main or a Side conversation. Both have the prompt and
-    /// the tools of Main, and neither is a Routine hit.
+    pub const TASK: Self = Self::Owner(OwnerScope::Task);
+
+    /// The owner talks to the Bot here: Main, a Side conversation or a Task conversation. None is a
+    /// Routine hit.
     pub fn owner_talks(self) -> bool {
-        matches!(self, Self::MAIN | Self::SIDE)
+        matches!(self, Self::MAIN | Self::SIDE | Self::TASK)
     }
 
     pub fn is_routine(self) -> bool {
@@ -359,7 +365,7 @@ impl ConversationKind {
     }
 
     pub fn always_tainted(self) -> bool {
-        matches!(self, Self::Outside(_) | Self::Webhook { .. })
+        matches!(self, Self::TASK | Self::Outside(_) | Self::Webhook { .. })
     }
 
     pub fn read_or_propose(self) -> bool {

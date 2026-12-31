@@ -149,23 +149,45 @@ impl Office {
 
     /// The Main conversation, whose ID is the ID of the Bot.
     async fn main(&self) -> GetBotConversationResponse {
+        self.conversation(&self.bot).await
+    }
+
+    async fn conversation(&self, id: &str) -> GetBotConversationResponse {
         let request = GetBotConversationRequest {
             bot_id: self.bot.clone(),
-            conversation_id: self.bot.clone(),
+            conversation_id: id.to_owned(),
         };
         let read = self.client.get_bot_conversation(&request, options());
         read.await.unwrap()
     }
 
+    /// Waits until the Bot says `reply`: in Main, in the conversation of a Task, or about a result.
     async fn until_said(&self, reply: &str) {
         eventually(reply, async || {
-            let read = self.main().await;
-            let mut items = read.items.iter();
+            let tasks = self.tasks().await;
+            let mut revisions = tasks.iter().flat_map(|task| &task.revisions);
+            if revisions.any(|revision| revision.conclusion == reply) {
+                return Some(());
+            }
+            let mut items = self.main().await.items;
+            for id in tasks.into_iter().filter_map(|task| task.conversation_id) {
+                items.extend(self.conversation(&id).await.items);
+            }
             items
+                .iter()
                 .any(|it| it.kind == "assistant_message" && it.payload_json.contains(reply))
                 .then_some(())
         })
         .await;
+    }
+
+    /// The Bot sent the result back, of which only the Task tells.
+    async fn until_sent_back(&self) {
+        let sent_back = |task: &LocalTask| {
+            let mut attempts = task.attempts.iter();
+            attempts.any(|it| it.origin() == TaskAttemptOrigin::SentBack)
+        };
+        self.task("the result to be sent back", sent_back).await;
     }
 
     /// The pending card of this kind.
@@ -280,7 +302,7 @@ fn presents() -> Reply {
     Reply::when("its agent reported it done")
         .call(
             "bot_present_result",
-            json!({ "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT } }),
+            json!({ "conclusion": "Have a look.", "taskId": { "copy": TASK }, "attemptId": { "copy": ATTEMPT } }),
         )
         .say("Have a look.")
 }
@@ -321,6 +343,12 @@ fn a_request_becomes_work_that_the_owner_accepts() {
                 assert!(prompt.rfind(untrusted).unwrap() > fence, "{prompt}");
             }
             office.until_said("Have a look.").await;
+            // What it says is told in Main, where the owner asked, once and beside no turn of its own.
+            let items = office.main().await.items;
+            let told: Vec<_> = items.iter().filter(|it| it.kind == "task_result").collect();
+            assert_eq!(told.len(), 1, "{items:?}");
+            assert!(told[0].payload_json.contains("Have a look."), "{told:?}");
+            assert!(told[0].turn_id.is_empty(), "{told:?}");
             let task = office.task("r1", |task| !task.revisions.is_empty()).await;
             assert_eq!(task.state(), LocalTaskState::NeedsYou);
             assert_eq!(task.revisions[0].number, 1);
@@ -817,7 +845,7 @@ fn a_worktree_that_is_gone_is_made_again_from_the_last_result() {
             office.says("Fix the login page").await;
             first.event("stopped").await;
             office.report(&first, DONE, "Fixed it").await;
-            office.until_said("Not yet.").await;
+            office.until_sent_back().await;
             let place = first.event("started").await["cwd"].clone();
             std::fs::remove_dir_all(place.as_str().unwrap()).unwrap();
             let started_for = office.tasks().await.remove(0).attempts[0].id.clone();

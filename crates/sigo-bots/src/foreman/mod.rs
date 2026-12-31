@@ -28,6 +28,7 @@ pub(crate) use self::messenger::Messenger;
 pub(crate) use self::offer::{propose_terminals, read_terminals};
 pub(crate) use self::requests::{Asked, AskedKind, BotPolicy, Record, Records};
 pub(crate) use self::result::read_result;
+pub(crate) use self::state::describe_for_owner;
 pub(crate) use self::terminals::describe_agents;
 pub use self::terminals::{
     AttemptTerminalsPort, BotsTerminal, TerminalAssignee, TerminalCallError,

@@ -122,11 +122,17 @@ impl TurnEngine {
         payload: &Value,
         mark_read_after: bool,
     ) -> Result<Option<DecisionCardView>, StoreError> {
-        let now_ms = self.core.now_ms();
         let Some(outcome) = self
             .core
             .turn_store
-            .open_decision_card(bot_id, kind, intent_key, payload, None, now_ms)
+            .open_decision_card(
+                (bot_id, None),
+                kind,
+                intent_key,
+                payload,
+                None,
+                self.core.now_ms(),
+            )
             .await?
         else {
             return Ok(None);
@@ -142,7 +148,7 @@ impl TurnEngine {
                     bot_id,
                     &bot.owner_conversation_id,
                     bot.last_message_seq,
-                    now_ms,
+                    self.core.now_ms(),
                 )
                 .await
         {
@@ -151,6 +157,40 @@ impl TurnEngine {
         self.emit_parked(bot_id, card_item.as_ref(), &card, &bot)
             .await;
         Ok(Some(card))
+    }
+
+    /// Opens a card in `conversation`, or in Main.
+    pub(super) async fn open_card_in(
+        &self,
+        bot_id: &BotId,
+        conversation: Option<ConversationId>,
+        kind: &str,
+        intent_key: &str,
+        payload: &Value,
+    ) -> Result<Option<DecisionCardView>, StoreError> {
+        let now_ms = self.core.now_ms();
+        let store = &self.core.turn_store;
+        let opened = store
+            .open_decision_card(
+                (bot_id, conversation),
+                kind,
+                intent_key,
+                payload,
+                None,
+                now_ms,
+            )
+            .await?;
+        let Some(outcome) = opened else {
+            return Ok(None);
+        };
+        self.emit_parked(
+            bot_id,
+            outcome.card_item.as_ref(),
+            &outcome.card,
+            &outcome.bot,
+        )
+        .await;
+        Ok(Some(outcome.card))
     }
 
     pub async fn run_startup_reconciliation(&self) -> Result<StartupRecoveryReport, StoreError> {

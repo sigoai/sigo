@@ -1243,6 +1243,7 @@ async fn workspace_reports_follow_the_start_after_restart_without_publishing_pri
                 why: "Private".into(),
             },
             checks: Vec::new(),
+            conclusion: String::new(),
         });
         let work = bench.attempts.running().await.unwrap().pop().unwrap();
         bench

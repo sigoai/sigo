@@ -235,7 +235,7 @@ impl Bench {
         let input = InsertQuietTurnInput {
             attachments: crate::attachments::MessageAttachments::default(),
             bot_id: self.bot.clone(),
-            side: Some(side.parse().unwrap()),
+            place: QuietPlace::There(side.parse().unwrap()),
             turn_id: turn.parse().unwrap(),
             operation_id: format!("op_{turn}").parse().unwrap(),
             kind: "user".to_owned(),

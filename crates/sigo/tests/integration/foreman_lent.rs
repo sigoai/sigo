@@ -199,7 +199,7 @@ fn presents() -> Reply {
     Reply::when("its agent reported it done")
         .call(
             "bot_present_result",
-            json!({
+            json!({ "conclusion": "The page works in Safari.",
                 "taskId": { "copy": TASK },
                 "attemptId": { "copy": ATTEMPT },
                 "checks": [{ "item": 1, "finding": "not_verified", "note": "No browser here." }],

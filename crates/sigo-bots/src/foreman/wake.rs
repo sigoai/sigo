@@ -1,6 +1,5 @@
 //! Starts a Bot turn when something happened to a Task, without a message from the owner. The turn
-//! runs in Main, whichever conversation made the Task. Task conversations replace this whole path
-//! (ADR-0116).
+//! runs in the conversation of that Task (ADR-0116).
 
 use std::fmt::Write;
 use std::sync::Arc;
@@ -11,7 +10,7 @@ use sigo_types::id::{BotId, TaskId};
 
 use super::agent_status::AgentRecord;
 use super::requests::{self, Records};
-use super::state::{describe_since, describe_task, fence};
+use super::state::{describe_since, describe_task, fence, write_unnamed};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal};
 use crate::attempt_machine::{
     AskedOf, AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, MAX_SEND_BACKS,
@@ -22,7 +21,7 @@ use crate::attempts::{
     pending_effects,
 };
 use crate::local_tasks::LocalTaskWork;
-use crate::turns::store::query_turn_by_op;
+use crate::turns::store::wake_turn;
 use crate::turns::{EarlierTurn, TurnEngine, TurnReply, WAKE_TURNS, WakeTurn, wake_operation};
 
 /// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
@@ -195,8 +194,8 @@ impl SupervisorWaker {
         }
     }
 
-    /// Runs a turn that decides `request`, or else drafts, for `effect`, and another one when a restart cut it off. `None` once the
-    /// Bot had its turns: what it did in them would have removed the effect.
+    /// Runs a turn that decides `request`, or else drafts, for `effect`, and another one when a restart
+    /// cut it off. `None` once the Bot had its turns: what it did in them would have removed the effect.
     async fn decide_quietly(
         &self,
         bot: &BotId,
@@ -213,7 +212,7 @@ impl SupervisorWaker {
             let started = async {
                 let operation = wake_operation(effect.id, turn)?;
                 self.turns
-                    .start_judging_turn(bot, &operation, prompt.clone(), reply)
+                    .start_judging_turn(bot, &effect.task, &operation, prompt.clone(), reply)
                     .await
             }
             .await;
@@ -255,12 +254,14 @@ impl SupervisorWaker {
             let lent = state.attempt(&id).map(|it| it.terminal.clone());
             let since = records.iter().find(|it| it.id == id);
             let only = loan.and_then(|loan| loan.conversation);
+            let mut files = String::new();
+            write_unnamed(&mut files, conn, &task)?;
             Ok(lent
                 .filter(|_| wanted)
-                .map(|terminal| (terminal, only))
+                .map(|terminal| (terminal, only, files))
                 .zip(since.map(|record| record.created_at_ms)))
         });
-        let ((terminal, only), lent_at) = match read.await {
+        let ((terminal, only, files), lent_at) = match read.await {
             Ok(Some(found)) => found,
             // The owner was faster, or took the terminal back.
             Ok(None) => return EffectOutcome::Done,
@@ -279,7 +280,7 @@ impl SupervisorWaker {
             }
             None => String::new(),
         };
-        let prompt = draft_prompt(&effect.task, &said);
+        let prompt = draft_prompt(&effect.task, &format!("{said}\n{files}"));
         match self.decide_quietly(bot, effect, prompt, None).await {
             Some(outcome) => outcome,
             None => self.keep_plain_words(effect).await,
@@ -308,12 +309,7 @@ impl SupervisorWaker {
                 let made = if turn > 1 {
                     // The earlier ones were cut off too.
                     let first = wake_operation(id, 1)?;
-                    let began = query_turn_by_op(
-                        conn,
-                        &crate::store::main_conversation(conn, &turn_bot)?,
-                        &first,
-                    )?
-                    .map(|turn| turn.started_at);
+                    let began = wake_turn(conn, &turn_bot, &first)?.map(|turn| turn.started_at);
                     Some(match began {
                         Some(began) => describe_since(&work, conn, &turn_bot, began)?,
                         None => String::new(),
@@ -331,7 +327,9 @@ impl SupervisorWaker {
             // The effect keeps its ID when it is handed out again, so a second call finds the turn.
             let started = async {
                 let operation = wake_operation(effect.id, turn)?;
-                self.turns.start_wake_turn(bot, &operation, prompt).await
+                self.turns
+                    .start_wake_turn(bot, &effect.task, &operation, prompt)
+                    .await
             }
             .await;
             return match started {
@@ -442,8 +440,9 @@ fn prompt(
         }
     };
     Ok(Some(format!(
-        "[Message from Sigo, not from the owner. The owner does not see it.]\n{cut_off}{what}\n{next}\nReply \
-         in one or two sentences that tell the owner what happened.\n\n{described}"
+        "[Message from Sigo, not from the owner. The owner does not see it.]\n{cut_off}{what}\n{next}\nUnless \
+         a tool of the decision ends your turn, reply in one or two sentences that tell the owner what \
+         happened.\n\n{described}"
     )))
 }
 

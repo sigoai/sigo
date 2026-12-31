@@ -24,7 +24,7 @@ pub struct LocalTaskWork {
     pub attempts: Attempts,
 }
 
-struct BotProjections;
+struct BotProjections(Arc<dyn Clock>);
 
 impl sigo_attempts::TransitionObserver for BotProjections {
     fn changed(
@@ -51,6 +51,9 @@ impl sigo_attempts::TransitionObserver for BotProjections {
             crate::store::sync_bot_task_counts_tx(tx, bot)?;
         }
         if let LocalAssignee::Bot(bot) = assignee {
+            if previous != assignee {
+                crate::turns::store::open_task_tx(tx, bot, task, self.0.now().0)?;
+            }
             crate::store::sync_bot_task_counts_tx(tx, bot)?;
         }
         Ok(())
@@ -126,6 +129,7 @@ impl LocalTaskWork {
         now_ms: i64,
     ) -> Result<(), AttemptsError> {
         LocalTasks::assign_to_bot(conn, task, bot)?;
+        crate::turns::store::open_task_tx(conn, bot, task, now_ms)?;
         Attempts::register_in(conn, task, now_ms)
     }
 
@@ -136,11 +140,17 @@ impl LocalTaskWork {
         clock: Arc<dyn Clock>,
     ) -> Result<Result<Self, DomainError>, StoreError> {
         match LocalTasks::open(sqlite).await {
-            Ok(tasks) => Ok(Ok(Self {
-                tasks,
-                attempts: Attempts::new(sqlite.clone(), Arc::new(tasks), clock)
-                    .with_observer(Arc::new(BotProjections)),
-            })),
+            Ok(tasks) => {
+                let now_ms = clock.now().0;
+                sqlite
+                    .write_async(move |conn| crate::turns::store::open_missing_tx(conn, now_ms))
+                    .await?;
+                Ok(Ok(Self {
+                    tasks,
+                    attempts: Attempts::new(sqlite.clone(), Arc::new(tasks), Arc::clone(&clock))
+                        .with_observer(Arc::new(BotProjections(clock))),
+                }))
+            }
             Err(StoreError::MigrationDrift(drift)) => Ok(Err((*drift).into())),
             Err(error) => Err(error),
         }

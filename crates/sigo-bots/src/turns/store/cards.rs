@@ -44,9 +44,15 @@ fn queue_answer_tx(
     } else {
         return Ok(None);
     };
+    // What a Task turn asked is answered there. Any other question goes on in Main.
+    let place = if super::task_of(tx, &card.conversation_id)?.is_some() {
+        super::QuietPlace::There(card.conversation_id.clone())
+    } else {
+        super::QuietPlace::Main
+    };
     let input = super::InsertQuietTurnInput {
         bot_id: card.bot_id.clone(),
-        side: None,
+        place,
         turn_id: super::new_turn_id()?,
         operation_id: format!("answer:{}", card.id)
             .parse()
@@ -64,11 +70,11 @@ fn queue_answer_tx(
     Ok(Some(turn.id))
 }
 
-/// Whether the conversation says nothing of the turn: a judgement that the owner did not join. Its decision
-/// is on the Task.
+/// Whether the conversation says nothing of the turn: a Task turn that the owner did not join and that ended
+/// with a decision. The decision is on the Task.
 fn is_unseen_tx(conn: &Connection, turn_id: &TurnId) -> Result<bool, StoreError> {
     Ok(query_turn_by_id(conn, turn_id)?
-        .is_some_and(|turn| turn.kind == super::JUDGE_TURN_KIND && !turn.reply.is_known()))
+        .is_some_and(|turn| super::ends_with_a_decision(&turn.kind) && !turn.reply.is_known()))
 }
 
 /// Whether another turn waits for the card too, so that it has to stay open.
