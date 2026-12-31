@@ -6,6 +6,7 @@
 //! unconditionally changing timestamps.
 
 mod coalesce;
+pub mod command_hold;
 mod computer_place;
 pub mod computers;
 pub mod deep_link;

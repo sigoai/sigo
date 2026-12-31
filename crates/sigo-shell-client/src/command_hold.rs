@@ -14,7 +14,7 @@ const PAUSE: Duration = Duration::from_millis(300);
 
 /// What the keyboard or the mouse did, as far as Command pressed twice is concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
+pub enum Step {
     /// Command went down, and no other modifier is.
     Down,
     /// No modifier is down any more.
@@ -67,7 +67,7 @@ impl DoublePress {
 /// Publishes 0 while Command is not held alone, and otherwise a number that changes with every
 /// key pressed during the hold, so the view can wait for a pause.
 #[derive(Clone, Debug)]
-pub(crate) struct CommandHold(Arc<Inner>);
+pub struct CommandHold(Arc<Inner>);
 
 #[derive(Debug)]
 struct Inner {
@@ -79,8 +79,14 @@ struct Inner {
     double: watch::Sender<u32>,
 }
 
+impl Default for CommandHold {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl CommandHold {
-    pub(crate) fn new() -> Self {
+    pub fn new() -> Self {
         Self(Arc::new(Inner {
             hold: watch::Sender::new(0),
             count: AtomicU32::new(0),
@@ -89,18 +95,17 @@ impl CommandHold {
         }))
     }
 
-    pub(crate) fn subscribe(&self) -> watch::Receiver<u32> {
+    pub fn subscribe(&self) -> watch::Receiver<u32> {
         self.0.hold.subscribe()
     }
 
     /// A number that grows by one each time the person presses Command twice.
-    pub(crate) fn subscribe_double(&self) -> watch::Receiver<u32> {
+    pub fn subscribe_double(&self) -> watch::Receiver<u32> {
         self.0.double.subscribe()
     }
 
     /// Follows the presses of Command. `now` is the time of the event since any fixed moment.
-    #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn step(&self, step: Step, now: Duration) {
+    pub fn step(&self, step: Step, now: Duration) {
         let mut press = self.0.press.lock().unwrap_or_else(PoisonError::into_inner);
         let (next, twice) = press.after(step, now);
         *press = next;
@@ -113,7 +118,7 @@ impl CommandHold {
     }
 
     /// Ends the hold when the window goes behind: the release of the key goes to another one.
-    pub(crate) async fn end_behind(self, mut in_front: watch::Receiver<bool>) {
+    pub async fn end_behind(self, mut in_front: watch::Receiver<bool>) {
         while in_front.changed().await.is_ok() {
             if !*in_front.borrow_and_update() {
                 self.set_held(false);
@@ -123,7 +128,7 @@ impl CommandHold {
     }
 
     /// The modifier keys changed.
-    pub(crate) fn set_held(&self, held: bool) {
+    pub fn set_held(&self, held: bool) {
         let current = &self.0.hold;
         if !held {
             current.send_if_modified(|hold| std::mem::take(hold) != 0);
@@ -133,8 +138,7 @@ impl CommandHold {
     }
 
     /// A key went down. Only macOS watches the keyboard.
-    #[cfg(any(target_os = "macos", test))]
-    pub(crate) fn key_pressed(&self) {
+    pub fn key_pressed(&self) {
         if *self.0.hold.borrow() != 0 {
             self.publish_next();
         }
@@ -182,8 +186,7 @@ mod tests {
         for (at, step) in steps {
             hold.step(*step, MS(*at));
         }
-        let count = *seen.borrow();
-        count
+        *seen.borrow()
     }
 
     #[test]

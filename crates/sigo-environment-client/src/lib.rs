@@ -104,7 +104,7 @@ pub use sigo_environment_machine::{
 pub use sigo_host_state::SocketEndpoint;
 pub use sigo_types::error::ErrorKind;
 pub use target::{ComputerOrigin, ConnectedCoreHandle, CoreLocation, ReachableComputer};
-pub use terminal_words::TerminalsOf;
+pub use terminal_words::{AgentWork, TerminalsOf};
 #[cfg(feature = "test-support")]
 pub use test_support::{
     ConnectedFakeHost, FakeHost, HandoffReport, handoff_reply, local_environment_reply,

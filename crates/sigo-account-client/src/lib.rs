@@ -11,6 +11,8 @@ mod client;
 mod confirm_dialog;
 mod desktop;
 mod error;
+#[cfg(any(debug_assertions, feature = "automation"))]
+mod file_test_keychain;
 mod jwt;
 mod lifecycle;
 mod ports;
@@ -31,6 +33,8 @@ pub use crate::desktop::{
     DesktopAccount, DesktopAccountPorts, DesktopAccountSnapshot, LinkedNoticePort,
 };
 pub use crate::error::{AccountError, BridgeDecodeError};
+#[cfg(any(debug_assertions, feature = "automation"))]
+pub use crate::file_test_keychain::FileTestKeychain;
 pub use crate::jwt::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountJwt, MAX_ACCOUNT_JWT_LIFETIME_MS,
     parse_and_validate_account_jwt,

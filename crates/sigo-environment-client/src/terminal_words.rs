@@ -2,7 +2,7 @@
 
 use prost::Message as _;
 use sigo_protocol::chat::v1::{
-    ChatAgentWork, ChatServiceReadAgentWorkRequest, ChatServiceReadAgentWorkResponse, chat_service,
+    ChatServiceReadAgentWorkRequest, ChatServiceReadAgentWorkResponse, chat_service,
 };
 use sigo_protocol::terminals::v1::{
     ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse, TerminalRef,
@@ -22,6 +22,15 @@ const SCREENS_AT_ONCE: usize = 16;
 pub struct TerminalsOf {
     pub environment_id: EnvironmentId,
     pub terminals: Vec<(CoreId, TerminalId)>,
+}
+
+/// What one agent works on; a field is empty when there is nothing to say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgentWork {
+    /// What the person last asked the agent.
+    pub asked: String,
+    /// The branch the agent works on now, or the name of its checkout when that is on none.
+    pub branch: String,
 }
 
 impl TerminalsOf {
@@ -44,7 +53,7 @@ impl EnvironmentClient {
     pub async fn agent_work(
         &self,
         of: &TerminalsOf,
-    ) -> Result<Vec<ChatAgentWork>, EnvironmentClientError> {
+    ) -> Result<Vec<AgentWork>, EnvironmentClientError> {
         let mut agents = Vec::with_capacity(of.terminals.len());
         for terminals in of.batches(AGENTS_AT_ONCE) {
             let count = terminals.len();
@@ -61,7 +70,10 @@ impl EnvironmentClient {
                 )
                 .into());
             }
-            agents.extend(answer.agents);
+            agents.extend(answer.agents.into_iter().map(|work| AgentWork {
+                asked: work.asked,
+                branch: work.branch,
+            }));
         }
         Ok(agents)
     }
