@@ -80,13 +80,26 @@ pub(crate) fn runs_again(operation_id: &OperationId) -> bool {
 /// owner, so it opens no card of its own: they would be asked twice.
 pub(crate) const JUDGE_TURN_KIND: &str = "judge";
 
+/// Where a turn runs that no message starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QuietPlace {
+    Main,
+    /// A Side or a Task conversation that is there.
+    There(sigo_types::id::ConversationId),
+    /// The conversation about this Task, which is made when there is none.
+    Task(TaskId),
+}
+
+/// Whether a turn of this kind can end with a decision about its Task instead of a message.
+pub(crate) fn ends_with_a_decision(kind: &str) -> bool {
+    matches!(kind, WAKE_TURN_KIND | JUDGE_TURN_KIND)
+}
+
 /// A turn that adds no message to the conversation.
 #[derive(Debug, Clone)]
 pub struct InsertQuietTurnInput {
     pub bot_id: BotId,
-    /// The Side conversation in which the turn runs. `None` is Main, where a wake-up and a
-    /// judgement always run.
-    pub side: Option<sigo_types::id::ConversationId>,
+    pub place: QuietPlace,
     pub turn_id: TurnId,
     pub operation_id: OperationId,
     pub kind: String,
@@ -94,7 +107,10 @@ pub struct InsertQuietTurnInput {
     /// Of the message that this turn answers again.
     pub attachments: MessageAttachments,
     pub tainted: bool,
-    /// Whether to insert nothing while another turn of the Bot runs.
+    /// Whether the owner gets a message from it. One that starts as `Undecided` shows nothing of itself,
+    /// unless the owner joins it.
+    pub reply: TurnReply,
+    /// Whether to insert nothing while another turn runs there, or while the Bot has no slot for it.
     pub only_when_idle: bool,
     pub now_ms: i64,
 }
@@ -179,6 +195,9 @@ pub struct DecisionCardView {
     pub turn_id: Option<TurnId>,
     pub id: DecisionCardId,
     pub conversation_id: sigo_types::id::ConversationId,
+    /// The conversation is the one of a Task, which no list of conversations has.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_task_conversation: bool,
     pub bot_id: BotId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_id: Option<TaskId>,
@@ -217,7 +236,7 @@ impl DecisionCardView {
             && field("allowFreeText").and_then(Value::as_bool) != Some(false)
     }
 
-    /// A question asked by a Bot turn in Main. Standalone notices do not start a turn.
+    /// A question asked by a Bot turn in Main or in a Task conversation. Standalone notices do not start a turn.
     pub(crate) fn is_owner_question(&self) -> bool {
         self.turn_id.is_some() && self.takes_typing()
     }

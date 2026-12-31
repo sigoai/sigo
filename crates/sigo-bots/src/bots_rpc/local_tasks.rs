@@ -253,6 +253,12 @@ impl LocalTaskWork {
         let task = self.tasks.read(conn, id).map_err(of_task)?;
         let (work, records) = self.attempts.read_in(conn, id)?;
         let requirements = &task.requirements;
+        let conversation = match &task.assignee {
+            sigo_tasks::LocalAssignee::Bot(bot) => {
+                crate::turns::store::task_conversation(conn, bot, id)?
+            }
+            sigo_tasks::LocalAssignee::Person => None,
+        };
         let branch = Attempts::result_branch_in(conn, id)?.map(|branch| match branch {
             ResultBranch::Made(branch) => Branch::ResultBranch(branch),
             ResultBranch::Missing(problem) => Branch::ResultBranchProblem(problem),
@@ -274,6 +280,10 @@ impl LocalTaskWork {
                 })
                 .collect(),
             id: id.to_string(),
+            conversation_id: conversation.as_ref().map(|it| it.id.to_string()),
+            asked_in: conversation
+                .and_then(|it| it.asked_in)
+                .map(|it| it.to_string()),
             outside_origin: conn
                 .query_row(
                     "SELECT json_extract(c.payload_json, '$.origin') FROM bot_task_proposals w
@@ -333,8 +343,10 @@ impl LocalTaskWork {
                 .revisions
                 .iter()
                 .map(|revision| {
-                    let summary = sigo_tasks::LocalTasks::evidence(conn, &revision.attempt)?
-                        .map_or_else(String::new, |evidence| evidence.summary);
+                    let (summary, conclusion) =
+                        sigo_tasks::LocalTasks::evidence(conn, &revision.attempt)?
+                            .map(|evidence| (evidence.summary, evidence.conclusion))
+                            .unwrap_or_default();
                     let (presented_at, answered_at) =
                         sigo_tasks::LocalTasks::review_times(conn, id, revision.number)?;
                     Ok(TaskDeliveryRevision {
@@ -349,6 +361,7 @@ impl LocalTaskWork {
                         }
                         .into(),
                         summary,
+                        conclusion,
                         presented_at,
                         superseded_by: match revision.review {
                             ReviewStatus::Superseded { by } => Some(by.0),

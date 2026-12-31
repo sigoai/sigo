@@ -218,6 +218,7 @@ impl TurnEngine {
         let name = match part.scope {
             OwnerScope::Main => "Main conversation".to_owned(),
             OwnerScope::Side => format!("Side conversation \"{}\"", part.title),
+            OwnerScope::Task => "Task conversation".to_owned(),
             OwnerScope::Routine => {
                 let hits = self.routine_conversations(bot_id).await?;
                 match hits.iter().find(|hit| hit.conversation_id == id) {
@@ -258,6 +259,7 @@ fn render(name: &str, part: &ConversationPart, before: Option<u32>) -> ExecutedT
     if untrusted {
         let source = match part.scope {
             OwnerScope::Routine => "routine conversation",
+            OwnerScope::Task => "Task conversation",
             OwnerScope::Main | OwnerScope::Side => "conversation",
         };
         messages = wrap_untrusted_content(messages.trim_end(), Some(source)).wrapped;

@@ -27,6 +27,7 @@ import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotTurnWaits } from "./bot-turn-waits.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
+import { TaskResultMessage } from "./task-result-message.tsx";
 
 /** What the Bot remembers, for the lines that say what it wrote there. */
 export interface TimelineMemory {
@@ -56,6 +57,8 @@ interface BotChatTimelineProps {
   readonly hasEarlierMessages: boolean;
   readonly loadingEarlier: boolean;
   readonly onLoadEarlier: () => Promise<void>;
+  /** Opens the page of a Task. */
+  readonly onOpenTask: (taskId: string) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onChangeModel: () => void;
 }
@@ -82,6 +85,7 @@ export function BotChatTimeline({
   loadingEarlier,
   onLoadEarlier,
   onOpenOutside,
+  onOpenTask,
   onChangeModel,
 }: BotChatTimelineProps) {
   const waitsUnder = waitingMessageId(items, activeTurn, waits);
@@ -202,6 +206,8 @@ export function BotChatTimeline({
             </Fragment>
           );
         }
+        if (item.kind === "task_result")
+          return <TaskResultMessage key={item.id} item={item} onOpenTask={onOpenTask} />;
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
             <BotReplyBody item={item} botName={bot.name} reach={reach} />

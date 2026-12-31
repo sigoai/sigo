@@ -105,6 +105,27 @@ test("the owner copies the code, opens GitHub, and the connection is there", asy
   expect(poll).toHaveBeenCalledTimes(polls);
 });
 
+test("opens GitHub before an asynchronous clipboard write finishes", async () => {
+  const user = userEvent.setup();
+  let resolveCopy: (() => void) | undefined;
+  const pendingCopy = new Promise<void>((resolve) => {
+    resolveCopy = resolve;
+  });
+  vi.spyOn(navigator.clipboard, "writeText").mockReturnValue(pendingCopy);
+
+  open();
+  expect(await screen.findByLabelText("Code for GitHub")).toHaveTextContent("WDJB-0001");
+
+  await user.click(screen.getByRole("button", { name: /^Copy and open GitHub/ }));
+
+  expect(openPage).toHaveBeenCalledWith(
+    "https://github.com/login/device",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  resolveCopy?.();
+});
+
 test("an owner without repositories chooses them, or leaves it for later", async () => {
   const choosing = {
     outcome: { case: "done", value: { connection, chooseAccessRetryAfterMs: 10 } },

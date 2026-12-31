@@ -66,7 +66,7 @@ function DelegatedAnswer({
   readonly onCorrect: (answer: CorrectAnswer) => void;
 }) {
   const [words, setWords] = useState<string>();
-  const { asked, canCorrect, correction, delivery, requestId } = answer;
+  const { asked, canCorrect, correction, delivery, reason, requestId } = answer;
   const { result, note } = delegatedAnswerLine(answer, botName);
   const sending = delivery.state === "sending";
   const typing = words !== undefined && canCorrect;
@@ -85,6 +85,7 @@ function DelegatedAnswer({
             {` \u00b7 ${note}`}
           </span>
           <span className="line-clamp-2 wrap-anywhere">{asked}</span>
+          {reason && <span className="wrap-anywhere">{reason}</span>}
           {correction && (
             <span className="wrap-anywhere whitespace-pre-wrap">{correction.text}</span>
           )}

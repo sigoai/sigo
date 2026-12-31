@@ -31,6 +31,7 @@ import columns2Svg from "./assets/icons/columns-2.svg";
 import commandSvg from "./assets/icons/command.svg";
 import copySvg from "./assets/icons/copy.svg";
 import cornerDownLeftSvg from "./assets/icons/corner-down-left.svg";
+import downloadSvg from "./assets/icons/download.svg";
 import externalLinkSvg from "./assets/icons/external-link.svg";
 import eyeOffSvg from "./assets/icons/eye-off.svg";
 import eyeSvg from "./assets/icons/eye.svg";
@@ -134,6 +135,7 @@ export const ICON_ASSETS = {
   command: commandSvg,
   copy: copySvg,
   "corner-down-left": cornerDownLeftSvg,
+  download: downloadSvg,
   "external-link": externalLinkSvg,
   eye: eyeSvg,
   "eye-off": eyeOffSvg,

@@ -144,6 +144,7 @@ export interface CapsuleButtonProps {
   /** Says what it does while it works. It keeps its size and does nothing when pressed. */
   readonly busy?: string | undefined;
   readonly accessibilityLabel?: string;
+  readonly tooltip?: JSX.Element;
   readonly testID?: string;
   readonly ref?: (view: ViewRef) => void;
   readonly onPress: () => void;
@@ -151,7 +152,7 @@ export interface CapsuleButtonProps {
 
 /** Round button of a message in a pane and of an empty page (`PaneCard`, `DeskShell`). */
 export function CapsuleButton(props: CapsuleButtonProps) {
-  const [passed] = split(props, ["testID", "ref"]);
+  const [passed] = split(props, ["tooltip", "testID", "ref"]);
   const size = () => CAPSULE_SIZES[props.size ?? "sm"];
   const idleWidth = signal(0);
   return (
@@ -191,13 +192,9 @@ export function CapsuleButton(props: CapsuleButtonProps) {
   );
 }
 
-export interface IconButtonProps {
-  icon: IconName;
+interface IconButtonBase {
   variant?: "ghost" | "secondary" | "danger";
   size?: ButtonSize;
-  /** Icon size when it differs from the button's own, such as 16px tools in a 28px button. */
-  iconSize?: IconSize;
-  tone?: IconTone;
   disabled?: boolean;
   selected?: boolean;
   /** Toggle-button state exposed as `aria-pressed` for screen readers. */
@@ -209,6 +206,24 @@ export interface IconButtonProps {
   onFocus?: () => void;
   onPress?: () => void;
 }
+
+interface CatalogIcon {
+  icon: IconName;
+  /** Icon size when it differs from the button's own, such as 16px tools in a 28px button. */
+  iconSize?: IconSize;
+  tone?: IconTone;
+  mark?: never;
+}
+
+interface DrawnMark {
+  /** A mark that is drawn from a value, such as a `ProgressRing`, in the place of the icon. */
+  mark: () => JSX.Element;
+  icon?: never;
+  iconSize?: never;
+  tone?: never;
+}
+
+export type IconButtonProps = IconButtonBase & (CatalogIcon | DrawnMark);
 
 const ICON_BUTTON_SIZE: Readonly<Record<ButtonSize, string>> = {
   sm: "w-[24px] h-[24px] rounded-(--radius-inner)",
@@ -250,11 +265,15 @@ export function IconButton(props: IconButtonProps) {
       {...passed}
       {...toggle}
     >
-      <Icon
-        name={props.icon}
-        size={props.iconSize ?? ICON_SIZE_BY_BUTTON[size()]}
-        tone={props.tone ?? (variant() === "danger" ? "on-primary" : "muted")}
-      />
+      {props.mark ? (
+        props.mark()
+      ) : (
+        <Icon
+          name={props.icon}
+          size={props.iconSize ?? ICON_SIZE_BY_BUTTON[size()]}
+          tone={props.tone ?? (variant() === "danger" ? "on-primary" : "muted")}
+        />
+      )}
     </NshButton>
   );
 }

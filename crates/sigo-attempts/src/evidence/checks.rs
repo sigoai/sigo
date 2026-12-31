@@ -189,6 +189,7 @@ mod tests {
                 incomplete: false,
             },
             checks: Vec::new(),
+            conclusion: String::new(),
         }
     }
 

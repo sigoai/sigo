@@ -104,7 +104,7 @@ pub(super) fn queue_now(tx: &Connection, bot: &BotId, now: i64) -> Result<(), St
         tx,
         store::InsertQuietTurnInput {
             bot_id: bot.clone(),
-            side: None,
+            place: store::QuietPlace::Main,
             turn_id: store::new_turn_id()?,
             operation_id: format!("start:{bot}")
                 .parse()
@@ -114,6 +114,7 @@ pub(super) fn queue_now(tx: &Connection, bot: &BotId, now: i64) -> Result<(), St
                 .to_owned(),
             attachments: crate::MessageAttachments::default(),
             tainted: false,
+            reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
             now_ms: now,
         },

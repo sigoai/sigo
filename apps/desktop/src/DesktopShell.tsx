@@ -341,6 +341,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   {...(props.layout ? { layout: props.layout } : {})}
                   {...(props.account ? { account: props.account } : {})}
                   {...(props.scratch ? { scratch: props.scratch } : {})}
+                  {...(props.updaterSnapshot ? { updater: props.updaterSnapshot } : {})}
                 />
               ) : null
             }

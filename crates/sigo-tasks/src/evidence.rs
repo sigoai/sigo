@@ -166,4 +166,7 @@ pub struct Evidence {
     /// One for each item of the **Acceptance checklist** that the Attempt was given. Empty until the
     /// Bot has checked the result.
     pub checks: Vec<ItemCheck>,
+    /// What the result says about what the owner asked, in the words of the Bot that checked it. Empty
+    /// until it was presented.
+    pub conclusion: String,
 }

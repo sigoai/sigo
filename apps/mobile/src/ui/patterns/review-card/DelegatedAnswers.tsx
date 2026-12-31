@@ -55,7 +55,7 @@ function DelegatedAnswer({
   readonly onCorrect: (answer: CorrectAnswer) => void;
 }) {
   const [words, setWords] = useState<string>();
-  const { asked, canCorrect, correction, delivery, requestId } = answer;
+  const { asked, canCorrect, correction, delivery, reason, requestId } = answer;
   const { result, note } = delegatedAnswerLine(answer, botName);
   const sending = delivery.state === "sending";
   const typing = words !== undefined && canCorrect;
@@ -71,6 +71,7 @@ function DelegatedAnswer({
           <Text numberOfLines={2} className="text-body text-fg-muted">
             {asked}
           </Text>
+          {reason && <Text className="text-body text-fg-muted">{reason}</Text>}
           {correction && <Text className="text-body text-fg-muted">{correction.text}</Text>}
         </View>
         {canCorrect && !typing && (

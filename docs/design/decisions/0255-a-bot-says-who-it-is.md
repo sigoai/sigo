@@ -7,6 +7,8 @@ date: 2026-12-29
 
 # 0255 A Bot says who it is: its name opens Conversations, Tasks, About and Settings, and About has its rules, memory, skills and routines
 
+> **Amended 2026-12-31 by [0258](./0258-a-project-is-a-page-that-moves-forward.md), proposed and not built.** `Tasks` begins with the Projects that the Bot moves forward, while there is one. The four tabs stay.
+
 > 2026-12-29. The owner looked for the rules, the memory and the skills of a Bot, did not find them, and took them for lost in an update. The owner agreed to the direction and approved the boards the same day. Amends [0225](./0225-a-calm-bot-chat-and-two-pages.md) (two pages, their names in the title row, and `Knowledge` as one row) and [0219](./0219-outside-conversations-are-read-in-bot-home.md) (where the list of Outside conversations is). Boards: [`DeskBotMaterials`](../DeskBotMaterials.dc.html), [`DeskBotChat`](../DeskBotChat.dc.html), [`DeskBotChatApps`](../DeskBotChatApps.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html).
 
 ## Background

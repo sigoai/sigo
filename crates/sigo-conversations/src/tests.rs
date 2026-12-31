@@ -87,6 +87,8 @@ struct State {
     frozen: Option<String>,
     /// Its message field is the one of Codex.
     codex: bool,
+    /// Sigo started it with the hook that reports what it asks.
+    hooked: bool,
     /// Core does not know the process of the agent yet.
     unnamed: bool,
     /// It exits after so many more looks at the screen, and its shell stays.
@@ -129,6 +131,7 @@ impl Claude {
                 stubborn: false,
                 frozen: None,
                 codex: false,
+                hooked: false,
                 unnamed: false,
                 exits_after: None,
                 unpainted: false,
@@ -156,12 +159,16 @@ impl Claude {
 
     /// What the hook saves before the dialog shows. The screen wraps and moves in the same words.
     fn hook_reports(&self, command: &str) {
+        self.state().hooked = true;
         let report = format!(
             r#"{{"hook_event_name":"PermissionRequest","session_id":"{SESSION}","tool_name":"Bash","tool_input":{{"command":"{command}","description":"Make a file"}}}}"#
         );
         let path = claude_permission_path(&self.paths().reports, CHAT_TOKEN).unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, report).unwrap();
+        // As the hook does it.
+        let written = path.with_extension("tmp");
+        fs::write(&written, report).unwrap();
+        fs::rename(written, path).unwrap();
     }
 
     /// Appends a record to the transcript, as the agent does.
@@ -521,7 +528,11 @@ impl TerminalPort for Claude {
             state: Some(state.reports.clone()),
             state_ms: state.since,
             pid: (!state.codex && !state.unnamed).then_some(7),
-            labels: [(CLAUDE_CHAT_LABEL.to_owned(), CHAT_TOKEN.to_owned())].into(),
+            labels: state
+                .hooked
+                .then(|| (CLAUDE_CHAT_LABEL.to_owned(), CHAT_TOKEN.to_owned()))
+                .into_iter()
+                .collect(),
             ..Default::default()
         };
         Box::pin(std::future::ready(Some(facts)))
@@ -1200,6 +1211,31 @@ async fn a_permission_is_one_request_from_the_moment_it_shows() {
     assert_eq!(claude.state().got, ["Yes"]);
 }
 
+/// The file still has the report of the first dialog when the second one shows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dialog_is_never_shown_with_the_report_of_the_one_before() {
+    let claude = Claude::new();
+    claude.writes("u1", "user", r#""Go""#);
+    claude.hook_reports("touch  probe");
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    let mut view = open(&claude);
+    let first = view.request().await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    view.answer(&first, &[(&["1"], "")]).await.unwrap();
+
+    claude.state().open = Open::Permission { at: 0, amend: None };
+    claude.reports(AgentStatusState::Blocked);
+    view.working().await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(asked(&view.now().status), None);
+
+    claude.hook_reports("touch   probe");
+    let second = view.request().await;
+    assert_eq!(second.command, "touch   probe");
+    assert_ne!(second.id, first.id);
+}
+
 /// An old screen could show a request that is over beside what core says now.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_screen_that_cannot_be_read_whole_shows_no_request() {
@@ -1264,6 +1300,7 @@ async fn a_permission_shows_also_when_the_process_stays_unknown() {
     let claude = Claude::new();
     claude.state().open = Open::Permission { at: 0, amend: None };
     claude.state().unnamed = true;
+    claude.state().hooked = true;
     claude.reports(AgentStatusState::Blocked);
     assert_eq!(open(&claude).request().await.command, "touch probe");
 }

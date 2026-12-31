@@ -1,3 +1,4 @@
+import { createBotConversationStore } from "@sigo/bots/client";
 import { BOT_IDEAS, localTaskHome, type BotDocument } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 // oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
@@ -25,11 +26,13 @@ import { BotPanelFrame } from "./bot-panel-frame.tsx";
 import {
   COUPONS,
   FASTER,
+  SAID,
   IRIS,
   NOT_STARTED,
   TASKS,
   WAITS_FOR_FILE,
   WITH_FILES,
+  answersOf,
 } from "./bot-tasks-fixtures.ts";
 
 // DeskBotMaterials (decisions 0142, 0203 and 0255): the pages beside the conversation of a Bot, at the size of the card.
@@ -92,7 +95,13 @@ const TARGET: BotActionTarget = {
     readConversation: async () => null,
     readArchivePage: async () => null,
   },
-  rpc: createFakeRpcClient(() => Promise.reject(new Error("The Gallery has no computer."))),
+  rpc: createFakeRpcClient(({ method }) => {
+    if (method !== "GetBotConversation")
+      return Promise.reject(new Error("The Gallery has no computer."));
+    return Promise.resolve({
+      items: SAID.map((item) => Object.assign({ payloadJson: JSON.stringify(item) }, item)),
+    });
+  }),
 };
 
 const official = { sourceKind: "official", readOnly: true } as const;
@@ -237,6 +246,8 @@ function ImportCard({ withName }: { readonly withName: boolean }) {
   );
 }
 
+const CONVERSATION = createBotConversationStore("iris");
+
 function BotMaterialsGallery() {
   const [soul, memory] = DOCUMENTS as [BotDocument, BotDocument];
   const [queryClient] = useState(() => createSigoQueryClient());
@@ -265,6 +276,9 @@ function BotMaterialsGallery() {
                 target={TARGET}
                 bot={IRIS}
                 task={task}
+                conversation={CONVERSATION}
+                answers={answersOf(task)}
+                onCorrect={() => undefined}
                 computerName="Cloud computer"
                 offline={false}
                 livePreview={{ busyAttemptId: undefined, open: noop }}
@@ -298,6 +312,9 @@ function BotMaterialsGallery() {
                 target={TARGET}
                 bot={IRIS}
                 task={task}
+                conversation={CONVERSATION}
+                answers={answersOf(task)}
+                onCorrect={() => undefined}
                 computerName="Cloud computer"
                 offline={false}
                 livePreview={{ busyAttemptId: undefined, open: noop }}

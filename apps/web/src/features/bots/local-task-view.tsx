@@ -1,3 +1,4 @@
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   aboutTaskDraft,
   cancelTaskQuestion,
@@ -12,17 +13,22 @@ import {
 import {
   resultChanges,
   useTaskActions,
+  useTaskConversation,
+  type LocalTaskCard,
+  type LocalTaskCards,
   type BotActionTarget,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { Check, Circle, Ellipsis, User } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import {
   AgentMark,
   BotAvatar,
   cn,
   confirm,
+  DelegatedAnswers,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -40,6 +46,7 @@ import {
   BotSettingsPageRow,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
+import { TellAboutTask } from "./tell-about-task.tsx";
 import type { useLivePreview } from "./use-live-preview.ts";
 
 const newOperationId = () => `web_${crypto.randomUUID()}`;
@@ -63,10 +70,18 @@ export function LocalTaskView({
   hasTerminal,
   onOpenTerminal,
   onOpenChanges,
+  conversation,
+  answers,
+  onCorrect,
 }: {
   readonly target: BotActionTarget;
   readonly bot: BotSummary;
   readonly task: LocalTask;
+  /** The state of the Bot's page. What is said about the Task shows through it. */
+  readonly conversation: BotConversationStore;
+  /** What the Bot answered its agents, one card for each Attempt that asked. */
+  readonly answers: readonly LocalTaskCard[];
+  readonly onCorrect: LocalTaskCards["answer"];
   readonly computerName: string;
   readonly offline: boolean;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
@@ -82,12 +97,20 @@ export function LocalTaskView({
   const now = useNow();
   const [editing, setEditing] = useState(false);
   const actions = useTaskActions(target, bot.id, newOperationId);
-  const page = localTaskPage(task, {
-    agent: bot.agentDriver,
-    now,
-    offline: offline ? computerName : undefined,
-    botName: bot.name,
+  const said = useTaskConversation(target, bot.id, conversation, task, {
+    online: !offline,
+    newOperationId,
   });
+  const page = localTaskPage(
+    task,
+    {
+      agent: bot.agentDriver,
+      now,
+      offline: offline ? computerName : undefined,
+      botName: bot.name,
+    },
+    said.content?.items,
+  );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, {
     botName: bot.name,
@@ -110,7 +133,7 @@ export function LocalTaskView({
 
   /** The one thing to do about it now. */
   let next: ReactNode;
-  if (details?.canTell && !offline)
+  if (details?.canTell && !offline && !task.conversationId)
     next = (
       <NextStep onPress={() => onTell(aboutTaskDraft(task.title))}>
         Tell {bot.name} what to do…
@@ -233,9 +256,12 @@ export function LocalTaskView({
                 onOpenPreview={offline ? undefined : livePreview.open}
               />
             )}
-            {page.moments.length > 0 && (
+            {(page.moments.length > 0 || task.conversationId) && (
               <section aria-label="What happened">
                 <h4 className={cn(HEADING, "mb-2")}>What happened</h4>
+                {task.conversationId && (
+                  <TellAboutTask botName={bot.name} offline={offline} said={said} />
+                )}
                 <ol className="m-0 list-none p-0">
                   {page.moments.map((moment, place) => (
                     <Moment
@@ -245,6 +271,18 @@ export function LocalTaskView({
                       last={place === page.moments.length - 1}
                     >
                       {moment.key === "now" && next}
+                      {answers.map(
+                        (card) =>
+                          card.kind === "answers" &&
+                          card.key === `${task.id}:answers:${moment.answersOf}` && (
+                            <DelegatedAnswers
+                              key={card.key}
+                              answers={card.view}
+                              botName={bot.name}
+                              onCorrect={(answer) => onCorrect(card, answer)}
+                            />
+                          ),
+                      )}
                     </Moment>
                   ))}
                 </ol>
@@ -322,7 +360,7 @@ function Result({
 }
 
 function Moment({
-  moment: { by, key, said, sign, text, when },
+  moment: { by, key, said, sign, text, when, wrote },
   bot,
   last,
   children,
@@ -363,7 +401,12 @@ function Moment({
             </span>
           )}
         </div>
-        {/* Words of an agent or a program: plain text, never Markdown. */}
+        {wrote && (
+          <div className="mt-1">
+            <ReplyMarkdown text={wrote} />
+          </div>
+        )}
+        {/* Words of a person, an agent or a program: plain text, never Markdown. */}
         {said && (
           <p className="m-0 mt-1 line-clamp-6 wrap-anywhere whitespace-pre-wrap text-fg-muted">
             {said}

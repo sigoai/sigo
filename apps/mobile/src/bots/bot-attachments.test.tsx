@@ -414,6 +414,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
   const root = render(
     <QueryClientProvider client={queries}>
       <BotChatTimeline
+        onOpenTask={vi.fn()}
         scroll={{ list: { current: null }, timeline: {}, scrollProps: {} } as never}
         // What the timeline reads of a conversation.
         conversation={

@@ -78,6 +78,8 @@ export interface TaskDeliveryRevision {
   readonly review: DeliveryReviewState;
   /** What the agent said it did. Untrusted text from an agent. */
   readonly summary: string;
+  /** What it says about what the owner asked, in the words of the Bot. Absent for an old one. */
+  readonly conclusion?: string;
   readonly presentedAt: number;
   /** Set when a newer revision replaced it. */
   readonly supersededBy?: number;
@@ -138,6 +140,8 @@ export interface AgentRequest {
   /** A Delegated answer. */
   readonly answeredByBot: boolean;
   readonly answer: string;
+  /** Why the Bot answered so, or passed it to its owner. */
+  readonly reason?: string;
   readonly correction: string;
   /** The agent does not have the correction yet. */
   readonly correctionWaiting: boolean;
@@ -203,6 +207,10 @@ export interface LocalTask {
   readonly agentRequests: readonly AgentRequest[];
   /** The last loan of a terminal for this Task, also after it ended. */
   readonly lent?: LentWork;
+  /** What the owner and the Bot say about it, and what the Bot said when something happened to it. */
+  readonly conversationId?: string;
+  /** Where the owner asked for it. Absent when nobody asked in a conversation that is still there. */
+  readonly askedIn?: string;
 }
 
 export interface EditLocalTaskRequest {

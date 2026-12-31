@@ -372,6 +372,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
   const timeline = (items: readonly BotConversationItem[]) => (
     <QueryClientProvider client={queries}>
       <BotChatTimeline
+        onOpenTask={() => undefined}
         timelineRef={{ current: null }}
         items={items}
         bot={iris}

@@ -26,7 +26,9 @@ use crate::attempts::{AttemptsError, MAX_PLACES, check_directory, is_sigos, new_
 use crate::evidence::{CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 use crate::lending::Draft;
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
+use crate::records::BotConversationItem;
 use crate::turns::provider::BrainToolSpec;
+use crate::turns::store;
 
 /// Names the Decision card that asks the owner where a Task belongs.
 pub(crate) const PLACE_QUESTION: &str = "task_place";
@@ -45,6 +47,8 @@ pub(crate) struct ForemanAnswer {
     pub untrusted: bool,
     /// The Task that has no place to work in yet, with its title.
     pub place_missing: Option<(TaskId, String)>,
+    /// What the owner now reads in one of their conversations.
+    pub told: Option<BotConversationItem>,
 }
 
 impl ForemanAnswer {
@@ -54,9 +58,15 @@ impl ForemanAnswer {
             details: Some(details),
             untrusted: false,
             place_missing: None,
+            told: None,
         }
     }
 }
+
+/// A few sentences in the conversation.
+const MAX_CONCLUSION_CHARS: usize = 1_500;
+/// One sentence on a card and in the next prompt.
+const MAX_REASON_CHARS: usize = 300;
 
 /// Why a command did nothing. The text goes to the model.
 #[derive(Debug, Error)]
@@ -110,6 +120,12 @@ pub(crate) enum ForemanError {
          it to the owner."
     )]
     NoReply,
+    #[error("Give your reason in one short sentence of at most {MAX_REASON_CHARS} characters.")]
+    NoReason,
+    #[error(
+        "Give a conclusion of one to three sentences and at most {MAX_CONCLUSION_CHARS} characters."
+    )]
+    NoConclusion,
     #[error(
         "This agent stands still until it gets an answer. Take an option, reply, or pass it to the \
          owner."
@@ -175,6 +191,7 @@ struct Present {
     /// Items without a finding count as not verified.
     #[serde(default)]
     checks: Vec<GivenCheck>,
+    conclusion: String,
 }
 
 #[derive(Deserialize)]
@@ -213,6 +230,7 @@ struct Answer {
     pass_to_owner: bool,
     #[serde(default)]
     wait: bool,
+    reason: String,
 }
 
 pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
@@ -272,8 +290,9 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "taskId": text("The Task."),
                 "attemptId": text("The Attempt that delivered the result."),
                 "checks": checks(),
+                "conclusion": text("What the owner wanted to know or have, in one to three sentences in the language of the Task: the answer first, then what they have to decide. It is shown where they asked for the Task."),
             }),
-            &["taskId", "attemptId", "checks"],
+            &["taskId", "attemptId", "checks", "conclusion"],
         ),
         spec(
             "bot_read_result",
@@ -325,8 +344,9 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "reply": text("One sentence for the agent, when no option is right. For a permission it refuses and says why."),
                 "passToOwner": { "type": "boolean", "description": "True when the owner has to decide." },
                 "wait": { "type": "boolean", "description": "Only for an agent that stopped: true when it waits for something that still runs, or for its usage limit." },
+                "reason": text("Why, in one short sentence. The owner reads it beside your answer."),
             }),
-            &["taskId", "requestId"],
+            &["taskId", "requestId", "reason"],
         ),
         spec(
             "bot_write_task",
@@ -571,8 +591,27 @@ pub(crate) fn create_task_in(
     LocalTaskWork::take_on_in(tx, bot, &new.id, now)
 }
 
+/// The result of `task` is shown where the owner asked for it: in the conversation of `turn`, or where the Task
+/// that `turn` is about was asked for.
+fn note_where_asked(
+    tx: &rusqlite::Transaction<'_>,
+    bot: &BotId,
+    task: &TaskId,
+    turn: &TurnId,
+) -> Result<(), AttemptsError> {
+    let here = conversation_of_turn(tx, turn)?.ok_or(AttemptsError::NotFound)?;
+    let asked_in = match store::task_of(tx, &here)? {
+        Some(parent) => store::task_conversation(tx, bot, &parent)?.and_then(|it| it.asked_in),
+        None => Some(here),
+    };
+    if let Some(asked_in) = asked_in {
+        store::asked_in_tx(tx, bot, task, &asked_in)?;
+    }
+    Ok(())
+}
+
 /// Has `task` name `ids`, in the transaction that creates or changes it. `turn` can name only what came
-/// to its own conversation.
+/// to its own conversation, and about a Task also what came where the owner asked for it.
 pub(crate) fn name_attachments_in(
     tx: &rusqlite::Transaction<'_>,
     task: &TaskId,
@@ -693,6 +732,7 @@ impl Foreman<'_> {
             .attempts
             .transaction(move |attempts, tx, now_ms| {
                 create_task_in(tx, tasks, &bot, &new, now_ms)?;
+                note_where_asked(tx, &bot, &id, &turn)?;
                 name_attachments_in(tx, &id, &turn, &attachments)?;
                 if let Some(directory) = place {
                     let dispatch = AttemptInput::Supervisor(SupervisorCommand::Dispatch {
@@ -761,6 +801,7 @@ impl Foreman<'_> {
             details: None,
             untrusted: true,
             place_missing: None,
+            told: None,
         })
     }
 
@@ -795,6 +836,10 @@ impl Foreman<'_> {
     }
 
     async fn present(&self, present: Present) -> Result<ForemanAnswer, ForemanError> {
+        let conclusion = present.conclusion.trim().to_owned();
+        if conclusion.is_empty() || conclusion.chars().count() > MAX_CONCLUSION_CHARS {
+            return Err(ForemanError::NoConclusion);
+        }
         let task = self.own(&present.task_id).await?;
         let result = present.attempt_id;
         let (work, checks) = self.check(&task, &result, present.checks).await?;
@@ -818,13 +863,17 @@ impl Foreman<'_> {
                 result: result.clone(),
             },
             Vec::new(),
+            Some(conclusion),
         );
-        let work = work.await?;
+        let (work, told) = work.await?;
         let number = work.revisions.last().map_or(0, |it| it.number.0);
-        Ok(ForemanAnswer::plain(
-            format!("The owner now has result r{number} of Task {task} to review."),
-            json!({ "taskId": task.as_str(), "revision": number }),
-        ))
+        Ok(ForemanAnswer {
+            told,
+            ..ForemanAnswer::plain(
+                format!("The owner now has result r{number} of Task {task} to review."),
+                json!({ "taskId": task.as_str(), "revision": number }),
+            )
+        })
     }
 
     async fn send_back(&self, back: SendBack) -> Result<ForemanAnswer, ForemanError> {
@@ -846,8 +895,9 @@ impl Foreman<'_> {
                 feedback,
             },
             back.attachments,
+            None,
         );
-        let work = work.await?;
+        let (work, _) = work.await?;
         let lent = work
             .attempt(&attempt)
             .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
@@ -895,21 +945,37 @@ impl Foreman<'_> {
         checks: Vec<ItemCheck>,
         command: SupervisorCommand,
         attachments: Vec<AttachmentId>,
-    ) -> Result<TaskWork, ForemanError> {
+        conclusion: Option<String>,
+    ) -> Result<(TaskWork, Option<BotConversationItem>), ForemanError> {
         let (task, result, event) = (task.clone(), result.clone(), self.event());
-        let (bot, turn) = (self.bot.clone(), self.turn.clone());
+        let (bot, turn, tasks) = (self.bot.clone(), self.turn.clone(), self.work.tasks);
         let input = AttemptInput::Supervisor(command);
         let decided = self
             .work
             .attempts
             .transaction(move |attempts, tx, now_ms| {
-                if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot) {
+                if attempts.supervisor(tx, &task)? != sigo_tasks::LocalAssignee::Bot(bot.clone()) {
                     return Err(crate::AttemptRefused::NotAskedOfYou.into());
                 }
                 also_name_attachments_in(tx, &task, &turn, &attachments)?;
                 let work = attempts.apply_in(tx, &task, event, input, now_ms)?;
                 sigo_tasks::LocalTasks::set_checks(tx, &result, &checks)?;
-                Ok(work)
+                let Some(conclusion) = conclusion else {
+                    return Ok((work, None));
+                };
+                sigo_tasks::LocalTasks::set_conclusion(tx, &result, &conclusion)?;
+                let title = tasks.read(tx, &task).map_err(of_task)?.requirements.title;
+                let number = work.revisions.last().map_or(0, |it| it.number.0);
+                let told = store::tell_result_tx(
+                    tx,
+                    &bot,
+                    &task,
+                    title.as_str(),
+                    number,
+                    &conclusion,
+                    now_ms,
+                )?;
+                Ok((work, Some(told)))
             })
             .await?;
         Ok(decided)
@@ -943,11 +1009,28 @@ impl Foreman<'_> {
             (None, None, false, true) => ToBot::Wait,
             _ => return Err(ForemanError::OneAnswer),
         };
+        let reason = answer
+            .reason
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(ForemanError::NoReason);
+        }
         let task = answer.task_id;
         // The answer transaction checks the current assignee, including a handover
         // that happened while the Bot was deciding.
         let (attempts, request) = (&self.work.attempts, answer.request_id.clone());
-        let took = answer_of_bot(attempts, self.bot, &task, self.event(), request, wants).await?;
+        let took = answer_of_bot(
+            attempts,
+            self.bot,
+            &task,
+            self.event(),
+            request,
+            wants,
+            reason,
+        )
+        .await?;
         let text = match took {
             Ok(Took::Sending) => "Sigo gives the agent this answer now.",
             Ok(Took::Passed) => "The owner decides this now.",

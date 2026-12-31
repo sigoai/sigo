@@ -15,7 +15,7 @@ use unicode_general_category::{GeneralCategory, get_general_category};
 pub(crate) use error::AttachmentError;
 pub(crate) use for_tasks::{
     AttachedFiles, MAX_TASK_ATTACHMENTS, Named, NotNamed, also_name_for_task_tx,
-    conversation_of_turn, name_for_task_tx, nameable, named_by_task,
+    conversation_of_turn, name_for_task_tx, nameable, named_by_task, unnamed_where_asked,
 };
 pub(crate) use moved::{BytesHere, MovedAttachment};
 pub(crate) use picture::ProgramPictures;

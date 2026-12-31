@@ -93,6 +93,7 @@ impl TurnEngine {
             || matches!(source, super::MessageSource::ChatAccount { .. }))
         .then(|| bot.owner_conversation_id.clone());
         let mut routine = None;
+        let mut about_task = None;
         let mut opens_side = false;
         let (conversation, outside) = match target {
             MessageTarget::Routine(turn) => {
@@ -122,6 +123,7 @@ impl TurnEngine {
                 if kind.is_outside() {
                     return Err(TurnCommandError::WrongConversation);
                 }
+                about_task = store.task_of_conversation(&id).await?;
                 (id, None)
             }
             MessageTarget::Owner(_) | MessageTarget::Main => {
@@ -202,6 +204,16 @@ impl TurnEngine {
         } else {
             (tainted, taint_source)
         };
+
+        // The Bot answers from the Task as it is now, and not from what the conversation says it was.
+        if let (Some(task), Ok(work)) = (&about_task, &self.ports.local_tasks) {
+            let described = crate::foreman::describe_for_owner(work, task).await;
+            let described = described.map_err(|error| {
+                sigo_store::StoreError::Io(std::io::Error::other(error.to_string()))
+            })?;
+            prompt_text.push_str("\n\n[Message from Sigo. The owner does not see it.]\n");
+            prompt_text.push_str(&described);
+        }
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {

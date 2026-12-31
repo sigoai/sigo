@@ -129,22 +129,28 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                     // The agent's word is no evidence, and neither is a check that failed.
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "note": "The agent says so." },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "command": "c2" },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "file": "login.txt" },
                             { "item": 2, "finding": "not_met", "note": "There is no test." },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .call(
                         "bot_send_back",
@@ -200,9 +206,11 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                     )
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "file": "login.test.txt" },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .say("Have a look."),
             );
@@ -247,9 +255,11 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                 &checks()
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "command": "c1" },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .say("Better now."),
             );
@@ -388,9 +398,11 @@ fn a_quiet_agent_is_asked_once_and_then_the_bot_looks() {
                 &checks()
                     .call(
                         "bot_present_result",
-                        ids(json!({ "checks": [
+                        ids(
+                            json!({ "conclusion": "The page works in Safari.", "checks": [
                             { "item": 1, "finding": "met", "command": "c1" },
-                        ] })),
+                        ] }),
+                        ),
                     )
                     .say("Have a look."),
             );

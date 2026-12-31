@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:5c25eb768018db3b`
+- Source hash: `sha256:14c44a7dcde6867e`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -690,6 +690,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “{{answers.result}}”
     - “· {{answers.note}}”
     - “{{answers.asked}}”
+    - “{{answers.why}}”
     - if `{{answers.words}}` “{{answers.words}}”
     - if `{{answers.corrects}}`
       - button aria-label=“Correct the answer to: {{answers.asked}}” type=“button” “Correct…”
@@ -973,6 +974,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open chat”
 - “You corrected Iris”
 - “The agent does not have it yet”
+- “The Task asks for a browser test, and this can be undone.”
 - “Iris approved”
 - “Options”
 - “Actions”

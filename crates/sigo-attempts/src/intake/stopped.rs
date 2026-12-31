@@ -117,6 +117,7 @@ impl RequestIntake {
                     correction: None,
                     corrected_at: None,
                     asked_at: now_ms,
+                    reason: None,
                 },
             )?;
             let id = EventId::new(format!("asked:{}", request.as_str()));

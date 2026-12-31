@@ -1,6 +1,6 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
 use super::machine::load_main_state;
-use super::slots::{StartedBy, must_wait};
+use super::slots::{SlotGroup, StartedBy, must_wait};
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
@@ -84,6 +84,39 @@ fn replay(
     }))
 }
 
+fn conversation_at(
+    tx: &Connection,
+    bot: &BotId,
+    place: &super::QuietPlace,
+    now_ms: i64,
+) -> Result<ConversationId, StoreError> {
+    match place {
+        super::QuietPlace::Main => Ok(crate::store::main_conversation(tx, bot)?),
+        super::QuietPlace::There(id) => Ok(id.clone()),
+        super::QuietPlace::Task(task) => super::open_task_tx(tx, bot, task, now_ms),
+    }
+}
+
+/// The turn that a wake-up or a judgement started. Before a Task had a conversation it ran in Main.
+pub(crate) fn wake_turn(
+    conn: &Connection,
+    bot: &BotId,
+    operation: &OperationId,
+) -> Result<Option<TurnRecord>, StoreError> {
+    let id: Option<TurnId> = conn
+        .query_row(
+            "SELECT id FROM bot_turns WHERE bot_id = ?1 AND operation_id = ?2
+               AND kind IN ('wake', 'judge')",
+            [bot.as_str(), operation.as_str()],
+            |row| row_id(row, 0),
+        )
+        .optional()?;
+    match id {
+        Some(id) => query_turn_by_id(conn, &id),
+        None => Ok(None),
+    }
+}
+
 pub(in crate::turns) fn insert_quiet_turn_tx(
     tx: &Connection,
     input: InsertQuietTurnInput,
@@ -91,20 +124,18 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
 ) -> Result<TurnRecord, StoreError> {
     let InsertQuietTurnInput {
         bot_id,
-        side,
+        place,
         turn_id,
         operation_id,
         kind,
         prompt_text,
         attachments,
         tainted,
+        reply,
         now_ms,
         ..
     } = input;
-    let conversation = match side {
-        Some(side) => side,
-        None => crate::store::main_conversation(tx, &bot_id)?,
-    };
+    let conversation = conversation_at(tx, &bot_id, &place, now_ms)?;
     let effective_tainted = tainted
         || super::machine::load_conversation_state_conn(tx, &conversation, "")?
             .is_some_and(|state| state.context_tainted());
@@ -112,8 +143,8 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         "INSERT INTO bot_turns (
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-            prompt_text, updated_at
-         ) VALUES (?1, ?2, ?9, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+            prompt_text, updated_at, reply
+         ) VALUES (?1, ?2, ?9, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
         params![
             turn_id.as_str(),
             bot_id.as_str(),
@@ -124,6 +155,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
             prompt_text,
             status.as_str(),
             conversation.as_str(),
+            reply,
         ],
     )?;
     append_turn_message_tx(
@@ -249,6 +281,33 @@ impl TurnStore {
             .await
     }
 
+    pub(crate) async fn wake_turn(
+        &self,
+        bot: &BotId,
+        operation: &OperationId,
+    ) -> Result<Option<TurnRecord>, StoreError> {
+        let (bot, operation) = (bot.clone(), operation.clone());
+        self.sqlite
+            .read_async(move |conn| wake_turn(conn, &bot, &operation))
+            .await
+    }
+
+    /// Ends a turn that Sigo started with the decision it just made. `false` when it is a turn of the
+    /// owner, or when the owner joined it and has to be answered.
+    pub(crate) async fn end_with_decision(&self, turn: &TurnId) -> Result<bool, StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |db| {
+                Ok(db.execute(
+                    "UPDATE bot_turns SET reply = 'silent'
+                     WHERE id = ?1 AND status = 'running' AND kind IN ('wake', 'judge')
+                       AND steering_count = 0",
+                    [turn.as_str()],
+                )? == 1)
+            })
+            .await
+    }
+
     #[cfg(test)]
     pub(crate) async fn get_turn_by_operation_id(
         &self,
@@ -322,7 +381,7 @@ impl TurnStore {
                 conn.query_row(
                     &format!(
                         "SELECT {} FROM bot_conversation_items
-                 WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope IN ('main', 'side')) AND id = ?2
+                 WHERE conversation_id IN (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope IN ('main', 'side', 'task')) AND id = ?2
                  LIMIT 1",
                         crate::store::item_columns()
                     ),
@@ -455,7 +514,6 @@ impl TurnStore {
                 ).optional()? else {
                     return Ok(super::UserTurnAdmission::Unavailable);
                 };
-                let main = kind == crate::ConversationKind::MAIN;
                 let outside = kind.is_outside();
                 let reset = if outside {
                     super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
@@ -496,7 +554,10 @@ impl TurnStore {
                 } else {
                     // A Routine hit is refused while any turn waits, and asks again.
                     let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
-                    let queued = !main && must_wait(&tx, &input.bot_id, by)?;
+                    let queued = match SlotGroup::of(kind) {
+                        Some(group) => must_wait(&tx, &input.bot_id, group, by)?,
+                        None => false,
+                    };
                     if routine.is_some() && (queued || !sigo_routines::admit_turn_tx(
                         &tx, &input.bot_id, &turn_id, input.now_ms,
                         |previous, replace| super::routine::parked_decision(&tx, &input.bot_id, previous, replace, input.now_ms),
@@ -624,10 +685,12 @@ impl TurnStore {
             .read_async(move |conn| {
                 Ok(conn.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
-                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
+                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)
+                           AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
-                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status = 'pending'
-                           AND json_extract(payload_json, '$.taskId') = ?2)",
+                         WHERE scope_id = ?1 AND status = 'pending'
+                           AND (json_extract(payload_json, '$.taskId') = ?2 OR conversation_id =
+                                (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)))",
                     [bot.as_str(), task.as_str()],
                     |row| row.get(0),
                 )?)
@@ -652,24 +715,21 @@ impl TurnStore {
             if only_when_idle && bot.status != "active" {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            // Only a Side conversation of this Bot takes the place of Main.
-            let side = match &input.side {
-                Some(side) => {
-                    let exists: bool = tx.query_row(
-                        "SELECT EXISTS (SELECT 1 FROM bot_conversations
-                             WHERE bot_id = ?1 AND id = ?2 AND scope = 'side')",
-                        [bot_id.as_str(), side.as_str()],
-                        |row| row.get(0),
-                    )?;
-                    if !exists {
-                        return Ok(QuietTurnOutcome::NoBot);
-                    }
-                    true
+            if let super::QuietPlace::There(id) = &input.place {
+                // The owner may have deleted it.
+                let kind = super::machine::kind_if_there(&tx, bot_id, id)?;
+                if !kind.is_some_and(crate::ConversationKind::owner_talks) {
+                    return Ok(QuietTurnOutcome::NoBot);
                 }
-                None => false,
+            }
+            let conversation = conversation_at(&tx, bot_id, &input.place, input.now_ms)?;
+            let earlier = match query_turn_by_op(&tx, &conversation, &input.operation_id)? {
+                None if matches!(input.place, super::QuietPlace::Task(_)) => {
+                    wake_turn(&tx, bot_id, &input.operation_id)?
+                }
+                earlier => earlier,
             };
-            let conversation = input.side.clone().unwrap_or(bot.owner_conversation_id);
-            if let Some(turn) = query_turn_by_op(&tx, &conversation, &input.operation_id)? {
+            if let Some(turn) = earlier {
                 return Ok(QuietTurnOutcome::InsertedBefore(
                     match turn.status.as_str() {
                         "running" | "compacting" => EarlierTurn::Runs,
@@ -684,11 +744,14 @@ impl TurnStore {
                 [conversation.as_str()],
                 |row| row.get(0),
             )?;
-            if only_when_idle && busy {
+            let kind = super::machine::kind_for(&tx, bot_id, &conversation)?;
+            let no_slot = match SlotGroup::of(kind) {
+                Some(group) => must_wait(&tx, bot_id, group, StartedBy::Owner)?,
+                None => false,
+            };
+            if only_when_idle && (busy || no_slot) {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            // A Side conversation shares the three slots beside the one of Main.
-            let no_slot = side && must_wait(&tx, bot_id, StartedBy::Owner)?;
             let status = if busy || no_slot || bot.status != "active" {
                 crate::turn_machine::TurnStatus::Queued
             } else {

@@ -52,6 +52,11 @@ const MIGRATIONS: &[Migration] = &[
         sql: "ALTER TABLE task_tasks ADD COLUMN assignee_bot TEXT CHECK (assignee_bot != '');
               UPDATE task_tasks SET assignee_bot = created_by_bot;",
     },
+    Migration {
+        version: 4,
+        name: "delivery_conclusion",
+        sql: "ALTER TABLE task_delivery_evidence ADD COLUMN conclusion TEXT NOT NULL DEFAULT '';",
+    },
 ];
 
 const PLAN: SchemaPlan = SchemaPlan {

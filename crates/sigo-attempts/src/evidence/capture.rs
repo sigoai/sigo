@@ -60,6 +60,7 @@ impl EvidenceCapture {
                     why: "Workspace work is supervised by a member.".into(),
                 },
                 checks: Vec::new(),
+                conclusion: String::new(),
             }),
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
             ReportOutcome::GaveUp => None,
@@ -89,6 +90,7 @@ impl EvidenceCapture {
             changes,
             commands,
             checks: Vec::new(),
+            conclusion: String::new(),
         }
     }
 

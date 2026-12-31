@@ -69,6 +69,7 @@ export function BotPageStream({
     readonly load: () => Promise<void>;
   };
   readonly routines: RoutineReports;
+  /** The work of this conversation. The terminals that the Bot was lent are in the Main conversation. */
   readonly work: Pick<WorkCards, "lend" | "rows" | "tasks">;
   readonly onPick: (idea: string) => void;
   readonly reach: AttachmentReach;
@@ -92,20 +93,19 @@ export function BotPageStream({
           linked={linked}
           items={items}
           {...(main && { routines })}
-          // Local Tasks belong to the Bot, and their work is told in its Main conversation.
+          // A Local Task is told in the conversation in which the owner asked for it.
           taskCards={
-            main && (
-              <BotWorkCards
-                botName={bot.name}
-                {...work}
-                linked={linked}
-                onOpenTask={onOpenTask}
-                onRequestChanges={onRequestChanges}
-                onOpenPreview={onOpenPreview}
-                onOpenOutside={onOpenOutside}
-              />
-            )
+            <BotWorkCards
+              botName={bot.name}
+              {...work}
+              linked={linked}
+              onOpenTask={onOpenTask}
+              onRequestChanges={onRequestChanges}
+              onOpenPreview={onOpenPreview}
+              onOpenOutside={onOpenOutside}
+            />
           }
+          onOpenTask={onOpenTask}
           activeTurn={activeTurn}
           waits={waits}
           conversation={conversation}

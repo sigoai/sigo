@@ -20,6 +20,7 @@ import type {
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  UpdaterSnapshot,
   WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -72,6 +73,7 @@ export interface DeskSidebarProps {
   /** A device waits for approval on this computer. */
   readonly deviceWaiting?: Accessor<boolean>;
   readonly computerNotice?: Accessor<boolean>;
+  readonly updater?: Accessor<UpdaterSnapshot>;
   readonly onOpenNewTerminal: () => void;
   /** Brings the sidebar into view when a command elsewhere is about one of its rows. */
   readonly onReveal?: () => void;
@@ -409,6 +411,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
         route={front.route}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
+        updater={() => props.updater?.()}
         actions={actions}
         onOpenTasks={() => {
           if (props.webSurface?.().openTabs.some((page) => page.tabId === "workspaces")) {

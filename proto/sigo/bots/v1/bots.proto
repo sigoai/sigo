@@ -1044,6 +1044,9 @@ message TaskDeliveryRevision {
   optional uint32 superseded_by = 6;
   // Set once a person accepted it or asked for changes.
   optional ReviewAnswer answer = 7;
+  // What the result says about what the owner asked, in the words of the Bot. Empty for a result from
+  // before Task conversations.
+  string conclusion = 8;
 }
 
 message ReviewAnswer {
@@ -1141,6 +1144,8 @@ message AttemptRequest {
   bool cut = 17;
   // A screen that says only that the agent is not signed in. A person signs in there; nothing is asked.
   bool agent_not_signed_in = 18;
+  // Why the Bot answered so, or passed it to its owner, in its own words. Empty when it did neither.
+  string reason = 19;
 }
 
 // Display metadata from the Outside conversation that proposed the Task.
@@ -1200,6 +1205,12 @@ message LocalTask {
   // 15 to 19 are for the queue and waiting for a limit (SIGO-1327).
   // The last terminal a person lent for this Task, also after it was taken back.
   optional LentWork lent = 20;
+  // The conversation of the Bot and its owner about this Task, read with `GetBotConversation`. Unset
+  // for a Task that was over before there were any.
+  optional string conversation_id = 23;
+  // The conversation in which the owner asked for the Task, where its result is shown. Unset when
+  // nobody asked in one, or when it was deleted: then that is the Main conversation.
+  optional string asked_in = 24;
 }
 
 enum RequirementsGiving {

@@ -258,7 +258,7 @@ fn a_permission_is_the_one_open_call_that_the_screen_shows() {
             ..Default::default()
         };
         let session = SESSION.parse().unwrap();
-        transcript::permission(&data.home.join("opencode.db"), &session, &Look::List(list))
+        transcript::permission(&data.home.join("opencode.db"), &session, &Look::List(list))?.entry
     };
 
     waits(0, "shell", r#"{"command":"rm -r build"}"#);

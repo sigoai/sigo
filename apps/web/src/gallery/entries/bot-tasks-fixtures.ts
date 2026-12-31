@@ -1,4 +1,12 @@
-import type { BotAttachment, BotSummary, LocalTask, TaskAttempt } from "@sigo/bots/contract";
+import {
+  delegatedAnswerView,
+  type BotAttachment,
+  type BotConversationItem,
+  type BotSummary,
+  type LocalTask,
+  type TaskAttempt,
+} from "@sigo/bots/contract";
+import type { LocalTaskCard } from "@sigo/bots/headless";
 
 import { GALLERY_NOW } from "../fixtures.ts";
 
@@ -124,12 +132,42 @@ export const COUPONS = task("t11", "Let two coupons work together", {
   openDecisions: [{ kind: "review", revision: 1 }],
 });
 
+const answered = (
+  id: string,
+  command: string,
+  reason: string,
+  at: number,
+): LocalTask["agentRequests"][number] => ({
+  id,
+  attemptId: "a13",
+  kind: "permission",
+  state: "answered",
+  about: "",
+  command,
+  files: [],
+  questions: [],
+  canApprove: false,
+  answeredByBot: true,
+  answer: "Yes",
+  reason,
+  correction: "",
+  correctionWaiting: false,
+  askedAt: at,
+  answeredAt: at,
+  cut: false,
+});
+
 export const FASTER = task("t13", "Make the checkout page open faster", {
   description: "It takes four seconds on a phone. Two would be good.",
   checklist: [],
   state: "working",
   attempts: [
     attempt("a13", NOW - 9 * MIN, { botTerminal: { coreId: "core", terminalId: "term_13" } }),
+  ],
+  conversationId: "said",
+  agentRequests: [
+    answered("q1", "pnpm test checkout", "It only runs the tests of this Task.", NOW - 7 * MIN),
+    answered("q2", "pnpm add -D web-vitals", "The Task asks for a measured time.", NOW - 5 * MIN),
   ],
 });
 
@@ -204,3 +242,49 @@ export const TASKS: readonly LocalTask[] = [
   done("t8", "Upgrade the test runner", NOW - 3 * DAY),
   done("t7", "Shorten the names of the shipping options", NOW - 5 * DAY),
 ];
+
+/** What the owner and Iris say about `FASTER`. */
+export const SAID: readonly BotConversationItem[] = [
+  {
+    kind: "user_message",
+    id: "said_1",
+    botId: "bot_iris",
+    conversationId: "said",
+    seq: 1,
+    turnId: "turn_1",
+    text: "Does it get faster on old phones too?",
+    source: { kind: "trusted_device" },
+    createdAt: NOW - 3 * MIN,
+  },
+  {
+    kind: "assistant_message",
+    id: "said_2",
+    botId: "bot_iris",
+    conversationId: "said",
+    seq: 2,
+    turnId: "turn_1",
+    parts: [
+      {
+        id: "reply",
+        kind: "text",
+        text: "Yes. The agent measured **1.8 s** on a phone from 2019, and `checkout.css` is still to do.",
+      },
+    ],
+    createdAt: NOW - 2 * MIN,
+  },
+];
+
+/** What Iris answered the agents of `task`. */
+export function answersOf(task: LocalTask): readonly LocalTaskCard[] {
+  const answers = task.agentRequests.map((request) =>
+    delegatedAnswerView(task, request, NOW, { state: "idle" }),
+  );
+  return task.attempts.map(({ id }) => ({
+    kind: "answers",
+    key: `${task.id}:answers:${id}`,
+    task,
+    open: false,
+    answeredHere: false,
+    view: { answers },
+  }));
+}

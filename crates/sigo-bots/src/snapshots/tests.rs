@@ -821,15 +821,15 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 14);
+    assert_eq!(bundle["version"], 15);
     for (version, says) in [
         (
-            13,
+            14,
             "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
              from, then move it again.",
         ),
         (
-            15,
+            16,
             "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
              it again.",
         ),
@@ -2001,7 +2001,7 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         .unwrap();
 
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 14);
+    assert_eq!(bundle["version"], 15);
     let sides = bundle["core"]["sideConversations"].as_array().unwrap();
     assert_eq!(sides.len(), 2);
     let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
@@ -2193,7 +2193,7 @@ async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversat
     // The bundle has the same shape as before: an archived conversation says when, and a deleted
     // one is in no part of it.
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 14);
+    assert_eq!(bundle["version"], 15);
     let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
         .as_array()
         .unwrap()
@@ -2289,4 +2289,72 @@ async fn a_deleted_conversation_publishes_the_snapshots_again_by_its_own_event()
         .await
         .expect("the deletion published no snapshot");
     stop.send_replace(true);
+}
+
+#[tokio::test]
+async fn a_move_keeps_what_was_said_about_a_task_and_where_it_was_asked_for() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let said = {
+        let bot = bot.clone();
+        move |conn: &mut Connection| {
+            let task = sigo_types::id::TaskId::from_static("task_1");
+            let id = crate::turns::store::open_task_tx(conn, &bot, &task, 5)?;
+            crate::turns::store::asked_in_tx(conn, &bot, &task, &main_of(conn, &bot)?)?;
+            conn.execute(
+                "INSERT INTO bot_conversation_items
+                    (bot_id, conversation_id, seq, id, kind, payload_json, created_at)
+                 VALUES (?1, ?2, 1, 'item_task', 'user_message',
+                    '{\"kind\":\"user_message\",\"turnId\":\"t\",\"text\":\"How far is it?\",\"source\":{\"kind\":\"trusted_device\"}}', 6)",
+                [bot.as_str(), id.as_str()],
+            )?;
+            Ok(id)
+        }
+    };
+    let id = source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(said)
+        .await
+        .unwrap();
+    let bundle = source.bundle(&bot).await;
+    let moved = &bundle["core"]["taskConversations"][0];
+    assert_eq!(moved["taskId"], "task_1");
+    assert_eq!(
+        moved["askedIn"],
+        bundle["core"]["bot"]["ownerConversationId"]
+    );
+
+    import_migration(&target.bots, target.import_request(&bundle, &bot))
+        .await
+        .unwrap();
+    let there = target
+        .bots
+        .core
+        .store
+        .sqlite()
+        .read_async(move |conn| {
+            let main = main_of(conn, &bot)?;
+            let known = crate::turns::store::task_conversation(
+                conn,
+                &bot,
+                &sigo_types::id::TaskId::from_static("task_1"),
+            )?;
+            let items = crate::store::query_items_by_conversation(conn, &id)?;
+            Ok((
+                known.map(|it| (it.id == id, it.asked_in == Some(main))),
+                items,
+            ))
+        })
+        .await
+        .unwrap();
+    assert_eq!(there.0, Some((true, true)));
+    assert_eq!(there.1[0].text, "How far is it?");
+}
+
+fn main_of(conn: &Connection, bot: &BotId) -> Result<sigo_types::id::ConversationId, StoreError> {
+    Ok(crate::store::main_conversation(conn, bot)?)
 }

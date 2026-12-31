@@ -48,6 +48,8 @@ export interface AgentRequestView {
   readonly waiting: string;
   /** The Guardrail that stopped it. */
   readonly guardrail?: string;
+  /** Why the Bot passed it to its owner. */
+  readonly passedOn?: string;
   /** What stands above the question. */
   readonly about: string;
   /** What happens after a yes, word for word. */
@@ -81,9 +83,13 @@ export function requestTitle({ ask, command, files }: AgentRequestView, step = 0
   }
 }
 
-/** Sigo's own words under the title. */
-export function requestExplanation({ ask, guardrail }: AgentRequestView): string | undefined {
-  const rule = guardrail && `${guardrailName(guardrail)}: this always comes to you.`;
+/** Why it comes to the owner, under the title: Sigo's own words, or those of the Bot that passed it on. */
+export function requestExplanation({
+  ask,
+  guardrail,
+  passedOn,
+}: AgentRequestView): string | undefined {
+  const rule = guardrail ? `${guardrailName(guardrail)}: this always comes to you.` : passedOn;
   if (ask.kind !== "terminal") return rule;
   if (ask.notSignedIn) return "Open its terminal and sign in there. Then tell it to go on.";
   const why = "Sigo cannot show all of this request, so it cannot be answered here.";
@@ -175,6 +181,8 @@ export interface DelegatedAnswerView {
   /** What the agent asked, in one text. */
   readonly asked: string;
   readonly answer: string;
+  /** Why, in the words of the Bot. */
+  readonly reason?: string;
   readonly when: string;
   /** Set once a person corrected it, which works once. */
   readonly correction?: { readonly text: string; readonly waiting: boolean };

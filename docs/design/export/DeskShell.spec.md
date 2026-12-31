@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:f261866a66e17f71`
+- Source hash: `sha256:55dce1ec124ab1c7`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -35,11 +35,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `computers` | enum | this / other / all | "this" |
 | `machines` | enum | none / online / opened / offline / empty | "none" |
 | `computerUpdate` | enum | none / computer / app | "none" |
+| `update` | enum | none / downloading / ready / available | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
 | `current` | data | — | — |
 | `botSelected` | data | — | — |
 | `botAdd` | data | — | — |
+| `projects` | data | — | — |
+| `worktree` | data | — | — |
 | `panes` | data | — | — |
 | `viewer` | data | — | — |
 | `filesToggle` | data | — | — |
@@ -66,6 +69,7 @@ Manifest records (`docs/design/manifest.json`):
 | focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 3 |
 | platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | partial | 0 |
 | platform=desktop | desktop | partial | 2 |
+| update=none / downloading / ready / available, platform=desktop | desktop | partial | 0 |
 | claudeView=chat, platform=desktop | desktop | partial | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
@@ -121,6 +125,14 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, fullScreen=true, sidebarCollapsed=true | light | `DeskShell/platform-desktop__fullScreen-true__sidebarCollapsed-true.light.png` |
 | platform=desktop | dark | `DeskShell/platform-desktop.dark.png` |
 | platform=desktop | light | `DeskShell/platform-desktop.light.png` |
+| platform=desktop, update=none | dark | `DeskShell/platform-desktop__update-none.dark.png` |
+| platform=desktop, update=none | light | `DeskShell/platform-desktop__update-none.light.png` |
+| platform=desktop, update=downloading | dark | `DeskShell/platform-desktop__update-downloading.dark.png` |
+| platform=desktop, update=downloading | light | `DeskShell/platform-desktop__update-downloading.light.png` |
+| platform=desktop, update=ready | dark | `DeskShell/platform-desktop__update-ready.dark.png` |
+| platform=desktop, update=ready | light | `DeskShell/platform-desktop__update-ready.light.png` |
+| platform=desktop, update=available | dark | `DeskShell/platform-desktop__update-available.dark.png` |
+| platform=desktop, update=available | light | `DeskShell/platform-desktop__update-available.light.png` |
 | claudeView=chat, platform=desktop | dark | `DeskShell/claudeView-chat__platform-desktop.dark.png` |
 | claudeView=chat, platform=desktop | light | `DeskShell/claudeView-chat__platform-desktop.light.png` |
 | claudeView=changes, platform=desktop | dark | `DeskShell/claudeView-changes__platform-desktop.dark.png` |
@@ -322,6 +334,15 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - if `{{tasksWait}}`
           - span role=“img” aria-label=“{{tasksWait}}”
+    - if `{{hasAccount}}`
+    - if `{{updateDownloading}}`
+      - button aria-label=“Downloading Sigo 0.2.0, 45%” type=“button” title=“Downloading Sigo 0.2.0, 45%”
+        - svg
+    - if `{{updateAvailable}}`
+      - button aria-label=“Download Sigo 0.2.0” type=“button” title=“Download Sigo 0.2.0”
+        - svg
+    - if `{{updateReady}}`
+      - button aria-label=“Restart to update to Sigo 0.2.0” type=“button” title=“Restart to update to Sigo 0.2.0. Your agents keep running” “Update”
     - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
       - svg
       - if `{{computerNotice}}`
@@ -445,6 +466,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unread”
 - “Sign in”
 - “Tasks”
+- “Downloading Sigo 0.2.0, 45%”
+- “Download Sigo 0.2.0”
+- “Restart to update to Sigo 0.2.0”
+- “Restart to update to Sigo 0.2.0. Your agents keep running”
+- “Update”
 - “Settings”
 - “Settings ⌘,”
 - “This computer needs attention”
@@ -488,6 +514,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM15 4v16”
 - “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
 - “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 7a3 3 0 1 0 0 6a3 3 0 1 0 0-6M6.200 19c1.200-2 3.300-3 5.800-3s4.600 1 5.800 3”
+- “M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5”
 - “M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
 - “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M20 6 9 17l-5-5”
@@ -536,6 +563,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Audit terminal shortcuts”
 - “Explainers”
 - “Workspaces”
+- “Projects”
 - “Make the sidebar remember which folders are open”
 - “Lent to”
 - “PR acceptance”

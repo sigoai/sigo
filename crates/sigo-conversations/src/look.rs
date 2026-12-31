@@ -120,9 +120,13 @@ pub(crate) fn is_showable(text: &str) -> bool {
     text.chars().count() <= COMMAND_MAX_CHARS && !has_hidden_characters(text)
 }
 
+/// Without its white space, which depends on how wide a terminal is.
+pub(crate) fn bare(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
 /// Equal but for white space and where a narrow terminal cut or wrapped it.
 pub(crate) fn same_words(shown: &str, whole: &str) -> bool {
-    let bare = |text: &str| -> String { text.chars().filter(|c| !c.is_whitespace()).collect() };
     let (shown, whole) = (bare(shown), bare(whole));
     match shown.strip_suffix('\u{2026}') {
         Some(start) => start.chars().count() >= 8 && whole.starts_with(start),

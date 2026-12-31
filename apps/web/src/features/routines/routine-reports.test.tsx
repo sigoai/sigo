@@ -34,6 +34,7 @@ test("Main links just the report first line in time order, skipping quiet hits",
   };
   render(
     <BotChatTimeline
+      onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
         { ...message, id: "m1", seq: 1, createdAt: 3, text: "Before" },

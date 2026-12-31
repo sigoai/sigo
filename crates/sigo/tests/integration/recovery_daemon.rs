@@ -67,7 +67,7 @@ fn the_owner_gets_the_result_although_sigo_ended_three_times() {
                 &Reply::when("cut off your last turn")
                     .call(
                         "bot_present_result",
-                        json!({
+                        json!({ "conclusion": "The page works in Safari.",
                             "taskId": { "copy": TASK },
                             "attemptId": { "copy": ATTEMPT },
                             "checks": [

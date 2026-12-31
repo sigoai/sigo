@@ -1,5 +1,6 @@
 // One Task (IOSBotChat `task|taskDetails`, decision 0225): what it is, when it is done, and one line of time from now
 // back to the start.
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   aboutTaskDraft,
   cancelTaskQuestion,
@@ -14,8 +15,12 @@ import {
 import {
   resultChanges,
   useTaskActions,
+  useTaskConversation,
   type BotActionTarget,
   type LivePreviewTarget,
+  type LocalTaskCard,
+  type LocalTaskCards,
+  type OwnerConversation,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
@@ -34,13 +39,21 @@ import {
   useConfirmDestructive,
 } from "../ui/index.ts";
 import { TaskFields } from "../ui/patterns/bot-lend-card/TaskFields.tsx";
+import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { DelegatedAnswers } from "../ui/patterns/review-card/DelegatedAnswers.tsx";
 import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
+import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 
 /** The conversation of the Bot, as its Tasks need it. Each of these leaves the sheet first. */
 export interface LocalTaskPlace {
   readonly target: BotActionTarget;
+  /** The state of the Bot's page. What is said about a Task shows through it. */
+  readonly conversation: BotConversationStore;
+  readonly cards: readonly LocalTaskCard[];
+  /** Corrects what the Bot answered an agent. */
+  readonly onCorrect: LocalTaskCards["answer"];
   readonly computer: string;
   readonly offline: boolean;
   /** Leads to the message field, with the first words of a message about the Task. */
@@ -70,12 +83,20 @@ export function LocalTaskView({
   const [notCanceled, setNotCanceled] = useState(false);
   const actions = useTaskActions(target, bot.id, randomUUID);
   const confirm = useConfirmDestructive();
-  const page = localTaskPage(task, {
-    agent: bot.agentDriver,
-    now,
-    offline: offline ? computer : undefined,
-    botName: bot.name,
+  const said = useTaskConversation(target, bot.id, place.conversation, task, {
+    online: !offline,
+    newOperationId: randomUUID,
   });
+  const page = localTaskPage(
+    task,
+    {
+      agent: bot.agentDriver,
+      now,
+      offline: offline ? computer : undefined,
+      botName: bot.name,
+    },
+    said.content?.items,
+  );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, { botName: bot.name, computer, now, offline });
   const openTerminal = page.terminal && place.openTerminal(page.terminal, task.title);
@@ -105,7 +126,7 @@ export function LocalTaskView({
 
   /** The one thing to do about it now. */
   let next: ReactNode;
-  if (details?.canTell && !offline)
+  if (details?.canTell && !offline && !task.conversationId)
     next = (
       <Next testID="bot-task-tell" onPress={() => place.onTell(aboutTaskDraft(task.title))}>
         {`Tell ${bot.name} what to do\u2026`}
@@ -141,8 +162,11 @@ export function LocalTaskView({
         </HomeSection>
       )}
       {page.result && <Result result={page.result} offline={offline} place={place} />}
-      {page.moments.length > 0 && (
+      {(page.moments.length > 0 || task.conversationId !== undefined) && (
         <HomeSection label="What happened">
+          {task.conversationId !== undefined && (
+            <TellAboutTask botName={bot.name} offline={offline} said={said} />
+          )}
           <View className="px-1">
             {page.moments.map((moment, index) => (
               <Moment
@@ -150,7 +174,20 @@ export function LocalTaskView({
                 moment={moment}
                 bot={bot}
                 last={index === page.moments.length - 1}
-              />
+              >
+                {place.cards.map(
+                  (card) =>
+                    card.kind === "answers" &&
+                    card.key === `${task.id}:answers:${moment.answersOf}` && (
+                      <DelegatedAnswers
+                        key={card.key}
+                        answers={card.view}
+                        botName={bot.name}
+                        onCorrect={(answer) => place.onCorrect(card, answer)}
+                      />
+                    ),
+                )}
+              </Moment>
             ))}
           </View>
         </HomeSection>
@@ -178,6 +215,46 @@ export function LocalTaskView({
         <HomeProblem>
           {`${computer} did not confirm it. Check the connection and cancel again.`}
         </HomeProblem>
+      )}
+    </View>
+  );
+}
+
+/** The message field of the Task: only the owner and the Bot read what is written here. */
+function TellAboutTask({
+  botName,
+  offline,
+  said: { content, send, stop },
+}: {
+  readonly botName: string;
+  readonly offline: boolean;
+  readonly said: OwnerConversation;
+}) {
+  const [draft, setDraft] = useState("");
+  const turn = content?.activeTurn;
+  const words = draft.trim();
+  return (
+    <View className="mb-4 gap-2">
+      <View className="rounded-panel bg-fill-faint py-1">
+        <ChatField
+          value={draft}
+          onChangeText={setDraft}
+          placeholder={`Message ${botName} about this Task`}
+          canSend={words !== "" && !offline && !send.isPending}
+          onSend={() =>
+            send.mutate(
+              { text: words },
+              { onSuccess: () => setDraft((now) => (now.trim() === words ? "" : now)) },
+            )
+          }
+          onStop={turn && !offline && words === "" ? () => stop.mutate(turn.turnId) : undefined}
+        />
+      </View>
+      {send.isError && <HomeProblem>{`${botName} did not get it. Send it again.`}</HomeProblem>}
+      {turn && (
+        <Text accessibilityLiveRegion="polite" className="px-1 text-label text-fg-muted">
+          {`${botName} is looking at it\u2026`}
+        </Text>
       )}
     </View>
   );
@@ -278,13 +355,15 @@ function Result({
 }
 
 function Moment({
-  moment: { by, key, said, sign, text, when },
+  moment: { by, key, said, sign, text, when, wrote },
   bot,
   last,
+  children,
 }: {
   readonly moment: TaskMoment;
   readonly bot: BotSummary;
   readonly last: boolean;
+  readonly children: ReactNode;
 }) {
   const colors = useThemeColors();
   const { strong } = useChatLook();
@@ -309,12 +388,14 @@ function Moment({
           {when !== undefined && <Text className="text-label text-fg-subtle">{when}</Text>}
           {sign && <StateMark state={sign} />}
         </View>
-        {/* Words of an agent or a program: plain text, never Markdown. */}
+        {wrote !== undefined && <BotReplyBubble text={wrote} />}
+        {/* Words of a person, an agent or a program: plain text, never Markdown. */}
         {said !== undefined && (
           <Text numberOfLines={6} className="text-body text-fg-muted">
             {said}
           </Text>
         )}
+        {children}
       </View>
     </View>
   );
