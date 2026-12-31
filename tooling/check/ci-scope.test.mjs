@@ -20,6 +20,7 @@ const requiredJobs = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "test-server",
   "sigo-bin",
   "cli-binary",
   "mobile-bundle",
@@ -58,7 +59,7 @@ test("uses the existing push base even without a fetchable origin", () => {
     });
     assert.equal(
       output,
-      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3,4,5]\ne2e-real-core-shards=[1,2,3,4,5,6,7]\nmobile-bundle-shards=["ios","android"]\nsigo-bin-platforms=[]\n',
+      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ntest-server-shards=[1,2,3]\nrust-test-shards=[1,2,3,4]\ne2e-shards=[1,2,3,4,5]\ne2e-real-core-shards=[1,2,3,4,5,6,7]\nmobile-bundle-shards=["ios","android"]\nsigo-bin-platforms=[]\n',
     );
   } finally {
     rmSync(cwd, { recursive: true, force: true });

@@ -39,12 +39,23 @@ A push to `main` took about 30 minutes to reach production. In [run 51806403633]
 
 The cost is that a macOS-only regression can stay on `main` for some hours. `pnpm check` on a Mac runs the same Rust checks before that, and no Desktop release can contain an unchecked commit.
 
+## Amendment 2026-12-31: the two longest suites run in shards
+
+In [run 52915487113](https://github.com/sigoai/sigo/actions/runs/52915487113), `rust-test` and `test-integration` took 16 minutes each while no other job of the required tier took more than 7. The Service tests were 14m43s of `test-integration`.
+
+1. **The Service tests share one migrated database (P1).** Replaying every migration was more than half of a Service start, and almost every case starts a Service. The fixture migrates one D1 database for each set of migrations and gives every Service a copy, so cases stay isolated.
+2. **Alert tests do not wait in real time (P1).** The test-only Worker with the recording email sender can bring the unsent alerts of a Workspace nearer. The production delays have no switch.
+3. **`test-server` and `rust-test` run in shards (P1).** This reverses the rejection of sharding below for these two suites: setup takes about 35 seconds, and the tests took more than 11 minutes. Task caching does not help when the changed package is the slow one. `tooling/check/ci-shard-plan.mjs` holds the counts, and `ci-ok` requires a success proof from every shard.
+4. **Each Rust shard compiles the tests itself (P3).** One build job with an uploaded nextest archive would add its upload, the downloads and a second queue wait to the critical path. sccache already serves the compilation.
+
+The cost is more runner time and six more concurrent runners for each run.
+
 ## Considered Options
 
 - **`develop` for staging and `main` for production**, as in berth. It was rejected because berth uses it to work around a private repository on GitHub Free, which has no branch protection, required checks, or environment approvals. This public repository has all three. Two branches add merge drift and let production run a commit that staging never verified.
 - **Run every suite on every PR.** This was the previous setup. It was rejected because it put the macOS runner queue on every release.
 - **Run fixture Web E2E on every push.** The slowest fixture shard took about nine minutes and would still set the release time after faster required checks.
-- **Shard Vitest across runners.** Every shard would repeat setup on every run. Caching tasks by package reuses results for unchanged packages, including across runs with different commits.
+- **Shard Vitest across runners.** Superseded for the Service tests by the [2026-12-31 amendment](#amendment-2026-12-31-the-two-longest-suites-run-in-shards). Every shard would repeat setup on every run. Caching tasks by package reuses results for unchanged packages, including across runs with different commits.
 - **Path filters per job.** This was rejected. The slowest job sets total time when jobs run in parallel, so skipping a fast job saves nothing, and a path list can miss coverage silently.
 
 ## Consequences

@@ -20,6 +20,7 @@ export const DEFAULT_CI_JOB_BUDGETS = Object.freeze({
   "cli-binary": 240,
   "test-web": 240,
   "test-integration": 240,
+  "test-server": 240,
   "gallery-linux": 300,
   e2e: 420,
   desktop: 480,

@@ -35,6 +35,8 @@ jobs:
       force: ${{ steps.scope.outputs.force }}
       docs-only: ${{ steps.scope.outputs.docs-only }}
       test-web-shards: ${{ steps.scope.outputs.test-web-shards }}
+      test-server-shards: ${{ steps.scope.outputs.test-server-shards }}
+      rust-test-shards: ${{ steps.scope.outputs.rust-test-shards }}
       e2e-shards: ${{ steps.scope.outputs.e2e-shards }}
       e2e-real-core-shards: ${{ steps.scope.outputs.e2e-real-core-shards }}
       mobile-bundle-shards: ${{ steps.scope.outputs.mobile-bundle-shards }}
@@ -216,11 +218,16 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY" || true
   rust-test:
     # nextest and the Rust <-> TypeScript contract checks. Test builds and clippy share only build scripts and
-    # proc-macros, so splitting them from `rust-lint` repeats little work.
+    # proc-macros, so splitting them from `rust-lint` repeats little work. Each shard compiles every test through
+    # sccache and runs its slice: that is faster than waiting for one job to build and upload all test binaries.
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-test')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.rust-test-shards) }}
     env:
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
       TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
@@ -254,7 +261,7 @@ jobs:
         run: pnpm proto:gen
       - if: steps.rust-plan.outputs.scope != 'none'
         uses: ./.github/actions/setup-herdr-core
-      - run: pnpm rust:check --only cargo-nextest
+      - run: pnpm rust:check --partition ${{ matrix.shard }}/${{ strategy.job-total }} --only cargo-nextest
       - name: Run property and simulation tests with the deep budget
         # The step above already ran them with the fast budget (ADR-0085).
         if: needs.plan.outputs.force == 'true'
@@ -262,19 +269,20 @@ jobs:
           SIGO_PROPTEST_PROFILE: deep
         run: >-
           cargo nextest run --locked --profile ci --workspace
+          --partition slice:${{ matrix.shard }}/${{ strategy.job-total }}
           -E 'test(/(^|::)(prop|sim)_/) | binary(/^(prop|sim)_/)'
       - name: Run herdr-client real-hc contract tests
         # Needs the hc binary that setup-herdr-core installs only for a non-empty Rust scope.
-        if: steps.rust-plan.outputs.scope != 'none'
+        if: matrix.shard == 1 && steps.rust-plan.outputs.scope != 'none'
         run: cargo nextest run --locked --profile ci -p herdr-client --test real_hc_contract --no-capture
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
-        if: steps.rust-plan.outputs.run-channel-interop == 'true'
+        if: matrix.shard == 1 && steps.rust-plan.outputs.run-channel-interop == 'true'
         env:
           SIGO_RUST_CARGO_PACKAGES: ${{ steps.rust-plan.outputs.cargo-packages }}
           SIGO_FUZZ_ITERS: ${{ needs.plan.outputs.force == 'true' && '128' || '24' }}
         run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
       - name: Run sigo-service-client contract tests against local Workers
-        if: steps.rust-plan.outputs.run-worker-contract == 'true'
+        if: matrix.shard == 1 && steps.rust-plan.outputs.run-worker-contract == 'true'
         shell: bash
         env:
           SIGO_RUST_CARGO_PACKAGES: ${{ steps.rust-plan.outputs.cargo-packages }}
@@ -290,6 +298,10 @@ jobs:
             done
           fi
           cargo nextest run --locked "${scope_args[@]}" --profile ci --run-ignored only -E 'package(sigo-service-client) & binary(worker_contract)'
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: rust-test
+          shard: ${{ matrix.shard }}
       - name: Report sccache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
         shell: bash
@@ -439,6 +451,33 @@ jobs:
             sccache --show-stats || true
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY" || true
+  test-server:
+    # The Service tests start a real Service for almost every case, so they outgrow one runner.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'test-server')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.test-server-shards) }}
+    env:
+      TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - run: pnpm test:unit:run --lane=server --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: test-server
+          shard: ${{ matrix.shard }}
   test-browser:
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-browser')
@@ -810,6 +849,7 @@ jobs:
         test-discovery,
         test-web,
         test-integration,
+        test-server,
         test-browser,
         mobile-bundle,
         sigo-bin,
@@ -836,6 +876,8 @@ jobs:
         if: >-
           needs.plan.result == 'success' &&
           (contains(fromJSON(needs.plan.outputs.jobs), 'test-web') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'test-server') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'rust-test') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'sigo-bin') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||

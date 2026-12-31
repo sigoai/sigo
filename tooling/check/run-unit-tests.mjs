@@ -171,7 +171,7 @@ const laneByTask = new Map([
   ["@sigo/web#test", "web"],
   ["@sigo/web#test:browser", "browser"],
   ["@sigo/dev#test", "integration"],
-  ["@sigo/server#test", "integration"],
+  ["@sigo/server#test", "server"],
   ["@sigo/relay-worker#test", "integration"],
   ["@sigo/self-host#test", "integration"],
   ["@sigo/turbo-cache#test", "integration"],
@@ -247,16 +247,21 @@ async function auditUnitProjects(testTasks, allTasks) {
 
 async function main(args) {
   const lane = args.find((argument) => argument.startsWith("--lane="))?.slice(7);
-  const flags = args.filter((argument) => !argument.startsWith("--lane="));
+  const shard = args.find((argument) => argument.startsWith("--shard="));
+  const flags = args.filter(
+    (argument) => !argument.startsWith("--lane=") && !argument.startsWith("--shard="),
+  );
   if (
     (lane && flags.includes("--coverage-only")) ||
-    args.length - flags.length > 1 ||
+    args.length - flags.length > (shard ? 2 : 1) ||
+    // Turbo passes the shard to every selected task, and only this lane has a single task.
+    (shard && (lane !== "server" || !/^--shard=[1-9]\d*\/[1-9]\d*$/.test(shard))) ||
     flags.length > 1 ||
     (flags.length === 1 && !["--force", "--coverage-only"].includes(flags[0])) ||
-    (lane !== undefined && !["ordinary", "integration", "browser"].includes(lane))
+    (lane !== undefined && !["ordinary", "integration", "server", "browser"].includes(lane))
   ) {
     throw new Error(
-      "Usage: pnpm test:unit:run [--force | --coverage-only] [--lane=ordinary|integration|browser]",
+      "Usage: pnpm test:unit:run [--force | --coverage-only] [--lane=ordinary|integration|server|browser] [--shard=<index>/<count>]",
     );
   }
   const env = {
@@ -299,10 +304,11 @@ async function main(args) {
     ".env.test.local",
   ].some((file) => existsSync(path.join("apps/web", file)));
   const cacheArgs = unitTestCacheArgs({ env, passthrough, hasWebEnvOverride, args: flags });
-  const result = spawnSync("turbo", ["run", ...taskIds, ...runOptions, ...cacheArgs], {
-    env,
-    stdio: "inherit",
-  });
+  const result = spawnSync(
+    "turbo",
+    ["run", ...taskIds, ...runOptions, ...cacheArgs, ...(shard ? ["--", shard] : [])],
+    { env, stdio: "inherit" },
+  );
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
