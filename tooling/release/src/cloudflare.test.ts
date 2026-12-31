@@ -2,8 +2,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { hasWorkspaceIsolation } from "./cloudflare.ts";
 
+// The live API also has bindings without `text`, such as D1 and Durable Objects.
 const version = (bindings: unknown[]) =>
-  Response.json({ success: true, result: { resources: { bindings } } });
+  Response.json({
+    success: true,
+    result: { resources: { bindings: [{ name: "DB", type: "d1", id: "database" }, ...bindings] } },
+  });
 const respond = (response: Response) =>
   vi.stubGlobal(
     "fetch",
