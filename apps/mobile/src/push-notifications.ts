@@ -354,6 +354,8 @@ export async function decodePush(data: unknown) {
     ...computer,
     target: { deliveryId: content.deliveryId },
     request: content.state === "blocked" ? content.request : null,
+    terminal: content.request?.reference ?? content.terminal ?? undefined,
+    title: content.title,
     bot: content.state === "handled" ? null : (content.bot ?? null),
   };
 }

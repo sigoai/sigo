@@ -104,6 +104,30 @@ describe("pushAlertText and unreadable copy", () => {
     });
   });
 
+  test("reads the terminal of a push by the name it has now and by the one it had", () => {
+    const terminal = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
+    const was = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+    const request = { createdAt: 1, turn: 1, blockedAt: 2 };
+    for (const reference of [terminal, was]) {
+      expect(
+        pushContentSchema.parse({
+          ...baseContent,
+          state: "blocked",
+          message: "Force push?",
+          request: { reference, ...request },
+        }).request,
+      ).toEqual({ reference: terminal, ...request });
+      expect(
+        pushContentSchema.parse({
+          ...baseContent,
+          state: "done",
+          message: null,
+          terminal: reference,
+        }).terminal,
+      ).toEqual(terminal);
+    }
+  });
+
   test("uses English unreadable fallback copy", () => {
     expect(PUSH_UNREADABLE).toEqual({
       title: "Sigo",

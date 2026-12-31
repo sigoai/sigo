@@ -13,7 +13,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
-use sigo_types::id::{BotId, ConversationId, EnvironmentId, TaskId};
+use sigo_types::id::{BotId, ConversationId, CoreId, EnvironmentId, TaskId, TerminalId};
 use sigo_types::secret::SecretBytes;
 
 use sigo_inbox::{InboxRequest, TerminalReference};
@@ -132,6 +132,47 @@ pub(crate) struct BotPushTarget {
     pub options: Option<Vec<BotPushOption>>,
 }
 
+/// A terminal as clients name it (`terminalReferenceSchema`): a stored delivery says `address` instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(clippy::struct_field_names, reason = "these are the names on the wire")]
+pub(crate) struct PushTerminal {
+    environment_id: EnvironmentId,
+    core_id: CoreId,
+    terminal_id: TerminalId,
+}
+
+impl From<TerminalReference> for PushTerminal {
+    fn from(reference: TerminalReference) -> Self {
+        Self {
+            environment_id: reference.environment_id,
+            core_id: reference.core_id,
+            terminal_id: reference.address,
+        }
+    }
+}
+
+/// A blocked request as clients read it (`inboxRequestSchema`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PushRequest {
+    reference: PushTerminal,
+    created_at: u64,
+    turn: u64,
+    blocked_at: u64,
+}
+
+impl From<InboxRequest> for PushRequest {
+    fn from(request: InboxRequest) -> Self {
+        Self {
+            reference: request.reference.into(),
+            created_at: request.created_at,
+            turn: request.turn,
+            blocked_at: request.blocked_at,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct PushContent {
@@ -141,7 +182,10 @@ pub(crate) struct PushContent {
     pub message: Option<String>,
     pub tail: Vec<String>,
     pub thread: ThreadId,
-    pub request: Option<InboxRequest>,
+    pub request: Option<PushRequest>,
+    /// Where the alert leads when there is no `request` to name it, so that a tap opens it at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<PushTerminal>,
     pub collapse: Option<CollapseId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bot: Option<BotPushTarget>,
@@ -623,6 +667,7 @@ mod tests {
             tail: vec!["oldest-line".to_owned(), "newest-line".to_owned()],
             thread: ThreadId("thread-id".to_owned()),
             request: None,
+            terminal: None,
             collapse: Some(CollapseId("collapse-id".to_owned())),
             bot: None,
         };
@@ -646,6 +691,7 @@ mod tests {
             tail: vec![],
             thread: ThreadId("th".to_owned()),
             request: None,
+            terminal: None,
             collapse: Some(CollapseId("col-1".to_owned())),
             bot: None,
         };

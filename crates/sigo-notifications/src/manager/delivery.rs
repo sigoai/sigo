@@ -107,7 +107,8 @@ impl NotificationsManager {
                     message: None,
                     tail: Vec::new(),
                     thread: thread_of(&request.reference),
-                    request: Some(request),
+                    request: Some(request.into()),
+                    terminal: None,
                     collapse: Some(collapse),
                     bot: None,
                 },
@@ -213,9 +214,9 @@ impl NotificationsManager {
                 let tail = read_terminal_tail(&self.inner.terminals, entry).await;
 
                 for (recipient, delivery_id) in due {
-                    let request_opt = match &alert.target {
-                        OpenTarget::Request(req) => Some(req.clone()),
-                        OpenTarget::Terminal(_) => None,
+                    let (request_opt, terminal) = match &alert.target {
+                        OpenTarget::Request(req) => (Some(req.clone()), None),
+                        OpenTarget::Terminal(reference) => (None, Some(reference.clone().into())),
                     };
                     let collapse = request_opt.as_ref().map(collapse_of);
                     let content_state = match alert.state {
@@ -231,7 +232,8 @@ impl NotificationsManager {
                             message: entry.message.clone(),
                             tail: tail.clone(),
                             thread: thread_of(&entry.reference),
-                            request: request_opt,
+                            request: request_opt.map(Into::into),
+                            terminal,
                             collapse,
                             bot: None,
                         },

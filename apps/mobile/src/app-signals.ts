@@ -6,7 +6,7 @@ import type {
 } from "@sigo/notifications/contract";
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import type { InboxRequest } from "@sigo/terminals/contract";
+import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
 import * as Network from "expo-network";
 import {
   addNotificationResponseReceivedListener,
@@ -144,6 +144,9 @@ export interface PushInbox {
   service: URL;
   environmentId?: string;
   target?: InboxTarget;
+  /** The terminal it is about, with its title. A computer older than 2026-12-31 names it only for Needs you. */
+  terminal?: TerminalReference | undefined;
+  title?: string;
   /** Opens the Quick reply view for this request (confirm keys, view expiration reason) instead of jumping straight to the terminal. */
   reply?: InboxRequest;
   /** Bot DecisionCard carried by a Bot push notification (opens full-screen Decision card or Bot conversation). */

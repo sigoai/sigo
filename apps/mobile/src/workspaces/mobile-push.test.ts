@@ -1,3 +1,4 @@
+import { openInboxFromPush } from "@sigo/notifications/client";
 import type { BotPushTarget } from "@sigo/notifications/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
@@ -10,7 +11,11 @@ import {
   topMobileDetail,
 } from "../mobile-navigation.ts";
 import { openMobilePush } from "./mobile-push.ts";
-vi.mock("../environment/relay.ts", () => ({ prewarmMobileNotification: vi.fn() }));
+vi.mock("../environment/relay.ts", () => ({
+  prewarmMobileNotification: vi.fn(),
+  relayConnectionFor: () => ({ rpc: "rpc" }),
+}));
+vi.mock("@sigo/notifications/client", () => ({ openInboxFromPush: vi.fn() }));
 const service = new URL("https://relay.example");
 const bot: BotPushTarget = {
   botId: "iris",
@@ -39,6 +44,53 @@ function tap(target: Partial<BotPushTarget>, nav = initialMobileNavigation(undef
   );
   return nav;
 }
+
+const terminal = { environmentId: "env", coreId: "core", terminalId: "t1" };
+const request = { reference: terminal, createdAt: 1, turn: 1, blockedAt: 2 };
+const target = { deliveryId: crypto.randomUUID() };
+
+function tapTerminal(push: Partial<Parameters<typeof openMobilePush>[0]>) {
+  let nav = initialMobileNavigation(undefined);
+  const deps = {
+    service,
+    accountCache: createTestQueryClient(),
+    chooseService: vi.fn(),
+    goToInbox: vi.fn(),
+    dismissDetailOverlays: vi.fn(),
+    openWorkspaceJoin: vi.fn(),
+    setVerification: vi.fn(),
+    setNav(update: (current: typeof nav) => typeof nav) {
+      nav = update(nav);
+    },
+  };
+  openMobilePush({ service, environmentId: "env", target, title: "Fix the test", ...push }, deps);
+  return { nav, ...deps };
+}
+
+it("opens the terminal of a notification at once, also when its computer does not answer", async () => {
+  vi.mocked(openInboxFromPush).mockRejectedValueOnce(new Error("offline"));
+  const { nav, goToInbox, setVerification, dismissDetailOverlays } = tapTerminal({ terminal });
+  expect(topMobileDetail(nav)).toMatchObject({
+    kind: "terminal",
+    link: { environmentId: "env", reference: terminal },
+    title: "Fix the test",
+  });
+  expect(dismissDetailOverlays).toHaveBeenCalledOnce();
+  expect(goToInbox).not.toHaveBeenCalled();
+  expect(setVerification).not.toHaveBeenCalled();
+  // The computer still learns that it was read.
+  expect(openInboxFromPush).toHaveBeenCalledExactlyOnceWith("rpc", target);
+  await Promise.resolve();
+});
+
+it("asks the computer when an older one does not name the terminal, and to answer in the list", () => {
+  for (const push of [{}, { terminal, reply: request }]) {
+    const { nav, goToInbox, setVerification } = tapTerminal(push);
+    expect(topMobileDetail(nav)).toBeUndefined();
+    expect(goToInbox).toHaveBeenCalledOnce();
+    expect(setVerification).toHaveBeenCalledOnce();
+  }
+});
 
 it("passes a Routine push to its Bot with the exact Routine and turn", () => {
   const nav = tap({ category: "delivery", cardId: "routine:daily:turn", cardVersion: 0 });

@@ -36,6 +36,16 @@ fn stored_delivery(state_dir: &Path, delivery: &str) -> (String, String) {
     .unwrap()
 }
 
+/// The bodies of the alerts that left, in order.
+fn sends(http: &MockHttp) -> Vec<String> {
+    let recorded = http.recorded.lock().unwrap();
+    recorded
+        .iter()
+        .filter(|r| r.path.ends_with("/send"))
+        .map(|r| r.body.clone())
+        .collect()
+}
+
 fn notifications_has_registration(state_dir: &Path, device: &DeviceId) -> bool {
     let conn = Connection::open(state_dir.join("notifications.sqlite")).unwrap();
     conn.busy_timeout(Duration::from_secs(5)).unwrap();
@@ -190,10 +200,18 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     let delivery_id: sigo_notifications::DeliveryId =
         decrypted["deliveryId"].as_str().unwrap().parse().unwrap();
 
-    let expected_request = format!(
-        r#"{{"reference":{{"environmentId":"env-1","coreId":"core-1","address":"t1"}},"createdAt":{created_ms},"turn":1,"blockedAt":{t0}}}"#
+    // Clients read the terminal as `terminalId`; the stored delivery keeps `address`.
+    let request_naming = |terminal: &str| {
+        format!(
+            r#"{{"reference":{{"environmentId":"env-1","coreId":"core-1","{terminal}":"t1"}},"createdAt":{created_ms},"turn":1,"blockedAt":{t0}}}"#
+        )
+    };
+    let expected_request = request_naming("address");
+    assert_eq!(
+        decrypted["request"].to_string(),
+        request_naming("terminalId")
     );
-    assert_eq!(decrypted["request"].to_string(), expected_request);
+    assert!(decrypted.get("terminal").is_none());
     let expected_key = format!(r#"["env-1","core-1","t1",{created_ms},1]"#);
     assert_eq!(
         stored_delivery(&state_dir, delivery_id.as_str()),
@@ -343,6 +361,37 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert!(
         sends_after_done.iter().any(|c| c["state"] == "handled"),
         "transitioning out of blocked must withdraw unread reminder with state=handled"
+    );
+
+    // An alert without a request names its terminal, so that a tap can open it at once.
+    let sends_before_error = sends(&http).len();
+    inbox.emit(
+        make_terminal(
+            "t1",
+            "error",
+            2,
+            created_ms,
+            handoff_now + 2,
+            Some("private-agent"),
+            None,
+        ),
+        ProjectionOrigin::Event,
+    );
+    wait_for(Duration::from_secs(5), || {
+        sends(&http).len() > sends_before_error
+    })
+    .await;
+    let error_send: Value = serde_json::from_str(&sends(&http)[sends_before_error]).unwrap();
+    let error = decrypt_sealed(
+        &key_bytes,
+        &reg_id,
+        error_send["data"]["sealed"].as_str().unwrap(),
+    );
+    assert_eq!(error["state"], "error");
+    assert_eq!(error["request"], Value::Null);
+    assert_eq!(
+        error["terminal"],
+        json!({ "environmentId": "env-1", "coreId": "core-1", "terminalId": "t1" })
     );
 
     // Bot pushes come only through the narrow BotPushSnapshotPort.

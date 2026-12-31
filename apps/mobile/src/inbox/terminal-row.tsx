@@ -29,8 +29,6 @@ export interface ShellItem {
 export interface TerminalRowContext {
   readonly service: URL;
   readonly now: number;
-  /** A tap on another row is being checked with its computer. */
-  readonly busy: boolean;
   readonly reachOf: (environmentId: string) => Reach;
   /** The phone itself has no connection. */
   readonly still: boolean;
@@ -142,8 +140,8 @@ function isOpen({ selected }: TerminalRowContext, reference: TerminalReference):
 }
 
 /** Also while its computer has not answered yet: its page says that it connects. */
-function opens({ busy, still }: TerminalRowContext, reach: Reach): boolean {
-  return !busy && !still && reach !== "away";
+function opens({ still }: TerminalRowContext, reach: Reach): boolean {
+  return !still && reach !== "away";
 }
 
 /** Harmless actions only: a swipe never answers (rule A9). */
@@ -186,7 +184,7 @@ export function AgentRow({
   const speaker = rowSpeaker(row);
   const reach = context.reachOf(entry.reference.environmentId);
   const away = reach === "away";
-  const live = !context.busy && reach === "live";
+  const live = reach === "live";
   const waits = speaker.group === "attention";
   const works = entry.group === "active" && !waits;
   const time = compactElapsed(speaker.since, context.now);

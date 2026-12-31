@@ -1,4 +1,9 @@
-import { inboxRequestSchema, type InboxRequest } from "@sigo/terminals/contract";
+import {
+  inboxRequestSchema,
+  terminalReferenceSchema,
+  type InboxRequest,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import { workspacePushPayloadSchema, type WorkspacePushPayload } from "./workspace-push.ts";
@@ -146,6 +151,7 @@ export const botPushTargetSchema: z.ZodType<BotPushTarget> = z.object({
 /**
  * Plaintext sealed inside a push: delivery ID, state, title, question text, and trailing lines. `thread` is an opaque terminal or Bot identifier
  * used to group notifications. `request` is present only for terminal Needs you (and its replacement `handled`) to support lock-screen quick reply;
+ * `terminal` names the terminal of the other terminal alerts, so that a tap opens it without asking the computer first;
  * `bot` is present for Bot alerts and chat account pairing notices;
  * `collapse` is an opaque replacement key for the same request/card: used as `collapseId` on iOS and notification tag on Android to replace the original notification once handled elsewhere.
  */
@@ -183,9 +189,19 @@ export interface PushContent {
   tail: string[];
   thread: string;
   request: InboxRequest | null;
+  terminal?: TerminalReference | null | undefined;
   collapse: string | null;
   bot?: BotPushTarget | null | undefined;
 }
+
+/** Computers released from 2026-12-18 to 2026-12-31 call the terminal `address` in a push. */
+const pushTerminalSchema = z.preprocess(
+  (value) =>
+    typeof value === "object" && value !== null && "address" in value
+      ? { terminalId: value.address, ...value }
+      : value,
+  terminalReferenceSchema,
+);
 
 export const pushContentSchema: z.ZodType<PushContent> = z.object({
   workspace: workspaceTargetSchema.optional(),
@@ -197,7 +213,8 @@ export const pushContentSchema: z.ZodType<PushContent> = z.object({
   tail: z.array(z.string()),
   thread: z.string(),
   // Pushes prior to SIGO-80 omit these two fields.
-  request: inboxRequestSchema.nullable().default(null),
+  request: inboxRequestSchema.extend({ reference: pushTerminalSchema }).nullable().default(null),
+  terminal: pushTerminalSchema.nullable().optional(),
   collapse: z.string().max(64).nullable().default(null),
   // Pushes prior to SIGO-378 omit `bot`.
   bot: botPushTargetSchema.nullable().default(null),

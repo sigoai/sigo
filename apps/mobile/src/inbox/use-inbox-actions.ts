@@ -73,23 +73,11 @@ export function useInboxActions({
     return inboxPlaceOf(entry, inboxes);
   }
 
+  /** At once, also what waits: its page shows what the agent asks by then, and an answer goes only to that question. */
   function open(entry: InboxEntry) {
-    // What waits cannot be checked before its computer has answered; the page of the terminal says that it connects.
-    if (!isConnected(entry.reference)) return openDirect(entry);
     // Mark read on tap; if saving fails, still open the terminal and retry on next tap.
     if (!entry.mark.read && entry.group !== "done") mark(entry, "read", true);
-    if (entry.state !== "needs_you") {
-      // User switched to another terminal: cancel in-flight verification so a late result cannot hijack navigation (SIGO-202 A5).
-      verification.cancel();
-      return openTerminal(entry.reference, entry.title, placeOf(entry));
-    }
-    verification.verify({
-      environmentId: entry.reference.environmentId,
-      target: entry.request ? { request: entry.request } : { terminal: entry.reference },
-    });
-  }
-
-  function openDirect(entry: InboxEntry) {
+    // User switched to another terminal: cancel in-flight verification so a late result cannot hijack navigation (SIGO-202 A5).
     verification.cancel();
     openTerminal(entry.reference, entry.title, placeOf(entry));
   }
@@ -105,7 +93,6 @@ export function useInboxActions({
     mark,
     placeOf,
     open,
-    openDirect,
     quickReply,
   };
 }

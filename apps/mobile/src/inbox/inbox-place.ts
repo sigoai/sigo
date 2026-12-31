@@ -31,9 +31,6 @@ export function openInboxVerified(input: {
   ) => void;
 }): void {
   const snapshot = input.feed.snapshot();
-  const status = snapshot.find(({ computer }) => computer.id === input.reference.environmentId);
-  // Before initial subscription settles, standalone verification may still open the terminal; if known offline, refused, or failed, stay in Inbox.
-  if (status && (!status.computer.online || status.refused || status.failure)) return;
   const entry = inboxEntryForReference(snapshot, input.reference);
   if (entry) return input.openTerminal(entry.reference, entry.title, input.placeOf(entry));
   const fallback = inboxFallbackForReference(snapshot, input.reference);
