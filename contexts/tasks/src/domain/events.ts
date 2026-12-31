@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { formatRelationChanges, taskRelationsEventPayloadSchema } from "./task-relation-events.ts";
 import { taskWorkSchema, taskWorkOutcomeSchema } from "./task-work.ts";
 import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribution.ts";
 
@@ -22,6 +23,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   labels_changed: "labels_changed";
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
+  relations_changed: "relations_changed";
   mentioned: "mentioned";
   mentioned_in_document: "mentioned_in_document";
   deleted: "deleted";
@@ -40,6 +42,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "labels_changed",
   "parent_task_changed",
   "sub_tasks_added",
+  "relations_changed",
   "mentioned",
   "mentioned_in_document",
   "deleted",
@@ -127,6 +130,7 @@ export const taskEventPayloadSchema: z.ZodUnion<
     typeof taskParentEventPayloadSchema,
     typeof taskSubTasksAddedPayloadSchema,
     typeof taskLabelEventPayloadSchema,
+    typeof taskRelationsEventPayloadSchema,
     typeof taskWorkEventPayloadSchema,
     typeof taskMentionedPayloadSchema,
   ]
@@ -134,6 +138,7 @@ export const taskEventPayloadSchema: z.ZodUnion<
   taskParentEventPayloadSchema,
   taskSubTasksAddedPayloadSchema,
   taskLabelEventPayloadSchema,
+  taskRelationsEventPayloadSchema,
   taskWorkEventPayloadSchema,
   taskMentionedPayloadSchema,
 ]);
@@ -326,6 +331,13 @@ export function formatTaskEventSummary(
       const count =
         event.payload && "subTasks" in event.payload ? event.payload.subTasks.length : 0;
       return `${actor} added ${count} sub-task${count === 1 ? "" : "s"}`;
+    }
+    case "relations_changed": {
+      const changes =
+        event.payload && "addedRelations" in event.payload
+          ? formatRelationChanges(event.payload)
+          : "";
+      return `${actor} ${changes || "changed relations"}`;
     }
     case "mentioned_in_document":
     case "mentioned": {

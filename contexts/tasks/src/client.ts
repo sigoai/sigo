@@ -6,6 +6,7 @@ export {
   taskStatusesCollectionDescriptor,
   tasksCollectionDescriptor,
   taskViewsCollectionDescriptor,
+  taskRelationsCollectionDescriptor,
 } from "./client/task-collections.ts";
 export { discussionOfLinkedTask } from "./client/task-discussion.ts";
 export {
@@ -117,3 +118,9 @@ export {
   taskStatusPieFraction,
   type TaskStatusReference,
 } from "./contract.ts";
+
+export {
+  changeTaskRelationsOptimistically,
+  undoTaskRelationChange,
+  type TaskRelationChange,
+} from "./client/task-relation-mutations.ts";

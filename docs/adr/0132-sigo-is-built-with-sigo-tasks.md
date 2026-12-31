@@ -37,8 +37,10 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **Everywhere else a blocker has to be accepted or canceled.** There the result reaches the base branch by its own review.
 - **`Request changes` on a blocker holds what has not started.** Work that has started goes on, and its Task and its revision say that SIGO-8 is being changed.
 - **The rule is one pure function,** in `contexts/tasks` and in Rust, checked by one shared fixture. The Service applies it in the transaction that starts work, so an old replica cannot start a Task too early (P4). Clients and the CLI use it to show what is ready.
+- **Until revisions are on the Workspace (part 3), a Task counts as delivered while it has the status for review requests.** A status that also means started work or requested changes does not count. One function says so, and part 3 replaces it.
+- **Every start is checked,** also when the Task was worked on before. Work that runs is never stopped.
 - **There is no way to start anyway.** A person who disagrees removes the relation, and the Activity shows who did.
-- **A relation between a Task and one of its own ancestors is refused,** because the tree already says that one is part of the other. A blocker of a parent does not hold its Sub-tasks.
+- **A relation between a Task and one of its own ancestors is refused,** because the tree already says that one is part of the other. A move that would bring that about is refused too. A blocker of a parent does not hold its Sub-tasks.
 
 ### An agent takes a Task wherever it runs (P1, P2)
 
@@ -66,6 +68,7 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - `sigo task next <parent>` lists the Sub-tasks that can start and what each other one waits for. It is the only command that explains order.
 - `sigo task list` filters by parent, label and `--ready`. JSON has the names of labels, the relations, and whether the data is current.
 - `sigo task create` and `edit` take `--blocked-by` and `--duplicate-of`. `sigo task create --from <file>` makes a parent with its Sub-tasks and relations in one transaction.
+- A file for `create --from` holds up to 100 Tasks. The Service creates all of them or none.
 - `sigo task comment` takes its text from a file or stdin, and files with `--attach`.
 - `sigo task start` prints everything that the agent has to know until its report. A skill does not repeat it.
 - **A command that decides from data which may be old stops and names the next step.** Reading stays possible offline and says how old the data is.

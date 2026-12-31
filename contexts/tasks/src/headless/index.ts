@@ -15,12 +15,14 @@ import {
 import { useMemo } from "react";
 
 import {
+  taskRelationsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   taskViewsCollectionDescriptor,
   tasksCollectionDescriptor,
 } from "../client.ts";
 import {
   DEFAULT_TASK_STATUSES,
+  compareTaskRelations,
   compareTaskViews,
   queryTasks,
   type QueryTasksOptions,
@@ -28,6 +30,7 @@ import {
   type TaskListPresentationOptions,
   type TaskListFilters,
   type TaskLabelIndex,
+  type TaskRelationRow,
   type TaskRow,
   type TaskStatusRow,
   type TaskViewRow,
@@ -78,6 +81,14 @@ export function useWorkspaceTasks(
   session: WorkspaceSyncSession,
 ): UseWorkspaceSyncCollectionResult<TaskRow> {
   return useWorkspaceSyncCollection(session, tasksCollectionDescriptor);
+}
+
+/** Relations between the Tasks of `session` in the order in which they were set, those of deleted Tasks included. */
+export function useWorkspaceTaskRelations(
+  session: WorkspaceSyncSession,
+): readonly TaskRelationRow[] {
+  const { items } = useWorkspaceSyncCollection(session, taskRelationsCollectionDescriptor);
+  return useMemo(() => items.toSorted(compareTaskRelations), [items]);
 }
 
 /** Live-updating list of Workspace statuses in `session`, falling back to the 8 default statuses while hydrating. */

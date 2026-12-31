@@ -38,7 +38,7 @@ A sub-task is an ordinary Task with a parent, not a separate entity. `tasks.pare
 ### Mutations
 
 - `tasks.move` (one or more Tasks to one parent and position) is the only way to change `position`. `parentTaskId` leaves `tasks.update`.
-- `tasks.createMany` (1-50 Tasks, parents before children) and `tasks.updateMany` (one patch for up to 500 Tasks) each apply in one transaction. They serve pasted lists, conversion from the description, closing open sub-tasks, and later bulk edit.
+- `tasks.createMany` (1-100 Tasks, parents before children, with their relations to each other and to Tasks that exist, [ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md)) and `tasks.updateMany` (one patch for up to 500 Tasks) each apply in one transaction. They serve pasted lists, conversion from the description, closing open sub-tasks, and later bulk edit.
 - `tasks.create` and `tasks.createMany` resolve omitted fields of a sub-task with the inheritance rule of Decision 0145. The rule is one pure function in `contexts/tasks`; the Web app uses it to prefill and sends explicit values, while the CLI and Bots may omit them.
 
 ### Undo under concurrent edits

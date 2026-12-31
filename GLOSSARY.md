@@ -548,8 +548,12 @@ The **Assignee** of the Task, a Bot or a person. A Bot can answer the agent and 
 _Avoid_: Foreman (in UI), watcher
 
 **Blocked by**:
-A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker lets go. A blocker under the same top-level Task lets go once it is delivered, any other once it is accepted or canceled ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md)). Blockers never form a cycle. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md), not implemented yet).
+A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker lets go. A blocker under the same top-level Task lets go once it is delivered, any other once it is accepted or canceled ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md)). The Service checks this at every start. Blockers never form a cycle, and a Task has no relation with its own parent or sub-tasks. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)). The CLI cannot set or show relations yet.
 _Avoid_: Depends on, prerequisite, parent (for a blocker)
+
+**Duplicate of**:
+A relation that says a Workspace Task is the same work as another one, which `Duplicates` it. A Task is a duplicate of one Task at most, and moves to the status with the `duplicate` **Status role** while the relation stands ([Design Decision 0072](./docs/design/decisions/0072-task-properties-relations-subtasks.md#relations)).
+_Avoid_: Merged into, alias
 
 **Delivery revision**:
 An immutable, numbered version of delivered work on a Task (`r1`, `r2`, ...) put before a person for review, and when a Bot delivers it, only after the Bot has checked it, with source references such as a commit SHA and its **Delivery evidence**. It exists only from the moment it is presented: work a Bot sent back to the agent is the result of an **Attempt**, stays on the computer, and never gets a number. Work that a person supervises is presented as the agent reported it, unchecked. Presenting a new revision makes it current and closes open review requests on older revisions, which then read `Superseded by r3`. Once a person accepts a revision, the Task takes no further revisions ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md)).

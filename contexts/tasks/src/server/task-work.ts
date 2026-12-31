@@ -3,11 +3,13 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/worksp
 import {
   assigneeAccountId,
   endTaskWorkInputSchema,
+  formatTaskIdentifier,
   memberAssignee,
   startTaskWorkInputSchema,
   taskWorkSchema,
   type TaskWorkResult,
 } from "../contract.ts";
+import { readOpenBlockers } from "./task-relation-records.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
@@ -111,6 +113,7 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
       assigneeName: name,
     });
   }
+  assertNotBlocked(ctx, taskId);
 
   const first = !ctx.tx.get(
     "SELECT 1 FROM task_events WHERE task_id = ? AND kind = 'work_started'",
@@ -138,6 +141,22 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
     createdAt: ctx.now,
   });
   return { task: updated };
+}
+
+/** An old replica can miss a relation or a status, so the Service decides at the start itself. */
+function assertNotBlocked(ctx: WorkspaceMutationContext, taskId: string): void {
+  const blockers = readOpenBlockers(ctx.tx, taskId).map(({ id, number, title }) => ({
+    taskId: id,
+    identifier: formatTaskIdentifier(ctx.workspaceKey, number),
+    title,
+  }));
+  if (blockers.length === 0) return;
+  const names = blockers.map(({ identifier }) => identifier);
+  throw new WorkspaceStoreError(
+    "CONFLICT",
+    `This Task is waiting on ${new Intl.ListFormat("en").format(names)}.`,
+    { reason: "task_blocked", blockers },
+  );
 }
 
 export function handleEndWork(ctx: WorkspaceMutationContext, payload: unknown): TaskWorkResult {

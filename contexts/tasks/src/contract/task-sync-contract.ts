@@ -67,6 +67,13 @@ import {
 } from "./task-labels.ts";
 import { MANUAL_ORDER_TASKS_MUTATION, manualTaskOrderInputSchema } from "./task-manual-order.ts";
 import {
+  CHANGE_TASK_RELATIONS_MUTATION,
+  TASK_RELATIONS_COLLECTION,
+  changeTaskRelationsInputSchema,
+  changeTaskRelationsResultSchema,
+  taskRelationRowSchema,
+} from "./task-relations.ts";
+import {
   CREATE_TASK_STATUS_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
   MOVE_TASK_STATUS_MUTATION,
@@ -155,6 +162,7 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
+    [TASK_RELATIONS_COLLECTION]: taskRelationRowSchema,
   },
   mutations: {
     [START_TASK_WORK_MUTATION]: { input: startTaskWorkInputSchema, result: taskWorkResultSchema },
@@ -195,6 +203,11 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       result: taskBatchUpdateResultSchema,
     },
     [MOVE_TASK_MUTATION]: { input: moveTaskInputSchema, attribution, result: moveTaskResultSchema },
+    [CHANGE_TASK_RELATIONS_MUTATION]: {
+      input: changeTaskRelationsInputSchema,
+      attribution,
+      result: changeTaskRelationsResultSchema,
+    },
     [MANUAL_ORDER_TASKS_MUTATION]: {
       input: manualTaskOrderInputSchema,
       attribution,
