@@ -5,6 +5,7 @@ use sigo_types::id::WorkspaceId;
 #[cfg(test)]
 mod tests;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -288,11 +289,16 @@ enum StreamOutcome {
 
 /// Runs a persistent live WebSocket sync loop for one Workspace until cancelled, revoked, or refused
 /// for its contract version (the only `Err`; retrying cannot succeed before an update), streaming snapshot chunks directly into SQLite staging.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "three of them say what the caller does with an outcome"
+)]
 pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     workspace_id: WorkspaceId,
     cancel: CancellationToken,
+    received: &AtomicU64,
     on_roster_changed: F1,
     on_caught_up: F2,
     on_revoked: F3,
@@ -354,6 +360,7 @@ where
                 since_seq,
                 generation,
                 &cancel,
+                received,
                 &on_roster_changed,
                 || {
                     require_snapshot = false;
@@ -406,6 +413,7 @@ async fn stream_once<F1, F2>(
     since_seq: i64,
     generation: i64,
     cancel: &CancellationToken,
+    received: &AtomicU64,
     on_roster_changed: &F1,
     mut on_caught_up: F2,
 ) -> StreamOutcome
@@ -461,6 +469,7 @@ where
             }
             Ok(None) | Err(_) => break StreamOutcome::Closed,
         };
+        received.fetch_add(1, Ordering::Relaxed);
 
         match event {
             WorkspaceSyncEvent::Unknown => {}
