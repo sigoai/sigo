@@ -81,11 +81,14 @@ const manifestSchema = captureSchema.extend({
       roomId: z.string().nullable(),
       byteLength: count,
       digest: hash,
+      // Points from before pages were sized by their text have eight rows in each page.
+      rows: z.int().positive().optional(),
     }),
   ),
 });
 type Manifest = z.infer<typeof manifestSchema>;
 type Row = Record<string, SqlStorageValue>;
+/** Reads rows from `offset`: as many as the page there still has, and always at least one. */
 type Read = (name: string, offset: number, roomId?: string) => Promise<Row[]>;
 export type VerifiedWorkspacePoint = Omit<Manifest, "pages"> & { digest: string; read: Read };
 
@@ -123,23 +126,13 @@ async function signingKey(env: BackupBindings) {
 export function backupPrefix(env: BackupBindings, id: string) {
   return "v1/" + segment.parse(env.ENVIRONMENT) + "/" + segment.parse(id) + "/";
 }
-function* inventory(point: z.infer<typeof captureSchema>) {
-  const groups = [
+function inventory(point: z.infer<typeof captureSchema>) {
+  return [
     { roomId: null, tables: point.tables },
     ...point.rooms.filter((r) => r.state !== "uninitialized"),
-  ];
-  for (const group of groups) {
-    for (const table of group.tables) {
-      for (let offset = 0; offset < table.rows; offset += 8)
-        yield {
-          name: table.name,
-          offset,
-          roomId: group.roomId,
-          size: Math.min(8, table.rows - offset),
-        };
-    }
-  }
+  ].flatMap(({ roomId, tables }) => tables.map((table) => ({ ...table, roomId })));
 }
+const LEGACY_PAGE_ROWS = 8;
 async function readPage(
   env: BackupBindings,
   root: string,
@@ -188,20 +181,32 @@ export async function publishWorkspacePoint(
   const files = new FileInventory();
   const pages: Manifest["pages"] = [];
   const options = { onlyIf: { etagDoesNotMatch: "*" } };
-  for (const { size, ...slot } of inventory(point)) {
-    const batch = await read(slot.name, slot.offset, slot.roomId ?? undefined);
-    if (!slot.roomId) files.add(point.workspaceId, slot.name, batch);
-    if (slot.name === "collab_meta")
-      for (const row of batch) if (row.key === "document_edit_key") row.value = null;
-    const raw = JSON.stringify(batch, (_, value: unknown) =>
-      value instanceof ArrayBuffer ? { blob: base64(value) } : value,
-    );
-    const page = { ...slot, byteLength: utf8.encode(raw).length, digest: await digest(raw) };
-    const directory = pageRoot(env, point.workspaceId, point.capturedAt, point.redactedThrough);
-    const key = directory + page.digest;
-    if (!(await env.POINTS.head(key))) await env.POINTS.put(key, raw, options);
-    await readPage(env, directory, page, size);
-    pages.push(page);
+  const directory = pageRoot(env, point.workspaceId, point.capturedAt, point.redactedThrough);
+  for (const { name, roomId, rows: total } of inventory(point)) {
+    for (let offset = 0; offset < total;) {
+      const batch = await read(name, offset, roomId ?? undefined);
+      if (batch.length === 0 || batch.length > total - offset)
+        throw new Error("Incomplete recovery slice");
+      if (!roomId) files.add(point.workspaceId, name, batch);
+      if (name === "collab_meta")
+        for (const row of batch) if (row.key === "document_edit_key") row.value = null;
+      const raw = JSON.stringify(batch, (_, value: unknown) =>
+        value instanceof ArrayBuffer ? { blob: base64(value) } : value,
+      );
+      const page = {
+        name,
+        roomId,
+        offset,
+        rows: batch.length,
+        byteLength: utf8.encode(raw).length,
+        digest: await digest(raw),
+      };
+      const key = directory + page.digest;
+      if (!(await env.POINTS.head(key))) await env.POINTS.put(key, raw, options);
+      await readPage(env, directory, page, page.rows);
+      pages.push(page);
+      offset += page.rows;
+    }
   }
   const payload = JSON.stringify(
     manifestSchema.parse({
@@ -260,22 +265,25 @@ export async function verifiedWorkspacePoint(
     if (ref.workspaceId !== id) throw new Error("Wrong file scope");
     await verifyArchivedFile(env, ref);
   }
-  const index = new Map<string, () => Promise<Row[]>>();
-  for (const slot of inventory(point)) {
-    const page = pages[index.size];
-    if (
-      !page ||
-      page.name !== slot.name ||
-      page.roomId !== slot.roomId ||
-      page.offset !== slot.offset
-    )
-      throw new Error("Missing recovery slice");
-    const load = () =>
-      readPage(env, pageRoot(env, id, point.capturedAt, point.redactedThrough), page, slot.size);
-    await load();
-    index.set(JSON.stringify([slot.name, slot.offset, slot.roomId]), load);
+  const directory = pageRoot(env, id, point.capturedAt, point.redactedThrough);
+  const index = new Map<string, { offset: number; rows: number; load: () => Promise<Row[]> }[]>();
+  let next = 0;
+  for (const { name, roomId, rows: total } of inventory(point)) {
+    const slices = [];
+    for (let offset = 0; offset < total;) {
+      const page = pages[next++];
+      if (!page || page.name !== name || page.roomId !== roomId || page.offset !== offset)
+        throw new Error("Missing recovery slice");
+      const size = page.rows ?? Math.min(LEGACY_PAGE_ROWS, total - offset);
+      if (size > total - offset) throw new Error("Invalid recovery inventory");
+      const load = () => readPage(env, directory, page, size);
+      await load();
+      slices.push({ offset, rows: size, load });
+      offset += size;
+    }
+    index.set(JSON.stringify([name, roomId]), slices);
   }
-  if (index.size !== pages.length) throw new Error("Invalid recovery inventory");
+  if (next !== pages.length) throw new Error("Invalid recovery inventory");
   await available(env, id, point);
   return {
     ...point,
@@ -284,9 +292,11 @@ export async function verifiedWorkspacePoint(
       await available(env, id, point);
       if (Date.now() - point.capturedAt >= retention || (await env.POINTS.head(root + "withdrawn")))
         throw new Error("Recovery point unavailable");
-      const load = index.get(JSON.stringify([name, offset, room]));
-      if (!load) throw new Error("Unknown recovery slice");
-      const result = await load();
+      const slice = index
+        .get(JSON.stringify([name, room ?? null]))
+        ?.find((page) => page.offset <= offset && offset < page.offset + page.rows);
+      if (!slice) throw new Error("Unknown recovery slice");
+      const result = (await slice.load()).slice(offset - slice.offset);
       await available(env, id, point);
       return result;
     },

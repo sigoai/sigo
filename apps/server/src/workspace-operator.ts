@@ -217,12 +217,12 @@ async function operate(env: OperatorBindings, s: Statement, check: () => Promise
           ].includes(table.name)
         )
           continue;
-        for (let offset = 0; offset < table.rows; offset += 8)
-          inventory.add(
-            id,
-            table.name,
-            await store.readRecoverySlice(cut.pointId, table.name, offset),
-          );
+        for (let offset = 0; offset < table.rows;) {
+          const rows = await store.readRecoverySlice(cut.pointId, table.name, offset);
+          if (rows.length === 0) throw new Error("Incomplete recovery slice");
+          inventory.add(id, table.name, rows);
+          offset += rows.length;
+        }
       }
       const reference = inventory.references(id).find((row) => row.key === s.key);
       if (!reference) throw new Error("File no longer referenced");
@@ -255,7 +255,7 @@ async function operate(env: OperatorBindings, s: Statement, check: () => Promise
     return { repaired: true };
   }
   if (s.action === "view") {
-    const rows = await point.read(s.table, s.offset, s.roomId);
+    const rows = (await point.read(s.table, s.offset, s.roomId)).slice(0, VIEWED_ROWS);
     const current = await journal.current(id);
     if (
       (await journal.evidence(id))?.hash !== s.grantHash ||
@@ -278,6 +278,8 @@ async function operate(env: OperatorBindings, s: Statement, check: () => Promise
   return advance(env, s, point, route, check);
 }
 
+/** A reviewer sees no more rows than one signed statement asks for. */
+const VIEWED_ROWS = 8;
 const jobSchema = z.strictObject({ id: segment, bindingId: z.string(), operationId: z.uuid() });
 async function retire(env: OperatorBindings, object: R2Object) {
   const { id, bindingId, operationId } = jobSchema.parse(

@@ -1,7 +1,10 @@
+import { createHmac } from "node:crypto";
+
 import { Miniflare } from "miniflare";
 import { afterAll, expect, it } from "vitest";
 
 import { publishWorkspacePoint, verifiedWorkspacePoint } from "../src/workspace-backup.ts";
+import { takeSlice } from "../src/workspace-store-capture.ts";
 
 const mf = new Miniflare({
   modules: true,
@@ -235,4 +238,57 @@ it("stores only changed pages after the daily baseline and starts an independent
   await publish(start + day, 2);
   expect(await count()).toBe(3);
   expect(await initial.read("collab_update_log", 0, roomId)).toEqual([{ seq: 1, n: 1 }]);
+});
+
+const messages = Array.from({ length: 20 }, (_, seq) => ({ seq, body: "x".repeat(300_000) }));
+const twenty = () => ({ ...capture(), tables: [{ name: "ws_tasks", rows: 20 }], rooms: [] });
+
+it("fills a page by its text and reads from any row in it", async () => {
+  const env = await fixture();
+  const point = twenty();
+  const published = await publishWorkspacePoint(env, point, async (_name, offset) =>
+    takeSlice(messages.slice(offset)),
+  );
+  // Three rows of 300,000 characters fit in one page, and the twenty rows need seven pages.
+  expect(await published.read("ws_tasks", 0)).toEqual(messages.slice(0, 3));
+  expect(await published.read("ws_tasks", 19)).toEqual(messages.slice(19));
+  expect(await published.read("ws_tasks", 4)).toEqual(messages.slice(4, 6));
+  await expect(published.read("ws_tasks", 20)).rejects.toThrow("Unknown recovery slice");
+  expect(takeSlice([{ body: "x".repeat(2_000_000) }, { body: "y" }])).toHaveLength(1);
+  await expect(publishWorkspacePoint(env, twenty(), async () => [])).rejects.toThrow(
+    "Incomplete recovery slice",
+  );
+});
+
+it("still reads a point whose pages have eight rows and do not say so", async () => {
+  const env = await fixture();
+  const point = twenty();
+  await publishWorkspacePoint(env, point, async (_name, offset) =>
+    messages.slice(offset, offset + 8),
+  );
+  const key = `v1/staging/w1/${point.pointId}/manifest`;
+  const saved = (await (await env.POINTS.get(key))!.json()) as { payload: string };
+  const manifest = JSON.parse(saved.payload) as { pages: { rows?: number }[] };
+  for (const page of manifest.pages) delete page.rows;
+  const payload = JSON.stringify(manifest);
+  const signature = createHmac("sha256", env.POINT_SIGNING_KEY).update(payload).digest("base64");
+  await env.POINTS.put(key, JSON.stringify({ payload, signature }));
+
+  const verified = await verifiedWorkspacePoint(env, id, point.pointId);
+  expect(await verified.read("ws_tasks", 8)).toEqual(messages.slice(8, 16));
+  expect(await verified.read("ws_tasks", 16)).toEqual(messages.slice(16));
+});
+
+it("tries again with more time when a Workspace does not fit in the short pause", async () => {
+  const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
+  const env = await fixture();
+  const limits: number[] = [];
+  const result = await refreshCoverage(env, id, Date.now(), async (limit) => {
+    limits.push(limit);
+    return limits.length === 1
+      ? null
+      : publishWorkspacePoint(env, { ...capture(), rooms: [] }, async () => []);
+  });
+  expect(limits).toEqual([1_000, 10_000]);
+  expect(result).toMatchObject({ state: "protected", ready: true });
 });

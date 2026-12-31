@@ -18,7 +18,6 @@ import {
 } from "@sigo/documents/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
 import {
-  CREATE_MANY_TASKS_MUTATION,
   UPDATE_TASK_MUTATION,
   taskWriteAttributionSchema,
   updateTaskInputSchema,
@@ -45,7 +44,13 @@ import type { RebuildPoint, ReadPage } from "./workspace-rebuild-tables.ts";
 import { rebuildStore } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
 import { scrubStore } from "./workspace-redaction.ts";
-import { pinStore, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
+import {
+  pinStore,
+  readSlice,
+  releaseStore,
+  type CaptureRequest,
+} from "./workspace-store-capture.ts";
+import { undoCollabDescriptionConversion } from "./workspace-store-conversion-undo.ts";
 import { WorkspaceStoreWithExplainers } from "./workspace-store-explainers.ts";
 import { applyVerifiedRoster, assertVerifiedRoster } from "./workspace-store-roster.ts";
 import type { TaskNumbers } from "./workspace-store-task-numbers.ts";
@@ -119,6 +124,12 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     return pinStore(this.ctx.storage, request, this.kernel.listRooms());
   }
 
+  async releaseRecoverySlices() {
+    await this.ensureMigrated();
+    releaseStore(this.ctx.storage);
+  }
+
+  /** The rows from `offset` that fit in one page. Continue after the last one. */
   readRecoverySlice(pointId: string, name: string, offset: number) {
     return readSlice(this.ctx.storage, "ws", pointId, name, offset);
   }
@@ -349,32 +360,6 @@ export function reserveCollabTaskDescriptionWrite(
       ? "allowed"
       : "read_only";
   });
-}
-
-export async function undoCollabDescriptionConversion(
-  store: SqliteStore,
-  kernel: WorkspaceStoreKernel,
-  taskId: string,
-  input: { readonly operationId: string; readonly actorId: string },
-) {
-  const batch = readTaskDescriptionConversion(store, taskId, input.operationId);
-  if (!batch || batch.actorId !== input.actorId) {
-    return { kind: "rejected" as const, message: "This creation batch is no longer available." };
-  }
-  if (batch.undone) return { kind: "undone" as const };
-  try {
-    await kernel.executeMutation({
-      accountId: input.actorId,
-      mutationId: `room:description-conversion-undo:${input.operationId}`,
-      type: CREATE_MANY_TASKS_MUTATION,
-      payload: { undoOperationId: input.operationId },
-      internal: true,
-    });
-    return { kind: "undone" as const };
-  } catch (error) {
-    if (!(error instanceof WorkspaceStoreError) || error.code === "STORE_UNAVAILABLE") throw error;
-    return { kind: "rejected" as const, message: error.message };
-  }
 }
 
 export async function executeCollabTaskMutation(

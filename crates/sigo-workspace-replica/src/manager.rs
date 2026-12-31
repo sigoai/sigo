@@ -8,7 +8,7 @@ mod sessions;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -54,6 +54,8 @@ pub(crate) enum CatalogRefreshOutcome {
 pub(crate) struct LiveStreamEntry {
     cancel_tx: CancellationToken,
     caught_up: Arc<AtomicBool>,
+    /// Events received so far. While it grows before the stream has caught up, the session is not idle.
+    received: Arc<AtomicU64>,
 }
 
 pub(crate) struct LiveSession {
@@ -65,6 +67,15 @@ pub(crate) struct LiveSession {
 }
 
 impl LiveSession {
+    /// Events received by the streams that have not caught up yet, or `None` when all have.
+    fn catching_up(&self) -> Option<u64> {
+        self.streams
+            .values()
+            .filter(|stream| !stream.caught_up.load(Ordering::Acquire))
+            .map(|stream| stream.received.load(Ordering::Relaxed))
+            .reduce(u64::wrapping_add)
+    }
+
     fn abort_all(&mut self) {
         self.cancel_tx.cancel();
         for (_, stream) in self.streams.drain() {
