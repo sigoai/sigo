@@ -270,9 +270,12 @@ test.describe("Workspaces: settings General", () => {
           body: { name: "Payments", key: "PAY", color: "tile-1" },
         });
         expect(created.ok).toBe(true);
-        const checked = Promise.withResolvers<void>();
+        let releaseCheck = () => {};
+        const checked = new Promise<void>((resolve) => {
+          releaseCheck = resolve;
+        });
         await page.route(/\/v1\/workspaces\/[^/]+\/recovery$/, async (route) => {
-          await checked.promise;
+          await checked;
           await route.continue();
         });
         await open(owner.sessionToken);
@@ -280,7 +283,7 @@ test.describe("Workspaces: settings General", () => {
         await page.getByRole("button", { name: "Payments, switch Workspace" }).click();
         const menu = page.getByRole("menu", { name: "Workspaces" });
         await expect(menu).toBeVisible();
-        checked.resolve();
+        releaseCheck();
         await expect(page.getByText("Checking Workspace access")).toBeHidden();
         await expect(menu).toBeVisible();
         await page.keyboard.press("Escape");
