@@ -341,31 +341,29 @@ impl Context {
             self.host.can_open(&connection.bot).await?;
         }
         let _recording = connection.sending.read().await;
-        let thread = if let Some(thread) = known {
-            thread
-        } else {
-            let thread = self
-                .host
-                .open_thread(&connection.bot, connection.app, &group.name, group.access)
-                .await?;
-            if !self
-                .store
-                .bind(&group.id, &thread, message.thread.as_ref())
+        let pending = if let Some(thread) = known {
+            self.store
+                .reserve(&connection.id, thread, event, message, now)
                 .await?
-            {
-                self.end_group(&connection.bot, &[thread], None, now)
-                    .await?;
+        } else {
+            let host = std::sync::Arc::clone(&self.host);
+            let opened = self
+                .store
+                .open_thread(connection, group, event, message, now, host)
+                .await?;
+            let Some(pending) = opened else {
                 self.store.finish(&connection.id, event).await?;
                 return Ok(None);
-            }
-            thread
+            };
+            #[cfg(feature = "test-support")]
+            connection
+                .pause(crate::test_support::Boundary::Opened)
+                .await;
+            self.host.thread_opened().await;
+            pending
         };
-        let pending = self
-            .store
-            .reserve(&connection.id, &thread, event, message, now)
-            .await?;
         Ok(Some(Opened {
-            thread,
+            thread: pending.thread.clone(),
             begins,
             pending,
         }))

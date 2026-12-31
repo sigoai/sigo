@@ -64,7 +64,10 @@ impl Setup {
             .unwrap();
         if matches!(
             boundary,
-            Boundary::BeforeDownload | Boundary::BeforeTurn | Boundary::BotCommitted
+            Boundary::BeforeDownload
+                | Boundary::Opened
+                | Boundary::BeforeTurn
+                | Boundary::BotCommitted
         ) {
             // From here on only this computer has the message.
             self.telegram.wait_for_ack().await;
@@ -150,7 +153,7 @@ async fn a_direct_message_has_one_turn_and_one_reply_wherever_the_runtime_stops(
 
 #[tokio::test]
 async fn a_group_message_has_one_conversation_and_one_reply_wherever_the_runtime_stops() {
-    for boundary in CRASHES {
+    for boundary in CRASHES.into_iter().chain([Boundary::Opened]) {
         let setup = Setup::new().await;
         let runtime = setup.start();
         let (bot, _, _) = pair(&runtime, &setup.telegram).await;

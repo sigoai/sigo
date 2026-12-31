@@ -397,26 +397,6 @@ impl Store {
             .await?)
     }
 
-    /// `false` when the Bot left the group in the meantime.
-    pub(super) async fn bind(
-        &self,
-        group: &str,
-        thread: &ConversationId,
-        chat_thread: Option<&ThreadId>,
-    ) -> Result<bool> {
-        let (group, thread, chat_thread) = (group.to_owned(), thread.clone(), chat_thread.cloned());
-        Ok(self
-            .sqlite
-            .write_async(move |db| {
-                Ok(db.execute(
-                    "INSERT INTO chatapp_threads(id,group_id,chat_thread)
-                     SELECT ?1,id,?3 FROM chatapp_groups WHERE id=?2 AND state='allowed'",
-                    params![thread.as_str(), group, chat_thread],
-                )? == 1)
-            })
-            .await?)
-    }
-
     /// Remembers how many files a message had the computer ask for.
     pub(super) async fn count_files(
         &self,
@@ -538,6 +518,27 @@ pub(super) struct Inflight {
     pub created: i64,
 }
 
+fn reserve(
+    db: &Connection,
+    account: &str,
+    event: &EventId,
+    pending: &Inflight,
+) -> rusqlite::Result<()> {
+    let Inflight {
+        thread,
+        chat,
+        message,
+        created,
+    } = pending;
+    db.execute(
+        "INSERT INTO chatapp_group_inflight(account_id,event,thread,chat,message,created)
+         VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT (account_id,event) DO UPDATE SET thread=excluded.thread,
+         chat=excluded.chat,message=excluded.message,created=excluded.created",
+        params![account, event, thread.as_str(), chat, message, created],
+    )?;
+    Ok(())
+}
+
 impl Store {
     pub(super) async fn pending_question(&self, group: &str) -> Result<Option<DecisionCardId>> {
         let group = group.to_owned();
@@ -553,31 +554,77 @@ impl Store {
             .await?)
     }
 
+    /// Names the conversation of a message until its turn is there.
     pub(super) async fn reserve(
         &self,
         account: &str,
-        thread: &ConversationId,
+        thread: ConversationId,
         event: &EventId,
         message: &GroupMessage,
         now: i64,
     ) -> Result<Inflight> {
+        let (account, event) = (account.to_owned(), event.clone());
         let pending = Inflight {
-            thread: thread.clone(),
+            thread,
             chat: message.chat.clone(),
             message: message.message.clone(),
             created: now,
         };
-        let (account, thread, event, chat, message) = (
-            account.to_owned(),
-            thread.clone(),
-            event.clone(),
-            pending.chat.clone(),
-            pending.message.clone(),
+        Ok(self
+            .sqlite
+            .write_async(move |db| {
+                reserve(db, &account, &event, &pending)?;
+                Ok(pending)
+            })
+            .await?)
+    }
+
+    /// Opens the conversation of a message, binds it to the group and reserves it, all in one
+    /// transaction. A message that is taken again, after a crash or an error, finds the
+    /// conversation that it has, or none was opened. `None` when the group is no longer allowed.
+    pub(super) async fn open_thread(
+        &self,
+        connection: &crate::Connection,
+        group: &Group,
+        event: &EventId,
+        message: &GroupMessage,
+        now: i64,
+        host: std::sync::Arc<dyn crate::Host>,
+    ) -> Result<Option<Inflight>> {
+        let (account, bot, app) = (
+            connection.id.clone(),
+            connection.bot.clone(),
+            connection.app,
         );
-        self.sqlite.write_async(move|db|Ok(db.execute("INSERT INTO chatapp_group_inflight(account_id,event,thread,chat,message,created)
-            VALUES (?1,?2,?3,?4,?5,?6) ON CONFLICT (account_id,event) DO UPDATE SET thread=excluded.thread,
-            chat=excluded.chat,message=excluded.message,created=excluded.created",params![account,event,thread.as_str(),chat,message,now])?)).await?;
-        Ok(pending)
+        let (group, name, access) = (group.id.clone(), group.name.clone(), group.access);
+        let (event, chat_thread) = (event.clone(), message.thread.clone());
+        let (chat, message) = (message.chat.clone(), message.message.clone());
+        self.sqlite
+            .write_async(move |db| {
+                let tx = db.transaction()?;
+                let thread = match host.open_thread(&tx, &bot, app, &name, access) {
+                    Ok(thread) => thread,
+                    Err(error) => return Ok(Err(error)),
+                };
+                let bound = tx.execute(
+                    "INSERT INTO chatapp_threads(id,group_id,chat_thread)
+                     SELECT ?1,id,?3 FROM chatapp_groups WHERE id=?2 AND state='allowed'",
+                    params![thread.as_str(), group, chat_thread],
+                )?;
+                if bound != 1 {
+                    return Ok(Ok(None));
+                }
+                let pending = Inflight {
+                    thread,
+                    chat,
+                    message,
+                    created: now,
+                };
+                reserve(&tx, &account, &event, &pending)?;
+                tx.commit()?;
+                Ok(Ok(Some(pending)))
+            })
+            .await?
     }
 
     pub(super) async fn inflight(

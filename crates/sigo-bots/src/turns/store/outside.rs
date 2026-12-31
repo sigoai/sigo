@@ -121,6 +121,27 @@ pub(in crate::turns) fn outside_reply(
     })
 }
 
+/// `false` when the Bot is gone.
+pub(crate) fn open_outside_tx(
+    conn: &Connection,
+    bot: &BotId,
+    conversation: &ConversationId,
+    title: &str,
+    source: &str,
+    access: OutsideAccess,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let access = match access {
+        OutsideAccess::AnswerOnly => "answer_only",
+        OutsideAccess::Read => "read",
+    };
+    Ok(conn.execute(
+        "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_activity_at)
+         SELECT ?1, id, 'outside', ?2, ?3, ?4, ?5 FROM bot_bots WHERE id = ?6",
+        params![conversation.as_str(), access, title, source, now, bot.as_str()],
+    )? != 0)
+}
+
 impl TurnStore {
     pub(crate) async fn expire_idle_outside(
         &self,
@@ -148,19 +169,13 @@ impl TurnStore {
         access: OutsideAccess,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let access = match access {
-            OutsideAccess::AnswerOnly => "answer_only",
-            OutsideAccess::Read => "read",
-        };
         let bot = bot.clone();
         let conversation = conversation.clone();
-        self.sqlite.write_async(move |conn| {
-            Ok(conn.execute(
-                "INSERT INTO bot_conversations (id, bot_id, kind, access_level, title, source_label, last_activity_at)
-                 SELECT ?1, id, 'outside', ?2, ?3, ?4, ?5 FROM bot_bots WHERE id = ?6",
-                params![conversation.as_str(), access, title, source, now, bot.as_str()],
-            )? != 0)
-        }).await
+        self.sqlite
+            .write_async(move |conn| {
+                open_outside_tx(conn, &bot, &conversation, &title, &source, access, now)
+            })
+            .await
     }
 
     pub(crate) async fn outside_source(
