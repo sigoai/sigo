@@ -303,6 +303,16 @@ impl ChatTerminal {
         self.inner.rows.subscribe()
     }
 
+    /// The revision of every row, oldest first, and in the same order the rows whose revision is
+    /// after `since`: a reader that has the others up to there needs no more.
+    #[must_use]
+    pub fn rows_since(&self, since: i64) -> (Vec<i64>, Vec<ChatRow>) {
+        let rows = Arc::clone(&self.inner.rows.borrow());
+        let revisions = rows.iter().map(|row| row.revision).collect();
+        let later = rows.iter().filter(|row| row.revision > since);
+        (revisions, later.cloned().collect())
+    }
+
     /// JSON of everything else a view draws: `{connection, state, sent, answeredHere}`, `state`
     /// being a `ChatFull` without its rows, with `clock` beside it.
     #[must_use]

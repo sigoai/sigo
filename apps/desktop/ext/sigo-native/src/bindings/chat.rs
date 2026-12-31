@@ -13,13 +13,13 @@ use sigo_types::id::{
 };
 use snapshot::{
     ChatAnswerInput, ChatChoicesVm, ChatCommandsVm, ChatDetailVm, ChatImageResultVm, ChatRefusalVm,
-    ChatViewVm, PaneViewMode,
+    ChatRowsVm, ChatViewVm, PaneViewMode,
 };
 
 /// Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102).
 ///
-/// `rows` and `view` are signals of one open view, so a reply that streams never redraws another
-/// pane. Calls return `sigo.chat.v1` messages.
+/// `rows_changed` and `view` are signals of one open view, so a reply that streams never redraws
+/// another pane. Calls return `sigo.chat.v1` messages.
 #[module]
 pub struct SigoChat;
 
@@ -75,15 +75,25 @@ impl SigoChat {
             .open(&active.runtime.handle(), pane_id.as_ref(), target)
     }
 
-    /// The rows of an open view, oldest first.
-    pub fn rows(
+    /// Another number whenever the rows of an open view are others; `read_rows` has them.
+    pub fn rows_changed(
         view_id: JsId<ChatViewId>,
         _cx: &mut ModuleCx,
-    ) -> Result<Signal<Vec<ChatRowVm>>, ShellError> {
+    ) -> Result<Signal<i64>, ShellError> {
         let view = root()?.chat.view(view_id.as_ref())?;
-        Ok(show_while_open(view.chat.rows(), view.closed, |rows| {
-            rows.iter().map(ChatRowVm::from).collect()
+        let mut changes = 0;
+        Ok(show_while_open(view.chat.rows(), view.closed, move |_| {
+            changes += 1;
+            changes
         }))
+    }
+
+    /// The rows of an open view, oldest first. Only those after the revision `since` are written
+    /// out, because a long conversation changes one row at a time.
+    pub fn read_rows(view_id: JsId<ChatViewId>, since: i64) -> Result<ChatRowsVm, ShellError> {
+        let (revisions, later) = root()?.chat.chat(view_id.as_ref())?.rows_since(since);
+        let changed = later.iter().map(ChatRowVm::from).collect();
+        Ok(ChatRowsVm { revisions, changed })
     }
 
     /// everything else an open view draws: `{connection, state, sent, answeredHere}`.
@@ -137,11 +147,7 @@ impl SigoChat {
 
     /// the `ChatServiceReadCommandsResponse`: the `/` and `$` list, or why there is none.
     pub async fn read_commands(view_id: JsId<ChatViewId>) -> Result<ChatCommandsVm, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
-            chat.read_commands().await
-        })
-        .await
-        .and_then(|payload| decode_chat(&payload))
+        chat_answer(view_id, |chat| async move { chat.read_commands().await }).await
     }
 
     /// the `ChatServiceReadChoicesResponse` for one setting.
@@ -149,11 +155,11 @@ impl SigoChat {
         view_id: JsId<ChatViewId>,
         setting: String,
     ) -> Result<ChatChoicesVm, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
-            chat.read_choices(setting).await
-        })
+        chat_answer(
+            view_id,
+            |chat| async move { chat.read_choices(setting).await },
+        )
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Sends a message with the paths of its images. the `ChatRefusal`, or `null`.
@@ -163,11 +169,10 @@ impl SigoChat {
         images: Vec<String>,
         replace_draft: bool,
     ) -> Result<Option<ChatRefusalVm>, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
+        chat_answer(view_id, |chat| async move {
             chat.send(text, images, replace_draft).await
         })
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Saves an image on the terminal's computer. the `ChatServicePutImageResponse`.
@@ -176,11 +181,10 @@ impl SigoChat {
         media_type: String,
         bytes: Vec<u8>,
     ) -> Result<ChatImageResultVm, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
+        chat_answer(view_id, |chat| async move {
             chat.put_image(bytes, media_type).await
         })
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Answers every question of a request together and returns any refusal.
@@ -190,11 +194,10 @@ impl SigoChat {
         answers: Vec<ChatAnswerInput>,
     ) -> Result<Option<ChatRefusalVm>, ShellError> {
         let answers = answers.into_iter().map(Into::into).collect();
-        chat_call(view_id.as_ref(), |chat| async move {
+        chat_answer(view_id, |chat| async move {
             chat.answer(request_id.into_inner(), answers).await
         })
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Presses one of the open panel's keys. the `ChatRefusal`, or `null`.
@@ -203,11 +206,10 @@ impl SigoChat {
         panel_id: JsId<ChatPanelId>,
         key: String,
     ) -> Result<Option<ChatRefusalVm>, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
+        chat_answer(view_id, |chat| async move {
             chat.press(panel_id.into_inner(), ChatPress::Key(key)).await
         })
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Types text into the open panel. the `ChatRefusal`, or `null`.
@@ -216,19 +218,16 @@ impl SigoChat {
         panel_id: JsId<ChatPanelId>,
         text: String,
     ) -> Result<Option<ChatRefusalVm>, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
+        chat_answer(view_id, |chat| async move {
             chat.press(panel_id.into_inner(), ChatPress::Text(text))
                 .await
         })
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 
     /// Ends the turn. the `ChatRefusal`, or `null`.
     pub async fn stop(view_id: JsId<ChatViewId>) -> Result<Option<ChatRefusalVm>, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move { chat.stop().await })
-            .await
-            .and_then(|payload| decode_chat(&payload))
+        chat_answer(view_id, |chat| async move { chat.stop().await }).await
     }
 
     /// Changes a setting for this conversation. the `ChatRefusal`, or `null`.
@@ -237,11 +236,11 @@ impl SigoChat {
         setting: String,
         choice: String,
     ) -> Result<Option<ChatRefusalVm>, ShellError> {
-        chat_call(view_id.as_ref(), |chat| async move {
-            chat.set(setting, choice).await
-        })
+        chat_answer(
+            view_id,
+            |chat| async move { chat.set(setting, choice).await },
+        )
         .await
-        .and_then(|payload| decode_chat(&payload))
     }
 }
 
@@ -261,6 +260,17 @@ where
         .await
 }
 
+/// A call that is answered in JSON.
+async fn chat_answer<T: serde::de::DeserializeOwned, F>(
+    view_id: JsId<ChatViewId>,
+    call: impl FnOnce(ChatTerminal) -> F,
+) -> Result<T, ShellError>
+where
+    F: Future<Output = String> + Send + 'static,
+{
+    decode_chat(&chat_call(view_id.as_ref(), call).await?)
+}
+
 fn decode_chat<T: serde::de::DeserializeOwned>(payload: &str) -> Result<T, ShellError> {
     serde_json::from_str(payload)
         .map_err(|err| ShellError::InvalidIntent(format!("Refresh this chat and try again. {err}")))
@@ -270,7 +280,7 @@ fn decode_chat<T: serde::de::DeserializeOwned>(payload: &str) -> Result<T, Shell
 fn show_while_open<T, V>(
     mut receiver: tokio::sync::watch::Receiver<T>,
     closed: tokio_util::sync::CancellationToken,
-    show: fn(&T) -> V,
+    mut show: impl FnMut(&T) -> V + 'static,
 ) -> Signal<V>
 where
     T: Send + Sync + 'static,

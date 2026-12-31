@@ -300,6 +300,10 @@ async fn desktop_log_says_why_a_stream_ended_and_never_what_the_chat_says() {
     let config = LogRotationConfig::for_desktop(&state);
     let (subscriber, guard) =
         build_desktop_subscriber(config, Some("trace"), |_, _, _| {}).unwrap();
+    // While only one dispatcher exists, the thread that reaches a callsite first decides for all
+    // whether it logs, and the other tests run on threads without one. A second makes tracing ask
+    // every dispatcher.
+    let _second = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
     let logging = tracing::subscriber::set_default(subscriber);
 
     let computer = Arc::new(Computer::default());
