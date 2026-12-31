@@ -38,7 +38,7 @@ const commandSchema = z.discriminatedUnion("type", [
   stamp.extend({ type: z.literal("open"), expiresAt: z.int().positive() }),
 ]);
 export type RecoveryCommand = z.input<typeof commandSchema>;
-function readLedger(storage: DurableObjectStorage, id: string) {
+export function readLedger(storage: DurableObjectStorage, id: string) {
   const raw = storage.kv.get(KEY);
   if (raw === undefined) return null;
   return parseLedger(

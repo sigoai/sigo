@@ -40,9 +40,9 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
 
   private readonly log: WorkspaceGrantLog;
   private readonly barrier: WorkspaceBarrier;
-  capture(id: string) {
+  capture(id: string, limit?: number) {
     if (this.ctx.id.name !== id) throw new Error("Wrong capture journal");
-    return this.barrier.capture(id);
+    return this.barrier.capture(id, limit);
   }
 
   withFileFence(id: string, apply: Parameters<WorkspaceBarrier["withFileFence"]>[1]) {

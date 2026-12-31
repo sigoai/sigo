@@ -15,6 +15,7 @@ export type RebuildPoint = Pick<
   tables: ReturnType<typeof pinStore>["tables"];
   rooms: (RebuildRoom | { state: "uninitialized"; roomId: string })[];
 };
+/** Reads rows from `offset`: as many as the page there still has, and always at least one. */
 export type ReadPage = (
   name: string,
   offset: number,
@@ -68,9 +69,11 @@ export async function importTables(
       .toArray()
       .map((r) => identifier.parse(r.name));
     const insert = "INSERT INTO " + table + " VALUES(" + columns.map(() => "?").join() + ")";
-    for (let offset = 0; offset < rows; offset += 8) {
+    for (let offset = 0; offset < rows;) {
       const page = await read(name, offset, roomId);
-      if (page.length !== Math.min(8, rows - offset)) throw new Error("Missing recovery page");
+      if (page.length === 0 || page.length > rows - offset)
+        throw new Error("Missing recovery page");
+      offset += page.length;
       storage.transactionSync(() => {
         for (const row of page) {
           if (Object.keys(row).length !== columns.length)
