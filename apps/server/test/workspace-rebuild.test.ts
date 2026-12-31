@@ -36,7 +36,7 @@ async function setup() {
   const id = String((await createWorkspace(svc, owner)).id);
   const rpc = async (operation: string, args?: unknown) =>
     JSON.parse(await grantRpc(d1, id, operation, { subject: JSON.stringify(args) })) as unknown;
-  const create = async (task: string, accountId?: string, generation = 1) => {
+  const mutate = async (mutationId: string, type: string, payload: object, generation = 1) => {
     const result = await svc.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
       method: "POST",
       headers: {
@@ -48,19 +48,22 @@ async function setup() {
       body: JSON.stringify({
         json: {
           recoveryGeneration: generation,
-          mutationId: task,
-          type: "tasks.create",
-          payload: {
-            id: task,
-            title: task,
-            ...(accountId && { assignee: { kind: "member", accountId } }),
-          },
+          mutationId,
+          type,
+          payload,
         },
       }),
     });
     requireSuccess(result);
   };
-  return { id, svc, d1, rpc, owner, create };
+  const create = (task: string, accountId?: string, generation = 1) =>
+    mutate(
+      task,
+      "tasks.create",
+      { id: task, title: task, ...(accountId && { assignee: { kind: "member", accountId } }) },
+      generation,
+    );
+  return { id, svc, d1, rpc, owner, create, mutate };
 }
 
 function requireSuccess(response: Response) {
@@ -68,8 +71,15 @@ function requireSuccess(response: Response) {
     throw new Error("Recovery fixture request failed with status " + response.status);
 }
 
-async function prepare(repair = false, pause = false) {
-  const { id, create, rpc, owner, svc, d1 } = await setup();
+type Fixture = Awaited<ReturnType<typeof setup>>;
+
+async function prepare(
+  repair = false,
+  pause = false,
+  beforeCapture?: (fixture: Fixture) => Promise<void>,
+) {
+  const fixture = await setup();
+  const { id, create, rpc, owner, svc, d1 } = fixture;
   const member = repair ? await createTestAccount(d1) : null;
   if (member) await addWorkspaceMember(d1, id, member);
   await create("first", member?.accountId);
@@ -120,6 +130,7 @@ async function prepare(repair = false, pause = false) {
     });
     requireSuccess(body);
   }
+  await beforeCapture?.(fixture);
   const point = z.looseObject({ rooms: z.array(z.unknown()) }).parse(await rpc("capture"));
   await create("later");
   const command = {
@@ -161,7 +172,50 @@ async function prepare(repair = false, pause = false) {
   } else await rpc("recovery", command);
   const frozen = await rpc("recovery", command);
   expect(frozen).toMatchObject({ phase: "frozen" });
-  return { rpc, point, frozen, id, owner, svc, command, grantHash, create, documentId, member };
+  /** Rebuilds the candidate and puts it in the place of the frozen Workspace. */
+  const recover = async (fault?: string) => {
+    const { bindingId } = z
+      .object({ bindingId: z.string() })
+      .parse(await rpc("rebuild", { point, frozen, fault }));
+    expect(await rpc("install", { ...command, grantHash, digest: "a".repeat(64) })).toMatchObject({
+      grantHash,
+    });
+    const expiresAt = Date.now() + 60000;
+    expect(await rpc("recovery", { ...command, type: "switch", expiresAt })).toMatchObject({
+      phase: "smoke",
+      bindingId,
+    });
+    expect(
+      await rpc("recovery", {
+        ...command,
+        type: "open",
+        expiresAt,
+        bindingId,
+        recoveryGeneration: 2,
+      }),
+    ).toMatchObject({ phase: "open" });
+  };
+  const items = async (collection: string) => {
+    const pull = await svc.fetch(workspaceSyncRpcBasePath(id) + "/pull", {
+      method: "POST",
+      headers: {
+        ...headers(owner.sessionToken),
+        "x-sigo-recovery-generation": "2",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      },
+      body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 2 } }),
+    });
+    expect(pull.status).toBe(200);
+    const { json } = z
+      .object({
+        json: z.object({
+          collections: z.array(z.object({ collection: z.string(), items: z.array(z.unknown()) })),
+        }),
+      })
+      .parse(await pull.json());
+    return json.collections.find((row) => row.collection === collection)?.items;
+  };
+  return { ...fixture, point, frozen, documentId, member, recover, items };
 }
 
 test("rebuilds an isolated candidate from one point excluding later Tasks", async () => {
@@ -183,6 +237,7 @@ test("rejects damaged rows or missing history and keeps the original frozen", as
   );
   for (const [fault, message] of [
     ["migration", "Unreviewed recovery migration"],
+    ["gap", "Unreviewed recovery migration"],
     ["body", "Missing recovery page"],
     ["number", "Invalid Task number"],
     ["tree", "Invalid recovery tree"],
@@ -194,49 +249,12 @@ test("rejects damaged rows or missing history and keeps the original frozen", as
 });
 
 test.each(["demoted", "paused"])("rebuilds grants for a %s Member", async (state) => {
-  const { rpc, point, frozen, command, grantHash, id, owner, svc, create, documentId, member } =
-    await prepare(true, state === "paused");
-  const { bindingId } = z
-    .object({ bindingId: z.string() })
-    .parse(await rpc("rebuild", { point, frozen }));
-  expect(await rpc("install", { ...command, grantHash, digest: "a".repeat(64) })).toMatchObject({
-    grantHash,
-  });
-  expect(
-    await rpc("recovery", { ...command, type: "switch", expiresAt: Date.now() + 60000 }),
-  ).toMatchObject({
-    phase: "smoke",
-    bindingId,
-  });
-  expect(
-    await rpc("recovery", {
-      ...command,
-      type: "open",
-      expiresAt: Date.now() + 60000,
-      bindingId,
-      recoveryGeneration: 2,
-    }),
-  ).toMatchObject({ phase: "open" });
+  const { id, owner, svc, create, documentId, member, recover, items } = await prepare(
+    true,
+    state === "paused",
+  );
+  await recover();
   const auth = { ...headers(owner.sessionToken), "x-sigo-recovery-generation": "2" };
-  const snapshot = async () => {
-    const pull = await svc.fetch(workspaceSyncRpcBasePath(id) + "/pull", {
-      method: "POST",
-      headers: {
-        ...auth,
-        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-      },
-      body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 2 } }),
-    });
-    expect(pull.status).toBe(200);
-    const { json } = z
-      .object({
-        json: z.object({
-          collections: z.array(z.object({ collection: z.string(), items: z.array(z.unknown()) })),
-        }),
-      })
-      .parse(await pull.json());
-    return json.collections.find((row) => row.collection === "tasks")?.items;
-  };
   if (!member) throw new Error("Missing Member");
   const access = await svc.fetch(`/v1/workspaces/${id}`, {
     headers: headers(member.sessionToken),
@@ -245,7 +263,7 @@ test.each(["demoted", "paused"])("rebuilds grants for a %s Member", async (state
   expect(await access.json()).toMatchObject(
     state === "paused" ? { code: "MEMBER_PAUSED" } : { id },
   );
-  expect(await snapshot()).toMatchObject([
+  expect(await items("tasks")).toMatchObject([
     {
       id: "first",
       number: 1,
@@ -277,7 +295,34 @@ test.each(["demoted", "paused"])("rebuilds grants for a %s Member", async (state
   });
   expect(await search.json()).toMatchObject({ json: { result: { hits: [{ documentId }] } } });
   await create("next", undefined, 2);
-  expect(await snapshot()).toEqual(
+  expect(await items("tasks")).toEqual(
     expect.arrayContaining([expect.objectContaining({ id: "next", number: 1025 })]),
   );
+});
+
+test("restores a point from before the latest migrations and brings it up to date", async () => {
+  const { mutate, recover, items } = await prepare(true, false, ({ mutate }) =>
+    mutate("batch", "tasks.createMany", {
+      tasks: [
+        { id: "parent", title: "Parent" },
+        { id: "child", title: "Child", parentTaskId: "parent" },
+      ],
+    }),
+  );
+  await recover("older");
+  const tasks = await items("tasks");
+  expect(tasks).toHaveLength(3);
+  expect(tasks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "first", descriptionMarkdown: "Original description" }),
+      expect.objectContaining({ id: "child", parentTaskId: "parent" }),
+    ]),
+  );
+  // The point still had the former name. The migration after it renamed the status.
+  expect(await items("task_statuses")).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: "status_planned", name: "Todo" })]),
+  );
+  // Loading rows is not an edit, so the batch can still be undone.
+  await mutate("undo", "tasks.createMany", { undoOperationId: "batch" }, 2);
+  expect(await items("tasks")).toMatchObject([{ id: "first" }]);
 });

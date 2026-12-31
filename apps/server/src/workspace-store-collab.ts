@@ -88,7 +88,8 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     this.rebuilding = true;
     try {
       this.kernel.ensureMigrated();
-      return await rebuildStore(this.ctx, this.env, this.store, frozen, point, read);
+      const { migrationSets } = this.kernel;
+      return await rebuildStore(this.ctx, this.env, this.store, migrationSets, frozen, point, read);
     } finally {
       this.rebuilding = false;
     }
