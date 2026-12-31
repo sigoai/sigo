@@ -309,7 +309,7 @@ export function DesktopShell(props: DesktopShellProps) {
   return (
     <View
       testID="desktop-shell-root"
-      class="relative flex-1 flex-col bg-surface-ground overflow-hidden"
+      class="relative flex-1 flex-col bg-surface-ground overflow-hidden antialiased"
       onLayout={(event) => {
         const { width, height } = event.bounds.size;
         if (width > 0 && height > 0) shellSize.set({ width, height });

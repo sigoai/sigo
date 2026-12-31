@@ -62,7 +62,10 @@ export function SettingsContent(props: SettingsContentProps) {
   const windowOpen = () => props.shortcuts?.().dialogs.settingsOpen ?? true;
 
   return (
-    <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-pane overflow-hidden">
+    <View
+      testID="desk-settings-content"
+      class="flex-1 flex-row bg-surface-pane overflow-hidden antialiased"
+    >
       <View
         testID="desk-settings-sidebar"
         class="w-[172px] shrink-0 flex-col pl-2.5 pr-[9px] pb-3.5 border-r border-line"
