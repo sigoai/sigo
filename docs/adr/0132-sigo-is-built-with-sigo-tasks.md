@@ -52,7 +52,7 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **Only a person supervises it.** A Bot has nothing to read or type into, so assigning the Task to a Bot ends the work, and the question before it says so.
 - **Sigo does not know when such an agent is gone, and does not guess.** The Task shows the agent, the computer and the start, with no mark for running. There is no time limit.
 - **`sigo task start --take-over` ends the former Attempt as lost and starts a new one,** for the same person on the same computer. A person can end it on the Task page too.
-- **Taking over is two writes, an end and a start, in that order.** When the Service refuses the start, the former work is over all the same and nobody has the Task. Both agents are told at their report: the former that another agent took over, the new one why its start was refused. One write that does both would leave work on the Workspace that the computer has already given away.
+- **Taking over is two writes, an end and a start, in that order.** When the Service refuses the start, the former work is over all the same and nobody has the Task. Both agents are told at their report: the former that another agent took over, the new one why its start was refused. The computer applies the rule about blockers to confirmed data first, so taking over a blocked Task is refused while the former work goes on. One write that does both would leave work on the Workspace that the computer has already given away.
 - **The new Attempt goes on from the start of the former one when it works in the same directory,** because its changes are part of the result.
 - **Sigo's own observation comes before the name an agent gives.** An agent in a terminal whose conversation Sigo cannot read counts as outside, under the name `herdr-core` reports.
 - **The agent of a Bot cannot take a Workspace Task,** and a caller that Sigo cannot place is asked to run the command again.
@@ -72,11 +72,13 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 
 - `sigo task next <parent>` lists the Sub-tasks that can start and what each other one waits for. It is the only command that explains order.
 - `sigo task list` filters by parent, label and `--ready`. JSON has the names of labels, the relations, and whether the data is current.
-- `sigo task create` and `edit` take `--blocked-by` and `--duplicate-of`. `sigo task create --from <file>` makes a parent with its Sub-tasks and relations in one transaction.
+- `sigo task create` and `edit` take `--blocked-by`, `--related-to` and `--duplicate-of`. `sigo task create --from <file>` makes a parent with its Sub-tasks and relations in one transaction.
 - A file for `create --from` holds up to 100 Tasks. The Service creates all of them or none.
 - `sigo task comment` takes its text from a file or stdin, and files with `--attach`.
 - `sigo task start` prints everything that the agent has to know until its report. A skill does not repeat it.
-- **A command that decides from data which may be old stops and names the next step.** Reading stays possible offline and says how old the data is.
+- **A command that decides from data which may be old stops and names the next step.** Reading stays possible offline and says how old the data is. These commands are `task next`, `task list --ready` and a new `task start`. The agent that has a Task still gets its requirements again offline, and its report waits in the outbox.
+- **`cache.current` in the JSON says whether the Service confirmed the rows for this answer.** It is true when the Service was asked for this answer and gave it, or when the live stream is connected and has delivered everything. It is false after a failed pull, and from the moment the stream loses its connection. A connection can die without a sign, so the commands that decide do not trust the stream and always ask.
+- **Every write of an agent carries its name** ([ADR-0077](./0077-task-writes-record-the-acting-agent.md)): what the Host daemon sees, else what the environment or `--via` says.
 
 ### What leaves the repository (P4)
 

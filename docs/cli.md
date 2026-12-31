@@ -84,7 +84,7 @@ Run `sigo workspace list` to see your Workspaces and roles. Save a default with 
 
 Run the Host daemon with the same state directory. Once synchronization completes, Workspace commands read its SQLite replica and report when the data last synchronized. The replica remains available offline, including after restarting the daemon. The daemon first verifies a process-supplied `SIGO_TOKEN` online and keeps its identity in memory until it stops. Guest output indicates that the role can view Workspace content and comment on Tasks.
 
-Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--assignee`, or `--search`. On a TTY, omit a reference to search and select a Workspace, Task, Document, or Project. Non-interactive commands require an explicit reference or a configured Workspace when selecting a Workspace. Task reads show data freshness for the Workspace and work offline after the first Task sync. A new queued Task has an ID you can use with `task view` and `task edit` until the Service assigns its number.
+Use `sigo task list` in the selected Workspace and `sigo task view PAY-41` for a Task using its current Workspace key. Filter the list with `--status`, `--priority`, `--assignee`, `--search`, `--parent PAY-41` for the direct Sub-tasks of a Task, `--label Bug`, or `--ready` for what an agent can take now. On a TTY, omit a reference to search and select a Workspace, Task, Document, or Project. Non-interactive commands require an explicit reference or a configured Workspace when selecting a Workspace. Task reads show data freshness for the Workspace and work offline after the first Task sync. The JSON has it as `cache`: `syncedAt`, `ageMs`, and `current`, which is true only when the Service confirmed the rows for this answer. Without the Host daemon every read is an answer of the Service and `cache` is null. A new queued Task has an ID you can use with `task view` and `task edit` until the Service assigns its number.
 
 A coding agent takes a Workspace Task with `sigo task start PAY-41`, in a terminal, a desktop app or an editor on a linked computer. The command prints everything the agent needs until its report: the requirements, the directory it works in, how to read the Task again and comment on it, and the two report commands. They name the full path of `sigo`, so they also work where it is not on the `PATH`. The token in them works once and is private. When a sandbox blocks the connection to Sigo, the command says so and asks to be run outside of it.
 
@@ -92,15 +92,15 @@ Sigo recognizes an agent in a terminal by its process and conversation. An agent
 
 Sigo records what is in the directory at the start and compares it at the report. A directory without a repository is fine. What changed and the summary of the report stay on the computer.
 
-Only one agent works a Task at a time. In the same terminal and conversation, running `sigo task start` again gives the original requirements and a new token, and the former token stops working. Any other agent on this computer is told that the Task is worked on already. `sigo task start PAY-41 --take-over` then ends that work as lost and starts anew, with the Task as it reads now. The agent that had it is not stopped, but its report is refused. Taking over in the same directory goes on from where the former agent began, so the result has the changes of both. When the Service refuses the new start, because the Task is blocked or another computer was faster, nobody has the Task and both agents are told so at their report. Report the current Task before taking another in the same terminal.
+Only one agent works a Task at a time. In the same terminal and conversation, running `sigo task start` again gives the original requirements and a new token, and the former token stops working. Any other agent on this computer is told that the Task is worked on already. `sigo task start PAY-41 --take-over` then ends that work as lost and starts anew, with the Task as it reads now. The agent that had it is not stopped, but its report is refused. Taking over in the same directory goes on from where the former agent began, so the result has the changes of both. A blocked Task is refused before anything ends, so the former agent keeps it. When the Service refuses the new start all the same, because another computer was faster or a blocker was added at that moment, nobody has the Task and both agents are told so at their report. Report the current Task before taking another in the same terminal.
 
 Sigo cannot see that an agent outside of a terminal is gone, so its work has no time limit. Take it over, or press the agent on the page of the Task and choose `End work…`, which also works while its computer is offline or no longer linked.
 
-The computer queues starts and reports while the Service is unreachable. `sigo task view` shows the agent and computer from the shared work record. A completed report moves the Task to the status with the `review_requested` role. Giving up leaves its status in place.
+A start needs a connection to the Service, because old data could give a Task that is blocked or that another computer has. The agent that has a Task can get its requirements again without one, and the computer queues its report. `sigo task view` shows the agent and computer from the shared work record. A completed report moves the Task to the status with the `review_requested` role. Giving up leaves its status in place.
 
 Use `--assignee` with `task list`, `task create`, or `task edit`. Use `me` for your linked account, `none` for an unassigned Task, or a member's Account ID. For example, `sigo task list --assignee me` lists your Tasks and `sigo task edit PAY-41 --assignee none` unassigns one. Link this Computer with `sigo computer link` before using `me`. Workspace Owners can also use a member's email when the Service is reachable. Guests can view Tasks but cannot be assigned. `task view` shows the Assignee's Account ID or `Unassigned`.
 
-In the JSON of `task list` and `task view`, `labels` holds the ID and the name of each label of a Task, in the order of `labelIds`. A name is null when this computer has none for it, for example because the label was merged into another one.
+In the JSON of `task list` and `task view`, `labels` holds the ID and the name of each label of a Task, in the order of `labelIds`. A label that was merged into another one shows as that one. A name is null when this computer has none for it yet. `relations` holds the relations of the Task and `waitingOn` the Tasks that hold it now.
 
 Use `--description "Review the settlement log"` or `--description-file requirements.md` with `task create` and `task edit`. Use `--description-file -` to read UTF-8 Markdown from standard input. Pass `--description ""` to clear the description. If the description changed since the replica read it, read the Task again and reconcile the changes before retrying.
 
@@ -114,11 +114,42 @@ Writes that an older version queued and never sent are not sent by the new one, 
 
 Run `sigo workspace unsent` to read them: every kind of write, in all Workspaces of the signed-in Account, with its ID and content (`--json` returns `workspace_unsent`). Make the changes that you still need again. `sigo workspace unsent --discard <id>` then removes one for good, and `--discard` without an ID removes all. It asks first; pass `--yes` in a script. The command needs the Host daemon, which keeps the writes, but not the Service. Signing out or losing access to a Workspace removes its unsent writes as well.
 
+### Relations and order
+
+Set the order with `--blocked-by PAY-38` on `task create` and `task edit`, once for each blocker, and take one away with `--remove-blocked-by PAY-38`. `--related-to` and `--remove-related-to` do the same for Tasks that are worth reading together. `--duplicate-of PAY-12` marks a repeat, which moves it to the status for duplicates, and `--duplicate-of none` takes that back. `task view` lists the relations of a Task and says `Waiting on PAY-38` while one holds it. The rule is in [ADR-0132](./adr/0132-sigo-is-built-with-sigo-tasks.md): a blocker lets go once it is accepted or canceled, and one under the same top-level Task already once it is delivered. `task edit` sends relations before the other fields. When the Service refuses the fields after that, the error says that the relations are saved.
+
+`sigo task next PAY-40` shows which open Sub-tasks of a Task can start now, the first one first, what each waiting one waits on, and who works on the others. In JSON these are `ready`, `waiting`, `working`, and `other` for those whose status is not the one of new work. A Task is ready when it has the status with the `new_task` role, nobody works on it and nothing holds it.
+
+`task next`, `task list --ready` and a new `task start` ask the Service first and stop with exit code 1 when it does not answer, because they decide from what they read. Every other read goes on and says that the data may be out of date.
+
+Create a parent with its Sub-tasks and their order at once with `sigo task create --from plan.json`, or `--from -` for standard input:
+
+```json
+{
+  "parent": { "title": "Import invoices", "priority": "high" },
+  "subTasks": [
+    { "key": "read", "title": "Read the files", "description": "- [ ] CSV and PDF" },
+    {
+      "key": "write",
+      "title": "Write the rows",
+      "blockedBy": ["read", "PAY-38"],
+      "labels": ["Bug"]
+    }
+  ]
+}
+```
+
+A Task takes `key`, `title`, `description`, `status`, `priority`, `labels`, `assignee`, `blockedBy`, `relatedTo` and `duplicateOf`. Only `title` is required. A `key` is a name of your choice inside the file, and the three relations take keys or Task numbers. To add Sub-tasks to a Task that exists, leave `parent` out and pass `--parent PAY-41`. A file holds up to 100 Tasks and 200 relations. Whatever this computer can check is refused with its place in the file, such as `subTasks[1].blockedBy[0]`, before anything is sent, and the Service creates all Tasks or none. The JSON result has `tasks` with the `key`, the `id` and the created `task` of each.
+
+### Which agent wrote
+
+A write from a coding agent names that agent, as in `Leen via Codex`. The Host daemon recognizes an agent in a terminal from the calling process ([ADR-0063](./adr/0063-sigo-cli.md)). For any other, the name comes from its environment or `--via`, as with `task start`. A shell of a person names none. When the environment names more than one agent, the write is refused and asks for `--via`. `task create`, `task edit` and `task done` also take `--reason`, one line of up to 200 characters that people read in the history of the Task. The name is for display and never changes what a write may do ([ADR-0077](./adr/0077-task-writes-record-the-acting-agent.md)).
+
+### Comments
+
 Comment with `sigo task comment PAY-41 "Payment confirmed"`. A long text comes from a file with `--body-file notes.md`, or from standard input with `--body-file -`. Add files of up to 25 MB each with `--attach trace.log`, once for each file, also without a text. All of them are checked before the first one is sent, and nothing is posted when one cannot be uploaded. Attaching needs a connection to the Service. This starts a comment thread. `sigo task view PAY-41` lists the threads of a Task with their IDs, and `sigo task comment PAY-41 "Refunded too" --thread <id>` replies to one. Files that somebody attached are the last lines of a comment, one Markdown link or image each; open them in the app. The ID of any comment in a thread also works. A comment is Markdown with up to 65,536 characters. In JSON, `task view` returns `commentThreads`, each with its `comments`; a deleted comment that still has replies has `body: null`.
 
 Write `@` and the name of a member to mention them: `sigo task comment PAY-41 "@Mei the refund is out"`. A full name, a first name, and an email address all work, in any case. The command reads the members from the Service, so a text with an `@` needs a connection. When several members share the name, nothing is posted: the error lists them, each with an email address or, for a Guest, an Account ID. Either of them after the `@` says who is meant. An `@` stays text in code, after a backslash (`\@`), or when no member has that name. The posted comment holds a mention as `[@Mei](sigo://member/<account id>)`, and a link to a Task as `[PAY-12](sigo://task/<task id>)`.
-
-A comment posted from a coding agent's terminal names that agent, as in `Leen via Codex`. The Host daemon recognizes the agent from the calling process ([ADR-0063](./adr/0063-sigo-cli.md)), and no option or environment variable sets it. This needs the running Host daemon: only it can see who called. When it is stopped, the CLI posts to the Service itself, and the comment carries only your name, also when an agent wrote it. The same happens when the daemon is not sure. The agent's name is for display and never changes what a comment may do.
 
 Whoever comments or is mentioned follows the Task and hears of what comes next. `sigo task view` shows who resolved a thread, and a reply opens it again. Resolving, reactions, `Following`, and `Updates` are in the app only, and reading a Task with `sigo task view` leaves it unread in the app.
 

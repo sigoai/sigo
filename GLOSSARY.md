@@ -548,7 +548,7 @@ The **Assignee** of the Task, a Bot or a person. A Bot can answer the agent and 
 _Avoid_: Foreman (in UI), watcher
 
 **Blocked by**:
-A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker lets go. A blocker under the same top-level Task lets go once it is delivered, any other once it is accepted or canceled ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md)). The Service checks this at every start. Blockers never form a cycle, and a Task has no relation with its own parent or sub-tasks. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)). The CLI cannot set or show relations yet.
+A relation between two Workspace Tasks, seen from the other side as `Blocking`: work on the blocked Task does not start until every blocker lets go. A blocker under the same top-level Task lets go once it is delivered, any other once it is accepted or canceled ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md)). The Service checks this at every start. Blockers never form a cycle, and a Task has no relation with its own parent or sub-tasks. Distinct from the Sub-task tree, which says what a Task consists of ([ADR-0115](./docs/adr/0115-a-workspace-task-is-worked-on-a-computer.md)). `sigo task next` lists the Sub-tasks of a Task that can start and what each other one waits on.
 _Avoid_: Depends on, prerequisite, parent (for a blocker)
 
 **Duplicate of**:
