@@ -143,7 +143,10 @@ impl Workbench {
                 superseded_tx: watch::channel(false).0,
                 connection_epoch: AtomicU64::new(0),
                 interactions,
-                layout_input: crate::layout::input::LayoutInput::new(window_demand.clone()),
+                layout_input: crate::layout::input::LayoutInput::new(
+                    window_demand.clone(),
+                    is_overlay,
+                ),
                 window_demand,
                 window_foreground: WindowForeground::new(),
                 stream_lock: tokio::sync::Mutex::new(()),
