@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
@@ -15,7 +15,8 @@ import {
   taskContextSchema,
 } from "../../contexts/tasks/src/contract.ts";
 import { workspaceSyncRpcBasePath } from "../../contexts/workspaces/src/contract.ts";
-import { startLocalService } from "./account-fixture.ts";
+import { signInAs, startLocalService } from "./account-fixture.ts";
+import { startAccountWebHost } from "./account-web-host.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 
@@ -77,11 +78,11 @@ while True:
   return { address, call };
 }
 
-async function setup() {
+async function setup(webOrigin = "https://web.example.test") {
   const root = mkdtempSync("/tmp/sigo-task-start-");
   const core = await startCore(join(root, "core"), "workspace-work");
   const { service } = await startLocalService({
-    webOrigin: "https://web.example.test",
+    webOrigin,
     persistRoot: join(root, "service"),
   });
   let daemon: ReturnType<typeof runHostDaemon> | undefined;
@@ -218,6 +219,7 @@ async function setup() {
       member,
       owner,
       service,
+      workspace,
       address,
       core,
       mutate,
@@ -229,26 +231,49 @@ async function setup() {
   }
 }
 
+export type Work = Awaited<ReturnType<typeof setup>>;
+
 /** One linked computer with its daemon and core, an agent in a terminal, and two Tasks in PAY. */
 export function workTest(
   name: string,
-  run: (work: Awaited<ReturnType<typeof setup>>) => Promise<void>,
+  run: (work: Work, web: { openTask(key: string): Promise<Page> }) => Promise<void>,
 ) {
-  test(name, async () => {
+  test(name, async ({ browser }) => {
     test.skip(!process.env.SIGO_TEST_HC, "Requires isolated herdr-core (SIGO_TEST_HC).");
     test.setTimeout(120_000);
-    const work = await setup();
+    // Only a test that looks at a page opens the browser.
+    const host = startAccountWebHost();
+    const origin = await host.ready;
+    const work = await setup(origin).catch(async (error: unknown) => {
+      await host.dispose();
+      throw error;
+    });
+    const openTask = async (key: string) => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+      await signInAs(page, work.service, work.owner.sessionToken);
+      const url = new URL(origin);
+      url.searchParams.set("service", work.service.origin.origin);
+      url.searchParams.set("workspaces", work.workspace);
+      url.searchParams.set("tab", "tasks");
+      url.searchParams.set("task", key);
+      await page.goto(url.href);
+      return page;
+    };
     try {
-      await run(work);
+      await run(work, { openTask });
     } finally {
-      await work.dispose();
+      await cleanUp(
+        () => work.dispose(),
+        () => host.dispose(),
+      );
     }
   });
 }
 
-/** The printed line with `part` in it, from the command on. */
+/** The printed line with `part` in it, from the command on. A report leaves out the JSON that it may add. */
 export const printedCommand = (text: string, part: string) =>
   z
     .string()
     .parse(text.split("\n").find((line) => line.includes(part)))
-    .replace(/^.*(?:run|any more): /, "");
+    .replace(/^.*(?:run|any more): /, "")
+    .replace(" --from - <<'REPORT'", "");
