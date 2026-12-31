@@ -978,6 +978,14 @@
       "x": 1520,
       "y": 14400
     },
+    "DeskPaneOverview.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · All panes of a Space",
+      "w": 1440,
+      "x": 85240,
+      "y": 0
+    },
     "DeskPaneResize.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -1607,6 +1615,7 @@
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
+    "DeskPaneOverview.dc.html",
     "DeskPaneResize.dc.html",
     "DeskExplainerDiscussion.dc.html",
     "ExplainerPage.dc.html",

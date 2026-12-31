@@ -14,7 +14,7 @@ When several agents run at the same time, having more than 4 panes is the norm. 
 ## Decision
 
 - **Automatic switch**: when a card is narrower than 60 columns or shorter than 8 rows, the card body swaps from TUI to summary; growing back above the threshold returns to TUI. The header, status, and amber outline do not change (same as [0028](./0028-chat-shell-unchanged.md)).
-- **Manual overview**: ⌘- enters overview, which switches all cards to summary so every agent can be scanned at a glance. Press ⌘- or esc again to exit.
+- **Manual overview** (superseded by [0261](./0261-every-pane-of-a-space-is-two-keys-away.md)): ⌘- enters overview, which switches all cards to summary so every agent can be scanned at a glance. Press ⌘- or esc again to exit.
 - **Summary content**: status, title, last line (replaced by the question text `status.msg` when in Needs you state), elapsed time, and worktree. Once the changes view ships, `+N −M` is added next to elapsed time (see [0038](./0038-changes-view.md)); before that it is not shown and leaves no placeholder.
 - **Source of the last line**: agents with a chat record take the assistant's last paragraph ([ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md)); plain shells take the last non-empty line of terminal output.
 - iPad two-column layout follows the same rule.

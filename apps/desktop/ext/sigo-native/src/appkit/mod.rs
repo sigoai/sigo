@@ -62,6 +62,11 @@ pub(crate) fn register(components: &Components) {
     live_preview_host::register(components);
 }
 
+/// The system's Reduce transparency setting, as it is now.
+pub(crate) fn reduce_transparency() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+}
+
 /// Hands a validated Files command to Launch Services on the local file worker.
 pub(crate) fn open_local_file(args: &[String]) -> bool {
     let status = std::process::Command::new("/usr/bin/open")

@@ -332,6 +332,40 @@ impl EnvironmentConnectionPort for FakeHost {
                     }
                     .encode_to_vec())
                 }
+                // The agent `quiet` was asked nothing yet, and the Host `older` does not know the call.
+                sigo_protocol::chat::v1::chat_service::methods::READ_LAST_ASKED
+                    if self.environment_id.as_str() != "older" =>
+                {
+                    use sigo_protocol::chat::v1::{
+                        ChatServiceReadLastAskedRequest, ChatServiceReadLastAskedResponse,
+                    };
+                    let req = ChatServiceReadLastAskedRequest::decode(request.as_slice()).unwrap();
+                    assert!(req.terminals.len() <= 64);
+                    let asked = req.terminals.iter().map(|one| match &*one.terminal_id {
+                        "quiet" => String::new(),
+                        id => format!("asked {id}"),
+                    });
+                    Ok(ChatServiceReadLastAskedResponse {
+                        asked: asked.collect(),
+                    }
+                    .encode_to_vec())
+                }
+                terminal_directory_service::methods::READ_TERMINAL_PREVIEWS => {
+                    use sigo_protocol::terminals::v1::{
+                        ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
+                    };
+                    let req = ReadTerminalPreviewsRequest::decode(request.as_slice()).unwrap();
+                    assert!(req.references.len() <= 16);
+                    let previews = req.references.iter().map(|one| {
+                        let id = &one.terminal_id;
+                        let screen = format!("output of {id}\n\n$ {id}  ");
+                        (format!("{}:{id}", one.core_id), screen)
+                    });
+                    Ok(ReadTerminalPreviewsResponse {
+                        previews: previews.collect(),
+                    }
+                    .encode_to_vec())
+                }
                 crate::bots::TASKS_GET_INBOX_PATH => {
                     Ok(sigo_protocol::bots::v1::GetBotInboxResponse {
                         environment_id: self.environment_id.to_string(),

@@ -246,6 +246,7 @@ function runWorkbenchCommand(
     case "next-attention":
     case "toggle-sidebar":
     case "toggle-files":
+    case "show-all-panes":
     case "toggle-right-panel":
     case "rename-pane":
     case "rename-tab":

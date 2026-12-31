@@ -8,6 +8,7 @@ import type {
   InboxDeviceApproval,
   LayoutShellSnapshot,
   PaletteIndexSliceVm,
+  PaneOverviewSliceVm,
   ScratchSnapshot,
   ShortcutsSnapshot,
   SidebarChromeSnapshot,
@@ -38,6 +39,10 @@ export interface DesktopShellProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   /** The tabs of the Space in front. */
   readonly tabBar?: Accessor<TabBarSliceVm>;
+  /** Every pane of the Space in front. */
+  readonly paneOverview?: Accessor<PaneOverviewSliceVm>;
+  /** Another number each time Command was pressed twice. */
+  readonly commandTwice?: Accessor<number>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;

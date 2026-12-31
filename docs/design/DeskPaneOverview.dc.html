@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · All panes of a Space</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+button,input{font:inherit;letter-spacing:inherit}
+.page{position:relative;margin:0 auto;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:18px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:-48px;padding:48px;overflow:hidden;filter:blur(12px) saturate(1.5)}
+.over{position:absolute;z-index:3;inset:0;box-sizing:border-box;display:flex;flex-direction:column;padding:44px 40px 0;background:color-mix(in oklab, transparent, var(--fill-scrim) 30%)}
+.find{height:36px;flex:none;max-width:100%;box-sizing:border-box;display:flex;align-items:center;gap:8px;width:480px;margin:0 auto;padding:0 12px;border-radius:var(--radius-row);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.find input{flex:1;min-width:0;padding:0;border:0;outline:0;background:transparent;color:var(--fg)}
+.find input::placeholder{color:var(--fg-subtle)}
+.panes{flex:1;min-height:0;overflow:hidden;display:grid;grid-template-columns:repeat(4,minmax(0,304px));justify-content:center;align-content:start;gap:12px;padding-top:24px}
+.tab{display:contents}
+.pane{position:relative;min-width:0;height:120px;box-sizing:border-box;display:flex;align-items:flex-start;gap:8px;padding:12px;border:0;border-radius:var(--radius-card);background:var(--surface-float);box-shadow:var(--elevation-composer);color:inherit;text-align:left}
+.pane.on{box-shadow:inset 0 0 0 2px var(--line-focus),var(--elevation-composer)}
+.pane.off .name,.pane.off .last{color:var(--fg-subtle)}
+.words{flex:1;min-width:0;display:flex;flex-direction:column}
+.head{display:flex;align-items:flex-start;gap:8px}
+.name{flex:1;min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
+.key{flex:none;min-width:18px;height:18px;box-sizing:border-box;padding:0 4px;border-radius:var(--radius-inner);background:var(--fill-regular);color:var(--fg);font-size:12px;line-height:18px;font-weight:600;text-align:center}
+.find.on{box-shadow:inset 0 0 0 2px var(--line-focus),var(--elevation-composer)}
+.leave{position:absolute;top:48px;right:40px;height:28px;display:flex;align-items:center;gap:6px;padding:0 8px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-size:12px}
+.shut{flex:none;width:18px;height:18px;display:grid;place-items:center;border:0;padding:0;border-radius:var(--radius-inner);background:var(--fill-regular);color:var(--fg-muted)}
+.meta{height:16px;margin-top:2px;display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--fg-subtle);white-space:nowrap}
+.meta .rest{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.last{margin-top:8px;font-size:12px;line-height:16px;color:var(--fg-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.last.asks{color:var(--fg)}
+.last.mono{font-family:var(--font-mono);font-size:11px;-webkit-line-clamp:1;word-break:break-all}
+.hit{background:var(--fill-strong);color:var(--fg)}
+</style>
+</helmet>
+<!-- Every pane of the Space in front, over the whole window. Command twice opens it, and so do the number at the end of the tabs and the menu. Only the cards, the search and the way out can be pressed; a press anywhere else closes it. It is the one place that blurs the window: dialogs only dim it, because they need what is behind them as context (decision 0240), and here the terminals behind would only compete with the cards.
+     Cards stand in the order of the tabs and never move by state. What is pressed is a pane, so each pane is a card of its own, all alike. The blurred work behind can be as bright as a card, so a hairline and a soft shadow keep each edge. A tab may go on in the next row, so no place stays empty. A terminal beside an agent says whose it is, because many stand in the same folder.
+     Keys: a letter goes to its card at once while the search has no focus. The slash or a press gives the search the focus: then letters are words, and the cards show none. The arrows and Return work in both, but Return never while an input method is composing. Esc empties the search first, then closes. A pane keeps its letter until it closes, and past 26 panes there is none.
+     The title is what people look for: a name that a person gave the pane comes first. It has two lines, and so have the last words, so a question is read here. No small pictures of terminals: they all look alike, so a card has words -->
+<div class="{{themeClass}} page" style="{{pageStyle}}">
+  <div class="behind" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" tabs="{{tabs}}" width="{{width}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <section role="dialog" aria-modal="true" aria-label="All panes in sigo" class="over">
+    <button type="button" class="leave" aria-label="Close"><span>esc</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    <div class="{{findCls}}">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="m21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg>
+      <input type="text" role="combobox" aria-label="Search panes in sigo" aria-expanded="true" aria-controls="overview-panes" aria-activedescendant="overview-chosen" value="{{query}}" placeholder="Search panes in sigo">
+      <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{count}}</span>
+      <sc-if value="{{keys}}" hint-placeholder-val="{{ true }}"><span class="key" aria-hidden="true">/</span></sc-if>
+    </div>
+    <div id="overview-panes" role="listbox" aria-label="Panes" class="panes" style="{{fit}}">
+      <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+        <div role="group" aria-label="{{g.label}}" class="tab">
+          <sc-for list="{{g.panes}}" as="p" hint-placeholder-count="1">
+            <button type="button" role="option" id="{{p.id}}" aria-selected="{{p.selected}}" class="{{p.cls}}">
+              <span aria-hidden="true" style="width: 16px; height: 18px; flex: none; display: grid; place-items: center"><sc-if value="{{p.file}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color: var(--fg-muted)"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5"></path></svg></sc-if><sc-if value="{{p.program}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{p.who}}" size="16" hint-size="16px,16px"></dc-import></sc-if></span>
+              <span class="words">
+                <span class="head"><span class="name" title="{{p.title}}">{{p.pre}}<span class="{{p.hitCls}}">{{p.hit}}</span>{{p.post}}</span><sc-if value="{{p.key}}" hint-placeholder-val="{{ false }}"><span class="key" aria-hidden="true">{{p.key}}</span></sc-if><sc-if value="{{p.shut}}" hint-placeholder-val="{{ false }}"><span class="shut" role="img" aria-label="Close pane"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"></path></svg></span></sc-if></span>
+                <sc-if value="{{p.meta}}" hint-placeholder-val="{{ true }}"><span class="meta"><sc-if value="{{p.state}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px; display: grid; place-items: center"><dc-import name="StateMark" theme="{{theme}}" state="{{p.state}}" hint-size="8px,14px"></dc-import></span></sc-if><span class="rest">{{p.metaPre}}<span class="{{p.metaHitCls}}">{{p.metaHit}}</span>{{p.metaPost}}</span></span></sc-if>
+                <span class="{{p.lastCls}}">{{p.lastPre}}<span class="{{p.lastHitCls}}">{{p.lastHit}}</span>{{p.lastPost}}</span>
+              </span>
+            </button>
+          </sc-for>
+        </div>
+      </sc-for>
+    </div>
+    <sc-if value="{{nothing}}" hint-placeholder-val="{{ false }}">
+      <p role="status" style="position: absolute; left: 0; right: 0; top: 120px; margin: 0; text-align: center; color: var(--fg-muted)">No pane in sigo matches &#8220;{{query}}&#8221;.<br><button type="button" style="height: 28px; margin-top: 12px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-weight: 500; box-shadow: 0 0 0 2px var(--line-focus)">Search everywhere <span style="color: var(--fg-subtle)">&#8629;</span></button></p>
+    </sc-if>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["few","many","search","nothing","loading","offline","narrow","pointer"],"default":"many"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // few = one tab with three panes; many = 11 tabs with 20 panes, more than fit; search = words typed, the others leave and the rest keep their order; nothing = no match, Return searches everywhere;
+    // loading = the names are there at once and the last words come into their own place, so no card moves; offline = the computer of the Space is offline: the last known words stay, and a card still opens its pane; narrow = a window of 720px, two columns that scroll; pointer = the pointer is over the second card, which offers to close its pane beside its letter, with the usual five seconds to undo
+    const theme = this.props.theme ?? 'dark', view = this.props.view ?? 'many';
+    const off = view === 'offline', narrow = view === 'narrow';
+    const query = { search: 'relay', nothing: 'invoice' }[view] ?? '';
+    // The branch shows only where it says something: not main, and not again beside the first pane of the tab, unless it is what the search found. One pane: [mark, title, state, time, branch, last words]. An agent has what the user last asked it, because people know their own words best, or its question while it needs you; its last words are searched, and shown when the search found them there. An agent whose session cannot be read here has its last words. A terminal has its last line, and at a prompt it goes by its folder, since every idle one is called zsh and nothing keeps the command that ended. A file has its folder
+    const all = [
+      [['claude', 'SIGO-13 wrap-up', 'needs', '12m', 'feat/sigo-13', 'Mark the Android items as unverified and move on to done?'], ['shell', 'sigo-13', '', '', 'feat/sigo-13', '9ff0c9f7 Merge SIGO-19 mobile forms'], ['shell', 'pnpm dev:web', '', '', 'feat/sigo-13', '09:40:30 hmr update /src/terminal-reply.tsx']],
+      [['agy', 'Computer slowdown check', 'needs', '4m', 'main', 'Stop the three old dev servers that use 6 GB of memory?']],
+      [['claude', 'Audit terminal shortcuts', 'done', '1h', 'main', 'All 64 shortcuts are checked. Two of them did nothing and are fixed.'], ['shell', 'sigo', '', '', 'main', 'Tests  128 passed (128)']],
+      [['claude', 'Write the release notes for 0.42', 'idle', '2h', 'main', 'The notes are in docs/releases/0.42.md, with the three changes people will notice first.']],
+      [['codex', 'Fix the flaky relay reconnect test', 'working', '2h', 'fix/relay-reconnect', 'The test fails when the relay closes before the first ping. Running it 200 times now.'], ['shell', 'relay logs', '', '', 'fix/relay-reconnect', 'reconnect attempt=3 wait=800ms'], ['claude', 'Compare the retry rules of the phone and the desktop', 'idle', '3h', 'fix/relay-reconnect', 'Both wait up to 30 seconds. Only the phone starts again at once when the network is back.']],
+      [['claude', '\u6574\u7406\u8bbe\u8ba1\u8bc4\u5ba1\u91cc\u7684\u5f85\u529e\u4e8b\u9879', 'idle', '2h', 'main', '\u8fd8\u5269\u4e09\u9879\u6ca1\u6709\u8d1f\u8d23\u4eba\uff0c\u5df2\u7ecf\u5217\u5728\u6587\u6863\u6700\u540e\u3002']],
+      [['codex', 'Move the pairing page to the new dialog', 'needs', '2h', 'feat/pairing-dialog', 'Keep the old page for phones that have not updated yet?'], ['shell', 'pairing-dialog', '', '', 'feat/pairing-dialog', 'Rendered 12 image(s) (2x)']],
+      [['agy', 'Update dependencies', 'idle', '2h', 'chore/deps', '14 packages are updated. React stays on its version until the tests pass.']],
+      [['claude', 'Check what is not pushed yet', 'working', '2h', 'main', 'Looking at the last of four worktrees.']],
+      [['claude', 'Explain the layout machine', 'idle', '2h', 'main', 'A layout is one tree for each tab. Every change is an operation with a version.'], ['shell', 'sigo', '', '', 'main', 'sigo git:(main)']],
+      [['codex', 'Trim the desktop bundle', 'idle', '2h', 'perf/bundle', 'The app is 11 MB smaller. The rest is the terminal font.'], ['shell', 'bundle', '', '', 'perf/bundle', 'built in 8.41s'], ['file', 'bundle-sizes.md', '', '', 'docs/research', '']]
+    ];
+    const asked = {
+      'Audit terminal shortcuts': 'Go through all 64 shortcuts and tell me which ones do nothing',
+      'Write the release notes for 0.42': 'Shorter, and start with what people will notice',
+      'Fix the flaky relay reconnect test': 'It fails about one time in ten on CI, find out why',
+      'Compare the retry rules of the phone and the desktop': 'Do they wait the same time before they try again?',
+      '\u6574\u7406\u8bbe\u8ba1\u8bc4\u5ba1\u91cc\u7684\u5f85\u529e\u4e8b\u9879': '\u628a\u6ca1\u6709\u8d1f\u8d23\u4eba\u7684\u4e5f\u5217\u51fa\u6765',
+      'Update dependencies': 'Update everything except React',
+      'Check what is not pushed yet': 'Look in every worktree, not only this one',
+      'Explain the layout machine': 'How does a split get from the desktop to the phone?',
+      'Trim the desktop bundle': 'What else is big in there?'
+    };
+    const words = { needs: 'Needs you', working: 'Working', done: 'Done', idle: 'Idle' };
+    const tabs = view === 'few' ? all.slice(0, 1) : all, total = tabs.flat().length;
+    // The pane that was in front before this one is chosen, so opening and Return goes back to it
+    const before = view === 'few' ? 'pnpm dev:web' : 'Audit terminal shortcuts';
+    let chosen = false, found = 0, place = 0;
+    const letters = 'ASDFJKLGHQWERTYUIOPZXCVBNM', keys = !query;
+    const groups = tabs.map((panes, i) => {
+      const shown = panes.map((p, j) => [...p, i === 0 && j === 0, letters[place++] ?? '']).filter((p) => !query || [p[1], p[4], p[5], asked[p[1]] ?? ''].some((text) => text.toLowerCase().includes(query)));
+      const n = shown.length; found += shown.length;
+      return { n, label: 'Tab ' + (i + 1) + ', ' + panes.length + (panes.length === 1 ? ' pane' : ' panes'),
+        panes: shown.map(([who, title, state, time, branch, last, front, letter], j) => {
+          const on = !chosen && (query ? true : title === before); if (on) chosen = true;
+          const cut = (text) => { const at = query ? text.toLowerCase().indexOf(query) : -1; return at < 0 ? [text, '', '', ''] : [text.slice(0, at), text.slice(at, at + query.length), text.slice(at + query.length), 'hit']; };
+          const ask = asked[title], says = ask && !(query && !ask.toLowerCase().includes(query) && last.toLowerCase().includes(query)) ? 'You: ' + ask : last;
+          // The mark stands before the word it means. Nobody knows the state of an agent on a computer that is offline
+          const inBranch = query && branch.includes(query), beside = branch === 'main' || (j > 0 && branch === shown[0][4]);
+          const meta = who === 'file' ? branch : who === 'shell' && j > 0 && !inBranch ? 'With ' + panes[0][1] : off ? 'Offline' : [words[state], time, front ? 'Open now' : '', beside && !inBranch ? '' : branch].filter(Boolean).join(' \u00b7 ');
+          const [pre, hit, post, hitCls] = cut(title), [metaPre, metaHit, metaPost, metaHitCls] = cut(meta), [lastPre, lastHit, lastPost, lastHitCls] = cut(view === 'loading' ? '' : says);
+          return { who, title, key: keys ? letter : '', file: who === 'file', program: who !== 'file', shut: view === 'pointer' && i === 0 && j === 1, state: off || state === 'idle' ? '' : state, pre, hit, post, hitCls, meta, metaPre, metaHit, metaPost, metaHitCls, lastPre, lastHit, lastPost, lastHitCls,
+            lastCls: 'last' + (who === 'shell' ? ' mono' : state === 'needs' && !off ? ' asks' : ''), id: on ? 'overview-chosen' : null, selected: String(on), cls: 'pane' + (on ? ' on' : '') + (off ? ' off' : '') };
+        }) };
+    }).filter((g) => g.n);
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', tabs: view === 'few' ? 'one' : 'many', query, groups, nothing: !found, keys, findCls: 'find' + (keys ? '' : ' on'),
+      count: query ? found + ' of ' + total : total + ' panes', width: narrow ? 'narrow' : 'wide', pageStyle: 'width: ' + (narrow ? '720px' : '100%') + ';', fit: narrow ? 'grid-template-columns: repeat(2, 304px);' : found < 4 ? 'grid-template-columns: repeat(' + Math.max(found, 1) + ', 304px);' : '' };
+  }
+}
+</script>
+</body>
+</html>

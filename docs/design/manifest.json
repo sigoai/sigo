@@ -3151,6 +3151,18 @@
       "status": "partial"
     },
     {
+      "board": "DeskPaneOverview",
+      "state": {
+        "view": "few|many|search|nothing|loading|offline|narrow|pointer"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/overview/PaneOverview.tsx#PaneOverview"
+      },
+      "fixture": "desktop-native:apps/desktop/src/overview/PaneOverview.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "DeskPaneResize",
       "state": {
         "state": "menu|menuOff|ready|column|row|limit|changed"

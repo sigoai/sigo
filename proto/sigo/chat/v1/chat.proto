@@ -26,6 +26,10 @@ service ChatService {
   rpc ReadCommands(ChatServiceReadCommandsRequest) returns (ChatServiceReadCommandsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // What the person last asked each of these agents, read from their transcripts for this answer and not kept.
+  rpc ReadLastAsked(ChatServiceReadLastAskedRequest) returns (ChatServiceReadLastAskedResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // The choices of one setting. The agent may have to open its own list for a moment.
   rpc ReadChoices(ChatServiceReadChoicesRequest) returns (ChatServiceReadChoicesResponse);
 
@@ -517,6 +521,17 @@ message ChatServiceReadDetailRequest {
 
 message ChatServiceReadDetailResponse {
   ChatDetail detail = 1;
+}
+
+message ChatServiceReadLastAskedRequest {
+  // At most 64.
+  repeated sigo.terminals.v1.TerminalRef terminals = 1;
+}
+
+message ChatServiceReadLastAskedResponse {
+  // One for each terminal, in the order of the request: one line, cut to a length that a card can show. Empty without an
+  // agent, before the first message, and for an agent on a remote machine.
+  repeated string asked = 1;
 }
 
 message ChatServiceReadCommandsRequest {

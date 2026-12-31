@@ -48,6 +48,11 @@ impl SigoShortcuts {
         latest(|active| active.command_hold.subscribe(), 0)
     }
 
+    /// Grows by one each time Command is pressed twice, quickly and alone, in the workbench window.
+    pub fn command_twice(_cx: &mut ModuleCx) -> Signal<u32> {
+        latest(|active| active.command_hold.subscribe_double(), 0)
+    }
+
     /// Drops terminal commands up to `sequence` once TSX has run them.
     pub async fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
         shortcuts_root()?

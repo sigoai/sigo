@@ -419,6 +419,8 @@ export function DesktopShell(props: DesktopShellProps) {
         overlays={props.slots?.overlays}
         snapshot={props.snapshot}
         layout={props.layout}
+        paneOverview={props.paneOverview}
+        commandTwice={props.commandTwice}
         scratch={props.scratch}
         webSurface={props.webSurface}
         sidebarSpaces={props.sidebarSpaces}

@@ -6,9 +6,10 @@ use sigo_protocol::chat::v1::{
     ChatServicePressResponse, ChatServicePutImageRequest, ChatServicePutImageResponse,
     ChatServiceReadChoicesRequest, ChatServiceReadChoicesResponse, ChatServiceReadCommandsRequest,
     ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
-    ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
-    ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest,
-    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
+    ChatServiceReadLastAskedRequest, ChatServiceReadLastAskedResponse, ChatServiceReadOlderRequest,
+    ChatServiceReadOlderResponse, ChatServiceSendRequest, ChatServiceSendResponse,
+    ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest, ChatServiceStopResponse,
+    ChatServiceWatchRequest, ChatServiceWatchResponse,
 };
 use sigo_protocol::conversations::v1::{
     ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
@@ -27,6 +28,8 @@ use crate::session::Typist;
 use crate::updates::Follower;
 use crate::words::now_ms;
 
+/// A window shows no more agents than this.
+const MOST_AGENTS: usize = 64;
 /// Older rows come in pages of at most this many.
 const MOST_ROWS: u32 = 500;
 
@@ -139,6 +142,29 @@ where
                 commands: Vec::new(),
                 problem: Some(problem.into()),
             },
+        })
+    }
+
+    async fn read_last_asked(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ChatServiceReadLastAskedRequest,
+    ) -> Result<ChatServiceReadLastAskedResponse, Trailer> {
+        if request.terminals.len() > MOST_AGENTS {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_ARGUMENT,
+                format!("At most {MOST_AGENTS} terminals can be asked about at once."),
+            ));
+        }
+        let terminals = request
+            .terminals
+            .into_iter()
+            .map(|one| terminal(Some(one)))
+            .collect::<Result<_, _>>()?;
+        let asked = self.host.last_asked(terminals).await;
+        Ok(ChatServiceReadLastAskedResponse {
+            asked: asked.into_iter().map(Option::unwrap_or_default).collect(),
         })
     }
 
