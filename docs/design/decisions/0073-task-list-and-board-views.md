@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0073 Task list has List and Kanban layouts, display options, and bulk edit
 
+> **Revised 2026-12-31 by [0261](./0261-a-task-row-is-one-calm-line.md)**: how a row of the List shows its number, labels and last change, and what a group heading looks like.
+
 > **Revised 2026-12-27 by [0216](./0216-task-views.md)**: the `My tasks` / `All tasks` switch becomes View tabs, and a View keeps the layout and filters.
 
 > **Revised 2026-12-16 by [0147](./0147-task-labels.md)**: the `Labels` filter, grouping by label, and label changes on a selection.

@@ -176,7 +176,7 @@ export function ListGroupDragNote({
     return (
       <span
         role="status"
-        className="pointer-events-none absolute top-2 right-3 flex gap-2 text-label font-medium text-accent"
+        className="pointer-events-none absolute top-4.5 right-3 flex gap-2 text-label font-medium text-accent"
       >
         {result.lines.map((line) => (
           <span key={line}>{line}</span>
@@ -185,7 +185,7 @@ export function ListGroupDragNote({
     );
   if (sortedSource)
     return (
-      <span className="absolute top-2 right-3 flex gap-2 text-label text-fg-muted">
+      <span className="absolute top-4.5 right-3 flex gap-2 text-label text-fg-muted">
         Sorted by {TASK_ORDERING_LABELS[ordering]}
         <button
           type="button"
@@ -198,7 +198,7 @@ export function ListGroupDragNote({
     );
   if (result && !result.allowed)
     return (
-      <span className="pointer-events-none absolute top-2 right-3 text-label text-fg-muted">
+      <span className="pointer-events-none absolute top-4.5 right-3 text-label text-fg-muted">
         {result.reason}
       </span>
     );

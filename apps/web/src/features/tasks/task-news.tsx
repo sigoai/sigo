@@ -60,18 +60,18 @@ export function TaskNewsTime({ news, now }: { readonly news: TaskRowNews; readon
   );
 }
 
-/** Ends a row with the time of its last change, or in `Updates` with who waits for the person. */
+/** Ends a row with the time of its last change when that is asked for, or in `Updates` with who waits for the person. */
 export function TaskRowEnd({
   updatedAt,
   news,
   now,
 }: {
-  readonly updatedAt: number;
+  readonly updatedAt: number | undefined;
   readonly news: TaskRowNews | undefined;
   readonly now: number;
 }) {
   if (!news)
-    return (
+    return updatedAt === undefined ? null : (
       <span className="w-8.5 flex-none text-right text-label text-fg-muted tabular-nums">
         {formatTaskUpdatedTime(updatedAt, now)}
       </span>
