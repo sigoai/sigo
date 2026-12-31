@@ -12,6 +12,8 @@ Invocation: `ticket-pipeline SIGO-<n>`. Before starting, read [AGENTS.md](../../
 
 Set `T="node tooling/ticket/cli.mjs"` inside the implementation worktree root. The **pipeline state file** (`<git common dir>/ticket-pipeline/<PARENT>.json`, shared across worktrees) is the single source of truth. Run `$T pipeline show <PARENT>` before each step and `$T pipeline set` immediately after state changes.
 
+**Decision log**: append one row to `.scratch/ticket-pipeline/<PARENT>/decisions.tsv` whenever you decide something on the maintainer's behalf (a child's question, an ordering change, a `Won't fix`, a skipped review). Columns: `time`, `ticket`, `decision`, `why`, `evidence` (a SHA, `file:line`, or path), `result`. Correct a wrong call with a new row; keep earlier rows unchanged.
+
 ## 0. Implementation Worktree
 
 ```sh
@@ -57,7 +59,7 @@ When a child session stops:
 
 1. **Read report**: commits, quality-gate results, deviations, transitional artifacts, unverified items. Answer routine questions or escalate pause conditions to the maintainer.
 2. **Audit**: run `$T audit <ID>`. If any `✗` appears, send the numbered `Follow-up:` block verbatim back to the child session and wait for it to re-run `close`. Record `in_review` items on the manual-verification list.
-3. **Per-ticket review**: dispatch a read-only reviewer over the ticket's commits (`git log --format=%H --grep='(<ID>)' <base>..HEAD`) focused on correctness bugs (side effects, cleanup, concurrency, auth gates, focus/key handling). Send required fixes back to the child session and re-audit.
+3. **Per-ticket review**: run [interrogate](../interrogate/SKILL.md) over the ticket's commits (`git log --format=%H --grep='(<ID>)' <base>..HEAD`), skipping docs, copy, or styling-only tickets. When the ticket touches a contract, confirm its evidence records a proven [blast-radius](../blast-radius/SKILL.md) safety fact. Send confirmed findings with their repros back to the child session and re-audit.
 4. **Hand off**: route deviations and transitional artifacts from `audit` into downstream ticket comments (`Upstream <ID> (<sha>) carryover: ...` or `transitional artifact removed by this ticket`). Verify removal when the receiving ticket closes.
 5. **Release**: confirm `$T pipeline show <PARENT>` reflects `done`/`review` (backfill via `pipeline set` if needed), wake or launch the next ticket on that line, and check `$T pipeline next <PARENT>`.
 
@@ -82,7 +84,7 @@ $T start <PARENT> --here   # generates parent evidence template if missing
 
 ## 7. Final Report
 
-Summarize all child tickets (ticket, commit, status, verification, evidence) plus remaining manual checks, deviations, transitional artifact resolution, decisions made on the maintainer's behalf, and unverified scope. Distinguish orchestrator-verified items, audit checks, and child self-reports.
+Summarize all child tickets (ticket, commit, status, verification, evidence) plus remaining manual checks, deviations, transitional artifact resolution, decisions made on the maintainer's behalf (from `decisions.tsv`), and unverified scope. Distinguish orchestrator-verified items, audit checks, and child self-reports.
 
 ## Pause Conditions & Dev Guardrail
 

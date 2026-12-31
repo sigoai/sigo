@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards and spec review, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards, spec, and risk-selected correctness review, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
 disable-model-invocation: true
 ---
 
@@ -59,14 +59,16 @@ Select verification scope from the actual diff, acceptance criteria, and the ava
 - If a platform required by the diff or acceptance criteria is unavailable in `harness status --json`, mark it explicitly as Unverified in `.scratch/ticket/<ID>/evidence.md` and include the exact `remedy` command from `harness status --json` (and leave any affected acceptance criterion unchecked `[ ]`).
 - For live or terminal-protocol verification, use an isolated `herdr-core` (temporary `HOME`/XDG and explicit `HC_SOCKET`) per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and clean up only resources started by this session. Never interact with the developer's daily `HC_SOCKET`.
 
-## 4. Review (Standards & Spec)
+## 4. Review
 
-Before committing, review the complete working diff along two tracks:
+Before committing, review the complete working diff:
 
 1. **Standards review**: check `coding-standards`, English-only code/comments/docs with ASCII punctuation, `GLOSSARY.md` terminology, cross-package `exports` boundaries, Zod validation at external boundaries, error handling, and design decisions.
 2. **Spec review**: check every requirement and acceptance criterion in the ticket against the diff and test assertions to confirm completeness, edge cases, and absence of out-of-scope edits.
+3. **Blast radius**: run [blast-radius](../blast-radius/SKILL.md) when the diff touches persisted data, a protocol or sync contract, a trust boundary, a cross-context export, or shared terminal behavior. `UNPROVEN` on a contract change blocks the commit.
+4. **Correctness review**: run [interrogate](../interrogate/SKILL.md) when the diff changes runtime behavior. Skip it for docs, copy, or styling-only diffs, and when `ticket-pipeline` launched this session (the orchestrator runs it after `close`). Its adversaries write only repros in their own worktrees, so the single-session rule in Step 2 still holds.
 
-Fix any issues found and rerun affected checks before committing.
+Fix each confirmed finding with its repro as the red test, and rerun affected checks before committing. Record the blast-radius safety fact and the interrogate verdict, or the reason each was skipped, under `Commands & Results` in the evidence.
 
 ## 5. Commit
 
@@ -99,7 +101,7 @@ $T close <ID> --blocked "<reason>" # blocked externally (does not require commit
 
 ## 7. Report
 
-Report commit SHA(s), quality-gate and verification results, standards/spec review outcomes, deviations, transitional artifacts, unverified scope, and remaining manual checks. If the ticket was implemented in a separate worktree branch (not `--on-main`), ask for confirmation before landing (`$T land <ID>` then `$T cleanup <ID>` from the primary checkout).
+Report commit SHA(s), quality-gate and verification results, review outcomes (standards, spec, blast radius, correctness), deviations, transitional artifacts, unverified scope, and remaining manual checks. If the ticket was implemented in a separate worktree branch (not `--on-main`), ask for confirmation before landing (`$T land <ID>` then `$T cleanup <ID>` from the primary checkout).
 
 ## Pause & Escalate
 
@@ -107,5 +109,5 @@ Stop and ask the orchestrator/maintainer if:
 
 - `start` is blocked (missing label, unmet blocker, wrong branch for `--on-main`, or invalidated premise)
 - Irreversible actions or real credentials/devices/external services are required
-- The same check fails twice in a row
+- The same check fails twice in a row. First write down the one premise both fixes shared and test it directly. If the evidence disproves it, make one more fix from the corrected premise; otherwise, or if that fix fails, stop and report the premise and evidence
 - Design boards or product decisions need to change

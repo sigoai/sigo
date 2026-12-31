@@ -164,6 +164,7 @@ Use these additional signals when deciding where to split:
   - Cross-package boundary and repository checks live in `tooling/tests/*.test.mjs` (`tooling` project).
   - Run a single project with `pnpm vitest run --project <name>` (run `pnpm build` first when testing against built workspace `dist` exports).
 - Derive expected values from independent sources (specs, literals, real probe output), never by recomputing with the same algorithm as the implementation.
+- Prove a new lint rule, gate, or regression test goes red on the real mistake it guards (the original bad code or a faithful copy) before relying on its green result.
 - Cover at least one success path and one failure/conflict path for new behavior. Note whether terminal changes affect PTY dimensions, input byte ordering, or takeover generations.
 
 ## Final Checklist
