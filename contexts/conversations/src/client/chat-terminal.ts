@@ -52,6 +52,8 @@ export interface ChatSnapshot {
   readonly sent: readonly ChatSent[];
   /** The request this device answered last: its card leaves at once, and it is not `answered` by somebody else. */
   readonly answeredHere: string | undefined;
+  /** Why the last message from this device did not go in, also for a view that opens later. */
+  readonly notSent?: ChatRefusal | undefined;
 }
 
 /** Text that comes back goes ahead of what was typed since, on its own line. */
@@ -84,6 +86,8 @@ export interface ChatTerminalOptions {
 
 const RETRY_MS = [500, 1000, 2000, 4000, 8000] as const;
 const CALL_DEADLINE_MS = 20_000;
+/** How far back a message is looked for whose reply was lost: the agent may have written after it already. */
+export const SENT_ROWS = 30;
 /** How long a message whose reply was lost may take to show up in the conversation once updates arrive again. */
 const ARRIVES_MS = 10_000;
 
@@ -109,6 +113,11 @@ export class ChatTerminal {
 
   get watched(): boolean {
     return this.#watchers.size > 0;
+  }
+
+  /** Somebody looks at the conversation itself, not only at its status. */
+  get shown(): boolean {
+    return [...this.#watchers].some(({ rows }) => rows > 0);
   }
 
   /** Watches with the newest `rows` rows, or only the status with 0, until the returned function is called. */
@@ -191,7 +200,21 @@ export class ChatTerminal {
     replaceDraft = false,
   }: ChatMessage): Promise<ChatRefusal | undefined> {
     const sent: ChatSent = { id: createTraceId(), text, images, at: Date.now() };
-    this.#set({ sent: [...this.#snapshot.sent, sent] });
+    this.#set({ sent: [...this.#snapshot.sent, sent], notSent: undefined });
+    // Whoever sent it may leave. Without a stream nobody could tell whether a message without a reply arrived.
+    const unwatch = this.watch(SENT_ROWS);
+    const refusal = await this.#deliver(sent, replaceDraft).finally(unwatch);
+    if (refusal) this.setNotSent(refusal);
+    return refusal;
+  }
+
+  /** Keeps why a message is still in its field, or forgets it. */
+  setNotSent(notSent: ChatRefusal | undefined): void {
+    this.#set({ notSent });
+  }
+
+  async #deliver(sent: ChatSent, replaceDraft: boolean): Promise<ChatRefusal | undefined> {
+    const { text, images } = sent;
     let replied = false;
     const refusal = await this.#act("Not sent.", async (deadline) => {
       const response = await this.#options.rpc.unary(

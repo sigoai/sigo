@@ -73,7 +73,7 @@ export function ChatReply(props: ChatReplyProps) {
         setTimeout(() => copied.set(false), COPIED_MS);
       }}
       classes={REPLY_CLASSES}
-      class="text-(--text-body-xl) text-fg"
+      class="text-(--text-body-xl) text-fg antialiased"
       onLinkPress={({ url }) => {
         if (/^(?:https?|mailto):/iu.test(url)) void openLink(url);
       }}

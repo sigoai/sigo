@@ -132,3 +132,42 @@ test("tells others of a change for one account that something happened, and not 
     store.close();
   }
 });
+
+test("answers a repeated mutation from the change log and keeps the receipt small", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const sync = new SyncStore({ store, changeLogRetentionMs: 1_000, mutationRetentionMs: 1_000 });
+    const mutate = (mutationId: string, entityIds: string[]) =>
+      sync.mutate({
+        actorAccountId: "ada",
+        mutationId,
+        type: "notes.rewrite",
+        authorize: () => ({}),
+        apply: ({ emitChange }) => {
+          for (const entityId of entityIds)
+            emitChange({ collection: "notes", op: "upsert", entityId, payload: "x".repeat(1_000) });
+          return null;
+        },
+      });
+    await mutate("before", ["a"]);
+    const first = await mutate("many", ["a", "b", "c"]);
+    await mutate("none", []);
+    await mutate("after", ["d"]);
+
+    expect(await mutate("many", [])).toEqual({ ...first, deduplicated: true });
+    expect(first.changes.map(({ seq }) => seq)).toEqual([2, 3, 4]);
+    expect((await mutate("none", ["e"])).changes).toEqual([]);
+    expect(store.all("SELECT max(length(changes_json)) AS size FROM sync_mutations")).toEqual([
+      { size: '{"fromSeq":2}'.length },
+    ]);
+
+    // A receipt written before the log was used holds its changes itself.
+    store.run(
+      "UPDATE sync_mutations SET changes_json = ? WHERE mutation_id = 'many'",
+      JSON.stringify(first.changes.slice(0, 1)),
+    );
+    expect((await mutate("many", [])).changes).toEqual(first.changes.slice(0, 1));
+  } finally {
+    store.close();
+  }
+});

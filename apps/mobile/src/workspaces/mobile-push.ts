@@ -1,13 +1,19 @@
+import { openInboxFromPush } from "@sigo/notifications/client";
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 // Push notification routing: switch service, then open Workspace join, Inbox, Bot conversation, or terminal verification.
 import type { QueryClient } from "@tanstack/react-query";
 import { lazy, createElement, Suspense, useState } from "react";
 
 import type { PushInbox } from "../app-signals.ts";
-import { prewarmMobileNotification } from "../environment/relay.ts";
+import { prewarmMobileNotification, relayConnectionFor } from "../environment/relay.ts";
 import type { InboxVerification } from "../inbox/use-inbox-verification.ts";
 import { openBotConversation } from "../mobile-navigation-bots.ts";
-import { openBotFromPush, type MobileNavigationState } from "../mobile-navigation.ts";
+import {
+  openBotFromPush,
+  openTerminalDeepLink,
+  type MobileNavigationState,
+} from "../mobile-navigation.ts";
+import { terminalLink } from "../terminal-link.ts";
 import type { TaskTarget } from "./task-waiting.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
 
@@ -24,7 +30,7 @@ export function openMobilePush(
     readonly setVerification: (verification: InboxVerification | undefined) => void;
   },
 ) {
-  const { service: pushService, environmentId, target, reply, bot, workspace } = push;
+  const { service: pushService, environmentId, target, terminal, reply, bot, workspace } = push;
   if (deps.service?.origin !== pushService.origin && !deps.chooseService(pushService)) return;
   if (workspace || (push.task?.taskId === null && !push.task.documentId)) {
     if (workspace?.kind === "workspace_invitation") {
@@ -62,6 +68,17 @@ export function openMobilePush(
     deps.dismissDetailOverlays();
     return;
   }
+  if (terminal && environmentId && target && !reply) {
+    // The page of the terminal says itself when it asks something else by now, has ended, or cannot be reached.
+    const link = terminalLink(pushService, environmentId, terminal);
+    deps.setNav((current) => openTerminalDeepLink(current, link, push.title));
+    deps.dismissDetailOverlays();
+    // The computer marks the request as read; nothing waits for its answer.
+    void openInboxFromPush(relayConnectionFor(pushService, environmentId).rpc, target).catch(
+      () => undefined,
+    );
+    return;
+  }
   deps.goToInbox();
   deps.setVerification(
     target && environmentId ? { environmentId, target, ...(reply && { reply }) } : undefined,
@@ -75,8 +92,8 @@ const TaskSession = lazy(async () => ({
 export function useTaskPush(service: URL | undefined, active: boolean, signedIn?: boolean) {
   const [target, setTarget] = useState<TaskTarget>();
   function open(push: PushInbox, service: URL | undefined, choose: (service: URL) => boolean) {
-    if (!push.task) return false;
-    if (push.task.taskId === null && !push.task.documentId) {
+    // The page of a Task lies over everything else, so what another notification opens would stay behind it.
+    if (!push.task || (push.task.taskId === null && !push.task.documentId)) {
       setTarget(undefined);
       return false;
     }

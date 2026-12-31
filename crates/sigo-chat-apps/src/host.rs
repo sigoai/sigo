@@ -292,13 +292,17 @@ pub trait GroupHost {
     ) -> BoxFuture<'a, Result<Option<TurnId>>>;
     fn can_open<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, Result<()>>;
     fn isolated<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, bool>;
-    fn open_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
+    /// Opens a conversation in the transaction that binds it to its group. After the commit,
+    /// `thread_opened` tells who shows the conversations.
+    fn open_thread(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
         app: App,
-        title: &'a str,
+        title: &str,
         access: GroupAccess,
-    ) -> BoxFuture<'a, Result<ConversationId>>;
+    ) -> Result<ConversationId>;
+    fn thread_opened(&self) -> BoxFuture<'_, ()>;
     fn set_access(
         &self,
         tx: &rusqlite::Transaction<'_>,

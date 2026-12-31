@@ -8,9 +8,9 @@ import { refusalMessages } from "../account/refusal-messages.ts";
 import { AccessRefused } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 
-// Inbox request verification (since SIGO-204): tapping a notification or blocked entry first confirms with that computer that the request is still active
-// before opening the terminal. Verification may lag behind the user's next action; cancel on leave so a late result cannot navigate away
-// from a newly opened terminal (SIGO-202 A5).
+// Asks the computer which terminal a notification is about, when the notification does not name it, or what became of a
+// request that is not in its Inbox. The answer may lag behind the user's next action; cancel on leave so a late result
+// cannot navigate away from a newly opened terminal (SIGO-202 A5).
 
 const messages = {
   handled: "This request has already been handled.",
@@ -21,7 +21,7 @@ const messages = {
 };
 
 /**
- * Request to verify: triggered by tapping a notification or a blocked entry. When `reply` is set, opens Quick reply for this request
+ * Request to verify: triggered by tapping a notification. When `reply` is set, opens Quick reply for this request
  * instead of the terminal (lock-screen action stale/unconfirmed, or pre-Android 12 entering the app to confirm the key).
  */
 export interface InboxVerification {
@@ -37,7 +37,14 @@ export function verificationFailure(error: unknown) {
   return "Could not verify this request right now. Please try again.";
 }
 
-/** Verify request: open the terminal if still active, otherwise show the reason. Call `cancel` when leaving or navigating elsewhere. */
+/** The terminal is there, and its page shows what it asks now, or that it asks nothing. */
+const OPENS: ReadonlySet<keyof typeof messages> = new Set([
+  "handled",
+  "superseded",
+  "unverifiable",
+]);
+
+/** Opens the terminal, or shows why there is none. Call `cancel` when leaving or navigating elsewhere. */
 export function useVerification(
   service: URL,
   initial: InboxVerification | undefined,
@@ -57,7 +64,10 @@ export function useVerification(
       .then(
         (result) => {
           if (signal.aborted) return;
+          const { target } = verifying;
           if (result.status === "current") navigate(result.reference);
+          else if ("request" in target && OPENS.has(result.status))
+            navigate(target.request.reference);
           else setNotice({ text: messages[result.status], failed: false });
         },
         (error: unknown) => {

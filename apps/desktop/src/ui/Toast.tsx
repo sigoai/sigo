@@ -214,7 +214,7 @@ export function ToastViewport(props: ToastViewportProps) {
 
   return (
     <Overlay
-      class="absolute inset-0 justify-end items-center px-4"
+      class="absolute inset-0 justify-end items-center px-4 antialiased"
       style={{
         pointerEvents: "box-none",
         left: props.pageLeft?.() ?? 0,

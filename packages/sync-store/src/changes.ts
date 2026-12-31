@@ -114,7 +114,37 @@ const recordedTextRowSchema = z.object({
   changes_json: z.string(),
 });
 const storedChangeListSchema = z.array(storedChangeSchema);
+/**
+ * A receipt points at its changes in the log instead of repeating them. One write can emit every row of a
+ * scope, and SQLite in a Durable Object refuses a row above 2 MB. Receipts from before hold the list itself.
+ */
+const receiptChangesSchema = z.union([
+  z.object({ fromSeq: z.number().int().positive() }),
+  storedChangeListSchema,
+]);
+
+export function receiptChangesJson(changes: readonly SyncStoredChange[]): string {
+  const first = changes[0];
+  return JSON.stringify(first ? { fromSeq: first.seq } : []);
+}
 const minSeqRowSchema = z.object({ min_seq: z.number().int().nullable() });
+const CHANGE_COLUMNS =
+  "seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, never_shared, created_at";
+
+function readChangeRow(raw: unknown): SyncStoredChange {
+  const row = changeRowSchema.parse(raw);
+  return {
+    seq: row.seq,
+    collection: row.collection,
+    op: row.op,
+    entityId: row.entity_id,
+    payload: row.payload !== null ? (JSON.parse(row.payload) as unknown) : null,
+    actorAccountId: row.actor_account_id,
+    createdAt: row.created_at,
+    audienceAccountId: row.audience_account_id ?? undefined,
+    neverShared: row.never_shared === 1 ? true : undefined,
+  };
+}
 const metaValueRowSchema = z.object({ value: z.string() });
 
 export function readSeq(tx: SqliteExecutor, table: string): number {
@@ -182,30 +212,16 @@ export function replayChanges(
 
   return tx
     .all(
-      `SELECT seq, collection, op, entity_id, payload, actor_account_id, audience_account_id, never_shared, created_at
-     FROM ${table} WHERE seq > ? AND created_at > ? ORDER BY seq ASC`,
+      `SELECT ${CHANGE_COLUMNS} FROM ${table} WHERE seq > ? AND created_at > ? ORDER BY seq ASC`,
       sinceSeq,
       retentionCutoff,
     )
-    .map((raw) => {
-      const row = changeRowSchema.parse(raw);
-      return {
-        seq: row.seq,
-        collection: row.collection,
-        op: row.op,
-        entityId: row.entity_id,
-        payload: row.payload !== null ? (JSON.parse(row.payload) as unknown) : null,
-        actorAccountId: row.actor_account_id,
-        createdAt: row.created_at,
-        audienceAccountId: row.audience_account_id ?? undefined,
-        neverShared: row.never_shared === 1 ? true : undefined,
-      };
-    });
+    .map(readChangeRow);
 }
 
 export function readRecordedMutation(
   tx: SqliteExecutor,
-  table: string,
+  tables: { readonly changes: string; readonly mutations: string },
   mutationId: string,
   generation?: number,
 ):
@@ -216,20 +232,31 @@ export function readRecordedMutation(
     })
   | null {
   const raw = tx.get(
-    `SELECT seq, actor_account_id,mutation_type,result_json, changes_json FROM ${table} WHERE mutation_id = ? ${generation === undefined ? "" : "AND recovery_generation=?"}`,
+    `SELECT seq, actor_account_id,mutation_type,result_json, changes_json FROM ${tables.mutations} WHERE mutation_id = ? ${generation === undefined ? "" : "AND recovery_generation=?"}`,
     mutationId,
     ...(generation === undefined ? [] : [generation]),
   );
   if (!raw) return null;
   const row = mutationRowSchema.parse(raw);
-  const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+  const parsed = receiptChangesSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+  const recorded = parsed.success ? parsed.data : [];
+  const changes =
+    "fromSeq" in recorded
+      ? tx
+          .all(
+            `SELECT ${CHANGE_COLUMNS} FROM ${tables.changes} WHERE seq BETWEEN ? AND ? ORDER BY seq ASC`,
+            recorded.fromSeq,
+            row.seq,
+          )
+          .map(readChangeRow)
+      : recorded;
   return {
     mutationId,
     actorAccountId: row.actor_account_id,
     type: row.mutation_type,
     seq: row.seq,
     result: JSON.parse(row.result_json) as unknown,
-    changes: changes.success ? changes.data : [],
+    changes,
     deduplicated: true,
   };
 }
@@ -279,9 +306,10 @@ export function redactEntityHistory(
   );
   for (const raw of rows) {
     const row = recordedTextRowSchema.parse(raw);
-    const changes = storedChangeListSchema.safeParse(JSON.parse(row.changes_json) as unknown);
-    const kept = changes.success ? changes.data : [];
-    for (const change of kept)
+    const parsed = receiptChangesSchema.safeParse(JSON.parse(row.changes_json) as unknown);
+    const kept = parsed.success ? parsed.data : [];
+    // The log was redacted above, so only receipts with their own list still hold the entity.
+    for (const change of "fromSeq" in kept ? [] : kept)
       if (
         (change.collection === collection && change.entityId === entityId) ||
         (change.collection === quotedIn && JSON.stringify(change.payload).includes(needle))

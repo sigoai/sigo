@@ -173,6 +173,26 @@ describe("createTerminalDraftStore", () => {
     ]);
   });
 
+  it("keeps a message that is on its way on the device, unless a new draft takes its place", () => {
+    const kv = memoryKv();
+    const term = target("https://a.test", "env-1", "t1");
+    const persistence = createTerminalInputStorage(kv);
+    const afterRestart = () => createTerminalDraftStore({ persistence }).get(term, "chat");
+    const store = createTerminalDraftStore({ persistence });
+    store.set(term, "chat", "Run tests");
+    store.clear(term, "chat");
+    const arrived = store.keepSent(term, "Run tests");
+    expect(store.get(term, "chat")).toBe("");
+    expect(afterRestart()).toBe("Run tests");
+    arrived();
+    expect(afterRestart()).toBe("");
+
+    const late = store.keepSent(term, "Run tests");
+    store.set(term, "chat", "Next message");
+    late();
+    expect(afterRestart()).toBe("Next message");
+  });
+
   it("removes both stored drafts when the pane closes", () => {
     const kv = memoryKv();
     const term = target("https://a.test", "env-1", "t1");

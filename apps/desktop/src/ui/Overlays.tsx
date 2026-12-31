@@ -76,7 +76,7 @@ export function Popover(props: PopoverProps) {
   ]);
   const popupClasses = () => {
     const size = POPOVER_SIZES[props.size ?? "md"];
-    const base = `bg-surface-popover border border-line rounded-(--radius-card) corner-squircle ${size}`;
+    const base = `bg-surface-popover border border-line rounded-(--radius-card) corner-squircle antialiased ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -156,7 +156,7 @@ export function Dialog(props: DialogProps) {
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "question"];
     const surface = props.size === "palette" ? "bg-surface-modal" : "bg-surface-popover shadow-xl";
-    const base = `m-auto max-w-[92%] ${surface} border-[0.5px] border-line rounded-(--radius-panel) corner-squircle ${size}`;
+    const base = `m-auto max-w-[92%] ${surface} border-[0.5px] border-line rounded-(--radius-panel) corner-squircle antialiased ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -212,7 +212,7 @@ export function Sheet(props: SheetProps) {
     "onCancel",
   ]);
   const popupClasses = () => {
-    const base = "bg-surface-modal border border-line corner-squircle";
+    const base = "bg-surface-modal border border-line corner-squircle antialiased";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -256,7 +256,8 @@ export function Tooltip(props: TooltipProps) {
     "onOpenChange",
   ]);
   const classes = () => {
-    const base = "px-[7px] py-[3px] bg-surface-tooltip rounded-(--radius-inner) corner-squircle";
+    const base =
+      "px-[7px] py-[3px] bg-surface-tooltip rounded-(--radius-inner) corner-squircle antialiased";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -302,7 +303,7 @@ export function HoverCard(props: HoverCardProps) {
   ]);
   const popupClasses = () => {
     const base =
-      "bg-surface-popover border border-line rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3";
+      "bg-surface-popover border border-line rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3 antialiased";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -404,6 +405,11 @@ export interface OverlayProps {
  * Root-level overlay wrapper over `nsh` `Overlay` for floating HUDs and toasts.
  */
 export function Overlay(props: OverlayProps) {
-  const [passed] = split(props, ["class", "anchor", "placement", "align", "offset", "testID"]);
-  return <NshOverlay {...passed}>{props.children}</NshOverlay>;
+  const [passed] = split(props, ["anchor", "placement", "align", "offset", "testID"]);
+  const classes = () => (props.class ? `antialiased ${props.class}` : "antialiased");
+  return (
+    <NshOverlay class={classes()} {...passed}>
+      {props.children}
+    </NshOverlay>
+  );
 }

@@ -3,7 +3,7 @@
 // `-SigoGalleryCapture <link>` argument (how the design conformance tooling opens it, without the "Open in Sigo?" prompt).
 // Required only inside the `__DEV__` branch of index.js; excluded from production bundles (verified by `bundle:check`).
 import { useEffect, useState } from "react";
-import { DevSettings, Linking, Platform, Settings, StyleSheet } from "react-native";
+import { DevSettings, Linking, LogBox, Platform, Settings, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -19,6 +19,9 @@ import {
   type CaptureRequest,
 } from "./gallery/gallery-capture.ts";
 import { GalleryScreen } from "./gallery/gallery-screen.tsx";
+
+// The debugger hint covers the native tabs. Keep warnings in DevTools and errors on screen.
+LogBox.ignoreLogs([/^Open debugger to view warnings\.$/]);
 
 export const GALLERY_LINK = "sigo://dev/gallery";
 

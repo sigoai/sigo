@@ -310,8 +310,9 @@ export function switchTerminalPane(
 export function openTerminalDeepLink(
   state: MobileNavigationState,
   link: TerminalLink,
+  title?: string,
 ): MobileNavigationState {
-  const entry = terminalEntry(singleTerminalDetail(state), link, undefined, undefined);
+  const entry = terminalEntry(singleTerminalDetail(state), link, title, undefined);
   return {
     tab: "inbox",
     stack: [entry],

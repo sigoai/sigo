@@ -66,6 +66,11 @@ export interface TerminalDraftStore {
   get(target: TerminalDraftTarget, view: TerminalDraftView): string;
   set(target: TerminalDraftTarget, view: TerminalDraftView, next: SetStateAction<string>): void;
   clear(target: TerminalDraftTarget, view: TerminalDraftView): void;
+  /**
+   * Keeps a message that left the Chat field on the device until the returned function is called, so that it is not
+   * lost when the system ends the app before it is known to have arrived. A new draft takes its place.
+   */
+  keepSent(target: TerminalDraftTarget, text: string): () => void;
   clearTerminal(target: TerminalDraftTarget): void;
   clearScope(scope: AccessScopeCleanup): void;
   clearAll(): void;
@@ -234,6 +239,12 @@ function createScopedDraftBucket() {
     savePersisted(entry.persist, value);
   }
 
+  /** Changes only the device copy, and only while the field is empty. */
+  function saveBeside(entry: DraftAddress, value: string): void {
+    if (store.get(entry.key) === undefined && writable(entry.scope))
+      savePersisted(entry.persist, value);
+  }
+
   function clearScope(scope: AccessScopeCleanup): void {
     const origin = normalizeServiceOrigin(scope.origin);
     store.batch(() => {
@@ -320,6 +331,7 @@ function createScopedDraftBucket() {
     scopes,
     write,
     clearEntry,
+    saveBeside,
     clearWhere,
     batch: (fn: () => void) => store.batch(fn),
     clearScope,
@@ -356,6 +368,11 @@ export function createTerminalDraftStore(options?: {
     get: (target, view) => bucket.get(resolve(target, view)),
     set: (target, view, next) => bucket.write(resolve(target, view), next),
     clear: (target, view) => bucket.clearEntry(resolve(target, view)),
+    keepSent(target, text) {
+      const entry = resolve(target, "chat");
+      bucket.saveBeside(entry, text);
+      return () => bucket.saveBeside(entry, "");
+    },
     clearTerminal: (target) => {
       bucket.batch(() => {
         bucket.clearEntry(resolve(target, "terminal"));

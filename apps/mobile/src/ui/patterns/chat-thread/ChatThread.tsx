@@ -74,6 +74,7 @@ export function ChatThread({
   draft,
   onDraftChange,
   pictures,
+  keepSent,
   readPicture,
   searchFiles,
   onOpenChanges,
@@ -121,6 +122,7 @@ export function ChatThread({
     draft,
     onDraftChange,
     pictures,
+    keepSent,
     onSent() {
       setSettled(false);
       follow.afterSend();

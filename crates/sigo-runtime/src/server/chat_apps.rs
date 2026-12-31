@@ -239,18 +239,24 @@ impl GroupHost for Ports {
         })
     }
 
-    fn open_thread<'a>(
-        &'a self,
-        bot: &'a BotId,
+    fn open_thread(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        bot: &BotId,
         app: App,
-        title: &'a str,
+        title: &str,
         level: GroupAccess,
-    ) -> BoxFuture<'a, Result<ConversationId, Error>> {
+    ) -> Result<ConversationId, Error> {
+        self.messages()?
+            .open_outside_in(tx, bot, title, &source_label(title, app), access(level))
+            .map_err(outside_error)
+    }
+
+    fn thread_opened(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            self.messages()?
-                .open_outside(bot, title, &source_label(title, app), access(level))
-                .await
-                .map_err(outside_error)
+            if let Ok(messages) = self.messages() {
+                messages.outside_opened().await;
+            }
         })
     }
 

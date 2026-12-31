@@ -81,6 +81,24 @@ describe("useVerification", () => {
     act(() => renderer.unmount());
   });
 
+  it("opens the terminal of a request that is no longer open, where the agent shows what it asks now", async () => {
+    const request = { reference: REFERENCE, createdAt: 1, turn: 1, blockedAt: 2 };
+    const openTerminal = vi.fn();
+    const renderer = createRoot();
+    act(() => renderer.render(<Probe openTerminal={openTerminal} />));
+    for (const status of ["handled", "superseded", "unverifiable"] as const) {
+      vi.mocked(openInboxFromPush).mockResolvedValue({ status });
+      openTerminal.mockClear();
+      await act(async () => {
+        latest?.verify({ environmentId: "env", target: { request } });
+        await flush();
+      });
+      expect(openTerminal).toHaveBeenCalledExactlyOnceWith(REFERENCE);
+      expect(latest?.notice).toBeUndefined();
+    }
+    act(() => renderer.unmount());
+  });
+
   it("surfaces the refusal message when device access was revoked", async () => {
     const { AccessRefused } = await import("../environment/join.ts");
     vi.mocked(openInboxFromPush).mockRejectedValue(new AccessRefused("device_revoked"));

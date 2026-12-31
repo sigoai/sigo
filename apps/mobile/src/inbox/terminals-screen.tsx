@@ -154,7 +154,6 @@ export function TerminalsScreen({
   const context: TerminalRowContext = {
     service,
     now,
-    busy: verification.verifying,
     reachOf,
     still,
     spaceOf: terminals.spaceOf,
@@ -162,6 +161,7 @@ export function TerminalsScreen({
     selected,
     onOpen: open,
     onOpenShell: ({ reference, name, place }) => {
+      verification.cancel();
       openTerminal(reference, name, place);
     },
     onMark: mark,
