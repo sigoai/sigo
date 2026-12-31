@@ -14,6 +14,8 @@ export interface ChatThreadProps extends Omit<ChatRowActions, "details"> {
   readonly paneId: string;
   readonly chat: ChatModel;
   readonly follow: ChatFollow;
+  /** Height of the composer that floats over the end of the conversation. */
+  readonly room: Accessor<number>;
 }
 
 const COLUMN = "w-full max-w-[720px] self-center px-5";
@@ -56,6 +58,10 @@ export function ChatThread(props: ChatThreadProps) {
     chat.details.found();
     untracked(follow.grow);
   });
+  effect(() => {
+    props.room();
+    untracked(follow.settle);
+  });
 
   return (
     <View class="relative flex-1" selectable>
@@ -71,7 +77,8 @@ export function ChatThread(props: ChatThreadProps) {
         onLoadMoreAtStart={loadOlder}
         onScroll={follow.onScroll}
         // With the 16 under every row: 40 between the last message and the message field.
-        contentStyle={{ paddingTop: 20, paddingBottom: 24 }}
+        contentStyle={{ paddingTop: 20, paddingBottom: 24 + props.room() }}
+        scrollbarInset={{ bottom: props.room() }}
         style={{ flex: 1 }}
         header={() =>
           loadingOlder() ? (
@@ -107,8 +114,8 @@ export function ChatThread(props: ChatThreadProps) {
       </List>
       <If when={follow.unseen() > 0}>
         <View
-          class="absolute inset-x-0 bottom-2.5 items-center"
-          style={{ pointerEvents: "box-none" }}
+          class="absolute inset-x-0 items-center"
+          style={{ bottom: props.room() + 10, pointerEvents: "box-none" }}
         >
           <View
             testID="chat-jump-to-latest"

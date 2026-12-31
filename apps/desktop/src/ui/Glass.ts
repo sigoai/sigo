@@ -24,15 +24,18 @@ export function glassClass(opaque: string, material = MATERIAL): string {
   return material === "liquid" ? "glass" : opaque;
 }
 
+/** What lies on the glass: short rows and labels, or a field whose placeholder is quiet. */
+export type GlassTint = "surface-glass-tint" | "surface-glass-tint-field";
+
 /**
  * The tint and the edge that go with `glassClass`. NSH takes no theme variable as a tint, so this
  * follows the appearance itself: read it inside the JSX binding.
  */
-export function glassStyle(material = MATERIAL): ViewStyle {
+export function glassStyle(tint: GlassTint = "surface-glass-tint", material = MATERIAL): ViewStyle {
   if (material !== "liquid") return {};
   const scheme = colorScheme();
   return {
-    glassTintColor: themeColor("surface-glass-tint", scheme),
+    glassTintColor: themeColor(tint, scheme),
     boxShadow: ELEVATION.floating[`web-${scheme}`],
   };
 }

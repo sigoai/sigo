@@ -472,6 +472,26 @@ test("a row that grows is drawn in place, and the list follows it only from its 
   await app.waitUntil(() => !app.shows("id:chat-jump-to-latest"));
 });
 
+test("the conversation runs behind the message field and ends above it", async () => {
+  const long = Array.from({ length: 60 }, (_, index) => reply(`r${index}`, `Paragraph ${index}`));
+  const { app } = await openChat([{ rows: long, view: WORKING }]);
+  await app.waitFor("Paragraph 59");
+  const box = (id: string) => {
+    const found = app.layout(id);
+    if (!found) throw new Error(`${id} is not on screen`);
+    return { top: found.y, bottom: found.y + found.height };
+  };
+  await app.waitUntil(() => box("text:Paragraph 59").bottom < box("id:chat-card").top);
+  expect(box("id:chat-list-p1").bottom).toBeGreaterThan(box("id:chat-card").bottom);
+
+  // A field that grows moves the end up with it.
+  const before = box("id:chat-card").top;
+  await app.type(FIELD, "one\ntwo\nthree\nfour\nfive");
+  await app.waitUntil(() => box("id:chat-card").top < before);
+  await app.waitUntil(() => box("text:Paragraph 59").bottom < box("id:chat-card").top);
+  expect(app.shows("id:chat-jump-to-latest")).toBe(false);
+});
+
 test("what a person opens at the end of the list stays under the pointer", async () => {
   const long = Array.from({ length: 60 }, (_, index) => reply(`r${index}`, `Paragraph ${index}`));
   const found = Array.from({ length: 30 }, (_, index) =>

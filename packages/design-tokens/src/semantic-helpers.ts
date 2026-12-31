@@ -179,6 +179,7 @@ export const SURFACE_TOKEN_NAMES = [
   "surface-modal",
   "surface-sidebar",
   "surface-glass-tint",
+  "surface-glass-tint-field",
   "surface-vibrancy",
   "fg-muted",
   "fg-subtle",

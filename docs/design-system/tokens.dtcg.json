@@ -148,6 +148,19 @@
         },
         "$description": "Tint of the native Liquid Glass of small Desktop surfaces that float over content: popover, notice, selection bar (decision 0261)."
       },
+      "surface-glass-tint-field": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.149,
+            0.149,
+            0.1765
+          ],
+          "alpha": 0.62,
+          "hex": "#26262d"
+        },
+        "$description": "Tint of the Liquid Glass of a message field that floats over its conversation on Desktop: stronger than surface-glass-tint, because placeholders are quiet (decision 0261)."
+      },
       "surface-modal": {
         "$value": {
           "colorSpace": "srgb",
@@ -1998,6 +2011,19 @@
         },
         "$description": "Tint of the native Liquid Glass of small Desktop surfaces that float over content: popover, notice, selection bar (decision 0261)."
       },
+      "surface-glass-tint-field": {
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            1,
+            1,
+            1
+          ],
+          "alpha": 0.45,
+          "hex": "#ffffff"
+        },
+        "$description": "Tint of the Liquid Glass of a message field that floats over its conversation on Desktop: stronger than surface-glass-tint, because placeholders are quiet (decision 0261)."
+      },
       "surface-modal": {
         "$value": {
           "colorSpace": "srgb",
@@ -3687,6 +3713,7 @@
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint-field": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
@@ -5173,6 +5200,7 @@
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint-field": "UI surface does not exist on mobile (desktop-only)",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-hover": "UI surface does not exist on mobile (desktop-only)",
           "surface-group": "UI surface does not exist on mobile (desktop-only)",
@@ -6678,6 +6706,7 @@
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint-field": "UI surface does not exist on mobile (desktop-only)",
           "surface-sidebar": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-selected": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
@@ -8033,6 +8062,7 @@
           "surface-popover": "UI surface does not exist on mobile (desktop-only)",
           "fg-on-popover": "UI surface does not exist on mobile (desktop-only)",
           "surface-glass-tint": "UI surface does not exist on mobile (desktop-only)",
+          "surface-glass-tint-field": "UI surface does not exist on mobile (desktop-only)",
           "surface-sidebar": "Surface does not exist on Android boards; M3 uses surface-container / state layers",
           "surface-vibrancy": "UI surface does not exist on mobile (desktop-only)",
           "fill-selected": "Surface does not exist on Android boards; M3 uses surface-container / state layers",

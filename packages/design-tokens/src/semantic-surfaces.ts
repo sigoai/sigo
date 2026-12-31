@@ -118,6 +118,15 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
       mix("transparent", ref("surface-popover"), 34),
     ),
   },
+  "surface-glass-tint-field": {
+    usage:
+      "Tint of the Liquid Glass of a message field that floats over its conversation on Desktop: stronger than surface-glass-tint, because placeholders are quiet (decision 0261).",
+    avoid: "Not a fill, and not for a menu or a notice (surface-glass-tint).",
+    values: webOnly(
+      mix("transparent", ref("surface-popover"), 62),
+      mix("transparent", ref("surface-popover"), 45),
+    ),
+  },
   "surface-modal": {
     usage:
       "Raised surface for dialogs and sheets (web --raised, iOS sheet, Android surface-container-high).",

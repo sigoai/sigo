@@ -2,11 +2,11 @@
 
 # Sigo Token Reference
 
-125 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
+126 semantic tokens shared by name across web, mobile, and design boards (CSS variable `--<token>`; web Tailwind utilities `bg-<token>` / `text-<token>` / `shadow-<level>`; mobile palette keys in camelCase). The web mode also serves desktop.
 
 Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in that mode (reasons live in `packages/design-tokens/src`). See the header comment in `packages/design-tokens/src/semantic.ts` for naming rules, and [tokens.dtcg.json](./tokens.dtcg.json) for the DTCG interchange output.
 
-## Surfaces `surface-*` (19)
+## Surfaces `surface-*` (20)
 
 | token | web dark | web light | iOS dark | iOS light | Android dark | Android light | Usage | Avoid |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -21,6 +21,7 @@ Value columns: `→ x` aliases token `x` in the same mode; `—` means absent in
 | `surface-card-plain` | — | — | `#1C1C1E` | → `surface-card-dim` | → `surface-card` | → `surface-card` | Card on a plain (non-grouped) mobile page, e.g. the iOS Inbox handoff card (iOS secondarySystemBackground). Android falls back to card. | Not for text, borders or small fills; pick the surface of the layer you are on. |
 | `surface-popover` | `#26262D` | `#FFFFFF` | — | — | — | — | Overlay surface: dropdown, select, popover, context menu, command palette. | Not for text, borders or small fills; pick the surface of the layer you are on. |
 | `surface-glass-tint` | `color-mix(in oklch, transparent, var(--surface-popover) 42%)` | `color-mix(in oklch, transparent, var(--surface-popover) 34%)` | — | — | — | — | Tint of the native Liquid Glass of small Desktop surfaces that float over content: popover, notice, selection bar (decision 0261). | Not a fill: a color drawn over glass hides it. Not for a window, a pane or a page of text. |
+| `surface-glass-tint-field` | `color-mix(in oklch, transparent, var(--surface-popover) 62%)` | `color-mix(in oklch, transparent, var(--surface-popover) 45%)` | — | — | — | — | Tint of the Liquid Glass of a message field that floats over its conversation on Desktop: stronger than surface-glass-tint, because placeholders are quiet (decision 0261). | Not a fill, and not for a menu or a notice (surface-glass-tint). |
 | `surface-modal` | `#1B1B20` | `#F4F4F6` | `#1C1C1E` | `#FFFFFF` | `#29292D` | `#E4E4E7` | Raised surface for dialogs and sheets (web --raised, iOS sheet, Android surface-container-high). | Not for text, borders or small fills; pick the surface of the layer you are on. |
 | `surface-sidebar` | `#0F0F12` | `#F7F7F8` | `#111113` | `#F2F2F7` | — | — | Sidebar surface (desktop panel). | Not for text, borders or small fills; pick the surface of the layer you are on. |
 | `surface-vibrancy` | `color-mix(in oklch, transparent, var(--surface-sidebar) 78%)` | `color-mix(in oklch, transparent, var(--surface-sidebar) 78%)` | — | — | — | — | Translucent material of floating panels (desktop sidebar, home panel): surface-sidebar at 78% under a CSS backdrop blur. macOS desktop lets native vibrancy show through instead (decision 0055). | Not for the main area or pane cards, which stay opaque (decision 0021); not for text-bearing overlays without a blur fallback. |

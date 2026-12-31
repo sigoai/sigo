@@ -17,6 +17,8 @@ export interface ChatFollow {
     readonly size: { readonly height: number };
   }) => void;
   readonly toEnd: (animated: boolean) => void;
+  /** The room at the end changed: whoever is at the end stays there. */
+  readonly settle: () => void;
   /** The person opens a row: it stays under the pointer instead of being pushed up. */
   readonly open: () => void;
   /** What is behind an open row arrived, which must not push it up either. */
@@ -61,6 +63,9 @@ export function createChatFollow(rows: Accessor<readonly ChatRow[]>): ChatFollow
     toEnd: (animated) => {
       following.set(true);
       list?.scrollToEnd({ animated });
+    },
+    settle: () => {
+      if (following()) list?.scrollToEnd({ animated: false });
     },
     open: () => {
       leave();

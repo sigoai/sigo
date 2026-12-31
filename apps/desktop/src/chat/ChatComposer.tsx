@@ -1,6 +1,7 @@
 import { type Accessor, computed, effect, type InputRef, signal, untracked, View } from "nsh";
 
 import type { OperationApprovalVm } from "../inbox/index.ts";
+import { glassClass, glassStyle } from "../ui/index.ts";
 import { createCommandMenu } from "./chat-commands.ts";
 import type { ChatModel } from "./chat-model.ts";
 import { ChatApproval } from "./ChatApproval.tsx";
@@ -25,6 +26,9 @@ export interface ChatComposerProps extends Omit<ChatNextStepProps, "keysWork" | 
   /** Nothing is written, so number and arrow keys may answer. */
   readonly takesKeys: Accessor<boolean>;
   readonly onOpenFile: OpenChatFile;
+  /** It lies over a conversation, not over a page that ends above it. */
+  readonly floats: Accessor<boolean>;
+  readonly onHeight: (height: number) => void;
 }
 
 /**
@@ -56,6 +60,11 @@ export function ChatComposer(props: ChatComposerProps) {
   const keysWork = computed(() => props.takesKeys() && !focused());
   const needsYou = () => !["none", "side"].includes(chat.top());
 
+  /** Glass lets the conversation show through; a question is read on an opaque card. */
+  const isGlass = () => props.floats() && !needsYou();
+  const frame = () =>
+    `border-[0.5px] border-line bg-surface-popover ${needsYou() || focused() ? "shadow-md" : "shadow-sm"}`;
+
   // A chat that opens for no other reason has the keyboard in its message field (rule A16).
   effect(() => {
     const node = field();
@@ -72,55 +81,70 @@ export function ChatComposer(props: ChatComposerProps) {
   });
 
   return (
-    <View testID="chat-composer" class="w-full max-w-[720px] self-center gap-1 px-5 pb-2">
-      <ChatNextStep
-        step={props.step}
-        nextName={props.nextName}
-        keysWork={keysWork}
-        onSay={compose.say}
-        onNext={props.onNext}
-      />
-      <If when={props.approval()}>{(approval) => <ChatApproval approval={approval} />}</If>
-      <If when={chat.top() !== "none" || chat.hasField()}>
-        <View class="relative">
-          <If when={menu.open()}>
-            <ChatCommandList menu={menu} />
-          </If>
-          <View
-            testID="chat-card"
-            class={`rounded-(--radius-panel) corner-squircle border-[0.5px] border-line bg-surface-popover ${needsYou() || focused() ? "shadow-md" : "shadow-sm"}`}
-          >
-            <CardTop
-              chat={chat}
-              computer={props.computer}
-              keysWork={keysWork}
-              onOpenFile={props.onOpenFile}
-              onEditUnsent={() => {
-                compose.editUnsent();
-                field()?.focus();
-              }}
-            />
-            <If when={chat.top() !== "none" && chat.hasField()}>
-              <View class="mx-[18px] h-[0.5px] bg-line-hair" />
+    <View
+      class="absolute inset-x-0 bottom-0 items-center"
+      style={{ pointerEvents: "box-none" }}
+      onLayout={(event) => props.onHeight(event.bounds.size.height)}
+    >
+      <View
+        testID="chat-composer"
+        class="w-full max-w-[720px] gap-1 px-5 pb-2"
+        style={{ pointerEvents: "box-none" }}
+      >
+        <ChatNextStep
+          step={props.step}
+          nextName={props.nextName}
+          keysWork={keysWork}
+          onSay={compose.say}
+          onNext={props.onNext}
+        />
+        <If when={props.approval()}>{(approval) => <ChatApproval approval={approval} />}</If>
+        <If when={chat.top() !== "none" || chat.hasField()}>
+          <View class="relative z-10">
+            <If when={menu.open()}>
+              <ChatCommandList menu={menu} />
             </If>
-            <If when={chat.hasField()}>
-              <ChatField
+            <View
+              testID="chat-card"
+              class={`rounded-(--radius-panel) corner-squircle ${isGlass() ? glassClass(frame()) : frame()}`}
+              style={isGlass() ? glassStyle("surface-glass-tint-field") : {}}
+            >
+              <CardTop
                 chat={chat}
-                menu={menu}
-                focused={focused}
-                composing={composing}
-                onCaret={(at) => caret.set(at)}
-                inFront={props.inFront}
-                onRef={(node) => field.set(node)}
+                computer={props.computer}
+                keysWork={keysWork}
                 onOpenFile={props.onOpenFile}
+                onEditUnsent={() => {
+                  compose.editUnsent();
+                  field()?.focus();
+                }}
               />
-            </If>
+              <If when={chat.top() !== "none" && chat.hasField()}>
+                <View class="mx-[18px] h-[0.5px] bg-line-hair" />
+              </If>
+              <If when={chat.hasField()}>
+                <ChatField
+                  chat={chat}
+                  menu={menu}
+                  focused={focused}
+                  composing={composing}
+                  onCaret={(at) => caret.set(at)}
+                  inFront={props.inFront}
+                  onRef={(node) => field.set(node)}
+                  onOpenFile={props.onOpenFile}
+                />
+              </If>
+            </View>
           </View>
+        </If>
+        <View class="relative">
+          {/* The conversation ends behind the card, so nothing runs under the words of this row. */}
+          <View class="absolute inset-x-0 -top-5 -bottom-2 bg-surface-pane" />
+          <If when={chat.status()}>
+            <ChatSettingsRow chat={chat} />
+          </If>
         </View>
-      </If>
-      <If when={chat.status()}>
-        <ChatSettingsRow chat={chat} />
-      </If>
+      </View>
     </View>
   );
 }
