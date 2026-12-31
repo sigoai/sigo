@@ -159,7 +159,7 @@ export function standingNotice(snapshot: UpdaterSnapshot): StandingNotice | null
   }
 }
 
-/** What the foot of the sidebar shows of the next version (decision 0256). */
+/** What the foot of the sidebar shows of the next version (decision 0260). */
 export type FootUpdate =
   | { readonly kind: "progress"; readonly percent: number; readonly label: string }
   | { readonly kind: "offer"; readonly run: UpdateAction; readonly label: string }

@@ -69,13 +69,13 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `computers`        | `SidebarSpacesHead`, `sidebar-filter.ts`                                  | `shownEnvironmentId` of the Spaces slice, which `SidebarChromeController` keeps |
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it while it is open      |
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`              |
-| `update`           | `FootUpdateButton`                                                        | The next version of Sigo at the foot, from the updater snapshot (decision 0256) |
+| `update`           | `FootUpdateButton`                                                        | The next version of Sigo at the foot, from the updater snapshot (decision 0260) |
 | `workspaces`       | `SidebarFooter`                                                           | Tasks at the left of the foot (decision 0239)                                   |
 | `workspacesActive` | `SidebarFooter`                                                           | Tasks is selected while the Web surface shows a Workspace                       |
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
 | `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                       |
-| `projects`         | Not implemented                                                           | Draft: pinned Projects above Spaces, on `DeskProjectHome`                          |
+| `projects`         | Not implemented                                                           | Draft: pinned Projects above Spaces, on `DeskProjectHome`                       |
 | `worktree`         | Board-only helper                                                         | Names the worktree of the demo                                                  |
 | `panes`            | `SplitTree`                                                               | Geometry from `SigoLayout`                                                      |
 | `viewer`           | `PaneTitleRow`                                                            | Phone icon on the focused pane                                                  |

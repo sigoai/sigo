@@ -22,7 +22,7 @@ export interface SidebarFooterProps {
 /**
  * The foot of the sidebar (`DeskShell.dc.html`, decision 0239): Tasks at the left, Settings at the
  * right. Signed out, `Sign in` stands in the place of Tasks. The next version of Sigo waits
- * between them (decision 0256).
+ * between them (decision 0260).
  */
 export function SidebarFooter(props: SidebarFooterProps) {
   const signedIn = computed(

@@ -307,7 +307,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await session.client.updaterCheck(true);
     await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
 
-    // The way of the person: `Update` at the foot of the sidebar (design decision 0256).
+    // The way of the person: `Update` at the foot of the sidebar (design decision 0260).
     await clickView(session.client, "sidebar-update-ready");
     const receiptPath = join(dataDir, "update-handoff.json");
     await expect.poll(() => existsSync(receiptPath)).toBe(true);

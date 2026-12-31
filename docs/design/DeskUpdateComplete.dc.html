@@ -27,7 +27,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // The foot of the sidebar keeps what the notice said. A notice that stays has the action itself (decision 0256)
+    // The foot of the sidebar keeps what the notice said. A notice that stays has the action itself (decision 0260)
     const update = { ready: 'ready', unsyncedOld: 'ready', available: 'available' }[this.props.state] ?? 'none';
     return { theme, update, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: {
       updated: { text: 'Sigo is updated to 0.2.0', detail: 'Your agents kept running', action: 'Release notes', kbd: '' },

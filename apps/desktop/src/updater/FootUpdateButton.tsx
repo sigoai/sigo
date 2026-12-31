@@ -12,7 +12,7 @@ export interface FootUpdateButtonProps {
 }
 
 /**
- * The next version of Sigo at the foot of the sidebar (`DeskShell.dc.html`, decision 0256): a ring
+ * The next version of Sigo at the foot of the sidebar (`DeskShell.dc.html`, decision 0260): a ring
  * while it downloads, an arrow when the person has to start that, and `Update` until it is
  * installed. Nothing otherwise.
  */

@@ -1,11 +1,11 @@
 ---
-id: 0256
+id: 0260
 title: The next version of Sigo waits at the foot of the sidebar
 group: Desktop (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0256 The next version of Sigo waits at the foot of the sidebar
+# 0260 The next version of Sigo waits at the foot of the sidebar
 
 > 2026-12-31, asked for by the owner, who chose the filled capsule on the boards.
 
