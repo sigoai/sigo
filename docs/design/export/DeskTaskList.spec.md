@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:e51b73de030eda5e`
+- Source hash: `sha256:60fd19df03abd316`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -640,7 +640,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{r.work}}`
                     - component **MarkIcon**
                     - “{{r.work.text}}”
-                  - if `{{r.blocked}}` “Blocked”
+                  - if `{{r.blocked}}`
+                    - span role=“img” aria-label=“{{r.blocked}}” title=“{{r.blocked}}”
+                      - svg
+                      - “{{r.waits}}”
                   - if `{{r.subs}}`
                     - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
                     - if `{{r.tip}}`
@@ -739,7 +742,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{r.work}}`
                         - component **MarkIcon**
                         - “{{r.work.text}}”
-                      - if `{{r.blocked}}` “Blocked”
+                      - if `{{r.blocked}}`
+                        - span role=“img” aria-label=“{{r.blocked}}” title=“{{r.blocked}}”
+                          - svg
+                          - “{{r.waits}}”
                       - if `{{r.subs}}`
                         - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
                         - if `{{r.tip}}`
@@ -874,7 +880,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sub-tasks of {{r.title}}”
 - “Select {{r.key}}”
 - “›”
-- “Blocked”
 - “Sub-tasks: {{r.subs}}”
 - “Assign…”
 - “Unassigned”
@@ -957,7 +962,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout”
 - “Leen”
 - “Overdue”
-- “Blocked”
 - “Assigned to”
 - “, your Bot”
 - “Unassigned”
@@ -965,7 +969,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, started”
 - “PAY-”
 - “Gets its number when you are online”
-- “Waits for”
+- “Waiting on”
 - “, needs you”
 - “Mei”
 - “Infra”
@@ -993,6 +997,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove the legacy coupon table”
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
+- “PAY-44”
 - “Show the card brand while typing”
 - “Show how much is left to refund”
 - “Keep the old invoice numbers when a PDF is made again”
@@ -1083,6 +1088,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Finished”
 - “Folded”
 - “Sub-tasks done”
+- “Blocked”
 - “Agent”
 - “Links”
 - “Last change”

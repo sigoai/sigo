@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:d909393ec8510cd8`
+- Source hash: `sha256:1a0f7c31e149e070`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign | "reviewer" |
+| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -37,6 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
 | state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -45,6 +46,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=web | web | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | not-started | 0 |
 | state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
@@ -178,6 +180,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=parent-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-parent-picker__width-wide.light.png` |
 | platform=desktop, state=parent-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-parent-picker__width-narrow.dark.png` |
 | platform=desktop, state=parent-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-parent-picker__width-narrow.light.png` |
+| platform=desktop, state=mark-as, width=wide | dark | `DeskTaskDetail/platform-desktop__state-mark-as__width-wide.dark.png` |
+| platform=desktop, state=mark-as, width=wide | light | `DeskTaskDetail/platform-desktop__state-mark-as__width-wide.light.png` |
+| platform=desktop, state=mark-as, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-mark-as__width-narrow.dark.png` |
+| platform=desktop, state=mark-as, width=narrow | light | `DeskTaskDetail/platform-desktop__state-mark-as__width-narrow.light.png` |
+| platform=desktop, state=relation-picker, width=wide | dark | `DeskTaskDetail/platform-desktop__state-relation-picker__width-wide.dark.png` |
+| platform=desktop, state=relation-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-relation-picker__width-wide.light.png` |
+| platform=desktop, state=relation-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-relation-picker__width-narrow.dark.png` |
+| platform=desktop, state=relation-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-relation-picker__width-narrow.light.png` |
+| platform=desktop, state=relation-remove, width=wide | dark | `DeskTaskDetail/platform-desktop__state-relation-remove__width-wide.dark.png` |
+| platform=desktop, state=relation-remove, width=wide | light | `DeskTaskDetail/platform-desktop__state-relation-remove__width-wide.light.png` |
+| platform=desktop, state=relation-remove, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-relation-remove__width-narrow.dark.png` |
+| platform=desktop, state=relation-remove, width=narrow | light | `DeskTaskDetail/platform-desktop__state-relation-remove__width-narrow.light.png` |
+| platform=desktop, state=duplicate, width=wide | dark | `DeskTaskDetail/platform-desktop__state-duplicate__width-wide.dark.png` |
+| platform=desktop, state=duplicate, width=wide | light | `DeskTaskDetail/platform-desktop__state-duplicate__width-wide.light.png` |
+| platform=desktop, state=duplicate, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-duplicate__width-narrow.dark.png` |
+| platform=desktop, state=duplicate, width=narrow | light | `DeskTaskDetail/platform-desktop__state-duplicate__width-narrow.light.png` |
 | platform=desktop, state=undo-conflict, width=wide | dark | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-wide.dark.png` |
 | platform=desktop, state=undo-conflict, width=wide | light | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-wide.light.png` |
 | platform=desktop, state=undo-conflict, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-narrow.dark.png` |
@@ -222,6 +240,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=parent-picker, width=wide | light | `DeskTaskDetail/platform-web__state-parent-picker__width-wide.light.png` |
 | platform=web, state=parent-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-parent-picker__width-narrow.dark.png` |
 | platform=web, state=parent-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-parent-picker__width-narrow.light.png` |
+| platform=web, state=mark-as, width=wide | dark | `DeskTaskDetail/platform-web__state-mark-as__width-wide.dark.png` |
+| platform=web, state=mark-as, width=wide | light | `DeskTaskDetail/platform-web__state-mark-as__width-wide.light.png` |
+| platform=web, state=mark-as, width=narrow | dark | `DeskTaskDetail/platform-web__state-mark-as__width-narrow.dark.png` |
+| platform=web, state=mark-as, width=narrow | light | `DeskTaskDetail/platform-web__state-mark-as__width-narrow.light.png` |
+| platform=web, state=relation-picker, width=wide | dark | `DeskTaskDetail/platform-web__state-relation-picker__width-wide.dark.png` |
+| platform=web, state=relation-picker, width=wide | light | `DeskTaskDetail/platform-web__state-relation-picker__width-wide.light.png` |
+| platform=web, state=relation-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-relation-picker__width-narrow.dark.png` |
+| platform=web, state=relation-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-relation-picker__width-narrow.light.png` |
+| platform=web, state=relation-remove, width=wide | dark | `DeskTaskDetail/platform-web__state-relation-remove__width-wide.dark.png` |
+| platform=web, state=relation-remove, width=wide | light | `DeskTaskDetail/platform-web__state-relation-remove__width-wide.light.png` |
+| platform=web, state=relation-remove, width=narrow | dark | `DeskTaskDetail/platform-web__state-relation-remove__width-narrow.dark.png` |
+| platform=web, state=relation-remove, width=narrow | light | `DeskTaskDetail/platform-web__state-relation-remove__width-narrow.light.png` |
+| platform=web, state=duplicate, width=wide | dark | `DeskTaskDetail/platform-web__state-duplicate__width-wide.dark.png` |
+| platform=web, state=duplicate, width=wide | light | `DeskTaskDetail/platform-web__state-duplicate__width-wide.light.png` |
+| platform=web, state=duplicate, width=narrow | dark | `DeskTaskDetail/platform-web__state-duplicate__width-narrow.dark.png` |
+| platform=web, state=duplicate, width=narrow | light | `DeskTaskDetail/platform-web__state-duplicate__width-narrow.light.png` |
 | platform=web, state=undo-conflict, width=wide | dark | `DeskTaskDetail/platform-web__state-undo-conflict__width-wide.dark.png` |
 | platform=web, state=undo-conflict, width=wide | light | `DeskTaskDetail/platform-web__state-undo-conflict__width-wide.light.png` |
 | platform=web, state=undo-conflict, width=narrow | dark | `DeskTaskDetail/platform-web__state-undo-conflict__width-narrow.dark.png` |
@@ -456,22 +490,34 @@ Only semantic elements, control flow (if / each) and component references are ke
               - kbd “{{m.key}}”
               - if `{{m.more}}`
                 - svg
+      - if `{{markAs}}`
+        - div role=“menu” aria-label=“Mark as”
+          - each `{{markAs}}` as `m`
+            - if `{{m.line}}`
+              - div role=“separator”
+            - button role=“menuitem” type=“button”
+              - “{{m.name}}”
+              - kbd “{{m.key}}”
   - if `{{hasPage}}`
     - h1 “{{title}}”
-    - if `{{parentPicker}}`
-      - div role=“dialog” aria-label=“Sub-task of”
-        - “Make it a sub-task of…”
+    - if `{{picker.rows}}`
+      - div role=“dialog” aria-label=“{{picker.name}}”
+        - “{{picker.hint}}”
         - div role=“listbox” aria-label=“Tasks”
-          - each `{{parentPicker}}` as `m`
+          - each `{{picker.rows}}` as `m`
             - button role=“option” aria-selected=“{{m.on}}” type=“button”
               - svg
               - “{{m.key}}”
               - “{{m.name}}”
+              - if `{{m.why}}` “{{m.why}}”
               - if `{{m.on}}`
                 - svg
-        - button type=“button” “No parent”
+        - if `{{picker.none}}`
+          - button type=“button” “{{picker.none}}”
     - if `{{line}}`
       - each `{{line}}` as `f`
+        - if `{{f.wait}}`
+          - svg
         - if `{{f.s}}`
           - svg
         - if `{{f.p}}`
@@ -633,6 +679,9 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{f.note}}` “{{f.note}}”
             - if `{{f.labels}}`
               - each `{{f.labels}}` as `l` “{{l.name}}”
+          - if `{{f.x}}`
+            - button aria-label=“Remove {{f.value}}” type=“button” title=“Remove”
+              - svg
         - if `{{statusMenu}}`
           - component **StatusPicker**
         - if `{{assigneeMenu}}`
@@ -680,10 +729,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Previous Task”
 - “Next Task”
 - “More”
-- “Sub-task of”
-- “Make it a sub-task of…”
+- “Mark as”
 - “Tasks”
-- “No parent”
 - “Mei”
 - “More for this list”
 - “This list”
@@ -711,6 +758,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Assign to”
 - “Facts”
 - “{{f.name}}: {{f.value}}”
+- “Remove {{f.value}}”
+- “Remove”
 - “Loading the Task”
 - “Your comment was not posted”
 - “Copy text”
@@ -763,6 +812,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Returning customers type their card again every time. Offer them the cards they saved.”
 - “A saved card pays in two steps”
 - “A saved card can be removed”
+- “PAY-26”
+- “Refund fails when two cards paid”
+- “A refund stops with an error when the customer paid with two cards. Each part has to go back to its own card.”
+- “Each card gets back what it paid”
 - “PAY-44”
 - “Reconcile failed payouts”
 - “A failed payout stays open in our books after the bank returns the money. Close it by itself, and tell the merchant.”
@@ -794,8 +847,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add a note, or just assign it”
 - “on the Cloud computer”
 - “Assign”
-- “This waits for PAY-39”
+- “Waiting on PAY-39”
 - “Refund flow for partial captures is in progress. Assign it to a Bot now and it starts when that is done.”
+- “This is a duplicate of PAY-39”
+- “Refund flow for partial captures goes on there.”
+- “Open PAY-39”
 - “is working on the Cloud computer”
 - “Reading src/pay/pay-button.tsx”
 - “Open chat”
@@ -869,6 +925,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Payouts”
 - “Refund”
 - “Bug”
+- “Triage”
 - “Status”
 - “Assignee”
 - “Former member”
@@ -878,15 +935,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Priority”
 - “Due”
 - “Dec 29”
-- “Waits for”
-- “PAY-39 Refund flow for partial captures”
 - “Project”
 - “Instant payouts”
 - “Payments v2”
 - “Labels”
+- “Blocked by”
+- “PAY-39 Refund flow for partial captures”
+- “PAY-30 Download the payout report by month”
+- “Blocking”
+- “PAY-49 Audit payout CSV export”
+- “Related to”
+- “PAY-36 Retry webhook deliveries with backoff”
+- “Duplicate of”
 - “Links”
 - “Issue #88”
 - “Pull request #10812”
+- “Duplicate of PAY-39”
 - “Due Dec 29”
 - “PAY-”
 - “Show an error when the pay window is blocked”
@@ -906,7 +970,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dec 19”
 - “created the Task”
 - “Dec 20”
-- “marked it as waiting for PAY-39”
+- “marked it as blocked by PAY-39”
+- “marked it as related to PAY-36”
+- “Dec 9”
+- “marked it as a duplicate of PAY-39”
+- “Dec 10”
+- “moved from Todo to Duplicate”
 - “Dec 18”
 - “assigned it to Leen”
 - “Claude Code”
@@ -928,11 +997,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “accepted the result”
 - “merged #10812”
 - “created the Task from Issue #88”
+- “Sub-task of”
+- “Make it a sub-task of…”
+- “No parent”
+- “Apple Pay on web checkout”
+- “Move invoices to the new PDF renderer”
+- “Blocked by…”
+- “Send payout receipts in the merchant’s language”
+- “Audit payout CSV export”
+- “Waits for this”
+- “Parent of…”
+- “Sub-task of…”
+- “⇧P”
+- “M B”
+- “Blocking…”
+- “M X”
+- “Related to…”
+- “M R”
+- “Duplicate of…”
+- “M M”
 - “Move to”
 - “P”
 - “L”
 - “Due date”
 - “D”
+- “Mark as”
 - “Copy link”
 - “⌘L”
 - “Make a copy”
@@ -963,6 +1052,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 3v10M7 5h6M7 8h6M7 11h4”
 - “Image”
 - “M2.500 3.500h11v9h-11zM2.500 11l3-3 2.500 2.500 2-2 3 3”
-- “Apple Pay on web checkout”
-- “Move invoices to the new PDF renderer”
 - “Meta+Z”

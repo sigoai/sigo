@@ -38,6 +38,18 @@ One set of words for people and Bots, on every surface ([0065](../decisions/0065
 
 A Workspace, a computer and a Bot have an owner. A Project has a `Lead`.
 
+## What a Task waits for
+
+Relations between Tasks have one set of words ([0072](../decisions/0072-task-properties-relations-subtasks.md#relations)). `Waiting on` is only for Tasks that hold this one now.
+
+| Meaning                       | Words                                            | Not                                         |
+| ----------------------------- | ------------------------------------------------ | ------------------------------------------- |
+| The relation, from its ends   | `Blocked by`, `Blocking`                         | `Depends on`, `Prerequisite`                |
+| It cannot start yet           | `Waiting on PAY-39`                              | `Blocked`, which is a status people can add |
+| The same in a row or a card   | An hourglass and how many, in `fg-muted`         | Red, or the word                            |
+| Nothing holds it              | Nothing                                          | `Ready`, `Unblocked`                        |
+| The same thing, written twice | `Duplicate of PAY-39`; on PAY-39 it `Duplicates` | `Merged into`                               |
+
 ## Versions of a text
 
 A Document, the description of a Task and the brief of a Project have **Earlier versions** ([0077](../decisions/0077-workspace-documents-screen.md#earlier-versions-m2), which has every sentence). A version is called by its name, or by what changed: `Edited two parts`. The present one is `Now`. What it added is `Added`, what it took out `Removed`.

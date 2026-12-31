@@ -8268,6 +8268,19 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "mark-as|relation-picker|relation-remove|duplicate",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "undo-conflict",
         "width": "wide|narrow",
         "platform": "desktop"
@@ -8402,6 +8415,19 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo",
       "status": "partial"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "mark-as|relation-picker|relation-remove|duplicate",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "status": "not-started"
     },
     {
       "board": "DeskTaskDetail",
