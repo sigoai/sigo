@@ -79,6 +79,8 @@ export async function createTestAccount(
     expiresInMs?: number;
     accountId?: string;
     appSession?: boolean;
+    /** GitHub user who signs in to this account. An email alone does not lead into an account (ADR-0130). */
+    github?: { id: number };
   } = {},
 ): Promise<TestAccount> {
   const accountId = input.accountId ?? randomUUID();
@@ -91,6 +93,13 @@ export async function createTestAccount(
     )
     .bind(accountId, name, email, now, now)
     .run();
+  if (input.github)
+    await d1
+      .prepare(
+        "INSERT INTO account_identities (id, account_id, provider_id, provider_account_id, created_at, updated_at) VALUES (?, ?, 'github', ?, ?, ?)",
+      )
+      .bind(randomUUID(), accountId, String(input.github.id), now, now)
+      .run();
   const sessionToken = await createTestSession(d1, accountId, input.expiresInMs, input.appSession);
   return { accountId, name, email, sessionToken };
 }

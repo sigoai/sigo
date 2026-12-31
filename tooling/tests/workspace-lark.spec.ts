@@ -133,19 +133,8 @@ async function signInFromLink(
     const existing = await createTestAccount(db, {
       name: "Ada Lovelace",
       email: DEFAULT_GITHUB_USER.email,
+      github: DEFAULT_GITHUB_USER,
     });
-    await db
-      .prepare(
-        "INSERT INTO account_identities (id, account_id, provider_id, provider_account_id, created_at, updated_at) VALUES (?, ?, 'github', ?, ?, ?)",
-      )
-      .bind(
-        crypto.randomUUID(),
-        existing.accountId,
-        String(DEFAULT_GITHUB_USER.id),
-        Date.now(),
-        Date.now(),
-      )
-      .run();
     const id = crypto.randomUUID();
     await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
     const headers = {
