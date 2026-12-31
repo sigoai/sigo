@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use super::{Attempts, AttemptsError};
 use crate::attempt_machine::{
-    AttemptEnd, AttemptId, AttemptInput, AttemptStatus, AttemptTerminal, EventId, EvidenceId,
-    SystemEvent,
+    AttemptEnd, AttemptId, AttemptInput, AttemptPlace, AttemptStatus, AttemptTerminal, EventId,
+    EvidenceId, LossReason, SystemEvent,
 };
 use crate::evidence::{Baseline, Evidence};
 
@@ -75,15 +75,20 @@ pub(super) fn hash(token: &str) -> String {
     sigo_platform::digest::sha256_hex(token.as_bytes())
 }
 
+pub struct ReportingTerminal {
+    pub terminal: AttemptTerminal,
+    /// The conversation that was lent with a Lent terminal.
+    pub conversation: Option<CliSessionId>,
+}
+
 /// An Attempt whose agent reports now, with what its evidence is captured from.
 pub struct Reporting {
     pub workspace: bool,
     pub attempt: AttemptId,
     pub assignee: sigo_tasks::LocalAssignee,
     pub created_at_ms: i64,
-    pub terminal: AttemptTerminal,
-    /// The conversation that was lent with a Lent terminal.
-    pub conversation: Option<CliSessionId>,
+    /// `None` for an agent outside of a terminal: Sigo has only its report and its directory.
+    pub terminal: Option<ReportingTerminal>,
     pub directory: Option<PathBuf>,
     pub baseline: Option<Baseline>,
 }
@@ -101,24 +106,36 @@ impl Attempts {
                 .find(|(state, _)| state.id == attempt)
                 .ok_or(AttemptsError::ReportTooLate)?;
             check_unfinished(conn, &attempt, &state.status)?;
-            let (directory, first) = match &state.terminal {
-                AttemptTerminal::Bot(terminal) => {
+            let (directory, first) = match &state.place {
+                AttemptPlace::Terminal(AttemptTerminal::Bot(terminal)) => {
                     let label = terminal.label().clone();
                     (Self::launch_directory(conn, &label)?, Some(label))
                 }
-                AttemptTerminal::Lent(_) => Self::lent_place(conn, &task, &work, &attempt)?.unzip(),
+                AttemptPlace::Terminal(AttemptTerminal::Lent(_)) => {
+                    Self::lent_place(conn, &task, &work, &attempt)?.unzip()
+                }
+                AttemptPlace::Outside { directory } => {
+                    (Some(directory.clone()), Some(attempt.clone()))
+                }
             };
             let baseline = match first {
                 Some(first) => Self::baseline_in(conn, &first)?,
                 None => None,
             };
-            let terminal = state.terminal.clone();
+            let terminal = state
+                .terminal()
+                .map(|terminal| {
+                    Ok::<_, AttemptsError>(ReportingTerminal {
+                        conversation: Self::lent_conversation(conn, &task, terminal)?,
+                        terminal: terminal.clone(),
+                    })
+                })
+                .transpose()?;
             Ok(Reporting {
                 workspace: super::workspace::keeps(conn, &task)?,
                 attempt,
                 assignee: this.supervisor(conn, &task)?,
                 created_at_ms: record.created_at_ms,
-                conversation: Self::lent_conversation(conn, &task, &terminal)?,
                 terminal,
                 directory,
                 baseline,
@@ -295,6 +312,9 @@ fn check_unfinished(
                 ));
             }
             Err(AttemptsError::ReportTooLate)
+        }
+        AttemptStatus::Ended(AttemptEnd::Lost(LossReason::TakenOver)) => {
+            Err(AttemptsError::ReportTakenOver)
         }
         AttemptStatus::Ended(AttemptEnd::Lost(_)) => Err(AttemptsError::ReportTooLate),
     }

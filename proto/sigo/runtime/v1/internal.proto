@@ -53,11 +53,14 @@ message StartWorkspaceTaskRequest {
   string agent_name = 6;
   string title = 7;
   string description = 8;
+  // The terminal of the agent and its conversation. All three are empty for an agent outside of one.
   string core_id = 9;
   string terminal_id = 10;
   string conversation_id = 11;
   optional string active_work_id = 12;
   int64 recovery_generation = 13 [jstype = JS_NUMBER];
+  string directory = 14;
+  bool take_over = 15;
 }
 
 message StartWorkspaceTaskResponse {

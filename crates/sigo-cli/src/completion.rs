@@ -44,6 +44,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "--key",
     "--until",
     "--timeout",
+    "--via",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]

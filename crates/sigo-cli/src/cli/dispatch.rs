@@ -262,8 +262,18 @@ impl TaskCommand {
                 workspace,
                 web,
             } => task::run_view(selector.as_deref(), workspace.as_deref(), web, output).await,
-            TaskCommand::Start { task, workspace } => {
-                task::run_start(&task, workspace.as_deref(), output).await
+            TaskCommand::Start {
+                task,
+                workspace,
+                via,
+                take_over,
+            } => {
+                let options = task::TaskStartOptions {
+                    workspace,
+                    via,
+                    take_over,
+                };
+                task::run_start(&task, &options, output).await
             }
             TaskCommand::Create { title, fields } => task::run_create(title, fields, output).await,
             TaskCommand::Edit {

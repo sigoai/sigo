@@ -9,12 +9,15 @@ use uuid::Uuid;
 
 use super::{Changes, Commands, Evidence};
 use crate::SupervisorProfile;
-use crate::attempts::{Attempts, AttemptsError, Reporting};
+use crate::attempts::{Attempts, AttemptsError, Reporting, WorkspaceStart, WorkspaceStarted};
 use crate::terminals::{AttemptTerminalsPort, BotsTerminal};
 
 /// Together less than the report command waits (`sigo attempt report`): a slow repository costs the
 /// evidence, not the report.
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// The agent waits for this one. Work without it can still be done and reported.
+const START_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct EvidenceCapture {
@@ -26,6 +29,26 @@ pub struct EvidenceCapture {
 }
 
 impl EvidenceCapture {
+    /// Starts Workspace work, and records what its directory holds before the agent hears of it.
+    pub async fn start_workspace(
+        &self,
+        start: WorkspaceStart,
+    ) -> Result<WorkspaceStarted, AttemptsError> {
+        // Its former work may have been ended on the Workspace.
+        if let Some(observer) = &self.workspace_work {
+            self.attempts
+                .reconcile_workspace_work(observer.as_ref(), None)
+                .await?;
+        }
+        let started = self.attempts.start_workspace(start).await?;
+        if let Some((attempt, directory)) = &started.unrecorded {
+            let name = format!("attempts/{}/start", attempt.as_str());
+            let baseline = super::snapshot(&self.state_dir, directory, &name, START_TIMEOUT).await;
+            self.attempts.store_baseline(attempt, baseline).await?;
+        }
+        Ok(started)
+    }
+
     /// Ends the Attempt that `token` belongs to with what its agent says. The Bot judges it later.
     pub async fn report(
         &self,
@@ -51,17 +74,6 @@ impl EvidenceCapture {
         };
         let _held = self.attempts.hold_for_report(&reporting.attempt);
         let evidence = match outcome {
-            ReportOutcome::Done if reporting.workspace => Some(Evidence {
-                summary: summary.clone(),
-                changes: Changes::NotCaptured {
-                    why: "Workspace work is supervised by a member.".into(),
-                },
-                commands: Commands::NotRead {
-                    why: "Workspace work is supervised by a member.".into(),
-                },
-                checks: Vec::new(),
-                conclusion: String::new(),
-            }),
             ReportOutcome::Done => Some(self.capture(&reporting, bot_name, summary.clone()).await),
             ReportOutcome::GaveUp => None,
         };
@@ -96,14 +108,17 @@ impl EvidenceCapture {
 
     async fn commands(&self, reporting: &Reporting, bot_name: String) -> Commands {
         let not_read = |why: String| Commands::NotRead { why };
+        let Some(at) = &reporting.terminal else {
+            return not_read("This agent works outside of a Sigo terminal.".to_owned());
+        };
         let Some(terminals) = &self.terminals else {
             return not_read("Sigo cannot read this agent's conversation.".to_owned());
         };
         let terminal = BotsTerminal::for_assignee(
             &reporting.assignee,
             &bot_name,
-            &reporting.terminal,
-            reporting.conversation.clone(),
+            &at.terminal,
+            at.conversation.clone(),
         );
         let read = terminals.record(terminal, reporting.created_at_ms);
         match tokio::time::timeout(CAPTURE_TIMEOUT, read).await {

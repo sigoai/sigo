@@ -20,6 +20,7 @@ mod attachments;
 mod comments;
 mod fields;
 mod labels;
+mod start;
 
 use attachments::{read_comment_files, upload_comment_files};
 use comments::{comment_thread_text, find_comment_thread};
@@ -643,113 +644,7 @@ pub async fn run_list(
     Ok(())
 }
 
-pub async fn run_start(
-    selector: &str,
-    workspace: Option<&str>,
-    output: &mut OutputWriter<'_>,
-) -> Result<(), CliError> {
-    use sigo_daemon_client::LocalDaemonClient;
-    use sigo_protocol::workspaces::v1::{StartTaskRequest, WorkspaceTaskServiceClient};
-    use sigo_rpc::RpcCallOptions;
-    use sigo_types::report_command::{ReportCommand, ReportOutcome};
-
-    let state_dir = cli_state_dir();
-    // A routed address can only rule out a caller. The daemon still identifies
-    // the local agent from kernel credentials and never trusts a supplied ID.
-    if std::env::var("HC_TERMINAL_ID").is_ok_and(|id| id.contains('/')) {
-        return Err(CliError::new(
-            ErrorCode::Failed,
-            "This terminal is on a Remote machine.",
-            "Run sigo task start in an agent terminal on this computer.",
-        ));
-    }
-    let daemon = LocalDaemonClient::connect(&state_dir, std::time::Duration::from_secs(5)).await;
-    if let Err(err) = &daemon
-        && let Some(blocked) = crate::failure::sandbox_blocked(err, "")
-    {
-        return Err(blocked);
-    }
-    if crate::local_state::read_active_account_link(&state_dir)
-        .await
-        .is_none()
-    {
-        return Err(CliError::new(
-            ErrorCode::Failed,
-            "This computer needs a linked Account.",
-            "Link this computer with sigo computer link.",
-        ));
-    }
-    let daemon = daemon.map_err(|_| {
-        CliError::new(
-            ErrorCode::ComputerOffline,
-            "Sigo is not running on this computer.",
-            "Start the Computer service and retry.",
-        )
-    })?;
-    let viewed = read_task_reference(&state_dir, workspace, selector, output.is_json()).await?;
-    let request = StartTaskRequest {
-        credential: Some(crate::workspace::replica_credential()?),
-        workspace_id: viewed.workspace.id.to_string(),
-        task_id: viewed.task.id.to_string(),
-    };
-    let reply = WorkspaceTaskServiceClient::new(daemon.rpc().clone())
-        .start_task(
-            &request,
-            RpcCallOptions {
-                deadline_ms: 30_000,
-                ..Default::default()
-            },
-        )
-        .await;
-    daemon.close();
-    let started = reply.map_err(|err| {
-        let mut failure = crate::failure::rpc_failure(err);
-        let next = failure
-            .details
-            .remove("next")
-            .unwrap_or_else(|| "Check the Task and retry from your agent terminal.".into());
-        CliError::new(
-            ErrorCode::Failed,
-            sanitize_display(&failure.message),
-            sanitize_display(&next),
-        )
-    })?;
-    let command = ReportCommand {
-        program: sigo_platform::process::current_executable()
-            .map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Cannot find the Sigo executable.",
-                    "Run sigo task start again from your agent terminal.",
-                )
-            })?
-            .display()
-            .to_string(),
-        state_dir: state_dir.display().to_string(),
-        token: started.report_token,
-    };
-    let done = command.line(
-        ReportOutcome::Done,
-        "Describe what changed and how you checked it",
-    );
-    let gave_up = command.line(ReportOutcome::GaveUp, "Explain why you could not finish");
-    let text = format!(
-        "Task: {}\n\n{}\n\nReplace the summary and report with one of these commands.\n{done}\n{gave_up}",
-        sanitize_display(&started.title),
-        started
-            .description
-            .split('\n')
-            .map(sanitize_display)
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    output.result(
-        &json!({"type":"task_start", "title":started.title, "description":started.description,
-        "contentTrust":"untrusted", "done":done, "gaveUp":gave_up}),
-        &text,
-    );
-    Ok(())
-}
+pub use start::{TaskStartOptions, run_start};
 
 pub async fn run_view(
     task: Option<&str>,

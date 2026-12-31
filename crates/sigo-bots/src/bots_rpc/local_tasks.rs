@@ -448,7 +448,10 @@ fn message_waits(
     task: &TaskId,
     attempt: &Attempt,
 ) -> Result<Option<i32>, AttemptsError> {
-    let wait = Attempts::message_wait_in(conn, task, &attempt.id, &attempt.terminal)?;
+    let Some(terminal) = attempt.terminal() else {
+        return Ok(None);
+    };
+    let wait = Attempts::message_wait_in(conn, task, &attempt.id, terminal)?;
     Ok(wait.map(|wait| match wait {
         MessageWait::UnsentText => MessageWaitReason::UnsentText.into(),
         MessageWait::FieldNotReadable => MessageWaitReason::FieldNotReadable.into(),
@@ -485,28 +488,34 @@ fn show_attempt(
                     ending_note = why;
                     TaskAttemptFailure::NotStarted
                 }
-                LossReason::TerminalGone => TaskAttemptFailure::TerminalGone,
+                // Only Workspace work is taken over, and that is not shown here.
+                LossReason::TerminalGone | LossReason::TakenOver => {
+                    TaskAttemptFailure::TerminalGone
+                }
             });
             TaskAttemptState::Lost
         }
     };
-    let bot_terminal = match &attempt.terminal {
-        AttemptTerminal::Lent(_) => None,
-        AttemptTerminal::Bot(terminal) => Attempts::started_terminal_in(conn, terminal.label())?
-            .map(|(core_id, terminal_id)| BotTerminalRef {
-                core_id,
-                terminal_id,
-                in_use: work.holds(&attempt.terminal),
-            }),
+    let bot_terminal = match attempt.terminal() {
+        Some(AttemptTerminal::Lent(_)) | None => None,
+        Some(at @ AttemptTerminal::Bot(terminal)) => {
+            Attempts::started_terminal_in(conn, terminal.label())?.map(|(core_id, terminal_id)| {
+                BotTerminalRef {
+                    core_id,
+                    terminal_id,
+                    in_use: work.holds(at),
+                }
+            })
+        }
     };
     Ok(TaskAttempt {
         message_waits: None,
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),
-        lent_terminal: match &attempt.terminal {
-            AttemptTerminal::Bot(_) => None,
-            AttemptTerminal::Lent(lent) => Some(LentTerminalRef {
+        lent_terminal: match attempt.terminal() {
+            Some(AttemptTerminal::Bot(_)) | None => None,
+            Some(AttemptTerminal::Lent(lent)) => Some(LentTerminalRef {
                 core_id: lent.0.core_id.to_string(),
                 terminal_id: lent.0.terminal_id.to_string(),
             }),

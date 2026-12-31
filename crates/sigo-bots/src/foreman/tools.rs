@@ -849,7 +849,8 @@ impl Foreman<'_> {
         let can_go_on = work.send_backs() < MAX_SEND_BACKS
             && work
                 .attempt(&result)
-                .is_some_and(|attempt| work.holds(&attempt.terminal));
+                .and_then(|attempt| attempt.terminal())
+                .is_some_and(|terminal| work.holds(terminal));
         if let Some(place) = not_met
             && can_go_on
         {
@@ -900,7 +901,7 @@ impl Foreman<'_> {
         let (work, _) = work.await?;
         let lent = work
             .attempt(&attempt)
-            .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
+            .is_some_and(|it| matches!(it.terminal(), Some(AttemptTerminal::Lent(_))));
         let when = if lent { WHEN_IT_WAITS } else { MAY_WAIT };
         Ok(ForemanAnswer::plain(
             format!(
@@ -984,7 +985,9 @@ impl Foreman<'_> {
     async fn stop(&self, stop: &Stop) -> Result<ForemanAnswer, ForemanError> {
         let task = self.own(&stop.task_id).await?;
         let (work, _) = self.work.attempts.read(&task).await?;
-        let unfinished = work.unfinished_attempt().map(|it| it.terminal.clone());
+        let unfinished = work
+            .unfinished_attempt()
+            .and_then(|it| it.terminal().cloned());
         let Some(AttemptTerminal::Bot(terminal)) = unfinished else {
             return Err(ForemanError::NothingToStop);
         };

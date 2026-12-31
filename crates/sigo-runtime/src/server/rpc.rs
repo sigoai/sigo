@@ -1,5 +1,6 @@
 //! Private Runtime control RPCs and the router for externally forwarded services.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_bots::{BotSnapshotsRpc, BotSnapshotsServiceState, BotsRpc, TasksRpc};
@@ -68,7 +69,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                 "Sigo cannot open Attempt storage. Check the Computer service and try again.",
             )
         })?;
-        let attempts = &bots.state.local_tasks()?.attempts;
+        let evidence = bots.state.evidence_capture()?;
         let invalid = |_| {
             Trailer::error(
                 StatusCode::InvalidArgument,
@@ -83,6 +84,14 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                 "Update the Computer service and refresh the Task.",
             ));
         }
+        let directory = PathBuf::from(request.directory);
+        if !directory.is_absolute() {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "The directory of the agent must be an absolute path.",
+            ));
+        }
         let start = sigo_bots::WorkspaceStart {
             recovery_generation: request.recovery_generation,
             service: request.service,
@@ -93,18 +102,33 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             agent: request.agent_name,
             title: request.title,
             description: request.description,
-            terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
-                core_id: request.core_id.parse().map_err(invalid)?,
-                terminal_id: request.terminal_id.parse().map_err(invalid)?,
-            }),
-            conversation: request.conversation_id.parse().map_err(invalid)?,
+            place: if [
+                &request.core_id,
+                &request.terminal_id,
+                &request.conversation_id,
+            ]
+            .into_iter()
+            .all(String::is_empty)
+            {
+                sigo_bots::StartPlace::Outside { directory }
+            } else {
+                sigo_bots::StartPlace::Terminal {
+                    terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
+                        core_id: request.core_id.parse().map_err(invalid)?,
+                        terminal_id: request.terminal_id.parse().map_err(invalid)?,
+                    }),
+                    conversation: request.conversation_id.parse().map_err(invalid)?,
+                    directory,
+                }
+            },
+            take_over: request.take_over,
             active_work: request
                 .active_work_id
                 .map(|id| id.parse())
                 .transpose()
                 .map_err(invalid)?,
         };
-        let started = attempts
+        let started = evidence
             .start_workspace(start)
             .await
             .map_err(|err| match err {

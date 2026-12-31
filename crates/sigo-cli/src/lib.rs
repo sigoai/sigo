@@ -5,6 +5,7 @@
 //! Runtime crates live in the multi-personality `sigo` binary (ADR-0082).
 
 pub mod account;
+mod acting_agent;
 pub mod agent;
 pub mod api;
 mod attempt_report;

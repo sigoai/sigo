@@ -213,7 +213,7 @@ impl BotsServiceState {
         self.local_tasks.as_ref().map_err(Clone::clone)
     }
 
-    pub(crate) fn evidence_capture(&self) -> Result<&EvidenceCapture, DomainError> {
+    pub fn evidence_capture(&self) -> Result<&EvidenceCapture, DomainError> {
         self.evidence.as_ref().map_err(Clone::clone)
     }
 

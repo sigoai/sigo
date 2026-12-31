@@ -1,6 +1,16 @@
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -256,8 +266,8 @@ workTest(
     const shell = cli("task", "start", "PAY-1", "--json");
     refusal(
       { code: shell.code, text: shell.stdout },
-      "This shell has no reported agent.",
-      "Run sigo task start in an agent terminal or assign the Task to a Bot.",
+      "This shell names no agent.",
+      "If you are an agent, run the same command again with --via and your name, such as --via Codex. If you are a person, ask your agent to run it.",
     );
     const reject = async (number: string, message: string, next: string) =>
       refusal(await call("task", "start", number, "--json"), message, next);
@@ -278,11 +288,10 @@ workTest(
       fixture.env,
       false,
     );
-    refusal(
-      await unknown.call("task", "start", "PAY-1", "--json"),
-      "Sigo could not identify this agent's conversation.",
-      "Open a new agent conversation and run sigo task start again.",
-    );
+    // Sigo cannot read its conversation, so it works as one outside of a terminal, under the name seen.
+    const unreadable = create("Unreadable");
+    expect((await unknown.call("task", "start", "PAY-6")).code).toBe(0);
+    await expect.poll(() => task(unreadable)).toMatchObject({ work: { agentName: "Codex" } });
     const old = await start("PAY-1", "Reconcile payments");
     await expect
       .poll(() => task(first))
@@ -306,7 +315,7 @@ workTest(
     refusal(
       await other.call("task", "start", "PAY-1", "--json"),
       "This Task is already being worked on this computer.",
-      "Return to the original agent terminal or wait for it to finish.",
+      `If that agent still works, leave the Task to it. If it is gone, or you are that agent and lost your report command, run this. It ends that work, and its report does not count any more: ${compiledSigo()} task start PAY-1 --take-over`,
     );
     expect((await report(old, "--done")).code).not.toBe(0);
     const busy = await call("task", "start", "PAY-2");
@@ -469,7 +478,7 @@ for (const reported of [false, true]) {
         error: {
           code: "failed",
           message,
-          next: "Wait for that computer to finish, then try again.",
+          next: "Wait for that computer to finish. If the agent there is gone, a person can end its work on the page of the Task.",
         },
       });
       expect((await events(first)).filter((e) => e.kind.startsWith("work_"))).toMatchObject([
@@ -479,3 +488,116 @@ for (const reported of [false, true]) {
     },
   );
 }
+
+workTest(
+  "an agent outside of a terminal starts, reports, is taken over and is ended",
+  async (work) => {
+    const { env, first, second, task, events, mutate, start, core, address } = work;
+    const directory = join(env.HOME, "Project files");
+    mkdirSync(directory);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Ada", "-c", "user.email=ada@example.test", ...args], {
+        cwd: directory,
+      });
+    git("init", "-q");
+    git("commit", "-q", "--allow-empty", "-m", "Start");
+    // A desktop app: `sigo` is not on the PATH, and every printed command goes through a shell.
+    const shell = (line: string, agent: NodeJS.ProcessEnv = {}) => {
+      const ran = spawnSync("/bin/sh", ["-c", line], {
+        cwd: directory,
+        env: { ...env, PATH: "/usr/bin:/bin", ...agent },
+        encoding: "utf8",
+        timeout: 40_000,
+      });
+      return { code: ran.status, text: ran.stdout + ran.stderr };
+    };
+    const codex = { CODEX_THREAD_ID: randomUUID() };
+    const claude = { CLAUDECODE: "1" };
+    const command = (text: string, part: string) =>
+      z.string().parse(text.split("\n").find((line) => line.includes(part)));
+    const history = async (id: string) =>
+      (await events(id))
+        .filter((event) => event.kind.startsWith("work_"))
+        .map(({ kind, payload }) =>
+          payload && "outcome" in payload && payload.outcome ? payload.outcome : kind,
+        );
+    const sigo = compiledSigo();
+
+    expect(shell(`${sigo} task start PAY-1`).text).toContain("This shell names no agent.");
+    expect(shell(`${sigo} task start PAY-1`, { ...codex, ...claude }).text).toContain(
+      "This shell names more than one agent: Claude Code and Codex.",
+    );
+    const started = shell(`${sigo} task start PAY-1`, codex);
+    expect(started.code, started.text).toBe(0);
+    expect(started.text).toContain("Task: Reconcile payments\n\nCheck every invoice");
+    expect(started.text).toContain(`Work in ${realpathSync(directory)}.`);
+    await expect
+      .poll(() => task(first))
+      .toMatchObject({
+        statusId: "status_in_progress",
+        work: { agentName: "Codex" },
+      });
+    expect(shell(command(started.text, "task view").replace(/^.*run: /, "")).text).toContain(
+      "Codex on ",
+    );
+    writeFileSync(join(directory, "first.txt"), "one\n");
+
+    const refused = shell(`${sigo} task start PAY-1`, claude);
+    expect(refused.code).toBe(1);
+    expect(refused.text).toContain("This Task is already being worked on this computer.");
+    const taken = shell(command(refused.text, "--take-over").replace(/^.*any more: /, ""), claude);
+    expect(taken.code, taken.text).toBe(0);
+    await expect.poll(() => task(first)).toMatchObject({ work: { agentName: "Claude Code" } });
+    writeFileSync(join(directory, "second.txt"), "two\n");
+    const late = shell(command(started.text, "--done"));
+    expect(late).toEqual({
+      code: 1,
+      text: "Another agent took this Task over, so Sigo does not take this report.\nNext: Stop working on this task and do not run the command again.\n",
+    });
+    const reported = shell(command(taken.text, "--done"));
+    expect(reported.code, reported.text).toBe(0);
+    await expect.poll(() => task(first)).toMatchObject({ statusId: "status_in_review" });
+    expect(await history(first)).toEqual(["work_started", "lost", "work_started", "completed"]);
+
+    // What changed stays on the computer, counted from the first of the two agents.
+    const bots = new DatabaseSync(join(env.SIGO_STATE_DIR, "bots.sqlite"), { readOnly: true });
+    const stored = bots.prepare("SELECT changes FROM attempt_workspace_evidence").get();
+    bots.close();
+    expect(stored?.changes).toContain('"first.txt"');
+    expect(stored?.changes).toContain('"second.txt"');
+    expect(JSON.stringify(await events(first))).not.toContain("second.txt");
+
+    // The person ends the work on the Task page while the agent goes on.
+    const ended = shell(`${sigo} task start PAY-2`, codex);
+    await expect.poll(() => task(second)).toMatchObject({ work: { agentName: "Codex" } });
+    const current = z
+      .object({ id: z.string(), environmentId: z.string() })
+      .parse((await task(second)).work);
+    await mutate("tasks.endWork", {
+      taskId: second,
+      workId: current.id,
+      environmentId: current.environmentId,
+      outcome: "canceled",
+    });
+    expect((await task(second)).work).toBeUndefined();
+    await expect
+      .poll(() => shell(command(ended.text, "--done")).text)
+      .toBe(
+        "This work was canceled. This work ended on the Workspace.\nNext: Stop working on this Task and do not report it again.\n",
+      );
+    expect(await history(second)).toEqual(["work_started", "canceled"]);
+
+    // Nothing has to be taken over then, and an agent in a terminal can go on. It is left alone when
+    // one outside takes its Task.
+    const token = await start("PAY-2", "Check receipts");
+    await expect.poll(() => task(second)).toMatchObject({ work: { agentName: "Codex" } });
+    expect(shell(`${sigo} task start PAY-2 --take-over --via 'My agent'`).code).toBe(0);
+    await expect.poll(() => task(second)).toMatchObject({ work: { agentName: "My agent" } });
+    expect((await work.report(token, "--done")).text).toContain(
+      "Another agent took this Task over",
+    );
+    expect(
+      (await coreRpc(core.socketPath, "terminal.get", { terminal: address })).result,
+    ).toMatchObject({ state: "live" });
+  },
+);

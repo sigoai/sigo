@@ -436,11 +436,21 @@ enum TaskCommand {
         #[arg(long)]
         web: bool,
     },
-    /// Take a Workspace Task in this agent's terminal and receive its report commands.
+    /// Take a Workspace Task as a coding agent, and get the requirements and the report commands.
+    ///
+    /// An agent runs this itself, in a terminal, a desktop app or an editor. Sigo records the
+    /// directory it runs in, and people see on the Task which agent works on it.
     Start {
         task: String,
         #[arg(long)]
         workspace: Option<String>,
+        /// Your name, for an agent that Sigo does not recognize, such as `Codex`.
+        #[arg(long, value_name = "AGENT")]
+        via: Option<String>,
+        /// End the work that another agent of yours has on this computer first. Its report does not
+        /// count any more.
+        #[arg(long)]
+        take_over: bool,
     },
     /// Create a Task in a Workspace.
     Create {

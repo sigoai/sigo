@@ -4,8 +4,8 @@ package sigo.workspaces.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 
-// Native callers supply only a Task reference. The Host authenticates the agent
-// from the Unix peer and resolves the requirements in its own replica.
+// The Host finds the terminal and the conversation of the agent from the Unix peer, and resolves
+// the requirements in its own replica. An agent outside of a terminal has only what it says.
 service WorkspaceTaskService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
@@ -15,6 +15,13 @@ message StartTaskRequest {
   ReplicaScopeCredential credential = 1;
   string workspace_id = 2;
   string task_id = 3;
+  // Where the command ran. An absolute path.
+  string directory = 4;
+  // How the environment of the agent, or the agent itself, names it. Never verified, and not used
+  // for an agent that the Host finds in a terminal.
+  optional string agent_name = 5;
+  // Ends the unfinished work that another agent of this Account has on this computer.
+  bool take_over = 6;
 }
 
 message StartTaskResponse {
