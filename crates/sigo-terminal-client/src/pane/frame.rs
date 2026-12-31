@@ -2,7 +2,7 @@ use super::{
     AboveViewportRow, Arc, CaptureScope, CellSize, DefaultColors, GridSize, KITTY_MAX_BYTES,
     KITTY_MAX_SIDE, KittyImageData, Ordering, PaneAccessibilitySnapshot, PaneCore, PaneFrameExtras,
     PaneGridText, REDRAW_SETTLE, RenderState, TerminalAction, TerminalClientError, TerminalEvent,
-    TerminalFontSettings, TerminalPane, extract_selection_text,
+    TerminalFontSettings, TerminalPane, detect_link_at, extract_selection_text,
 };
 
 impl TerminalPane {
@@ -177,9 +177,15 @@ impl TerminalPane {
                 search,
                 font,
                 hovered_link,
+                fallback_cwd,
                 ..
             } = &mut *core;
             let state = vt.capture(effective_full)?;
+            // New output can replace the link under a pointer that does not move.
+            hovered_link.take_if(|link| {
+                detect_link_at(&state, link.start_col, link.row, fallback_cwd.as_deref()).as_ref()
+                    != Some(link)
+            });
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();

@@ -39,10 +39,10 @@ pub use computer_place::{
 pub use error::ShellClientError;
 pub use features::{FeatureProblem, ShellFeaturesPort};
 pub use files::{
-    FILES_SNAPSHOT_VERSION, FileFreshness, FileLineRange, FileLink, FilePeekSlice, FileViewId,
-    FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot, FilesProjection,
-    FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
-    ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
+    FILES_SNAPSHOT_VERSION, FileAnswer, FileFreshness, FileLineRange, FileLink, FilePeekSlice,
+    FileViewId, FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot,
+    FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery,
+    FilesTreeSnapshot, ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
     build_loading_file_slice, parse_file_link,
 };
 pub use handoff::{HandoffController, HandoffSnapshot, HandoffSources};

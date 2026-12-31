@@ -40,6 +40,7 @@ use sigo_types::{BoxFuture, error::codes};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 pub use self::connection::{FilesConnection, FilesConnector, ShellFilesPort};
+pub use self::entry::FileAnswer;
 pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
 pub use self::slices::{

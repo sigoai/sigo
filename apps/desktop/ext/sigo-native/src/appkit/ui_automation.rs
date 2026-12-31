@@ -250,14 +250,26 @@ fn point_in(view: &NSView, (x, y): (f64, f64)) -> NSPoint {
     view.convertPoint_toView(NSPoint::new(bounds.origin.x + x, y), None)
 }
 
+/// The parameters of `test.window.clickElement`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ClickParams {
+    test_id: TestSelector,
+    #[serde(default)]
+    button: MouseButton,
+    /// `[x, y]` from the top left corner of the view; its center without it.
+    #[serde(default)]
+    at: Option<(f64, f64)>,
+}
+
 /// Clicks the view with `test_id`: its center, or `at` from its top left corner. Returns `false` when no window shows it. NSH picks
 /// the pressed view itself, so a view under a dialog does not get the click.
-pub(crate) async fn click(
-    test_id: TestSelector,
-    button: MouseButton,
-    at: Option<(f64, f64)>,
-    modifiers: NSEventModifierFlags,
-) -> bool {
+pub(crate) async fn click(params: ClickParams, modifiers: NSEventModifierFlags) -> bool {
+    let ClickParams {
+        test_id,
+        button,
+        at,
+    } = params;
     if !settled(&test_id).await {
         return false;
     }
