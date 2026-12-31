@@ -7,7 +7,7 @@ date: 2026-12-06
 
 # 0067 Delivery and review: accept a revision, merge stays on GitHub, one Inbox
 
-> **Amended 2026-12-31 by [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md) (not implemented yet).** A person's own agent delivers revisions to a Workspace Task as well. Its findings on the checklist are marked as what the agent says, apart from the commit, branch and changed files that Sigo read itself.
+> **Amended 2026-12-31 by [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md).** A person's own agent delivers revisions to a Workspace Task as well. See [A person's own agent](#a-persons-own-agent), which replaces the reviewer picker, the rows of the Inbox table and the lock label for such a Task.
 
 > Amended by [0208](./0208-one-review-card-and-the-failed-question.md) (2026-12-26): the card for a Local Task, with the results of the checklist.
 
@@ -60,6 +60,19 @@ date: 2026-12-06
   "My Task" means I own it or delegated it. A Task row leads with the delegated Bot's 16px halftone avatar, as [0062](./0062-inbox-agent-icon-and-trailing-status.md) defines for Bot task rows, or with the Task glyph when no Bot is delegated; then `#41` and the title. Clicking opens the Task detail, not a pane. Read, pin, and mute marks on Task rows are stored per member in the Workspace, separate from the per-environment agent marks ([0043](./0043-inbox-pin-and-unread.md)).
 
 - **Reviews page** (main area): two sections, "Waiting on me" and "Requested by me", with closed reviews folded into "Closed N". Each row: `#41`, title, revision, requester or reviewer, and age.
+
+## A person's own agent
+
+Boards: [`TaskResult`](../TaskResult.dc.html), [`DeskTaskDetail`](../DeskTaskDetail.dc.html) (`review` and what follows it), [`DeskTaskList`](../DeskTaskList.dc.html) (`updates`) and [`DeskWorkspaceWaiting`](../DeskWorkspaceWaiting.dc.html) (`review`).
+
+- **The result is part of the page, above the Activity.** It is what the reviewer came for, so it is no card in the timeline. Earlier revisions are one line each below it and open in their place.
+- **What the agent says and what Sigo recorded have a heading each.** Nobody has checked the first, so the title of the next step says that something waits and never that it is done. What Sigo recorded are the branch, the commit and the changed files. It says where the changes themselves stay.
+- **What is not met or not verified comes first,** is never folded, and is counted beside `Accept`: "1 of 3 items is not verified. Accept includes it."
+- **`Accept` and `Request changes...` are the next step of the page,** in the one place where every state of a Task asks for something. It keeps its room below what is read. `Cmd Enter` works while the card has the focus, as on every card.
+- **Whoever has the Task reviews it.** There is no picker. A teammate sees whom it waits for and can take it with `Review it myself`; when nobody has the Task, the page offers `Assign to me` and `Assign to...`. Guests read.
+- **After `Request changes` the card gives the command for the next agent,** and goes once one has started. The feedback stands above the result until there is a newer one.
+- **What was written is never lost.** It stays on the device until it is sent. When a newer revision came first, it is back in its field with the reason.
+- **In lists a red dot says that a result waits for you.** The title is bold only for what is unread, and reading does not take the dot away. `Updates` says who delivered. The card over the Workspace leads to the page and is not shown on it.
 
 ## Rationale
 

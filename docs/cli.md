@@ -90,13 +90,37 @@ A coding agent takes a Workspace Task with `sigo task start PAY-41`, in a termin
 
 Sigo recognizes an agent in a terminal by its process and conversation. An agent that Sigo does not see is named by what its environment says (`AI_AGENT`, `AGENT`, or a variable that Claude Code, Codex, Cursor, Gemini CLI, OpenCode, Antigravity, Pi or GitHub Copilot sets for its own commands), or by `--via Codex`. The name is shown on the Task and proves nothing. A shell that names no agent, or more than one, is refused and told to add `--via` ([ADR-0077](./adr/0077-task-writes-record-the-acting-agent.md)).
 
-Sigo records what is in the directory at the start and compares it at the report. A directory without a repository is fine. What changed and the summary of the report stay on the computer.
+Sigo records what is in the directory at the start and compares it at the report. A directory without a repository is fine.
+
+`task start` prints the report command with every checklist item in it. The agent fills it in and runs it once its work is done:
+
+```bash
+sigo attempt report --state-dir ... --token ... --done --summary 'The pay window opens on the first press.' --from - <<'REPORT'
+{
+  "checklist": [
+    { "item": "Opens within 300 ms", "finding": "met", "note": "120 ms at most in 20 tries" },
+    { "item": "VoiceOver reads the price", "finding": "not verified", "note": "No device at hand" }
+  ],
+  "checks": [{ "name": "pnpm test", "result": "passed", "url": "https://ci.example/7" }],
+  "pullRequest": "https://github.com/acme/shop/pull/12",
+  "files": ["shots/after.png"]
+}
+REPORT
+```
+
+- `--from` takes a file or `-` for standard input. Everything but the checklist can be left out, and a Task without one needs no `--from`.
+- Every item needs one finding: `met`, `not met` or `not verified`. The last two need a `note`. A check is `passed`, `failed` or `skipped`. Links start with `https`. Up to 10 files of 25 MB, 50 MB together, are read from the directory of the command.
+- A report with a missing or an unknown item is refused with its text and ends nothing. The agent corrects it and uses the same token.
+- The report becomes the next Delivery revision, such as `r1`, on the page of the Task, and whoever has the Task is asked to review it. Members read the summary, the findings, the checks, the pull request and the files as what the agent says, and beside them what Sigo read itself: the branch, the commit, whether there are uncommitted changes, and the names and line counts of the changed files. The changes themselves, the directory, and the commands of the agent with their output never leave the computer.
+- Without a connection the report and its files wait on the computer, also through a restart, and arrive once. `task view` says so meanwhile. When the Service refuses one in the end, because the work was ended on the Task page for example, `sigo workspace unsent` keeps it with the reason. One that was tried for seven days without an answer is listed there as unconfirmed.
+
+A person accepts the result or asks for changes on the page of the Task. No command does, and `sigo task done` from an agent is refused while a review is open. After `Request changes` the next `sigo task start PAY-41` prints the feedback with the requirements, and its report is the next revision. `sigo task view PAY-41` shows the newest revision whole, with the decision, and a line for each earlier one. In JSON they are `deliveries`, the newest first.
 
 Only one agent works a Task at a time. In the same terminal and conversation, running `sigo task start` again gives the original requirements and a new token, and the former token stops working. Any other agent on this computer is told that the Task is worked on already. `sigo task start PAY-41 --take-over` then ends that work as lost and starts anew, with the Task as it reads now. The agent that had it is not stopped, but its report is refused. Taking over in the same directory goes on from where the former agent began, so the result has the changes of both. A blocked Task is refused before anything ends, so the former agent keeps it. When the Service refuses the new start all the same, because another computer was faster or a blocker was added at that moment, nobody has the Task and both agents are told so at their report. Report the current Task before taking another in the same terminal.
 
 Sigo cannot see that an agent outside of a terminal is gone, so its work has no time limit. Take it over, or press the agent on the page of the Task and choose `End work…`, which also works while its computer is offline or no longer linked.
 
-A start needs a connection to the Service, because old data could give a Task that is blocked or that another computer has. The agent that has a Task can get its requirements again without one, and the computer queues its report. `sigo task view` shows the agent and computer from the shared work record. A completed report moves the Task to the status with the `review_requested` role. Giving up leaves its status in place.
+A start needs a connection to the Service, because old data could give a Task that is blocked or that another computer has. The agent that has a Task can get its requirements again without one, and the computer queues its report. `sigo task view` shows the agent and computer from the shared work record. A completed report moves the Task to the status with the `review_requested` role, `Accept` to the one with `accepted` and `Request changes` to the one with `changes_requested`. Giving up leaves its status in place.
 
 Use `--assignee` with `task list`, `task create`, or `task edit`. Use `me` for your linked account, `none` for an unassigned Task, or a member's Account ID. For example, `sigo task list --assignee me` lists your Tasks and `sigo task edit PAY-41 --assignee none` unassigns one. Link this Computer with `sigo computer link` before using `me`. Workspace Owners can also use a member's email when the Service is reachable. Guests can view Tasks but cannot be assigned. `task view` shows the Assignee's Account ID or `Unassigned`.
 
@@ -116,7 +140,7 @@ Run `sigo workspace unsent` to read them: every kind of write, in all Workspaces
 
 ### Relations and order
 
-Set the order with `--blocked-by PAY-38` on `task create` and `task edit`, once for each blocker, and take one away with `--remove-blocked-by PAY-38`. `--related-to` and `--remove-related-to` do the same for Tasks that are worth reading together. `--duplicate-of PAY-12` marks a repeat, which moves it to the status for duplicates, and `--duplicate-of none` takes that back. `task view` lists the relations of a Task and says `Waiting on PAY-38` while one holds it. The rule is in [ADR-0132](./adr/0132-sigo-is-built-with-sigo-tasks.md): a blocker lets go once it is accepted or canceled, and one under the same top-level Task already once it is delivered. `task edit` sends relations before the other fields. When the Service refuses the fields after that, the error says that the relations are saved.
+Set the order with `--blocked-by PAY-38` on `task create` and `task edit`, once for each blocker, and take one away with `--remove-blocked-by PAY-38`. `--related-to` and `--remove-related-to` do the same for Tasks that are worth reading together. `--duplicate-of PAY-12` marks a repeat, which moves it to the status for duplicates, and `--duplicate-of none` takes that back. `task view` lists the relations of a Task and says `Waiting on PAY-38` while one holds it. The rule is in [ADR-0132](./adr/0132-sigo-is-built-with-sigo-tasks.md): a blocker lets go once it is accepted or canceled, and one under the same top-level Task already once it is delivered, until somebody asks for changes to it. `task edit` sends relations before the other fields. When the Service refuses the fields after that, the error says that the relations are saved.
 
 `sigo task next PAY-40` shows which open Sub-tasks of a Task can start now, the first one first, what each waiting one waits on, and who works on the others. In JSON these are `ready`, `waiting`, `working`, and `other` for those whose status is not the one of new work. A Task is ready when it has the status with the `new_task` role, nobody works on it and nothing holds it.
 

@@ -37,7 +37,7 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **Everywhere else a blocker has to be accepted or canceled.** There the result reaches the base branch by its own review.
 - **`Request changes` on a blocker holds what has not started.** Work that has started goes on, and its Task and its revision say that SIGO-8 is being changed.
 - **The rule is one pure function,** in `contexts/tasks` and in Rust, checked by one shared fixture. The Service applies it in the transaction that starts work, so an old replica cannot start a Task too early (P4). Clients and the CLI use it to show what is ready.
-- **Until revisions are on the Workspace (part 3), a Task counts as delivered while it has the status for review requests.** A status that also means started work or requested changes does not count. One function says so, and part 3 replaces it.
+- **The newest revision decides, and the status does not.** A Task without any revision counts as delivered while a person put it in the status for review requests, unless that status also means started work or requested changes. So a Task that people work on by hand, and one that came from Multica in review, lets go inside its top-level Task and holds outside of it until it is closed.
 - **Every start is checked,** also when the Task was worked on before. Work that runs is never stopped.
 - **There is no way to start anyway.** A person who disagrees removes the relation, and the Activity shows who did.
 - **A relation between a Task and one of its own ancestors is refused,** because the tree already says that one is part of the other. A move that would bring that about is refused too. A blocker of a parent does not hold its Sub-tasks.
@@ -68,6 +68,19 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **After `Request changes` the next `sigo task start` gives the agent the feedback** with the requirements, and its report is the next revision.
 - **Accepting is a person's.** The CLI has no command for it, and `sigo task done` from an agent is refused while a review is open. This stops mistakes and is no trust boundary ([ADR-0063](./0063-sigo-cli.md)).
 
+Decided while it was built:
+
+- **One work makes at most one revision, and the revision has the ID of the work.** A repeat finds it also after the Service has forgotten the mutation (P2, P4).
+- **The reviewer is derived and never stored:** whoever has the Task while it is open and its newest revision has no decision. The question follows a new Assignee, and nobody is asked while the Task is unassigned. Only that person decides. Anybody else presses `Review it myself`, which assigns the Task to them (P2).
+- **A change of the status by hand decides nothing.** Closing the Task asks nobody any more, and opening it again asks again, so `Undo` needs no rule of its own. A closed Task takes no decision (P2).
+- **A finding keeps the words of the item that the agent was given.** When the checklist is edited later, the page says so and shows what the agent answered (P2).
+- **New work may start while a review is open.** The review stays, and `Accept` ends that work. The next report comes before the older revision, and a decision about a revision that is no longer the newest is refused with its number. The text of `Request changes` goes back to its field (P1).
+- **What leaves the computer is a type without a field for anything else** (P4). It has the summary, findings, checks, pull request and files of the agent, with report tokens taken out, and from Sigo the branch, the commit, whether something is uncommitted, and the paths and line counts of up to 200 changed files with the totals. It never has a folder, a path outside of the repository, a command, its output, the text of a change, the commits of Sigo's own snapshots, what was left out, or why something could not be read. The computer keeps a copy of what it published.
+- **Files are uploaded before the report that names them,** each under an ID that was chosen when the report was made. A repeat after a lost answer or a restart changes nothing (P4).
+- **A report that the Service refuses is kept,** with the reason, in `sigo workspace unsent`. One that has no valid sign-in waits for it (P1).
+- **A waiting review is the third reason of [ADR-0125](./0125-what-waits-for-a-person-reaches-the-phone.md).** Reading does not settle it. The account Inbox has it in a field of its own, because installed apps refuse a reason that they do not know (P4).
+- **`tasks.endWork` with `completed` stays for computers before contract version 8.** It moves the status and makes no revision, because there is nothing to show.
+
 ### The CLI (P3)
 
 - `sigo task next <parent>` lists the Sub-tasks that can start and what each other one waits for. It is the only command that explains order.
@@ -94,16 +107,16 @@ ADR-0115 let work start only when every blocker is accepted. In our own data 659
 - **Everything above ships first, then Multica is left in one step.** Nothing is written to both, no part of the old tooling stays, and there is no way back to plan for. A fault after it is fixed in Sigo.
 - **The step:** stop writing to Multica, bring over what changed since the import, turn blockers into relations, delete the labels above with the `Stage` group, and merge the change to the repository.
 - **Blockers come from the `## Blocked by` text.** A Task of a later stage that names no blocker from an earlier one gets the Tasks of the stage before it. A dry run on the export gave 1,771 references, 156 added relations and no cycle. The 56 references to numbers that do not exist, and one to the Task's own ancestor, are dropped and listed. The text stays as it was written, and nothing reads it again.
-- **Tasks in review stay in review without a revision.** Sigo does not invent evidence. A person can close them together.
+- **Tasks in review stay in review without a revision.** Sigo does not invent evidence. They let go what they block inside their top-level Task and hold the rest, and nobody is asked to review them. A person can close them together.
 
 ## Order
 
 1. `Blocked by` with `Duplicate of`, the rule above, and the CLI for reading and writing it.
 2. Attempts outside of a terminal.
-3. Delivery revisions and review on the Workspace, with the checked report.
+3. Delivery revisions and review on the Workspace, with the checked report. Built.
 4. Skills, documents and harness, then the cutover.
 
-Parts 1 and 3 each raise the sync contract once ([ADR-0090](./0090-versioned-workspace-sync-contract.md)). Boards come before their Web pages. Desktop shows the Workspace pages of Web, so no native page is added.
+Parts 1 and 3 raise the sync contract together, to version 8, because neither was released before the other ([ADR-0090](./0090-versioned-workspace-sync-contract.md)). Boards come before their Web pages. Desktop shows the Workspace pages of Web, so no native page is added.
 
 ## Considered options
 
@@ -119,4 +132,5 @@ Parts 1 and 3 each raise the sync contract once ([ADR-0090](./0090-versioned-wor
 - The tooling that builds Sigo needs a released Sigo that works. Nothing in the repository requires a Task, so a fix for a broken release goes through a branch and a pull request alone.
 - Multica stays in use until part 4.
 - `GLOSSARY.md` has the terms, marked where they are not implemented.
+- A backup counts the files of a revision with those of descriptions and comments. A rebuild has to know `task_deliveries` and keep the references of the kind `task_delivery`.
 - **Design Decisions to revise with their boards:** [0065](../design/decisions/0065-task-first-class.md) (an agent outside of a terminal), [0067](../design/decisions/0067-delivery-and-review.md) (findings of a person's agent) and [0072](../design/decisions/0072-task-properties-relations-subtasks.md) (when a blocker lets go).
