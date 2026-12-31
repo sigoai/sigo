@@ -24,6 +24,15 @@ import {
 } from "./task-bulk.ts";
 import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "./task-context.ts";
 import {
+  DECIDE_TASK_DELIVERY_MUTATION,
+  DELIVER_TASK_MUTATION,
+  TASK_DELIVERIES_COLLECTION,
+  decideTaskDeliveryInputSchema,
+  deliverTaskInputSchema,
+  taskDeliveryResultSchema,
+  taskDeliveryRowSchema,
+} from "./task-deliveries.ts";
+import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
   taskBatchUpdateResultSchema,
@@ -163,10 +172,16 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
     [TASK_RELATIONS_COLLECTION]: taskRelationRowSchema,
+    [TASK_DELIVERIES_COLLECTION]: taskDeliveryRowSchema,
   },
   mutations: {
     [START_TASK_WORK_MUTATION]: { input: startTaskWorkInputSchema, result: taskWorkResultSchema },
     [END_TASK_WORK_MUTATION]: { input: endTaskWorkInputSchema, result: taskWorkResultSchema },
+    [DELIVER_TASK_MUTATION]: { input: deliverTaskInputSchema, result: taskDeliveryResultSchema },
+    [DECIDE_TASK_DELIVERY_MUTATION]: {
+      input: decideTaskDeliveryInputSchema,
+      result: taskDeliveryResultSchema,
+    },
     [CREATE_TASK_MUTATION]: {
       input: createTaskInputSchema,
       attribution,

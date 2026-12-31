@@ -7,6 +7,7 @@ import {
   type WorkspaceAttachmentRouteMatch,
 } from "@sigo/collab/schema";
 import { queueLateWorkspacePurge, readWorkspaceRosterSnapshot } from "@sigo/workspaces/server";
+import { z } from "zod";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
@@ -85,6 +86,17 @@ function readAttachmentUpload(request: Request): AttachmentUpload {
   };
 }
 
+/** Whether what is stored came from an earlier try of the same upload. */
+async function isSameUpload(
+  bucket: R2Bucket,
+  key: string,
+  byteLength: number,
+  accountId: string,
+): Promise<boolean> {
+  const stored = await bucket.head(key);
+  return stored?.size === byteLength && stored.customMetadata?.["uploadedBy"] === accountId;
+}
+
 function attachmentHeaders(object: R2ObjectBody): Headers {
   const stored = object.httpMetadata?.contentType ?? "";
   const headers = new Headers({
@@ -142,7 +154,14 @@ export async function handleWorkspaceAttachmentApi(
   }
 
   return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) => {
-    if (route.mode === "upload" && request.method === "POST") {
+    // `PUT` names the attachment itself, so an upload whose answer was lost can be sent again.
+    const chosenId =
+      route.mode === "get" &&
+      request.method === "PUT" &&
+      z.uuid().safeParse(route.attachmentId).success
+        ? route.attachmentId
+        : undefined;
+    if (chosenId !== undefined || (route.mode === "upload" && request.method === "POST")) {
       const upload = readAttachmentUpload(request);
       if ("error" in upload) {
         const { status, error, message } = upload;
@@ -153,7 +172,7 @@ export async function handleWorkspaceAttachmentApi(
       }
 
       const filename = sanitizeAttachmentFilename(request.headers.get("X-Filename") ?? "");
-      const attachmentId = crypto.randomUUID();
+      const attachmentId = chosenId ?? crypto.randomUUID();
       const r2Key = workspaceAttachmentR2Key(route.workspaceId, attachmentId);
       let failure: Response | undefined;
       await workspaceStore
@@ -164,7 +183,16 @@ export async function handleWorkspaceAttachmentApi(
             httpMetadata: { contentType: upload.contentType },
             customMetadata: { filename, uploadedBy: accountId },
           });
-          if (!stored) throw new Error("Workspace attachment collision");
+          if (!stored && !(await isSameUpload(cloudStorage, r2Key, upload.byteLength, accountId))) {
+            failure = cors.apply(
+              request,
+              Response.json(
+                { error: "attachment_exists", message: "Another file has this ID already." },
+                { status: 409 },
+              ),
+            );
+            return;
+          }
           if (await queueLateWorkspacePurge(db, route.workspaceId)) {
             await cloudStorage.delete(r2Key);
             failure = cors.apply(

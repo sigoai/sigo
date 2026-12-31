@@ -19,6 +19,9 @@ import {
   CREATE_TASK_MUTATION,
   START_TASK_WORK_MUTATION,
   END_TASK_WORK_MUTATION,
+  DECIDE_TASK_DELIVERY_MUTATION,
+  DELIVER_TASK_MUTATION,
+  TASK_DELIVERIES_COLLECTION,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
@@ -82,6 +85,8 @@ import {
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { commentMutationsForSubjects, readTaskCommentCollections } from "./task-comment-module.ts";
+import { handleDecideTaskDelivery, handleDeliverTask } from "./task-deliveries.ts";
+import { readTaskDeliveries } from "./task-delivery-records.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -135,6 +140,7 @@ import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
   readStoredTask,
+  taskDeliverySql,
   toTaskRow,
 } from "./task-store-schema.ts";
 import { handleUpdateTask } from "./task-store-update.ts";
@@ -190,6 +196,8 @@ export function createTasksWorkspaceModule({
       Object.entries({
         [START_TASK_WORK_MUTATION]: handleStartWork,
         [END_TASK_WORK_MUTATION]: handleEndWork,
+        [DELIVER_TASK_MUTATION]: handleDeliverTask,
+        [DECIDE_TASK_DELIVERY_MUTATION]: handleDecideTaskDelivery,
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
         [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
@@ -287,7 +295,7 @@ export function createTasksWorkspaceModule({
            UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
-         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, t.due_date,
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, ${taskDeliverySql("t.id")}, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
@@ -327,7 +335,11 @@ export function createTasksWorkspaceModule({
         },
       ];
     },
-    readDeferredSnapshot: readTaskCommentCollections,
+    // Which Tasks wait for a review is in their rows; what was delivered is read on the page of one.
+    readDeferredSnapshot: (tx, workspaceKey, accountId) => [
+      { collection: TASK_DELIVERIES_COLLECTION, items: readTaskDeliveries(tx) },
+      ...readTaskCommentCollections(tx, workspaceKey, accountId),
+    ],
     hooks: {
       onWorkspaceInitialized: async (ctx) => {
         await ctx.runSystemTransaction((txCtx) => {

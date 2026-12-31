@@ -76,12 +76,12 @@ export function useOpenWorkspaceWaiting({
         at,
         since: waiting.since,
       };
-      if (waiting.reason === "assignment" && subject.kind === "task") {
+      if (waiting.reason !== "mention" && subject.kind === "task") {
         return [
           {
             ...shared,
             subject,
-            reason: "assignment" as const,
+            reason: waiting.reason,
             commentId: null,
             excerpt: "" as const,
           },

@@ -24,6 +24,8 @@ export function taskNewsText(
       return news.excerpt ? `${who}: ${news.excerpt}` : `${who} commented`;
     case "status":
       return statusName ? `${who} moved it to ${statusName}` : `${who} changed the status`;
+    case "review":
+      return `${news.via ?? name} delivered a result for your review`;
     case "owner":
       return `${who} gave it to you`;
   }

@@ -6,6 +6,7 @@ import { z } from "zod";
 import {
   formatWaitingOn,
   selectOpenBlockers,
+  taskDeliverySummarySchema,
   taskRelationSchema,
   taskStatusRowSchema,
 } from "./contract.ts";
@@ -22,6 +23,7 @@ const fixture = z
             id: z.string(),
             parentTaskId: z.string().nullable(),
             statusId: z.string(),
+            delivery: taskDeliverySummarySchema.optional(),
             deletedAt: z.number().nullable(),
           }),
         ),

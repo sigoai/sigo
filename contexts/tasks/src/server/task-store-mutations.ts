@@ -19,6 +19,7 @@ import {
   type TaskStatusRow,
   type UpdateTaskInput,
 } from "../contract.ts";
+import { askForReview } from "./task-delivery-records.ts";
 import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
 import {
   resolveTaskStatusForTaskWrite,
@@ -42,6 +43,7 @@ import {
   readStatusById,
   readStoredTask,
   parseAssignee,
+  parseDelivery,
   storeAssignee,
   toTaskRow,
   type StoredTaskRow,
@@ -52,6 +54,8 @@ import { taskWriteVia } from "./task-write-attribution.ts";
 
 export interface TaskUpdateWriteOptions extends TaskLabelWriteOptions {
   readonly work?: TaskWork | null;
+  /** Its newest Delivery revision is new or was decided, so the Task changes also in the same status. */
+  readonly isReview?: boolean;
   readonly statusMoves?: TaskStatusMoveNotice[] | undefined;
 }
 
@@ -62,6 +66,18 @@ export function applyTaskUpdate(
 ): TaskRow {
   ensureStatusesPresent(ctx.tx, ctx.now);
   return writeTask(ctx, input, options);
+}
+
+/** `sigo task done` from an agent. This stops a mistake and is no trust boundary (ADR-0063). */
+function assertNoOpenReview(ctx: WorkspaceMutationContext, task: StoredTaskRow): void {
+  const delivery = parseDelivery(task.delivery_json);
+  if (taskWriteVia(ctx) === null || delivery?.state !== "open") return;
+  const { revision } = delivery;
+  throw new WorkspaceStoreError(
+    "CONFLICT",
+    `r${String(revision)} of this Task waits for a review. A person accepts it on the page of the Task.`,
+    { reason: "review_open", revision },
+  );
 }
 
 type TaskUpdater = (input: UpdateTaskInput, options?: TaskUpdateWriteOptions) => TaskRow;
@@ -84,6 +100,7 @@ function writeTask(
 ): TaskRow {
   const hasField =
     options?.work !== undefined ||
+    options?.isReview ||
     options?.batch !== undefined ||
     input.descriptionMarkdown !== undefined ||
     input.title !== undefined ||
@@ -147,6 +164,9 @@ function writeTask(
   if (input.assignee !== undefined) {
     assertValidAssignee(ctx, input.assignee);
   }
+  if (nextStatusRow?.category === "completed" && !options?.isReview) {
+    assertNoOpenReview(ctx, existing);
+  }
   // Per-field LWW: only fields explicitly present in the patch overwrite existing columns.
   const nextTitle = input.title ?? existing.title;
   const nextStatusId =
@@ -190,7 +210,7 @@ function writeTask(
       kind: "status_changed",
       fromValue: existing.status_id,
       toValue: nextStatusId,
-      note: acceptedManually ? MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE : null,
+      note: acceptedManually && !options?.isReview ? MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE : null,
     });
   }
   if (nextPriority !== existing.priority) {
@@ -245,6 +265,7 @@ function writeTask(
     events.length === 0 &&
     changedLabelIds === null &&
     options?.work === undefined &&
+    !options?.isReview &&
     descriptionMarkdown === existing.description_markdown
   ) {
     return taskBeforeUpdate;
@@ -341,6 +362,8 @@ function writeTask(
     },
     taskWriteVia(ctx),
   );
+  // The review follows the Task: to its new Assignee, and away from it while it is closed.
+  if (ownerChanged || nextStatusId !== existing.status_id) askForReview(ctx, updated);
   if (nextProjectId !== previousProjectId) {
     emitTaskDescendants(ctx, task.id, nextProjectId);
   }

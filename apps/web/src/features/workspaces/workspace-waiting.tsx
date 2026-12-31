@@ -1,6 +1,11 @@
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import type { WorkspaceInboxWaitingItem, WorkspaceInboxOutput } from "@sigo/workspaces/contract";
+import {
+  readWorkspaceInboxWaiting,
+  workspaceInboxWaitingFields,
+  type WorkspaceInboxWaitingItem,
+  type WorkspaceInboxOutput,
+} from "@sigo/workspaces/contract";
 import { EMPTY_WORKSPACE_INBOX, workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -17,7 +22,6 @@ import {
 } from "../tasks/index.ts";
 import { WaitingCard } from "./waiting-card.tsx";
 import { useAccountWorkspaceInbox } from "./workspace-inbox-items.tsx";
-import { waitingGroups } from "./workspace-inbox-rows.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import { taskLink, documentLink } from "./workspaces-links.ts";
 
@@ -89,13 +93,13 @@ function useInboxFollowsReplica(
       workspacesQueryKeys.inbox(origin),
       (inbox = EMPTY_WORKSPACE_INBOX) => {
         const workspace = here[0]?.workspace;
-        const groups = waitingGroups(inbox);
+        const groups = readWorkspaceInboxWaiting(inbox);
         return {
           ...inbox,
-          waiting: [
+          ...workspaceInboxWaitingFields([
             ...groups.filter(({ workspace }) => workspace.id !== workspaceId),
             ...(workspace ? [{ workspace, total: here.length, items: here.slice(0, 50) }] : []),
-          ],
+          ]),
         };
       },
     );

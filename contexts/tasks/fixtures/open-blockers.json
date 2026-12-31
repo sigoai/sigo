@@ -940,6 +940,383 @@
       "waiting": {
         "a": ["b"]
       }
+    },
+    {
+      "name": "a revision that waits for review is delivered, whatever the status",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_in_review",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "open"
+          }
+        },
+        {
+          "id": "c",
+          "parentTaskId": "root",
+          "statusId": "status_in_progress",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 2,
+            "state": "open"
+          }
+        },
+        {
+          "id": "d",
+          "parentTaskId": "root",
+          "statusId": "status_backlog",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "open"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "c"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "d"
+        }
+      ],
+      "waiting": {}
+    },
+    {
+      "name": "an accepted revision stays delivered when its Task is open again",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_in_progress",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "accepted"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        }
+      ],
+      "waiting": {}
+    },
+    {
+      "name": "requested changes on a revision hold, whatever the status",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_changes_requested",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "changes_requested"
+          }
+        },
+        {
+          "id": "c",
+          "parentTaskId": "root",
+          "statusId": "status_in_progress",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "changes_requested"
+          }
+        },
+        {
+          "id": "d",
+          "parentTaskId": "root",
+          "statusId": "status_in_review",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 2,
+            "state": "changes_requested"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "c"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "d"
+        }
+      ],
+      "waiting": {
+        "a": ["b", "c", "d"]
+      }
+    },
+    {
+      "name": "a revision does not let go outside of one top-level Task until its Task is accepted",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "a",
+          "parentTaskId": null,
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": null,
+          "statusId": "status_in_review",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "open"
+          }
+        },
+        {
+          "id": "c",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "accepted"
+          }
+        },
+        {
+          "id": "d",
+          "parentTaskId": null,
+          "statusId": "status_accepted",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "accepted"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "c"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "d"
+        }
+      ],
+      "waiting": {
+        "a": ["b", "c"]
+      }
+    },
+    {
+      "name": "a Task closed by hand lets go also when changes were asked for",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_accepted",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "changes_requested"
+          }
+        },
+        {
+          "id": "c",
+          "parentTaskId": "root",
+          "statusId": "status_canceled",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "open"
+          }
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "c"
+        }
+      ],
+      "waiting": {}
+    },
+    {
+      "name": "a Task in review without a revision was put there by a person and lets go inside only",
+      "statuses": "default",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_in_review",
+          "deletedAt": null
+        },
+        {
+          "id": "other",
+          "parentTaskId": null,
+          "statusId": "status_in_review",
+          "deletedAt": null
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "other"
+        }
+      ],
+      "waiting": {
+        "a": ["other"]
+      }
+    },
+    {
+      "name": "a revision says it where the review status is ambiguous",
+      "statuses": "reviewSharesWork",
+      "tasks": [
+        {
+          "id": "root",
+          "parentTaskId": null,
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        },
+        {
+          "id": "a",
+          "parentTaskId": "root",
+          "statusId": "status_planned",
+          "deletedAt": null
+        },
+        {
+          "id": "b",
+          "parentTaskId": "root",
+          "statusId": "status_in_progress",
+          "deletedAt": null,
+          "delivery": {
+            "revision": 1,
+            "state": "open"
+          }
+        },
+        {
+          "id": "c",
+          "parentTaskId": "root",
+          "statusId": "status_in_progress",
+          "deletedAt": null
+        }
+      ],
+      "relations": [
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "b"
+        },
+        {
+          "kind": "blocked_by",
+          "taskId": "a",
+          "relatedTaskId": "c"
+        }
+      ],
+      "waiting": {
+        "a": ["c"]
+      }
     }
   ]
 }

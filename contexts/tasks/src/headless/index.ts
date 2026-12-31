@@ -15,6 +15,8 @@ import {
 import { useMemo } from "react";
 
 import {
+  createTaskDeliveries,
+  type TaskDeliveriesState,
   taskRelationsCollectionDescriptor,
   taskStatusesCollectionDescriptor,
   taskViewsCollectionDescriptor,
@@ -109,6 +111,15 @@ export function useWorkspaceTaskStatuses(
 export function useTaskDiscussion(session: WorkspaceSyncSession, taskId: string): DiscussionState {
   const discussion = useMemo(() => createDiscussion(session, taskId), [session, taskId]);
   return useStore(discussion, (state) => state);
+}
+
+/** What was delivered on one Task, the newest revision first. It is open for as long as this is used. */
+export function useTaskDeliveries(
+  session: WorkspaceSyncSession,
+  taskId: string,
+): TaskDeliveriesState {
+  const deliveries = useMemo(() => createTaskDeliveries(session, taskId), [session, taskId]);
+  return useStore(deliveries, (state) => state);
 }
 
 /** Who follows one Task. It is open for as long as this is used. */

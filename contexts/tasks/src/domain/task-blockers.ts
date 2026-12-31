@@ -1,4 +1,5 @@
 import { findTaskStatusByRole, resolveTaskStatus, type TaskStatusRow } from "./statuses.ts";
+import type { TaskDeliverySummary } from "./task-delivery.ts";
 import type { TaskRelation } from "./task-relations.ts";
 
 // When a blocker lets go (ADR-0132). `contexts/tasks/fixtures/open-blockers.json` holds the cases
@@ -9,27 +10,32 @@ export interface BlockerTask {
   readonly id: string;
   readonly parentTaskId: string | null;
   readonly statusId: string;
+  /** The newest Delivery revision, when an agent delivered one. */
+  readonly delivery?: TaskDeliverySummary | undefined;
 }
 
 type TaskDelivery = "open" | "delivered" | "closed";
 
 /**
- * How far the result of a Task is. Delivery revisions are not on the Workspace yet, so the status
- * for review requests stands for a delivered one: this function is the only place that says so, and
- * the revision replaces it (ADR-0132, part 3).
+ * How far the result of a Task is. A Delivery revision says it, whatever status the Task has: it is
+ * delivered while its newest one waits for review or was accepted, and not once changes were asked for.
+ *
+ * A Task without any revision was not delivered by an agent. A person can still have done it, and says
+ * so with the status for review requests. That holds too for what was imported in review. When the same
+ * status also means started work or requested changes, it says nothing about a result.
  */
 function taskDeliveryReader(
   statuses: readonly TaskStatusRow[],
-): (statusId: string) => TaskDelivery {
+): (task: BlockerTask) => TaskDelivery {
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const review = findTaskStatusByRole(statuses, "review_requested")?.id;
-  // A status that also means started work or requested changes does not say that anything is delivered.
   const ambiguous =
     review === findTaskStatusByRole(statuses, "work_started")?.id ||
     review === findTaskStatusByRole(statuses, "changes_requested")?.id;
-  return (statusId) => {
+  return ({ statusId, delivery }) => {
     const status = resolveTaskStatus(statusId, statusById);
     if (status?.category === "completed" || status?.category === "canceled") return "closed";
+    if (delivery) return delivery.state === "changes_requested" ? "open" : "delivered";
     return status !== undefined && status.id === review && !ambiguous ? "delivered" : "open";
   };
 }
@@ -60,7 +66,7 @@ export function createBlockerRule(
     blockerIds.filter((blockerId) => {
       const blocker = findTask(blockerId);
       if (!blocker) return false;
-      const delivery = deliveryOf(blocker.statusId);
+      const delivery = deliveryOf(blocker);
       if (delivery === "closed") return false;
       return delivery === "open" || topLevelId(taskId) !== topLevelId(blockerId);
     });
@@ -88,7 +94,7 @@ export function selectOpenBlockers<T extends BlockerTask & { readonly deletedAt:
   const openBlockers = createBlockerRule(statuses, (id) => live.get(id));
   for (const [taskId, blockerIds] of blockersByTask) {
     const task = live.get(taskId);
-    if (!task || deliveryOf(task.statusId) === "closed") continue;
+    if (!task || deliveryOf(task) === "closed") continue;
     const open = openBlockers(taskId, blockerIds).flatMap((id) => live.get(id) ?? []);
     if (open.length > 0) waiting.set(taskId, open);
   }

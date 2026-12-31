@@ -17,7 +17,7 @@ import {
   type TaskRelationRow,
 } from "../contract.ts";
 import { readTaskStatuses } from "./task-status-records.ts";
-import { readStoredTask, type StoredTaskRow } from "./task-store-schema.ts";
+import { parseDelivery, readStoredTask, type StoredTaskRow } from "./task-store-schema.ts";
 
 // Stored Task relations and the rules that a write checks in its own transaction (ADR-0132).
 
@@ -219,7 +219,12 @@ export function readOpenBlockers(tx: SqliteExecutor, taskId: string): StoredTask
   const openBlockers = createBlockerRule(readTaskStatuses(tx), (id) => {
     const task = readLive(id);
     return task
-      ? { id: task.id, parentTaskId: task.parent_task_id, statusId: task.status_id }
+      ? {
+          id: task.id,
+          parentTaskId: task.parent_task_id,
+          statusId: task.status_id,
+          delivery: parseDelivery(task.delivery_json),
+        }
       : undefined;
   });
   return openBlockers(taskId, blockerIds).flatMap((id) => readLive(id) ?? []);

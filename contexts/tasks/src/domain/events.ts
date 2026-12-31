@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { formatRelationChanges, taskRelationsEventPayloadSchema } from "./task-relation-events.ts";
+import { formatReviewDecision, reviewDecidedPayloadSchema } from "./task-review-events.ts";
 import { taskWorkSchema, taskWorkOutcomeSchema } from "./task-work.ts";
 import { taskWriteReasonSchema, taskWriteViaSchema } from "./task-write-attribution.ts";
 
@@ -24,6 +25,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   parent_task_changed: "parent_task_changed";
   sub_tasks_added: "sub_tasks_added";
   relations_changed: "relations_changed";
+  review_decided: "review_decided";
   mentioned: "mentioned";
   mentioned_in_document: "mentioned_in_document";
   deleted: "deleted";
@@ -43,6 +45,7 @@ export const taskEventKindSchema: z.ZodEnum<{
   "parent_task_changed",
   "sub_tasks_added",
   "relations_changed",
+  "review_decided",
   "mentioned",
   "mentioned_in_document",
   "deleted",
@@ -98,7 +101,13 @@ const taskLabelEventPayloadSchema: z.ZodObject<{
 const taskWorkEventPayloadSchema: z.ZodObject<{
   work: typeof taskWorkSchema;
   outcome: z.ZodOptional<typeof taskWorkOutcomeSchema>;
-}> = z.object({ work: taskWorkSchema, outcome: taskWorkOutcomeSchema.optional() });
+  revision: z.ZodOptional<z.ZodNumber>;
+}> = z.object({
+  work: taskWorkSchema,
+  outcome: taskWorkOutcomeSchema.optional(),
+  /** The Delivery revision that the work ended with. */
+  revision: z.number().int().positive().optional(),
+});
 type MentionFields = { title: z.ZodString; threadId: z.ZodString; commentId: z.ZodString };
 const taskMentionedPayloadSchema: z.ZodObject<{
   mentionedIn: z.ZodUnion<
@@ -132,6 +141,7 @@ export const taskEventPayloadSchema: z.ZodUnion<
     typeof taskLabelEventPayloadSchema,
     typeof taskRelationsEventPayloadSchema,
     typeof taskWorkEventPayloadSchema,
+    typeof reviewDecidedPayloadSchema,
     typeof taskMentionedPayloadSchema,
   ]
 > = z.union([
@@ -140,6 +150,7 @@ export const taskEventPayloadSchema: z.ZodUnion<
   taskLabelEventPayloadSchema,
   taskRelationsEventPayloadSchema,
   taskWorkEventPayloadSchema,
+  reviewDecidedPayloadSchema,
   taskMentionedPayloadSchema,
 ]);
 export type TaskEventPayload = z.infer<typeof taskEventPayloadSchema>;
@@ -186,6 +197,7 @@ export const taskEventSchema: typeof taskEventFields = taskEventFields.refine(
           ? "taskId" in payload.mentionedIn
           : "documentId" in payload.mentionedIn)
       );
+    if (kind === "review_decided") return payload !== undefined && "decision" in payload;
     if (kind !== "work_started" && kind !== "work_ended") return true;
     return (
       payload !== undefined &&
@@ -249,7 +261,9 @@ export function formatTaskWorkEvent(
     if (reason) return { agentName, action: `ended on ${environmentName} because ${reason}` };
   }
   const action = {
-    completed: `finished on ${environmentName}`,
+    completed: payload.revision
+      ? `delivered r${String(payload.revision)} on ${environmentName}`
+      : `finished on ${environmentName}`,
     abandoned: `could not finish on ${environmentName}`,
     // Its terminal closed, or another agent took the Task over.
     lost: `ended on ${environmentName} without a report`,
@@ -291,6 +305,8 @@ export function formatTaskEventSummary(
       const work = formatTaskWorkEvent(event);
       return work ? `${work.agentName} ${work.action}` : `${actor} ${UNKNOWN_TASK_EVENT_ACTION}`;
     }
+    case "review_decided":
+      return `${actor} ${formatReviewDecision(event.payload && "decision" in event.payload ? event.payload : undefined)}`;
     case "assigned":
       return `${actor} assigned it to ${event.nextAssigneeName ?? memberLabel(event.toValue)}`;
     case "unassigned":

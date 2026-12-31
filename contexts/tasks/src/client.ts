@@ -7,6 +7,7 @@ export {
   tasksCollectionDescriptor,
   taskViewsCollectionDescriptor,
   taskRelationsCollectionDescriptor,
+  taskDeliveriesCollectionDescriptor,
 } from "./client/task-collections.ts";
 export { discussionOfLinkedTask } from "./client/task-discussion.ts";
 export {
@@ -29,6 +30,15 @@ export {
   type UpdateTaskOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "./client/task-mutations.ts";
+export {
+  createTaskDeliveries,
+  type TaskDeliveries,
+  type TaskDeliveriesState,
+} from "./client/task-deliveries.ts";
+export {
+  decideTaskDeliveryOptimistically,
+  type TaskReviewAnswer,
+} from "./client/task-delivery-mutations.ts";
 export { endTaskWorkOptimistically } from "./client/task-work-mutations.ts";
 export {
   moveManualTaskOrderOptimistically,

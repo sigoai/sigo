@@ -6,9 +6,11 @@ import {
   subjectUpdatesCollectionDescriptor,
 } from "@sigo/comments/client";
 import {
+  definePartitionedWorkspaceCollection,
   defineWorkspaceCollection,
   type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncCollectionEntry,
+  type WorkspaceSyncPartitionedCollectionDescriptor,
 } from "@sigo/workspaces/client";
 
 import {
@@ -20,6 +22,10 @@ import {
   type TaskLabelRow,
   taskCompletionSchema,
   taskRowSchema,
+  TASK_DELIVERIES_COLLECTION,
+  taskDeliveryRowSchema,
+  taskDeliverySummarySchema,
+  type TaskDeliveryRow,
   taskWorkSchema,
   taskAssigneeSchema,
   taskStatusRowSchema,
@@ -105,6 +111,8 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   const labelIds = Object.hasOwn(raw, "labelIds") ? raw.labelIds : [];
 
   const parsedWork = raw.work === undefined ? undefined : taskWorkSchema.safeParse(raw.work);
+  const parsedDelivery =
+    raw.delivery === undefined ? undefined : taskDeliverySummarySchema.safeParse(raw.delivery);
   const parsedAssignee = taskAssigneeSchema.safeParse(assignee);
   if (
     typeof id !== "string" ||
@@ -116,6 +124,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     statusId.length === 0 ||
     !isValidTaskPriority(priority) ||
     parsedWork?.success === false ||
+    parsedDelivery?.success === false ||
     !parsedAssignee.success ||
     !(dueDate === null || (typeof dueDate === "string" && dueDate.length === 10)) ||
     typeof descriptionMarkdown !== "string" ||
@@ -146,6 +155,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     priority,
     assignee: parsedAssignee.data,
     ...(parsedWork && { work: parsedWork.data }),
+    ...(parsedDelivery && { delivery: parsedDelivery.data }),
     dueDate,
     descriptionMarkdown,
     descriptionSource,
@@ -212,6 +222,15 @@ export const taskRelationsCollectionDescriptor: WorkspaceSyncCollectionDescripto
     getKey: (relation) => relation.id,
   });
 
+/** What was delivered on a Task is read with its discussion, and only while its page is open. */
+export const taskDeliveriesCollectionDescriptor: WorkspaceSyncPartitionedCollectionDescriptor<TaskDeliveryRow> =
+  definePartitionedWorkspaceCollection({
+    name: TASK_DELIVERIES_COLLECTION,
+    schema: taskDeliveryRowSchema,
+    getKey: (delivery) => delivery.id,
+    partitionOf: (delivery) => delivery.taskId,
+  });
+
 /** Convenience list of all sync collections owned by `@sigo/tasks` for `openWorkspaceSyncSession`. */
 export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskStatusesCollectionDescriptor,
@@ -221,6 +240,7 @@ export const TASK_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   taskLabelGroupsCollectionDescriptor,
   taskViewsCollectionDescriptor,
   taskRelationsCollectionDescriptor,
+  taskDeliveriesCollectionDescriptor,
   subjectUpdatesCollectionDescriptor,
   commentThreadsCollectionDescriptor,
   commentsCollectionDescriptor,
