@@ -31,6 +31,7 @@ export type { EmptyArtShape } from "./EmptyArt.tsx";
 export { timeAgo } from "./time-ago.ts";
 export { FoldTail, foldTailLabel } from "./FoldTail.tsx";
 export { glassClass, glassStyle } from "./Glass.ts";
+export { KeyCaps, keysOf } from "./KeyCaps.tsx";
 export type { FoldTailProps } from "./FoldTail.tsx";
 export { Icon } from "./Icon.tsx";
 export type { IconProps, IconSize, IconTone } from "./Icon.tsx";

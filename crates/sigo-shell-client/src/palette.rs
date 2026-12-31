@@ -33,9 +33,10 @@ const SEARCH_ALL: &str = "search-all";
 
 mod model;
 pub use model::{
-    PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
-    PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteScope, PaletteScopeChip, PaletteTargetId, PaletteTextSpan,
+    PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
+    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
+    PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
+    PaletteTextSpan,
 };
 #[derive(Debug, Clone)]
 struct Candidate {
@@ -46,27 +47,6 @@ struct Candidate {
     is_needs_you: bool,
     is_web_section: bool,
     web_section_label: Option<&'static str>,
-}
-
-/// Deterministic 1..=4 tile tone from an item key.
-#[must_use]
-#[expect(clippy::cast_possible_truncation, reason = "hash % 4 + 1 is in 1..=4")]
-pub fn tile_tone_for_key(key: &str) -> u8 {
-    let mut hash: u32 = 2_166_136_261;
-    for byte in key.as_bytes() {
-        hash ^= u32::from(*byte);
-        hash = hash.wrapping_mul(16_777_619);
-    }
-    ((hash % 4) + 1) as u8
-}
-
-/// First uppercase ASCII/Unicode character for a 22x22 letter tile.
-#[must_use]
-pub fn tile_initial(name: &str) -> String {
-    name.trim()
-        .chars()
-        .find(|ch| ch.is_alphanumeric())
-        .map_or_else(|| String::from("S"), |ch| ch.to_uppercase().to_string())
 }
 
 /// Projects the Command palette groups, rows, highlight spans, scope chips, and footer hints
@@ -208,8 +188,7 @@ pub fn query_palette(
                 .find(|r| Some(&r.id) == default_selected_id.as_ref())
         });
 
-    let (hints_left, hints_right) =
-        compute_hints(request, top_scope, active_row, !flat_rows.is_empty());
+    let hints = compute_hints(request, top_scope, active_row);
 
     PaletteQueryResult {
         placeholder,
@@ -217,8 +196,7 @@ pub fn query_palette(
         chips,
         groups,
         default_selected_id,
-        hints_left,
-        hints_right,
+        hints,
     }
 }
 
@@ -358,6 +336,8 @@ mod tests {
                 status: String::from("In progress"),
                 unread: true,
                 route: String::from("/?bot=bot-rev&env=env-mac"),
+                avatar_seed: 7,
+                avatar_tone: 3,
                 last_message_preview: String::from("Two tests still fail in checkout"),
             }],
             workspaces: vec![PaletteWorkspaceItem {
@@ -429,7 +409,45 @@ mod tests {
             Some("attention")
         );
         assert_eq!(res.groups[2].rows[0].full_title, "berth");
-        assert_eq!(res.hints_right, vec!["esc Close"]);
+        assert_eq!(hints(&res), ["Open Space ↵", "Actions ⌘K"]);
+    }
+
+    /// Each hint as its words and its keys.
+    fn hints(res: &PaletteQueryResult) -> Vec<String> {
+        res.hints
+            .iter()
+            .map(|hint| format!("{} {}", hint.label, hint.keys.concat()))
+            .collect()
+    }
+
+    #[test]
+    fn an_empty_palette_suggests_commands_that_can_run_now() {
+        let command = |id: &str, reason: Option<&str>| PaletteCommandInput {
+            id: format!("command:{id}").parse().unwrap(),
+            kind: String::from("command"),
+            title: String::from(id),
+            subtitle: String::new(),
+            search_terms: Vec::new(),
+            shortcut: None,
+            unavailable_reason: reason.map(String::from),
+            target_id: PaletteTargetId::of(&id).unwrap(),
+        };
+        let res = query_palette(
+            &sample_index(),
+            &PaletteQueryRequest {
+                commands: vec![
+                    command("settings", None),
+                    command("line-start", None),
+                    command("split-right", Some("Requires an editable terminal pane")),
+                    command("new-terminal", None),
+                ],
+                ..Default::default()
+            },
+        );
+        let last = res.groups.last().unwrap();
+        assert_eq!(last.label, "Commands");
+        let titles: Vec<&str> = last.rows.iter().map(|r| r.full_title.as_str()).collect();
+        assert_eq!(titles, ["new-terminal", "settings"]);
     }
 
     fn in_range_of(environment_id: &str, query: &str, scope: &[PaletteScope]) -> Vec<String> {
@@ -654,7 +672,6 @@ mod tests {
             .map(|g| g.label.as_str())
             .collect();
         assert_eq!(labels, vec!["Results", "Tasks", "Explainers"]);
-        assert_eq!(res_with_web.hints_right, vec!["esc Clear"]);
     }
 
     fn search(index: &PaletteIndexSlice, query: &str) -> PaletteQueryResult {
@@ -751,8 +768,7 @@ mod tests {
         assert!(last.current);
         assert!(last.meta.contains("Current"));
         assert_ne!(res.default_selected_id.as_ref(), Some(&last.id));
-        assert_eq!(res.hints_left, vec!["⌘P Next", "Release ⌘ Open"]);
-        assert_eq!(res.hints_right, vec!["esc Cancel"]);
+        assert_eq!(hints(&res), ["Next ⌘P", "Let go to open ⌘"]);
     }
 
     #[test]
@@ -822,7 +838,16 @@ mod tests {
         assert_eq!(res.groups[0].rows[0].kbd.as_deref(), Some("⌘1"));
         assert_eq!(res.groups[1].label, "Tab 2 · web");
         assert_eq!(res.groups[1].rows[0].kbd.as_deref(), Some("⌘2"));
-        assert_eq!(res.hints_right, vec!["esc Back"]);
+        assert_eq!(hints(&res), ["Open terminal ↵", "On the right ⌘↵"]);
+        let marks: Vec<&PaletteRowLead> = res.groups.iter().map(|g| &g.rows[0].lead).collect();
+        assert_eq!(
+            (marks[0].kind.as_str(), marks[0].value.as_str()),
+            ("program", "claude")
+        );
+        assert_eq!(
+            (marks[1].kind.as_str(), marks[1].value.as_str()),
+            ("program", "")
+        );
     }
 
     #[test]
@@ -848,13 +873,13 @@ mod tests {
         assert_eq!(row.pane_id.as_ref().map(PaneId::as_str), Some("p-1"));
         assert_eq!(row.copy_text.as_deref(), Some("vps-tokyo/t7"));
         assert_eq!(row.core_id.as_ref().map(CoreId::as_str), Some("core-1"));
-        let same = inbox_candidate(&inbox("core-1"), &index.terminals)
+        let same = inbox_candidate(&inbox("core-1"), &index.terminals, &index.bots)
             .unwrap()
             .row;
         assert_eq!(same.pane_id.as_ref().map(PaneId::as_str), Some("p-1"));
         assert_eq!(same.copy_text.as_deref(), Some("vps-tokyo/t7"));
         // The same ID on another core is another terminal.
-        let other = inbox_candidate(&inbox("core-2"), &index.terminals)
+        let other = inbox_candidate(&inbox("core-2"), &index.terminals, &index.bots)
             .unwrap()
             .row;
         assert_eq!(other.pane_id, None);
@@ -874,7 +899,7 @@ mod tests {
             res.default_selected_id.as_ref().map(PaletteItemId::as_str),
             Some("space:env-mac:core:sp-sigo")
         );
-        assert_eq!(res.hints_left, vec!["↑↓ Select", "↵ Open", "⌘K Actions"]);
+        assert_eq!(hints(&res), ["Open Space ↵", "Actions ⌘K"]);
     }
 
     #[test]
@@ -899,7 +924,7 @@ mod tests {
     }
 
     #[test]
-    fn actions_open_overrides_footer_hints_to_choose_and_back() {
+    fn the_foot_offers_only_to_choose_while_actions_are_open() {
         let index = sample_index();
         let res = query_palette(
             &index,
@@ -910,7 +935,6 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(res.hints_left, vec!["↑↓ Select", "↵ Choose"]);
-        assert_eq!(res.hints_right, vec!["esc Back"]);
+        assert_eq!(hints(&res), ["Choose ↵"]);
     }
 }

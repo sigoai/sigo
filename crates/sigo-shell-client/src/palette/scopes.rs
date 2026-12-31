@@ -4,8 +4,8 @@ use super::{
     PaletteTargetId, SEARCH_ALL, SpaceId, SpaceKey, TerminalId, bot_candidate,
     bot_conversation_candidate, command_candidate, computer_candidate, inbox_candidate, plain_span,
     score_candidate, space_candidate, space_key, split_highlight, status_dot_for_agent_state,
-    terminal_candidate, terminal_copy_text, terminal_row_id, tile_initial, tile_tone_for_key,
-    web_result_candidate, workspace_candidate,
+    terminal_candidate, terminal_copy_text, terminal_row_id, web_result_candidate,
+    workspace_candidate,
 };
 
 pub(super) fn project_spaces_scope(
@@ -137,8 +137,6 @@ pub(super) fn project_inside_space(
     trimmed: &str,
 ) -> Vec<PaletteResultGroup> {
     let query_lower = trimmed.to_lowercase();
-    let tile_letter = tile_initial(space_name);
-    let tone = tile_tone_for_key(space_id.as_str());
     let mut groups: Vec<PaletteResultGroup> = Vec::new();
 
     if !request.inside_tabs.is_empty() {
@@ -171,11 +169,7 @@ pub(super) fn project_inside_space(
                         id,
                         item_kind: String::from("tab"),
                         kind_label: String::new(),
-                        lead: PaletteRowLead {
-                            kind: String::from("tile"),
-                            value: tile_letter.clone(),
-                            tone,
-                        },
+                        lead: PaletteRowLead::icon("layers"),
                         title: span,
                         full_title: title,
                         meta_match: None,
@@ -226,11 +220,7 @@ pub(super) fn project_inside_space(
                         id,
                         item_kind: String::from("terminal"),
                         kind_label: String::new(),
-                        lead: PaletteRowLead {
-                            kind: String::from("tile"),
-                            value: tile_letter.clone(),
-                            tone,
-                        },
+                        lead: PaletteRowLead::program(pane.program_key.as_deref()),
                         title: span,
                         full_title: title,
                         meta_match: None,
@@ -345,7 +335,7 @@ pub(super) fn project_root_scope(
             ))
         });
         if !listed {
-            all_candidates.extend(inbox_candidate(entry, &index.terminals));
+            all_candidates.extend(inbox_candidate(entry, &index.terminals, &index.bots));
         }
     }
     for bot in &index.bots {
@@ -490,6 +480,19 @@ fn search_all_row() -> Option<PaletteResultRow> {
     })
 }
 
+/// Commands offered before anything is typed, in this order.
+const SUGGESTED_COMMANDS: [&str; 9] = [
+    "new-terminal",
+    "split-right",
+    "split-down",
+    "toggle-files",
+    "toggle-scratch",
+    "terminal-search",
+    "new-space",
+    "keyboard-settings",
+    "settings",
+];
+
 fn project_empty_root(
     all_candidates: &[Candidate],
     recent_map: &HashMap<&PaletteItemId, usize>,
@@ -568,21 +571,25 @@ fn project_empty_root(
         });
     }
 
-    // Fallback so an empty workspace still exposes Commands.
-    if groups.is_empty() {
-        let commands: Vec<PaletteResultRow> = all_candidates
-            .iter()
-            .filter(|c| matches!(c.row.item_kind.as_str(), "command" | "settings-page"))
-            .take(6)
-            .map(|c| c.row.clone())
-            .collect();
-        if !commands.is_empty() {
-            groups.push(PaletteResultGroup {
-                id: PaletteGroupId(String::from("commands")),
-                label: String::from("Commands"),
-                rows: commands,
-            });
-        }
+    // 4. What can be done now, from what people do most
+    let commands: Vec<PaletteResultRow> = SUGGESTED_COMMANDS
+        .iter()
+        .filter_map(|id| {
+            all_candidates.iter().map(|c| &c.row).find(|row| {
+                row.item_kind == "command"
+                    && row.target_id.as_str() == *id
+                    && !row.disabled
+                    && !used_ids.contains(&row.id)
+            })
+        })
+        .cloned()
+        .collect();
+    if !commands.is_empty() {
+        groups.push(PaletteResultGroup {
+            id: PaletteGroupId(String::from("commands")),
+            label: String::from("Commands"),
+            rows: commands,
+        });
     }
 
     groups

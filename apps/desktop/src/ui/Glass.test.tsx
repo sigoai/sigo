@@ -16,11 +16,11 @@ test("glass has its color in the tint and never a fill or a border over it", () 
   expect(glassClass(fill, "liquid")).toBe("glass");
   expect(glassClass(fill, "opaque")).toBe(fill);
 
-  const style = glassStyle("surface-glass-tint", "liquid");
+  const style = glassStyle("panel", "liquid");
   expect(style.backgroundColor).toBe(undefined);
   expect(typeof style.glassTintColor).toBe("string");
   expect(typeof style.boxShadow).toBe("string");
-  expect(Object.keys(glassStyle("surface-glass-tint", "opaque")).length).toBe(0);
+  expect(Object.keys(glassStyle("panel", "opaque")).length).toBe(0);
 });
 
 test("the tint lets what is behind show in both appearances", () => {

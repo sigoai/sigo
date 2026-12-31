@@ -766,6 +766,8 @@ pub struct PaletteBotItem {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
     /// Latest message of its one conversation; empty before the first.
     pub last_message_preview: String,
 }

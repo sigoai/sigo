@@ -18,7 +18,7 @@ date: 2026-12-31
 **A small surface that floats over content is glass. What it floats over is not.**
 
 - **Glass**: popovers and hover cards, notices, the command list of a chat, the "new messages" capsule, the bar of selected agents, the bar of selected lines in a file, the offline message of a Live Preview, and in a terminal the search bar and `Back to latest`.
-- **Not glass**: the window, the sidebar ([0058](./0058-sidebar-flat-rail.md)), the right rail, pane cards and Terminal Peek ([0021](./0021-pane-card-shell.md)); the content of terminals, code and documents; dialogs, the command palette, settings cards, list rows and tabs. Context menus are the system's own.
+- **Not glass**: the window, the sidebar ([0058](./0058-sidebar-flat-rail.md)), the right rail, pane cards and Terminal Peek ([0021](./0021-pane-card-shell.md)); the content of terminals, code and documents; dialogs, settings cards, list rows and tabs. Context menus are the system's own.
 - **The message field of a chat is glass and floats over the conversation.** The conversation scrolls behind the card and keeps room for it at the end, so at rest nothing is covered. It ends behind the card: under the settings row the ground is opaque.
 - **A card that asks something stays opaque**: a question, a panel or a problem on top of the message field is read, not glanced at. So does the approval above it.
 - **The color is the tint** (`surface-glass-tint`: the popover color at 42% in dark, 34% in light; for the message field `surface-glass-tint-field`, 62% and 45%, because its placeholder is quiet). There is no fill and no border over the glass.

@@ -107,7 +107,7 @@ export function ChatComposer(props: ChatComposerProps) {
             <View
               testID="chat-card"
               class={`rounded-(--radius-panel) corner-squircle ${isGlass() ? glassClass(frame()) : frame()}`}
-              style={isGlass() ? glassStyle("surface-glass-tint-field") : {}}
+              style={isGlass() ? glassStyle("field") : {}}
             >
               <CardTop
                 chat={chat}

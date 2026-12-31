@@ -57,10 +57,10 @@ pub use layout::{
     LayoutTarget, PaneAttention, StaleCloseQuestion, pane_to_close, terminal_at, terminal_launch,
 };
 pub use palette::{
-    PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
-    PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteScope, PaletteScopeChip, PaletteTargetId, PaletteTextSpan, query_palette,
-    split_highlight, tile_initial, tile_tone_for_key,
+    PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
+    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
+    PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
+    PaletteTextSpan, query_palette, split_highlight,
 };
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
