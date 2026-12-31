@@ -12,6 +12,7 @@ import { Calendar as CalendarIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { TaskAgentProperty } from "./task-agent-property.tsx";
 import { formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
 import {
   DetailProjectProperty,
@@ -33,7 +34,6 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
-import { TaskWorkSummary } from "./task-work-summary.tsx";
 
 // Task Detail Properties column (wide viewport) and folded chips row (narrow viewport)
 // matching DeskTaskDetail (`planned`, `former-member`, `guest`, `width=narrow`; Decision 0066, 0072, 0124).
@@ -208,7 +208,7 @@ export function TaskDetailPropertiesSidebar({
 
       {task.work && (
         <DetailPropertyRow label="Agent">
-          <TaskWorkSummary work={task.work} now={now} detail />
+          <TaskAgentProperty task={task} work={task.work} now={now} detail />
         </DetailPropertyRow>
       )}
 

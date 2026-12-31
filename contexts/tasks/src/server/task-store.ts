@@ -19,8 +19,6 @@ import {
   CREATE_TASK_MUTATION,
   START_TASK_WORK_MUTATION,
   END_TASK_WORK_MUTATION,
-  startTaskWorkInputSchema,
-  endTaskWorkInputSchema,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
@@ -150,7 +148,7 @@ import {
 import {
   handleStartWork,
   handleEndWork,
-  prepareWork,
+  prepareStartWork,
   type ResolveEnvironment,
 } from "./task-work.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
@@ -186,8 +184,7 @@ export function createTasksWorkspaceModule({
     syncContract: TASKS_SYNC_CONTRACT,
     migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS, waitingAlertMigrations],
     prepareMutations: {
-      [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
-      [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
+      [START_TASK_WORK_MUTATION]: prepareStartWork(resolveEnvironment),
     },
     mutations: Object.fromEntries(
       Object.entries({

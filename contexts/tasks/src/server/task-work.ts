@@ -30,12 +30,10 @@ export type ResolveEnvironment = (
   id: string,
 ) => Promise<{ accountId: string; name: string | null } | undefined>;
 
-export function prepareWork(
-  schema: typeof startTaskWorkInputSchema | typeof endTaskWorkInputSchema,
-  resolveEnvironment?: ResolveEnvironment,
-) {
+/** Only a start needs the link. Work ends also when its computer was unlinked or is gone. */
+export function prepareStartWork(resolveEnvironment?: ResolveEnvironment) {
   return async (accountId: string, payload: unknown): Promise<unknown> => {
-    const input = schema.safeParse(payload);
+    const input = startTaskWorkInputSchema.safeParse(payload);
     if (!input.success)
       throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task work input.");
     const link = await resolveEnvironment?.(input.data.environmentId);
@@ -48,9 +46,7 @@ export function prepareWork(
         },
       );
     }
-    return "workId" in input.data
-      ? input.data
-      : { ...input.data, environmentName: link.name || input.data.environmentId };
+    return { ...input.data, environmentName: link.name || input.data.environmentId };
   };
 }
 
@@ -160,7 +156,9 @@ function assertNotBlocked(ctx: WorkspaceMutationContext, taskId: string): void {
 }
 
 export function handleEndWork(ctx: WorkspaceMutationContext, payload: unknown): TaskWorkResult {
-  const { taskId, workId, environmentId, outcome } = endTaskWorkInputSchema.parse(payload);
+  const input = endTaskWorkInputSchema.safeParse(payload);
+  if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task work input.");
+  const { taskId, workId, environmentId, outcome } = input.data;
   const task = readStoredTask(ctx.tx, taskId);
   if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
   if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);

@@ -18,27 +18,38 @@ export function useTaskWorkConfirmation(
 ) {
   const [pending, setPending] = useState<{
     tasks: readonly TaskRow[];
-    accountId: string | null;
+    /** Whom the Tasks go to, or that only the work ends. */
+    change: { kind: "assign"; accountId: string | null } | { kind: "end" };
     apply: () => void;
   }>();
   function request(tasks: readonly TaskRow[], accountId: string | null, apply: () => void) {
     if (tasks.some((task) => task.work && assigneeAccountId(task.assignee) !== accountId)) {
-      setPending({ tasks, accountId, apply });
+      setPending({ tasks, change: { kind: "assign", accountId }, apply });
     } else apply();
   }
-  const target = members.find((member) => member.accountId === pending?.accountId);
+  function requestEnd(task: TaskRow, apply: () => void) {
+    setPending({ tasks: [task], change: { kind: "end" }, apply });
+  }
+  const accountId = pending?.change.kind === "assign" ? pending.change.accountId : null;
+  const target = members.find((member) => member.accountId === accountId);
   const unchanged = pending?.tasks.every((original) => {
     const current = currentTask(original.id);
     return current && current.work?.id === original.work?.id;
   });
-  if (pending && (!unchanged || (pending.accountId !== null && !target))) setPending(undefined);
-  const dialog = pending && unchanged && (pending.accountId === null || target) && (
+  if (pending && (!unchanged || (accountId !== null && !target))) setPending(undefined);
+  const dialog = pending && unchanged && (accountId === null || target) && (
     <TaskWorkConfirmation
       tasks={pending.tasks.filter(
-        (task) => task.work && assigneeAccountId(task.assignee) !== pending.accountId,
+        (task) =>
+          task.work &&
+          (pending.change.kind === "end" || assigneeAccountId(task.assignee) !== accountId),
       )}
       count={pending.tasks.length}
-      assigneeName={target?.name ?? null}
+      change={
+        pending.change.kind === "end"
+          ? { kind: "end" }
+          : { kind: "assign", assigneeName: target?.name ?? null }
+      }
       onCancel={() => setPending(undefined)}
       onConfirm={() => {
         setPending(undefined);
@@ -46,26 +57,37 @@ export function useTaskWorkConfirmation(
       }}
     />
   );
-  return { request, dialog };
+  return { request, requestEnd, dialog };
+}
+
+type ConfirmedChange =
+  | { readonly kind: "assign"; readonly assigneeName: string | null }
+  | { readonly kind: "end" };
+
+function confirmationWords(change: ConfirmedChange, subject: string) {
+  if (change.kind === "end") return { title: `End the work on ${subject}?`, action: "End work" };
+  const { assigneeName } = change;
+  return assigneeName
+    ? { title: `Assign ${subject} to ${assigneeName}?`, action: `Assign to ${assigneeName}` }
+    : { title: `Unassign ${subject}?`, action: "Unassign" };
 }
 
 function TaskWorkConfirmation({
   tasks,
   count,
-  assigneeName,
+  change,
   onCancel,
   onConfirm,
 }: {
   readonly tasks: readonly TaskRow[];
   readonly count: number;
-  readonly assigneeName: string | null;
+  readonly change: ConfirmedChange;
   readonly onCancel: () => void;
   readonly onConfirm: () => void;
 }) {
   const several = count > 1;
   const subject = several ? `${count} Tasks` : (tasks[0]?.identifier ?? "this Task");
-  const title = assigneeName ? `Assign ${subject} to ${assigneeName}?` : `Unassign ${subject}?`;
-  const action = assigneeName ? `Assign to ${assigneeName}` : "Unassign";
+  const { title, action } = confirmationWords(change, subject);
   return (
     <AlertDialog open onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent
@@ -91,9 +113,10 @@ function TaskWorkConfirmation({
             ({ identifier, work }) =>
               work && (
                 <span key={work.id} className="block">
-                  This ends the work of {work.agentName} on {work.environmentName}
-                  {several && identifier ? ` for ${identifier}` : ""}. Its terminal and files stay
-                  there.
+                  {change.kind === "end"
+                    ? `${work.agentName} on ${work.environmentName} can no longer report on it.`
+                    : `This ends the work of ${work.agentName} on ${work.environmentName}${several && identifier ? ` for ${identifier}` : ""}.`}{" "}
+                  Sigo does not stop the agent, and its files stay there.
                 </span>
               ),
           )}

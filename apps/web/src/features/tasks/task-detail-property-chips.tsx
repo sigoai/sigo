@@ -7,6 +7,7 @@ import {
 import { Calendar as CalendarIcon, Hourglass } from "lucide-react";
 
 import { cn } from "../../ui/index.ts";
+import { TaskAgentProperty } from "./task-agent-property.tsx";
 import { DetailProjectProperty, NARROW_CHIP_CLASS } from "./task-detail-properties-parts.tsx";
 import type { DetailPickerKind, TaskDetailPropertiesProps } from "./task-detail-properties.tsx";
 import {
@@ -21,7 +22,6 @@ import {
   TaskPriorityPicker,
   TaskStatusPicker,
 } from "./task-pickers.tsx";
-import { TaskWorkSummary } from "./task-work-summary.tsx";
 
 /** Narrow-viewport folded property chips row beneath the Task title. */
 export function TaskDetailPropertyChips(props: TaskDetailPropertiesProps) {
@@ -64,7 +64,7 @@ function PropertyChips({
   const dueShort = task.dueDate ? formatShortDueDate(task.dueDate) : null;
   const agent = task.work && (
     <li className="flex min-w-0">
-      <TaskWorkSummary work={task.work} now={now} />
+      <TaskAgentProperty task={task} work={task.work} now={now} />
     </li>
   );
 

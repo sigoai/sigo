@@ -29,6 +29,7 @@ export {
   type UpdateTaskOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "./client/task-mutations.ts";
+export { endTaskWorkOptimistically } from "./client/task-work-mutations.ts";
 export {
   moveManualTaskOrderOptimistically,
   moveTaskBoardOptimistically,

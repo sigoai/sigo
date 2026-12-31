@@ -251,8 +251,9 @@ export function formatTaskWorkEvent(
   const action = {
     completed: `finished on ${environmentName}`,
     abandoned: `could not finish on ${environmentName}`,
-    lost: `ended on ${environmentName} when its terminal was closed`,
-    canceled: `ended on ${environmentName} because the work was canceled`,
+    // Its terminal closed, or another agent took the Task over.
+    lost: `ended on ${environmentName} without a report`,
+    canceled: `was ended on ${environmentName}${event.actorName ? ` by ${event.actorName}` : ""}`,
   }[payload.outcome];
   return { agentName, action };
 }
