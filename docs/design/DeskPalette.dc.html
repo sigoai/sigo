@@ -31,6 +31,10 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 .row.on{background:var(--fill-selected)}
 .row .mark{width:20px;height:20px;flex:none;display:grid;place-items:center;color:var(--fg-muted)}
 .row .end{flex:none;font-size:12px;color:var(--fg-subtle)}
+.caps{flex:none;display:flex;gap:3px}
+.cap{box-sizing:border-box;min-width:20px;height:20px;padding:0 4px;display:grid;place-items:center;border:.5px solid var(--line);border-radius:var(--radius-inner);background:var(--fill-regular);font:inherit;font-size:11px;line-height:14px;color:var(--fg-muted)}
+.do{height:28px;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-size:12px;font-weight:500}
+.do:first-child{color:var(--fg)}
 .group{padding:12px 12px 4px;font-size:12px;line-height:16px;font-weight:500;color:var(--fg-subtle)}
 </style>
 </helmet>
@@ -40,11 +44,11 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   <div aria-hidden="true" class="behind" style="pointer-events: none">
     <dc-import name="DeskShell" theme="{{theme}}" explainer-entry="{{explainerEntry}}" workspaces="{{workspaces}}" offline-machine="{{offlineMachine}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; z-index: 3; inset: 0; background: var(--fill-scrim)"></div>
-  <div role="dialog" aria-modal="true" aria-label="Search" style="position: absolute; z-index: 4; left: 50%; top: 112px; transform: translateX(-50%); width: 640px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line)">
-    <div style="height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 20px">
+  <!-- No scrim: the panel is Liquid Glass and its shadow lifts it (decision 0262). A browser has no such glass, so the board blurs what is behind -->
+  <div role="dialog" aria-modal="true" aria-label="Search" style="position: absolute; z-index: 4; left: calc(50% - 375px); top: 108px; width: 750px; height: 474px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-bubble); background: var(--surface-glass-tint-field); backdrop-filter: blur(28px) saturate(1.5); box-shadow: var(--elevation-floating), var(--elevation-modal)">
+    <div style="height: 56px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 20px">
       <span style="width: 20px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg></span>
-      <sc-if value="{{chip}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search everything" style="height: 26px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-weight: 500">{{chip}}</button></sc-if>
+      <sc-if value="{{chip}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search everything" style="height: 26px; flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-weight: 500; display: flex; align-items: center; gap: 4px">{{chip}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       <input type="text" role="combobox" aria-label="Search" aria-autocomplete="list" aria-expanded="true" aria-controls="palette-results" aria-activedescendant="palette-active" value="{{query}}" placeholder="{{placeholder}}" style="flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg); font-size: 17px; line-height: 24px">
       <!-- Which computers are searched: as the filter of the sidebar, and all of them for this one search (ADR-0065, decision 0212). A scope has no choice, it searches all -->
       <sc-if value="{{rangeName}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Search in: {{rangeName}}" aria-haspopup="menu" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px"><span>{{rangeName}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></sc-if>
@@ -66,6 +70,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
               <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.metaPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.metaHit}}</span>{{r.metaPost}}</span>
             </span>
             <span class="end">{{r.end}}</span>
+            <sc-if value="{{r.keys}}" hint-placeholder-val="{{ false }}"><span class="caps"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="2"><kbd class="cap">{{k}}</kbd></sc-for></span></sc-if>
             <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
             <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 8px; height: 14px"><dc-import name="StateMark" theme="{{theme}}" state="working" hint-size="8px,14px"></dc-import></span></sc-if>
           </div>
@@ -74,18 +79,17 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
     </div>
     <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
       <!-- Command-K on a row: to open it, then the menu this Space has in the sidebar, word for word -->
-      <div role="menu" class="menu" aria-label="Actions for sigo" style="position: absolute; z-index: 2; right: 12px; top: 104px; width: 236px">
+      <div role="menu" class="menu" aria-label="Actions for sigo" style="position: absolute; z-index: 2; right: 8px; bottom: 52px; width: 300px">
         <sc-for list="{{menu}}" as="m" hint-placeholder-count="7">
           <sc-if value="{{m.sep}}" hint-placeholder-val="{{ false }}"><div role="separator" class="sep"></div></sc-if>
           <sc-if value="{{m.name}}" hint-placeholder-val="{{ true }}"><div role="menuitem" class="{{m.cls}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{m.icon}}"></path></svg>{{m.name}}<span class="note">{{m.note}}</span></div></sc-if>
         </sc-for>
       </div>
     </sc-if>
-    <div aria-hidden="true" style="height: 40px; display: flex; align-items: center; gap: 16px; padding: 0 20px 4px; font-size: 12px; color: var(--fg-subtle)">
-      <sc-for list="{{hints}}" as="h" hint-placeholder-count="3"><span>{{h}}</span></sc-for>
-      <span style="flex: 1"></span>
-      <span>{{leave}}</span>
-    </div>
+    <!-- What Return does, in words that name it, and the menu of the row. Both can be pressed. Moving and leaving need no words -->
+    <sc-if value="{{hasHints}}" hint-placeholder-val="{{ true }}"><div style="position: absolute; right: 8px; bottom: 8px; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 2px; padding: 4px; border: .5px solid var(--line); border-radius: var(--radius-capsule); background: var(--fill-regular)">
+      <sc-for list="{{hints}}" as="h" hint-placeholder-count="2"><button type="button" class="do">{{h.name}}<span class="caps" aria-hidden="true"><sc-for list="{{h.keys}}" as="k" hint-placeholder-count="2"><kbd class="cap">{{k}}</kbd></sc-for></span></button></sc-for>
+    </div></sc-if>
   </div>
 </div>
 </x-dc>
@@ -115,7 +119,7 @@ class Component extends DCLogic {
     const row = (mark, name, place, o = {}) => {
       const inPlace = !!o.found, [pre, hit, post] = cut(name, !inPlace), [metaPre, metaHit, metaPost] = cut(place ?? '', inPlace);
       const on = o.on ?? !chosen; if (on) chosen = true;
-      return { who: '', icon: '', status: '', label: '', ...mark, pre, hit, post, full: name, metaPre, metaHit, metaPost, end: o.end ?? '', needs: !!o.needs, runs: !!o.runs, off: String(!!o.off),
+      return { who: '', icon: '', status: '', label: '', ...mark, pre, hit, post, full: name, metaPre, metaHit, metaPost, end: /^[\u21e7\u2318]/.test(o.end ?? '') ? '' : o.end ?? '', keys: /^[\u21e7\u2318]/.test(o.end ?? '') ? [...o.end] : null, needs: !!o.needs, runs: !!o.runs, off: String(!!o.off),
         id: on ? 'palette-active' : null, selected: String(on), cls: 'row' + (on ? ' on' : ''), nameStyle: 'min-width: 0; flex: ' + (name.length > 48 ? '0 1 auto' : 'none') + '; overflow: hidden; text-overflow: ellipsis; font-weight: ' + (o.plain ? 400 : 500) + '; color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';' };
     };
     const who = (w) => ({ who: w }), icon = (i) => ({ icon: I[i] }), task = { status: 'M8 4a4 4 0 0 1 0 8z' };
@@ -124,16 +128,16 @@ class Component extends DCLogic {
     const lead = view === 'spaces-switching' ? 1 : 0;
     const space = (i, name, on, o) => row(icon('folder'), name, on, { on: i === lead, ...o });
     // The last row of a search on one computer, one arrow up from the first
-    const others = here ? [{ label: 'Other computers', rows: [row({ icon: 'm21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0' }, 'Search all computers', '', { plain: true })] }] : [];
+    const others = () => here ? [{ label: 'Other computers', rows: [row({ icon: 'm21 21-4.300-4.300M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0' }, 'Search all computers', '', { plain: true })] }] : [];
     const groups = {
       empty: () => [
         { label: 'Needs you', rows: [row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: '12m' }), row(who('iris'), 'Iris', 'Add an index to the orders table?', { needs: true, end: '9m' }), row(who('agy'), 'Computer slowdown check', 'sigo', { needs: true, end: '4m' })] },
         { label: 'Recent', rows: [row(who('claude'), 'Audit terminal shortcuts', 'sigo', { end: '1h' }), row(who('codex'), 'Review MR 769', 'edgex-web', { runs: true }), row(icon('folder'), here ? 'acme-app' : 'explainers', here ? '' : 'Mac mini')] },
-        { label: 'Actions', rows: [act('edit', 'New agent\u2026'), act('shell', 'Terminal', '\u2318T'), act('phone', 'Add phone\u2026'), act('gear', 'Settings', '\u2318,')] }
+        { label: 'Commands', rows: [act('shell', 'New terminal', '\u2318T'), act('splitRight', 'Split right', '\u2318D'), act('gear', 'Settings', '\u2318,')] }
       ],
-      results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(who('iris'), 'The signal handler is fixed', 'Iris', { end: 'Conversation' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('target'), 'Signal routing', 'Design Crit', { end: 'Project' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }, ...others],
+      results: () => [{ rows: [row(icon('folder'), 'sigo', 'MacBook Pro', { end: 'Space' }), row(who('claude'), 'SIGO-13 wrap-up', 'sigo', { needs: true, end: 'Agent' }), row(who('iris'), 'The signal handler is fixed', 'Iris', { end: 'Conversation' }), row(icon('layers'), 'Design Crit', '3 members', { end: 'Workspace' }), row(icon('target'), 'Signal routing', 'Design Crit', { end: 'Project' }), row(icon('out'), 'Sign out', '', { end: 'Action', plain: true })] }, ...others()],
       // Nothing on this computer has the name, so the row that searches the others is the one Return takes
-      'only-elsewhere': () => here ? others : [{ rows: [row(icon('folder'), 'relay', 'vps-tokyo', { end: 'Space' })] }],
+      'only-elsewhere': () => here ? others() : [{ rows: [row(icon('folder'), 'relay', 'vps-tokyo', { end: 'Space' })] }],
       inside: () => [{ rows: [row(who('claude'), 'SIGO-13 wrap-up', '', { needs: true, end: '\u23181' }), row(who('agy'), 'Computer slowdown check', '', { needs: true, end: '\u23182' }), row(who('claude'), 'Audit terminal shortcuts', '', { end: '\u23183' }), row(who('shell'), 'pnpm dev:web', '', { runs: true, end: '\u23184' })] }],
       spaces: () => [{ rows: [space(0, 'edgex-web', 'MacBook Pro', { runs: true }), space(1, 'explainers', 'Mac mini'), space(2, 'media', 'Mac mini'), space(3, 'acme-app', 'MacBook Pro'), space(4, 'service-api', 'vps-tokyo', { off: true, end: 'Offline' }), space(5, 'relay', 'vps-tokyo', { off: true, end: 'Offline' }), space(6, 'sigo', 'MacBook Pro', { needs: true, end: 'Open now' })] }],
       'pane-name': () => [{ rows: [row(who('codex'), 'Review MR 769', 'Auth refactor in edgex-web', { found: true, runs: true, end: 'Agent' }), row(task, 'CRIT-12 Auth expires during checkout', 'Design Crit', { end: 'Task' })] }],
@@ -151,15 +155,17 @@ class Component extends DCLogic {
     groups.actions = groups.results; groups['spaces-switching'] = groups.spaces;
     const item = (i, name, note, on) => ({ icon: I[i], name, note: note ?? '', cls: 'item' + (on ? ' on' : '') }), sep = { sep: true };
     const onlySpaces = view.startsWith('spaces');
+    const ret = (name) => ({ name, keys: ['\u23ce'] }), more = { name: 'Actions', keys: ['\u2318', 'K'] };
+    const hints = { actions: [ret('Choose')], 'spaces-switching': [{ name: 'Next', keys: ['\u2318', 'P'] }, { name: 'Let go to open', keys: ['\u2318'] }], 'pane-commands': [ret('Run command')], 'labels-empty': [], 'labels-mixed': [ret('Show Tasks')], 'labels-similar': [ret('Show Tasks')], inside: [ret('Open terminal'), { name: 'On the right', keys: ['\u2318', '\u23ce'] }], spaces: [ret('Open Space')], results: [ret('Open Space'), more], 'only-elsewhere': here ? [ret('Search')] : [ret('Open Space'), more] }[view] ?? [ret('Open terminal'), more];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', explainerEntry: this.props.explainerResults ? 'available' : '', workspaces: /labels|pane-name/.test(view) ? 'shared' : 'solo',
-      offlineMachine: onlySpaces ? 'vps-tokyo' : null, query, rangeName: root ? (here ? 'This computer' : 'All computers') : '', chip: { inside: 'sigo', spaces: 'Spaces', 'spaces-switching': 'Spaces', 'pane-commands': 'Actions' }[view] ?? '',
-      placeholder: { inside: 'Search in sigo', 'pane-commands': 'Search actions' }[view] ?? (onlySpaces ? 'Search Spaces' : 'Search, or do something'),
+      offlineMachine: onlySpaces ? 'vps-tokyo' : null, query, rangeName: root ? (here ? 'This computer' : 'All computers') : '', chip: { inside: 'sigo', spaces: 'Spaces', 'spaces-switching': 'Spaces', 'pane-commands': 'Commands' }[view] ?? '',
+      placeholder: { inside: 'Search in sigo', 'pane-commands': 'Search Commands' }[view] ?? (onlySpaces ? 'Search Spaces' : 'Search or run a command'),
       groups: groups[view]().map((g) => ({ label: '', about: '', ...g })),
-      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 313px;' : ''),
+      // The rows go out before the buttons at the foot
+      listStyle: 'flex: 1; min-height: 0; overflow: hidden; box-sizing: border-box; padding: 0 8px 56px; display: flex; flex-direction: column; -webkit-mask-image: linear-gradient(to top, transparent 14px, var(--fg) 60px); mask-image: linear-gradient(to top, transparent 14px, var(--fg) 60px);',
       menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('shell', 'New terminal here'), sep, item('open', 'Reveal in Finder'), item('pencil', 'Rename'), item('copy', 'Copy path'), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('star', 'Add to Favorites')],
-      hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': [], 'only-elsewhere': here ? ['\u23ce Search'] : [], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
-      leave: { actions: 'esc Back', 'spaces-switching': 'esc Cancel' }[view] ?? (query ? 'esc Clear' : ['inside', 'spaces', 'pane-commands'].includes(view) ? '\u232b Search everything' : 'esc Close')
+      hints, hasHints: hints.length > 0
     };
   }
 }

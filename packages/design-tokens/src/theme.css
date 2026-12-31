@@ -16,6 +16,8 @@
   --fg-on-card: var(--fg);
   --surface-popover: #FFFFFF;
   --fg-on-popover: var(--fg);
+  --surface-glass-tint: color-mix(in oklch, transparent, var(--surface-popover) 34%);
+  --surface-glass-tint-field: color-mix(in oklch, transparent, var(--surface-popover) 45%);
   --surface-modal: #F4F4F6;
   --surface-sidebar: #F7F7F8;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
@@ -117,6 +119,7 @@
   --elevation-lift: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
   --elevation-rest: 0 0 0 1px rgba(0, 0, 0, 0.08);
   --elevation-sidebar: 0 0 0 0.5px rgba(0, 0, 0, 0.07), 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.08);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.1);
   --elevation-composer: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 20px rgba(0, 0, 0, 0.035);
   --elevation-composer-focus: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 4px 20px rgba(0, 0, 0, 0.075);
   --duration-instant: 100ms;
@@ -144,6 +147,8 @@
   --fg-on-card: var(--fg);
   --surface-popover: #26262D;
   --fg-on-popover: var(--fg);
+  --surface-glass-tint: color-mix(in oklch, transparent, var(--surface-popover) 42%);
+  --surface-glass-tint-field: color-mix(in oklch, transparent, var(--surface-popover) 62%);
   --surface-modal: #1B1B20;
   --surface-sidebar: #0F0F12;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
@@ -245,6 +250,7 @@
   --elevation-lift: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
   --elevation-rest: 0 0 0 1px rgba(255, 255, 255, 0.06);
   --elevation-sidebar: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.55);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
   --elevation-composer: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 4px 20px rgba(0, 0, 0, 0.3);
   --elevation-composer-focus: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 4px 20px rgba(0, 0, 0, 0.45);
 }
@@ -263,6 +269,8 @@
   --color-fg-on-card: var(--fg-on-card);
   --color-surface-popover: var(--surface-popover);
   --color-fg-on-popover: var(--fg-on-popover);
+  --color-surface-glass-tint: var(--surface-glass-tint);
+  --color-surface-glass-tint-field: var(--surface-glass-tint-field);
   --color-surface-modal: var(--surface-modal);
   --color-surface-sidebar: var(--surface-sidebar);
   --color-surface-vibrancy: var(--surface-vibrancy);
@@ -378,6 +386,7 @@
   --shadow-lift: var(--elevation-lift);
   --shadow-rest: var(--elevation-rest);
   --shadow-sidebar: var(--elevation-sidebar);
+  --shadow-floating: var(--elevation-floating);
   --shadow-composer: var(--elevation-composer);
   --shadow-composer-focus: var(--elevation-composer-focus);
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);

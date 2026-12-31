@@ -1,5 +1,5 @@
 import type { DeskPaletteFixtureScene } from "./palette-fixture-data.ts";
-import type { PaletteActionRowVm, PaletteResultRowVm } from "./palette-types.ts";
+import type { PaletteActionRowVm, PaletteHintVm, PaletteResultRowVm } from "./palette-types.ts";
 
 export function row(
   id: string,
@@ -36,9 +36,21 @@ export function row(
   };
 }
 
-export const tile = (value: string, tone: number) => ({ kind: "tile", value, tone });
-export const icon = (value: string) => ({ kind: "icon", value, tone: 0 });
-const labelDot = (value: string) => ({ kind: "label-dot", value, tone: 0 });
+type Lead = PaletteResultRowVm["lead"];
+export const SPACE: Lead = { kind: "space", value: "", tone: 0 };
+export const SHELL: Lead = { kind: "program", value: "", tone: 0 };
+export const agent = (value: string): Lead => ({ kind: "program", value, tone: 0 });
+export const bot = (seed: number, tone: number): Lead => ({ kind: "bot", value: `${seed}`, tone });
+export const icon = (value: string): Lead => ({ kind: "icon", value, tone: 0 });
+const labelDot = (value: string): Lead => ({ kind: "label-dot", value, tone: 0 });
+/** What Return does, and the actions of the row. */
+export const open = (label: string): readonly PaletteHintVm[] => [
+  { label, keys: ["↵"], action: "choose" },
+];
+export const openOrAct = (label: string): PaletteHintVm[] => [
+  ...open(label),
+  { label: "Actions", keys: ["⌘", "K"], action: "actions" },
+];
 export const plain = (pre: string) => ({ pre, hit: "", post: "" });
 
 export function buildExtendedDeskPaletteFixtureScene(
@@ -65,8 +77,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "terminal:t-mr",
-          hintsLeft: ["↑↓ Select", "↵ Open", "⌘↵ Open in right pane", "⌘K Actions"],
-          hintsRight: ["esc Clear"],
+          hints: openOrAct("Open terminal"),
           groups: [
             {
               id: "results",
@@ -75,7 +86,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                 row(
                   "terminal:t-mr",
                   "terminal",
-                  tile("E", 2),
+                  agent("codex"),
                   plain("codex — Review MR 769"),
                   "Working · edgex-web",
                   {
@@ -87,7 +98,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                 row(
                   "terminal:t-tok",
                   "terminal",
-                  tile("C", 3),
+                  agent("claude"),
                   plain("claude — Compare token formats"),
                   "Waiting for reply · cedar",
                   {
@@ -123,8 +134,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Commands",
           chips: [{ key: "commands", label: "Commands", aria: "Remove Commands scope" }],
           defaultSelectedId: "command:rename-pane",
-          hintsLeft: ["↑↓ Select", "↵ Run"],
-          hintsRight: ["⌫ All results"],
+          hints: [...open("Run command")],
           groups: [
             {
               id: "commands",
@@ -190,8 +200,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "label:checkout",
-          hintsLeft: ["↑↓ Select", "↵ Open filtered All tasks"],
-          hintsRight: ["esc Clear"],
+          hints: [...open("Show Tasks")],
           groups: [
             {
               id: "results",
@@ -240,8 +249,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "label:bug",
-          hintsLeft: ["↑↓ Select", "↵ Open filtered All tasks"],
-          hintsRight: ["esc Clear"],
+          hints: [...open("Show Tasks")],
           groups: [
             {
               id: "results",
@@ -282,8 +290,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "label:needs-repro",
-          hintsLeft: ["↑↓ Select", "↵ Open filtered All tasks"],
-          hintsRight: ["esc Clear"],
+          hints: [...open("Show Tasks")],
           groups: [
             {
               id: "results",
@@ -316,8 +323,7 @@ export function buildExtendedDeskPaletteFixtureScene(
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "",
-          hintsLeft: [],
-          hintsRight: ["esc Clear"],
+          hints: [],
           groups: [],
         },
       };

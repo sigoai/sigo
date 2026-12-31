@@ -9,6 +9,8 @@ date: 2026-12-12
 
 > 2026-12-12, decided by the agent on delegation from the owner. Implements [ADR-0065](../../adr/0065-command-registry-and-command-palette.md) on [`DeskPalette`](../DeskPalette.dc.html) (`view` = `empty`, `results`, `spaces`, `spaces-switching`, `actions`, `inside`).
 
+> **Revised 2026-12-31 by [0262](./0262-the-palette-is-one-sheet-of-glass.md).** The palette is glass of one size, rows have their real marks, and the footer is a capsule with what Return does and `Actions`.
+
 ## Decision
 
 - **Empty** (`⌘K`, no query) shows `Recent`, `Needs you`, and `Favorites`, in that order. Preselect the previous destination if it can still be opened. Leave selection empty when there is no such destination. The placeholder is `Search or run a command`.

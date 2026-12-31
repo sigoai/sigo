@@ -1,7 +1,7 @@
 import { type Accessor, computed, effect, type InputRef, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
-import { Icon, List } from "../ui/index.ts";
+import { Icon, List, type SpaceIcon } from "../ui/index.ts";
 import { useListSearchKeys } from "./list-search-keys.ts";
 import type { QuickSwitchPhase } from "./palette-model.ts";
 import type { PaletteRange } from "./palette-range.ts";
@@ -27,7 +27,7 @@ export interface PaletteHeaderProps {
 }
 
 /**
- * 60px Command palette search bar with 20px vector search icon, dynamic Scope pills, and input
+ * Search field of the Command palette, with the Scopes before it and the computers after it
  * (`DeskPalette.dc.html`).
  */
 export function PaletteHeader(props: PaletteHeaderProps) {
@@ -45,10 +45,10 @@ export function PaletteHeader(props: PaletteHeaderProps) {
   return (
     <View
       testID="command-palette-header"
-      class="h-[60px] flex-row items-center gap-2.5 pl-5 pr-4 border-b border-line-hair select-none"
+      class="h-[56px] shrink-0 flex-row items-center gap-3 pl-5 pr-4 select-none"
     >
       <View class="w-5 h-5 shrink-0 items-center justify-center">
-        <Icon name="search" size="lg" tone="subtle" />
+        <Icon name="search" size="lg" tone="muted" />
       </View>
 
       <Each of={props.chips()} key={(chip) => chip.key}>
@@ -57,10 +57,11 @@ export function PaletteHeader(props: PaletteHeaderProps) {
             testID={`palette-chip-${chip().label}`}
             role="button"
             accessibilityLabel={chip().aria}
-            class="h-[26px] shrink-0 px-2.5 rounded-(--radius-capsule) bg-fill-selected items-center justify-center cursor-default"
+            class="h-[26px] shrink-0 flex-row pl-2.5 pr-2 gap-1 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-strong items-center justify-center cursor-default"
             onPress={props.onPopScope}
           >
             <Text class="text-(--text-body) font-medium text-fg">{chip().label}</Text>
+            <Icon name="x" size="xs" tone="muted" />
           </View>
         )}
       </Each>
@@ -96,7 +97,7 @@ export interface PaletteResultsListProps {
   readonly listLabel: Accessor<string>;
   readonly activeId: Accessor<string>;
   readonly quickSwitchPhase: Accessor<QuickSwitchPhase>;
-  readonly actionsOpen: Accessor<boolean>;
+  readonly spaceIcon: (row: PaletteResultRowVm) => SpaceIcon | null | undefined;
   readonly onSelectRow: (row: PaletteResultRowVm) => void;
 }
 
@@ -106,31 +107,21 @@ export interface PaletteResultsListProps {
  * observes zero container rebuilds.
  */
 export function PaletteResultsList(props: PaletteResultsListProps) {
-  const listHeight = () => {
-    const items = props.entries();
-    if (items.length === 0) return 72;
-    let total = 0;
-    for (const entry of items) {
-      total += entry.kind === "group" ? 30 : 40;
-    }
-    const minH = props.actionsOpen() ? 332 : 0;
-    return Math.min(420, Math.max(minH, total));
-  };
-
   return (
     <View
       testID="command-palette-results"
       role="listbox"
       accessibilityLabel={props.listLabel()}
-      class="pt-1.5 pb-2"
-      style={{ height: listHeight() + 14 }}
+      class="flex-1 min-h-0"
+      // The rows go out before the buttons at the foot, which lie over them.
+      style={{ maskImage: "linear-gradient(to top, transparent 14px, black 60px)" }}
     >
       <List
         testID="command-palette-list"
         each={props.entries()}
         keyExtractor={(entry) => entry.key}
         estimatedItemSize={40}
-        contentStyle={{ paddingHorizontal: 8 }}
+        contentStyle={{ paddingHorizontal: 8, paddingBottom: 56 }}
         class="flex-1 w-full"
         empty={
           <View class="h-[72px] py-6 px-3 items-center justify-center">
@@ -159,8 +150,8 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
             <>
               <If when={group()}>
                 {(label) => (
-                  <View testID={`palette-group-${label()}`} class="px-3 pt-2.5 pb-1 select-none">
-                    <Text class="text-(--text-label) font-semibold text-fg-subtle">{label()}</Text>
+                  <View testID={`palette-group-${label()}`} class="px-3 pt-2 pb-1.5 select-none">
+                    <Text class="text-(--text-label) font-medium text-fg-subtle">{label()}</Text>
                   </View>
                 )}
               </If>
@@ -170,6 +161,7 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
                     row={shown()}
                     selected={active()}
                     switchingKbd={props.quickSwitchPhase() === "switching" && active()}
+                    spaceIcon={props.spaceIcon}
                     onSelect={props.onSelectRow}
                   />
                 )}
@@ -178,34 +170,6 @@ export function PaletteResultsList(props: PaletteResultsListProps) {
           );
         }}
       </List>
-    </View>
-  );
-}
-
-export interface PaletteFooterProps {
-  readonly hintsLeft: Accessor<readonly string[]>;
-  readonly hintsRight: Accessor<readonly string[]>;
-}
-
-/**
- * 38px Command palette footer hints bar (`DeskPalette.dc.html`).
- */
-export function PaletteFooter(props: PaletteFooterProps) {
-  return (
-    <View
-      testID="command-palette-footer"
-      class="h-[38px] px-5 border-t border-line-hair flex-row items-center justify-between select-none"
-    >
-      <View class="flex-row items-center gap-4">
-        <Each of={props.hintsLeft()} key={(hint) => hint}>
-          {(hint) => <Text class="text-(--text-caption) text-fg-subtle">{hint()}</Text>}
-        </Each>
-      </View>
-      <View class="flex-row items-center gap-4">
-        <Each of={props.hintsRight()} key={(hint) => hint}>
-          {(hint) => <Text class="text-(--text-caption) text-fg-subtle">{hint()}</Text>}
-        </Each>
-      </View>
     </View>
   );
 }

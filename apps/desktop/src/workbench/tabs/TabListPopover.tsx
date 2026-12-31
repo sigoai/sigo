@@ -110,7 +110,7 @@ export function TabListPopover(props: TabListPopoverProps) {
         accessibilityLabel={`All tabs of ${props.spaceName()}`}
         class="flex-col gap-1 select-none"
       >
-        <View class="h-7 px-2 flex-row items-center gap-1.5 rounded-(--radius-inner) corner-squircle bg-surface-ground border border-line-hair">
+        <View class="h-7 px-2 flex-row items-center gap-1.5 rounded-(--radius-inner) corner-squircle bg-fill-regular border border-line-hair">
           <Icon name="search" size="xs" tone="subtle" />
           <Input
             testID="tab-list-search"
