@@ -1,4 +1,4 @@
 # ADR-0107 section 8. Record exact production line counts. Shrink entries or remove them
 # when the code meets its limit. SIGO-1259 removes the ratchet after the last cleanup.
 [shells]
-sigo-native = { lines = 25884, ticket = "SIGO-1257" }
+sigo-native = { lines = 25873, ticket = "SIGO-1257" }

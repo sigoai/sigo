@@ -1,6 +1,6 @@
 import { AGENT_COMMAND_KIND, AGENT_COMMAND_SOURCE } from "@sigo/commands/agent";
 import { type Accessor, computed, effect, signal } from "nsh";
-import { type ChatRowVm, type ChatViewVm, SigoChat, type TerminalTargetVm } from "sigo-native";
+import { type ChatRowsVm, type ChatViewVm, SigoChat, type TerminalTargetVm } from "sigo-native";
 
 import type {
   ChatAnswer,
@@ -79,8 +79,39 @@ export function phaseOf<Name extends ChatPhase["case"]>(
 interface OpenChat {
   readonly id: string;
   readonly terminalId: string;
-  readonly rows: Accessor<readonly ChatRowVm[]>;
+  readonly rowsChanged: Accessor<number>;
   readonly view: Accessor<ChatViewVm>;
+}
+
+/** Rows and the revision of each, oldest first. */
+export interface KeptRows {
+  readonly revisions: readonly number[];
+  readonly rows: readonly ChatRow[];
+}
+
+const NO_ROWS: KeptRows = { revisions: [], rows: [] };
+
+/**
+ * The rows as `read` has them now. It writes out only those after the last revision in `before`;
+ * every other row is the same object as there, so what draws it stays too.
+ */
+export function takeRows(before: KeptRows, read: (since: number) => ChatRowsVm): KeptRows {
+  const since = before.revisions.reduce((last, revision) => Math.max(last, revision), 0);
+  const { revisions, changed } = read(since);
+  let next = 0;
+  let from = 0;
+  const rows = revisions.map((revision) => {
+    // NSH publishes every Option as a value or null. Its declaration also allows
+    // omitted fields for inputs, which a native output never contains.
+    if (revision > since) return changed[next++] as ChatRow;
+    // Rows that stay mostly keep their order, so the first look finds one. A Map takes 6 ms for
+    // 1000 rows here.
+    const ahead = before.revisions.indexOf(revision, from);
+    const at = ahead < 0 ? before.revisions.indexOf(revision) : ahead;
+    from = at + 1;
+    return before.rows[at] as ChatRow;
+  });
+  return { revisions, rows };
 }
 
 /** The Chat of `terminal`, followed only while `active`. What it last showed stays meanwhile. */
@@ -106,9 +137,9 @@ export function createChatSession(
       return;
     }
     let closed = false;
-    void Promise.all([SigoChat.rows(id), SigoChat.view(id)]).then(
-      ([rows, view]) => {
-        if (!closed) open.set({ id, terminalId, rows, view });
+    void Promise.all([SigoChat.rowsChanged(id), SigoChat.view(id)]).then(
+      ([rowsChanged, view]) => {
+        if (!closed) open.set({ id, terminalId, rowsChanged, view });
       },
       // Closed before it was read.
       () => undefined,
@@ -119,20 +150,23 @@ export function createChatSession(
     };
   });
 
-  // NSH publishes every Option as a value or null. Its declaration also allows
-  // omitted fields for inputs, which a native output never contains.
-  let kept = new Map<string, ChatRow>();
+  let kept = NO_ROWS;
+  let keptOf = "";
   const rows = computed<readonly ChatRow[]>(() => {
-    const next = new Map<string, ChatRow>();
-    for (const row of shown()?.rows() ?? []) {
-      const before = kept.get(row.id);
-      next.set(
-        row.id,
-        before && JSON.stringify(before) === JSON.stringify(row) ? before : (row as ChatRow),
-      );
+    const chat = shown();
+    if (chat?.terminalId !== keptOf) {
+      kept = NO_ROWS;
+      keptOf = chat?.terminalId ?? "";
     }
-    kept = next;
-    return [...next.values()];
+    if (chat) {
+      chat.rowsChanged();
+      try {
+        kept = takeRows(kept, (since) => SigoChat.readRows(chat.id, since));
+      } catch {
+        // The view closed meanwhile: what it last showed stays.
+      }
+    }
+    return kept.rows;
   });
   const view = computed<ChatView>(() => (shown()?.view() as ChatView | undefined) ?? NOTHING_YET);
 

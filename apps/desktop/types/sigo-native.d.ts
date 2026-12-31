@@ -298,6 +298,14 @@ export interface ChatRowVm {
   opens: boolean;
 }
 
+/** The rows of a view for a reader that has those up to some revision. */
+export interface ChatRowsVm {
+  /** The revision of each row, oldest row first. */
+  revisions: (number)[];
+  /** The rows with a later revision, in the same order. */
+  changed: (ChatRowVm)[];
+}
+
 export interface ChatScreenLineVm {
   spans: (ChatSpanVm)[];
 }
@@ -2961,7 +2969,7 @@ export interface SigoAddPhoneModule {
 /** Shared Add phone controller for the workbench and Settings. */
 export declare const SigoAddPhone: SigoAddPhoneModule;
 
-/** Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102). `rows` and `view` are signals of one open view, so a reply that streams never redraws another pane. Calls return `sigo.chat.v1` messages. */
+/** Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102). `rows_changed` and `view` are signals of one open view, so a reply that streams never redraws another pane. Calls return `sigo.chat.v1` messages. */
 export interface SigoChatModule {
   /** Returns a reactive signal of per-pane Terminal <-> Chat view modes (updates only on toggle). */
   viewModes(): Promise<Accessor<ChatViewModesSnapshot>>;
@@ -2971,8 +2979,10 @@ export interface SigoChatModule {
   setViewMode(paneId: string, terminalId: string, mode: PaneViewMode): Promise<ChatViewModesSnapshot>;
   /** Opens a Chat view of a pane's terminal and returns its id. It follows the terminal until `close`. */
   open(paneId: string, environmentId: string, coreId: string, terminalId: string): string;
-  /** The rows of an open view, oldest first. */
-  rows(viewId: string): Promise<Accessor<(ChatRowVm)[]>>;
+  /** Another number whenever the rows of an open view are others; `read_rows` has them. */
+  rowsChanged(viewId: string): Promise<Accessor<number>>;
+  /** The rows of an open view, oldest first. Only those after the revision `since` are written out, because a long conversation changes one row at a time. */
+  readRows(viewId: string, since: number): ChatRowsVm;
   /** everything else an open view draws: `{connection, state, sent, answeredHere}`. */
   view(viewId: string): Promise<Accessor<ChatViewVm>>;
   /** Closes a view. Its terminal is followed while another view shows it. */
@@ -3003,7 +3013,7 @@ export interface SigoChatModule {
   set(viewId: string, setting: string, choice: string): Promise<ChatRefusalVm | null>;
 }
 
-/** Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102). `rows` and `view` are signals of one open view, so a reply that streams never redraws another pane. Calls return `sigo.chat.v1` messages. */
+/** Chat views exposed to TSX via `import { SigoChat } from "sigo-native"` (ADR-0102). `rows_changed` and `view` are signals of one open view, so a reply that streams never redraws another pane. Calls return `sigo.chat.v1` messages. */
 export declare const SigoChat: SigoChatModule;
 
 /** Native desktop `This computer` bridge exposed to TSX via `import { SigoComputer } from "sigo-native"`. */

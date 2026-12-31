@@ -217,6 +217,15 @@ pub struct ChatRowVm {
     pub opens: bool,
 }
 
+/// The rows of a view for a reader that has those up to some revision.
+#[derive(Debug, JsObject)]
+pub struct ChatRowsVm {
+    /// The revision of each row, oldest row first.
+    pub revisions: Vec<i64>,
+    /// The rows with a later revision, in the same order.
+    pub changed: Vec<ChatRowVm>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ChatDetailVm {

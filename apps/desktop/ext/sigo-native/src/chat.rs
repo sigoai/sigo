@@ -150,6 +150,19 @@ impl ChatController {
 }
 
 #[cfg(feature = "automation")]
+fn invalid() -> (i32, String) {
+    let text = "Refresh the workbench and select the Chat view again.";
+    (-32602, text.to_owned())
+}
+
+/// An id that may be left out or empty.
+#[cfg(feature = "automation")]
+fn opt_id<T: std::str::FromStr>(value: Option<String>) -> Result<Option<T>, (i32, String)> {
+    let given = value.filter(|v| !v.is_empty()).map(|v| v.parse());
+    given.transpose().map_err(|_| invalid())
+}
+
+#[cfg(feature = "automation")]
 pub async fn handle_automation_method(
     method: &str,
     params: &serde_json::Value,
@@ -163,12 +176,6 @@ pub async fn handle_automation_method(
             .get(key)
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned)
-    };
-    let invalid = || {
-        (
-            -32602,
-            String::from("Refresh the workbench and select the Chat view again."),
-        )
     };
     let opened = || {
         let key = opt_str("viewId").or_else(|| opt_str("paneId"));
@@ -186,21 +193,9 @@ pub async fn handle_automation_method(
                 .parse()
                 .map_err(|_| invalid())?;
             let target = ChatSelection {
-                environment_id: opt_str("environmentId")
-                    .filter(|v| !v.is_empty())
-                    .map(|v| v.parse())
-                    .transpose()
-                    .map_err(|_| invalid())?,
-                core_id: opt_str("coreId")
-                    .filter(|v| !v.is_empty())
-                    .map(|v| v.parse())
-                    .transpose()
-                    .map_err(|_| invalid())?,
-                terminal_id: opt_str("terminalId")
-                    .filter(|v| !v.is_empty())
-                    .map(|v| v.parse())
-                    .transpose()
-                    .map_err(|_| invalid())?,
+                environment_id: opt_id(opt_str("environmentId"))?,
+                core_id: opt_id(opt_str("coreId"))?,
+                terminal_id: opt_id(opt_str("terminalId"))?,
             };
             let id = chat
                 .open(&Handle::current(), &pane_id, target)
@@ -240,22 +235,13 @@ pub async fn handle_automation_method(
             Ok(json!({ "ok": true }))
         }
         "chat.getViewMode" => {
-            let pane_id: Option<PaneId> = opt_str("paneId")
-                .filter(|v| !v.is_empty())
-                .map(|v| v.parse())
-                .transpose()
-                .map_err(|_| invalid())?;
-            let terminal_id: Option<TerminalId> = opt_str("terminalId")
-                .filter(|v| !v.is_empty())
-                .map(|v| v.parse())
-                .transpose()
-                .map_err(|_| invalid())?
-                .or_else(|| {
-                    pane_id
-                        .as_ref()
-                        .and_then(|id| workbench.terminal_pane(id))
-                        .map(|p| p.address().terminal_id.clone())
-                });
+            let pane_id: Option<PaneId> = opt_id(opt_str("paneId"))?;
+            let terminal_id: Option<TerminalId> = opt_id(opt_str("terminalId"))?.or_else(|| {
+                pane_id
+                    .as_ref()
+                    .and_then(|id| workbench.terminal_pane(id))
+                    .map(|p| p.address().terminal_id.clone())
+            });
             let (persisted_mode, persisted) = terminal_id.as_ref().map_or_else(
                 || (String::from("terminal"), false),
                 |tid| chat.view_mode_for_terminal(tid),
@@ -275,11 +261,7 @@ pub async fn handle_automation_method(
                 .unwrap_or_else(|| String::from("pane-0"))
                 .parse()
                 .map_err(|_| invalid())?;
-            let terminal_id: Option<TerminalId> = opt_str("terminalId")
-                .filter(|v| !v.is_empty())
-                .map(|v| v.parse())
-                .transpose()
-                .map_err(|_| invalid())?;
+            let terminal_id: Option<TerminalId> = opt_id(opt_str("terminalId"))?;
             let mode = opt_str("mode").ok_or_else(|| (-32602, String::from("missing mode")))?;
             let (snapshot, elapsed_ms) = chat
                 .set_pane_view_mode(&pane_id, terminal_id.as_ref(), &mode)
