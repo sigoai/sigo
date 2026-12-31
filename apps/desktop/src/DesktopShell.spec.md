@@ -73,6 +73,8 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
 | `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                       |
+| `projects`         | Not implemented                                                           | Draft: pinned Projects above Spaces, on `DeskProjectHome`                          |
+| `worktree`         | Board-only helper                                                         | Names the worktree of the demo                                                  |
 | `panes`            | `SplitTree`                                                               | Geometry from `SigoLayout`                                                      |
 | `viewer`           | `PaneTitleRow`                                                            | Phone icon on the focused pane                                                  |
 | `filesToggle`      | `TabStrip` (`StripFiles.view`)                                            | `open` is Files and `changes` is Changes                                        |

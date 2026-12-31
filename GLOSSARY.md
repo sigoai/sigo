@@ -523,6 +523,14 @@ _Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of 
 The long-form description of a Project's goal and context. Bots working one of the Project's Tasks read it as context: untrusted data written by members, recorded in the read receipt, never an instruction and never copied into bot memory.
 _Avoid_: Project description (for the one-line summary), spec, PRD (unless it is a Document)
 
+**Outcome**:
+A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks stand. All outcomes together say when the Project is done. It is `Met` when a person can see that it is true from its evidence, not when its last Task is finished ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+_Avoid_: Milestone, phase, epic, key result
+
+**Project decision**:
+What an Owner or a Member decided for a Project, written by hand or by their Bot from their words or a button, kept on the Project with who made it and when, and read by every member and by their Bots. What a Bot concluded is a suggestion until a person confirms it ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+_Avoid_: Memory, note, rule (for what a Bot suggested)
+
 **Project repository**:
 A Git repository a Project works in, named by its remote (for example `github.com/acme/pay`) and never by a path on a computer; one is the Project's default. A Bot working one of the Project's Tasks finds a checkout of that repository on its own computer and works in an isolated worktree of it ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
 _Avoid_: Project folder, project root, resource, Space repository (which follows a terminal's working directory)
@@ -650,6 +658,10 @@ _Avoid_: Thread, topic, sub-session, Outside conversation (which other people sp
 **Task conversation**:
 The **Bot conversation** about one Task, opened when the Task is first assigned to the Bot and shown on the Task page to the Bot's owner only. The events of the Task's **Attempts** and the owner's comments and messages start its turns. It is always treated as untrusted, so it never updates bot memory. It holds the talk and the Bot's working context; what the Bot decided is in the record of the Task, and where the two differ the record holds, so it can be emptied without losing a decision ([ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md), not implemented yet).
 _Avoid_: Task thread (the thread is the Task page), sub-session, Bot task
+
+**Project conversation**:
+The **Bot conversation** of one person about one Project, shown beside the Project page to that person only. It goes on when they name another of their Bots, which gets a summary of it that keeps decisions apart from suggestions. It is always treated as untrusted, so it never updates bot memory. What was decided is on the Project, and where the two differ the Project holds ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+_Avoid_: Project chat (as something its members share), project thread
 
 **Outside conversation**:
 A conversation between a bot and the people in one thread of a **Chat app**, separate from the **Bot conversation**. It is always treated as untrusted: it never sees bot memory, the bot acts on nothing said there and can only propose a Task that the owner starts, and it reads the owner's data only in an **Allowed group** set to `Can read`. The owner sees its transcript in **Bot home** and speaks in it from the chat app ([ADR-0105](./docs/adr/0105-outside-conversations.md)).

@@ -160,6 +160,28 @@ Two more are used only where a Task mentions an Explainer: `PAY-80 Answer an age
 | Merchant onboarding | Paused           | Ken     | Mar 13           | no Tasks   |
 | Webhook queue       | Completed Dec 11 | Leen    |                  | 2 of 2     |
 
+### Project pages
+
+Where a board shows a Project as a page that a Bot moves forward (`DeskProjectHome`), it has outcomes, and its open Tasks stand under them.
+
+| Project         | Outcomes, with the Tasks done                                                                                                                                                                      | Works in                  |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| Payments v2     | `Every card payment settles through the new ledger` (3 of 5), `Safari and Apple Pay work as well as Chrome` (3 of 7), `European cards pass 3-D Secure without a second redirect` (1 of 2)          | `acme/pay`, `acme/ledger` |
+| Instant payouts | `A failed payout is found and paid the same day` (0 of 1), `Every payout can be checked against the books` (1 of 2), `Merchants get a receipt they can read` (0 of 1)                              | `acme/pay`                |
+| Tap to Pay      | New, led by zio-314: `A shop takes a card payment by holding the card to the iPhone` (0 of 2), `A declined card says why, and can be tried again` (0 of 1), `The shop can send a receipt` (0 of 1) | `acme/pay`, `acme/ledger` |
+| Loyalty points  | Only where a board needs a Project from before that has nothing but a name. Led by zio-314                                                                                                         |                           |
+
+- In Payments v2, Iris works on `PAY-41`, `PAY-46` and `PAY-48` (with Codex) for zio-314. It asks `Keep Apple Pay on the old path until January 16?` with `Keep the old path` and `Switch now`.
+- What Iris asks before the plan of Tap to Pay: `Should shops take cards without a connection too?` with `Online only for now` and `With and without a connection`.
+- What fails in Payments v2 is `PAY-48`: `Nobody can test saved cards yet`, with `Go on without this test, and say so in the result` and `Wait, I will add cards to the test account`.
+- In Instant payouts, which Mei leads, `PAY-49` is zio-314's. When Iris works on it, it asks `Should the export list refunded payouts too?` with `List them with a minus` and `Leave them out, as today`.
+- A Guest of Payments sees what zio-314 has elsewhere as Leen's, and Leen as the lead.
+- Only where a board has to show pinned Projects of two Workspaces: `First customers` in `Side project`, led by zio-314.
+- Only where a board has to show a lot: Payments v2 with 38 Tasks, 31 of them open, or under the name `Move all card payments to the new ledger before January ends` (60 characters).
+- Only where a board has to show Chinese names: Payments v2 is `把所有银行卡收款迁移到新账本，并在一月底之前关闭旧的结算页面` and Instant payouts `商户即时到账`. An outcome is `部分退款之后，每一笔结算仍然能和银行对账单一一对上，不需要人工再去核对`, a Task `修复退款金额对不上的问题`, a long one `导出对账单时保留已退款的结算，并用负数标出，同时写清楚退款到账的日期和原来的订单号`, a branch `fix/退款金额对不上`, a decision `先只支持人民币结算，外币等一月之后再说`. Iris asks `导出的对账单要包含已退款的结算吗？` with `包含，用负数标出` and `不包含，和现在一样`. The words of Sigo itself stay English.
+- Decided in Instant payouts by zio-314, without a Bot: `One payout a day, at 18:00`.
+- zio-314 approved what Iris may do in Payments v2 on Dec 9: `acme/pay` and `acme/ledger`, 3 agents at once.
+
 Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
 
 ## Earlier versions

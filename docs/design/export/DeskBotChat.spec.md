@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:99c1422956351187`
+- Source hash: `sha256:9afe271411d6f3a7`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal / remembered / newBot / newBotMade / newBotOpened / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / drop / unread / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | "guardrail" |
-| `panel` | enum | closed / tasks / task / about / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsidePictures / routine / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / conversationsRename | "closed" |
+| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal / remembered / newBot / newBotMade / newBotOpened / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / drop / unread / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete / projectAsked | "guardrail" |
+| `panel` | enum | closed / tasks / task / about / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsidePictures / routine / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / conversationsRename / projects / projectsEmpty | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
 | `fresh` | enum | none / confirm / starting / answering / deciding / offline / outdated / unconfirmed / done | "none" |
@@ -109,6 +109,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=remembered, width=wide, fresh=none | desktop | partial | 0 |
 | platform=web, panel=about, state=guardrail / remembered, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=remembered, width=wide, fresh=none | web | partial | 0 |
+| platform=desktop, panel=closed / projects, state=projectAsked, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=projectsEmpty, state=guardrail, width=wide, fresh=none | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
 
@@ -550,6 +552,12 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=remembered, panel=about, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-remembered__panel-about__width-wide__fresh-none.light.png` |
 | platform=web, state=remembered, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-remembered__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=remembered, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-remembered__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=projectAsked, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-projectAsked__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=projectAsked, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-projectAsked__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=projectAsked, panel=projects, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-projectAsked__panel-projects__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=projectAsked, panel=projects, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-projectAsked__panel-projects__width-wide__fresh-none.light.png` |
+| platform=desktop, state=guardrail, panel=projectsEmpty, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-guardrail__panel-projectsEmpty__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=guardrail, panel=projectsEmpty, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-guardrail__panel-projectsEmpty__width-wide__fresh-none.light.png` |
 
 ## Shared components
 
@@ -574,12 +582,13 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, attached={{field.attached}}, who={{bot.name}}, state={{field.state}}, text={{field.text}}, placeholder={{field.placeholder}}, off={{field.off}})
 - **DeskBotMaterials** (theme={{theme}}, view={{home}}, bare={{ true }})
 - **DeskBotRoutine** (theme={{theme}}, view={{routine.view}}, open={{routine.open}}, bare={{ true }})
+- **StateMark** (theme={{theme}}, state={{r.mark}})
 - **StateMark** (theme={{theme}}, state=done)
 - **StateMark** (theme={{theme}}, state={{r.mark}})
 
 ## Token
 
-`--accent-dim`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--accent-dim`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`, `--tile-1`
 
 ## Structure
 
@@ -627,6 +636,12 @@ Only semantic elements, control flow (if / each) and component references are ke
     - p “{{talk.first}}”
     - if `{{talk.settled}}`
       - component **ReviewCard**
+    - if `{{talk.project}}`
+      - a → DeskProjectHome
+        - svg
+        - “{{talk.project.name}}”
+        - “{{talk.project.about}}”
+        - svg
     - each `{{talk.reviews}}` as `v`
       - component **ReviewCard**
     - if `{{talk.again}}` “{{talk.again}}”
@@ -708,6 +723,25 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **DeskBotMaterials**
   - if `{{routine}}`
     - component **DeskBotRoutine**
+  - if `{{projects}}`
+    - aside aria-label=“Iris: Projects”
+      - header
+        - h2 “Projects”
+        - button aria-label=“Close” type=“button”
+          - svg
+      - each `{{projects}}` as `r`
+        - a aria-label=“{{r.label}}” → DeskProjectHome
+          - svg
+          - “{{r.name}}”
+          - “{{r.sub}}”
+          - component **StateMark**
+      - if `{{projectsEmpty}}`
+        - p “Iris works on no Project yet. Tell it here what you want to reach, or choose Iris on a Project.”
+      - if `{{projects.length}}`
+        - button aria-expanded=“false” type=“button”
+          - “Finished”
+          - “1”
+          - svg
   - if `{{chats}}`
     - aside aria-label=“{{chats.label}}”
       - header
@@ -788,8 +822,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Do not request changes”
 - “Drop to add to your message”
 - “Up to 10 images and files, 20 MB each”
-- “Bot home”
+- “Iris: Projects”
+- “Projects”
 - “Close”
+- “Iris works on no Project yet. Tell it here what you want to reach, or choose Iris on a Project.”
+- “Finished”
+- “1”
+- “Bot home”
 - “New conversation”
 - “Archived”
 - “Previous picture”
@@ -834,6 +873,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Today, 8:31”
 - “The click comes too late in Safari. That is error 8F21, and I am writing a test for it.”
 - “Make a Bot that tells me every weekday at 9 which pull requests wait for me.”
+- “Today, 9:12”
+- “How is Payments v2 going?”
+- “Halfway. Two things wait for you: the Safari fix is ready for your review, and I need to know whether Apple Pay stays on the old path until January 16. I would keep it there.”
+- “Payments v2”
+- “Keep it there”
+- “Noted in the decisions of Payments v2, so Leen and Mei see it too. Work on Safari 16 can start now.”
 - “Show the total on the button too.”
 - “Done. PR acceptance tried it with VoiceOver this time.”
 - “Update Vite to 7.2, please.”
@@ -951,6 +996,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New conversation”
 - “Back to the conversation with”
 - “Archived. Your next message brings it back.”
+- “Fix Safari pay click waits for your review”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “Instant payouts”
+- “Checking the payout export”
+- “M9 1.750L4 9h4l-1 5.250L12 7H8z”
 - “Conversations”
 - “Tasks”
 - “About”

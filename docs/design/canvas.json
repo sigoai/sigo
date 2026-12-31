@@ -1399,6 +1399,15 @@
       "w": 390,
       "h": 844,
       "title": "iOS · New Bot"
+    },
+    "DeskProjectHome.dc.html": {
+      "x": 25880,
+      "y": 2000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Project home (draft)",
+      "expand": "fill",
+      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -1568,6 +1577,7 @@
     "DeskNewTask.dc.html",
     "DeskProjectList.dc.html",
     "DeskProjectDetail.dc.html",
+    "DeskProjectHome.dc.html",
     "DeskNewProject.dc.html",
     "DeskWorkspaceStatuses.dc.html",
     "DeskWorkspaceLabels.dc.html",

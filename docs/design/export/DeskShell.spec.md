@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:f261866a66e17f71`
+- Source hash: `sha256:c4b12b46ab5206e4`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -40,6 +40,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `current` | data | — | — |
 | `botSelected` | data | — | — |
 | `botAdd` | data | — | — |
+| `projects` | data | — | — |
+| `worktree` | data | — | — |
 | `panes` | data | — | — |
 | `viewer` | data | — | — |
 | `filesToggle` | data | — | — |
@@ -536,6 +538,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Audit terminal shortcuts”
 - “Explainers”
 - “Workspaces”
+- “Projects”
 - “Make the sidebar remember which folders are open”
 - “Lent to”
 - “PR acceptance”
