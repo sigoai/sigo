@@ -22,6 +22,7 @@ import {
 } from "./task-glyphs.tsx";
 import { TaskAssigneePicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
 import { resolvedTaskStatusId } from "./task-status-resolution.ts";
+import { TaskWaitingMark } from "./task-waiting.tsx";
 import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
 const propertyButton =
@@ -35,6 +36,7 @@ export function SubTaskRow({
   statuses,
   members,
   progress,
+  waitingOn,
   depth,
   canMutate,
   now,
@@ -51,6 +53,8 @@ export function SubTaskRow({
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly progress: SubTaskProgress | undefined;
+  /** The Tasks that hold this one now. */
+  readonly waitingOn?: readonly TaskRow[] | undefined;
   readonly depth: number;
   readonly canMutate: boolean;
   readonly now: number;
@@ -188,6 +192,7 @@ export function SubTaskRow({
       >
         {task.title}
       </button>
+      <TaskWaitingMark blockers={waitingOn} />
       <SubTaskProgressChip progress={progress} statuses={statuses} />
       {hasDueDate && task.dueDate !== null && (
         <span

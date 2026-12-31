@@ -139,6 +139,7 @@ export function TaskUpdatesView({
             tasksById: NOTHING,
             projectsById: NOTHING,
             progressByParent: NO_PROGRESS,
+            waitingByTask: NOTHING,
             statusById,
             isProjectList: false,
             updates,

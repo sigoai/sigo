@@ -13,7 +13,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
-import type { TaskParentCommandId } from "./task-move-commands.ts";
+import {
+  TASK_RELATION_COMMANDS,
+  taskParentCommandTitle,
+  type TaskParentCommandId,
+} from "./task-move-commands.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
 
 export function TaskDetailHeader({
@@ -161,6 +165,13 @@ export function TaskDetailHeader({
                     Remove parent
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuSeparator />
+                {TASK_RELATION_COMMANDS.map(({ id, key }) => (
+                  <DropdownMenuItem key={id} onSelect={() => onTaskParentCommand(id)}>
+                    <span>{taskParentCommandTitle(id)}</span>
+                    <DropdownMenuShortcut>{`M ${key.toUpperCase()}`}</DropdownMenuShortcut>
+                  </DropdownMenuItem>
+                ))}
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}

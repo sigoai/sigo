@@ -121,7 +121,7 @@ export function TaskListLoaded({
     filters,
     now,
   });
-  const { tasksById, progressByParent, statusById } = filtered;
+  const { tasksById, progressByParent, waitingByTask, statusById } = filtered;
   const confirmation = useTaskWorkConfirmation(members, (id) => tasksById.get(id));
   function onBoardMove(positions: readonly TaskBoardPosition[], message?: string) {
     const changes = positions.filter((position) => position.assignee !== undefined);
@@ -287,6 +287,7 @@ export function TaskListLoaded({
           tasksById={tasksById}
           updates={updates}
           progressByParent={progressByParent}
+          waitingByTask={waitingByTask}
           statuses={filtered.statuses}
           memberNameById={memberNameById}
           now={now}
@@ -349,6 +350,7 @@ export function TaskListLoaded({
             tasksById,
             projectsById,
             progressByParent,
+            waitingByTask,
             statusById,
             isProjectList,
             updates,

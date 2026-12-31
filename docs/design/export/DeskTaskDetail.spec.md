@@ -37,7 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -46,7 +46,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=web | web | partial | 0 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 1 |
 | state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |

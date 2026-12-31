@@ -16,6 +16,7 @@ import {
   moveTaskInputSchema,
   type MoveTaskPositionInput,
   type ResolvedTask,
+  type TaskRelation,
   type TaskRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
@@ -259,6 +260,10 @@ export interface WorkspaceTasksContextValue {
   ) => Promise<ResolvedTask | null>;
   readonly undoLast: () => void;
   readonly moveTask: (move: MoveTaskPositionInput) => void;
+  readonly changeTaskRelations: (
+    change: { readonly add?: readonly TaskRelation[]; readonly remove?: readonly TaskRelation[] },
+    message: string,
+  ) => void;
   readonly recordWorkspaceUndo: (
     mutationId: string,
     label: string,

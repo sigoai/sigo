@@ -19,6 +19,7 @@ import {
 import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
 import { TaskStatusPicker } from "./task-pickers.tsx";
+import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
@@ -28,6 +29,7 @@ export function TaskKanbanCard({
   statuses,
   parent,
   progress,
+  waitingOn,
   assigneeName,
   canMutate,
   now,
@@ -52,6 +54,8 @@ export function TaskKanbanCard({
   readonly statuses: readonly TaskStatusRow[];
   readonly parent: TaskRow | undefined;
   readonly progress: SubTaskProgress | undefined;
+  /** The Tasks that hold this one now. */
+  readonly waitingOn?: readonly TaskRow[] | undefined;
   readonly assigneeName: string | null;
   readonly canMutate: boolean;
   readonly now: number;
@@ -128,7 +132,7 @@ export function TaskKanbanCard({
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
-        aria-label={`${task.identifier ? `${task.identifier} ` : ""}${task.title}${hasNews ? ", has updates" : ""}`}
+        aria-label={`${task.identifier ? `${task.identifier} ` : ""}${task.title}${waitingOn ? `, ${waitingLabel(waitingOn)}` : ""}${hasNews ? ", has updates" : ""}`}
         onClick={(event) => {
           event.preventDefault();
           if (selection && (event.shiftKey || event.metaKey || event.ctrlKey)) {
@@ -226,6 +230,7 @@ export function TaskKanbanCard({
             {due}
           </span>
         )}
+        <TaskWaitingMark blockers={waitingOn} className="relative z-10" />
         <SubTaskProgressChip
           progress={progress}
           statuses={statuses}

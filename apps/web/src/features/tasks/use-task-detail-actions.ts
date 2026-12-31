@@ -9,11 +9,14 @@ import {
   copyTextToClipboard,
   waitForConfirmedTaskNumber,
 } from "./task-detail-helpers.ts";
+import { TASK_RELATION_COMMANDS, type TaskParentCommandId } from "./task-move-commands.ts";
 import {
   isAppleTaskKeyboard,
   isEditableShortcutTarget,
   isTaskComposingKey,
 } from "./task-undo-stack.ts";
+
+const MARK_AS_WINDOW_MS = 2_000;
 
 interface UseTaskDetailActionsOptions {
   readonly task: TaskRow;
@@ -32,6 +35,7 @@ interface UseTaskDetailActionsOptions {
   readonly onOpenSubTasks: () => void;
   readonly onDeleteTask: () => void;
   readonly onSetParent: () => void;
+  readonly onTaskCommand: (id: TaskParentCommandId) => void;
 }
 
 /**
@@ -53,8 +57,11 @@ export function useTaskDetailActions({
   onOpenSubTasks,
   onDeleteTask,
   onSetParent,
+  onTaskCommand,
 }: UseTaskDetailActionsOptions) {
   const copyAbortRef = useRef<AbortController | null>(null);
+  /** When `M` was pressed: the next key says which relation. */
+  const markAsAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
@@ -126,6 +133,23 @@ export function useTaskDetailActions({
     if (mod || event.altKey) return;
 
     const lower = event.key.toLowerCase();
+    const markAsAt = markAsAtRef.current;
+    markAsAtRef.current = null;
+    if (!event.shiftKey && !event.repeat) {
+      const relation =
+        markAsAt !== null && event.timeStamp - markAsAt < MARK_AS_WINDOW_MS
+          ? TASK_RELATION_COMMANDS.find(({ key }) => key === lower)
+          : undefined;
+      if (relation) {
+        event.preventDefault();
+        onTaskCommand(relation.id);
+        return;
+      }
+      if (lower === "m") {
+        markAsAtRef.current = event.timeStamp;
+        return;
+      }
+    }
     if (lower === "c" && !event.shiftKey) {
       event.preventDefault();
       openNewTask();

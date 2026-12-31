@@ -6,15 +6,36 @@ import {
   type ExecutionContext,
 } from "@sigo/commands";
 import { createStore } from "@sigo/state";
+import type { TaskRelationSide } from "@sigo/tasks/contract";
 
 const taskParentActions = {
   "set-task-parent": "Sub-task of...",
   "add-existing-sub-task": "Parent of...",
   "remove-task-parent": "Remove parent",
+  "set-blocked-by": "Blocked by...",
+  "set-blocking": "Blocking...",
+  "set-related-to": "Related to...",
+  "set-duplicate-of": "Duplicate of...",
 } as const;
 
 export type TaskParentCommandId = keyof typeof taskParentActions;
 export type TaskParentCommands = Partial<Record<TaskParentCommandId, () => void>>;
+
+/** The commands that set a relation, with the key that follows `M`, in the order of `Mark as`. */
+export const TASK_RELATION_COMMANDS = [
+  { id: "set-blocked-by", side: "blocked_by", key: "b" },
+  { id: "set-blocking", side: "blocking", key: "x" },
+  { id: "set-related-to", side: "related_to", key: "r" },
+  { id: "set-duplicate-of", side: "duplicate_of", key: "m" },
+] as const satisfies readonly {
+  readonly id: TaskParentCommandId;
+  readonly side: TaskRelationSide;
+  readonly key: string;
+}[];
+
+export function taskParentCommandTitle(id: TaskParentCommandId): string {
+  return taskParentActions[id];
+}
 
 export interface TaskMoveCommandContext extends ExecutionContext {
   readonly taskParentCommands?: TaskParentCommands | undefined;

@@ -31,7 +31,7 @@ date: 2026-12-15
 ### Writing sub-tasks
 
 - `+`, `Add sub-tasks`, or `Cmd Shift O` opens an inline composer at the end of the section: title, then Priority and Owner chips. `Enter` creates and opens the next empty one, keeping the chips. `Cmd Enter` creates and closes. `Esc` closes and keeps unsent text as a draft for that parent on this device. An expand button moves the draft into the New Task dialog, where a description can be written.
-- **Pasting several lines** shows a preview, "Create 8 sub-tasks", with list markers removed and indentation read as nesting. Checked-off lines start unselected. `Enter` creates them all at once. The limit is 50; a longer paste says so and creates nothing.
+- **Pasting several lines** shows a preview, "Create 8 sub-tasks", with list markers removed and indentation read as nesting. Checked-off lines start unselected. `Enter` creates them all at once. The limit is 100; a longer paste says so and creates nothing.
 - **Inherited values**: the Project always follows the parent. Priority is copied. Owner is copied when the parent's owner is me, or when there are sub-tasks already and all of them have the parent's owner. Labels, due date, and status are not copied. Copied values are visible chips and can be changed before creating. The same rule applies to the CLI and to Bots, so a Bot's sub-tasks no longer copy labels (revises 0072).
 - **Existing Tasks**: `Sub-task of...` (`Shift P`) and `Parent of...` open the Task picker, which leaves out choices that would form a cycle. `Remove parent` makes the Task top-level.
 - When a move changes the Project, name the destination and the number of descendants moved, for example "Moved PAY-41 and 3 sub-tasks to Checkout." Offer `Undo`.

@@ -44,12 +44,12 @@ import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
 import { useTaskBoardPan } from "./use-task-board-pan.ts";
 import { useTaskBoardPointer } from "./use-task-board-pointer.ts";
-export type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 
 export function ProjectTaskKanban({
   groups,
   tasksById,
   progressByParent,
+  waitingByTask,
   statuses,
   memberNameById,
   canMutate,
@@ -181,6 +181,7 @@ export function ProjectTaskKanban({
       statuses: allStatuses,
       parent: task.parentTaskId === null ? undefined : tasksById.get(task.parentTaskId),
       progress: progressByParent.get(task.id),
+      waitingOn: waitingByTask?.get(task.id),
       canMutate,
       hasNews: updates?.has(task.id) ?? false,
       labels,

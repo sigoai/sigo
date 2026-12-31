@@ -16,6 +16,7 @@ import type { KeyboardEventHandler, ReactNode } from "react";
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
+import { TaskDueBadge } from "./task-due-badge.tsx";
 import {
   formatShortDueDate,
   TaskAssigneeAvatar,
@@ -36,6 +37,7 @@ import {
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
@@ -50,6 +52,8 @@ export interface TaskListRowProps {
     readonly progress: SubTaskProgress | undefined;
   };
   readonly status: TaskStatusRow | undefined;
+  /** The Tasks that hold this one now. */
+  readonly waitingOn?: readonly TaskRow[] | undefined;
   /** This person has not read everything about it. */
   readonly hasNews?: boolean | undefined;
   /** Says what is new, in place of what is known about the Task. */
@@ -88,6 +92,7 @@ export function TaskListRow({
   workspaceKey,
   hierarchy,
   status,
+  waitingOn,
   hasNews = false,
   news,
   statuses,
@@ -132,7 +137,7 @@ export function TaskListRow({
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${waitingOn && !news ? `, ${waitingLabel(waitingOn)}` : ""}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
 
   const showDue = !news && shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -292,6 +297,7 @@ export function TaskListRow({
       </a>
 
       {task.work && <TaskWorkSummary work={task.work} now={now} />}
+      {!news && <TaskWaitingMark blockers={waitingOn} />}
       <SubTaskProgressChip
         progress={news ? undefined : hierarchy?.progress}
         statuses={statuses}
@@ -337,17 +343,7 @@ export function TaskListRow({
       ) : canMutate ? (
         <span aria-hidden="true" className="size-0 flex-none" />
       ) : showDue ? (
-        <span
-          title="Due date"
-          className={cn(
-            LIST_ROW_ROOM.dueDate,
-            "inline-flex h-5 flex-none items-center gap-1 px-1 text-label",
-            dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
-          )}
-        >
-          <CalendarIcon aria-hidden="true" className="size-3" />
-          <span>{dueText}</span>
-        </span>
+        <TaskDueBadge text={dueText} overdue={dueUrgency === "overdue"} />
       ) : null}
 
       {!news && project && (

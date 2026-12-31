@@ -7973,7 +7973,7 @@
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -7999,7 +7999,7 @@
             "platform": "web",
             "width": "wide"
           },
-          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Sub-tasks, Relations, Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Mark as/Create related/Make a copy/Move to another Workspace) are omitted.",
+          "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
         }
@@ -8276,7 +8276,17 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mark-as|relation-picker|relation-remove|duplicate"
+          },
+          "what": "The page has no card for the next step (`Waiting on PAY-39`, `Open PAY-39`), no Previous and Next buttons, and the picker is the centered one of `Sub-task of...`.",
+          "reason": "The next step card comes with delivery and review on the Workspace (ADR-0132, part 3). All pickers for a Task stay one component."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8427,7 +8437,17 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-task-relations.spec.ts#marks relations from the menu and the keyboard, shows what a Task waits on, and undoes",
+      "exceptions": [
+        {
+          "state": {
+            "state": "mark-as|relation-picker|relation-remove|duplicate"
+          },
+          "what": "The page has no card for the next step (`Waiting on PAY-39`, `Open PAY-39`), no Previous and Next buttons, and the picker is the centered one of `Sub-task of...`.",
+          "reason": "The next step card comes with delivery and review on the Workspace (ADR-0132, part 3). All pickers for a Task stay one component."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",

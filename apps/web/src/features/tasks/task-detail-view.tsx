@@ -21,11 +21,8 @@ import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskAncestorBreadcrumbs, TaskParentLine } from "./task-ancestor-navigation.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
 import { TaskDetailHeader } from "./task-detail-header.tsx";
-import {
-  TaskDetailPropertiesSidebar,
-  TaskDetailPropertyChips,
-  type DetailPickerKind,
-} from "./task-detail-properties.tsx";
+import { TaskDetailPropertiesSidebar, type DetailPickerKind } from "./task-detail-properties.tsx";
+import { TaskDetailPropertyChips } from "./task-detail-property-chips.tsx";
 import type { TaskDetailViewProps } from "./task-detail-view-types.ts";
 import { useTaskListClock } from "./use-task-list-clock.ts";
 export type {
@@ -44,6 +41,7 @@ import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
+import { useTaskRelations } from "./use-task-relations.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `former-member`, `guest`,
@@ -97,12 +95,21 @@ export function TaskDetailView({
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
   const childrenByParent = indexLiveTaskChildren(taskRows);
+  const relations = useTaskRelations({
+    task,
+    rows: taskRows,
+    statuses,
+    ancestors,
+    childrenByParent,
+    onOpenTask: openRelatedTask,
+  });
   const parentPicker = useTaskParentPicker({
     task,
     ancestors,
     childrenByParent,
     canMutate,
     moveTask,
+    onRelation: relations.open,
   });
   const progressByParent = selectSubTaskProgress(taskRows, statuses);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -224,6 +231,7 @@ export function TaskDetailView({
     onOpenSubTasks: () => setSubTaskComposerOpen(true),
     onDeleteTask: handleDeleteTask,
     onSetParent: () => parentPicker.run("set-task-parent"),
+    onTaskCommand: parentPicker.run,
   });
 
   function openRelatedTask(related: TaskRow) {
@@ -243,6 +251,7 @@ export function TaskDetailView({
     />
   );
   const propertiesProps = {
+    ...relations.properties,
     labelControls,
     task,
     statuses,
@@ -280,6 +289,7 @@ export function TaskDetailView({
           onClose={parentPicker.close}
         />
       )}
+      {relations.picker}
       <TaskDetailHeader
         workspaceName={workspace.name}
         project={project}
@@ -366,6 +376,7 @@ export function TaskDetailView({
               parent={task}
               childrenByParent={childrenByParent}
               progressByParent={progressByParent}
+              waitingByTask={relations.waitingByTask}
               statuses={statuses}
               updates={updates}
               projects={projects}

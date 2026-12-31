@@ -26,6 +26,7 @@ import { SubTaskRow } from "./sub-task-row.tsx";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
+import type { WaitingTasks } from "./task-waiting.tsx";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 import { formatTaskRef } from "./use-task-detail-layout.ts";
 import type { NewTaskSubmit } from "./use-task-submission.ts";
@@ -34,6 +35,7 @@ export function SubTasksSection({
   parent,
   childrenByParent,
   progressByParent,
+  waitingByTask,
   statuses,
   updates,
   projects,
@@ -60,6 +62,7 @@ export function SubTasksSection({
   readonly parent: TaskRow;
   readonly childrenByParent: ReadonlyMap<string, readonly TaskRow[]>;
   readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+  readonly waitingByTask?: WaitingTasks | undefined;
   readonly statuses: readonly TaskStatusRow[];
   /** What this person has not read, by Task. */
   readonly updates?: ReadonlyMap<string, unknown> | undefined;
@@ -285,6 +288,7 @@ export function SubTasksSection({
               statuses={statuses}
               members={members}
               progress={progressByParent.get(row.id)}
+              waitingOn={waitingByTask?.get(row.id)}
               depth={depth}
               canMutate={canMutate}
               now={now}
