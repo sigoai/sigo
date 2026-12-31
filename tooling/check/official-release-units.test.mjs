@@ -158,6 +158,24 @@ describe("a Desktop release", () => {
   });
 });
 
+test("the backup exception is for one Service candidate that brings no D1 migration", () => {
+  const repair = commit(4, 2);
+  runGit("update-ref", "refs/remotes/origin/main", repair);
+  const snapshot = { status: "verified", shas: both(base), token: "a".repeat(64) };
+  const plan = (candidate, acceptMissingCoverageFor, released = ["service"]) =>
+    planRelease(dir, candidate, released, snapshot, { acceptMissingCoverageFor });
+  expect(plan(repair, repair)).toMatchObject({ acceptMissingCoverageFor: repair });
+  expect(plan(repair, "")).not.toHaveProperty("acceptMissingCoverageFor");
+  expect(() => plan(repair, base)).toThrow("must match the full release candidate SHA");
+  expect(() => plan(repair, repair, ["web"])).toThrow("new version of a live Service");
+
+  write("apps/server/migrations/0051_more.sql", "SELECT 1;\n");
+  const migrating = commit(4, 2);
+  runGit("update-ref", "refs/remotes/origin/main", migrating);
+  expect(() => plan(migrating, migrating)).toThrow("cannot bring D1 migrations");
+  expect(plan(migrating, "")).toMatchObject({ candidate: migrating });
+});
+
 test("a tree states one valid range, and an older tree only its own version", () => {
   expect(syncContractRangeAt(dir, base)).toEqual({ oldest: 2, version: 2 });
   expect(syncContractRangeAt(dir, commit(4, 4, 3))).toEqual({ oldest: 3, version: 4 });

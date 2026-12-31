@@ -16,6 +16,7 @@ import {
   hasWorkspaceIsolation,
   requireWorkspaceIsolation,
   requireWorkspaceCoverage,
+  workspaceCoverage,
   readDeployments,
   workerName,
   type Deployments,
@@ -203,6 +204,10 @@ export async function deploy(
   if (units.includes("service")) {
     if (await introducesWorkspaceProtection(env, deployments, artifact, token))
       summary(`- First release with Workspace backups: ${env} has no Workspace to protect`);
+    else if (env === "production" && authorization.plan.acceptMissingCoverageFor === sha)
+      summary(
+        `- WARNING: Manual release exception for ${sha}: production Workspace backups are "${await workspaceCoverage(env, token)}".`,
+      );
     else await requireWorkspaceCoverage(env, token);
     wrangler(
       MIGRATIONS_DIRECTORY,
