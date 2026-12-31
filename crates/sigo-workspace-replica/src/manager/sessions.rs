@@ -73,6 +73,7 @@ impl WorkspaceReplicaManager {
         let idle_timeout = self.inner.idle_timeout;
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
+            let mut received = None;
             loop {
                 tokio::select! {
                     () = tokio::time::sleep(idle_timeout) => {
@@ -88,6 +89,13 @@ impl WorkspaceReplicaManager {
                             return;
                         }
                         if scope.in_flight > 0 {
+                            continue;
+                        }
+                        // A large Workspace takes longer to arrive than the pause after a command. Stopping it
+                        // halfway would start it again with the next command and never finish.
+                        let progress = scope.live.as_ref().and_then(LiveSession::catching_up);
+                        if progress.is_some() && progress != received {
+                            received = progress;
                             continue;
                         }
                         if let Some(mut live) = scope.live.take() {
@@ -138,7 +146,7 @@ impl WorkspaceReplicaManager {
             return;
         }
         let key = credential.scope.scope_key();
-        let (stream_cancel_rx, caught_up, roster_revision) = {
+        let (stream_cancel_rx, caught_up, received, roster_revision) = {
             let mut guard = self.inner.state.lock_unpoisoned();
             let Some(scope) = guard.scopes.get_mut(&key) else {
                 return;
@@ -152,15 +160,17 @@ impl WorkspaceReplicaManager {
             let tx = live.cancel_tx.child_token();
             let rx = tx.clone();
             let caught_up = Arc::new(AtomicBool::new(false));
+            let received = Arc::new(AtomicU64::new(0));
             let roster_rev = Arc::clone(&live.roster_revision);
             live.streams.insert(
                 workspace_id.to_owned(),
                 LiveStreamEntry {
                     cancel_tx: tx,
                     caught_up: Arc::clone(&caught_up),
+                    received: Arc::clone(&received),
                 },
             );
-            (rx, caught_up, roster_rev)
+            (rx, caught_up, received, roster_rev)
         };
 
         let mgr = self.clone();
@@ -185,6 +195,7 @@ impl WorkspaceReplicaManager {
                 cred_clone.clone(),
                 ws_id.clone(),
                 stream_cancel_rx,
+                &received,
                 move || {
                     roster_ref.fetch_add(1, Ordering::Relaxed);
                 },
@@ -585,7 +596,13 @@ impl WorkspaceReplicaManager {
                         .await;
                 }
                 PullOutcome::InvalidRow => return Err(ReplicaError::unreadable_sync_data()),
-                PullOutcome::Unavailable | PullOutcome::Offline => {}
+                // The stream has no limit for the whole Workspace, only for each step. A Workspace that is too
+                // large for one answer within the deadline arrives this way.
+                PullOutcome::Offline => {
+                    self.ensure_workspace_stream(store, credential, workspace_id)
+                        .await;
+                }
+                PullOutcome::Unavailable => {}
             }
         }
         if self.inner.shutdown.is_cancelled()
