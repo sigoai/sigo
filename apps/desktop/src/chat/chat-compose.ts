@@ -47,8 +47,8 @@ export function createChatCompose(options: ChatComposeOptions): ChatCompose {
   const typed = signal({ panelId: "", text: "" });
   const problem = signal("");
   const unsent = signal<string | null>(null);
-  /** The words when Send was pressed, while their images upload. */
-  const held = signal<string | null>(null);
+  /** The exact message submitted while its images upload. */
+  const held = signal<{ words: string; imageIds: string[]; replaceDraft: boolean } | null>(null);
   const stopping = signal(false);
   /** The person took the terminal's own text into the field, so the message takes its place. */
   let edits = false;
@@ -56,10 +56,19 @@ export function createChatCompose(options: ChatComposeOptions): ChatCompose {
   const attachments = createChatAttachments({
     put: session.putImage,
     onSettled: () => {
-      const words = held();
-      if (words === null || uploading() > 0) return;
+      const pending = held();
+      if (!pending || uploading() > 0) return;
       held.set(null);
-      if (target() === "message") sendDraft(edits, words);
+      const images = attachments.items();
+      if (
+        live() &&
+        target() === "message" &&
+        draft().startsWith(pending.words) &&
+        images.length === pending.imageIds.length &&
+        images.every((image, index) => image.id === pending.imageIds[index])
+      ) {
+        sendDraft(pending.replaceDraft, pending.words);
+      }
     },
     onFailed: (why) => {
       problem.set(held() === null ? why : `Not sent. ${why}`);
@@ -87,7 +96,11 @@ export function createChatCompose(options: ChatComposeOptions): ChatCompose {
     problem.set("");
     const shown = panel();
     if (shown) typed.set({ panelId: shown.id, text });
-    else draft.set(text);
+    else {
+      const pending = held();
+      if (pending && !text.startsWith(pending.words)) held.set(null);
+      draft.set(text);
+    }
   };
 
   /** What did not go in comes back, ahead of anything typed since. */
@@ -112,10 +125,8 @@ export function createChatCompose(options: ChatComposeOptions): ChatCompose {
   };
   const sendDraft = (replaceDraft: boolean, words = draft()) => {
     // What was typed after Send stays for the next message.
-    const since = draft().startsWith(words) ? draft().slice(words.length) : "";
-    const text = draft()
-      .slice(0, draft().length - since.length)
-      .trim();
+    const since = draft().slice(words.length);
+    const text = words.trim();
     if (text === "" && attachments.items().length === 0) return;
     edits = false;
     draft.set(since.trimStart());
@@ -144,8 +155,13 @@ export function createChatCompose(options: ChatComposeOptions): ChatCompose {
     const shown = panel();
     if (shown) void typeInto(shown);
     else if (target() === "answer") void answerQuestion();
-    else if (uploading() > 0) held.set(draft());
-    else sendDraft(edits);
+    else if (uploading() > 0) {
+      held.set({
+        words: draft(),
+        imageIds: attachments.items().map(({ id }) => id),
+        replaceDraft: edits,
+      });
+    } else sendDraft(edits);
   };
 
   return {

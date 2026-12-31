@@ -15,6 +15,7 @@ export {
 export {
   ChatTerminal,
   startsWork,
+  withTextBack,
   type ChatAnswer,
   type ChatCommandList,
   type ChatConnection,

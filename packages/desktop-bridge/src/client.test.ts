@@ -63,6 +63,92 @@ describe("computeAccountTokenRefreshDelayMs", () => {
 });
 
 describe("createDesktopBridgeClient", () => {
+  function token(requestId: string, value: string): NativeToWebInit {
+    return {
+      requestId,
+      payload: {
+        case: "accountToken",
+        value: {
+          status: AccountTokenStatus.AUTHENTICATED,
+          serviceOrigin: "https://api.sigo.sh",
+          token: value,
+          expiresAtMs: BigInt(Date.now() + 600_000),
+          accountId: "acct-1",
+        },
+      },
+    };
+  }
+
+  test("never returns a cached or in-flight token for another Service", async () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+    try {
+      const first = client.getAccountToken();
+      const other = client.getAccountToken({ serviceOrigin: "https://other.test" });
+      deliver(token(sent[0]?.requestId ?? "", "jwt"));
+      await expect(first).resolves.toBe("jwt");
+      expect(sent).toHaveLength(2);
+      deliver(token(sent[1]?.requestId ?? "", "wrong-service"));
+      await expect(other).rejects.toMatchObject({ code: "origin_mismatch" });
+      const cached = client.getAccountToken({ serviceOrigin: "https://other.test" });
+      expect(sent).toHaveLength(3);
+      deliver(token(sent[2]?.requestId ?? "", "wrong-service"));
+      await expect(cached).rejects.toMatchObject({ code: "origin_mismatch" });
+    } finally {
+      client.dispose();
+    }
+  });
+
+  test("a reply after timeout cannot authenticate the page", async () => {
+    vi.useFakeTimers();
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport, { requestTimeoutMs: 100 });
+    try {
+      await Promise.all([
+        expect(client.getAccountToken()).rejects.toMatchObject({ code: "timeout" }),
+        vi.advanceTimersByTimeAsync(100),
+      ]);
+      deliver(token(sent[0]?.requestId ?? "", "late"));
+      expect(client.getSnapshot().hasToken).toBe(false);
+    } finally {
+      client.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  test("a response from before sign-out cannot restore the token", async () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+    try {
+      const reading = client.getAccountToken();
+      client.requestSignOut();
+      deliver(token(sent[0]?.requestId ?? "", "old"));
+      await expect(reading).resolves.toBeUndefined();
+      expect(client.getSnapshot()).toMatchObject({ status: "signed_out", hasToken: false });
+    } finally {
+      client.dispose();
+    }
+  });
+
+  test("a slower token request cannot replace a forced refresh or a native push", async () => {
+    const { transport, sent, deliver } = createTestTransport();
+    const client = createDesktopBridgeClient(transport);
+    try {
+      const reading = client.getAccountToken();
+      const refresh = client.getAccountToken({ forceRefresh: true });
+      deliver(token(sent[1]?.requestId ?? "", "new"));
+      await expect(refresh).resolves.toBe("new");
+      deliver(token(sent[0]?.requestId ?? "", "old"));
+      await expect(reading).resolves.toBe("new");
+      const next = client.getAccountToken({ forceRefresh: true });
+      deliver(token("", "pushed"));
+      deliver(token(sent[2]?.requestId ?? "", "older"));
+      await expect(next).resolves.toBe("pushed");
+      await expect(client.getAccountToken()).resolves.toBe("pushed");
+    } finally {
+      client.dispose();
+    }
+  });
   test("requests, caches in memory, deduplicates concurrent reads, and proactively refreshes JWT before expiry", async () => {
     vi.useFakeTimers();
     try {

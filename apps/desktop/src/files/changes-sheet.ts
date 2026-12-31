@@ -67,7 +67,9 @@ export function changeReader(readChange: (path: string) => Promise<string | null
     // The same lines stay the same pieces, which a list has nothing to do for.
     const split = () => (typeof patch === "string" ? splitPatch(patch) : patch);
     const pieces = known?.patch === patch ? known?.pieces : split();
-    changes.set(new Map(untracked(changes)).set(path, { version, patch, pieces }));
+    const read = { version, patch, pieces };
+    changes.set(new Map(untracked(changes)).set(path, read));
+    return read;
   };
 
   const load = async (entry: FilesChangeEntrySliceVm, again: boolean) => {
@@ -75,9 +77,10 @@ export function changeReader(readChange: (path: string) => Promise<string | null
     const known = untracked(changes).get(entry.path);
     if (!again && known?.version === version) return;
     // The old lines stay until the new ones are here.
-    keep(entry.path, version, known?.patch ?? undefined);
+    const request = keep(entry.path, version, known?.patch ?? undefined);
     const patch = await readChange(entry.path).catch(() => null);
-    if (life.over || untracked(changes).get(entry.path)?.version !== version) return;
+    // A retry or a live patch can replace this read without changing its line counts.
+    if (life.over || untracked(changes).get(entry.path) !== request) return;
     keep(entry.path, version, patch);
   };
 
@@ -173,16 +176,16 @@ export type LinePicks = ReturnType<typeof linePicks>;
 export function scrollPlace(fileAtTop: () => Promise<string | null | undefined>) {
   const place = {
     top: "",
-    byHand: false,
+    scroll: undefined as symbol | undefined,
     rest: undefined as ReturnType<typeof setTimeout> | undefined,
   };
   cleanup(() => {
-    place.byHand = false;
+    place.scroll = undefined;
     clearTimeout(place.rest);
   });
-  const settle = async (open: (path: string) => void) => {
+  const settle = async (scroll: symbol, open: (path: string) => void) => {
     const path = await fileAtTop();
-    if (!place.byHand || !path || path === place.top) return;
+    if (place.scroll !== scroll || !path || path === place.top) return;
     place.top = path;
     open(path);
   };
@@ -191,15 +194,16 @@ export function scrollPlace(fileAtTop: () => Promise<string | null | undefined>)
     moveTo: (path: string) => {
       if (path === place.top) return false;
       place.top = path;
-      place.byHand = false;
+      place.scroll = undefined;
       clearTimeout(place.rest);
       return true;
     },
     /** A person scrolled: the file at the top is opened when the scroll rests. */
     scrolled: (open: (path: string) => void) => {
-      place.byHand = true;
+      const scroll = Symbol();
+      place.scroll = scroll;
       clearTimeout(place.rest);
-      place.rest = setTimeout(() => void settle(open), SCROLL_REST_MS);
+      place.rest = setTimeout(() => void settle(scroll, open), SCROLL_REST_MS);
     },
   };
 }

@@ -1116,6 +1116,8 @@ mod tests {
         );
         // A graceful stop unmounts every pane before the stream ends.
         pane.on_unmounted(UnmountReason::CoreUnavailable);
+        assert_eq!(pane.send_text("during restart"), 0);
+        assert!(!pane.has_pending_key_echo());
         drop(first_downstream);
 
         let (second, mut second_upstream, second_downstream) = stream();
@@ -1437,10 +1439,9 @@ mod tests {
 
         // Daemon grants Control epoch=5.
         // A paste too large to wait for control is refused, and the pane reports that once.
-        pane.send_raw_bytes(&vec![
-            b'x';
-            sigo_terminal_machine::MAX_PENDING_INPUT_BYTES + 1
-        ]);
+        let too_large = vec![b'x'; sigo_terminal_machine::MAX_PENDING_INPUT_BYTES + 1];
+        assert_eq!(pane.send_raw_bytes(&too_large), 0);
+        assert!(!pane.has_pending_key_echo());
         assert!(pane.take_input_refusal());
         assert!(!pane.take_input_refusal());
 

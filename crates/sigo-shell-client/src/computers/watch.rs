@@ -225,9 +225,9 @@ impl ShellEnvironmentStreamPort for DirectoryEvents<'_> {
                 .driver
                 .projection
                 .reachable_cores(self.environment_id);
-            if !cores.is_empty() {
-                self.hub.set_cores(cores);
-            }
+            // Losing the last listed core must also release its stream. The hub keeps
+            // following any cores an open layout client still needs.
+            self.hub.set_cores(cores);
             let next = self.stream.next_event().await;
             // The daemon supervisor does all of this for this Computer.
             let own_computer = self

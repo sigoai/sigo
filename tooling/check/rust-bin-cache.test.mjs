@@ -191,6 +191,7 @@ describe("computeRustBinaryFingerprint", () => {
       "Cargo.lock",
       "rust-toolchain.toml",
       "herdr.lock.toml",
+      "contexts/model-access/src/listed-models.json",
       "crates/sigo/src/main.rs",
       "proto/sigo/v1/daemon.proto",
     ]) {

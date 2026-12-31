@@ -37,6 +37,8 @@ pub struct FakeHost {
     row_calls: Recorded<String>,
     /// How many Secure channels were opened to it.
     connects: Arc<AtomicUsize>,
+    pause_catalog: tokio::sync::watch::Sender<bool>,
+    inbox_reads: Arc<AtomicUsize>,
     bots: Recorded<String>,
     bot_events: tokio::sync::broadcast::Sender<&'static str>,
 }
@@ -59,6 +61,8 @@ impl FakeHost {
             marks: Recorded::default(),
             row_calls: Recorded::default(),
             connects: Arc::default(),
+            pause_catalog: tokio::sync::watch::Sender::new(false),
+            inbox_reads: Arc::default(),
             bots: Recorded::default(),
             bot_events: tokio::sync::broadcast::Sender::new(8),
         };
@@ -73,6 +77,14 @@ impl FakeHost {
         .await
         .expect("fake Host connects");
         ConnectedFakeHost { host, client }
+    }
+
+    pub fn pause_catalog(&self, paused: bool) {
+        self.pause_catalog.send_replace(paused);
+    }
+
+    pub fn inbox_reads(&self) -> usize {
+        self.inbox_reads.load(Ordering::Relaxed)
     }
 
     pub fn connects(&self) -> usize {
@@ -194,18 +206,29 @@ impl EnvironmentConnectionPort for FakeHost {
                 environment_service::methods::HELLO => {
                     hello_reply(&request, self.environment_id.as_str(), 100)
                 }
-                workbench_service::methods::GET_CATALOG => Ok(GetCatalogResponse {
-                    catalog: Some(EnvironmentCatalog {
-                        environment_id: self.environment_id.to_string(),
-                        name: self.environment_id.to_string(),
-                        targets: vec![CatalogTarget {
-                            id: "core-1".into(),
-                            status: "ready".into(),
-                            ..Default::default()
-                        }],
-                    }),
+                workbench_service::methods::GET_CATALOG => {
+                    let _ = self
+                        .pause_catalog
+                        .subscribe()
+                        .wait_for(|paused| !paused)
+                        .await;
+                    Ok(GetCatalogResponse {
+                        catalog: Some(EnvironmentCatalog {
+                            environment_id: self.environment_id.to_string(),
+                            name: self.environment_id.to_string(),
+                            targets: vec![CatalogTarget {
+                                id: "core-1".into(),
+                                status: "ready".into(),
+                                ..Default::default()
+                            }],
+                        }),
+                    }
+                    .encode_to_vec())
                 }
-                .encode_to_vec()),
+                inbox_service::methods::GET_INBOX => {
+                    self.inbox_reads.fetch_add(1, Ordering::Relaxed);
+                    unsupported()
+                }
                 inbox_service::methods::DECIDE_OPERATION_APPROVAL => {
                     let req = DecideOperationApprovalRequest::decode(request.as_slice()).unwrap();
                     let (decision, state) = match req.decision() {

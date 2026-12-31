@@ -1,4 +1,4 @@
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { ChatRefusalCode, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
@@ -419,6 +419,34 @@ test("pictures go to the computer as they are picked, and leave with the message
   await press(renderer, "Send");
   expect(mac.calls("Send")).toMatchObject([
     { text: "Compare", images: ["/tmp/sigo-chat.jpg", "/tmp/sigo-chat.jpg"] },
+  ]);
+});
+
+test("a refused message restores text and pictures before new drafts and pictures", async () => {
+  const mac = chatComputer();
+  const renderer = await open(mac);
+  async function addPicture(path: string) {
+    mac.replies.PutImage = { path };
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+      canceled: false,
+      assets: [JPEG],
+    } as never);
+    await attach(renderer, "library");
+  }
+  await addPicture("/tmp/first.jpg");
+  let refuse: (reply: object) => void = () => undefined;
+  mac.replies.Send = new Promise((resolve) => (refuse = resolve));
+  type(renderer, "Compare");
+  await press(renderer, "Send");
+  type(renderer, "Next message");
+  await addPicture("/tmp/second.jpg");
+  await act(async () => refuse({ refusal: { code: ChatRefusalCode.NOT_SENT, text: "Busy" } }));
+  expect(input(renderer).value).toBe("Compare\nNext message");
+  mac.replies.Send = {};
+  await press(renderer, "Send");
+  expect(mac.calls("Send")).toMatchObject([
+    { text: "Compare", images: ["/tmp/first.jpg"] },
+    { text: "Compare\nNext message", images: ["/tmp/first.jpg", "/tmp/second.jpg"] },
   ]);
 });
 

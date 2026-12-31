@@ -7,6 +7,7 @@ import {
   type MessageOutcome,
 } from "@sigo/bots/client";
 import type { BotDecisionAnswer, BotDecisionCardView, BotMessageInput } from "@sigo/bots/contract";
+import { withTextBack } from "@sigo/conversations/client";
 import { useState } from "react";
 
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
@@ -26,9 +27,8 @@ export function useBotChatHandlers(
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
 
-  /** Unless something newer is being typed. */
   function giveBack(words: string | undefined) {
-    if (words) setDraft((current) => current || words);
+    if (words) setDraft((current) => withTextBack(current, words));
   }
 
   async function answerCard(card: BotDecisionCardView, answer: BotDecisionAnswer): Promise<void> {

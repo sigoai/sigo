@@ -1,9 +1,10 @@
 // What an agent changed (IOSChanges): every changed file on one page, its lines under its name.
 import type { FilesFileDiffReply } from "@sigo/files/client";
 import type { FilesChangeEntry, FilesChangesSnapshot, FilesRootInfo } from "@sigo/files/contract";
+import { invalidateFileReads } from "@sigo/files/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useQueries } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FlatList, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -33,7 +34,7 @@ import {
 interface ChangesState {
   readonly root?: FilesRootInfo;
   readonly snapshot?: FilesChangesSnapshot;
-  readonly failed?: boolean;
+  readonly failed?: "timeout" | "unavailable";
 }
 
 export function useTerminalChanges(
@@ -60,7 +61,7 @@ export function useTerminalChanges(
       if (!signal.aborted) setResult({ environment, reference, cwd, retry, state });
     }
     const deadline = setTimeout(() => {
-      publish({ failed: true });
+      publish({ failed: "timeout" });
       controller.abort();
       unwatch?.();
       unwatch = undefined;
@@ -80,13 +81,19 @@ export function useTerminalChanges(
             clearTimeout(deadline);
             publish({ root, snapshot });
           },
-          { signal },
+          {
+            signal,
+            onEnd: () => {
+              clearTimeout(deadline);
+              publish({ failed: "unavailable" });
+            },
+          },
         );
         if (signal.aborted) stop();
         else unwatch = stop;
       } catch {
         clearTimeout(deadline);
-        publish({ failed: true });
+        publish({ failed: "unavailable" });
       }
     }
     void subscribe();
@@ -156,10 +163,20 @@ export function TerminalChangesScreen({
   const isOpen = (file: string) =>
     turned.get(file) ?? (chosen ? file === path : files.length <= FILES_OPEN);
   const read = files.filter((file) => isOpen(file.path) && !file.binary);
+  const queryClient = useQueryClient();
+  const previous = useRef<FilesChangesSnapshot | undefined>(undefined);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = snapshot;
+    // Rewriting a line can leave the counts unchanged. Keep the old diff visible during the refresh.
+    if (before && snapshot && !snapshot.unavailable && root) {
+      invalidateFileReads(queryClient, ["terminal-diff", link.href, root.handle]);
+    }
+  }, [link.href, queryClient, root, snapshot]);
+
   const diffs = useQueries({
     queries: read.map((file) => ({
-      // The counts are in it, so a file that the agent changes again is read again.
-      queryKey: ["terminal-diff", link.href, root?.handle, file.path, file.added, file.removed],
+      queryKey: ["terminal-diff", link.href, root?.handle, file.path],
       queryFn: ({ signal }: { signal: AbortSignal }) => {
         if (root === undefined) throw new Error("Missing root");
         return filesClientFor(environment).readDiff(root.handle, file.path, { signal });
@@ -183,7 +200,7 @@ export function TerminalChangesScreen({
         text={
           offline
             ? `${computer} is offline. The files are not affected.`
-            : `${computer} ${failed || snapshot?.unavailableReason === "timeout" ? "took too long to read them" : "could not read them"}. The files are not affected.`
+            : `${computer} ${failed === "timeout" || snapshot?.unavailableReason === "timeout" ? "took too long to read them" : "could not read them"}. The files are not affected.`
         }
       >
         <Button full variant="primary" onPress={retryChanges}>

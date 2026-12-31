@@ -63,6 +63,7 @@ impl ExternalBrowserPort for FakeBrowser {
 struct FakeConfirmation {
     decision: Mutex<ConfirmationDecision>,
     prompts: Mutex<Vec<ConfirmationPrompt>>,
+    pause: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
 impl FakeConfirmation {
@@ -70,6 +71,7 @@ impl FakeConfirmation {
         Self {
             decision: Mutex::new(decision),
             prompts: Mutex::new(Vec::new()),
+            pause: Mutex::new(None),
         }
     }
 
@@ -89,7 +91,13 @@ impl ConfirmationPort for FakeConfirmation {
     ) -> BoxFuture<'_, Result<ConfirmationDecision, AccountError>> {
         self.prompts.lock().unwrap().push(prompt);
         let decision = *self.decision.lock().unwrap();
-        Box::pin(async move { Ok(decision) })
+        let pause = self.pause.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some(pause) = pause {
+                pause.await.unwrap();
+            }
+            Ok(decision)
+        })
     }
 }
 
@@ -127,6 +135,7 @@ struct FakeService {
     pat_limit_reached: Mutex<bool>,
     minted_count: Mutex<u32>,
     bad_jwt_aud: Mutex<bool>,
+    pause_mint: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
 
 impl FakeService {
@@ -139,6 +148,7 @@ impl FakeService {
             pat_limit_reached: Mutex::new(false),
             minted_count: Mutex::new(0),
             bad_jwt_aud: Mutex::new(false),
+            pause_mint: Mutex::new(None),
         }
     }
 
@@ -190,7 +200,11 @@ impl ServiceAccountPort for FakeService {
         let revoked = *self.bearer_revoked.lock().unwrap();
         let bad_aud = *self.bad_jwt_aud.lock().unwrap();
         let now_s = self.clock.now().0 / 1000;
+        let pause = self.pause_mint.lock().unwrap().take();
         Box::pin(async move {
+            if let Some(pause) = pause {
+                pause.await.unwrap();
+            }
             if revoked || bearer != TEST_BEARER {
                 return Err(ServiceError::Unauthorized);
             }
@@ -738,6 +752,73 @@ async fn existing_desktop_session_remains_usable_after_restart() {
     assert_eq!(
         restarted.view_model().account.as_ref().unwrap().email,
         "ada@sigo.test"
+    );
+}
+
+#[tokio::test]
+async fn a_late_token_cannot_restore_a_signed_out_session() {
+    let h = TestHarness::new();
+    h.restore_existing_session().await;
+    let (resume, pause) = tokio::sync::oneshot::channel();
+    *h.service.pause_mint.lock().unwrap() = Some(pause);
+    let (token, ()) = tokio::join!(
+        biased;
+        h.client.account_jwt(true),
+        async {
+            h.client.sign_out("user").await.unwrap();
+            resume.send(()).unwrap();
+        }
+    );
+    assert!(token.is_err());
+    assert_eq!(h.client.view_model().phase, AccountPhase::SignedOut);
+}
+
+#[tokio::test]
+async fn a_late_unauthorized_reply_cannot_erase_the_next_session() {
+    let h = TestHarness::new();
+    h.restore_existing_session().await;
+    *h.service.bearer_revoked.lock().unwrap() = true;
+    let (resume, pause) = tokio::sync::oneshot::channel();
+    *h.service.pause_mint.lock().unwrap() = Some(pause);
+    let (token, ()) = tokio::join!(
+        biased;
+        h.client.account_jwt(true),
+        async {
+            h.client.sign_out("user").await.unwrap();
+            *h.service.bearer_revoked.lock().unwrap() = false;
+            h.restore_existing_session().await;
+            resume.send(()).unwrap();
+        }
+    );
+    assert!(token.is_err());
+    assert_eq!(h.client.view_model().phase, AccountPhase::SignedIn);
+    assert!(h.keychain.load_session(TEST_ORIGIN).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn confirmation_cannot_authorize_a_different_session() {
+    let h = TestHarness::new();
+    h.restore_existing_session().await;
+    let (resume, pause) = tokio::sync::oneshot::channel();
+    *h.confirmation.pause.lock().unwrap() = Some(pause);
+    let (decision, ()) = tokio::join!(
+        biased;
+        h.client.execute_sensitive_action(SensitiveAction::ApproveDeviceCode {
+            user_code: "ab12-cd34".into(),
+            approve: true,
+        }),
+        async {
+            h.client.sign_out("user").await.unwrap();
+            h.restore_existing_session().await;
+            resume.send(()).unwrap();
+        }
+    );
+    assert!(decision.is_err());
+    assert!(
+        !h.service
+            .calls()
+            .iter()
+            .any(|call| call.starts_with("approve_device:"))
     );
 }
 

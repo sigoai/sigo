@@ -122,6 +122,17 @@ test("sigo is stale when a source file changes, appears, or disappears", async (
   expect(await inspect()).toEqual(stale(`target/release/sigo was built before ${SOURCE} changed`));
 });
 
+test("sigo is stale when the model catalog embedded by Rust changes", async () => {
+  const catalog = "contexts/model-access/src/listed-models.json";
+  const root = repository({ ".gitignore": "target/", [catalog]: "{}" });
+  await buildSigo(root, "binary");
+  write(root, { [catalog]: '{"provider":[]}' });
+  expect(await inspectArtifact("sigo", { root })).toMatchObject({
+    current: false,
+    detail: `target/release/sigo was built before ${catalog} changed`,
+  });
+});
+
 test("sigo is stale without the record of this very binary", async () => {
   const root = repository({ ".gitignore": "target/", [SOURCE]: "one" });
   const unknown = { current: false, detail: "target/release/sigo has no record of its sources" };

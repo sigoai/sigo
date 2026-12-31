@@ -7,13 +7,13 @@ import {
   type FilesFileDiffReply,
   type FilesFileReadOptions,
   type FilesFileReadReply,
+  type FilesRequestOptions,
 } from "./files-client-types.ts";
 import {
   concatReadChunks,
   mapProtoDiffHunk,
   mapProtoFileDiffMeta,
   mapProtoFileReadMeta,
-  mapProtoRpcError,
 } from "./files-codec.ts";
 
 // Streaming reads (`ReadFile`, `ReadDiff`) for `createFilesClient`
@@ -22,6 +22,10 @@ import {
 export interface FilesRpcHost {
   /** The shared RPC client, after sending it the visibility and open files collected before its first use. */
   start(): DaemonRpcClient;
+  runOperation<T>(
+    options: FilesRequestOptions | undefined,
+    exec: (rpc: DaemonRpcClient, operationId: string, signal: AbortSignal) => Promise<T>,
+  ): Promise<T>;
   nextOperationId(): string;
   readonly sessionId: string;
   readonly lifetimeSignal: AbortSignal;
@@ -30,21 +34,13 @@ export interface FilesRpcHost {
   addWatchingRoot(root: string): () => void;
 }
 
-export async function readFile(
+export function readFile(
   host: FilesRpcHost,
   root: string,
   path: string,
   requestOptions?: FilesFileReadOptions,
 ): Promise<FilesFileReadReply> {
-  if (requestOptions?.signal?.aborted) {
-    throw new FilesClientError("cancelled", "Operation cancelled.");
-  }
-  const rpc = host.start();
-  const operationId = host.nextOperationId();
-  const signal = requestOptions?.signal;
-  const unbind = host.bindExplicitCancel(operationId, signal);
-
-  try {
+  return host.runOperation(requestOptions, async (rpc, operationId, signal) => {
     const stream = rpc.serverStream(
       FilesService.method.readFile,
       {
@@ -58,7 +54,7 @@ export async function readFile(
             : FilesFileReadPurpose.OPEN,
         operationId,
       },
-      { priority: "bulk", ...(signal && { signal }) },
+      { priority: "bulk", signal },
     );
 
     let meta: FilesFileReadMeta | undefined;
@@ -95,33 +91,20 @@ export async function readFile(
       bytes: concatReadChunks(chunks, totalBytes),
       partial,
     };
-  } catch (error) {
-    host.notifyRevokedIfApplicable(error);
-    throw mapProtoRpcError(error, signal);
-  } finally {
-    unbind();
-  }
+  });
 }
 
-export async function readDiff(
+export function readDiff(
   host: FilesRpcHost,
   root: string,
   path: string,
   requestOptions?: FilesFileDiffOptions,
 ): Promise<FilesFileDiffReply> {
-  if (requestOptions?.signal?.aborted) {
-    throw new FilesClientError("cancelled", "Operation cancelled.");
-  }
-  const rpc = host.start();
-  const operationId = host.nextOperationId();
-  const signal = requestOptions?.signal;
-  const unbind = host.bindExplicitCancel(operationId, signal);
-
-  try {
+  return host.runOperation(requestOptions, async (rpc, operationId, signal) => {
     const stream = rpc.serverStream(
       FilesService.method.readDiff,
       { root, path, operationId },
-      { priority: "bulk", ...(signal && { signal }) },
+      { priority: "bulk", signal },
     );
 
     let meta: FilesFileDiffMeta | undefined;
@@ -151,10 +134,5 @@ export async function readDiff(
       throw new FilesClientError("protocol_error", "File diff stream ended without metadata.");
     }
     return { meta, hunks };
-  } catch (error) {
-    host.notifyRevokedIfApplicable(error);
-    throw mapProtoRpcError(error, signal);
-  } finally {
-    unbind();
-  }
+  });
 }

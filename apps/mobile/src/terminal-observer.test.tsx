@@ -512,6 +512,64 @@ describe("TerminalObserver 断线保帧", () => {
     vi.mocked(openTerminalChannel).mockReset();
   });
 
+  it.each([true, false])(
+    "ignores a late native write from a stream with snapshot=%s",
+    async (snapshot) => {
+      const first = new TerminalStream();
+      const second = new TerminalStream();
+      const pending = Promise.withResolvers<undefined>();
+      writeTerminal.mockReturnValueOnce(pending.promise);
+      vi.mocked(openTerminalChannel)
+        .mockImplementationOnce(openWith(() => first.events()))
+        .mockImplementationOnce(openWith(() => second.events()))
+        .mockImplementationOnce(openWith(() => second.events()));
+      const renderer = createRoot({ textComponentTypes: ["Text"] });
+      const env = environment();
+      const render = (reconnectToken: number) =>
+        act(() =>
+          renderer.render(
+            <Harness
+              environment={env}
+              onAccessRequired={vi.fn()}
+              reconnectToken={reconnectToken}
+            />,
+          ),
+        );
+      try {
+        render(0);
+        await openTerminal(renderer);
+        first.push({ kind: "resume_started", id: "old", offset: 0, snapshot });
+        first.push(resizeEvent);
+        first.push(dataEvent);
+        await flush();
+        expect(writeTerminal).toHaveBeenCalledOnce();
+
+        render(1);
+        await flush();
+        expect(vi.mocked(openTerminalChannel).mock.calls.at(-1)?.[5]).toBeUndefined();
+        second.push({ kind: "resume_started", id: "new", offset: 0, snapshot: true });
+        second.push(resizeEvent);
+        second.push(dataEvent);
+        await flush();
+        expect(writeTerminal).toHaveBeenCalledTimes(2);
+        pending.resolve(undefined);
+        await flush();
+
+        render(2);
+        await flush();
+        expect(vi.mocked(openTerminalChannel).mock.calls.at(-1)?.[5]).toEqual({
+          id: "new",
+          offset: 5,
+        });
+      } finally {
+        pending.resolve(undefined);
+        first.end();
+        second.end();
+        act(() => renderer.unmount());
+      }
+    },
+  );
+
   it("mounts with the grid that the laid out frame fits, and not before", async () => {
     const stream = new TerminalStream();
     vi.mocked(openTerminalChannel).mockImplementation(openWith(() => stream.events()));

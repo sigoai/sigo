@@ -438,6 +438,26 @@ test("authenticated revocation fences existing connection objects and dispatches
   expect(fixture.endpoints).toEqual([]);
 });
 
+test("a late cancellation cannot disconnect a replacement approval", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  const signal = AbortSignal.timeout(2_000);
+  conn.enableEnrollment?.();
+  await expect(conn.join(signal)).rejects.toBeInstanceOf(ApprovalPending);
+  const canceled = Promise.withResolvers<void>();
+  fixture.cancel.mockReturnValueOnce(canceled.promise);
+  const withdrawing = conn.cancelApproval?.(signal);
+  fixture.enrollment?.reject(new Error("carrier lost"));
+  await vi.waitFor(() => expect(conn.approvalStatus?.()).toEqual({ state: "expired" }));
+  conn.enableEnrollment?.();
+  fixture.code = "ABCD-5678";
+  await expect(conn.join(signal)).rejects.toBeInstanceOf(ApprovalPending);
+  canceled.resolve();
+  await withdrawing;
+  await expect(conn.join(signal)).rejects.toBeInstanceOf(ApprovalPending);
+  expect(fixture.opens).toBe(2);
+  fixture.enrollment?.reject(new Error("closed"));
+});
+
 test("a replacement channel invalidates the previous pending screen's verification code", async () => {
   const conn = relayConnectionFor(service, "env-1");
   conn.enableEnrollment?.();

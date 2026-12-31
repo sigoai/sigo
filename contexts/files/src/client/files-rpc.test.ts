@@ -27,6 +27,7 @@ describe("createFilesClient", () => {
     });
     return {
       server,
+      rpc,
       client,
       endedReasons,
       close() {
@@ -269,6 +270,71 @@ describe("createFilesClient", () => {
       });
       expect(harness.endedReasons).toEqual(["access_revoked"]);
       expect(cancelledOpIds.length).toBeGreaterThanOrEqual(0);
+    } finally {
+      harness.close();
+    }
+  });
+
+  it("uses distinct operation IDs across file clients on the same channel", async () => {
+    const harness = await createHarness();
+    const other = createFilesClient({ rpc: harness.rpc });
+    try {
+      const ids: string[] = [];
+      harness.server.handleUnary(FilesService.method.listDir, ({ root, path, operationId }) => {
+        ids.push(operationId);
+        return { root, path, entries: [], truncated: false };
+      });
+      await Promise.all([harness.client.listDir("root", ""), other.listDir("root", "")]);
+      expect(ids).toHaveLength(2);
+      expect(new Set(ids).size).toBe(2);
+    } finally {
+      other.dispose();
+      harness.close();
+    }
+  });
+
+  it("cancels all pending file operations when their client is disposed", async () => {
+    const harness = await createHarness();
+    const started = vi.fn();
+    const canceled = vi.fn();
+    function wait(signal: AbortSignal) {
+      started();
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            canceled();
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    }
+    try {
+      harness.server.handleUnary(FilesService.method.listDir, (_, ctx) => wait(ctx.signal));
+      harness.server.handleServerStream(FilesService.method.readFile, async function* (_, ctx) {
+        yield await wait(ctx.signal);
+      });
+      harness.server.handleServerStream(FilesService.method.readDiff, async function* (_, ctx) {
+        yield await wait(ctx.signal);
+      });
+      harness.server.handleServerStream(FilesService.method.search, async function* (_, ctx) {
+        yield await wait(ctx.signal);
+      });
+
+      const failures = vi.fn();
+      const { client } = harness;
+      void client.listDir("root", "").catch(failures);
+      void client.readFile("root", "file").catch(failures);
+      void client.readDiff("root", "file").catch(failures);
+      void client.search("root", "file").catch(failures);
+      await vi.waitFor(() => expect(started).toHaveBeenCalledTimes(4));
+      client.dispose();
+      await vi.waitFor(() => expect(canceled).toHaveBeenCalledTimes(4));
+      await vi.waitFor(() => expect(failures).toHaveBeenCalledTimes(4));
+      expect(failures.mock.calls).toEqual(
+        Array.from({ length: 4 }, () => [expect.objectContaining({ code: "cancelled" })]),
+      );
     } finally {
       harness.close();
     }

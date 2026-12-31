@@ -64,7 +64,9 @@ function finishResponse(response: NotificationResponse) {
 export const OPEN_QUICK_REPLY = "sigo.quickReply";
 
 async function readPendingMarks() {
-  const stored = await getItemAsync(PENDING_MARKS, pendingStorage).catch(() => null);
+  // A locked keychain can fail between sending and removing a mark. Propagate the
+  // read failure so a read-modify-write never replaces the existing queue with an empty one.
+  const stored = await getItemAsync(PENDING_MARKS, pendingStorage);
   if (!stored) return [];
   try {
     const parsed = pendingMarksSchema.safeParse(JSON.parse(stored));
@@ -90,10 +92,24 @@ async function writePendingMarks(marks: PendingMark[]) {
   else await deleteItemAsync(PENDING_MARKS, pendingStorage);
 }
 
+// SecureStore can be unavailable before the first unlock. Retain just the sealed
+// marks in memory until the next successful write, including a foreground flush.
+let unsaved: PendingMark[] = [];
+
+async function persistPendingMarks() {
+  const marks = await readPendingMarks();
+  if (unsaved.length === 0) return marks;
+  const combined = [...marks, ...unsaved].slice(-50);
+  await writePendingMarks(combined);
+  unsaved = [];
+  return combined;
+}
+
 function queueMark(envelope: unknown, action: "read" | "snooze") {
-  return withQueue(async () =>
-    writePendingMarks([...(await readPendingMarks()), { envelope, action }].slice(-50)),
-  );
+  return withQueue(async () => {
+    unsaved = [...unsaved, { envelope, action }].slice(-50);
+    await persistPendingMarks();
+  });
 }
 
 async function sendMark(envelope: unknown, action: "read" | "snooze") {
@@ -121,7 +137,10 @@ export function flushPendingMarks(): Promise<void> {
 }
 
 async function flush() {
-  const pending = await readPendingMarks();
+  let pending: PendingMark[] = [];
+  await withQueue(async () => {
+    pending = await persistPendingMarks();
+  });
   const sent: string[] = [];
   for (const mark of pending) {
     try {

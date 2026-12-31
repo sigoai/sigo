@@ -1,6 +1,6 @@
 import { type App, expect, open, type OpenOptions, test } from "nsh/test";
 
-import { linePicks } from "./changes-sheet.ts";
+import { changeReader, linePicks, scrollPlace } from "./changes-sheet.ts";
 import { patchSelection, readPatch, splitPatch } from "./patch-lines.ts";
 
 const LAYOUT = "src/panes/layout.ts";
@@ -31,6 +31,56 @@ const diff = (path: string) => `id:changes-sheet-diff-${path}`;
 async function press(app: App, ...keys: string[]) {
   for (const key of keys) await app.keyboard.press(key);
 }
+
+test("a late changes read cannot replace a newer patch with the same counts", async () => {
+  const entry = {
+    path: LAYOUT,
+    name: "layout.ts",
+    dir: "src/panes",
+    status: "M" as const,
+    added: 1,
+    removed: 1,
+    untracked: false,
+    binary: false,
+  };
+  let finish: (text: string) => void = () => undefined;
+  const reader = changeReader(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  reader.load(entry);
+  const current = "@@ -1 +1 @@\n-old\n+new\n";
+  reader.put(entry, current);
+  finish("@@ -1 +1 @@\n-old\n+stale\n");
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(reader.piecesOf(entry.path)).toEqual(splitPatch(current));
+});
+
+test("an older scroll measurement cannot reopen a file during a later scroll", async () => {
+  let report: (path: string) => void = () => undefined;
+  let measuring: () => void = () => undefined;
+  const started = new Promise<void>((resolve) => {
+    measuring = resolve;
+  });
+  const place = scrollPlace(
+    () =>
+      new Promise((resolve) => {
+        report = resolve;
+        measuring();
+      }),
+  );
+  const opened: string[] = [];
+  place.scrolled((path) => opened.push(path));
+  await started;
+  place.scrolled((path) => opened.push(path));
+  report(LAYOUT);
+  await Promise.resolve();
+  expect(opened).toEqual([]);
+  place.moveTo(DROP);
+});
 
 test("a patch says which lines it hides and what number each line has", () => {
   const patch = readPatch(

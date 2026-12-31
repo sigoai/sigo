@@ -1,4 +1,4 @@
-import type { ChatSnapshot, ChatTerminal } from "@sigo/conversations/client";
+import { withTextBack, type ChatSnapshot, type ChatTerminal } from "@sigo/conversations/client";
 import { ChatRefusalCode, type ChatPanel, type ChatQuestion } from "@sigo/daemon-protocol";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
@@ -104,7 +104,7 @@ export function useChatCompose({
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
     if (!refusal) return;
     // A message that did not go in comes back for the person to send again or edit.
-    onDraftChange((current) => current || message);
+    onDraftChange((current) => withTextBack(current, message));
     giveBack?.();
     if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
     else setProblem(refusal.text);
@@ -130,7 +130,7 @@ export function useChatCompose({
     if (words !== "") onDraftChange("");
     onSent();
     if (!(await answering.submit(words)) && words !== "")
-      onDraftChange((current) => current || words);
+      onDraftChange((current) => withTextBack(current, words));
   }
 
   return {

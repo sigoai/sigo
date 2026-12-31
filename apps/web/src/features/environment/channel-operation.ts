@@ -143,12 +143,16 @@ export function serveTerminalRecords(
 
   void (async () => {
     signal.throwIfAborted();
-    stream = await manager.openRawStream(
+    const opened = await manager.openRawStream(
       key,
       terminalRecordsStreamOptions({ priority: "interactive-terminal" }),
       signal,
     );
-    signal.throwIfAborted();
+    if (finished) {
+      opened.reset();
+      return;
+    }
+    stream = opened;
     body = stream.messages[Symbol.asyncIterator]();
     port.postMessage({ kind: "open" });
   })().catch(finish);

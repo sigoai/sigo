@@ -1,7 +1,8 @@
 use super::{
     AttachChannelState, CoreError, CoreSessionError, CoreSessionErrorCode, CoreSessionErrorStage,
     CoreSessionInner, DriverCmd, DriverState, FrameKind, HEADER_BYTES, MAX_MESSAGE_BYTES,
-    PendingRpc, command_overflow, encode_credit_payload, encode_json_rpc_request,
+    PendingRpc, RpcCancelGuard, RpcKind, command_overflow, encode_credit_payload,
+    encode_json_rpc_request,
 };
 #[cfg(unix)]
 use super::{CoreConnectionHandoff, CoreHandoffMetadata};
@@ -196,26 +197,35 @@ pub(super) async fn run_driver(
                     return;
                 };
                 match cmd {
-                    DriverCmd::Rpc { method, params, write, kind, id_tx, reply_tx } => {
+                    DriverCmd::Rpc { method, params, write, kind, guard_tx } => {
                         let id = state.next_rpc_id;
                         state.next_rpc_id = state.next_rpc_id.saturating_add(1);
-                        let _ = id_tx.send(id);
+                        let guard = RpcCancelGuard {
+                            cmd_tx: state.inner.cmd_tx.clone(),
+                            rpc_id: id,
+                            armed: true,
+                        };
+                        if let Err(guard) = guard_tx.send(guard) {
+                            guard.disarm();
+                            continue;
+                        }
                         match encode_json_rpc_request(id, &method, &params) {
                             Ok(payload) => {
                                 if let Err(err) = state.queue_rpc_payload(&payload) {
-                                    let _ = reply_tx.send(Err(CoreError::Protocol(err)));
+                                    kind.fail(CoreError::Protocol(err));
                                 } else {
-                                    state.pending_rpcs.insert(id, PendingRpc { method, write, kind, reply_tx });
+                                    state.pending_rpcs.insert(id, PendingRpc { method, write, kind });
                                 }
                             }
                             Err(err) => {
-                                let _ = reply_tx.send(Err(CoreError::Protocol(err)));
+                                kind.fail(CoreError::Protocol(err));
                             }
                         }
                     }
-                    DriverCmd::CancelRpc { rpc_id, channel_allocating } => {
-                        state.pending_rpcs.remove(&rpc_id);
-                        if channel_allocating {
+                    DriverCmd::CancelRpc { rpc_id } => {
+                        if let Some(pending) = state.pending_rpcs.remove(&rpc_id)
+                            && !matches!(pending.kind, RpcKind::Standard(_))
+                        {
                             state.aborted_channel_rpcs.insert(rpc_id);
                         }
                     }

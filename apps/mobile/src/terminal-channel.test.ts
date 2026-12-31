@@ -123,6 +123,134 @@ describe("openTerminalChannel", () => {
     expect(tunnel.closed).toBe(true);
   });
 
+  it("closes a tunnel that arrives after the viewer has been cancelled", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const controller = new AbortController();
+    const opening = openTerminalChannel(
+      environment(tunnel),
+      reference,
+      grid,
+      true,
+      controller.signal,
+    );
+    controller.abort(new Error("Viewer closed"));
+    await expect(opening).rejects.toThrow("Viewer closed");
+    expect(tunnel.closed).toBe(true);
+    expect(tunnel.sent).toEqual([]);
+  });
+
+  it("settles a take on disconnect even if the tunnel never finishes writing", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const controller = new AbortController();
+    const channel = await openTerminalChannel(
+      environment(tunnel),
+      reference,
+      grid,
+      true,
+      controller.signal,
+    );
+    const pending = Promise.withResolvers<void>();
+    tunnel.send.mockReturnValueOnce(pending.promise);
+    const rejected = vi.fn();
+    void channel.take(grid).catch(rejected);
+    controller.abort();
+    try {
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledOnce(), { timeout: 500 });
+      expect(tunnel.closed).toBe(true);
+    } finally {
+      pending.resolve();
+    }
+  });
+
+  it("cancels an image while the tunnel is blocked without closing the terminal", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const channel = await openTerminalChannel(
+      environment(tunnel),
+      reference,
+      grid,
+      true,
+      new AbortController().signal,
+    );
+    const write = Promise.withResolvers<void>();
+    tunnel.send.mockReturnValueOnce(write.promise);
+    const controller = new AbortController();
+    const rejected = vi.fn();
+    void channel
+      .pasteImage(
+        3,
+        { type: "image/png", data: Uint8Array.of(1), bracketed: false },
+        controller.signal,
+      )
+      .catch(rejected);
+    controller.abort(new Error("Cancelled"));
+    try {
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledWith(controller.signal.reason), {
+        timeout: 500,
+      });
+      expect(tunnel.sent.at(-1)).toEqual({ kind: "paste_cancel", mountId: 1, pasteId: 1 });
+      expect(tunnel.closed).toBe(false);
+    } finally {
+      write.resolve();
+      channel.close();
+    }
+  });
+
+  it("closes the tunnel and releases earlier receipts if a write throws synchronously", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const channel = await openTerminalChannel(
+      environment(tunnel),
+      reference,
+      grid,
+      true,
+      new AbortController().signal,
+    );
+    const take = channel.take(grid);
+    const rejected = vi.fn();
+    void take.catch(rejected);
+    tunnel.send.mockImplementationOnce(() => {
+      throw new Error("Stream closed");
+    });
+    try {
+      await expect(channel.input(1, Uint8Array.of(65))).rejects.toThrow("Stream closed");
+      expect(tunnel.closed).toBe(true);
+      await vi.waitFor(() => expect(rejected).toHaveBeenCalledOnce(), { timeout: 500 });
+    } finally {
+      channel.close();
+    }
+  });
+
+  it("releases superseded take waiters when the latest receipt arrives first", async () => {
+    const tunnel = new FakeTunnel();
+    tunnel.push(hello);
+    const channel = await openTerminalChannel(
+      environment(tunnel),
+      reference,
+      grid,
+      true,
+      new AbortController().signal,
+    );
+    const events = channel.events;
+    const earlier = channel.take(grid);
+    const latest = channel.take({ cols: 40, rows: 12 });
+    tunnel.push(control("self", 2, 2, "taken"), control("none", 1, 1, "conflict"), {
+      kind: "moved",
+      mountId: 1,
+      seq: 0,
+      cols: 40,
+      rows: 12,
+    });
+    await events.next();
+    await expect(latest).resolves.toMatchObject({ owner: "self", epoch: 2 });
+    await expect(earlier).rejects.toBeInstanceOf(TakeRefused);
+    await events.next();
+    await expect(events.next()).resolves.toMatchObject({ value: { kind: "moved" } });
+    await events.return(undefined);
+  });
+
   it("requests retained history and delivers control, size, and raw output in order", async () => {
     const tunnel = new FakeTunnel();
     tunnel.push(hello);

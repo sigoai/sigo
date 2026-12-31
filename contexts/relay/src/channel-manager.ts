@@ -12,7 +12,7 @@ const RETRY_MAX_MS = 30_000;
 const IDLE_MS = 2_000;
 
 export * from "./channel-manager-state.ts";
-import { createChannelOperations } from "./channel-manager-operations.ts";
+import { createChannelOperations, untilAborted } from "./channel-manager-operations.ts";
 import {
   CHANNEL_RETRY_MIN_MS,
   hasBlockingFailure,
@@ -44,7 +44,7 @@ function stop(target: Entry, preserve = false) {
   attempt?.controller.abort();
   attempt?.session?.close();
   for (const topic of target.topics.values()) {
-    clearTimeout(topic.retry);
+    topic.cancelRetry();
     topic.set(preserve ? { ...topic.state, live: false } : { live: false });
   }
   if (!hasBlockingFailure(target.state)) update(target, { status: "offline" });
@@ -82,7 +82,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     attempt.session?.close();
     const revoked = error instanceof ChannelRevoked;
     for (const topic of target.topics.values()) {
-      clearTimeout(topic.retry);
+      topic.cancelRetry();
       if (revoked) topic.set({ live: false });
       else topic.set({ ...topic.state, live: false });
     }
@@ -163,8 +163,9 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     const early = [...target.topics.values()].find(({ definition }) => definition.early);
     const intent = early?.definition.early?.intent(early.state.cursor);
     const { signal } = attempt.controller;
-    attempt.ready = Promise.resolve()
+    const connecting = Promise.resolve()
       .then(async () => {
+        signal.throwIfAborted();
         const connected = await options.connect(target.environmentId, intent, signal);
         const { session } = connected;
         if (signal.aborted) session.close();
@@ -217,6 +218,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         fail(target, attempt, error);
         throw error;
       });
+    attempt.ready = untilAborted(connecting, signal);
     update(target, { status: "connecting" });
     return attempt.ready;
   }
@@ -297,7 +299,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         topic.listeners.delete(listener);
         if (topic.listeners.size || target.topics.get(key) !== topic) return;
         target.topics.delete(key);
-        clearTimeout(topic.retry);
+        topic.cancelRetry();
         topic.reading?.abort();
         idle(target);
       };

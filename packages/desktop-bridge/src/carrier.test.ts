@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import {
   createDesktopBridgeClient,
@@ -40,6 +40,72 @@ function createFakeTransport() {
 }
 
 describe("createDesktopCarrierOpener", () => {
+  test.each(["dispose", "sign-out"])(
+    "bridge %s releases pending opens and readers",
+    async (action) => {
+      const fake = createFakeTransport();
+      const client = createDesktopBridgeClient(fake.transport);
+      const opener = createDesktopCarrierOpener({ client, environmentId: "env-local-1" });
+      const signal = new AbortController().signal;
+      const ready = opener.open({ priority: "control", metadata: Uint8Array.of(1) }, signal);
+      fake.emit({
+        requestId: "",
+        payload: { case: "carrierStreamOpened", value: { streamId: 1 } },
+      });
+      const stream = await ready;
+      const reading = stream.messages[Symbol.asyncIterator]().next();
+      const opening = opener.open({ priority: "control", metadata: Uint8Array.of(2) }, signal);
+      if (action === "dispose") client.dispose();
+      else client.requestSignOut();
+      expect(stream.signal.aborted).toBe(true);
+      await Promise.all([
+        expect(opening).rejects.toThrow("Stream reset"),
+        expect(reading).rejects.toThrow("Stream reset"),
+      ]);
+      opener.dispose();
+      client.dispose();
+    },
+  );
+
+  test.each(["send", "close"])(
+    "a failed carrier %s releases its pending reader",
+    async (action) => {
+      const fake = createFakeTransport();
+      const client = createDesktopBridgeClient(fake.transport);
+      const opener = createDesktopCarrierOpener({ client, environmentId: "env-local-1" });
+      try {
+        const ready = opener.open(
+          { priority: "control", metadata: Uint8Array.of(1) },
+          new AbortController().signal,
+        );
+        fake.emit({
+          requestId: "",
+          payload: { case: "carrierStreamOpened", value: { streamId: 1 } },
+        });
+        const stream = await ready;
+        const reading = stream.messages[Symbol.asyncIterator]()
+          .next()
+          .catch((error: unknown) => error);
+        const failure = new Error("Bridge unavailable");
+        vi.spyOn(fake.transport, "send").mockImplementationOnce(() => {
+          throw failure;
+        });
+        const result =
+          action === "send"
+            ? await stream.send(Uint8Array.of(2)).catch((error: unknown) => error)
+            : stream.close();
+        expect(result).toBe(action === "send" ? failure : undefined);
+        expect(stream.signal.aborted).toBe(true);
+        await expect(reading).resolves.toBe(failure);
+        await stream.finished;
+        expect(fake.sent.at(-1)?.payload.case).toBe("carrierResetStream");
+      } finally {
+        opener.dispose();
+        client.dispose();
+      }
+    },
+  );
+
   test("opens stream with metadata OpenHeader, streams frames, and closes cleanly", async () => {
     const fake = createFakeTransport();
     const client = createDesktopBridgeClient(fake.transport);
@@ -129,6 +195,51 @@ describe("createDesktopCarrierOpener", () => {
 
     opener.dispose();
     client.dispose();
+  });
+
+  test("rejects an opening when the native sending half closes before acknowledging it", async () => {
+    const fake = createFakeTransport();
+    const client = createDesktopBridgeClient(fake.transport);
+    const opener = createDesktopCarrierOpener({ client, environmentId: "env-local" });
+    try {
+      const failed = vi.fn();
+      void opener
+        .open({ priority: "control", metadata: Uint8Array.of(1) }, new AbortController().signal)
+        .catch(failed);
+      fake.emit({
+        requestId: "",
+        payload: { case: "carrierStreamClosed", value: { streamId: 1 } },
+      });
+      await vi.waitFor(() => expect(failed).toHaveBeenCalledOnce());
+    } finally {
+      opener.dispose();
+      client.dispose();
+    }
+  });
+
+  test("does not write a waiting frame after closing the sending half", async () => {
+    const fake = createFakeTransport();
+    const client = createDesktopBridgeClient(fake.transport);
+    const opener = createDesktopCarrierOpener({ client, environmentId: "env-local" });
+    try {
+      const stream = await opener.open({ priority: "bulk" }, new AbortController().signal);
+      const opening = stream.send(Uint8Array.of(1));
+      const writing = stream.send(Uint8Array.of(2));
+      stream.close();
+      fake.emit({
+        requestId: "",
+        payload: { case: "carrierStreamOpened", value: { streamId: 1 } },
+      });
+      await opening;
+      await expect(writing).rejects.toThrow("closed");
+      expect(fake.sent.map(({ payload }) => payload.case)).toEqual([
+        "carrierOpenStream",
+        "carrierCloseStream",
+      ]);
+    } finally {
+      opener.dispose();
+      client.dispose();
+    }
   });
 
   test("rejects immediately with DaemonRpcError-shaped error on CarrierStreamReset", async () => {

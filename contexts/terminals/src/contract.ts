@@ -51,8 +51,6 @@ export const terminalScreenshotStageReplySchema: z.ZodObject<{ path: z.ZodString
   path: z.string().min(1),
 });
 
-export const MAX_TERMINAL_INPUT_BYTES = 2304;
-
 export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = z.object({
   text: z.string(),
 });

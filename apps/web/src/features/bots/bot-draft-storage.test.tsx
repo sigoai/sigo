@@ -82,6 +82,19 @@ test("each conversation of a Bot keeps a draft of its own, and Main keeps the ke
   expect(draft("env-1", "bot-2", "side_a").result.current[0]).toBe("");
 });
 
+test("a late first-message receipt preserves both drafts when the conversation already appeared", () => {
+  const page = renderHook(() => useBotDrafts("env-1", "bot-1"));
+  act(() => {
+    page.result.current.write("new", "While sending");
+    page.result.current.write("side_a", "After it appeared");
+    page.result.current.move("new", "side_a");
+  });
+  expect(draft("env-1", "bot-1", "new").result.current[0]).toBe("");
+  expect(draft("env-1", "bot-1", "side_a").result.current[0]).toBe(
+    "While sending\nAfter it appeared",
+  );
+});
+
 test("going to another conversation shows its draft, not the words typed in the first", () => {
   let conversation: string | undefined;
   const view = renderHook(() => useBotDraft(useBotDrafts("env-1", "bot-1"), conversation));

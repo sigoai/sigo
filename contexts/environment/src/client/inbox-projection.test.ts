@@ -51,6 +51,29 @@ function createDeferred<T>(): { promise: Promise<T>; resolve: (value: T) => void
   return { promise, resolve };
 }
 
+test("retries a silent first Inbox stream and keeps a quiet live stream open", async () => {
+  vi.useFakeTimers();
+  const streams = new FakeStreams();
+  const follow = vi.fn(streams.follow);
+  const store = new AccountInboxStore(follow, () => undefined, 10);
+  try {
+    store.resume();
+    store.sync([{ id: "vps", name: "vps-tokyo", online: true }]);
+    await vi.advanceTimersByTimeAsync(15_100);
+    expect(follow).toHaveBeenCalledTimes(2);
+    expect(follow.mock.calls[0]?.[1].aborted).toBe(true);
+    expect(store.snapshot()[0]?.failure).toEqual({ disconnectedAt: null });
+
+    streams.push("vps", { items: [] });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(follow).toHaveBeenCalledTimes(2);
+    expect(store.snapshot()[0]).toMatchObject({ connected: true, inbox: { items: [] } });
+  } finally {
+    store.dispose();
+    vi.useRealTimers();
+  }
+});
+
 describe("AccountInboxStore cache port", () => {
   test("hydrates cold-start offline computers from a synchronous cache without marking connected", () => {
     const stored = new Map<string, FakeInbox>([["vps", { items: ["Metrics API"] }]]);
@@ -305,6 +328,8 @@ describe("AccountInboxStore cache port", () => {
 
   test("asks a computer that refused again by itself, and shows its Inbox once it answers", async () => {
     vi.useFakeTimers();
+    // Keep the expected retry instants deterministic despite jitter.
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.99);
     try {
       const streams = new FakeStreams();
       const refusal = new Error("update");
@@ -337,6 +362,7 @@ describe("AccountInboxStore cache port", () => {
       expect(store.snapshot()[0]).toMatchObject({ connected: true, refused: undefined });
       store.dispose();
     } finally {
+      random.mockRestore();
       vi.useRealTimers();
     }
   });

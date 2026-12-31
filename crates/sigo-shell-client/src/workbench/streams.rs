@@ -224,19 +224,19 @@ impl Workbench {
 
     pub async fn watch_window(&self, shutdown: CancellationToken) {
         let mut changes = WindowDemandWatcher::new(&self.inner.window_demand);
-        loop {
-            tokio::select! {
-                () = shutdown.cancelled() => break,
-                changed = changes.next_change() => match changed {
-                    Some(true) => {
+        // Shutdown also has to interrupt a transition waiting for the stream lock or a Host.
+        shutdown
+            .run_until_cancelled(async {
+                while let Some(open) = changes.next_change().await {
+                    if open {
                         if let Err(error) = self.resume_window_work().await {
                             tracing::debug!(%error, "terminal streams resume deferred");
                         }
+                    } else {
+                        self.pause_window_work().await;
                     }
-                    Some(false) => self.pause_window_work().await,
-                    None => break,
                 }
-            }
-        }
+            })
+            .await;
     }
 }

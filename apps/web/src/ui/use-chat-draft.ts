@@ -1,5 +1,5 @@
 import { createUploadTray } from "@sigo/bots/client";
-import type { ChatTerminal } from "@sigo/conversations/client";
+import { withTextBack, type ChatTerminal } from "@sigo/conversations/client";
 import {
   ChatRefusalCode,
   ChatRefusalSchema,
@@ -10,7 +10,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "re
 import type * as React from "react";
 
 import { collapsed, expanded } from "./chat-composer-paste.ts";
-import { withTextBack, type ChatDraftSlot, type ReturnedMessage } from "./chat-drafts.ts";
+import type { ChatDraftSlot, ReturnedMessage } from "./chat-drafts.ts";
 import { chatImageDestination } from "./chat-image-destination.ts";
 import { AGENT_IMAGES, useComposerImages } from "./use-composer-images.ts";
 

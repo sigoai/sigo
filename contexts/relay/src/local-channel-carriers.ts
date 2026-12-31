@@ -133,6 +133,7 @@ function localCarrier(link: LocalLink): Carrier & { receive(data: unknown): void
       if (!bytes.length || bytes.length > LOCAL_CHANNEL_FRAME_BYTES)
         throw new Error("Invalid Local channel frame length.");
       await writable();
+      if (failure) throw failure;
       link.send(bytes);
     },
     close,

@@ -143,6 +143,45 @@ test("Send during an upload waits, then sends once and keeps what was typed sinc
   expect(app.value(FIELD)).toBe("and then the footer");
 });
 
+test("replacing the message while Send is waiting leaves the new text in the field", async () => {
+  let whileUploading = async () => {};
+  const { app, done } = await openChat([{}], {
+    putImage: async () => {
+      await whileUploading();
+      return uploaded("/tmp/a.png");
+    },
+  });
+  whileUploading = async () => {
+    await app.press(SEND);
+    await app.clear(FIELD);
+    await app.type(FIELD, "next");
+  };
+  await app.type(FIELD, "fix this");
+  await pasteScreenshot(app);
+  await app.waitFor("label:Picture 1");
+  expect(done().filter(([name]) => name === "send")).toHaveLength(0);
+  expect(app.value(FIELD)).toBe("next");
+});
+
+test("removing a picture while Send is waiting leaves the message in the field", async () => {
+  let whileUploading = async () => {};
+  const { app, done } = await openChat([{}], {
+    putImage: async () => {
+      await whileUploading();
+      return uploaded("/tmp/a.png");
+    },
+  });
+  whileUploading = async () => {
+    await app.press(SEND);
+    await app.press("id:chat-remove-attachment-1");
+  };
+  await app.type(FIELD, "fix this");
+  await pasteScreenshot(app);
+  expect(app.shows(FIRST)).toBe(false);
+  expect(done().filter(([name]) => name === "send")).toHaveLength(0);
+  expect(app.value(FIELD)).toBe("fix this");
+});
+
 test("a message that did not go in comes back with its images", async () => {
   const { app } = await openChat([{}], {
     putImage: () => uploaded("/tmp/a.png"),

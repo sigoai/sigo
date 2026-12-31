@@ -8,6 +8,38 @@ use crate::file_drop::{DEFAULT_FILE_UPLOAD_CHUNK_BYTES, build_file_upload_record
 use crate::paste::ImageUpload;
 use sigo_records::records::{MAX_TERMINAL_IMAGE_BYTES, TerminalImageType};
 
+/// A cancelled caller must withdraw an image that is still waiting for control.
+/// Once admitted to the lane, its outcome can only be known from the host.
+struct PendingPaste<'a> {
+    pane: &'a TerminalPane,
+    id: u32,
+}
+
+impl PendingPaste<'_> {
+    fn cancel(&self) -> bool {
+        let mut core = self.pane.lock_core();
+        let removed = self
+            .pane
+            .pending_pastes
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.id);
+        if removed.is_none() {
+            return false;
+        }
+        let before = core.waiting_uploads.len();
+        core.waiting_uploads
+            .retain(|upload| upload.paste_id() != self.id);
+        core.waiting_uploads.len() < before
+    }
+}
+
+impl Drop for PendingPaste<'_> {
+    fn drop(&mut self) {
+        self.cancel();
+    }
+}
+
 impl TerminalPane {
     /// Uploads a binary image payload via `UpstreamRecord::Image` without blocking (`DP-089`, `DP-097`).
     /// Takes control first when `Observing`; the image waits for it.
@@ -181,35 +213,25 @@ impl TerminalPane {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(paste_id, tx);
-        let forget = || {
-            self.pending_pastes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&paste_id);
+        let pending = PendingPaste {
+            pane: self,
+            id: paste_id,
         };
         self.upload_image(ImageUpload {
             paste_id,
             image_type,
             bracketed,
             data: bytes,
-        })
-        .inspect_err(|_| forget())?;
+        })?;
 
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(result)) => Ok(result),
             Ok(Err(_)) => Err(TerminalClientError::StreamClosed),
-            Err(_) => {
-                forget();
-                let mut core = self.lock_core();
-                let before = core.waiting_uploads.len();
-                core.waiting_uploads
-                    .retain(|upload| upload.paste_id() != paste_id);
-                Ok(if core.waiting_uploads.len() < before {
-                    PasteResult::Rejected
-                } else {
-                    PasteResult::Failed
-                })
-            }
+            Err(_) => Ok(if pending.cancel() {
+                PasteResult::Rejected
+            } else {
+                PasteResult::Failed
+            }),
         }
     }
 

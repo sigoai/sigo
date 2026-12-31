@@ -318,6 +318,16 @@ impl WorkbenchProjection {
         environment_id: &EnvironmentId,
         event: EnvironmentStreamEvent,
     ) {
+        // These events carry no directory data. An idle heartbeat must not recreate a removed
+        // Computer or rebuild every projection slice.
+        if matches!(
+            event,
+            EnvironmentStreamEvent::Heartbeat { .. }
+                | EnvironmentStreamEvent::CaughtUp { .. }
+                | EnvironmentStreamEvent::ExplainerReady(_)
+        ) {
+            return;
+        }
         {
             let mut state = self.lock_state();
             let record =

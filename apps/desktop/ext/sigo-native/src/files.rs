@@ -329,14 +329,14 @@ impl FilesController {
         self.projection.select_path(path);
     }
 
-    pub fn set_filter(&self, open: bool, query: String) {
+    pub fn set_filter(&self, open: bool, query: &str) {
         self.projection.set_filter_open(open);
         if !open {
             return;
         }
-        let projection = Arc::clone(&self.projection);
+        let search = self.projection.set_filter_query(query);
         self.runtime.spawn_tracked(async move {
-            let _ = projection.set_filter_query(&query).await;
+            let _ = search.await;
         });
     }
 

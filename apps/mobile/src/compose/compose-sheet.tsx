@@ -6,7 +6,7 @@ import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 
 import { layoutEditErrorMessage } from "../account/layout-edit.ts";
@@ -47,7 +47,7 @@ export interface ComposeProps {
   readonly shown: string | undefined;
   /** What is written stays when the sheet is closed. */
   readonly text: string;
-  readonly onText: (text: string) => void;
+  readonly onText: Dispatch<SetStateAction<string>>;
   /** The phone itself has no connection. */
   readonly offline: boolean;
   /** What was started, to go to it. */
@@ -187,7 +187,10 @@ export function ComposeBody({
     });
     const words = text.trim();
     if (!bare) {
-      onText("");
+      // A reply can arrive after the person has edited the field for the next agent.
+      onText((current) =>
+        current.startsWith(text) ? current.slice(text.length).trimStart() : current,
+      );
       void sendFirstMessage({
         chat: chatClientFor(connection).terminal(reference),
         drafts: terminalDrafts,
@@ -201,6 +204,7 @@ export function ComposeBody({
         ...((chosenModel || chosenEffort) && {
           settings: { model: chosenModel, effort: chosenEffort },
         }),
+        signal: connection.access?.signal,
       });
     }
     onStarted(reference, bare ? "Terminal" : name, {

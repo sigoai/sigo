@@ -406,7 +406,7 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     act(() => root.unmount());
   });
 
-  it("does not write over what is typed while an answer is on its way", async () => {
+  it("keeps the failed answer ahead of the text typed while it was on its way", async () => {
     let fail: (error: Error) => void = () => undefined;
     const { root } = await open({
       state: { items: [reply], decisionCards: [approvalCard("card-a")] },
@@ -416,7 +416,7 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     await press(root, "Send");
     type(root, "Something newer");
     await act(async () => fail(new Error("Offline")));
-    expect(byTestID(root, "chat-field-input").props.value).toBe("Something newer");
+    expect(byTestID(root, "chat-field-input").props.value).toBe("Not today\nSomething newer");
     act(() => root.unmount());
   });
 

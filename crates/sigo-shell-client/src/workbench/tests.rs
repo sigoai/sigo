@@ -97,6 +97,31 @@ async fn a_queued_connection_cannot_reopen_an_offline_computer() {
     assert!(workbench.local_environment().is_none());
 }
 
+#[tokio::test(start_paused = true)]
+async fn window_watcher_stops_even_when_a_stream_change_is_blocked() {
+    let workbench = workbench(false);
+    let stream_lock = workbench.inner.stream_lock.lock().await;
+    let stop = tokio_util::sync::CancellationToken::new();
+    let watcher = workbench.watch_window(stop.clone());
+    tokio::pin!(watcher);
+    tokio::select! {
+        biased;
+        () = &mut watcher => panic!("watcher ended before shutdown"),
+        () = tokio::task::yield_now() => {}
+    }
+    workbench.window_demand().set_open(true);
+    tokio::select! {
+        biased;
+        () = &mut watcher => panic!("watcher ended before shutdown"),
+        () = tokio::task::yield_now() => {}
+    }
+    stop.cancel();
+    tokio::time::timeout(std::time::Duration::from_secs(1), &mut watcher)
+        .await
+        .expect("shutdown must not wait for an unrelated stream operation");
+    drop(stream_lock);
+}
+
 #[tokio::test]
 async fn shutdown_waits_for_the_connection_owner_and_closes_its_client() {
     let host = FakeHost::connect("env-local").await;

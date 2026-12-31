@@ -1,4 +1,5 @@
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { withTextBack } from "@sigo/conversations/client";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -220,6 +221,7 @@ function createScopedDraftBucket() {
     next: SetStateAction<string>,
     accessSignal?: AbortSignal,
   ): void {
+    if (!writable(entry.scope, accessSignal)) return;
     hydrate(entry);
     const current = store.get(entry.key) ?? "";
     const value = typeof next === "function" ? next(current) : next;
@@ -227,7 +229,6 @@ function createScopedDraftBucket() {
       clearEntry(entry);
       return;
     }
-    if (!writable(entry.scope, accessSignal)) return;
     if (!scopes.has(entry.key)) scopes.set(entry.key, { scope: entry.scope });
     store.set(entry.key, value);
     savePersisted(entry.persist, value);
@@ -381,7 +382,7 @@ export function createBotDraftStore(): BotDraftStore {
     move(from, to) {
       const words = bucket.get(resolveBotDraft(from));
       bucket.clearEntry(resolveBotDraft(from));
-      if (words) bucket.write(resolveBotDraft(to), words);
+      if (words) bucket.write(resolveBotDraft(to), (current) => withTextBack(current, words));
     },
     keepConversations(bot, kept) {
       const { key } = resolveBotDraft(bot);

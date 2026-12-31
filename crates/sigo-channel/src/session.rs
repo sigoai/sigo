@@ -308,7 +308,12 @@ impl SessionState {
 
     fn remove_stream(&mut self, id: u32) -> Option<StreamState> {
         self.stream_order.retain(|&s| s != id);
-        self.streams.remove(&id)
+        let stream = self.streams.remove(&id)?;
+        // A reset before OPEN must release the queued frame even when the carrier is blocked.
+        if !stream.opened {
+            self.openings.retain(|opening| opening.stream_id != id);
+        }
+        Some(stream)
     }
 
     fn abort_stream(&mut self, id: u32, err: MuxError) {

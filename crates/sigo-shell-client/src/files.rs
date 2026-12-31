@@ -37,7 +37,7 @@ use sigo_environment_client::{
 use sigo_types::id::{CoreId, EnvironmentId, FilesSessionId, OperationId, SpaceId};
 use sigo_types::time::{Clock, UnixMs};
 use sigo_types::{BoxFuture, error::codes};
-use tokio_util::sync::CancellationToken;
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 pub use self::connection::{FilesConnection, FilesConnector, ShellFilesPort};
 pub use self::links::{FileLink, parse_file_link};
@@ -461,14 +461,15 @@ struct FilesState {
     /// Changes when snapshots are deleted, so a write that started before is dropped.
     snapshot_epoch: u64,
     filter_open: bool,
-    search_ticket: u64,
+    /// Replacing a query, closing the rail or changing roots cancels its pending RPC.
+    active_search: Option<DropGuard>,
     filter_query: String,
     selected_path: Option<String>,
     dir_cache: BTreeMap<String, CachedDir>,
     expanded_dirs: BTreeSet<String>,
     loading_dirs: BTreeMap<String, u64>,
-    /// The answer to the filter query, `None` until there is one.
-    search: Option<SearchResult>,
+    /// The outcome belongs to this filter and is discarded with it, independently of tree errors.
+    search: Option<SearchOutcome>,
     changes: Option<FilesChangesSnapshotInfo>,
     error: Option<String>,
     /// Ends the rail's own background work when the rail closes or opens another root.
@@ -488,7 +489,7 @@ impl FilesState {
         self.loading_dirs.clear();
         self.changes = None;
         self.search = None;
-        self.search_ticket = 0;
+        self.active_search = None;
         self.as_of = None;
     }
 
@@ -508,6 +509,11 @@ impl FilesState {
         let root = self.roots.get(&self.rail_root?)?;
         Some(&root.live_agents)
     }
+}
+
+enum SearchOutcome {
+    Matches(SearchResult),
+    Failed(String),
 }
 
 struct SearchResult {
@@ -616,11 +622,14 @@ impl FilesProjection {
         self.transition(move |this, guard| {
             this.retire_tree(guard);
             guard.leave_rail_root();
-            guard.search_ticket = 0;
+            guard.active_search = None;
             guard.loading_dirs.clear();
             if guard.target.as_ref() != Some(&target) || guard.space_id.as_ref() != Some(&space_id)
             {
                 // Never show the tree of one computer or Space under another one's error.
+                if guard.space_id.is_some() {
+                    guard.filter_query.clear();
+                }
                 guard.forget_root();
             }
             guard.target = Some(target);
@@ -743,6 +752,14 @@ impl FilesProjection {
             guard.computer_name.clone_from(&name);
             this.join_rail_root(guard, &target, &opened);
             guard.root = Some(opened);
+            if !matches!(guard.search, Some(SearchOutcome::Matches(_)))
+                && guard.active_search.is_none()
+                && let Some(search) = this.start_search(guard)
+            {
+                this.connector.spawn(Box::pin(async move {
+                    let _ = search.await;
+                }));
+            }
             true
         });
         if !accepted {
@@ -775,7 +792,7 @@ impl FilesProjection {
             }
             guard.leave_rail_root();
             guard.phase = RailPhase::Closed;
-            guard.search_ticket = 0;
+            guard.active_search = None;
             guard.loading_dirs.clear();
             this.publish_rail(guard);
         });
@@ -862,7 +879,7 @@ impl FilesProjection {
             token.cancel();
         }
         guard.leave_rail_root();
-        guard.search_ticket = 0;
+        guard.active_search = None;
         guard.loading_dirs.clear();
     }
 
@@ -873,7 +890,7 @@ impl FilesProjection {
             if !open {
                 guard.filter_query.clear();
                 guard.search = None;
-                guard.search_ticket = 0;
+                guard.active_search = None;
             }
             this.publish_rail(guard);
         });
@@ -895,30 +912,75 @@ impl FilesProjection {
         Ok((self.connector.connect(&target).await?, handle))
     }
 
-    /// Updates the filter query and streams matching paths via `FilesService/Search`.
-    pub async fn set_filter_query(self: &Arc<Self>, query: &str) -> Result<(), ShellClientError> {
-        let trimmed = query.trim();
-        let ticket = self.next_id();
-
+    /// Record input in caller order, before the runtime can reorder the searches.
+    pub fn set_filter_query(
+        self: &Arc<Self>,
+        query: &str,
+    ) -> impl Future<Output = Result<(), ShellClientError>> + Send + 'static {
         let query = query.to_owned();
-        self.transition(move |this, guard| {
+        let search = self.transition(move |this, guard| {
+            guard.active_search = None;
             guard.filter_query = query;
-            guard.search_ticket = ticket;
-            if guard.filter_query.trim().is_empty() {
-                guard.search = None;
-                guard.search_ticket = 0;
-            }
+            guard.search = None;
             this.publish_rail(guard);
+            this.start_search(guard)
         });
-        if trimmed.is_empty() {
-            return Ok(());
+        async move {
+            match search {
+                Some(search) => search.await,
+                None => Ok(()),
+            }
         }
+    }
 
+    fn start_search(
+        self: &Arc<Self>,
+        guard: &mut FilesState,
+    ) -> Option<impl Future<Output = Result<(), ShellClientError>> + Send + 'static + use<>> {
+        let trimmed = guard.filter_query.trim();
+        if trimmed.is_empty() || guard.root.as_ref()?.handle.is_empty() {
+            return None;
+        }
+        let trimmed = trimmed.to_owned();
+        let search = CancellationToken::new();
+        guard.active_search = Some(search.clone().drop_guard());
+        let projection = Arc::clone(self);
+        Some(async move {
+            let result = tokio::select! {
+                biased;
+                () = search.cancelled() => return Ok(()),
+                result = projection.read_search(&trimmed) => result,
+            };
+            projection.transition(move |this, guard| {
+                if search.is_cancelled() {
+                    return Ok(());
+                }
+                guard.active_search = None;
+                let outcome = match result {
+                    Ok(answer) => {
+                        guard.search = Some(SearchOutcome::Matches(answer));
+                        Ok(())
+                    }
+                    Err(error) => {
+                        guard.search = Some(SearchOutcome::Failed(files_error_message(&error)));
+                        Err(error.into())
+                    }
+                };
+                this.publish_rail(guard);
+                outcome
+            })
+        })
+    }
+
+    async fn read_search(
+        self: &Arc<Self>,
+        query: &str,
+    ) -> Result<SearchResult, EnvironmentClientError> {
         let (connection, root_handle) = self.rail_connection().await?;
         let op_id = self.next_operation_id("search")?;
         let mut stream = connection
             .port
-            .search_files(&root_handle, trimmed, Some(SEARCH_LIMIT), &op_id)
+            .search_files(&root_handle, query, Some(SEARCH_LIMIT), &op_id)
             .await?;
         let mut result = SearchResult {
             entries: Vec::new(),
@@ -933,14 +995,7 @@ impl FilesProjection {
                 break;
             }
         }
-
-        self.transition(move |this, guard| {
-            if guard.search_ticket == ticket {
-                guard.search = Some(result);
-                this.publish_rail(guard);
-            }
-        });
-        Ok(())
+        Ok(result)
     }
 
     /// Expands or collapses a directory in the tree; expanding an uncached directory triggers

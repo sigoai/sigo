@@ -6,9 +6,15 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { sha256 } from "./pinned-archive.ts";
+
 const checker = fileURLToPath(new URL("./ghostty.ts", import.meta.url));
 
-function verifyFixture(recordedHash: string, source: string): string {
+function verifyFixture(
+  recordedHash: string,
+  source: string,
+  patch = "--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-original\n+updated\n",
+): string {
   const root = mkdtempSync(join(tmpdir(), "sigo-ghostty-check-"));
   const pinnedSource = join(root, "source");
   const patches = join(root, "patches");
@@ -18,10 +24,7 @@ function verifyFixture(recordedHash: string, source: string): string {
     mkdirSync(patches);
     writeFileSync(join(pinnedSource, ".sigo-ghostty-commit"), commit);
     writeFileSync(join(pinnedSource, "fixture.txt"), source);
-    writeFileSync(
-      join(patches, "fixture.patch"),
-      "--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-original\n+updated\n",
-    );
+    writeFileSync(join(patches, "fixture.patch"), patch);
     writeFileSync(
       join(root, "ghostty.json"),
       JSON.stringify({
@@ -55,6 +58,26 @@ describe("Ghostty patch quality gate", () => {
   it("validates each platform's patches without changing cached source", () => {
     expect(verifyFixture(hash, "original\n")).toContain(
       "Verified Ghostty patches for WebAssembly, iOS, Android, and macOS.",
+    );
+  });
+
+  it("checks whether a file added by a patch already exists", () => {
+    const patch = "--- /dev/null\n+++ b/fixture.txt\n@@ -0,0 +1 @@\n+new\n";
+    expect(() => verifyFixture(sha256(Buffer.from(patch)), "original\n", patch)).toThrow(
+      /fixture.patch.*does not apply/,
+    );
+  });
+
+  it("includes the source of a rename when checking the patch", () => {
+    const patch = [
+      "diff --git a/fixture.txt b/moved.txt",
+      "similarity index 100%",
+      "rename from fixture.txt",
+      "rename to moved.txt",
+      "",
+    ].join("\n");
+    expect(verifyFixture(sha256(Buffer.from(patch)), "original\n", patch)).toContain(
+      "Verified Ghostty patches",
     );
   });
 

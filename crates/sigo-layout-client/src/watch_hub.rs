@@ -556,6 +556,11 @@ mod tests {
         hub.set_cores(cores(&["local"]));
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(streams.try_recv().is_err());
+
+        hub.set_cores(BTreeSet::new());
+        timeout(WAIT, second.released.cancelled()).await.unwrap();
+        assert!(layouts.borrow().contains_key("gpu"));
+        assert!(streams.try_recv().is_err());
     }
 
     #[tokio::test]

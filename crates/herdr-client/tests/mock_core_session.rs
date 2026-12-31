@@ -686,6 +686,119 @@ async fn newer_core_unknown_enum_values_and_unknown_fields_work_cleanly() {
     let _ = std::fs::remove_file(&sock);
 }
 
+async fn accept_probe(listener: &UnixListener) -> UnixStream {
+    let (mut stream, _) = tokio::time::timeout(Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    read_ndjson_line(&mut stream, &mut Vec::new())
+        .await
+        .unwrap();
+    stream
+}
+
+async fn answer_probe(listener: &UnixListener) -> UnixStream {
+    let mut stream = accept_probe(listener).await;
+    stream
+        .write_all(hello_reply(1, "core-A", false, &[]).as_bytes())
+        .await
+        .unwrap();
+    stream
+}
+
+async fn idle_session(name: &str, max_in_flight: usize) -> (CoreSession, UnixListener, UnixStream) {
+    let sock = temp_socket_path(name);
+    let listener = UnixListener::bind(&sock).unwrap();
+    let options = CoreSessionOptions {
+        idle_heartbeat: None,
+        max_in_flight,
+        ..Default::default()
+    };
+    let (session, peer) = tokio::join!(
+        Box::pin(CoreSession::connect(&sock, options)),
+        answer_probe(&listener)
+    );
+    (session.unwrap(), listener, peer)
+}
+
+#[tokio::test]
+async fn rpc_timeout_includes_waiting_for_a_free_slot() {
+    let (session, _listener, mut peer) = idle_session("rpc-slot", 1).await;
+    let params = json!({});
+    let mut first =
+        Box::pin(session.call_raw("terminal.list", &params, CoreRpcCallOptions::default()));
+    let mut buf = Vec::new();
+    tokio::select! {
+        _ = &mut first => panic!("the server has not replied"),
+        request = read_ndjson_line(&mut peer, &mut buf) => {
+            assert_eq!(request.unwrap()["method"], "terminal.list");
+        }
+    }
+
+    let write = session.call_raw(
+        "terminal.close",
+        &params,
+        CoreRpcCallOptions {
+            timeout: Some(Duration::from_millis(20)),
+            write: true,
+        },
+    );
+    let result = tokio::time::timeout(Duration::from_secs(1), write).await;
+    drop(first);
+    session.close("done");
+    std::fs::remove_file(session.path()).unwrap();
+    let err = result
+        .expect("the queue must respect the RPC deadline")
+        .unwrap_err();
+    assert!(!err.is_write_outcome_unknown());
+    assert!(matches!(
+        err, CoreError::Session(error) if error.code == CoreSessionErrorCode::Timeout
+    ));
+}
+
+#[tokio::test]
+async fn a_cancelled_probe_leader_cannot_poison_the_next_round() {
+    let (session, listener, _peer) = idle_session("cancel-hb", 1).await;
+    let mut leader = Box::pin(session.probe_now(HeartbeatTrigger::Manual));
+    let _stalled = tokio::select! {
+        _ = &mut leader => panic!("the first probe must wait"),
+        stream = accept_probe(&listener) => stream,
+    };
+    // Poll the follower before cancelling the leader.
+    let (result, _fresh) = tokio::join!(biased;
+        session.probe_now(HeartbeatTrigger::Wake),
+        async {
+            drop(leader);
+            answer_probe(&listener).await
+        }
+    );
+    assert_eq!(result.unwrap().id, *session.core_id());
+    session.close("done");
+    std::fs::remove_file(session.path()).unwrap();
+}
+
+#[tokio::test]
+async fn a_wake_probe_does_not_reuse_the_pre_sleep_socket() {
+    let (session, listener, _peer) = idle_session("wake-hb", 1).await;
+    let mut before_sleep = Box::pin(session.probe_now(HeartbeatTrigger::Manual));
+    let _stalled = tokio::select! {
+        _ = &mut before_sleep => panic!("the first probe must wait"),
+        stream = accept_probe(&listener) => stream,
+    };
+    session.pause_heartbeat();
+    let (awake, prior, _fresh) = tokio::join!(
+        session.resume_heartbeat(true),
+        before_sleep,
+        answer_probe(&listener)
+    );
+    assert!(awake);
+    assert!(matches!(
+        prior, Err(CoreError::Session(error)) if error.code == CoreSessionErrorCode::Aborted
+    ));
+    session.close("done");
+    std::fs::remove_file(session.path()).unwrap();
+}
+
 #[tokio::test]
 async fn idle_heartbeat_detects_identity_change_and_terminates_session() {
     let sock = temp_socket_path("hb");
@@ -1155,6 +1268,50 @@ async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_stat
     adopted.close("done");
     let _ = server.await;
     let _ = std::fs::remove_file(&sock);
+}
+
+#[tokio::test]
+async fn dropping_a_queued_write_before_dispatch_keeps_it_off_the_wire() {
+    let sock = temp_socket_path("cancel-before-dispatch");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let _ = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        stream
+            .write_all(hello_reply(1, "core-cancel", true, &[]).as_bytes())
+            .await
+            .unwrap();
+        let frame = read_one_frame(&mut stream, &mut buf).await.unwrap();
+        let request: Value = serde_json::from_slice(&frame.payload).unwrap();
+        assert_eq!(request["method"], "terminal.list");
+        let response = json!({
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "result": { "terminals": [], "hidden_finished": 0, "machines": [] }
+        });
+        stream
+            .write_all(
+                &encode_frame(0, FrameKind::Data, &serde_json::to_vec(&response).unwrap()).unwrap(),
+            )
+            .await
+            .unwrap();
+    });
+    let session = CoreSession::connect(&sock, CoreSessionOptions::default())
+        .await
+        .unwrap();
+    // Poll once on the same thread, then drop before the driver can receive the command.
+    let params = json!({});
+    tokio::select! {
+        biased;
+        _ = session.call_raw("terminal.close", &params, CoreRpcCallOptions { write: true, timeout: None }) => panic!("write completed before the driver ran"),
+        () = std::future::ready(()) => {}
+    }
+    let listed = session.terminal_list(TerminalListParams::default()).await;
+    session.close("done");
+    let _ = std::fs::remove_file(&sock);
+    server.await.unwrap();
+    listed.unwrap();
 }
 
 #[tokio::test]

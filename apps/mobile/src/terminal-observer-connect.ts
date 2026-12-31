@@ -126,6 +126,17 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
       });
     }
 
+    let writing = false;
+    // A native write can finish after the next viewer opens. Its bytes may already be on screen,
+    // so only a full replay can safely replace the parser when a write is interrupted.
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (writing) retained.updateCursor(undefined);
+      },
+      { once: true },
+    );
+
     async function connect() {
       // `ready` waits for the first measured grid, so there is one.
       if (!mountGrid) return;
@@ -172,7 +183,8 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
           void channel
             .take(grid, true)
             .then(async (taken) => {
-              if (signal.aborted || !currentVisible() || taken.owner !== "self") {
+              if (signal.aborted || viewerRef.current !== connection) return;
+              if (!currentVisible() || taken.owner !== "self") {
                 retained.queue.reject();
                 return;
               }
@@ -182,6 +194,7 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
               if (bytes.length) await channel.input(taken.epoch, bytes);
             })
             .catch((error: unknown) => {
+              if (signal.aborted || viewerRef.current !== connection) return;
               retained.queue.reject();
               // Asked only to keep the size: another device has the terminal now, or the next attention asks again.
               if (!keysWait) return;
@@ -266,12 +279,16 @@ export function useTerminalObserverConnection(ctx: ObserverConnectionOptions) {
             for (let offset = 0; offset < data.length; offset += 49152) {
               if (signal.aborted || viewerRef.current !== connection) return;
               const chunk = data.slice(offset, offset + 49152);
+              writing = true;
               try {
                 await surface.write(btoa(chunk));
               } catch (error) {
-                retained.updateCursor(undefined);
+                if (!signal.aborted) retained.updateCursor(undefined);
                 throw error;
+              } finally {
+                writing = false;
               }
+              if (signal.aborted || viewerRef.current !== connection) return;
               if (!snapshot) retained.advance(chunk.length);
             }
             if (snapshot) {
