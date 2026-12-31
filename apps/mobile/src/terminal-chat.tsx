@@ -19,7 +19,7 @@ import { useTerminalEntry } from "./lending/lending-context.ts";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { useChatPictures } from "./terminal-chat-pictures.ts";
-import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
+import { terminalDrafts, useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { useResultVerdict } from "./terminal-result.ts";
 import { ChatThread, type ChatDictation, type ChatNext } from "./ui/index.ts";
 
@@ -148,6 +148,7 @@ export function TerminalChat({
         folder={folderName(cwd ?? null)}
         draft={draft}
         onDraftChange={setDraft}
+        keepSent={(message) => terminalDrafts.keepSent(draftTarget, message)}
         pictures={pictures}
         readPicture={async (path, signal) => {
           const read = await chatImageReadBytes(filesClientFor(environment), reference)(

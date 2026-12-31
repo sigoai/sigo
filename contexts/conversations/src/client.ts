@@ -14,6 +14,7 @@ export {
 } from "./client/chat-words.ts";
 export {
   ChatTerminal,
+  SENT_ROWS,
   startsWork,
   withTextBack,
   type ChatAnswer,

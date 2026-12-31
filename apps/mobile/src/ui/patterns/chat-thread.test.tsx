@@ -4,7 +4,6 @@ import {
   ChatCommandSchema,
   ChatCommandSource,
   ChatDetailSchema,
-  ChatRefusalCode,
   createProto,
 } from "@sigo/daemon-protocol";
 import { act, useState, type ComponentProps } from "react";
@@ -272,50 +271,14 @@ describe("the conversation", () => {
 });
 
 describe("a message", () => {
-  it("leaves the field at once, and comes back with the reason when it did not go in", async () => {
+  it("leaves without the spaces around it, and an empty field sends nothing", async () => {
     const { renderer, send: sent } = open();
     expect(input(renderer).placeholder).toBe("Message Claude Code");
     expect(sendButton(renderer).disabled).toBe(true);
     type(renderer, "  Run tests \n");
-    let refuse: (reason: ReturnType<typeof refusal>) => void = () => undefined;
-    sent.mockReturnValueOnce(new Promise((resolve) => (refuse = resolve)));
     await send(renderer);
     expect(sent).toHaveBeenCalledWith({ text: "Run tests", images: [], replaceDraft: false });
     expect(input(renderer).value).toBe("");
-    await act(async () => refuse(refusal("Not sent. MacBook Pro did not reply.")));
-    expect(input(renderer).value).toBe("Run tests");
-    expect(textOf(byTestID(renderer, "chat-problem"))).toBe("Not sent. MacBook Pro did not reply.");
-    // Nothing is sent again by itself.
-    await wait(60_000);
-    expect(sent).toHaveBeenCalledOnce();
-    type(renderer, "Run tests now");
-    expect(shows(renderer, "chat-problem")).toBe(false);
-  });
-
-  it("shows text in the terminal that nobody sent, and sends in its place or takes it over", async () => {
-    const { renderer, send: sent } = open();
-    const draft = refusal("", ChatRefusalCode.DRAFT, "half typed on computer");
-    sent.mockResolvedValueOnce(draft);
-    type(renderer, "Mine");
-    await send(renderer);
-    expect(all(renderer)).toContain("The terminal has text that was not sent");
-    expect(all(renderer)).toContain("half typed on computer");
-    expect(input(renderer).value).toBe("Mine");
-    await press(renderer, "Send mine instead");
-    expect(sent).toHaveBeenLastCalledWith({ text: "Mine", images: [], replaceDraft: true });
-    expect(input(renderer).value).toBe("");
-
-    sent.mockResolvedValueOnce(draft);
-    type(renderer, "Mine");
-    await send(renderer);
-    await press(renderer, "Edit that text");
-    expect(input(renderer).value).toBe("half typed on computer");
-    await send(renderer);
-    expect(sent).toHaveBeenLastCalledWith({
-      text: "half typed on computer",
-      images: [],
-      replaceDraft: true,
-    });
   });
 
   it("takes pictures with it, alone or with words, once they are on the computer", async () => {

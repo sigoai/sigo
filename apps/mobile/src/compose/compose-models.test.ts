@@ -177,10 +177,13 @@ describe("first message initial model and effort settings", () => {
         return undefined;
       }),
       putImage: vi.fn(async () => ({ path: "/tmp/a.png" })),
+      setNotSent: vi.fn(),
     };
 
     const sent = sendFirstMessage({
       chat,
+      agentName: "Claude Code",
+      say: vi.fn(),
       drafts,
       target,
       text: "Fix the test",
@@ -211,10 +214,13 @@ describe("first message initial model and effort settings", () => {
       set: vi.fn(async () => undefined),
       send: vi.fn(async () => undefined),
       putImage: vi.fn(async () => ({ path: "/tmp/a.png" })),
+      setNotSent: vi.fn(),
     };
 
     const sent = sendFirstMessage({
       chat,
+      agentName: "Claude Code",
+      say: vi.fn(),
       drafts,
       target,
       text: "Fix the test",

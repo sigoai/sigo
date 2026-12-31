@@ -247,11 +247,19 @@ test("a message that did not go in says why, and is not sent again", async () =>
   const refused = connect(() => ({ refusal }));
   expect(await refused.chat.send({ text: "hello" })).toMatchObject(refusal);
   expect(refused.chat.store.getState().sent).toEqual([]);
+  // A view that opens later still finds why, until the message is changed.
+  expect(refused.chat.store.getState().notSent).toMatchObject(refusal);
+  refused.chat.setNotSent(undefined);
+  expect(refused.chat.store.getState().notSent).toBeUndefined();
 
   const silent = connect(() => {
     throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
   });
-  expect(await silent.chat.send({ text: "hello" })).toMatchObject({
+  const unconfirmed = silent.chat.send({ text: "hello" });
+  await settle();
+  silent.last().send(full([]));
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await unconfirmed).toMatchObject({
     code: ChatRefusalCode.NOT_CONFIRMED,
     text: "Not sent. MacBook Pro did not reply.",
   });
@@ -291,6 +299,22 @@ test("a message whose reply was lost is not given back when the conversation sho
   await vi.advanceTimersByTimeAsync(1_000);
   expect(await missing).toMatchObject({ code: ChatRefusalCode.NOT_CONFIRMED });
   expect(chat.store.getState().sent).toEqual([]);
+});
+
+test("a message whose reply was lost is still looked for after its page was left", async () => {
+  const { chat, calls, last } = connect(() => {
+    throw new DaemonRpcError(StatusCode.UNAVAILABLE, "", "gone");
+  });
+  const leave = chat.watch(100);
+  await settle();
+  const arrived = chat.send({ text: "ship it" });
+  leave();
+  await settle();
+  last().send(full([you("m1", String(calls[0]?.input["sendId"]))]));
+  await settle();
+  expect(await arrived).toBeUndefined();
+  expect(chat.store.getState().notSent).toBeUndefined();
+  expect(chat.shown).toBe(false);
 });
 
 test("an answered request is marked at once, and comes back when the answer did not go in", async () => {

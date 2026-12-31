@@ -1,9 +1,10 @@
-import { createUploadTray, type SavedItem } from "@sigo/bots/client";
+import type { SavedItem } from "@sigo/bots/client";
 import type { ChatTerminal } from "@sigo/conversations/client";
 import { terminalImageNotice } from "@sigo/terminals/client";
 import { MAX_TERMINAL_IMAGE_BYTES } from "@sigo/terminals/contract";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
+import { chatPictureTray } from "./chat-picture-trays.ts";
 import { useMessagePictures } from "./message-pictures.tsx";
 import type { PickedPicture, TrayPicture } from "./picture-sources.ts";
 import type { ChatPicture, ChatPictureDraft } from "./ui/index.ts";
@@ -13,7 +14,7 @@ export const TERMINAL_PICTURE_LIMITS = {
   size: { max: MAX_TERMINAL_IMAGE_BYTES, problem: terminalImageNotice.tooLarge },
 };
 
-/** The pictures of a message to an agent: saved next to its terminal (ADR-0027). They go with the page. */
+/** The pictures of a message to an agent: saved next to its terminal (ADR-0027). */
 export function useChatPictures({
   chat,
   enabled,
@@ -23,7 +24,7 @@ export function useChatPictures({
   readonly enabled: boolean;
   readonly accessSignal: AbortSignal | undefined;
 }): { readonly pictures: ChatPictureDraft | undefined; readonly sheet: ReactNode } {
-  const [tray] = useState(() => createUploadTray<PickedPicture>());
+  const tray = chatPictureTray(chat);
   useEffect(() => {
     if (accessSignal?.aborted) {
       tray.clear();

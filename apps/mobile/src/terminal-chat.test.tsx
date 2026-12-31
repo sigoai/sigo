@@ -3,6 +3,7 @@ import type { InboxEntry } from "@sigo/terminals/contract";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { act, type ComponentProps } from "react";
+import { Alert } from "react-native";
 import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -227,6 +228,8 @@ function firstMessage(mac: ChatComputer) {
     target: target(),
     text: "Fix the test",
     pictures: [],
+    agentName: "Claude Code",
+    say: vi.fn(),
   });
 }
 
@@ -339,6 +342,81 @@ test("shows a sent message at once, until the conversation has it", async () => 
     ]),
   );
   expect(shown()).toBe(1);
+});
+
+test("a message leaves the field at once, and comes back with the reason when it did not go in", async () => {
+  const mac = chatComputer();
+  const renderer = await open(mac);
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  type(renderer, "Run tests");
+  await press(renderer, "Send");
+  expect(input(renderer).value).toBe("");
+  const text = "Not sent. The agent is busy.";
+  await act(async () => reply.resolve({ refusal: { code: ChatRefusalCode.NOT_SENT, text } }));
+  expect(input(renderer).value).toBe("Run tests");
+  expect(textOf(byTestID(renderer, "chat-problem"))).toBe(text);
+  // The page says it, and nothing is sent again by itself.
+  expect(Alert.alert).not.toHaveBeenCalled();
+  await settle(60_000);
+  expect(mac.calls("Send")).toHaveLength(1);
+  type(renderer, "Run tests now");
+  expect(shows(renderer, "chat-problem")).toBe(false);
+});
+
+test("shows text in the terminal that nobody sent, and sends in its place or takes it over", async () => {
+  const mac = chatComputer();
+  const renderer = await open(mac);
+  const all = () => textOf(renderer.container);
+  const draft = "half typed on computer";
+  const refuse = async () => {
+    mac.replies.Send = { refusal: { code: ChatRefusalCode.DRAFT, text: "Not sent.", draft } };
+    type(renderer, "Mine");
+    await press(renderer, "Send");
+    mac.replies.Send = {};
+  };
+  await refuse();
+  expect(all()).toContain("The terminal has text that was not sent");
+  expect(all()).toContain(draft);
+  expect(shows(renderer, "chat-problem")).toBe(false);
+  expect(input(renderer).value).toBe("Mine");
+  // Offline it cannot be sent in its place, so nothing offers to.
+  const { store } = chatClientFor(mac.environment).terminal(reference);
+  act(() => store.setState({ connection: "failed" }));
+  expect(all()).not.toContain("Send mine instead");
+  act(() => store.setState({ connection: "live" }));
+  await press(renderer, "Send mine instead");
+  expect(mac.calls("Send").at(-1)).toMatchObject({ text: "Mine", replaceDraft: true });
+  expect(input(renderer).value).toBe("");
+
+  await refuse();
+  await press(renderer, "Edit that text");
+  expect(input(renderer).value).toBe(draft);
+  await press(renderer, "Send");
+  expect(mac.calls("Send").at(-1)).toMatchObject({ text: draft, replaceDraft: true });
+});
+
+test("a message that fails after its page was left is told at once, and in its field on return", async () => {
+  const mac = chatComputer();
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  const left = await open(mac);
+  type(left, "Run tests");
+  await press(left, "Send");
+  act(() => left.unmount());
+  await act(async () => {
+    reply.resolve({ refusal: { code: ChatRefusalCode.NOT_SENT, text: "Not sent. It is busy." } });
+    await settle();
+  });
+  expect(Alert.alert).toHaveBeenCalledExactlyOnceWith(
+    "Claude Code did not get your message",
+    "Not sent. It is busy. Your words are still in the message field.",
+  );
+  const renderer = await open(mac);
+  expect(input(renderer).value).toBe("Run tests");
+  expect(textOf(byTestID(renderer, "chat-problem"))).toBe("Not sent. It is busy.");
+  type(renderer, "Run all tests");
+  expect(shows(renderer, "chat-problem")).toBe(false);
 });
 
 test("a dropped connection keeps the conversation and the draft, and sends nothing", async () => {

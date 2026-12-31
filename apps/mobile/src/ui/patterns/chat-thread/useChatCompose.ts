@@ -5,6 +5,7 @@ import { useState, type Dispatch, type SetStateAction } from "react";
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
 import type { AttachWay } from "./ChatField.tsx";
 import type { ChatPicture } from "./ChatPictures.tsx";
+import { sayNotSent } from "./sayNotSent.ts";
 
 /** The pictures that go with the next message, uploaded as they are added. */
 export interface ChatPictureDraft {
@@ -22,6 +23,8 @@ export interface ChatDraft {
   readonly draft: string;
   readonly onDraftChange: Dispatch<SetStateAction<string>>;
   readonly pictures?: ChatPictureDraft | undefined;
+  /** Keeps a message that left the field on the device until the returned function is called. */
+  readonly keepSent?: ((message: string) => () => void) | undefined;
 }
 
 /** What the message field holds and what Send does with it: a message, an answer, or text for the agent's screen. */
@@ -36,6 +39,7 @@ export function useChatCompose({
   draft,
   onDraftChange,
   pictures,
+  keepSent,
   onSent,
 }: ChatDraft & {
   readonly chat: ChatTerminal | undefined;
@@ -53,11 +57,13 @@ export function useChatCompose({
   // What is typed for one screen of the agent stays out of the message's draft, which is kept on the device.
   const [typed, setTyped] = useState({ panelId: "", text: "" });
   const [problem, setProblem] = useState("");
-  /** Text in the terminal that nobody sent; `edits` once the person took it into the field. */
-  const [unsent, setUnsent] = useState<string>();
+  /** The person took text of the terminal that nobody sent into the field. */
   const [edits, setEdits] = useState(false);
   const [stopping, setStopping] = useState(false);
 
+  // The chat keeps it, so it is also here for who comes back after the message failed.
+  const { notSent } = snapshot;
+  const unsent = notSent?.code === ChatRefusalCode.DRAFT ? notSent.draft : undefined;
   const items = pictures?.items ?? [];
   const answers = question !== undefined && (question.ownWords || answering.ticked.length > 0);
   const value = panel ? (typed.panelId === panel.id ? typed.text : "") : draft;
@@ -89,6 +95,7 @@ export function useChatCompose({
 
   function setValue(next: SetStateAction<string>) {
     setProblem("");
+    if (notSent && unsent === undefined) chat?.setNotSent(undefined);
     if (!panel) return onDraftChange(next);
     setTyped({ panelId: panel.id, text: typeof next === "function" ? next(value) : next });
   }
@@ -96,18 +103,18 @@ export function useChatCompose({
   async function sendMessage(message: string, replaceDraft = false, withPictures = items) {
     if (!chat || !sends) return;
     setProblem("");
-    setUnsent(undefined);
     setEdits(false);
     onSent();
     const paths = withPictures.flatMap(({ savedAs }) => savedAs ?? []);
     const giveBack = withPictures.length > 0 ? pictures?.take() : undefined;
+    const arrived = keepSent?.(message);
     const refusal = await chat.send({ text: message, images: paths, replaceDraft });
+    arrived?.();
     if (!refusal) return;
     // A message that did not go in comes back for the person to send again or edit.
     onDraftChange((current) => withTextBack(current, message));
     giveBack?.();
-    if (refusal.code === ChatRefusalCode.DRAFT) setUnsent(refusal.draft);
-    else setProblem(refusal.text);
+    sayNotSent(chat, agentName, refusal.text);
   }
 
   async function submit() {
@@ -136,7 +143,10 @@ export function useChatCompose({
   return {
     value,
     setValue,
-    problem: problem || (panel || question ? "" : (pictures?.problem ?? "")),
+    problem:
+      problem ||
+      (unsent === undefined && notSent?.text) ||
+      (panel || question ? "" : (pictures?.problem ?? "")),
     canSend,
     submit: () => void submit(),
     /** Sends one of the agent's own commands; pictures wait for the message they belong to. */
@@ -169,9 +179,12 @@ export function useChatCompose({
             });
           }
         : undefined,
-    /** The terminal has text that was not sent: send this message in its place, or take that text into the field. */
+    /**
+     * The terminal has text that was not sent: send this message in its place, or take that text into the field. While
+     * nothing can be sent, the card says that instead.
+     */
     unsent:
-      unsent === undefined
+      unsent === undefined || !sends
         ? undefined
         : {
             text: unsent,
@@ -181,7 +194,7 @@ export function useChatCompose({
             },
             edit: () => {
               onDraftChange(unsent);
-              setUnsent(undefined);
+              chat?.setNotSent(undefined);
               setEdits(true);
             },
           },

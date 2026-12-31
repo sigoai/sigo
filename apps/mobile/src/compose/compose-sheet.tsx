@@ -27,7 +27,7 @@ import { composeChoiceStore } from "../storage/preferences-storage.ts";
 import { TERMINAL_PICTURE_LIMITS } from "../terminal-chat-pictures.ts";
 import { terminalDrafts } from "../terminal-drafts.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
-import { AgentMark, Button, Sheet, type SheetController } from "../ui/index.ts";
+import { AgentMark, Button, sayNotSent, Sheet, type SheetController } from "../ui/index.ts";
 import { AgentMenu, COMPOSE_AGENTS, PlaceMenu } from "./compose-menu.tsx";
 import {
   codingPlanOfAgent,
@@ -191,8 +191,10 @@ export function ComposeBody({
       onText((current) =>
         current.startsWith(text) ? current.slice(text.length).trimStart() : current,
       );
+      const chat = chatClientFor(connection).terminal(reference);
       void sendFirstMessage({
-        chat: chatClientFor(connection).terminal(reference),
+        chat,
+        agentName: name,
         drafts: terminalDrafts,
         target: {
           serviceOrigin: service.origin,
@@ -205,6 +207,7 @@ export function ComposeBody({
           settings: { model: chosenModel, effort: chosenEffort },
         }),
         signal: connection.access?.signal,
+        say: (reason) => sayNotSent(chat, name, reason),
       });
     }
     onStarted(reference, bare ? "Terminal" : name, {

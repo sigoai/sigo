@@ -188,6 +188,7 @@ export { AfterAnswer } from "./patterns/chat-thread/ChatNextStep.tsx";
 export type { ChatPicture } from "./patterns/chat-thread/ChatPictures.tsx";
 export type { ChatPictureDraft } from "./patterns/chat-thread/useChatCompose.ts";
 export { ChatSettingsSheet } from "./patterns/chat-thread/ChatSettingsSheet.tsx";
+export { sayNotSent } from "./patterns/chat-thread/sayNotSent.ts";
 export { RequestCard, type RequestCardProps } from "./patterns/request-card/RequestCard.tsx";
 export { useChatAnswer } from "./patterns/request-card/useChatAnswer.ts";
 export { OperationApprovalCard } from "./patterns/request-card/OperationApprovalCard.tsx";
