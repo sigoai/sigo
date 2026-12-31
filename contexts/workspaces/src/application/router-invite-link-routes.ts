@@ -109,8 +109,10 @@ export const inviteLinkRoutes: Pick<
     }),
     status: authed.accessRequests.status.handler(async ({ input, context }) => {
       const id = await resolveTargetWorkspaceId(context.db, input.target);
-      if (id && !(await context.grants(id).current(id))) return { status: "none" as const };
-      return readAccessRequestStatus(context.db, context.accountId, input.target);
+      if (!id) return { status: "none" as const };
+      const status = await readAccessRequestStatus(context.db, context.accountId, id);
+      const current = await context.grants(id).current(id, context.accountId);
+      return current === true ? status : { status: "none" as const };
     }),
     withdraw: authed.accessRequests.withdraw.handler(async ({ input, context, errors }) => {
       const result = await grantChange(

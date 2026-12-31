@@ -4,7 +4,7 @@ import type { BotListStatus } from "@sigo/bots/headless";
 import { View } from "react-native";
 
 import type { AccountBotEntry } from "../../../bots/bot-rows.ts";
-import { BotsList, type BotsListProps } from "../../../bots/bots-list.tsx";
+import { BotsList, BotsNotice, type BotsListProps } from "../../../bots/bots-list.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { galleryBot } from "./feature-bots-fixtures.ts";
@@ -72,6 +72,11 @@ const STATES: Readonly<Record<string, Partial<BotsListProps>>> = {
   noConnection: { stale: "No connection. This is from 2 minutes ago." },
   loading: { entries: [], status: "loading" satisfies BotListStatus },
   long: { entries: LONG },
+  deleting: {
+    entries: [...BOTS, entry("Nova", 5, "", { id: "nova", createdAt: 4 })],
+    deleting: new Set(["mac-mini:nova"]),
+  },
+  deleted: {},
 };
 
 export const botsListGalleryEntry: GalleryEntry = {
@@ -79,7 +84,11 @@ export const botsListGalleryEntry: GalleryEntry = {
   states: Object.entries(STATES).map(([state, props]) => ({
     label: `state=${state}`,
     render: () => (
-      <View className={props.entries?.length === 0 ? "h-[600px]" : ""}>
+      <View
+        className={
+          props.entries?.length === 0 ? "h-[600px]" : state === "deleted" ? "pb-[64px]" : ""
+        }
+      >
         <BotsList
           entries={BOTS}
           now={FIXED_NOW}
@@ -89,6 +98,7 @@ export const botsListGalleryEntry: GalleryEntry = {
           onNewBot={noop}
           {...props}
         />
+        {state === "deleted" && <BotsNotice text="Nova deleted" bottom={8} />}
       </View>
     ),
   })),

@@ -65,6 +65,7 @@ export async function viewerRole(
       and(
         eq(workspaceMemberships.workspaceId, workspaceId),
         eq(workspaceMemberships.accountId, accountId),
+        eq(workspaceMemberships.paused, 0),
         isNull(workspaces.deletedAt),
       ),
     );

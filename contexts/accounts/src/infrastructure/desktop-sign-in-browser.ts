@@ -14,6 +14,7 @@ import {
   desktopSignInApprovalSchema,
   type DesktopSignInState,
 } from "../contract.ts";
+import { publicEmail } from "./account-profiles.ts";
 import type { AccountsDatabase, AccountServiceConfig, AuthRuntime } from "./auth.ts";
 import { startSignIn } from "./sign-in-handoff.ts";
 import { enabledDesktopProviders, escapeHtml, PROVIDER_LABEL } from "./sign-in-provider-page.ts";
@@ -220,7 +221,7 @@ export async function desktopSignInBrowser(
     return page(
       title,
       `<p>Confirm the account you want to use in Sigo Desktop.</p>
-<p class="account"><strong>${name}</strong>${escapeHtml(account.email)}</p>
+<p class="account"><strong>${name}</strong>${escapeHtml(publicEmail(account.email))}</p>
 <div class="actions"><form method="post" action="${path}">
 <input type="hidden" name="accountId" value="${escapeHtml(accountId)}">
 <button class="action primary" type="submit">Continue as ${name}</button>

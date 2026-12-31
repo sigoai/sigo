@@ -62,13 +62,25 @@ impl AccountClientPorts {
 
 struct AccountState {
     lifecycle: AccountLifecycle,
-    bearer: Option<SecretString>,
+    bearer: Option<Arc<SecretString>>,
     cached_jwt: Option<AccountJwt>,
     linked_notice: Option<LinkedAccountNotice>,
     unreached_computers: Vec<String>,
 }
 
 impl AccountState {
+    // Each sign-in owns a distinct bearer, even when Keychain restores the same
+    // credential. An in-flight request may only change the session that started it.
+    fn ensure_current(&self, expected: Option<&Arc<SecretString>>) -> Result<(), AccountError> {
+        match (self.bearer.as_ref(), expected) {
+            (Some(current), Some(expected)) if Arc::ptr_eq(current, expected) => Ok(()),
+            (None, None) => Ok(()),
+            _ => Err(AccountError::InvalidRequest(
+                "The account session changed. Try again.".into(),
+            )),
+        }
+    }
+
     fn restored(
         session: Option<StoredDesktopSession>,
         linked_notice: Option<LinkedAccountNotice>,
@@ -92,7 +104,7 @@ impl AccountState {
                         service_origin: stored.service_origin,
                         credential_source: stored.credential_source,
                     },
-                    Some(stored.bearer),
+                    Some(Arc::new(stored.bearer)),
                 ),
             },
             None => (
@@ -278,9 +290,9 @@ impl AccountClient {
         bearer: SecretString,
         account: AccountProfile,
     ) -> AccountViewModel {
-        let (origin, _, _) = self.current_target();
         let mut guard = self.state.lock().await;
-        guard.bearer = Some(bearer);
+        let (origin, _, _) = self.current_target();
+        guard.bearer = Some(Arc::new(bearer));
         guard.cached_jwt = None;
         guard.lifecycle = AccountLifecycle::SignedIn {
             account,
@@ -347,7 +359,11 @@ impl AccountClient {
     /// Never expose this secret to TSX, JS, or embedded Web surfaces.
     pub async fn session_bearer(&self) -> Result<SecretString, AccountError> {
         let guard = self.state.lock().await;
-        guard.bearer.clone().ok_or(AccountError::Unauthenticated)
+        guard
+            .bearer
+            .as_deref()
+            .cloned()
+            .ok_or(AccountError::Unauthenticated)
     }
 
     /// Subscribes to view-model snapshot updates.
@@ -437,18 +453,17 @@ impl AccountClient {
     /// If the session was revoked or expired (HTTP 401 or `null` response), wipes Keychain,
     /// transitions to `SignedOut`, and notifies sign-out listeners.
     pub async fn verify_session(&self) -> Result<Option<AccountProfile>, AccountError> {
-        let bearer = {
+        let (bearer, service) = {
             let guard = self.state.lock().await;
-            guard.bearer.clone()
+            let Some(bearer) = guard.bearer.clone() else {
+                return Ok(None);
+            };
+            (bearer, self.current_target().2)
         };
-        let Some(bearer) = bearer else {
-            return Ok(None);
-        };
-
-        let (_, _, service) = self.current_target();
         match service.get_session(bearer.expose_secret()).await {
             Ok(Some(session)) => {
                 let mut guard = self.state.lock().await;
+                guard.ensure_current(Some(&bearer))?;
                 if let AccountLifecycle::SignedIn { account, .. } = &mut guard.lifecycle {
                     account.id = session.user.id;
                     account.name = session.user.name;
@@ -461,7 +476,8 @@ impl AccountClient {
                 Ok(None)
             }
             Ok(None) | Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
+                self.wipe_local_session("session_expired", Some(&bearer))
+                    .await?;
                 Err(AccountError::SessionExpired)
             }
             Err(err) => Err(AccountError::Service(err)),
@@ -474,7 +490,7 @@ impl AccountClient {
     /// `force_refresh` is true. Never writes the Account JWT to Keychain.
     pub async fn account_jwt(&self, force_refresh: bool) -> Result<AccountJwt, AccountError> {
         let now_ms = self.clock.now().0;
-        let (bearer, account_id) = {
+        let (bearer, account_id, origin, service) = {
             let guard = self.state.lock().await;
             let Some(account) = guard.lifecycle.account() else {
                 return Err(AccountError::Unauthenticated);
@@ -489,14 +505,14 @@ impl AccountClient {
             {
                 return Ok(cached.clone());
             }
-            (bearer, account.id.clone())
+            let (origin, _, service) = self.current_target();
+            (bearer, account.id.clone(), origin, service)
         };
-
-        let (origin, _, service) = self.current_target();
         let raw_jwt = match service.mint_account_token(bearer.expose_secret()).await {
             Ok(jwt) => jwt,
             Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
+                self.wipe_local_session("session_expired", Some(&bearer))
+                    .await?;
                 return Err(AccountError::SessionExpired);
             }
             Err(err) => return Err(AccountError::Service(err)),
@@ -505,10 +521,14 @@ impl AccountClient {
         let parsed = parse_and_validate_account_jwt(raw_jwt, origin.as_str(), &account_id, now_ms)?;
 
         let mut guard = self.state.lock().await;
-        if guard.lifecycle.account().map(|a| a.id.as_str()) == Some(account_id.as_str()) {
-            guard.cached_jwt = Some(parsed.clone());
-            self.publish(&guard);
+        guard.ensure_current(Some(&bearer))?;
+        if guard.lifecycle.account().map(|a| a.id.as_str()) != Some(account_id.as_str()) {
+            return Err(AccountError::InvalidRequest(
+                "The account changed. Try again.".into(),
+            ));
         }
+        guard.cached_jwt = Some(parsed.clone());
+        self.publish(&guard);
         Ok(parsed)
     }
 
@@ -536,9 +556,9 @@ impl AccountClient {
     /// 401/network errors after attempting), wipes Keychain bearer, clears cached JWT, transitions to
     /// `SignedOut`, notifies listeners, and deletes the device key.
     pub async fn sign_out(&self, reason: &str) -> Result<(), AccountError> {
-        let bearer = {
+        let (bearer, service) = {
             let guard = self.state.lock().await;
-            guard.bearer.clone()
+            (guard.bearer.clone(), self.current_target().2)
         };
         let mut unreached = Vec::new();
         if bearer.is_some()
@@ -546,8 +566,7 @@ impl AccountClient {
         {
             unreached = port.end_trust().await;
         }
-        let (_, _, service) = self.current_target();
-        if let Some(bearer) = bearer
+        if let Some(ref bearer) = bearer
             && let Err(err) = service.sign_out(bearer.expose_secret()).await
         {
             match err {
@@ -557,7 +576,7 @@ impl AccountClient {
                 }
             }
         }
-        self.wipe_local_session(reason).await?;
+        self.wipe_local_session(reason, bearer.as_ref()).await?;
         self.forget_device().await;
         if !unreached.is_empty() {
             let mut guard = self.state.lock().await;
@@ -579,14 +598,18 @@ impl AccountClient {
         &self,
         action: SensitiveAction,
     ) -> Result<SensitiveActionResult, AccountError> {
-        let (account, credential_source) = {
+        let (account, credential_source, bearer, origin, service) = {
             let guard = self.state.lock().await;
             match &guard.lifecycle {
                 AccountLifecycle::SignedIn {
                     account,
                     credential_source,
                     ..
-                } => (account.clone(), *credential_source),
+                } => {
+                    let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
+                    let (origin, _, service) = self.current_target();
+                    (account.clone(), *credential_source, bearer, origin, service)
+                }
                 _ => return Err(AccountError::Unauthenticated),
             }
         };
@@ -599,7 +622,6 @@ impl AccountClient {
         }
         validate_sensitive_action(&action)?;
 
-        let (origin, _, service) = self.current_target();
         let server_host = server_host_from_origin(&origin);
         let prompt = build_confirmation_prompt(&action, &account, &server_host);
         let decision = self.confirmation.confirm(prompt).await?;
@@ -607,10 +629,7 @@ impl AccountClient {
             return Err(AccountError::ActionCancelled);
         }
 
-        let bearer = {
-            let guard = self.state.lock().await;
-            guard.bearer.clone().ok_or(AccountError::Unauthenticated)?
-        };
+        self.state.lock().await.ensure_current(Some(&bearer))?;
 
         let result = match action {
             SensitiveAction::CreatePersonalAccessToken {
@@ -683,15 +702,20 @@ impl AccountClient {
 
         match result {
             Ok(SensitiveActionResult::AccountDeletion(DeleteUserOutcome::Deleted)) => {
-                self.wipe_local_session("account_deleted").await?;
+                self.wipe_local_session("account_deleted", Some(&bearer))
+                    .await?;
                 self.forget_device().await;
                 Ok(SensitiveActionResult::AccountDeletion(
                     DeleteUserOutcome::Deleted,
                 ))
             }
-            Ok(ok) => Ok(ok),
+            Ok(ok) => {
+                self.state.lock().await.ensure_current(Some(&bearer))?;
+                Ok(ok)
+            }
             Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
+                self.wipe_local_session("session_expired", Some(&bearer))
+                    .await?;
                 Err(AccountError::SessionExpired)
             }
             Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
@@ -716,37 +740,11 @@ impl AccountClient {
     pub async fn list_personal_access_tokens(
         &self,
     ) -> Result<Vec<PersonalAccessTokenSummary>, AccountError> {
-        let (bearer, credential_source) = {
-            let guard = self.state.lock().await;
-            let source = match &guard.lifecycle {
-                AccountLifecycle::SignedIn {
-                    credential_source, ..
-                } => *credential_source,
-                _ => return Err(AccountError::Unauthenticated),
-            };
-            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
-            (bearer, source)
-        };
-        if credential_source == CredentialSource::PersonalAccessToken {
-            return Err(AccountError::Forbidden(
-                "personal_access_token_not_allowed".into(),
-            ));
-        }
-        let (_, _, service) = self.current_target();
-        match service
+        let (bearer, service) = self.session_only().await?;
+        let result = service
             .list_personal_access_tokens(bearer.expose_secret())
-            .await
-        {
-            Ok(tokens) => Ok(tokens),
-            Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
-                Err(AccountError::SessionExpired)
-            }
-            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
-                code.unwrap_or_else(|| "operation_forbidden".into()),
-            )),
-            Err(err) => Err(AccountError::Service(err)),
-        }
+            .await;
+        self.finish_call(&bearer, result).await
     }
 
     /// Revokes an active personal access token or deletes an expired one.
@@ -754,85 +752,70 @@ impl AccountClient {
         &self,
         id: &PersonalAccessTokenId,
     ) -> Result<(), AccountError> {
-        let (bearer, credential_source) = {
-            let guard = self.state.lock().await;
-            let source = match &guard.lifecycle {
-                AccountLifecycle::SignedIn {
-                    credential_source, ..
-                } => *credential_source,
-                _ => return Err(AccountError::Unauthenticated),
-            };
-            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
-            (bearer, source)
-        };
-        if credential_source == CredentialSource::PersonalAccessToken {
-            return Err(AccountError::Forbidden(
-                "personal_access_token_not_allowed".into(),
-            ));
-        }
-        let (_, _, service) = self.current_target();
-        match service
+        let (bearer, service) = self.session_only().await?;
+        let result = service
             .revoke_personal_access_token(bearer.expose_secret(), id)
-            .await
-        {
-            Ok(()) => Ok(()),
-            Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
-                Err(AccountError::SessionExpired)
-            }
-            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
-                code.unwrap_or_else(|| "operation_forbidden".into()),
-            )),
-            Err(err) => Err(AccountError::Service(err)),
-        }
+            .await;
+        self.finish_call(&bearer, result).await
     }
 
     /// Signs the account out everywhere except here. Personal access tokens stay active.
     pub async fn sign_out_other_sessions(&self) -> Result<(), AccountError> {
-        let (bearer, credential_source) = {
-            let guard = self.state.lock().await;
-            let source = match &guard.lifecycle {
-                AccountLifecycle::SignedIn {
-                    credential_source, ..
-                } => *credential_source,
-                _ => return Err(AccountError::Unauthenticated),
-            };
-            let bearer = guard.bearer.clone().ok_or(AccountError::Unauthenticated)?;
-            (bearer, source)
-        };
-        if credential_source == CredentialSource::PersonalAccessToken {
-            return Err(AccountError::Forbidden(
-                "personal_access_token_not_allowed".into(),
-            ));
-        }
-        let (_, _, service) = self.current_target();
-        match service.revoke_other_sessions(bearer.expose_secret()).await {
-            Ok(()) => Ok(()),
-            Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
-                Err(AccountError::SessionExpired)
-            }
-            Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
-                code.unwrap_or_else(|| "operation_forbidden".into()),
-            )),
-            Err(err) => Err(AccountError::Service(err)),
-        }
+        let (bearer, service) = self.session_only().await?;
+        let result = service.revoke_other_sessions(bearer.expose_secret()).await;
+        self.finish_call(&bearer, result).await
     }
 
     /// Fetches the zero-wake Cloud computer usage summary (`GET /v1/cloud/usage`).
     pub async fn fetch_cloud_usage(&self) -> Result<CloudUsageSummary, AccountError> {
-        let bearer = {
+        let (bearer, service) = {
             let guard = self.state.lock().await;
             if !matches!(guard.lifecycle, AccountLifecycle::SignedIn { .. }) {
                 return Err(AccountError::Unauthenticated);
             }
-            guard.bearer.clone().ok_or(AccountError::Unauthenticated)?
+            (
+                guard.bearer.clone().ok_or(AccountError::Unauthenticated)?,
+                self.current_target().2,
+            )
         };
-        let (_, _, service) = self.current_target();
-        match service.fetch_cloud_usage(bearer.expose_secret()).await {
-            Ok(summary) => Ok(summary),
+        let result = service.fetch_cloud_usage(bearer.expose_secret()).await;
+        self.finish_call(&bearer, result).await
+    }
+
+    async fn session_only(
+        &self,
+    ) -> Result<(Arc<SecretString>, Arc<dyn ServiceAccountPort>), AccountError> {
+        let guard = self.state.lock().await;
+        let AccountLifecycle::SignedIn {
+            credential_source, ..
+        } = &guard.lifecycle
+        else {
+            return Err(AccountError::Unauthenticated);
+        };
+        if *credential_source == CredentialSource::PersonalAccessToken {
+            return Err(AccountError::Forbidden(
+                "personal_access_token_not_allowed".into(),
+            ));
+        }
+        Ok((
+            guard.bearer.clone().ok_or(AccountError::Unauthenticated)?,
+            self.current_target().2,
+        ))
+    }
+
+    async fn finish_call<T>(
+        &self,
+        bearer: &Arc<SecretString>,
+        result: Result<T, ServiceError>,
+    ) -> Result<T, AccountError> {
+        match result {
+            Ok(value) => {
+                self.state.lock().await.ensure_current(Some(bearer))?;
+                Ok(value)
+            }
             Err(ServiceError::Unauthorized) => {
-                self.wipe_local_session("session_expired").await?;
+                self.wipe_local_session("session_expired", Some(bearer))
+                    .await?;
                 Err(AccountError::SessionExpired)
             }
             Err(ServiceError::Forbidden { code }) => Err(AccountError::Forbidden(
@@ -862,9 +845,14 @@ impl AccountClient {
         bridge::encode_account_token_push_frame(jwt)
     }
 
-    async fn wipe_local_session(&self, reason: &str) -> Result<(), AccountError> {
+    async fn wipe_local_session(
+        &self,
+        reason: &str,
+        expected: Option<&Arc<SecretString>>,
+    ) -> Result<(), AccountError> {
         let (origin, account_id) = {
             let mut guard = self.state.lock().await;
+            guard.ensure_current(expected)?;
             let origin = self.service_origin();
             self.cancel_browser_request(&mut guard)?;
             self.clear_browser_request_record(&origin)?;

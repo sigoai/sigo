@@ -164,8 +164,10 @@ pub enum StreamedPullHeader {
 
 mod pull;
 mod recovery;
+mod verification;
 pub use pull::{SnapshotItemError, StreamedPull};
 pub use recovery::{RecoveryTimeline, WorkspaceRecoveryStatus};
+pub use verification::WorkspaceVerification;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

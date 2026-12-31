@@ -152,6 +152,44 @@ describe("createDaemonRpcSession", () => {
     await expect(sent).rejects.toBe(reason);
   });
 
+  it("does not report a dispatched write as unsent when its acknowledgment is delayed", async () => {
+    const { raw, server } = await connect();
+    const received = Promise.withResolvers<void>();
+    const ack = Promise.withResolvers<void>();
+    server.handleUnary(ConnectorsService.method.disconnectConnector, () => {
+      received.resolve();
+      return {};
+    });
+    const session = createDaemonRpcSession({
+      open: (options) => {
+        const stream = raw.openStream(options);
+        const send = stream.send.bind(stream);
+        stream.send = async (bytes) => {
+          await send(bytes);
+          // The transport can finish its write before reporting the acknowledgment to its caller.
+          stream.close();
+          await ack.promise;
+        };
+        return stream;
+      },
+      isGateError,
+    });
+    const controller = new AbortController();
+    const write = session.rpc.unary(
+      ConnectorsService.method.disconnectConnector,
+      { connectionId: "conn-1" },
+      { signal: controller.signal },
+    );
+    try {
+      await received.promise;
+      const reason = new Error("Lost the acknowledgment");
+      controller.abort(reason);
+      await expect(write).rejects.toBe(reason);
+    } finally {
+      ack.resolve();
+    }
+  });
+
   it("checks a guarded write once its stream is open and cancels it as unsent", async () => {
     const { raw, server } = await connect();
     const removed = vi.fn(() => ({}));

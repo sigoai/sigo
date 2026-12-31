@@ -179,6 +179,17 @@ export async function signInAside(
   return aside.candidate();
 }
 
+export async function redeemLarkHandoff(service: URL, token: string): Promise<SessionCandidate> {
+  const aside = isolatedClient(service);
+  const { error } = await aside.client.$fetch("/one-time-token/verify", {
+    method: "POST",
+    body: { token },
+  });
+  const next = aside.candidate();
+  if (error || !next) throw new Error("Sign-in expired.");
+  return next;
+}
+
 export async function redeemAddDeviceLogin(
   service: URL,
   token: string,

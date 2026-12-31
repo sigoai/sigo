@@ -10,3 +10,4 @@ export {
   rateLimits,
   signingKeys,
 } from "./infrastructure/schema.ts";
+export { larkApps, larkAttempts, larkIdentities } from "./infrastructure/lark-schema.ts";

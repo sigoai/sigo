@@ -363,3 +363,28 @@ test("a computer that does not reply is named after ten seconds", async () => {
   expect(screen.getByText("Still waiting for MacBook Pro")).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
 });
+
+test("the plan is the step in progress while it is closed, and a list of marked steps when open", async () => {
+  show({
+    status: {
+      phase: { case: "working", value: { line: "Running pnpm check" } },
+      tasks: {
+        line: "1 of 3 done",
+        now: "Running the full check",
+        tasks: [
+          { id: "1", text: "Merge", state: ChatWorkState.DONE },
+          { id: "2", text: "Run the full check", state: ChatWorkState.RUNNING },
+          { id: "3", text: "Tick acceptance" },
+        ],
+      },
+    },
+  });
+  const line = await screen.findByRole("button", { name: /Running the full check/ });
+  expect(line.textContent).toBe("Running the full check1 of 3");
+  fireEvent.click(line);
+  expect(line.textContent).toBe("Plan1 of 3");
+  const marks = screen
+    .getAllByRole("listitem")
+    .map((step) => within(step).queryByRole("img")?.getAttribute("aria-label"));
+  expect(marks).toEqual(["Done", "Working", undefined]);
+});

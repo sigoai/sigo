@@ -19,6 +19,7 @@ import { NotificationsPage } from "./notifications-page.tsx";
 import { PaywallScreen } from "./paywall-screen.tsx";
 import { SettingsPages, SettingsSheet, SettingsWindow } from "./settings-frames.tsx";
 import { parentPage, type SettingsPage } from "./settings-page.ts";
+import { SignInMethods } from "./sign-in-methods.tsx";
 import { useMobileCloudUsage } from "./use-mobile-cloud-usage.ts";
 import { useQuietOnMac } from "./use-quiet-on-mac.ts";
 
@@ -202,6 +203,7 @@ function SettingsContent({
               account={account}
               usage={cloud.usage}
               window={window}
+              accountId={accounts.user?.id}
               onOpen={onPage}
               onDelete={onDeleteAccount}
               {...leaveActions}
@@ -209,6 +211,8 @@ function SettingsContent({
             {window && accountsView}
           </>
         );
+      case "methods":
+        return accounts.user && <SignInMethods service={service} account={accounts.user.id} />;
       case "plan":
         return (
           <PlanPage

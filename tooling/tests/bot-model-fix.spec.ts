@@ -87,11 +87,36 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await home.getByRole("button", { name: "Close" }).click();
 
       // 3. Codex gets installed outside Sigo: the next New Bot picks it automatically.
+      mkdirSync(join(root, ".codex"), { recursive: true });
+      writeFileSync(
+        join(root, ".codex", "models_cache.json"),
+        JSON.stringify({
+          models: [
+            {
+              slug: "gpt-a",
+              display_name: "GPT A",
+              visibility: "list",
+              supported_reasoning_levels: [
+                { effort: "low", description: "Quick" },
+                { effort: "high", description: "Deep" },
+              ],
+            },
+          ],
+        }),
+      );
       writeFileSync(codexShim, "#!/bin/sh\necho 'codex 0.99.0'\n", { mode: 0o755 });
       await sidebar.locator('[data-slot="bots-add-button"]').click();
-      await expect(modelRow).toHaveAccessibleName("Model: Codex", { timeout: 20_000 });
+      await expect(modelRow).toHaveAccessibleName("Model: Codex \u00b7 Default", {
+        timeout: 20_000,
+      });
       await expect(means).toContainText("on your Codex plan");
       await newBotShot(page, "ready");
+      // The models of Codex stand under it, and the levels are those of the chosen model.
+      await modelRow.click();
+      await page.getByRole("menuitemradio", { name: "GPT A" }).click();
+      await expect(modelRow).toHaveAccessibleName("Model: GPT A");
+      await dialog.locator('[data-slot="new-bot-thinking"]').click();
+      await page.getByRole("menuitemradio", { name: /^High/ }).click();
       await dialog.getByLabel("Name").fill("Iris");
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
@@ -101,11 +126,12 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       const iris = (created as { bots: Array<{ id: string; name: string }> }).bots.find(
         (bot) => bot.name === "Iris",
       );
-      const irisOverview = await (await owner("/api/models/overview", { botId: iris?.id })).json();
-      expect(irisOverview).toMatchObject({
-        botModel: { brain: { cliKind: "codex" } },
-        readiness: { state: "ready" },
-      });
+      await expect
+        .poll(async () => (await owner("/api/models/overview", { botId: iris?.id })).json())
+        .toMatchObject({
+          botModel: { brain: { cliKind: "codex", modelId: "gpt-a", effort: "high" } },
+          readiness: { state: "ready" },
+        });
 
       // 4. Codex is uninstalled outside Sigo and discovery runs again: the fix card leads to the install steps. The draft
       // stays and Send stays disabled, so no doomed turn is created.

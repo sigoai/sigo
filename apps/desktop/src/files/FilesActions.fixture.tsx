@@ -37,38 +37,6 @@ const slot = resolveRightRailSlot({
 
 mount(() => (
   <View class="flex-1 flex-row bg-surface-ground">
-    <View class="flex-1 items-start gap-1 p-2">
-      <Button
-        testID="open-peek"
-        label="Open peek"
-        onPress={() => peek.set({ ...peek(), open: true })}
-      />
-      <Button
-        testID="show-other-computer"
-        label="Other computer"
-        onPress={() => layout.set({ ...layout(), coreId: "core-remote" })}
-      />
-      <Button
-        testID="list-remote-files"
-        label="Remote files"
-        onPress={() => rail.set({ ...rail(), root: { ...rail().root, isLocal: false } })}
-      />
-      <Button
-        testID="list-other-folder"
-        label="Other folder"
-        onPress={() =>
-          rail.set({
-            ...rail(),
-            entries: rail().entries.map((row) =>
-              Object.assign({}, row, { path: `other/${row.path}` }),
-            ),
-            changes: rail().changes.map((row) =>
-              Object.assign({}, row, { path: `other/${row.path}` }),
-            ),
-          })
-        }
-      />
-    </View>
     <DeskRightRailHost
       mode={() => "inline"}
       width={() => FILES_WIDTH}
@@ -77,7 +45,40 @@ mount(() => (
       pageLeft={() => 0}
       onClose={() => {}}
       {...(slot && { slot })}
-    />
+    >
+      <View class="flex-1 items-start gap-1 p-2">
+        <Button
+          testID="open-peek"
+          label="Open peek"
+          onPress={() => peek.set({ ...peek(), open: true })}
+        />
+        <Button
+          testID="show-other-computer"
+          label="Other computer"
+          onPress={() => layout.set({ ...layout(), coreId: "core-remote" })}
+        />
+        <Button
+          testID="list-remote-files"
+          label="Remote files"
+          onPress={() => rail.set({ ...rail(), root: { ...rail().root, isLocal: false } })}
+        />
+        <Button
+          testID="list-other-folder"
+          label="Other folder"
+          onPress={() =>
+            rail.set({
+              ...rail(),
+              entries: rail().entries.map((row) =>
+                Object.assign({}, row, { path: `other/${row.path}` }),
+              ),
+              changes: rail().changes.map((row) =>
+                Object.assign({}, row, { path: `other/${row.path}` }),
+              ),
+            })
+          }
+        />
+      </View>
+    </DeskRightRailHost>
     <DeskOverlayRoot
       snapshot={fixtureShellSignals(shell)}
       layout={layout}

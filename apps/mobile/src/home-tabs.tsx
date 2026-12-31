@@ -2,11 +2,12 @@ import { remoteEnvironmentKey } from "@sigo/state";
 import { useShallow, useStore } from "@sigo/state/react";
 import { viewedTurnKey, type TerminalReference } from "@sigo/terminals/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 
 import type { AccountsActions } from "./account/accounts-sheet.tsx";
 import { agentKey } from "./account/computer-tree.ts";
+import { useLarkSuggestion } from "./account/sign-in-methods.ts";
 import { useComputers } from "./account/use-computers.ts";
 import { botsThatWait } from "./bots/bot-rows.ts";
 import { BotsListScreen, type SelectedBotRef } from "./bots/bots-list-screen.tsx";
@@ -38,7 +39,12 @@ import { usePushPreferenceSync } from "./settings/use-push-preference-sync.ts";
 import { rememberOpened } from "./storage/preferences-storage.ts";
 import { TasksScreen } from "./tasks/tasks-screen.tsx";
 import type { TerminalPlace } from "./terminal-link.ts";
-import { useSheet, type HomeTabKey, type SideMenuMethods } from "./ui/index.ts";
+import {
+  useSheet,
+  type HomeTabKey,
+  type SheetController,
+  type SideMenuMethods,
+} from "./ui/index.ts";
 import type { TaskTarget } from "./workspaces/task-waiting.ts";
 import { useContainerInbox } from "./workspaces/use-container-inbox.ts";
 import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-state.ts";
@@ -49,6 +55,12 @@ import type { MobileWorkspaceJoinTarget } from "./workspaces/workspace-join-stat
 export type HomeTab = HomeTabKey;
 
 const NONE: readonly never[] = [];
+
+/** Goes where the sheet leads once it has left, so what opens is not behind it. */
+async function presentThen(sheet: SheetController<() => void>) {
+  const chosen = await sheet.present();
+  if (chosen.status === "confirmed") chosen.value();
+}
 
 export function HomeTabs({
   service,
@@ -180,7 +192,12 @@ export function HomeTabs({
   usePushPreferenceSync(service, inboxes);
   /** The page of Settings to open with; the sheet lies over the mounted tabs, so they keep their state. */
   const [settings, setSettings] = useState<SettingsPage>();
-  const [newBotOpen, setNewBotOpen] = useState(false);
+  useLarkSuggestion(
+    service,
+    accounts.user?.id,
+    useCallback(() => setSettings("methods"), [setSettings]),
+  );
+  const newBotSheet = useSheet<() => void>();
   const [searchOpen, setSearchOpen] = useState(false);
   /** What was written for a new agent. It stays when its sheet is closed. */
   const [words, setWords] = useState("");
@@ -246,6 +263,7 @@ export function HomeTabs({
     onConfirmDevice: () => setSettings("device"),
   };
   const terminals = useTerminals({
+    followed: liveIds,
     inboxes,
     computers: own,
     computersState,
@@ -287,11 +305,7 @@ export function HomeTabs({
         }}
         onConfirmDevice={computersState.onConfirmDevice}
         onSettings={() => setSettings("open")}
-        onAccounts={() =>
-          void accountsSheet.present().then((chosen) => {
-            if (chosen.status === "confirmed") chosen.value();
-          })
-        }
+        onAccounts={() => void presentThen(accountsSheet)}
         onPlace={() => onTab("inbox")}
       >
         <HomeTabsShell
@@ -342,7 +356,7 @@ export function HomeTabs({
                 selected={selectedBot}
                 onRetry={accountBots.retry}
                 onOpenBot={goToBot}
-                onNewBot={() => setNewBotOpen(true)}
+                onNewBot={() => void presentThen(newBotSheet)}
                 onSeePlans={() => setSettings("plan")}
                 onSearch={onSearch}
                 onMenu={onMenu}
@@ -365,9 +379,9 @@ export function HomeTabs({
       <HomeOverlays
         accountBots={accountBots}
         newBot={{
-          open: newBotOpen,
+          controller: newBotSheet,
+          service,
           computers: computers?.environments ?? [],
-          onClose: () => setNewBotOpen(false),
           onSeePlans: () => setSettings("plan"),
           openBot: goToBot,
         }}

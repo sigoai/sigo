@@ -46,6 +46,7 @@ import {
   setWorkspaceInviteLinkInputSchema,
   workspaceInviteLinkSchema,
 } from "./invite-links.ts";
+import type { LarkContract } from "./lark-api.ts";
 import {
   leaveWorkspaceInputSchema,
   leaveWorkspaceOutputSchema,
@@ -88,6 +89,7 @@ import {
 // Workspace error map.
 
 export type WorkspacesContract = {
+  lark: LarkContract;
   create: ContractProcedure<
     typeof createWorkspaceInputSchema,
     typeof workspaceSchema,

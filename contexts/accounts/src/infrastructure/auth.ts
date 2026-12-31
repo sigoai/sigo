@@ -2,12 +2,18 @@ import { expo } from "@better-auth/expo";
 import { isAccountToken } from "@sigo/relay/contract";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import {
+  APIError,
+  createAuthEndpoint,
+  createAuthMiddleware,
+  getOAuthState,
+  addOAuthServerContext,
+} from "better-auth/api";
 import { bearer } from "better-auth/plugins/bearer";
 import { deviceAuthorization } from "better-auth/plugins/device-authorization";
-import { jwt, signJWT, type JwtOptions } from "better-auth/plugins/jwt";
+import { jwt, signJWT } from "better-auth/plugins/jwt";
 import { oneTimeToken } from "better-auth/plugins/one-time-token";
-import { and, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
+import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { z } from "zod";
 
@@ -22,11 +28,14 @@ import {
   type AccountProvider,
 } from "../contract.ts";
 import { isPersonalAccessTokenBearer } from "../personal-access-token.ts";
-import { accountJwt, accountJwtClaims, verifyAccountJwt } from "./account-jwt.ts";
+import { accountJwt, verifyAccountJwt } from "./account-jwt.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
+import { deviceVerificationUri, LOOPBACK_ORIGIN_PATTERNS } from "./auth-origins.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
 import { readBearer } from "./http.ts";
+import { jwtOptions } from "./jwt-options.ts";
+import { methodLink } from "./method-link.ts";
 import {
   personalAccessToken,
   PersonalAccessTokenRateLimited,
@@ -42,7 +51,6 @@ import {
   rateLimits,
   signingKeys,
 } from "./schema.ts";
-import { SIGNING_KEY_GRACE_SECONDS } from "./signing-keys.ts";
 
 // better-auth wiring: accounts, sessions, identities, plugins (personal access tokens, mobile, JWT, device code, one-time handoff), and signing settings for account JWTs and typed tokens.
 
@@ -72,17 +80,12 @@ export interface AccountServiceConfig {
   >;
   /** Sign in with Apple; client_secret is signed per request with the developer key. */
   apple?: AppleConfig;
-}
-
-/** Device code verification page on Web: `${Web}/device?service=<service origin>`, to which better-auth appends `&user_code=`. */
-function deviceVerificationUri(webOrigin: string, serviceOrigin: string) {
-  const url = new URL("/device", webOrigin);
-  url.searchParams.set("service", serviceOrigin);
-  return url.href;
+  lark?: boolean;
 }
 
 /** Data outside the account service that changes with account lifecycle; wired by the composition root (Worker) to other contexts. */
 export interface AccountLifecycle {
+  signInMethods?: import("./sign-in-methods.ts").SignInMethods;
   /**
    * Checked before Apple revocation and before setting `accounts.deleting`: returns live multi-member Workspaces owned by
    * the account that must be transferred or deleted first (ADR-0052). Non-empty results reject deletion with HTTP 409.
@@ -95,32 +98,6 @@ export interface AccountLifecycle {
    * Throwing aborts deletion so the account and sessions remain intact for retry.
    */
   beforeDeleteAccount?(accountId: string): Promise<void>;
-}
-
-/** better-auth origin patterns: loopback hosts on any port (including default port). */
-const LOOPBACK_ORIGIN_PATTERNS = [
-  "http://127.0.0.1",
-  "http://127.0.0.1:*",
-  "http://localhost",
-  "http://localhost:*",
-];
-
-/** Account JWT lifetime. Relay verifies locally via JWKS and cannot revoke within this window, so keep it short. */
-const ACCOUNT_JWT_TTL = "15m";
-
-/** Shared signing configuration for account JWTs and typed tokens: uses the same JWKS key with iss set to the service origin. */
-function jwtOptions(config: AccountServiceConfig): JwtOptions {
-  return {
-    schema: { jwks: { modelName: "signingKeys" } },
-    jwks: { gracePeriod: SIGNING_KEY_GRACE_SECONDS },
-    jwt: {
-      issuer: config.serviceOrigin,
-      audience: config.serviceOrigin,
-      expirationTime: ACCOUNT_JWT_TTL,
-      // Besides standard claims such as sub (account id), include only the credential source; do not leak email or avatar to Relay.
-      definePayload: ({ session }) => accountJwtClaims(session),
-    },
-  };
 }
 
 const typedTokenSchema = z.object({
@@ -176,13 +153,20 @@ function createAuth(
   created: string[],
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime,
+  link: ReturnType<typeof methodLink>,
 ) {
   const apple = config.apple;
   return betterAuth({
     appName: "Sigo",
     baseURL: config.serviceOrigin,
     basePath: ACCOUNT_AUTH_PATH,
-    disabledPaths: ["/list-sessions"],
+    disabledPaths: ["/list-sessions", "/link-social", "/unlink-account"],
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/link-social")
+          await addOAuthServerContext({ methodSession: link.session });
+      }),
+    },
     secret: config.secret,
     // Mobile app scheme: the expo plugin treats expo-origin as the origin, and sign-in callbackURL must stay under it.
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
@@ -211,6 +195,7 @@ function createAuth(
     }),
     // In the domain model, better-auth's user is Account; the identity table points to the account via ownerAccountId and stores the third-party id in providerAccountId.
     user: {
+      ...(lifecycle.signInMethods && { validateUserInfo: (data) => link.validate(data) }),
       modelName: "accounts",
       // Account deletion: requires a session issued within default freshAge (1 day); better-auth deletes sessions, identities, and the account in order,
       // while device_id/account_id foreign-key rows such as device codes cascade. Removes EnvironmentLinks first so the cloud stops issuing credentials for this account.
@@ -249,6 +234,7 @@ function createAuth(
       },
     },
     session: {
+      freshAge: 24 * 60 * 60,
       expiresIn: ACCOUNT_SESSION_LIFETIME_SECONDS,
       modelName: "accountSessions",
       fields: { userId: "accountId" },
@@ -260,10 +246,15 @@ function createAuth(
       modelName: "accountIdentities",
       fields: { userId: "ownerAccountId", accountId: "providerAccountId" },
       encryptOAuthTokens: true,
+      accountLinking: {
+        allowDifferentEmails: true,
+        disableImplicitLinking: !!lifecycle.signInMethods,
+      },
     },
     verification: { modelName: "authVerifications" },
     // Record accounts created during this request so orphan accounts left when first-time identity insertion fails are removed (see removeOrphanAccounts).
     databaseHooks: {
+      account: { create: { after: (data) => link.added(data) } },
       session: {
         create: {
           before: (session, ctx) => {
@@ -278,6 +269,17 @@ function createAuth(
       },
       user: {
         create: {
+          before: async (_account, ctx) => {
+            if (!ctx?.path.startsWith("/callback/")) return;
+            const state = await getOAuthState();
+            if (
+              state &&
+              new URL(state.callbackURL, config.serviceOrigin).searchParams.get("lark") === "link"
+            ) {
+              // Veto creation so better-auth returns through the provider's error handoff.
+              return false;
+            }
+          },
           after: (account) => {
             created.push(account.id);
             return Promise.resolve();
@@ -371,10 +373,18 @@ export interface AuthCookie {
  * routes and sign-in handoff depend only on this interface.
  */
 export interface AuthRuntime {
+  linkMethod(
+    sessionId: string,
+    token: string,
+    provider: AccountProvider,
+    landing: string,
+  ): Promise<Response>;
   /** Delegates to better-auth's own endpoints. */
   handler(request: Request): Promise<Response>;
   /** Resolves the authenticated account and credential class (interactive session, PAT, or Account JWT), or undefined. */
-  authenticate(headers: Headers): Promise<AuthenticatedAccount | undefined>;
+  authenticate(
+    headers: Headers,
+  ): Promise<(AuthenticatedAccount & { sessionId?: string }) | undefined>;
   signTypedToken(input: TypedTokenInput): Promise<string>;
   /** Issues a one-time handoff token for the session in request headers. */
   oneTimeToken(headers: Headers): Promise<string>;
@@ -391,7 +401,8 @@ export function createAuthRuntime(
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime = {},
 ): AuthRuntime {
-  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime);
+  const link = methodLink(db, config);
+  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime, link);
   async function readSession(headers: Headers) {
     try {
       return await auth.api.getSession({ headers });
@@ -404,7 +415,22 @@ export function createAuthRuntime(
     }
   }
   return {
-    handler: (request) => auth.handler(request),
+    async handler(request) {
+      const result = await auth.handler(request);
+      if (!new URL(request.url).pathname.startsWith(ACCOUNT_AUTH_PATH + "/callback/"))
+        return result;
+      const headers = new Headers(result.headers);
+      link.redirect(headers);
+      return new Response(result.body, { status: result.status, headers });
+    },
+    linkMethod(sessionId, token, provider, landing) {
+      link.session = sessionId;
+      return auth.api.linkSocialAccount({
+        headers: new Headers({ Authorization: "Bearer " + token }),
+        body: { provider, callbackURL: landing, errorCallbackURL: landing, disableRedirect: true },
+        asResponse: true,
+      });
+    },
     async authenticate(headers) {
       const token = readBearer(headers);
       if (token !== undefined) {
@@ -431,6 +457,7 @@ export function createAuthRuntime(
       return {
         accountId: session.user.id,
         credentialClass: "session",
+        sessionId: session.session.id,
         appSession: session.session.appSession,
       };
     },
@@ -448,26 +475,4 @@ export function createAuthRuntime(
       };
     },
   };
-}
-
-/**
- * First-time sign-in writes account, identity, and session sequentially (non-atomic on D1, ADR-0003). Failing to write the identity leaves an orphan account with no identity:
- * nobody can sign in to it, while the unique email constraint makes retries with the same email fail permanently (when unverified, better-auth does not auto-link).
- * Delete any account created in this request that still has no identity at request end; sessions cascade on delete.
- */
-export async function removeOrphanAccounts(db: AccountsDatabase, created: string[]): Promise<void> {
-  if (created.length === 0) return;
-  await db
-    .delete(accounts)
-    .where(
-      and(
-        inArray(accounts.id, created),
-        notExists(
-          db
-            .select({ id: accountIdentities.id })
-            .from(accountIdentities)
-            .where(eq(accountIdentities.ownerAccountId, accounts.id)),
-        ),
-      ),
-    );
 }

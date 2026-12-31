@@ -9,7 +9,31 @@ import {
   workspaceMemberships as members,
   workspaceOwnershipTransfers as transfers,
   workspaces,
+  workspaceLarkApps,
 } from "./schema.ts";
+
+// The journal compares serialized snapshots, so every path must write the same field order.
+export function memberGrant({
+  accountId,
+  role,
+  paused,
+  verifiedAt,
+  deadline,
+}: {
+  accountId: string;
+  role: string;
+  paused?: boolean | number | undefined;
+  verifiedAt?: number | null | undefined;
+  deadline?: number | null | undefined;
+}) {
+  return {
+    accountId,
+    role,
+    paused: paused ? (true as const) : undefined,
+    verifiedAt: verifiedAt ?? undefined,
+    deadline: deadline ?? undefined,
+  };
+}
 
 export function isBaseline(operation: string) {
   return operation === "baseline" || operation === "verified-baseline";
@@ -24,7 +48,7 @@ export async function digest(value: string) {
 // email and link rotation, without copying email addresses, bearer material or request text.
 export async function readGrants(binding: D1Database, id: string) {
   const db = openDatabase(binding);
-  const [registry, roster, invitations, link, offers, pending] = await db.batch([
+  const [registry, roster, invitations, link, offers, pending, verification] = await db.batch([
     db
       .select({
         key: workspaces.key,
@@ -37,7 +61,13 @@ export async function readGrants(binding: D1Database, id: string) {
       .from(workspaces)
       .where(eq(workspaces.id, id)),
     db
-      .select({ accountId: members.accountId, role: members.role })
+      .select({
+        accountId: members.accountId,
+        role: members.role,
+        paused: members.paused,
+        verifiedAt: members.verifiedAt,
+        deadline: members.verificationDeadline,
+      })
       .from(members)
       .where(eq(members.workspaceId, id))
       .orderBy(members.accountId),
@@ -64,19 +94,24 @@ export async function readGrants(binding: D1Database, id: string) {
       .from(requests)
       .where(and(eq(requests.workspaceId, id), eq(requests.status, "pending")))
       .orderBy(requests.id),
+    db.select().from(workspaceLarkApps).where(eq(workspaceLarkApps.workspaceId, id)),
   ]);
   const workspace = registry[0];
   if (!workspace) return null;
   if (
     roster.filter((m) => m.role === "owner").length !== 1 ||
     !roster.some((m) => m.role === "owner" && m.accountId === workspace.owner) ||
-    roster.some((m) => !["owner", "member", "guest"].includes(m.role))
+    roster.some(
+      (m) =>
+        !["owner", "member", "guest"].includes(m.role) ||
+        (m.paused !== 0 && (m.paused !== 1 || m.role !== "member")),
+    )
   )
     throw new Error("Invalid Workspace ownership");
   return {
     id,
     ...workspace,
-    members: roster,
+    members: roster.map(memberGrant),
     invitations: await Promise.all(
       invitations.map(async ({ email, token, ...rest }) => ({
         id: rest.id,
@@ -95,6 +130,13 @@ export async function readGrants(binding: D1Database, id: string) {
       : null,
     offers,
     pending,
+    ...(verification[0]?.enabledAt != null && {
+      verification: {
+        connectionId: verification[0].connectionId,
+        enabledAt: verification[0].enabledAt,
+        ...(verification[0].autoJoin && { autoJoin: true as const }),
+      },
+    }),
   };
 }
 
@@ -105,7 +147,15 @@ export const beforeSchema = z.object({
   rosterVersion: z.int(),
   deletedAt: z.number().nullable(),
   membersCanInvite: z.boolean(),
-  members: z.array(z.object({ accountId: z.string(), role: z.string() })),
+  members: z.array(
+    z.object({
+      accountId: z.string(),
+      role: z.string(),
+      paused: z.literal(true).optional(),
+      verifiedAt: z.int().optional(),
+      deadline: z.int().optional(),
+    }),
+  ),
   invitations: z.array(
     z.object({
       id: z.string(),
@@ -118,6 +168,9 @@ export const beforeSchema = z.object({
   link: z.object({ proof: z.string(), role: z.string(), enabled: z.boolean() }).nullable(),
   offers: z.array(z.object({ id: z.string(), from: z.string(), to: z.string() })),
   pending: z.array(z.object({ id: z.string(), accountId: z.string() })),
+  verification: z
+    .object({ connectionId: z.string(), enabledAt: z.int(), autoJoin: z.literal(true).optional() })
+    .optional(),
 });
 
 const unchanged = (items: readonly unknown[], value: unknown) =>
@@ -220,6 +273,40 @@ export function validChange(
     )
   )
     return false;
+  if (JSON.stringify(next.verification) !== JSON.stringify(before.verification)) return false;
+  for (const member of next.members) {
+    const previous = before.members.find((m) => m.accountId === member.accountId);
+    if (!previous) {
+      const proofRequired = member.role === "member" && !!before.verification;
+      if (proofRequired !== (member.verifiedAt != null) || member.deadline != null) return false;
+    } else if (previous.role !== member.role) {
+      if (member.role === "member" && before.verification) {
+        if ((member.verifiedAt == null) === (member.deadline == null)) return false;
+      } else if (member.verifiedAt != null || member.deadline != null) return false;
+    } else if (previous.verifiedAt !== member.verifiedAt || previous.deadline !== member.deadline) {
+      return false;
+    }
+  }
+  const paused = new Set(before.members.filter((m) => m.paused).map((m) => m.accountId));
+  if (operation === "pauseMember" || operation === "resumeMember") {
+    if (
+      !subject ||
+      actor !== null ||
+      !before.members.some((m) => m.accountId === subject && m.role === "member")
+    )
+      return false;
+    const shouldPause = operation === "pauseMember";
+    const expectedState = {
+      ...z.looseObject({}).parse(JSON.parse(state)),
+      rosterVersion: before.rosterVersion + 1,
+      members: before.members.map((m) =>
+        m.accountId !== subject ? m : memberGrant({ ...m, paused: shouldPause }),
+      ),
+    };
+    return (
+      paused.has(subject) !== shouldPause && JSON.stringify(expectedState) === JSON.stringify(next)
+    );
+  }
   const expected = new Map(before.members.map((m) => [m.accountId, m.role]));
   if (
     operation === "acceptWorkspaceTransfer" &&
@@ -234,6 +321,7 @@ export function validChange(
       .tuple([z.string(), z.enum(["member", "guest"])])
       .parse(JSON.parse(subject));
     if (expected.has(id)) expected.set(id, role);
+    if (role === "guest") paused.delete(id);
   }
   if (operation === "removeWorkspaceMember" && subject && actor === before.owner)
     expected.delete(subject);
@@ -245,6 +333,13 @@ export function validChange(
     const request = before.pending.find((r) => r.id === id);
     if (request) expected.set(request.accountId, role);
   }
+  if (
+    operation === "joinWithLark" &&
+    actor &&
+    before.verification?.autoJoin &&
+    !expected.has(actor)
+  )
+    expected.set(actor, "member");
   if (operation === "joinByInviteLink" && actor && before.link?.enabled && !expected.has(actor))
     expected.set(actor, before.link.role);
   if (operation === "acceptInvitation" && actor && !expected.has(actor)) {
@@ -253,6 +348,8 @@ export function validChange(
   }
   return (
     expected.size === next.members.length &&
-    next.members.every((m) => expected.get(m.accountId) === m.role)
+    next.members.every(
+      (m) => expected.get(m.accountId) === m.role && paused.has(m.accountId) === Boolean(m.paused),
+    )
   );
 }

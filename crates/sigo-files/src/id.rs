@@ -7,34 +7,44 @@ use sigo_types::id::WorkbenchSession;
 
 use crate::FilesError;
 
-/// Client-chosen cancellation key. The empty wire value disables explicit cancellation.
+/// Cancellation key scoped to the authenticated caller. An empty wire value disables it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FilesOperationId(Arc<str>);
+pub struct FilesOperationId {
+    caller: WorkbenchSession,
+    key: Arc<str>,
+}
 
 impl FilesOperationId {
-    pub fn from_wire(value: &str) -> Option<Self> {
-        (!value.is_empty()).then(|| Self(value.into()))
+    pub fn from_wire(value: &str, caller: WorkbenchSession) -> Option<Self> {
+        (!value.is_empty()).then(|| Self {
+            caller,
+            key: value.into(),
+        })
     }
 }
 
-/// A client can name a Files session explicitly or use its authenticated caller's session.
-/// Both forms share the same namespace for watch limits, visibility and open files.
+/// A client can name a Files session within its own authenticated caller's scope.
+/// The default name and its explicit spelling count toward the same watch limits.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct FilesSession(Arc<str>);
+pub struct FilesSession {
+    caller: WorkbenchSession,
+    name: Arc<str>,
+}
 
 impl From<WorkbenchSession> for FilesSession {
     fn from(caller: WorkbenchSession) -> Self {
-        Self(caller.to_string().into())
+        Self::for_call("", caller)
     }
 }
 
 impl FilesSession {
     pub(crate) fn for_call(requested: &str, caller: WorkbenchSession) -> Self {
-        if requested.is_empty() {
-            caller.into()
+        let name = if requested.is_empty() {
+            caller.to_string().into()
         } else {
-            Self(requested.into())
-        }
+            requested.into()
+        };
+        Self { caller, name }
     }
 }
 

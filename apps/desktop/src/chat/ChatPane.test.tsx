@@ -347,8 +347,11 @@ test("the tasks and the work in the background open one at a time", async () => 
   );
   const { app, calls } = await openChat([{ view: both }]);
   expect(app.shows("Running the full check")).toBe(true);
+  expect(app.shows("1 of 2")).toBe(true);
+  expect(app.shows("Plan")).toBe(false);
   await app.press("id:chat-tasks");
   await app.waitFor("Merge");
+  expect(app.shows("Plan")).toBe(true);
   await app.press("id:chat-background");
   await app.waitFor("Explore");
   expect(app.shows("Merge")).toBe(false);

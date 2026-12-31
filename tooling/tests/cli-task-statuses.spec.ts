@@ -237,6 +237,10 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
     expect(filtered.code, filtered.output).toBe(0);
     expect(JSON.parse(filtered.stdout).tasks).toHaveLength(1);
 
+    const empty = runSigoCapture(env, ["task", "list", "--status", "Closed", "--json"]);
+    expect(empty.code, empty.output).toBe(0);
+    expect(JSON.parse(empty.stdout).tasks).toEqual([]);
+
     const setByName = runSigoCapture(env, [
       "task",
       "edit",
@@ -282,13 +286,15 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
       status: { id: "status_accepted", name: "Shipped", description: "Work is finished" },
     });
 
-    const wrong = runSigoCapture(env, ["task", "edit", "PAY-1", "--status", "Stagin", "--json"]);
-    expect(wrong.code).toBe(2);
-    const wrongJson = JSON.parse(wrong.stdout) as { error: { code: string; message: string } };
-    expect(wrongJson.error.code).toBe("usage");
-    expect(wrongJson.error.message).toContain("Unknown Task status");
-    expect(wrongJson.error.message).toContain("Staging");
-    expect(wrongJson.error.message).toContain("Ready for review");
+    for (const command of [["list"], ["edit", "PAY-1"]]) {
+      const wrong = runSigoCapture(env, ["task", ...command, "--status", "Stagin", "--json"]);
+      expect(wrong.code).toBe(2);
+      const wrongJson = JSON.parse(wrong.stdout) as { error: { code: string; message: string } };
+      expect(wrongJson.error.code).toBe("usage");
+      expect(wrongJson.error.message).toContain("Unknown Task status");
+      expect(wrongJson.error.message).toContain("Staging");
+      expect(wrongJson.error.message).toContain("Ready for review");
+    }
     expect(
       JSON.parse(runSigoCapture(env, ["task", "view", "PAY-1", "--json"]).stdout),
     ).toMatchObject({ task: { statusId: "status_accepted" } });

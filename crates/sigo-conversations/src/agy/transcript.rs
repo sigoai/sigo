@@ -11,7 +11,9 @@ use std::collections::VecDeque;
 
 use serde_json::{Map, Value};
 
-use crate::claude::transcript::{cut_output, first_string_value, input_lines, parse_ask_input};
+use crate::claude::transcript::{
+    cut_output, first_string_value, input_lines, parse_ask_input, parse_todo_plan,
+};
 use crate::constants::truncate_chars;
 use crate::log::Line;
 use crate::model::{
@@ -21,10 +23,17 @@ use crate::model::{
 
 const SUMMARY_MAX_CHARS: usize = 512;
 
+enum PendingTool {
+    Call(ProviderToolId),
+    /// A plan update call (`update_steps`) whose `GENERIC` result is ignored without
+    /// breaking FIFO pairing for sibling tool calls in the same turn.
+    Plan,
+}
+
 /// Stateful line parser for a single Antigravity `transcript_full.jsonl` file.
 #[derive(Default)]
 pub(crate) struct AgyLineParser {
-    pending_tool_use_ids: VecDeque<ProviderToolId>,
+    pending_tools: VecDeque<PendingTool>,
     fallback_step: u64,
 }
 
@@ -67,7 +76,7 @@ impl AgyLineParser {
         step_index: u64,
         at: Option<String>,
     ) -> Line {
-        self.pending_tool_use_ids.clear();
+        self.pending_tools.clear();
         let raw = obj.get("content").and_then(Value::as_str).unwrap_or("");
         let text = unwrap_user_request(raw);
         if text.is_empty() {
@@ -117,6 +126,24 @@ impl AgyLineParser {
                 else {
                     continue;
                 };
+                let args_map = call_obj.get("args").and_then(Value::as_object);
+                if name == "update_steps"
+                    && let Some(plan) =
+                        args_map
+                            .and_then(|args| args.get("steps"))
+                            .and_then(|steps| {
+                                parse_todo_plan(
+                                    format!("agy-{step_index}-plan-{idx}"),
+                                    steps,
+                                    at.map(ToOwned::to_owned),
+                                )
+                            })
+                {
+                    self.pending_tools.push_back(PendingTool::Plan);
+                    entries.push(Entry::Plan(plan));
+                    continue;
+                }
+
                 let tool_use_id = call_obj
                     .get("id")
                     .and_then(Value::as_str)
@@ -125,9 +152,9 @@ impl AgyLineParser {
                 let Ok(tool_use_id) = tool_use_id.parse::<ProviderToolId>() else {
                     continue;
                 };
-                self.pending_tool_use_ids.push_back(tool_use_id.clone());
+                self.pending_tools
+                    .push_back(PendingTool::Call(tool_use_id.clone()));
 
-                let args_map = call_obj.get("args").and_then(Value::as_object);
                 let kind = agy_tool_kind(name);
                 let (text, scope, file, description, agent_type) =
                     extract_tool_call_fields(name, kind, args_map);
@@ -171,10 +198,11 @@ impl AgyLineParser {
         step_index: u64,
         at: Option<String>,
     ) -> Line {
-        let tool_use_id = self
-            .pending_tool_use_ids
-            .pop_front()
-            .or_else(|| format!("agy-{step_index}").parse().ok());
+        let tool_use_id = match self.pending_tools.pop_front() {
+            Some(PendingTool::Plan) => return Line::Ignored,
+            Some(PendingTool::Call(id)) => Some(id),
+            None => format!("agy-{step_index}").parse().ok(),
+        };
         let Some(tool_use_id) = tool_use_id else {
             return Line::Ignored;
         };
@@ -578,5 +606,53 @@ mod tests {
         assert_eq!(call.ask[0].question, "Which fruits?");
         assert!(call.ask[0].multiple);
         assert_eq!(call.ask[0].options[1].label, "Mango");
+    }
+
+    #[test]
+    fn update_steps_is_a_plan_and_keeps_parallel_tool_results_aligned() {
+        use crate::model::PlanTaskStatus;
+
+        let mut parser = AgyLineParser::default();
+        let planner = r#"{"type":"PLANNER_RESPONSE","step_index":10,"created_at":"2026-12-30T10:00:00Z","tool_calls":[{"name":"update_steps","args":{"steps":[{"title":"Read code","status":"done"},{"title":"Edit files","status":"in_progress"},{"title":"Unused step","status":"skipped"},{"title":"Verify","status":"pending"},{"title":"Retry check","status":"failed"}]}},{"name":"run_command","args":{"CommandLine":"ls"}}]}"#;
+        let Line::Entries { entries, .. } = parser.parse(planner) else {
+            panic!("expected entries");
+        };
+        assert_eq!(entries.len(), 2);
+        let Entry::Plan(plan) = &entries[0] else {
+            panic!("expected a plan");
+        };
+        assert!(plan.replace);
+        let tasks: Vec<_> = plan
+            .tasks
+            .iter()
+            .map(|task| (task.text.as_deref().unwrap(), task.status))
+            .collect();
+        assert_eq!(
+            tasks,
+            [
+                ("Read code", PlanTaskStatus::Completed),
+                ("Edit files", PlanTaskStatus::InProgress),
+                ("Verify", PlanTaskStatus::Pending),
+                ("Retry check", PlanTaskStatus::Pending),
+            ]
+        );
+        let Entry::ToolCall(cmd_call) = &entries[1] else {
+            panic!("expected command call");
+        };
+
+        // First GENERIC belongs to update_steps and must be ignored.
+        let plan_result = r#"{"type":"GENERIC","step_index":11,"status":"DONE","content":"OK"}"#;
+        assert!(matches!(parser.parse(plan_result), Line::Ignored));
+
+        // Second GENERIC must still pair with the sibling run_command call.
+        let cmd_result = r#"{"type":"GENERIC","step_index":12,"status":"DONE","exit_code":0,"content":"README.md"}"#;
+        let Line::Entries { entries, .. } = parser.parse(cmd_result) else {
+            panic!("expected command result");
+        };
+        let Entry::ToolResult(result) = &entries[0] else {
+            panic!("expected tool result");
+        };
+        assert_eq!(result.tool_use_id, cmd_call.tool_use_id);
+        assert_eq!(result.text, "README.md");
     }
 }

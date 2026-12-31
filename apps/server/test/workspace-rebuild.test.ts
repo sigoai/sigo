@@ -68,7 +68,7 @@ function requireSuccess(response: Response) {
     throw new Error("Recovery fixture request failed with status " + response.status);
 }
 
-async function prepare(repair = false) {
+async function prepare(repair = false, pause = false) {
   const { id, create, rpc, owner, svc, d1 } = await setup();
   const member = repair ? await createTestAccount(d1) : null;
   if (member) await addWorkspaceMember(d1, id, member);
@@ -130,15 +130,23 @@ async function prepare(repair = false) {
   };
   let grantHash;
   if (member) {
-    const response = await svc.fetch(
-      "/v1/workspaces/" + id + "/members/" + member.accountId + "/role",
-      {
-        method: "PUT",
-        headers: headers(owner.sessionToken),
-        body: JSON.stringify({ role: "guest" }),
-      },
-    );
-    requireSuccess(response);
+    if (pause) {
+      await grantRpc(d1, id, "setMemberPaused", { subject: member.accountId, applied: true });
+      await d1
+        .prepare("UPDATE workspace_memberships SET paused=0 WHERE workspace_id=? AND account_id=?")
+        .bind(id, member.accountId)
+        .run();
+    } else {
+      const response = await svc.fetch(
+        "/v1/workspaces/" + id + "/members/" + member.accountId + "/role",
+        {
+          method: "PUT",
+          headers: headers(owner.sessionToken),
+          body: JSON.stringify({ role: "guest" }),
+        },
+      );
+      requireSuccess(response);
+    }
     const current = z.object({ hash: z.string() }).parse(await rpc("evidence"));
     grantHash = z.object({ grantHash: z.string() }).parse(
       await rpc("repair", {
@@ -153,7 +161,7 @@ async function prepare(repair = false) {
   } else await rpc("recovery", command);
   const frozen = await rpc("recovery", command);
   expect(frozen).toMatchObject({ phase: "frozen" });
-  return { rpc, point, frozen, id, owner, svc, command, grantHash, create, documentId };
+  return { rpc, point, frozen, id, owner, svc, command, grantHash, create, documentId, member };
 }
 
 test("rebuilds an isolated candidate from one point excluding later Tasks", async () => {
@@ -185,9 +193,9 @@ test("rejects damaged rows or missing history and keeps the original frozen", as
   expect(await rpc("recovery", { type: "status" })).toEqual(frozen);
 });
 
-test("installs current grants, clears a demoted assignee and keeps original links after switching", async () => {
-  const { rpc, point, frozen, command, grantHash, id, owner, svc, create, documentId } =
-    await prepare(true);
+test.each(["demoted", "paused"])("rebuilds grants for a %s Member", async (state) => {
+  const { rpc, point, frozen, command, grantHash, id, owner, svc, create, documentId, member } =
+    await prepare(true, state === "paused");
   const { bindingId } = z
     .object({ bindingId: z.string() })
     .parse(await rpc("rebuild", { point, frozen }));
@@ -229,8 +237,21 @@ test("installs current grants, clears a demoted assignee and keeps original link
       .parse(await pull.json());
     return json.collections.find((row) => row.collection === "tasks")?.items;
   };
+  if (!member) throw new Error("Missing Member");
+  const access = await svc.fetch(`/v1/workspaces/${id}`, {
+    headers: headers(member.sessionToken),
+  });
+  expect(access.status).toBe(state === "paused" ? 404 : 200);
+  expect(await access.json()).toMatchObject(
+    state === "paused" ? { code: "MEMBER_PAUSED" } : { id },
+  );
   expect(await snapshot()).toMatchObject([
-    { id: "first", number: 1, assignee: null, descriptionMarkdown: "Original description" },
+    {
+      id: "first",
+      number: 1,
+      assignee: state === "paused" ? { kind: "member", accountId: member.accountId } : null,
+      descriptionMarkdown: "Original description",
+    },
   ]);
   const reopened = await svc.fetch(collabRoomSyncPath(id, formatTaskDescriptionRoomId("first")), {
     method: "POST",
@@ -242,7 +263,10 @@ test("installs current grants, clears a demoted assignee and keeps original link
   expect(yjsStateToMarkdown(Buffer.from(update, "base64"))).toBe("Original description");
   const search = await svc.fetch(workspaceSyncRpcBasePath(id) + "/query", {
     method: "POST",
-    headers: { ...auth, [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION) },
+    headers: {
+      ...auth,
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
     body: JSON.stringify({
       json: {
         type: "documents.search",

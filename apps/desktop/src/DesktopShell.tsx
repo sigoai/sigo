@@ -346,35 +346,38 @@ export function DesktopShell(props: DesktopShellProps) {
             }
           </DeskSidebarDrawer>
 
-          <DeskMainStage
-            mode={activeStageMode}
-            dimWorkbench={dimWorkbench}
-            slots={resolvedMainStageSlots}
-            webPeekActive={webPeekActive}
-            hiddenWorkbenchRailWidth={() => (railArea() ? 0 : narrowLayout().rightRailInlineWidth)}
-            besideSidebar={() => sidebarMode() === "inline"}
-            tabs={tabsShown}
-            leadInset={leadInset}
-            onePane={() => narrowLayout().onePane}
-            recovery={() =>
-              props.computerSnapshot ? (
-                <StartupRecoveryView
-                  snapshot={props.computerSnapshot}
-                  {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-                />
-              ) : null
-            }
-          />
-
           <DeskRightRailHost
             mode={rightRailMode}
             width={() => narrowLayout().filesWidth}
             maxWidth={() => narrowLayout().filesMaxWidth}
             onResize={setFilesWidth}
+            besideSidebar={() => sidebarMode() === "inline"}
             pageLeft={() => (sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP)}
             onClose={() => setRightRailOpenState(false)}
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
-          />
+          >
+            <DeskMainStage
+              mode={activeStageMode}
+              dimWorkbench={dimWorkbench}
+              slots={resolvedMainStageSlots}
+              webPeekActive={webPeekActive}
+              hiddenWorkbenchRailWidth={() =>
+                railArea() ? 0 : narrowLayout().rightRailInlineWidth
+              }
+              rightRailInline={() => rightRailMode() === "inline"}
+              tabs={tabsShown}
+              leadInset={leadInset}
+              onePane={() => narrowLayout().onePane}
+              recovery={() =>
+                props.computerSnapshot ? (
+                  <StartupRecoveryView
+                    snapshot={props.computerSnapshot}
+                    {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+                  />
+                ) : null
+              }
+            />
+          </DeskRightRailHost>
 
           {/* Above the Files card too, whose buttons are at the end of it. */}
           <View

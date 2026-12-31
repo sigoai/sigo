@@ -504,6 +504,7 @@ impl ShellFilesPort for FakeFilesPort {
         _operation_id: &'a OperationId,
     ) -> BoxFuture<'a, Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError>> {
         Box::pin(async move {
+            self.check_only("search")?;
             let call = (query.to_owned(), limit);
             self.search_calls.lock().unwrap().push(call);
             let gate = self.search_gate.lock().unwrap().take();
@@ -740,7 +741,44 @@ async fn the_rail_is_lazy_and_leaves_no_subscription_when_it_closes() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn an_old_search_cannot_publish_into_a_new_space_with_the_same_query() {
+async fn a_failed_search_publishes_a_retryable_error_until_the_filter_changes() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    proj.set_filter_open(true);
+    *port.refuse_only.lock().unwrap() = Some(("search", "timeout"));
+    assert!(proj.set_filter_query("rail").await.is_err());
+    let rail = proj.files_rail_snapshot();
+    assert_eq!(rail.filter_total_matches, None);
+    assert!(rail.error.unwrap().contains("Try again"));
+
+    proj.set_filter_open(false);
+    assert!(proj.files_rail_snapshot().error.is_none());
+    proj.set_filter_open(true);
+    assert!(proj.set_filter_query("rail").await.is_err());
+    *port.refuse_only.lock().unwrap() = None;
+    proj.set_filter_query("rail").await.unwrap();
+    let rail = proj.files_rail_snapshot();
+    assert_eq!(rail.filter_total_matches, Some(1));
+    assert!(rail.error.is_none());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_filter_typed_while_the_rail_is_loading_is_applied_when_the_root_arrives() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    proj.open_rail(&target(), &SpaceId::from_static("space-1"));
+    proj.set_filter_open(true);
+    proj.set_filter_query("rail").await.unwrap();
+    settle().await;
+    let rail = proj.files_rail_snapshot();
+    assert_eq!(rail.filter_query, "rail");
+    assert_eq!(rail.filter_total_matches, Some(1));
+    assert_eq!(port.search_calls.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn switching_spaces_clears_the_filter_and_cancels_the_old_search() {
     let port = FakeFilesPort::new();
     let proj = projection(&port, true);
     open_rail(&proj).await;
@@ -755,9 +793,43 @@ async fn an_old_search_cannot_publish_into_a_new_space_with_the_same_query() {
     .await;
     proj.open_rail(&target(), &SpaceId::from_static("space-2"));
     settle().await;
+    assert!(
+        query.is_finished(),
+        "switching roots must release the old search"
+    );
     gate.notify_one();
     query.await.unwrap();
     assert_eq!(proj.files_rail_snapshot().filter_total_matches, None);
+    assert_eq!(proj.files_rail_snapshot().filter_query, "");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_new_query_cancels_old_requests_and_keeps_the_last_input_order() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    proj.set_filter_open(true);
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *port.search_gate.lock().unwrap() = Some(Arc::clone(&gate));
+    let pending = Arc::clone(&proj);
+    let query = tokio::spawn(async move { pending.set_filter_query("first").await.unwrap() });
+    until("old search is pending", || {
+        port.search_gate.lock().unwrap().is_none()
+    })
+    .await;
+
+    let older = proj.set_filter_query("second");
+    let latest = proj.set_filter_query("third");
+    latest.await.unwrap();
+    older.await.unwrap();
+    settle().await;
+    assert!(
+        query.is_finished(),
+        "the old request must not wait for its network reply"
+    );
+    query.await.unwrap();
+    assert_eq!(proj.files_rail_snapshot().filter_query, "third");
+    assert_eq!(port.search_calls.lock().unwrap().len(), 2);
 }
 
 #[tokio::test(start_paused = true)]

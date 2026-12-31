@@ -117,6 +117,11 @@ export class TopicBinding<Value> {
     this.state = { ...seed, live: false };
   }
 
+  cancelRetry(): void {
+    clearTimeout(this.retry);
+    this.retry = undefined;
+  }
+
   set(state: TopicState<Value>): void {
     this.state = state;
     for (const listener of this.listeners) listener(state);

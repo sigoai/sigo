@@ -73,6 +73,8 @@ export {
   type WorkspacesDatabase,
   type WriteContext,
 } from "./infrastructure/workspace-queries.ts";
+export { resolveTargetWorkspaceId } from "./infrastructure/access-request-shared.ts";
+export { LARK_GRACE_MS, larkAvailable } from "./infrastructure/lark-admission.ts";
 export { createWorkspace, type CreateWorkspaceResult } from "./infrastructure/workspace-store.ts";
 export {
   WORKSPACE_STORE_KERNEL_MIGRATIONS,
@@ -130,3 +132,11 @@ export {
   readWorkspacePurge,
   queueLateWorkspacePurge,
 } from "./infrastructure/workspace-purge-store.ts";
+export { liveOwnedWorkspaceExists } from "./infrastructure/transfer-shared.ts";
+export {
+  claimWorkspaceAddress,
+  larkAddressTarget,
+  workspaceAddress,
+} from "./infrastructure/workspace-address.ts";
+export { larkTarget } from "./infrastructure/lark-target.ts";
+export type { LarkPort } from "./application/router-lark-routes.ts";

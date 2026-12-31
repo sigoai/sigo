@@ -49,7 +49,7 @@ impl SigoFiles {
 
     /// Opens/closes the inline filter bar and triggers `FilesService/Search`.
     pub fn set_filter(open: bool, query: String) -> Result<(), ShellError> {
-        root()?.files.set_filter(open, query);
+        root()?.files.set_filter(open, &query);
         Ok(())
     }
 

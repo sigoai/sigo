@@ -190,6 +190,29 @@ export async function readCredential(binding: Binding, scope: ChannelScope, sign
   return credential;
 }
 
+/** All tabs share the outcome of this review. A failure leaves it retryable. */
+export function bindApprovalCancellation(
+  binding: Binding,
+  cancel: (signal: AbortSignal) => Promise<void>,
+  onCanceled: () => void,
+): void {
+  let inFlight: Promise<void> | undefined;
+  const cancelReview = (signal: AbortSignal) => {
+    inFlight ??= cancel(signal)
+      .then(() => {
+        if (binding.cancelApproval !== cancelReview) return;
+        binding.cancelApproval = undefined;
+        approval(binding);
+        onCanceled();
+      })
+      .finally(() => {
+        inFlight = undefined;
+      });
+    return inFlight;
+  };
+  binding.cancelApproval = cancelReview;
+}
+
 export function approval(binding: Binding, review?: WaitingApproval, refusal?: RemoteRefusal) {
   binding.review = review;
   binding.refusal = refusal;

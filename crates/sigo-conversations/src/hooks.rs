@@ -69,6 +69,11 @@ pub(crate) fn codex_permission_path(reports: &Path, token: &str) -> Option<PathB
     is_valid_chat_token(token).then(|| reports.join(format!("{token}.permission.json")))
 }
 
+/// Path where the Codex hook for `token` writes the newest plan.
+pub(crate) fn codex_plan_path(reports: &Path, token: &str) -> Option<PathBuf> {
+    is_valid_chat_token(token).then(|| reports.join(format!("{token}.plan.json")))
+}
+
 /// POSIX single-quote escaping (`'` -> `'\''`); safe when caller forbids `\` and controls.
 pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
@@ -129,6 +134,8 @@ fn claude_launch_args(
     };
     let (permission, status, limits) = (safe(permission)?, safe(status)?, safe(limits)?);
     let mut settings = serde_json::json!({
+        // Newer models get no task tools without it, and Chat then has no plan to show.
+        "env": { "CLAUDE_CODE_ENABLE_TODO_TOOLS": "1" },
         "hooks": {
             "PermissionRequest": [{
                 "matcher": "*",
@@ -189,42 +196,54 @@ fn own_status_line(cwd: &Path, claude_home: &Path) -> Option<Map<String, Value>>
     Some(Map::new())
 }
 
-/// Builds Codex `-c` overrides for the per-launch `PermissionRequest` hook plus trusted state.
-pub(crate) fn codex_chat_hook_args(perm_path: &Path) -> Option<Vec<String>> {
-    let perm_str = perm_path.to_str()?;
-    if has_unsafe_hook_path_char(perm_str) {
-        return None;
+/// Codex `-c` overrides for one launch: its plan tool, which is off by default, and the hooks that save what it asks
+/// and its newest plan, with the state that makes Codex trust them. The transcript has the plan only as the source of
+/// a script, so the hook is what tells it.
+pub(crate) fn codex_chat_hook_args(permission: &Path, plan: &Path) -> Option<Vec<String>> {
+    let mut args = vec!["-c".to_owned(), "tools.update_plan.enabled=true".to_owned()];
+    let mut trusted = Vec::new();
+    for (event, key, matcher, path) in [
+        ("PermissionRequest", "permission_request", None, permission),
+        ("PostToolUse", "post_tool_use", Some("update_plan"), plan),
+    ] {
+        let path = path.to_str()?;
+        if has_unsafe_hook_path_char(path) {
+            return None;
+        }
+        let temporary = shell_quote(&format!("{path}.tmp"));
+        let command = format!("cat > {temporary} && mv {temporary} {}", shell_quote(path));
+        let mut hook = serde_json::json!({
+            "event_name": key,
+            "hooks": [{
+                "type": "command",
+                "command": command,
+                "timeout": TIMEOUT_SEC,
+                "async": false,
+            }]
+        });
+        let mut only = String::new();
+        if let (Some(matcher), Some(hook)) = (matcher, hook.as_object_mut()) {
+            hook.insert("matcher".to_owned(), matcher.into());
+            only = format!("matcher={},", toml_string(matcher));
+        }
+        args.extend([
+            "-c".to_owned(),
+            format!(
+                "hooks.{event}=[{{{only}hooks=[{{type=\"command\",command={},timeout={TIMEOUT_SEC}}}]}}]",
+                toml_string(&command)
+            ),
+        ]);
+        trusted.push(format!(
+            "{}={{trusted_hash={}}}",
+            toml_string(&format!("{STATE_PREFIX}:{key}:0:0")),
+            toml_string(&codex_config_fingerprint(&hook))
+        ));
     }
-
-    let temporary = shell_quote(&format!("{perm_str}.tmp"));
-    let command = format!(
-        "cat > {temporary} && mv {temporary} {}",
-        shell_quote(perm_str)
-    );
-    let trusted = codex_config_fingerprint(&serde_json::json!({
-        "event_name": "permission_request",
-        "hooks": [{
-            "type": "command",
-            "command": command,
-            "timeout": TIMEOUT_SEC,
-            "async": false,
-        }]
-    }));
-    let override_arg = format!(
-        "hooks.PermissionRequest=[{{hooks=[{{type=\"command\",command={},timeout={TIMEOUT_SEC}}}]}}]",
-        toml_string(&command)
-    );
-    let state_entry = format!(
-        "{}={{trusted_hash={}}}",
-        toml_string(&format!("{STATE_PREFIX}:permission_request:0:0")),
-        toml_string(&trusted)
-    );
-    Some(vec![
+    args.extend([
         "-c".to_owned(),
-        override_arg,
-        "-c".to_owned(),
-        format!("hooks.state={{{state_entry}}}"),
-    ])
+        format!("hooks.state={{{}}}", trusted.join(",")),
+    ]);
+    Some(args)
 }
 
 /// Launch arguments, and the label that tells which files the hooks write.
@@ -259,7 +278,10 @@ pub fn prepare_agent_chat_hook(
                 .iter()
                 .map(|arg| (*arg).to_owned())
                 .collect();
-            args.extend(codex_chat_hook_args(&permission)?);
+            args.extend(codex_chat_hook_args(
+                &permission,
+                &codex_plan_path(reports, &token)?,
+            )?);
             (args, CODEX_CHAT_LABEL)
         }
         "pi" => {
@@ -347,6 +369,7 @@ mod tests {
         let settings: Value = serde_json::from_str(&hook.args[1]).unwrap();
         assert_eq!(settings["statusLine"]["padding"], 2);
         assert_eq!(settings["hooks"]["PermissionRequest"][0]["matcher"], "*");
+        assert_eq!(settings["env"]["CLAUDE_CODE_ENABLE_TODO_TOOLS"], "1");
         // Nothing is left behind but the two reports.
         assert_eq!(std::fs::read_dir(&reports).unwrap().count(), 3);
 
@@ -368,21 +391,23 @@ mod tests {
     }
 
     #[test]
-    fn codex_chat_hook_args_emits_permission_request_only_and_rejects_backslashes() {
-        let perm_path = Path::new("/state/codex-chat/0b7d.permission.json");
-        let args = codex_chat_hook_args(perm_path).unwrap();
-        assert_eq!(args.len(), 4);
-        assert_eq!(args[0], "-c");
-        assert!(args[1].starts_with("hooks.PermissionRequest=[{hooks=[{type=\"command\",command="));
-        assert!(args[1].contains("0b7d.permission.json"));
-        assert!(!args.iter().any(|arg| arg.contains("SessionStart")));
-        assert_eq!(args[2], "-c");
-        assert!(args[3].starts_with("hooks.state={"));
-        assert!(args[3].contains("permission_request:0:0"));
-        assert!(!args[3].contains("session_start"));
-        assert!(args[3].contains("trusted_hash=\"sha256:"));
+    fn codex_chat_hook_args_save_what_it_asks_and_its_plan() {
+        let permission = Path::new("/state/codex-chat/0b7d.permission.json");
+        let plan = Path::new("/state/codex-chat/0b7d.plan.json");
+        let args = codex_chat_hook_args(permission, plan).unwrap();
+        assert_eq!(args.len(), 8);
+        assert!(args.iter().step_by(2).all(|flag| flag == "-c"));
+        assert_eq!(args[1], "tools.update_plan.enabled=true");
+        assert!(args[3].starts_with("hooks.PermissionRequest=[{hooks=[{type=\"command\",command="));
+        assert!(args[3].contains("0b7d.permission.json"));
+        assert!(args[5].starts_with("hooks.PostToolUse=[{matcher=\"update_plan\",hooks=["));
+        assert!(args[5].contains("0b7d.plan.json"));
+        assert!(args[7].starts_with("hooks.state={"));
+        assert!(args[7].contains("permission_request:0:0"));
+        assert!(args[7].contains("post_tool_use:0:0"));
+        assert_eq!(args[7].matches("trusted_hash=\"sha256:").count(), 2);
 
-        assert!(codex_chat_hook_args(Path::new("/state\\x/report.permission.json")).is_none());
+        assert!(codex_chat_hook_args(Path::new("/state\\x/report.json"), plan).is_none());
     }
 
     #[test]

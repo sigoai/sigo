@@ -8,6 +8,7 @@ import {
   type BackupBindings,
   type VerifiedWorkspacePoint,
 } from "./workspace-backup.ts";
+import { ArchiveReadFailure } from "./workspace-file-archive.ts";
 
 const minute = 60000;
 const record = z.strictObject({ pointId: z.uuid(), capturedAt: z.int().positive() });
@@ -45,7 +46,9 @@ async function audit(env: BackupBindings, id: string, cursor: string) {
     const key = z.uuid().parse(obj.key.split("/").at(-1));
     try {
       await verifiedWorkspacePoint(env, id, key);
-    } catch {
+    } catch (error) {
+      // The scheduler records unavailable coverage and retries the same audit page next time.
+      if (error instanceof ArchiveReadFailure) throw error;
       await env.POINTS.put(root + key + "/withdrawn", "1");
       console.error("Workspace recovery point withdrawn", { id, key });
     }

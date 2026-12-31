@@ -27,7 +27,7 @@ import {
   isAllowedAccountSyncOrigin,
   readWebSocketCredential,
 } from "./account-sync-auth.ts";
-import { isActiveAccountLink, readBoundedText } from "./cloud-api-support.ts";
+import { isActiveAccountLink } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import { handleExplainerDelivery, EXPLAINER_DELIVERY_PATH } from "./explainer-delivery-api.ts";
 import { accountWorkspaceExplainerBytes } from "./explainer-departures.ts";
@@ -39,6 +39,7 @@ import {
   SOURCE_COMPARISON_PATH,
 } from "./explainer-source-comparison-api.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse } from "./workspaces-api-shared.ts";
 

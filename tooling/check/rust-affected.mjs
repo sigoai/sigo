@@ -8,34 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { git } from "./git.mjs";
 
-/** Global inputs that only configure the checks; they cannot change a compiled artifact. */
-const GLOBAL_CHECK_INPUT =
-  /^(?:(?:rustfmt|clippy|deny)\.toml$|\.config\/nextest\.toml$|tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.(?:mjs|json)$|tooling\/xtask\/)/;
-const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.cargo\/)/;
-
-/** Files outside every crate that a build script or a test reads. */
-const EXTERNAL_INPUTS = [
-  { pattern: /^proto\//, crates: ["sigo-protocol", "sigo-rpc", "sigo-types"] },
-  { pattern: /^herdr\.lock\.toml$/, crates: ["herdr-client"] },
-  { pattern: /^tooling\/ghostty\//, crates: ["sigo-vt-sys"] },
-  {
-    pattern: /^packages\/golden-vectors\//,
-    crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-inbox", "sigo-records"],
-  },
-  {
-    pattern: /^contexts\/conversations\/test\/fixtures\//,
-    crates: ["sigo-chat-client", "sigo-conversations", "sigo-daemon"],
-  },
-  { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"] },
-  // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0097 sections 1 and 2).
-  { pattern: /^apps\/desktop\/(?:Cargo\.lock|nsh\.json)$/, crates: ["sigo-native"] },
-];
-
-const isGlobalInput = (file) => GLOBAL_CHECK_INPUT.test(file) || GLOBAL_BUILD_INPUT.test(file);
-const externalInputs = (file) => EXTERNAL_INPUTS.filter(({ pattern }) => pattern.test(file));
-
-/** True for a file outside the crates that other, non-Rust code may also read. */
-const isExternalRustInput = (file) => externalInputs(file).length > 0;
+const isExternalRustInput = (file) => matchRustExternalInput(file) !== null;
 
 function ancestorIn(directories, file) {
   for (let dir = dirname(file); dir !== "."; dir = dirname(dir)) {
@@ -83,7 +56,7 @@ function computeAffected({ files, manifests, readGraph }) {
       .map((file) => dirname(file)),
   );
   const inputs = files.filter(
-    (file) => isGlobalInput(file) || isExternalRustInput(file) || ancestorIn(crateDirs, file),
+    (file) => isRustGlobalInput(file) || isExternalRustInput(file) || ancestorIn(crateDirs, file),
   );
   // Skip cargo when nothing can be affected, so other contributors do not need a Rust toolchain.
   if (inputs.length === 0 || !manifests.includes("Cargo.toml")) {
@@ -98,11 +71,11 @@ function computeAffected({ files, manifests, readGraph }) {
     const ownerDir = ancestorIn(nameByDir, file);
     const roots = [
       ...(ownerDir ? [nameByDir.get(ownerDir)] : []),
-      ...externalInputs(file).flatMap(({ crates }) => crates),
+      ...(matchRustExternalInput(file)?.crates ?? []),
     ];
     // An unowned file (a deleted crate) or a missing reader (a renamed crate) has an unknown reach.
     const global =
-      isGlobalInput(file) || roots.length === 0 || roots.some((name) => !reasons.has(name));
+      isRustGlobalInput(file) || roots.length === 0 || roots.some((name) => !reasons.has(name));
     if (global) all = true;
     const reachable = new Set(global ? names : roots);
     for (const name of reachable) {
@@ -155,7 +128,7 @@ const RUST_BUILD_GLOBAL_INPUT_PATTERNS = [
   /^Cargo\.toml$/,
   /^Cargo\.lock$/,
   /^rust-toolchain\.toml$/,
-  /^\.cargo\/config\.toml$/,
+  /^\.cargo\//,
 ];
 
 // Global inputs that affect workspace formatting, linting, dependency policy, or test execution.
@@ -164,7 +137,7 @@ const RUST_CHECK_GLOBAL_INPUT_PATTERNS = [
   /^clippy\.toml$/,
   /^deny\.toml$/,
   /^\.config\/nextest\.toml$/,
-  /^tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.mjs$/,
+  /^tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.(?:mjs|json)$/,
   // The invariants tool checks the whole workspace (ADR-0097 section 4).
   /^tooling\/xtask\//,
 ];
@@ -222,13 +195,54 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     affectsCliBinary: false,
   },
   {
-    pattern: /^packages\/golden-vectors\/vectors\/environment\//,
+    pattern: /^packages\/golden-vectors\/vectors\/environment\/link-origin\.json$/,
+    crates: ["sigo-service-client"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^packages\/golden-vectors\/vectors\/(?:environment|desktop-bridge)\//,
     crates: ["sigo-protocol"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^packages\/golden-vectors\/vectors\/text\//,
+    crates: ["sigo-types"],
     affectsCliBinary: false,
   },
   {
     pattern: /^packages\/golden-vectors\/vectors\//,
     crates: ["herdr-client", "sigo-channel", "sigo-records", "sigo-daemon"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^contexts\/model-access\/src\/listed-models\.json$/,
+    crates: ["sigo-model-access"],
+    affectsCliBinary: true,
+  },
+  {
+    pattern: /^contexts\/tasks\/fixtures\/resolve-task-statuses\.json$/,
+    crates: ["sigo-cli", "sigo-workspace-replica"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^contexts\/tasks\/fixtures\/similar-task-label-names\.json$/,
+    crates: ["sigo-workspace-replica"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^contexts\/chat-apps\/src\/lark-console\.ts$/,
+    crates: ["sigo-chat-apps"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern:
+      /^apps\/(?:desktop\/src\/computer\/ComputerServiceCard\.tsx|web\/src\/features\/settings\/computer-service\.ts)$/,
+    crates: ["sigo"],
+    affectsCliBinary: false,
+  },
+  {
+    pattern: /^tooling\/tests\/fixtures\/opener\//,
+    crates: ["sigo"],
     affectsCliBinary: false,
   },
   {
@@ -308,12 +322,16 @@ export function isRustCliBinaryInput(file) {
  * Load Cargo workspace metadata offline without resolving external registry dependencies.
  */
 export function loadRustWorkspaceMetadata(workspaceRoot = DEFAULT_WORKSPACE_ROOT) {
-  const stdout = execFileSync("cargo", ["metadata", "--no-deps", "--format-version", "1"], {
-    cwd: workspaceRoot,
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const stdout = execFileSync(
+    "cargo",
+    ["metadata", "--no-deps", "--offline", "--format-version", "1"],
+    {
+      cwd: workspaceRoot,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
   return JSON.parse(stdout);
 }
 
@@ -409,7 +427,7 @@ export function computeAffectedRustCrates({ changedFiles = [], metadata, workspa
     const external = matchRustExternalInput(file);
     if (external) {
       const matchedCrates = external.crates.filter((crate) => memberNames.has(crate));
-      if (matchedCrates.length === 0) {
+      if (matchedCrates.length !== external.crates.length) {
         globalReasons.add(`Unmapped external Rust input: ${file}`);
         continue;
       }

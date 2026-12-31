@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0199 One card at the bottom of a chat holds what is asked and the message field, and what runs now is words with a light, not the logo
 
+> Amended by [0251](./0251-the-plan-is-a-checklist-of-circles.md) (2026-12-30): the plan and the work in the background have marks, and the count of the plan stands at the end of its line.
+
 > 2026-12-25, decided by the owner on the third round of boards. The owner agreed with what [0198](./0198-everything-an-agent-asks-is-answered-in-chat.md) does and asked for a clearer, plainer and finer look. The owner does not like the Sigo mark as the sign for thinking.
 
 ## Background

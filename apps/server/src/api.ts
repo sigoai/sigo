@@ -3,6 +3,7 @@ import {
   PersonalAccessTokenRateLimited,
   readAccountProfiles,
   readAccountServiceConfig,
+  configuredProviders,
   WebCors,
 } from "@sigo/accounts/server";
 import {
@@ -26,11 +27,21 @@ import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase } from "./database.ts";
 import type { ExplainerModerationBindings } from "./explainer-moderation-api.ts";
 import { publicExplainersOrigin } from "./explainer-public-api.ts";
+import {
+  larkRemovalGuard,
+  larkRemovalImpact,
+  suspendAfterLarkRemoval,
+} from "./lark-verification.ts";
 import type { ApnsBindings } from "./live-activity.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 import { withResourcePolicy } from "./responses.ts";
 import type { WorkspaceFileBindings } from "./workspace-files.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
+import {
+  endingLarkMethods,
+  liveLarkBinding,
+  larkSignInTargets,
+} from "./workspaces-api-lark-methods.ts";
 
 export { API_ROUTE_POLICIES, type ApiRouteId } from "./api-route-policies.ts";
 export { sweepApi } from "./api-sweep.ts";
@@ -55,6 +66,7 @@ export interface ApiEnv
   CLOUD_STORAGE: R2Bucket;
   DB: D1Database;
   SIGO_WEB_ORIGIN?: string;
+  SIGO_LARK_ENABLED?: string;
   // Account service (accounts context): account routes are unavailable when secrets or origin are missing.
   BETTER_AUTH_SECRET?: string;
   SIGO_SERVICE_ORIGIN?: string;
@@ -121,6 +133,17 @@ function buildApiContext(
               accountId,
             ),
           beforeDeleteAccount: (accountId) => purgeAccountData(db, env, relay, accountId),
+          ...(env.SIGO_LARK_ENABLED === "true" && {
+            signInMethods: {
+              active: liveLarkBinding,
+              ending: (accountId) => endingLarkMethods(db, accountId, configuredProviders(config)),
+              targets: (accountId) => larkSignInTargets(db, accountId),
+              impacts: (account, region, app) => larkRemovalImpact(env, account, region, app),
+              guard: (account, region, app, expected) =>
+                larkRemovalGuard(db, account, region, app, expected),
+              suspend: (account, region, app) => suspendAfterLarkRemoval(env, account, region, app),
+            },
+          }),
         },
         { waitUntil: options.waitUntil },
       )

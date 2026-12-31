@@ -181,9 +181,11 @@ export async function persistLocalCollabMarkdown(
   persistence: CollabPersistencePort = getDefaultCollabPersistence(workspaceId),
 ): Promise<boolean> {
   if (markdown.trim().length === 0) return false;
-  const existing = await hasLocalCollabDocument(workspaceId, roomId, persistence);
-  if (existing) return true;
   const state = markdownToYjsState(markdown);
+  if (persistence.saveIfUnchanged) {
+    return persistence.saveIfUnchanged(workspaceId, roomId, null, { state });
+  }
+  if (await hasLocalCollabDocument(workspaceId, roomId, persistence)) return false;
   await persistence.save(workspaceId, roomId, state);
   return true;
 }

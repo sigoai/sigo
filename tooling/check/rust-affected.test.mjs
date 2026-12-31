@@ -17,6 +17,7 @@ import {
 
 const RENDERER_CRATE = "sigo-terminal-renderer";
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const repoMetadata = loadRustWorkspaceMetadata(REPO_ROOT);
 
 /**
  * Two dependency chains, one edge of each kind:
@@ -88,11 +89,7 @@ test.each([
 test.each([
   ["proto/sigo/rpc/v1/rpc.proto", ["sigo-protocol", "sigo-rpc", "sigo-types", "herdr-client"], []],
   ["herdr.lock.toml", ["herdr-client"], ["sigo-channel", "sigo-types"]],
-  [
-    "packages/golden-vectors/vectors/layout/intents.json",
-    ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-records"],
-    ["sigo-types"],
-  ],
+  ["packages/golden-vectors/vectors/layout/intents.json", ["herdr-client"], ["sigo-types"]],
   [
     "contexts/conversations/test/fixtures/fake-acp-agent.mjs",
     ["sigo-chat-client", "sigo-conversations", "sigo-daemon"],
@@ -104,6 +101,29 @@ test.each([
   expect(all).toBe(false);
   expect(crates).toEqual(expect.arrayContaining([...readers, "sigo"]));
   for (const name of [...unrelated, "sigo-terminal-renderer"]) expect(crates).not.toContain(name);
+});
+
+test.each([
+  ["contexts/model-access/src/listed-models.json", ["sigo-model-access"]],
+  ["contexts/tasks/fixtures/resolve-task-statuses.json", ["sigo-cli", "sigo-workspace-replica"]],
+  ["contexts/tasks/fixtures/similar-task-label-names.json", ["sigo-workspace-replica"]],
+  ["contexts/chat-apps/src/lark-console.ts", ["sigo-chat-apps"]],
+  ["apps/web/src/features/settings/computer-service.ts", ["sigo"]],
+  ["apps/desktop/src/computer/ComputerServiceCard.tsx", ["sigo"]],
+  ["packages/golden-vectors/vectors/connectors/schema-prose.json", ["sigo-connectors"]],
+  ["packages/golden-vectors/vectors/environment/link-origin.json", ["sigo-service-client"]],
+  ["packages/golden-vectors/vectors/desktop-bridge/envelopes.json", ["sigo-protocol"]],
+  ["packages/golden-vectors/vectors/text/hidden-characters.json", ["sigo-types"]],
+])("local and CI checks include the readers of %s", (file, readers) => {
+  const local = rustAffected({ cwd: REPO_ROOT, files: [file] });
+  const ci = computeAffectedRustCrates({
+    metadata: repoMetadata,
+    changedFiles: [file],
+  });
+  expect(local.all).toBe(false);
+  expect(local.crates).toEqual(expect.arrayContaining(readers));
+  expect(ci.scope).toBe("partial");
+  expect(ci.crates).toEqual(local.crates);
 });
 
 test.each(["apps/desktop/Cargo.lock", "apps/desktop/nsh.json"])(
@@ -167,6 +187,10 @@ function syntheticMetadata() {
   });
   const packages = [
     pkg("sigo-channel", "crates/sigo-channel"),
+    pkg("sigo-types", "crates/sigo-types"),
+    pkg("sigo-rpc", "crates/sigo-rpc"),
+    pkg("sigo-chat-client", "crates/sigo-chat-client"),
+    pkg("sigo-conversations", "crates/sigo-conversations"),
     pkg("sigo-protocol", "crates/sigo-protocol", [
       { name: "sigo-channel", kind: null, path: `${root}/crates/sigo-channel` },
     ]),
@@ -257,7 +281,13 @@ test("maps external inputs and propagates to reverse dependents", () => {
     metadata: syntheticMetadata(),
   });
   expect(protoResult.scope).toBe("partial");
-  expect(protoResult.crates).toEqual(["sigo", "sigo-daemon", "sigo-protocol"]);
+  expect(protoResult.crates).toEqual([
+    "sigo",
+    "sigo-daemon",
+    "sigo-protocol",
+    "sigo-rpc",
+    "sigo-types",
+  ]);
 
   const herdrLockResult = computeAffectedRustCrates({
     changedFiles: ["herdr.lock.toml"],
@@ -278,7 +308,12 @@ test("maps external inputs and propagates to reverse dependents", () => {
     metadata: syntheticMetadata(),
   });
   expect(fixtureResult.scope).toBe("partial");
-  expect(fixtureResult.crates).toEqual(["sigo", "sigo-daemon"]);
+  expect(fixtureResult.crates).toEqual([
+    "sigo",
+    "sigo-chat-client",
+    "sigo-conversations",
+    "sigo-daemon",
+  ]);
 
   const ptyHelperResult = computeAffectedRustCrates({
     changedFiles: ["tooling/tests/cli-attach-pty.py"],
@@ -346,6 +381,8 @@ test("fails safe to scope all for unowned crate paths", () => {
 });
 
 test("classifies CLI binary inputs accurately for verification planning", () => {
+  expect(isRustCliBinaryInput("contexts/model-access/src/listed-models.json")).toBe(true);
+  expect(isRustCliBinaryInput("contexts/tasks/fixtures/resolve-task-statuses.json")).toBe(false);
   expect(isRustCliBinaryInput("Cargo.toml")).toBe(true);
   expect(isRustCliBinaryInput("Cargo.lock")).toBe(true);
   expect(isRustCliBinaryInput("rust-toolchain.toml")).toBe(true);
@@ -368,7 +405,7 @@ test("classifies CLI binary inputs accurately for verification planning", () => 
 });
 
 test("loads real repository Cargo metadata offline and resolves real workspace crates", () => {
-  const metadata = loadRustWorkspaceMetadata(REPO_ROOT);
+  const metadata = repoMetadata;
   const protoAffected = computeAffectedRustCrates({
     changedFiles: ["proto/sigo/rpc/v1/rpc.proto"],
     metadata,

@@ -77,6 +77,12 @@ export function rowSpeaker({ entry, helpers }: InboxRow): InboxEntry {
   return helpers.find(({ group }) => group === "attention") ?? entry;
 }
 
+/** What the page says when these computers are still silent after a while. */
+export function notAnsweredNote(names: readonly string[]): string {
+  const who = names.length === 1 ? `${names[0]} has` : `${names.length} computers have`;
+  return `${who} not answered yet. Sigo keeps trying.`;
+}
+
 const UNITS = { minutes: "minute", hours: "hour", days: "day" } as const;
 
 /** What the page says while the phone itself has no connection; `at` is when it last had one. */

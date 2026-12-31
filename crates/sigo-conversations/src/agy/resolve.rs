@@ -27,7 +27,7 @@ const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Resolves the Antigravity home directory (`SIGO_AGY_HOME` override or
 /// `$HOME/.gemini/antigravity-cli`).
-pub(crate) fn resolve_agy_home() -> PathBuf {
+pub fn resolve_agy_home() -> PathBuf {
     if let Some(override_dir) = std::env::var_os("SIGO_AGY_HOME")
         && !override_dir.is_empty()
     {

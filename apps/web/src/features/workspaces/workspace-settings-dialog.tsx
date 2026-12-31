@@ -3,9 +3,12 @@ import type { WorkspacesApi } from "@sigo/workspaces/headless";
 import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 
 import { Button, cn, Dialog, DialogClose, DialogContent, DialogTitle } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { WORKSPACE_SWATCH } from "./workspace-color-radios.tsx";
 import { WorkspaceGeneralSettings } from "./workspace-general-settings.tsx";
 import { WorkspaceLabelsSettings } from "./workspace-labels-settings.tsx";
+import { useWorkspaceLark } from "./workspace-lark-api.ts";
+import { WorkspaceLarkSettings } from "./workspace-lark-settings.tsx";
 import { WorkspaceMembersSettings } from "./workspace-members-settings.tsx";
 import { WorkspaceStatusesSettings } from "./workspace-statuses-settings.tsx";
 import {
@@ -23,6 +26,7 @@ const PAGES = [
   { page: "members", label: "Members" },
   { page: "statuses", label: "Statuses" },
   { page: "labels", label: "Labels" },
+  { page: "lark", label: "Lark" },
 ] as const satisfies readonly { page: WorkspaceSettingsPage; label: string }[];
 
 const PAGE_TITLE: Record<WorkspaceSettingsPage, string> = {
@@ -30,6 +34,7 @@ const PAGE_TITLE: Record<WorkspaceSettingsPage, string> = {
   members: "Members",
   statuses: "Statuses",
   labels: "Labels",
+  lark: "Lark",
 };
 
 function CloseIcon() {
@@ -65,6 +70,12 @@ export function WorkspaceSettingsDialog({
   onWorkspaceExit: () => void;
 }) {
   const navigate = useNavigate();
+  const desktop = useDesktopHost();
+  const { transport, query: lark } = useWorkspaceLark(workspace.id, workspace.role === "owner");
+  const showLark = workspace.role === "owner" && !!transport && !!lark.data;
+  if (page === "lark" && (workspace.role !== "owner" || lark.data === null)) {
+    return <Navigate {...closeWorkspaceSettingsLink()} replace />;
+  }
   if ((page === "labels" || page === "statuses") && workspace.role === "guest") {
     return <Navigate {...closeWorkspaceSettingsLink()} replace />;
   }
@@ -93,11 +104,17 @@ export function WorkspaceSettingsDialog({
           // Same frame as account Settings (DeskSettingsNav / decision 0055): surface-card pane with a surface-card-dim rail.
           "flex gap-0 overflow-hidden border-0 bg-surface-card p-0",
           "max-sm:top-0 max-sm:flex-col max-sm:rounded-none",
-          "sm:h-209 sm:max-h-[calc(100dvh-4rem)] sm:max-w-240 sm:rounded-panel",
+          "sm:max-h-[calc(100dvh-4rem)] sm:rounded-panel",
+          page === "lark" ? "sm:h-140 sm:max-w-190" : "sm:h-209 sm:max-w-240",
         )}
       >
         <DialogTitle className="sr-only">Workspace settings: {workspace.name}</DialogTitle>
-        <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
+        <aside
+          className={cn(
+            "flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:py-4",
+            page === "lark" ? "sm:w-43" : "sm:w-52",
+          )}
+        >
           <div className="flex items-center gap-2.5 px-4.5">
             <span
               aria-hidden="true"
@@ -112,9 +129,10 @@ export function WorkspaceSettingsDialog({
             aria-label="Workspace settings"
             className="flex gap-px max-sm:overflow-x-auto max-sm:px-3 max-sm:pb-2 sm:flex-col sm:px-2"
           >
-            {PAGES.filter(
-              (item) =>
-                workspace.role !== "guest" || item.page === "general" || item.page === "members",
+            {PAGES.filter((item) =>
+              item.page === "lark"
+                ? showLark
+                : workspace.role !== "guest" || item.page === "general" || item.page === "members",
             ).map((item) =>
               item.page === page ? (
                 <span
@@ -157,7 +175,22 @@ export function WorkspaceSettingsDialog({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-180 flex-col gap-4.5 px-8 pt-1 pb-6 max-sm:px-4">
-              {page === "members" ? (
+              {page === "lark" ? (
+                showLark && transport && lark.data && !(desktop && lark.isRefetchError) ? (
+                  <WorkspaceLarkSettings
+                    key={workspace.id}
+                    transport={transport}
+                    id={workspace.id}
+                    name={workspace.name}
+                    settings={lark.data}
+                    refresh={() => void lark.refetch()}
+                  />
+                ) : lark.isError ? (
+                  <Button onClick={() => void lark.refetch()}>Retry loading Lark settings</Button>
+                ) : (
+                  <p role="status">Loading Lark settings...</p>
+                )
+              ) : page === "members" ? (
                 <WorkspaceMembersSettings key={workspace.id} api={api} workspace={workspace} />
               ) : page === "statuses" ? (
                 <WorkspaceStatusesSettings key={workspace.id} />

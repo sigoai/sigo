@@ -841,6 +841,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unchanged_work_retries_a_failed_snapshot_without_publishing_another_revision() {
+        let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
+        let (state_dir, state, _, publisher) =
+            publishes_a_bot("retry-snapshot", &token, &tracker).await;
+        let mut updates = publisher.subscribe();
+        let path = sigo_protocol::runtime_state::runtime_state_path(&state_dir);
+        std::fs::create_dir(&path).unwrap();
+        publisher.publish_now().await;
+        assert_eq!(updates.borrow_and_update().as_ref().unwrap().revision, 1);
+        std::fs::remove_dir(&path).unwrap();
+
+        publisher.publish_now().await;
+        assert!(!updates.has_changed().unwrap());
+        let saved = read_runtime_state(&state_dir).unwrap().unwrap();
+        assert!(saved.has_configured_work);
+        assert_eq!(saved.revision, 1);
+
+        state.close().await;
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[tokio::test]
     async fn a_dispatched_attempt_is_written_down_as_a_reason_to_start_again() {
         let (token, tracker) = (CancellationToken::new(), TaskTracker::new());
         let (state_dir, state, bot, publisher) = publishes_a_bot("demand", &token, &tracker).await;

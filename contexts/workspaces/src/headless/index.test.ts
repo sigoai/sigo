@@ -50,6 +50,25 @@ describe("createWorkspacesApi", () => {
     expect(await request?.json()).toEqual({ name: "Payments", key: "PAY", color: "tile-2" });
   });
 
+  it("polls and cancels the same Lark setup attempt", async () => {
+    const attempt = crypto.randomUUID();
+    const replies = [
+      Response.json({ status: "waiting", company: null, error: null }),
+      Response.json({ cancelled: true }),
+    ];
+    const { requests, fetch } = recordingFetch(() => replies.shift() ?? Response.error());
+    const api = createWorkspacesApi({ origin: ORIGIN, fetch });
+    const input = { id: WORKSPACE.id, attempt };
+    const endpoint = `${ORIGIN}/v1/workspaces/${WORKSPACE.id}/lark`;
+
+    expect(await api.client.lark.read(input)).toMatchObject({ status: "waiting" });
+    expect(await api.client.lark.cancel(input)).toEqual({ cancelled: true });
+    const [poll, cancel] = requests;
+    expect([poll?.method, poll?.url]).toEqual(["GET", `${endpoint}?attempt=${attempt}`]);
+    expect([cancel?.method, cancel?.url]).toEqual(["DELETE", endpoint]);
+    expect(await cancel?.json()).toEqual({ attempt });
+  });
+
   it("lists members with GET /v1/workspaces/{id}/members and rejects a malformed member", async () => {
     const owner = {
       accountId: "leen",

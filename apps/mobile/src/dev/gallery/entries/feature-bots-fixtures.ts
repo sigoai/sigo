@@ -1,5 +1,6 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import type {
+  CodingPlanChoices,
   CodingPlanReadiness,
   ModelCredentialSummary,
   ModelReadiness,
@@ -40,6 +41,21 @@ export const DEFAULT_PLANS: readonly CodingPlanReadiness[] = [
     },
   }),
 ];
+
+export const CODEX_CHOICES: CodingPlanChoices = {
+  codingPlan: "codex",
+  models: [
+    { value: "gpt-6.2-sol", name: "GPT-6.2-Sol", description: "" },
+    { value: "gpt-6.2-astra", name: "GPT-6.2-Astra", description: "" },
+    { value: "gpt-6-luna", name: "GPT-6-Luna", description: "" },
+  ],
+  efforts: [
+    { value: "low", name: "Low", description: "Fast, for simple work" },
+    { value: "medium", name: "Medium", description: "Speed and depth" },
+    { value: "high", name: "High", description: "For hard problems" },
+    { value: "xhigh", name: "Extra high", description: "For the hardest" },
+  ],
+};
 
 export const ANTHROPIC_OK_CREDENTIAL: ModelCredentialSummary = {
   id: "cred_anth_1",

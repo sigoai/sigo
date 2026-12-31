@@ -65,6 +65,26 @@ describe("添加手机的一次性登录交接", () => {
     service = undefined;
   });
 
+  test("A phone handoff preserves the source sign-in age for method changes", async () => {
+    service = await startService({ bindings: { SIGO_LARK_ENABLED: "true" } });
+    const db = await service.d1();
+    const owner = await createTestAccount(db);
+    await db
+      .prepare("UPDATE account_sessions SET created_at = ? WHERE token = ?")
+      .bind(Date.now() - 25 * 60 * 60_000, owner.sessionToken)
+      .run();
+    const { token } = await issued(service, owner.sessionToken);
+    const response = await redeem(service, token);
+    assert.equal(response.status, 200);
+    const bearer = response.headers.get("set-auth-token") ?? "";
+    assert.equal(await sessionAccount(service, bearer), owner.accountId);
+    const methods = await service.fetch("/v1/account/sign-in-methods", {
+      headers: { origin: service.webOrigin, Authorization: "Bearer " + bearer },
+    });
+    assert.equal(methods.status, 200);
+    assert.equal(((await methods.json()) as { fresh: boolean }).fresh, false);
+  });
+
   test("preview authenticates the target account without minting or consuming a session", async () => {
     service = await startService();
     const owner = await createTestAccount(await service.d1(), { name: "ada" });

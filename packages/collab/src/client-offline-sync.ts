@@ -7,6 +7,7 @@ import { replayGenerationDiff } from "./client-generation-replay.ts";
 import {
   collabBinding,
   getDefaultCollabPersistence,
+  sameDocument,
   type CollabPersistedDocument,
   type CollabPersistencePort,
 } from "./client-persistence.ts";
@@ -21,15 +22,19 @@ import {
 } from "./schema.ts";
 import { deriveCollabBodyStats, yDocReadTitle } from "./title-fragment.ts";
 
+type OfflineSyncFailure =
+  | "unauthorized"
+  | "not_found"
+  | "read_only"
+  | "size_limit_exceeded"
+  | "network"
+  | "local_change";
+
 export class CollabOfflineSyncError extends Error {
-  readonly code: "unauthorized" | "not_found" | "read_only" | "size_limit_exceeded" | "network";
+  readonly code: OfflineSyncFailure;
   readonly status?: number | undefined;
 
-  constructor(
-    code: "unauthorized" | "not_found" | "read_only" | "size_limit_exceeded" | "network",
-    message: string,
-    status?: number,
-  ) {
+  constructor(code: OfflineSyncFailure, message: string, status?: number) {
     super(message);
     this.name = "CollabOfflineSyncError";
     this.code = code;
@@ -134,22 +139,14 @@ export async function postSyncRequest(
   return parsed.data;
 }
 
-async function persistCompleteDoc(
+async function loadDocument(
   persistence: CollabPersistencePort,
   workspaceId: string,
   roomId: string,
-  state: Uint8Array,
-  generation: number,
-): Promise<void> {
-  if (persistence.saveRecord) {
-    await persistence.saveRecord(workspaceId, roomId, {
-      state,
-      generation,
-      syncedBase: state,
-    });
-  } else {
-    await persistence.save(workspaceId, roomId, state);
-  }
+): Promise<CollabPersistedDocument | null> {
+  if (persistence.loadRecord) return persistence.loadRecord(workspaceId, roomId);
+  const state = await persistence.load(workspaceId, roomId);
+  return state ? { state } : null;
 }
 
 /**
@@ -175,11 +172,30 @@ export async function syncOfflineCollabDocument(
     throw new CollabOfflineSyncError("unauthorized", "Authentication token unavailable.");
   }
 
-  const record: CollabPersistedDocument | null = persistence.loadRecord
-    ? await persistence.loadRecord(options.workspaceId, options.roomId)
-    : await persistence
-        .load(options.workspaceId, options.roomId)
-        .then((state) => (state ? { state } : null));
+  const { workspaceId, roomId } = options;
+  const record = await loadDocument(persistence, workspaceId, roomId);
+  const persistCompleteDoc = async (state: Uint8Array, generation: number) => {
+    const next = { state, generation, syncedBase: state };
+    signal?.throwIfAborted();
+    // A live editor or a deletion can overtake the download. Do not replace
+    // that newer local state with a response to the earlier state vector.
+    if (persistence.saveIfUnchanged) {
+      if (await persistence.saveIfUnchanged(workspaceId, roomId, record, next, signal)) return;
+      signal?.throwIfAborted();
+    } else {
+      const current = await loadDocument(persistence, workspaceId, roomId);
+      signal?.throwIfAborted();
+      if (sameDocument(current, record)) {
+        if (persistence.saveRecord) await persistence.saveRecord(workspaceId, roomId, next);
+        else await persistence.save(workspaceId, roomId, state);
+        return;
+      }
+    }
+    throw new CollabOfflineSyncError(
+      "local_change",
+      "The document changed during sync. Try again.",
+    );
+  };
 
   const localDoc = new Y.Doc();
   try {
@@ -226,13 +242,7 @@ export async function syncOfflineCollabDocument(
     if (firstResponse.kind === "up_to_date") {
       if (firstResponse.pushed || !record?.syncedBase) {
         const latestState = Y.encodeStateAsUpdate(localDoc);
-        await persistCompleteDoc(
-          persistence,
-          options.workspaceId,
-          options.roomId,
-          latestState,
-          firstResponse.generation,
-        );
+        await persistCompleteDoc(latestState, firstResponse.generation);
       }
       const summary = readDocSummary(localDoc);
       return {
@@ -250,13 +260,7 @@ export async function syncOfflineCollabDocument(
         Y.applyUpdate(localDoc, deltaBytes);
       }
       const mergedState = Y.encodeStateAsUpdate(localDoc);
-      await persistCompleteDoc(
-        persistence,
-        options.workspaceId,
-        options.roomId,
-        mergedState,
-        firstResponse.generation,
-      );
+      await persistCompleteDoc(mergedState, firstResponse.generation);
       const summary = readDocSummary(localDoc);
       return {
         kind: "delta",
@@ -316,13 +320,7 @@ export async function syncOfflineCollabDocument(
       }
 
       const finalState = Y.encodeStateAsUpdate(recoveryDoc);
-      await persistCompleteDoc(
-        persistence,
-        options.workspaceId,
-        options.roomId,
-        finalState,
-        firstResponse.generation,
-      );
+      await persistCompleteDoc(finalState, firstResponse.generation);
       const summary = readDocSummary(recoveryDoc);
       return {
         kind: "stale_generation_replayed",

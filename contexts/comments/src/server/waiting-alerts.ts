@@ -158,7 +158,7 @@ function currentAlert(tx: SqliteExecutor, pending: z.infer<typeof pendingSchema>
      LEFT JOIN comments c ON c.id=i.comment_id
      LEFT JOIN comment_mentions m ON m.comment_id=c.id AND m.kind='member'
        AND m.target_id=i.account_id AND m.is_current=1
-     JOIN ws_roster r ON r.account_id=i.account_id
+     JOIN ws_roster r ON r.account_id=i.account_id AND r.paused=0
      WHERE i.account_id=? AND i.subject_key=? AND i.read_by IS NULL AND i.hidden=0
        AND (i.kind='owner' OR (i.is_mention=1 AND m.comment_id IS NOT NULL AND c.deleted_at IS NULL))
        AND i.seq>? AND i.seq<=? ORDER BY i.is_mention DESC, i.seq DESC LIMIT 1`,

@@ -15,6 +15,7 @@ import {
 import { botFreshStartGalleryEntry } from "./feature-bots-fresh-start.tsx";
 import { botsListGalleryEntry } from "./feature-bots-list.tsx";
 import { modelsScreenGalleryEntry } from "./feature-bots-models.tsx";
+import { newBotGalleryEntry } from "./feature-bots-new-bot.tsx";
 import { outsideGalleryEntries } from "./feature-bots-outside.tsx";
 import { pictureTrayGalleryEntry } from "./feature-bots-picture-tray.tsx";
 import { botProposalChatGalleryEntry, botProposalGalleryEntry } from "./feature-bots-proposal.tsx";
@@ -28,6 +29,7 @@ export const botFeatureEntries: readonly GalleryEntry[] = [
   addProviderGalleryEntry,
   modelsScreenGalleryEntry,
   botModelSectionGalleryEntry,
+  newBotGalleryEntry,
   botFreshStartGalleryEntry,
   botConnectorsGalleryEntry,
   connectorCardGalleryEntry,

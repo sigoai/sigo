@@ -108,7 +108,11 @@ function createTestServer(members: string[], mutate: Mutate) {
   };
 }
 
-function openSession(transport: SyncTransport, indexedDB: IDBFactory | null = null) {
+function openSession(
+  transport: SyncTransport,
+  indexedDB: IDBFactory | null = null,
+  autoReconnect = false,
+) {
   const session = openSyncSession({
     scope: {
       serviceOrigin: "https://api.test",
@@ -120,7 +124,8 @@ function openSession(transport: SyncTransport, indexedDB: IDBFactory | null = nu
     collections: [descriptor],
     indexedDB,
     broadcastChannel: indexedDB ? undefined : null,
-    autoReconnect: false,
+    autoReconnect,
+    reconnectBaseDelayMs: 25,
     permanentRejectionCodes: new Set(["REJECTED"]),
   });
   sessions.push(session);
@@ -141,6 +146,40 @@ function editMembers(
     ],
   });
 }
+
+it.each(["ends", "fails"])("leaves synced status when only the live stream %s", async (ending) => {
+  const { transport } = createTestServer([], async () => {
+    throw new Error("No mutation expected");
+  });
+  let attempts = 0;
+  const session = openSession(
+    {
+      ...transport,
+      async connect(signal) {
+        const { socket, client } = await transport.connect(signal);
+        if (++attempts > 1) return { socket, client };
+        return {
+          socket,
+          client: {
+            ...client,
+            async *sync() {
+              yield { type: "caught_up", seq: 1 };
+              if (ending === "fails") throw new Error("Stream interrupted");
+            },
+          },
+        };
+      },
+    },
+    null,
+    true,
+  );
+  const statuses = new Set<string>();
+  session.subscribe(() => statuses.add(session.getStatus()));
+  await session.ready;
+  await expect.poll(() => attempts).toBe(2);
+  await expect.poll(() => session.getStatus()).toBe("synced");
+  expect(statuses.has("disconnected")).toBe(true);
+});
 
 describe("Sync client optimistic set changes", () => {
   it.each([

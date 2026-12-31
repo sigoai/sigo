@@ -31,6 +31,7 @@ export async function readWorkspaceRosterSnapshot(
     .select({
       accountId: workspaceMemberships.accountId,
       role: workspaceMemberships.role,
+      paused: workspaceMemberships.paused,
     })
     .from(workspaceMemberships)
     .where(eq(workspaceMemberships.workspaceId, workspaceId))
@@ -44,17 +45,17 @@ export async function readWorkspaceRosterSnapshot(
     }
   }
 
+  const roster = memberRows.map((row) => ({
+    accountId: row.accountId,
+    role: workspaceRoleSchema.parse(row.role),
+    name: namesById.get(row.accountId),
+  }));
   return {
     workspaceId: workspaceRow.id,
     workspaceKey: workspaceRow.key,
     rosterVersion: workspaceRow.rosterVersion,
     deletedAt: workspaceRow.deletedAt,
-    members: memberRows.map((row) => {
-      const name = namesById.get(row.accountId);
-      const role = workspaceRoleSchema.parse(row.role);
-      return name !== undefined
-        ? { accountId: row.accountId, role, name }
-        : { accountId: row.accountId, role };
-    }),
+    members: roster.filter((_, index) => !memberRows[index]?.paused),
+    paused: roster.filter((_, index) => memberRows[index]?.paused),
   };
 }

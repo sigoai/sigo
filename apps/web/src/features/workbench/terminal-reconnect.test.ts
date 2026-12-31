@@ -91,10 +91,15 @@ test("a page that is shown again says it when its first try hangs", () => {
   const reconnect = new Reconnect((cause) => reported.push(cause));
   live.push(reconnect);
   const hang = vi.fn<() => void>();
+  const page = { hidden: true };
+  vi.stubGlobal("document", page);
   reconnect.hold(hang);
+  globalThis.dispatchEvent(new Event("online"));
+  reconnect.channel({ status: "live" });
   vi.advanceTimersByTime(300_000);
   expect(hang).not.toHaveBeenCalled();
   expect(reported).toEqual([]);
+  page.hidden = false;
   reconnect.now();
   expect(hang).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(3_100);

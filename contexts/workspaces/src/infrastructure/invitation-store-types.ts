@@ -39,5 +39,6 @@ export type InvitationStoreRefusal = {
     | "invitation_already_accepted"
     | "invitation_rate_limited"
     | "invitation_delivery_failed"
+    | "lark_verification_required"
     | "account_deleting";
 };

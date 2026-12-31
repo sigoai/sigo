@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, test } from "vitest";
 
 import { createTestAccount, type TestAccount } from "./accounts.ts";
+import { grantRpc } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
 
@@ -79,6 +80,29 @@ describe("Workspace access requests API", () => {
     await addWorkspaceMember(d1, String(workspace.id), guest, { role: "guest", invitedBy: owner });
     return { svc: service, d1, owner, member, guest, requester, workspace };
   }
+
+  test("access status hides a paused Member's Workspace until access resumes", async () => {
+    const { svc, d1, member, requester, workspace } = await setup();
+    const workspaceId = String(workspace.id);
+    const status = async (account: TestAccount) => {
+      const response = await svc.fetch("/v1/workspaces/access-requests/status", {
+        method: "POST",
+        headers: headers(account.sessionToken),
+        body: JSON.stringify({ target: { kind: "task", workspaceId, resourceId: "PAY-42" } }),
+      });
+      assert.equal(response.status, 200);
+      return json(response);
+    };
+    const pause = (applied: boolean) =>
+      grantRpc(d1, workspaceId, "setMemberPaused", { subject: member.accountId, applied });
+
+    assert.deepEqual(await status(member), { status: "alreadyMember", workspaceId });
+    assert.equal(await pause(true), "true");
+    assert.deepEqual(await status(member), { status: "none" });
+    assert.deepEqual(await status(requester), { status: "none" });
+    assert.equal(await pause(false), "true");
+    assert.deepEqual(await status(member), { status: "alreadyMember", workspaceId });
+  });
 
   test("non-member requests access by resource reference without leaking Workspace/item names, 24h limit applies, and approval admits member with Done notification", async () => {
     const { svc, d1, owner, member, requester, workspace } = await setup();

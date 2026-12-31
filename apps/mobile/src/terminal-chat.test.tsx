@@ -1,14 +1,14 @@
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { ChatRefusalCode, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { act, type ComponentProps } from "react";
-import { ActionSheetIOS } from "react-native";
 import type { Root } from "test-renderer";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { chatClientFor } from "./chat-client.ts";
-import { asking, CHAT_ROWS, IDLE, QUESTIONS } from "./dev/gallery/chat-states.ts";
+import { sendFirstMessage } from "./compose/send-first-message.ts";
+import { asking, CHAT_ROWS, IDLE, QUESTIONS, STATUSES } from "./dev/gallery/chat-states.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
 import { accountInboxesStore } from "./inbox/account-inboxes-store.ts";
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
@@ -16,12 +16,13 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
+import { forgetClosedPanes } from "./terminal-pane-input.ts";
 import { chatComputer, chatFull, type ChatComputer } from "./test/chat-computer.ts";
-import { byTestID, press, render, shows, textOf } from "./test/chat-harness.ts";
+import { attach, byTestID, press, render, shows, textOf } from "./test/chat-harness.ts";
 import { NEW_CARD_MS } from "./ui/patterns/request-card/useChatAnswer.ts";
 
+vi.mock("./ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", () => ({
-  ActionSheetIOS: { showActionSheetWithOptions: vi.fn() },
   ActivityIndicator: "ActivityIndicator",
   Alert: { alert: vi.fn() },
   Image: "Image",
@@ -219,6 +220,109 @@ test("follows the conversation only while somebody can see it, and keeps the row
   expect(mac.watching()).toEqual([100]);
 });
 
+function firstMessage(mac: ChatComputer) {
+  return sendFirstMessage({
+    chat: chatClientFor(mac.environment).terminal(reference),
+    drafts: terminalDrafts,
+    target: target(),
+    text: "Fix the test",
+    pictures: [],
+  });
+}
+
+test("the first message waits through a startup question for the agent's message field", async () => {
+  const mac = chatComputer(chatFull(asking(QUESTIONS.options), []));
+  const sent = firstMessage(mac);
+  const renderer = await open(mac);
+  expect(mac.calls("Send")).toEqual([]);
+  expect(input(renderer).value).toBe("Fix the test");
+  await mac.update(chatFull(STATUSES.notStarted, []));
+  await sent;
+  expect(mac.calls("Send")).toMatchObject([{ terminal: reference, text: "Fix the test" }]);
+  expect(input(renderer).value).toBe("");
+});
+
+function showTerminals(...addresses: string[]) {
+  forgetClosedPanes(
+    { origin: serviceOrigin, environmentId: "env" },
+    {
+      environmentId: "env",
+      name: "Mac",
+      cores: [
+        {
+          coreId: "core",
+          name: "",
+          freshness: "fresh",
+          terminals: addresses.map((terminalId) => ({
+            terminalId,
+            name: null,
+            title: "",
+            state: "live",
+          })),
+        },
+      ],
+    },
+  );
+}
+
+test("the first message survives a directory from before the new terminal opened", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const sent = firstMessage(mac);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  await sent;
+  expect(mac.calls("Send")).toMatchObject([{ terminal: reference, text: "Fix the test" }]);
+});
+
+test("a refused first message stays until the directory sees the terminal open and then close", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  mac.replies.Send = { refusal: { text: "Wait for the agent." } };
+  await firstMessage(mac);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  showTerminals(reference.terminalId);
+  showTerminals();
+  expect(terminalDrafts.get(target(), "chat")).toBe("");
+});
+
+test("the first message is still on disk until the computer replies", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  const sent = firstMessage(mac);
+  await settle();
+  expect(mac.calls("Send")).toHaveLength(1);
+  act(() => terminalDrafts.clearAll());
+  expect(terminalDrafts.get(target(), "chat")).toBe("Fix the test");
+  reply.resolve({});
+  await sent;
+  expect(terminalDrafts.get(target(), "chat")).toBe("");
+});
+
+test("the first message cannot be sent twice or take a later draft with it", async () => {
+  const mac = chatComputer(chatFull(STATUSES.notStarted, []));
+  const reply = Promise.withResolvers<object>();
+  mac.replies.Send = reply.promise;
+  const sent = firstMessage(mac);
+  const renderer = await open(mac);
+  expect(mac.calls("Send")).toHaveLength(1);
+  expect(byTestID(renderer, "chat-field-send").props.disabled).toBe(true);
+  await mac.update(
+    chatFull(
+      IDLE,
+      CHAT_ROWS.filter((row) => row.kind.case === "reply"),
+    ),
+  );
+  expect(byTestID(renderer, "chat-field-send").props.disabled).toBe(true);
+  type(renderer, "Now fix the build");
+  await act(async () => {
+    reply.resolve({});
+    await sent;
+  });
+  expect(input(renderer).value).toBe("Now fix the build");
+  expect(mac.calls("Send")).toHaveLength(1);
+});
+
 test("shows a sent message at once, until the conversation has it", async () => {
   const mac = chatComputer();
   const renderer = await open(mac);
@@ -298,11 +402,6 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
 });
 
 const JPEG = { uri: "file:///a.jpg", base64: "/9j/" };
-/** Chooses the way at `index` on the system's sheet: photos, camera, paste. */
-const choose = (index: number) =>
-  vi
-    .mocked(ActionSheetIOS.showActionSheetWithOptions)
-    .mockImplementationOnce((_, chosen) => chosen(index));
 
 test("pictures go to the computer as they are picked, and leave with the message", async () => {
   const mac = chatComputer();
@@ -312,8 +411,7 @@ test("pictures go to the computer as they are picked, and leave with the message
     canceled: false,
     assets: [JPEG, JPEG],
   } as never);
-  choose(0);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "library");
   const data = new Uint8Array([255, 216, 255]);
   const upload = { terminal: reference, data, mediaType: "image/jpeg" };
   expect(mac.calls("PutImage")).toEqual([upload, upload]);
@@ -324,27 +422,52 @@ test("pictures go to the computer as they are picked, and leave with the message
   ]);
 });
 
+test("a refused message restores text and pictures before new drafts and pictures", async () => {
+  const mac = chatComputer();
+  const renderer = await open(mac);
+  async function addPicture(path: string) {
+    mac.replies.PutImage = { path };
+    vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+      canceled: false,
+      assets: [JPEG],
+    } as never);
+    await attach(renderer, "library");
+  }
+  await addPicture("/tmp/first.jpg");
+  let refuse: (reply: object) => void = () => undefined;
+  mac.replies.Send = new Promise((resolve) => (refuse = resolve));
+  type(renderer, "Compare");
+  await press(renderer, "Send");
+  type(renderer, "Next message");
+  await addPicture("/tmp/second.jpg");
+  await act(async () => refuse({ refusal: { code: ChatRefusalCode.NOT_SENT, text: "Busy" } }));
+  expect(input(renderer).value).toBe("Compare\nNext message");
+  mac.replies.Send = {};
+  await press(renderer, "Send");
+  expect(mac.calls("Send")).toMatchObject([
+    { text: "Compare", images: ["/tmp/first.jpg"] },
+    { text: "Compare\nNext message", images: ["/tmp/first.jpg", "/tmp/second.jpg"] },
+  ]);
+});
+
 test("says why a picture did not come: nothing to paste, no camera, or the computer refused it", async () => {
   const mac = chatComputer();
   mac.replies.PutImage = { refusal: { text: "This device may only look." } };
   const renderer = await open(mac);
   const problem = () => textOf(byTestID(renderer, "chat-problem"));
   vi.mocked(Clipboard.getImageAsync).mockResolvedValueOnce(null);
-  choose(2);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "paste");
   expect(problem()).toBe("There is no picture to paste.");
   vi.mocked(ImagePicker.requestCameraPermissionsAsync).mockResolvedValueOnce({
     granted: false,
   } as never);
-  choose(1);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "camera");
   expect(problem()).toBe("Sigo may not use the camera. You can allow it in the system settings.");
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
     canceled: false,
     assets: [JPEG],
   } as never);
-  choose(0);
-  await press(renderer, "Add a picture");
+  await attach(renderer, "library");
   expect(problem()).toBe("This device may only look.");
   // A picture that is not on the computer does not go with a message.
   type(renderer, "Look");

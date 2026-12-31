@@ -13,6 +13,7 @@ import { Route as ShellRouteImport } from "./routes/_shell";
 import { Route as DeviceRouteImport } from "./routes/device";
 import { Route as LoginRouteImport } from "./routes/login";
 import { Route as ShellIndexRouteImport } from "./routes/_shell.index";
+import { Route as CliConnectedRouteImport } from "./routes/cli.connected";
 import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as JoinTokenRouteImport } from "./routes/join.$token";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
@@ -39,6 +40,11 @@ const ShellIndexRoute = ShellIndexRouteImport.update({
   id: "/",
   path: "/",
   getParentRoute: () => ShellRoute,
+} as any);
+const CliConnectedRoute = CliConnectedRouteImport.update({
+  id: "/cli/connected",
+  path: "/cli/connected",
+  getParentRoute: () => rootRouteImport,
 } as any);
 const DesktopConnectedRoute = DesktopConnectedRouteImport.update({
   id: "/desktop/connected",
@@ -84,6 +90,7 @@ export interface FileRoutesByFullPath {
   "/": typeof ShellIndexRoute;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
@@ -95,6 +102,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
@@ -108,6 +116,7 @@ export interface FileRoutesById {
   "/_shell": typeof ShellRouteWithChildren;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
@@ -123,6 +132,7 @@ export interface FileRouteTypes {
     | "/"
     | "/device"
     | "/login"
+    | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
@@ -134,6 +144,7 @@ export interface FileRouteTypes {
   to:
     | "/device"
     | "/login"
+    | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | "/_shell"
     | "/device"
     | "/login"
+    | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
     | "/oauth/callback"
@@ -160,6 +172,7 @@ export interface RootRouteChildren {
   ShellRoute: typeof ShellRouteWithChildren;
   DeviceRoute: typeof DeviceRoute;
   LoginRoute: typeof LoginRoute;
+  CliConnectedRoute: typeof CliConnectedRoute;
   DesktopConnectedRoute: typeof DesktopConnectedRoute;
   JoinTokenRoute: typeof JoinTokenRoute;
   OauthCallbackRoute: typeof OauthCallbackRoute;
@@ -194,6 +207,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/";
       preLoaderRoute: typeof ShellIndexRouteImport;
       parentRoute: typeof ShellRoute;
+    };
+    "/cli/connected": {
+      id: "/cli/connected";
+      path: "/cli/connected";
+      fullPath: "/cli/connected";
+      preLoaderRoute: typeof CliConnectedRouteImport;
+      parentRoute: typeof rootRouteImport;
     };
     "/desktop/connected": {
       id: "/desktop/connected";
@@ -285,6 +305,7 @@ const rootRouteChildren: RootRouteChildren = {
   ShellRoute: ShellRouteWithChildren,
   DeviceRoute: DeviceRoute,
   LoginRoute: LoginRoute,
+  CliConnectedRoute: CliConnectedRoute,
   DesktopConnectedRoute: DesktopConnectedRoute,
   JoinTokenRoute: JoinTokenRoute,
   OauthCallbackRoute: OauthCallbackRoute,

@@ -2,6 +2,7 @@
 //! what it waited for, and the first message sent again finds the conversation that it created.
 
 use super::*;
+use crate::coding_plan_resume::wait_for_cli_cursor;
 use sigo_protocol::bots::v1::{
     ListBotConversationsRequest, ListBotConversationsResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse,
@@ -347,6 +348,31 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     let bot_id = setup_bot_with_codex(&client).await;
     let side_id = format!("side_{}", Uuid::new_v4());
 
+    let sessions = || -> Vec<(String, String)> {
+        Connection::open(state_dir.join("bots.sqlite"))
+            .unwrap()
+            .prepare(
+                "SELECT conversation_id, cli_session_id FROM bot_cli_cursors
+                 ORDER BY conversation_id = bot_id DESC",
+            )
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    let wait_for_sessions = || async {
+        wait_for_cli_cursor(&state_dir, &bot_id, "codex-app-server", "thread_main").await;
+        wait_for_cli_cursor(&state_dir, &side_id, "codex-app-server", "thread_week").await;
+        assert_eq!(
+            sessions(),
+            [
+                (bot_id.clone(), "thread_main".to_owned()),
+                (side_id.clone(), "thread_week".to_owned())
+            ]
+        );
+    };
+
     // Main begins with the greeting of the Bot, so its first reply is its second.
     send(
         &client,
@@ -368,6 +394,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     )
     .await;
     replies(&state_dir, &bot_id, &side_id, 1).await;
+    wait_for_sessions().await;
     client.close();
 
     let runtime = runtime_child_pids(daemon.pid)[0];
@@ -399,26 +426,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     .await;
     replies(&state_dir, &bot_id, &side_id, 2).await;
 
-    let sessions = || -> Vec<(String, String)> {
-        Connection::open(state_dir.join("bots.sqlite"))
-            .unwrap()
-            .prepare(
-                "SELECT conversation_id, cli_session_id FROM bot_cli_cursors
-                 ORDER BY conversation_id = bot_id DESC",
-            )
-            .unwrap()
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
-    };
-    assert_eq!(
-        sessions(),
-        [
-            (bot_id.clone(), "thread_main".to_owned()),
-            (side_id.clone(), "thread_week".to_owned())
-        ]
-    );
+    wait_for_sessions().await;
     let calls = || -> Vec<(String, bool)> {
         fs::read_to_string(&trace)
             .unwrap()

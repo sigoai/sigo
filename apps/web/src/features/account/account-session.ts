@@ -20,6 +20,7 @@ import {
   readDeviceReview,
   redeemHandoff,
 } from "./account-api.ts";
+import { clearLark, completeLarkLink, larkAddressFlow, saveLarkResult } from "./lark-login.ts";
 import { selectedService } from "./service-choice.ts";
 
 // Route data and auth guards for account routes: session and "My computers" are prefetched by route loaders and read from the same cache via useSuspenseQuery.
@@ -182,19 +183,41 @@ export async function requireAccount({
     void queryClient.prefetchQuery(session);
     return;
   }
+  const savedPath = saveLarkResult(service, location.hash);
+  const lark = returnPathFor(service, savedPath);
+  if (savedPath && larkAddressFlow(service)) {
+    throw resumeAddressLogin(service, lark);
+  }
+  if (lark) {
+    saveReturnPath(service, undefined);
+    throw redirect({ href: lark, replace: true });
+  }
   const handoff = readWebHandoff(location.hash);
   if (handoff) {
-    const failed = await redeemHandoff(service, handoff);
+    const token = await redeemHandoff(service, handoff);
     const back = takeReturnPath(service, location.hash);
-    if (failed)
+    if (!token) {
+      clearLark(service);
       throw redirect({
         to: "/login",
         search: { redirect: back },
         state: { accountNotice: "sign-in-failed" },
         replace: true,
       });
+    }
+    const workspace = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
+    if (workspace && !back) {
+      throw redirect({
+        to: "/",
+        search: { service: service.origin, workspaces: workspace },
+        replace: true,
+      });
+    }
+    if (larkAddressFlow(service)) {
+      throw resumeAddressLogin(service, back);
+    }
     throw back
       ? redirect({ href: back, replace: true })
       : redirect({ to: "/", search: {}, replace: true });
@@ -206,6 +229,17 @@ export async function requireAccount({
       throw error;
   }
   throw toSignIn(location);
+}
+
+function resumeAddressLogin(service: URL, path: string | undefined) {
+  // A pending client request must recheck expiry before showing a choice or approval.
+  if (path && /^\/(desktop|cli)\/connected\?/.test(path))
+    return redirect({ href: path, replace: true });
+  return redirect({
+    to: "/login",
+    search: { service: service.origin, redirect: path },
+    replace: true,
+  });
 }
 
 function toSignIn(location: ParsedLocation) {

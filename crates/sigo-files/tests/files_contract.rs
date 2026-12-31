@@ -11,14 +11,15 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_files::{
-    ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, FilesManager, FilesRpc,
-    ResolvedLocalRoot, RootKind, TerminalRootPort,
+    ActiveAgentTerminal, AgentActivityPort, Config, CoreSessionRef, FilesManager, FilesOperationId,
+    FilesRpc, ResolvedLocalRoot, RootKind, TerminalRootPort,
 };
 use sigo_platform::fs_watch::{FakeFsWatcher, FsChange, FsEvent};
 use sigo_protocol::files::v1::{
-    FilesFileReadPurpose, FilesServiceClient, FilesServiceServer, ListDirRequest, ReadDiffRequest,
-    ReadFileRequest, SearchRequest, SetVisibilityRequest, WatchChangesRequest, WatchRequest,
-    files_service, read_diff_response, read_file_response, watch_changes_response, watch_response,
+    CancelOperationRequest, FilesFileReadPurpose, FilesServiceClient, FilesServiceServer,
+    ListDirRequest, ReadDiffRequest, ReadFileRequest, SearchRequest, SetVisibilityRequest,
+    WatchChangesRequest, WatchRequest, files_service, read_diff_response, read_file_response,
+    watch_changes_response, watch_response,
 };
 use sigo_rpc::{
     RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter,
@@ -100,10 +101,12 @@ fn register_root(
 
 #[derive(Clone)]
 struct TestCaller {
+    session: WorkbenchSession,
     revocation: watch::Receiver<bool>,
 }
 
 struct Capability {
+    session: WorkbenchSession,
     context: RpcContext,
     revocation: watch::Receiver<bool>,
 }
@@ -129,7 +132,7 @@ impl sigo_files::WorkbenchCall for Capability {
     fn record_activity(&self) {}
 
     fn session_id(&self) -> WorkbenchSession {
-        WorkbenchSession::Local
+        self.session.clone()
     }
 }
 
@@ -158,6 +161,7 @@ impl RpcAuthorizer for TestAuthorizer {
         context: RpcContext,
     ) -> Result<Self::PublicCtx, Trailer> {
         Ok(Capability {
+            session: caller.session.clone(),
             context,
             revocation: caller.revocation.clone(),
         })
@@ -217,8 +221,13 @@ struct Connection {
 }
 
 fn connect(manager: FilesManager) -> Connection {
+    connect_as(manager, WorkbenchSession::Local)
+}
+
+fn connect_as(manager: FilesManager, session: WorkbenchSession) -> Connection {
     let (revocation, revocation_rx) = watch::channel(false);
     let caller = TestCaller {
+        session,
         revocation: revocation_rx,
     };
     let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
@@ -242,6 +251,60 @@ fn connect(manager: FilesManager) -> Connection {
         revocation,
         dispatch,
     }
+}
+
+#[tokio::test]
+async fn an_old_operation_guard_cannot_unregister_its_replacement() {
+    let manager = empty_manager(FakeFsWatcher::default());
+    let key = FilesOperationId::from_wire("key", WorkbenchSession::Local).unwrap();
+    let (_, _, first) = manager.register_operation(Some(key.clone()));
+    let (_, canceled, _replacement) = manager.register_operation(Some(key.clone()));
+    drop(first);
+    assert!(manager.cancel_operation(&key));
+    assert!(*canceled.borrow());
+}
+
+#[tokio::test]
+async fn explicit_cancellation_is_scoped_to_the_authenticated_caller() {
+    let dir = temp_base("watch-cancel");
+    let manager = empty_manager(FakeFsWatcher::default());
+    let root = register_root(&manager, &dir, RootKind::Directory, None);
+    let first = connect(manager.clone());
+    let other = connect_as(manager, WorkbenchSession::Runtime);
+    let mut stream = first
+        .client
+        .watch(
+            &WatchRequest {
+                root,
+                operation_id: "same-key".into(),
+                session_id: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        stream.recv().await.unwrap().unwrap().frame,
+        Some(watch_response::Frame::Ready(_))
+    ));
+    let request = CancelOperationRequest {
+        operation_id: "same-key".into(),
+    };
+    let result = other
+        .client
+        .cancel_operation(&request, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert!(!result.cancelled);
+    let result = first
+        .client
+        .cancel_operation(&request, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert!(result.cancelled);
+    first.dispatch.abort();
+    other.dispatch.abort();
+    fs::remove_dir_all(dir).unwrap();
 }
 
 fn domain_code(err: RpcError) -> String {
@@ -813,6 +876,22 @@ async fn set_visibility_validates_root_and_updates_session_state() {
         .await
         .unwrap();
     assert!(!manager.is_session_visible(&WorkbenchSession::Local.into()));
+
+    let other = connect_as(manager.clone(), WorkbenchSession::Runtime);
+    other
+        .client
+        .set_visibility(
+            &SetVisibilityRequest {
+                session_id: "local".to_owned(),
+                visible: true,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(!manager.is_session_visible(&WorkbenchSession::Local.into()));
+    other.dispatch.abort();
+
     connection
         .client
         .set_visibility(

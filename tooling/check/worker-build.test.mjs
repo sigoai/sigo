@@ -356,6 +356,7 @@ describe("Worker build globalSetup", () => {
       "@sigo/server",
       "@sigo/relay-worker",
       "@sigo/explainer-public",
+      "@sigo/self-host",
     ]);
     expect(typeof serverSetup.setup).toBe("function");
     expect(relaySetup.WORKER_PACKAGES).toEqual(["@sigo/relay-worker"]);

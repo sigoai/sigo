@@ -116,6 +116,7 @@ fn find(
                 read_permission_report(path, |json, at| claude_permission_entry(json, session, at))
             },
         }),
+        plan: None,
         subagents: Some(list_subagents),
         watch,
     }))

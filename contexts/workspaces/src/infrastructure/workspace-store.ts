@@ -95,6 +95,7 @@ async function createWorkspaceOnce(
       .select({
         id: sql`${id}`.as("id"),
         ownerAccountId: sql`${accountId}`.as("owner_account_id"),
+        address: sql`null`.as("address"),
         name: sql`${workspace.name}`.as("name"),
         key: sql`${workspace.key}`.as("key"),
         color: sql`${workspace.color}`.as("color"),
@@ -116,6 +117,9 @@ async function createWorkspaceOnce(
         workspaceId: workspaces.id,
         accountId: sql`${accountId}`.as("account_id"),
         role: sql`'owner'`.as("role"),
+        verifiedAt: sql`null`.as("verified_at"),
+        verificationDeadline: sql`null`.as("verification_deadline"),
+        paused: sql`0`.as("paused"),
         joinedAt: sql`${now}`.as("joined_at"),
         invitedBy: sql`null`.as("invited_by"),
         via: sql`'created'`.as("via"),

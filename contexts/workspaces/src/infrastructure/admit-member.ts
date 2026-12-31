@@ -7,6 +7,7 @@ import {
 } from "../domain/account-notification-payload.ts";
 import { uuidv7 } from "../domain/uuidv7.ts";
 import { runAdmissionBatch } from "./admission-batch.ts";
+import { admissionProof, automaticJoin } from "./lark-admission.ts";
 import type { AdmitMemberInput, AdmitMemberResult } from "./member-admission-types.ts";
 import { checkCanJoinWorkspace } from "./member-quotas.ts";
 import {
@@ -98,6 +99,7 @@ export async function admitMember(
   const currentMembers = sql<number>`(select count(*) from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceId})`;
   const isMember = sql<boolean>`exists (select 1 from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceId} and ${workspaceMemberships.accountId} = ${accountId})`;
   const workspaceLive = sql<boolean>`exists (select 1 from ${workspaces} where ${workspaces.id} = ${workspaceId} and ${workspaces.deletedAt} is null)`;
+  const proof = role === "member" ? admissionProof(db, workspaceId, accountId) : undefined;
   const capacityOrMember = sql<boolean>`(${currentMembers} < ${MAX_MEMBERS_PER_WORKSPACE} or ${isMember})`;
 
   const eventId = uuidv7(now);
@@ -143,6 +145,7 @@ export async function admitMember(
           sql`${workspaceInvitations.expiresAt} > ${now}`,
           workspaceLive,
           capacityOrMember,
+          proof?.allowed,
           accountNotDeleting,
         ),
       )
@@ -163,6 +166,7 @@ export async function admitMember(
       isMember,
       workspaceLive,
       membershipGuard: claimed,
+      proof,
       claim: { statement: claimInvitation, raceReason: "invitation_race" },
       ...(invitationNotification && { notification: invitationNotification }),
     });
@@ -183,6 +187,7 @@ export async function admitMember(
           eq(workspaceAccessRequests.status, "pending"),
           workspaceLive,
           capacityOrMember,
+          proof?.allowed,
           accountNotDeleting,
         ),
       )
@@ -231,6 +236,7 @@ export async function admitMember(
       isMember,
       workspaceLive,
       membershipGuard: claimed,
+      proof,
       eventExtraWhere: and(claimed, eventNotYetRecorded),
       claim: { statement: claimRequest, raceReason: "access_request_race" },
       notification: approvalNotification,
@@ -249,7 +255,11 @@ export async function admitMember(
     currentMembers,
     isMember,
     workspaceLive,
-    membershipGuard: workspaceLive,
+    membershipGuard:
+      via === "lark"
+        ? sql`(${workspaceLive} and ${automaticJoin(workspaceId, accountId)})`
+        : workspaceLive,
+    proof,
     ...(invitationNotification && { notification: invitationNotification }),
   });
 }

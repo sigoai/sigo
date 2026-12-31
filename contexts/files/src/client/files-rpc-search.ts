@@ -7,26 +7,18 @@ import {
   type FilesSearchOptions,
   type FilesSearchReply,
 } from "./files-client-types.ts";
-import { mapProtoRpcError, mapProtoSearchEntry } from "./files-codec.ts";
+import { mapProtoSearchEntry } from "./files-codec.ts";
 import type { FilesRpcHost } from "./files-rpc-streams.ts";
 
 // Streaming `Search` RPC helper for `createFilesClient` (ADR-0038, SIGO-859).
 
-export async function searchFiles(
+export function searchFiles(
   host: FilesRpcHost,
   root: string,
   query: string,
   requestOptions?: FilesSearchOptions,
 ): Promise<FilesSearchReply> {
-  if (requestOptions?.signal?.aborted) {
-    throw new FilesClientError("cancelled", "Operation cancelled.");
-  }
-  const rpc = host.start();
-  const operationId = host.nextOperationId();
-  const signal = requestOptions?.signal;
-  const unbind = host.bindExplicitCancel(operationId, signal);
-
-  try {
+  return host.runOperation(requestOptions, async (rpc, operationId, signal) => {
     const stream = rpc.serverStream(
       FilesService.method.search,
       {
@@ -36,7 +28,7 @@ export async function searchFiles(
         hasLimit: requestOptions?.limit !== undefined,
         operationId,
       },
-      { priority: "bulk", ...(signal && { signal }) },
+      { priority: "bulk", signal },
     );
 
     let expectedSeq = 0;
@@ -97,10 +89,5 @@ export async function searchFiles(
       truncated,
       ...(indexTruncated && { indexTruncated: true }),
     };
-  } catch (error) {
-    host.notifyRevokedIfApplicable(error);
-    throw mapProtoRpcError(error, signal);
-  } finally {
-    unbind();
-  }
+  });
 }

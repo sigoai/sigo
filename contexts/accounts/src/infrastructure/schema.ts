@@ -24,14 +24,17 @@ import {
 // Table names follow domain terminology: better-auth's user is Account, session is AccountSession, and account is a third-party sign-in identity.
 // Column names are explicitly snake_case; isolatedDeclarations requires explicit type annotations on exports, so these aliases keep them concise.
 
-type Text<N extends string> = SQLiteTextBuilderInitial<
+export type Text<N extends string> = SQLiteTextBuilderInitial<
   N,
   [string, ...string[]],
   number | undefined
 >;
-type Id = IsPrimaryKey<NotNull<Text<"id">>>;
+export type Id = IsPrimaryKey<NotNull<Text<"id">>>;
 type Timestamp<N extends string> = SQLiteTimestampBuilderInitial<N>;
-type Table<N extends string, C extends Record<string, ColumnBuilderBase>> = SQLiteTableWithColumns<{
+export type Table<
+  N extends string,
+  C extends Record<string, ColumnBuilderBase>,
+> = SQLiteTableWithColumns<{
   name: N;
   schema: undefined;
   columns: BuildColumns<N, C, "sqlite">;

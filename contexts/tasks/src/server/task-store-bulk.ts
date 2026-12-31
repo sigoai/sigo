@@ -20,7 +20,7 @@ import { canBeTaskAssignee } from "../domain/permissions.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { readTaskFieldWrite } from "./task-status-writes.ts";
 import { handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
-import { applyTaskUpdate } from "./task-store-mutations.ts";
+import { createBatchUpdater } from "./task-store-mutations.ts";
 import { readStoredTask, parseAssignee, storeAssignee } from "./task-store-schema.ts";
 
 const inverseSchema = z.discriminatedUnion("kind", [
@@ -39,9 +39,10 @@ export function applyUndoableTaskBatch(
   }
   const inverse: TaskBulkUpdateResult["inverse"] = [];
   const statusMoves: TaskStatusMoveNotice[] = [];
+  const update = createBatchUpdater(ctx);
   const tasks = input.ids.map((id) => {
     const before = readStoredTask(ctx.tx, id);
-    const after = applyTaskUpdate(ctx, { id, ...parsed.data }, { statusMoves });
+    const after = update({ id, ...parsed.data }, { statusMoves });
     if (!before) return after;
     const patch = {
       ...(before.status_id !== after.statusId && { statusId: before.status_id }),
@@ -212,9 +213,8 @@ export function handleUndoTaskBulk(
     tasks = undoBatchDeletion(ctx, inverse.roots, operationId);
   } else {
     for (const task of inverse.tasks) assertStillOwned(ctx, task, operationId);
-    tasks = inverse.tasks.map(({ id, patch }) =>
-      applyTaskUpdate(ctx, { id, ...patch }, { statusMoves }),
-    );
+    const update = createBatchUpdater(ctx);
+    tasks = inverse.tasks.map(({ id, patch }) => update({ id, ...patch }, { statusMoves }));
   }
   ctx.tx.run("UPDATE task_bulk_operations SET undone = 1 WHERE id = ?", operationId);
   return { tasks, ...(statusMoves.length && { statusMoves }) };

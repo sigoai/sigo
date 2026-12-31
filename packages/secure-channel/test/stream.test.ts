@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 
+import { deferred } from "../src/bytes.ts";
 import {
   acceptResponder,
   createMemoryCarrierPair,
@@ -44,6 +45,40 @@ test("an open stream preserves message boundaries through directional key rotati
   sent.close();
   expect((await messages.next()).done).toBe(true);
   initiator.close();
+});
+
+test("a blocked carrier forgets canceled openings before the next stream", async () => {
+  const [client, host] = createMemoryCarrierPair();
+  const gate = deferred<void>();
+  let writableCalls = 0;
+  const [initiator, responder] = await Promise.all([
+    openLocalSession(
+      {
+        ...client,
+        async writable() {
+          writableCalls++;
+          await gate.promise;
+          await client.writable();
+        },
+      },
+      "initiator",
+    ),
+    openLocalSession(host, "responder"),
+  ]);
+  try {
+    for (let index = 0; index < 256; index++) {
+      initiator.openStream({ priority: "bulk" }).reset();
+    }
+    const received = nextStream(responder);
+    initiator.openStream({ priority: "metadata" });
+    gate.resolve(undefined);
+    expect((await received).options.priority).toBe("metadata");
+    expect(writableCalls).toBe(1);
+  } finally {
+    gate.resolve(undefined);
+    initiator.close();
+    responder.close();
+  }
 });
 
 test("bulk and background terminal output yield to interactive input and metadata", async () => {

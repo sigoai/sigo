@@ -77,6 +77,19 @@ beforeAll(() => {
   digest = JSON.parse(pack.stdout).digest;
 });
 
+it("packages just the Web Worker for a client release", () => {
+  const web = join(artifactDirectory, "web.tar.gz");
+  const packed = spawnSync(
+    process.execPath,
+    [CLI, "pack-artifact", "--workspace", artifactDirectory, "--archive", web, "--sha", NEW_SHA],
+    { env: { ...process.env, ...github, WEB_ONLY: "true" }, encoding: "utf8" },
+  );
+  expect(packed.status).toBe(0);
+  const entries = spawnSync("tar", ["-tzf", web], { encoding: "utf8" }).stdout;
+  expect(entries).toContain("apps/web/dist/version.json");
+  expect(entries).not.toMatch(/apps\/(server|relay)/u);
+});
+
 it("preserves the Browser Run binding only in staged and production API configs", () => {
   for (const target of ["server", "web", "relay"]) {
     const extracted = spawnSync("tar", ["-xOzf", artifact, `apps/${target}/wrangler.json`], {
@@ -179,6 +192,7 @@ function deployArtifact(
     sha?: string;
     buildAttempt?: string;
     attempt?: string;
+    event?: string;
   } = {},
 ) {
   const args = [
@@ -198,7 +212,10 @@ function deployArtifact(
     ...(options.authorization ? ["--authorization", options.authorization] : []),
     ...(options.staged ? ["--staged", options.staged] : []),
   ];
-  return runIn(environment, args, options.attempt ? { GITHUB_RUN_ATTEMPT: options.attempt } : {});
+  return runIn(environment, args, {
+    ...(options.attempt ? { GITHUB_RUN_ATTEMPT: options.attempt } : {}),
+    ...(options.event ? { GITHUB_EVENT_NAME: options.event } : {}),
+  });
 }
 
 function stage(authorization = authorizeArtifact()) {
@@ -792,29 +809,68 @@ it("blocks a Service promotion before D1 migration when independent coverage is 
   expect(readEvents()).not.toContain("migrations production");
 });
 
-it("blocks production before any mutation when independent recovery drills are missing", () => {
+it("allows the release that introduces backups only while no Workspace exists", () => {
+  writeFileSync(join(directory, "unfenced-old-server"), "");
+  writeFileSync(join(directory, "missing-coverage"), "");
+  const authorization = authorizeArtifact();
+  const existing = deployArtifact("staging", { authorization });
+  expect(existing.status).toBe(1);
+  expect(existing.stderr).toContain("Workspace backup");
+  writeFileSync(join(directory, "registry-unavailable"), "");
+  const unknown = deployArtifact("staging", { authorization });
+  expect(unknown.status).toBe(1);
+  expect(unknown.stderr).toContain("Counting staging Workspaces failed");
+  expect(readEvents()).not.toMatch(/(?:migrations|deploy) staging/u);
+  rmSync(join(directory, "registry-unavailable"));
+  writeFileSync(join(directory, "no-workspaces"), "");
+  const options = stage(authorization);
+  expect(options.staging.stdout).toContain("staging has no Workspace to protect");
+  const production = deployArtifact("production", options);
+  expect(production.status).toBe(0);
+  expect(readEvents()).toContain("migrations production");
+});
+
+it("requires coverage again once the live API has Workspace isolation, even without Workspaces", () => {
+  writeFileSync(join(directory, "no-workspaces"), "");
+  writeFileSync(join(directory, "missing-coverage"), "");
+  const deploy = deployArtifact("staging", { authorization: authorizeArtifact() });
+  expect(deploy.status).toBe(1);
+  expect(deploy.stderr).toContain("Workspace backup");
+  expect(readEvents()).not.toMatch(/(?:migrations|deploy) staging/u);
+});
+
+it.each([
+  ["missing-drills", "Workspace recovery drill unavailable"],
+  ["new-capacity", "capacity"],
+  ["missing-archive", "Workspace recovery drill"],
+])("warns about unverified recovery drills without blocking the release (%s)", (state, message) => {
+  writeFileSync(join(directory, state), "");
   const options = stage();
+  expect(options.staging.stdout).toContain("WARNING: Workspace recovery is unverified in staging");
+  expect(options.staging.stdout).toContain(message);
+  const production = deployArtifact("production", options);
+  expect(production.status).toBe(0);
+  expect(production.stdout).toContain("WARNING: Workspace recovery is unverified in production");
+});
+
+it("limits a drill exception to the approved manual release and still requires coverage", () => {
   writeFileSync(join(directory, "missing-drills"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
-});
-
-it("rejects a capacity run measured against a lower limit than the approved deployment", () => {
-  const options = stage();
-  writeFileSync(join(directory, "new-capacity"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("capacity");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
-});
-
-it("rejects a missing independent archive before promotion", () => {
-  const options = stage();
-  writeFileSync(join(directory, "missing-archive"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
+  const authorization = JSON.parse(authorizeArtifact());
+  authorization.plan.skipWorkspaceDrillsFor = NEW_SHA;
+  const options = { authorization: JSON.stringify(authorization), event: "workflow_dispatch" };
+  expect(deployArtifact("staging", { ...options, event: "push" }).status).toBe(1);
+  authorization.plan.skipWorkspaceDrillsFor = OLD_SHA;
+  expect(
+    deployArtifact("staging", { ...options, authorization: JSON.stringify(authorization) }).status,
+  ).toBe(1);
+  const staging = deployArtifact("staging", options);
+  expect(staging.status).toBe(0);
+  expect(staging.stdout).toContain("Workspace recovery drills skipped");
+  writeFileSync(join(directory, "stale-coverage"), "");
+  const production = deployArtifact("production", {
+    ...options,
+    staged: staging.stdout.trim().split("\n").at(-1) ?? "",
+  });
+  expect(production.stderr).toContain("Workspace backup");
+  expect(readEvents()).not.toContain("migrations production");
 });

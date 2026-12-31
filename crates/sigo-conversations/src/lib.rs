@@ -42,6 +42,8 @@ mod words;
 mod worker;
 
 pub use adapter::{AdapterPaths, TerminalFacts, agent_name};
+pub use agy::agy_first_prompt;
+pub use agy::resolve::resolve_agy_home;
 pub use attempt_rpc::AttemptTerminals;
 pub use chats::Chats;
 pub use claude::claude_first_prompt;

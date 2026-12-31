@@ -124,6 +124,7 @@ export async function listPendingAccessRequestsForInbox(
       and(
         eq(workspaceMemberships.workspaceId, workspaces.id),
         eq(workspaceMemberships.accountId, accountId),
+        eq(workspaceMemberships.paused, 0),
       ),
     )
     .where(
@@ -175,7 +176,7 @@ export async function listPendingTransfersForInbox(
   accountId: string,
 ): Promise<WorkspaceInboxOwnershipTransferItem[]> {
   const fromStillOwner = sql<boolean>`exists (select 1 from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceOwnershipTransfers.workspaceId} and ${workspaceMemberships.accountId} = ${workspaceOwnershipTransfers.fromAccountId} and ${workspaceMemberships.role} = 'owner')`;
-  const toStillMember = sql<boolean>`exists (select 1 from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceOwnershipTransfers.workspaceId} and ${workspaceMemberships.accountId} = ${accountId} and ${workspaceMemberships.role} = 'member')`;
+  const toStillMember = sql<boolean>`exists (select 1 from ${workspaceMemberships} where ${workspaceMemberships.workspaceId} = ${workspaceOwnershipTransfers.workspaceId} and ${workspaceMemberships.accountId} = ${accountId} and ${workspaceMemberships.role} = 'member' and ${workspaceMemberships.paused} = 0)`;
 
   const rows = await db
     .select({

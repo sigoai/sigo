@@ -16,7 +16,7 @@ import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import type { Database } from "./database.ts";
 import type { RelayControlPort } from "./relay-control.ts";
 
-// Shared plumbing for the Cloud and zero-wake Bot snapshot API handlers: bounded body reads, CORS, signed
+// Shared plumbing for the Cloud and zero-wake Bot snapshot API handlers: CORS, signed
 // Environment verification, and the active-link predicates that fence stale uploads.
 
 export const MAX_CONTROL_BODY = 16_384;
@@ -39,39 +39,6 @@ export function jsonResponse(
     status,
     headers: { ...headers, "Cache-Control": "no-store" },
   });
-}
-
-export async function readBoundedText(
-  request: Request,
-  maxBytes: number,
-): Promise<string | undefined> {
-  const declared = Number(request.headers.get("Content-Length") ?? 0);
-  if (Number.isFinite(declared) && declared > maxBytes) return;
-  if (!request.body) return "";
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(combined);
 }
 
 export async function verifySignedEnvironment(

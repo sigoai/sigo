@@ -6,14 +6,14 @@ test("Bots that cannot be read say so in their place, and Try again asks again",
   const app = await open("./DeskSidebar.unavailable.fixture.tsx", SIDEBAR);
 
   expect(app.texts()).toContain("Bots unavailable");
-  // An empty list would claim that there are no Bots yet.
-  expect(app.texts()).not.toContain("They work while you are away.");
+  // The place of the first Bot would claim that there are none yet.
+  expect(app.texts()).not.toContain("New Bot");
   await app.press("id:sidebar-bots-unavailable-action");
   expect(app.texts()).toContain("retry Bots");
 
   await app.press("id:works");
   expect(app.texts()).not.toContain("Bots unavailable");
-  expect(app.texts()).toContain("They work while you are away.");
+  expect(app.texts()).toContain("New Bot");
 });
 
 test("Migration drift leads to Settings of this computer, where its command can be copied", async () => {

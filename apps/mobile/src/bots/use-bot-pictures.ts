@@ -13,7 +13,7 @@ import { useEffect, type ReactNode } from "react";
 import { AppState } from "react-native";
 
 import { useMessagePictures } from "../message-pictures.tsx";
-import type { TrayPicture } from "../picture-sources.ts";
+import type { PictureWay, TrayPicture } from "../picture-sources.ts";
 import { botPictureTrays, type BotPicturePlace } from "./bot-picture-trays.ts";
 
 const LIMITS = {
@@ -30,7 +30,7 @@ export interface BotPictures {
   readonly waiting: boolean;
   /** What is true of all of them. */
   readonly problem: string;
-  readonly add: () => void;
+  readonly add: (way?: PictureWay) => void;
   readonly remove: (id: string) => void;
   readonly retry: (id: string) => void;
   /**

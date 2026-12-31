@@ -2423,6 +2423,15 @@
           "what": "After a sign-out that could not reach every Computer, one native alert names those Computers",
           "reason": "ADR-0098: the stale device stays in their device lists until the user removes it, and sign-out can start outside Settings",
           "ticket": "SIGO-1272"
+        },
+        {
+          "state": {
+            "platform": "desktop",
+            "account": "signedIn"
+          },
+          "what": "Account includes a Sign-in methods row.",
+          "reason": "Desktop opens sign-in settings in the system browser.",
+          "ticket": "SIGO-1565"
         }
       ]
     },
@@ -2438,7 +2447,18 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountSettingsPage"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAccount.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "account": "signedIn"
+          },
+          "what": "Account includes a Sign-in methods row.",
+          "reason": "Desktop opens sign-in settings in the system browser.",
+          "ticket": "SIGO-1565"
+        }
+      ]
     },
     {
       "board": "DeskAccount",
@@ -3167,7 +3187,7 @@
     {
       "board": "IOSInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|updating|updatingLong|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "ios",
@@ -4188,7 +4208,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "ios",
-        "state": "settings|settingsModel"
+        "state": "settings|settingsModel|settingsEffort"
       },
       "platform": "ios",
       "target": {
@@ -4278,7 +4298,7 @@
       "board": "IOSChat",
       "state": {
         "platform": "android",
-        "state": "many|several|longList|permission|panel|page|signIn|unsent|stopFailed|settings|settingsModel|password"
+        "state": "many|several|longList|permission|panel|page|signIn|unsent|stopFailed|settings|settingsModel|settingsEffort|password"
       },
       "platform": "android",
       "target": {
@@ -4450,7 +4470,7 @@
       "board": "IOSCompose",
       "state": {
         "platform": "ios",
-        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
+        "state": "empty|written|agents|models|effort|loadingModels|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
       "platform": "ios",
       "target": {
@@ -4461,10 +4481,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "agents|spaces"
+            "state": "agents|models|effort|loadingModels|spaces"
           },
-          "what": "The list of agents or Spaces takes the place of the message inside the sheet, with Back over it",
-          "reason": "A menu of the system closes the keyboard, and a second sheet would cover the message."
+          "what": "The agent/model/effort picker or Space list takes the place of the message inside the sheet, with Done over the agent picker",
+          "reason": "A floating popover over the sheet is clipped by the native sheet bounds, and a second sheet would cover the message."
         }
       ]
     },
@@ -4472,7 +4492,7 @@
       "board": "IOSCompose",
       "state": {
         "platform": "android",
-        "state": "empty|written|agents|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
+        "state": "empty|written|agents|models|effort|loadingModels|spaces|noAgent|dictating|starting|offline|noConnection|notSent"
       },
       "platform": "android",
       "target": {
@@ -4483,10 +4503,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "agents|spaces"
+            "state": "agents|models|effort|loadingModels|spaces"
           },
-          "what": "The list of agents or Spaces takes the place of the message inside the sheet, with Back over it",
-          "reason": "A menu of the system closes the keyboard, and a second sheet would cover the message."
+          "what": "The agent/model/effort picker or Space list takes the place of the message inside the sheet, with Done over the agent picker",
+          "reason": "A floating popover over the sheet is clipped by the native sheet bounds, and a second sheet would cover the message."
         }
       ]
     },
@@ -4896,7 +4916,7 @@
     {
       "board": "AndroidInbox",
       "state": {
-        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|updating|updatingLong|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top"
       },
       "platform": "android",
@@ -7254,24 +7274,14 @@
       "board": "DeskBotNew",
       "state": {
         "platform": "desktop",
-        "state": "models|noModel"
+        "state": "models|noModel|thinking|chosen|key"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRow"
+        "component": "apps/web/src/features/bots/new-bot-model-row.tsx#NewBotModelRows"
       },
       "fixture": "e2e:tooling/tests/bot-model-fix.spec.ts#a Bot without a ready model shows its fix instead of sending, and New Bot picks a ready coding plan",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "models"
-          },
-          "what": "The choice opens as an inline row of the three coding plans with their readiness; the board draws one menu.",
-          "reason": "The inline choice reuses the dialog's existing chip row.",
-          "ticket": "SIGO-638"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskBotNew",
@@ -7433,6 +7443,57 @@
       ]
     },
     {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "ios",
+        "state": "deleting|deleted"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:BotsList"
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "state": "deleting|deleted"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "status": "implemented",
+      "fixture": "mobile-gallery:BotsList"
+    },
+    {
+      "board": "IOSBotNew",
+      "state": {
+        "platform": "ios",
+        "state": "ready|looking|unread|places|providers|models|thinking|chosen|key|cloud|noModel"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/new-bot-form.tsx#NewBotForm"
+      },
+      "fixture": "mobile-gallery:NewBotForm",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotNew",
+      "state": {
+        "platform": "android",
+        "state": "ready|looking|unread|places|providers|models|thinking|chosen|key|cloud|noModel"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/new-bot-form.tsx#NewBotForm"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "IOSTasks",
       "state": {
         "platform": "ios"
@@ -7531,7 +7592,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "model|modelProblem"
+        "state": "model|modelPlan|modelSaving|modelLoading|modelProblem"
       },
       "platform": "ios",
       "target": {
@@ -14957,7 +15018,17 @@
         "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ended"
+          },
+          "what": "An ended invitation or disabled Invite link offers Continue with Lark when verification is required to request access.",
+          "reason": "The recipient can verify by token and request access without learning the Workspace ID.",
+          "ticket": "SIGO-1564"
+        }
+      ]
     },
     {
       "board": "WebWorkspaceJoin",
@@ -14981,7 +15052,17 @@
         "component": "apps/web/src/features/workspaces/workspace-join-page.tsx#WorkspaceJoinPage"
       },
       "fixture": "e2e:tooling/tests/workspaces.spec.ts#Owner invites by email, invitee previews and joins via /join, and both see each other in Members",
-      "status": "implemented"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "ended"
+          },
+          "what": "An ended invitation or disabled Invite link offers Continue with Lark when verification is required to request access.",
+          "reason": "The recipient can verify by token and request access without learning the Workspace ID.",
+          "ticket": "SIGO-1564"
+        }
+      ]
     },
     {
       "board": "WebWorkspaceJoin",
@@ -18597,7 +18678,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "model|modelProblem"
+        "state": "model|modelPlan|modelSaving|modelLoading|modelProblem"
       },
       "platform": "android",
       "target": {
@@ -18941,7 +19022,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "ios",
-        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|offline|spaceOffline|noConnection|updating|updatingLong|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "ios",
@@ -18978,7 +19059,7 @@
       "board": "PhoneTerminals",
       "state": {
         "platform": "android",
-        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
+        "state": "open|idleOpen|calm|people|mentions|space|spaceMenu|spaceEmpty|outside|offline|spaceOffline|noConnection|updating|updatingLong|loading|waitingLong|empty|menu|swiped|answered|invitation|accessRequest|explainerRequest|askNotify|long",
         "scroll": "top|scrolled"
       },
       "platform": "android",
@@ -19990,6 +20071,625 @@
           },
           "what": "The menu is a sheet with the three choices, without icons",
           "reason": "Every menu of a bar is a ChoiceSheet on Android"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "desktop",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "desktop",
+      "fixture": "manual:verify-desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+          },
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "web",
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#An Owner connects a Lark app after confirming the company",
+      "exceptions": [
+        {
+          "state": {
+            "state": "company"
+          },
+          "what": "When Lark only supplies the tenant key, the Owner enters the company name shown on Lark's consent page",
+          "reason": "The company name is a display label. The tenant key stays authoritative without requesting additional permissions.",
+          "ticket": "SIGO-1559"
+        },
+        {
+          "state": {
+            "state": "connected|saved"
+          },
+          "what": "The connected group includes address editing and verification alongside the company and app details",
+          "reason": "Automatic joining and app changes have their own delivery tickets.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": {
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+          },
+          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
+          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
+          "ticket": "SIGO-1559"
+        }
+      ]
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "desktop",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountSettingsPage"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+          },
+          "what": "Sign-in methods opens in the system browser.",
+          "reason": "The Service requires a fresh browser session to change sign-in methods.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskSignInMethods",
+      "state": {
+        "platform": "web",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/settings/sign-in-methods.tsx#SignInMethods"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/sign-in-methods.spec.ts#A Lark user can skip the suggestion, add GitHub and remove it in Settings",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "state": "suggest"
+          },
+          "what": "The first suggestion opens over the current page with a Skip action.",
+          "reason": "People can finish joining their Workspace without adding another sign-in method.",
+          "ticket": "SIGO-1561"
+        },
+        {
+          "state": {
+            "platform": "web",
+            "state": "browser|conflict"
+          },
+          "what": "Provider sign-in uses the current tab. A conflict asks the person to choose another identity.",
+          "reason": "The browser returns to Settings without changing the current Account.",
+          "ticket": "SIGO-1561"
+        }
+      ]
+    },
+    {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with I already use Sigo",
+      "exceptions": [
+        {
+          "state": {
+            "state": "link|cancelled|failed|expired"
+          },
+          "what": "Reusable Invite links show Sign in to continue without an inviter name",
+          "reason": "The public Invite link preview does not identify an inviter",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": {
+            "state": "link|cancelled|failed|expired|mismatch|choice|existing|conflict"
+          },
+          "what": "The heading uses the shared Web sign-in brand mark",
+          "reason": "The account pages share the Sigo mark used on WebPair",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": {
+            "state": "login"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": {
+            "state": "address|remembered|checking|unknown|unavailable|limited|offline"
+          },
+          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
+          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": {
+            "state": "desktop|approve|cli"
+          },
+          "what": "Desktop and CLI use the shared sign-in card and an explicit Continue as confirmation.",
+          "reason": "The browser identifies the Account before it authorizes the requesting client.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-login.tsx#WorkspaceLarkLogin"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark.spec.ts#A colleague signs in from an Invite link with Create account",
+      "exceptions": [
+        {
+          "state": {
+            "state": "link|cancelled|failed|expired"
+          },
+          "what": "Reusable Invite links show Sign in to continue without an inviter name",
+          "reason": "The public Invite link preview does not identify an inviter",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": {
+            "state": "link|cancelled|failed|expired|mismatch|choice|existing|conflict"
+          },
+          "what": "The heading uses the shared Web sign-in brand mark",
+          "reason": "The account pages share the Sigo mark used on WebPair",
+          "ticket": "SIGO-1560"
+        },
+        {
+          "state": {
+            "state": "login"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together.",
+          "ticket": "SIGO-1563"
+        },
+        {
+          "state": {
+            "state": "address|remembered|checking|unknown|unavailable|limited|offline"
+          },
+          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
+          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "ticket": "SIGO-1563"
+        }
+      ]
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "ios",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkLogin",
+      "state": {
+        "platform": "android",
+        "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "ios",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSSignInMethods",
+      "state": {
+        "platform": "android",
+        "state": "list|suggest|last|add|browser|added|remove|impact|removed|conflict|failed|offline|changed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-verification.tsx#VerificationNotice"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop",
+            "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+          },
+          "what": "Desktop opens verification in the system browser and refreshes the Workspace when access resumes.",
+          "reason": "Desktop keeps its session separate from browser sign-in.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "removalNotice|removed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkAccess",
+      "state": {
+        "platform": "web",
+        "state": "removalNotice|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "ios",
+        "state": "removalNotice|removed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "reminder|deadline|paused|checking|slow|cancelled|failed|offline|restored"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "invitation|link|guest|ask|verified|requesting|requested|requestFailed|automatic|joining|joined|expired|wrongCompany"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSLarkAccess",
+      "state": {
+        "platform": "android",
+        "state": "removalNotice|removed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "review|allVerified|many|enabling|enabled|offline|stale|failed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "automatic|automaticOn"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "desktop",
+        "state": "off|replaced|scheduled|removed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "review|allVerified|many|enabling|enabled|offline|stale|failed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "automatic|automaticOn"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkVerification",
+      "state": {
+        "platform": "web",
+        "state": "off|replaced|scheduled|removed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkMembers",
+      "state": {
+        "platform": "desktop",
+        "state": "owner|member|paused|actions|reassign|assigned|remove|removed|restored|promote|transfer|approved"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkMembers",
+      "state": {
+        "platform": "web",
+        "state": "owner|member|paused|actions|reassign|assigned|remove|removed|restored|promote|transfer|approved"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "turnOff|turnedOff"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "turnOff|turnedOff"
+          },
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+          },
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "desktop",
+        "state": "remove|noneAtRisk|scheduled|removed|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "remove|noneAtRisk|scheduled|removed|failed"
+          },
+          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
+          "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "turnOff|turnedOff"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "state": "turnOff|turnedOff"
+          },
+          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
+          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
+          "ticket": "SIGO-1567"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "state": "replace|testing|wrongCompany|replaceFailed|confirm|replaced"
+          },
+          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
+          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
+          "ticket": "SIGO-1567"
+        },
+        {
+          "state": {
+            "state": "confirm"
+          },
+          "what": "The replacement confirmation describes the seven-day period starting at confirmation.",
+          "reason": "The Service sets the exact deadline when it saves the new app.",
+          "ticket": "SIGO-1567"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkChanges",
+      "state": {
+        "platform": "web",
+        "state": "remove|noneAtRisk|scheduled|removed|failed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "state": "remove|noneAtRisk|scheduled|removed|failed"
+          },
+          "what": "The shared Workspace settings dialog shows the outcome inline. Scheduled removal includes Cancel removal.",
+          "reason": "The Owner can review current settings and reverse the scheduled change in place.",
+          "ticket": "SIGO-1567"
         }
       ]
     }

@@ -621,14 +621,20 @@ impl TerminalPane {
         if tx.is_closed() {
             return false;
         }
+        let mut accepted = true;
         for action in actions {
+            if matches!(action, TerminalAction::InputRefused) {
+                self.input_refused.store(true, Ordering::Release);
+                accepted = false;
+                continue;
+            }
             if let Some(record) = self.upstream_record(core, action)
                 && tx.send(record).is_err()
             {
                 return false;
             }
         }
-        true
+        accepted
     }
 
     /// The record for one action, or `None` for an outcome that only this client shows.
@@ -693,11 +699,7 @@ impl TerminalPane {
                 data,
             },
             // `send_waiting_uploads_locked` adds the bytes.
-            TerminalAction::SendImageChunk { .. } => return None,
-            TerminalAction::InputRefused => {
-                self.input_refused.store(true, Ordering::Release);
-                return None;
-            }
+            TerminalAction::SendImageChunk { .. } | TerminalAction::InputRefused => return None,
             TerminalAction::SendUnmount => UpstreamRecord::Unmount {
                 mount_id: self.mount_id,
             },

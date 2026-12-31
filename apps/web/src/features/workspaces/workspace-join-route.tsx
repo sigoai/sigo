@@ -28,9 +28,11 @@ import {
   useBrowserAccountSession,
 } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
+import { availableLark, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
+import { SignInSuggestion } from "../settings/sign-in-methods.tsx";
 import {
   isJoinTokenDead,
   joinProviders,
@@ -47,6 +49,8 @@ import {
   WorkspaceJoinPreviewError,
 } from "./workspace-join-chrome.tsx";
 import { WorkspaceJoinView } from "./workspace-join-view.tsx";
+import { WorkspaceLarkLogin } from "./workspace-lark-login.tsx";
+import { useLarkVerification } from "./workspace-lark-verification.tsx";
 
 const route = getRouteApi("/join/$token");
 
@@ -58,7 +62,14 @@ export function WorkspaceJoinPage() {
 
   if (!service) return <MissingService />;
   return (
-    <WorkspaceJoinWithService key={`${service.origin}:${token}`} service={service} token={token} />
+    <>
+      <SignInSuggestion service={service} />
+      <WorkspaceJoinWithService
+        key={`${service.origin}:${token}`}
+        service={service}
+        token={token}
+      />
+    </>
   );
 }
 
@@ -105,6 +116,8 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     refetchOnWindowFocus: "always",
     retry: false,
   });
+  const preview = isLink ? linkPreview.data : invitationPreview.data;
+  const workspaceId = preview && "workspace" in preview ? preview.workspace.id : "";
   const accept = useAcceptInvitation(api);
   const joinLink = useJoinByInviteLink(api);
   const decline = useDeclineInvitation(api);
@@ -117,6 +130,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     linkPreview.data?.status,
     invitationPreview.data?.status,
   );
+  const verification = useLarkVerification(workspaceId, service, isDeadToken ? token : undefined);
   const isSignedInViewer = Boolean(
     isLink ? linkPreview.data?.viewer : invitationPreview.data?.viewer,
   );
@@ -138,10 +152,24 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     ? linkPreview.data?.status === "active" && !linkPreview.data.viewer
     : invitationPreview.data?.status === "pending" && !invitationPreview.data.viewer;
 
+  const path = location.pathname + location.searchStr;
+  const [otherWays, setOtherWays] = useState(false);
+  const result = larkResult(service, path);
+  const verify =
+    workspaceErrorCode(
+      isDeadToken ? createAccessRequest.error : (accept.error ?? joinLink.error),
+    ) === WORKSPACE_ERROR_CODES.larkVerificationRequired ||
+    !!(result && result.lark !== "verified");
+  const lark = useQuery({
+    queryKey: ["lark-login", service.origin, token],
+    queryFn: () => availableLark(service, token),
+    enabled: signedOutPreview,
+    retry: false,
+  });
   const metadata = useQuery({
     queryKey: ["service-metadata", service.origin],
     queryFn: ({ signal }) => probeService(service, signal),
-    enabled: signedOutPreview,
+    enabled: signedOutPreview || result?.lark === "choice",
     retry: false,
   });
 
@@ -209,6 +237,20 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
 
   const providers = joinProviders(metadata.data);
 
+  if (!otherWays && !isSignedInViewer && (result || (state.kind === "signedOut" && lark.data))) {
+    return (
+      <WorkspaceLarkLogin
+        service={service}
+        token={token}
+        path={path}
+        state={state}
+        providers={providers}
+        result={result}
+        onBack={() => setOtherWays(true)}
+      />
+    );
+  }
+
   return (
     <WorkspaceJoinView
       state={state}
@@ -216,6 +258,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       providers={providers}
       providersPending={metadata.isPending}
       actionPending={
+        verification.action.isPending ||
         accept.isPending ||
         joinLink.isPending ||
         decline.isPending ||
@@ -223,7 +266,24 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
         withdrawAccessRequest.isPending ||
         switchAccount.isPending
       }
-      actionError={actionError}
+      actionError={
+        verification.action.isError
+          ? "Could not verify with Lark. Try again or ask the Owner to check the app."
+          : verification.conflict
+            ? "This Lark account belongs to " +
+              verification.conflict.name +
+              ". Switch to that account to use it."
+            : actionError
+      }
+      {...(verify &&
+        isSignedInViewer &&
+        (isDeadToken || workspaceId) && {
+          verification: verification.conflict
+            ? "Switch account"
+            : verification.choice
+              ? "Link Lark and verify"
+              : "Continue with Lark",
+        })}
       {...(accessRequestPendingId !== undefined && { accessRequestPendingId })}
       onRequestAccess={() => {
         setActionError(undefined);
@@ -231,6 +291,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
           const returnPath = `${location.pathname}${location.searchStr}`;
           saveReturnPath(service, returnPath);
           void navigate({ to: "/login", search: { redirect: returnPath } });
+          return;
+        }
+        if (verify) {
+          verification.action.mutate();
           return;
         }
         createAccessRequest.mutate(
@@ -241,6 +305,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
             },
             onError: (error) => {
               const code = workspaceErrorCode(error);
+              if (code === WORKSPACE_ERROR_CODES.larkVerificationRequired) {
+                setActionError("Verify your company in Lark to request access.");
+                return;
+              }
               if (code === WORKSPACE_ERROR_CODES.alreadyMember) {
                 void refetchPreview();
                 return;
@@ -277,6 +345,10 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       }}
       onJoin={() => {
         setActionError(undefined);
+        if (verify && isSignedInViewer && workspaceId) {
+          verification.action.mutate();
+          return;
+        }
         const onError = (error: unknown) => {
           if (workspaceErrorCode(error) === WORKSPACE_ERROR_CODES.joinLimitReached) {
             setJoinLimitHit(true);

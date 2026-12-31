@@ -363,7 +363,7 @@ describe("The Model page (ADR-0070, decision 0137)", () => {
     expect(screen.getByText("Coding plan · Ready")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Model: Default" })).toBeTruthy();
     expect(screen.getAllByText("Whatever Codex is set to")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Thinking: medium" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Thinking: Medium" })).toBeTruthy();
     expect(screen.getByText("Balanced speed and care")).toBeTruthy();
 
     openMenu(/^Thinking/);

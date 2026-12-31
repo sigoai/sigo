@@ -176,13 +176,16 @@ vi.mock("./ui/index.ts", async () => ({
   Button: "Button",
   Callout: "Callout",
   Card: "Card",
+  ChatSettingsSheet: "ChatSettingsSheet",
   EmptyState: "EmptyState",
   FormScrollView: "FormScrollView",
   GlassIconButton: "GlassIconButton",
   Icon: "Icon",
   IconButton: "IconButton",
   Menu: "Menu",
+  Sheet: "Sheet",
   supportsLiquidGlass: () => false,
+  useSheet: () => ({ present: vi.fn(), dismiss: vi.fn(), cancel: vi.fn() }),
 }));
 
 vi.mock("./account/pair-screen.tsx", () => ({

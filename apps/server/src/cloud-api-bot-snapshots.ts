@@ -29,11 +29,11 @@ import {
   jsonResponse,
   MAX_PRESENCE_BODY,
   MAX_READ_SNAPSHOT_BODY,
-  readBoundedText,
   refuseUntrustedDevice,
   verifySignedEnvironment,
   type CloudApiDeps,
 } from "./cloud-api-support.ts";
+import { readBoundedText } from "./request-body.ts";
 
 // Zero-wake Bot projections: Host-daemon signed ciphertext uploads and Account-scoped reads that never
 // touch `CloudEnvironmentDO`, so hibernated or quota-locked environments still serve snapshots.

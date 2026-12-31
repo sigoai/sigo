@@ -17,7 +17,7 @@ What holds **now** for every word, number and state mark on every platform. The 
 | Error            | The word itself in `danger`                          | `Error`     |
 | Offline          | None; the row turns `fg-subtle`                      | `Offline`   |
 
-In a conversation, what runs now has no mark: it is the step in words with a light that goes through them, then the time. No spinner, and never the logo ([0199](../decisions/0199-one-card-at-the-bottom-of-a-chat.md)).
+In a conversation, what runs now has no mark: it is the step in words with a light that goes through them, then the time. No spinner, and never the logo ([0199](../decisions/0199-one-card-at-the-bottom-of-a-chat.md)). Only the list above the field has marks, for the plan and for work in the background: a filled circle with a check is done, a ring that turns is in progress, an empty ring waits ([0251](../decisions/0251-the-plan-is-a-checklist-of-circles.md)).
 
 A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
 

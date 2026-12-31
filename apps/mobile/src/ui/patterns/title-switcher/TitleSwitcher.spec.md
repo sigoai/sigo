@@ -19,6 +19,7 @@ The one line of text in the bar of a first page of the phone: what the page show
 ## States
 
 - `waits`: a 9 px red dot after the chevron on a wide screen, when something that is not on the page needs the person.
+- `updating`: a small spinner and `Updating…` in `label` after everything else, while the page shows what was there last ([design decision 0252](../../../../../../docs/design/decisions/0252-terminals-says-when-it-updates.md)). The name gives way first.
 - Pressed: 60%.
 - A long name is cut at the end, 120 px before the other side of its column, so the buttons there keep their place.
 
@@ -29,10 +30,12 @@ The one line of text in the bar of a first page of the phone: what the page show
 | `place.name`  | `title`              |                                           |
 | `place.label` | `accessibilityLabel` | Says what it shows and that it can change |
 | `place.waits` | `waits`              |                                           |
+| `updating`    | `updating`           |                                           |
 
 ## Tokens
 
 - `fg`: the name and the chevron
+- `fg-muted`: `Updating…` and its spinner
 - `status-attention`: the dot
 
 ## Accessibility

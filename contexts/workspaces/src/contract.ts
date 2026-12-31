@@ -8,6 +8,7 @@
 // bindings (api-contract.ts, api-routes.ts).
 
 export * from "./contract/access-requests.ts";
+export * from "./contract/workspace-address.ts";
 export * from "./contract/api-contract.ts";
 export * from "./contract/api-routes.ts";
 export { WORKSPACE_ERROR_CODES, type WorkspaceErrorMap } from "./contract/errors.ts";
@@ -154,3 +155,7 @@ export type {
 } from "./contract/sync-contract-part.ts";
 export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
 export * from "./contract/recovery.ts";
+
+export * from "./contract/lark-changes.ts";
+export * from "./contract/lark-access.ts";
+export type { LarkReview, LarkSettings } from "./contract/lark-api.ts";

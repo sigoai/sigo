@@ -1,10 +1,10 @@
-import type { AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { Alert, AlertDescription, Button, Skeleton } from "../../ui/index.ts";
+import { WorkspaceLarkLogin } from "../workspaces/workspace-lark-login.tsx";
 import { AccountSessionExpired, probeService, signInHref } from "./account-api.ts";
 import { AccountAvatar, Brand, LaptopIcon, LockIcon } from "./account-chrome.tsx";
 import {
@@ -15,27 +15,19 @@ import {
   type AccountNotice,
 } from "./account-session.ts";
 import { MissingService } from "./account-states.tsx";
-import { AppleMark, GitHubMark, GoogleMark } from "./brand-icons.tsx";
 import { DesktopUpdatePage } from "./desktop-update-page.tsx";
+import { larkAddressFlow } from "./lark-login.ts";
 import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.ts";
 import { leaveApp } from "./page-location.ts";
 import { selectedService } from "./service-choice.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
+import { PROVIDERS } from "./sign-in-providers.tsx";
 import { useSignOut } from "./sign-out.ts";
 
 // Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
 
-export const PROVIDERS = {
-  github: { label: "Continue with GitHub", icon: <GitHubMark />, variant: "primary" },
-  google: { label: "Continue with Google", icon: <GoogleMark />, variant: "secondary" },
-  // Offered on Web when the service has Apple configured.
-  apple: { label: "Continue with Apple", icon: <AppleMark />, variant: "secondary" },
-} as const satisfies Record<
-  AccountProvider,
-  { label: string; icon: ReactNode; variant: "primary" | "secondary" }
->;
-
 type DesktopSignInApproval = {
+  readonly cli: boolean;
   readonly approve: (accountId: string) => Promise<void>;
   readonly computer?: string | undefined;
 };
@@ -50,6 +42,13 @@ function signInCopy(
       subtitle:
         "After signing in, you can see every computer on your account and open a terminal to keep working.",
       secondNote: "No computer yet? Install Sigo on a computer and sign in with the same account.",
+    };
+  }
+  if (desktopSignIn.cli) {
+    return {
+      heading: "Sign in to Sigo CLI",
+      subtitle: "Continue only if you started sigo login in your terminal.",
+      secondNote: "Your terminal and browser keep separate account sessions.",
     };
   }
   const heading = desktopSignIn.computer
@@ -84,6 +83,9 @@ export function SignInPage({
   returnPath: string | undefined;
   desktopSignIn: DesktopSignInApproval | undefined;
 }) {
+  const path = returnPath ?? "/login";
+  const pendingLark = larkAddressFlow(service, path);
+  const [lark, setLark] = useState(() => !!pendingLark);
   const queryClient = useQueryClient();
   const [useAnotherAccount, setUseAnotherAccount] = useState(false);
   const [continueError, setContinueError] = useState<"expired" | "failed" | undefined>(undefined);
@@ -131,6 +133,18 @@ export function SignInPage({
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
   const lastUsedProvider = useLastUsedProvider(service);
+  const canUseLark = probe?.ok && probe.metadata.lark;
+  if (lark && canUseLark) {
+    return (
+      <WorkspaceLarkLogin
+        service={service}
+        path={path}
+        providers={probe.metadata.providers}
+        result={pendingLark?.result}
+        onBack={() => setLark(false)}
+      />
+    );
+  }
   const notTold = unreached ?? (typeof notice === "object" ? notice.unreached : []);
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
@@ -178,7 +192,7 @@ export function SignInPage({
           {continueError === "failed" && (
             <Alert variant="destructive">
               <AlertDescription>
-                Could not authorize Sigo Desktop with your current browser session. Sign in below to
+                Could not authorize this sign-in with your current browser session. Sign in below to
                 continue.
               </AlertDescription>
             </Alert>
@@ -205,7 +219,7 @@ export function SignInPage({
                     {signedInSession.user.name}
                   </span>
                   <span className="truncate text-label text-fg-muted">
-                    {signedInSession.user.email}
+                    {signedInSession.user.email || signedInSession.user.name}
                   </span>
                 </span>
               </div>
@@ -284,6 +298,16 @@ export function SignInPage({
                     </Button>
                   );
                 })}
+              {canUseLark && (
+                <Button
+                  variant="secondary"
+                  size="large"
+                  className="text-body-lg font-medium"
+                  onClick={() => setLark(true)}
+                >
+                  Continue with Lark
+                </Button>
+              )}
             </div>
           )}
           <ul className="m-0 flex list-none flex-col gap-2.5 border-t border-line-hair pt-4 pl-0 text-label leading-4.5 text-fg-muted">

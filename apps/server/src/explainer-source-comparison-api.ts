@@ -3,8 +3,8 @@ import {
   explainerVersionKeySchema,
 } from "@sigo/explainers/contract";
 
-import { readBoundedText } from "./cloud-api-support.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 
 export const SOURCE_COMPARISON_PATH =
   /^\/v1\/explainers\/([^/]+)\/versions\/(\d+)\/source-comparison$/;

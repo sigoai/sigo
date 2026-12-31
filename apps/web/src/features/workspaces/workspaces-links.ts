@@ -15,7 +15,13 @@ import { z } from "zod";
 export const WORKSPACES_OPEN = "open";
 
 /** Workspace settings pages that can be opened, including Statuses. */
-export const WORKSPACE_SETTINGS_PAGES = ["general", "members", "statuses", "labels"] as const;
+export const WORKSPACE_SETTINGS_PAGES = [
+  "general",
+  "members",
+  "statuses",
+  "labels",
+  "lark",
+] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
 function withoutWorkspaceContent(previous: Record<string, unknown>): Record<string, unknown> {

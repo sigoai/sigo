@@ -22,7 +22,7 @@ import {
   type CollabWebSocket,
 } from "./client-support.ts";
 import type { CollabSyncStateTracker } from "./client-sync-state.ts";
-import { COLLAB_INITIAL_GENERATION, type CollabReadOnlyReason } from "./schema.ts";
+import type { CollabReadOnlyReason } from "./schema.ts";
 
 export function sessionListeners(): {
   subscribe: (listener: () => void) => () => void;
@@ -82,7 +82,7 @@ export async function hydrateLocalCollabDoc(options: {
   readonly syncedBaseDoc: Y.Doc;
   readonly syncState: CollabSyncStateTracker;
   readonly isDestroyed: () => boolean;
-}): Promise<number | null> {
+}): Promise<CollabPersistedDocument | null> {
   const { persistence, workspaceId, roomId, activeDoc, syncedBaseDoc, syncState, isDestroyed } =
     options;
   try {
@@ -93,7 +93,6 @@ export async function hydrateLocalCollabDoc(options: {
       return null;
     }
     Y.applyUpdate(activeDoc, record.state, IDB_ORIGIN);
-    const generation = record.generation ?? COLLAB_INITIAL_GENERATION;
     syncState.updateStateBytes(Y.encodeStateAsUpdate(activeDoc).byteLength);
     if (record.syncedBase && record.syncedBase.byteLength > 0) {
       Y.applyUpdate(syncedBaseDoc, record.syncedBase, IDB_ORIGIN);
@@ -102,7 +101,7 @@ export async function hydrateLocalCollabDoc(options: {
     if (unsyncedDiff.byteLength > 2) {
       syncState.recordUnsyncedDiffOnLoad();
     }
-    return generation;
+    return record;
   } catch (error: unknown) {
     if (!isDestroyed()) {
       syncState.recordPersistFailure(error);

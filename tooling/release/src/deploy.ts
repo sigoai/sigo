@@ -13,6 +13,7 @@ import {
   type Versions,
 } from "./baseline.ts";
 import {
+  hasWorkspaceIsolation,
   requireWorkspaceIsolation,
   requireWorkspaceCoverage,
   readDeployments,
@@ -34,7 +35,7 @@ import { confirmEmpty, waitForSha } from "./probes.ts";
 import { recordProduction, verifyPromotion, verifyRelease } from "./production.ts";
 import { smoke } from "./smoke.ts";
 import { requireWorkspaceDrills } from "./workspace-drills.ts";
-import { deployWorker, wrangler } from "./wrangler.ts";
+import { countWorkspaces, deployWorker, wrangler } from "./wrangler.ts";
 
 export function activateVersion(
   env: ReleaseEnvironment,
@@ -134,6 +135,33 @@ async function prepareRollbackRecord(
   return prepared;
 }
 
+// The backup Worker needs the new API and its migrations, so the release that introduces them has no
+// coverage to show. It may proceed only while there is no Workspace to protect. Any API with isolation
+// requires coverage from then on, whatever the registry says. A Workspace created on the old API after
+// this check stays inaccessible until it is enrolled.
+async function introducesWorkspaceProtection(
+  env: ReleaseEnvironment,
+  deployments: Deployments | null,
+  artifact: string,
+  token: string,
+) {
+  if (!deployments || (await hasWorkspaceIsolation(env, deployments.server.version, token)))
+    return false;
+  return countWorkspaces(env, artifact) === 0;
+}
+
+// Drills do not block a release while Sigo has no external users. The summary records what is unverified.
+async function reportWorkspaceDrills(env: ReleaseEnvironment, sha: string, token: string) {
+  try {
+    await requireWorkspaceDrills(sha, token);
+    summary(`- Workspace recovery drills verified for ${env}`);
+  } catch (error) {
+    summary(
+      `- WARNING: Workspace recovery is unverified in ${env}. ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
 export async function deploy(
   env: ReleaseEnvironment,
   sha: string,
@@ -153,7 +181,11 @@ export async function deploy(
     env === "production" ? production.deployments : await readDeployments(env, token);
   if (!deployments && targets.length < TARGETS.length)
     throw new Error(`The first ${env} release has to include the Service and Web`);
-  await requireWorkspaceDrills(sha, token);
+  if (authorization.plan.skipWorkspaceDrillsFor === sha) {
+    summary(`- Manual release exception for ${sha} in ${env}: Workspace recovery drills skipped.`);
+  } else {
+    await reportWorkspaceDrills(env, sha, token);
+  }
   const record = await prepareRollbackRecord(env, deployments, token);
   if (env === "production" && production.snapshot.status === "reconcile" && deployments) {
     await recordProduction(env, { schema: 3, shas: production.snapshot.shas, deployments });
@@ -169,7 +201,9 @@ export async function deploy(
   }
 
   if (units.includes("service")) {
-    await requireWorkspaceCoverage(env, token);
+    if (await introducesWorkspaceProtection(env, deployments, artifact, token))
+      summary(`- First release with Workspace backups: ${env} has no Workspace to protect`);
+    else await requireWorkspaceCoverage(env, token);
     wrangler(
       MIGRATIONS_DIRECTORY,
       ["d1", "migrations", "apply", "DB", "--remote", "--env", env],

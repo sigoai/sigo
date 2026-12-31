@@ -6,6 +6,7 @@ import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { useColumnWidth } from "../../foundation/columnWidth.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Spinner } from "../../primitives/spinner/Spinner.tsx";
 
 /** Room for the other side of the bar. */
 const OTHER_SIDE = 120;
@@ -14,6 +15,7 @@ export function TitleSwitcher({
   title,
   accessibilityLabel = title,
   waits = false,
+  updating = false,
   chevron = true,
   onPress,
   testID,
@@ -22,6 +24,8 @@ export function TitleSwitcher({
   readonly accessibilityLabel?: string;
   /** Something that is not on the page needs the person. */
   readonly waits?: boolean;
+  /** What the page shows is from the last time, and the newest is on its way. */
+  readonly updating?: boolean;
   /** The menu button beside it already says that there is more to choose. */
   readonly chevron?: boolean;
   readonly onPress?: (() => void) | undefined;
@@ -57,6 +61,16 @@ export function TitleSwitcher({
           testID={`${testID}-waits`}
           className="h-[9px] w-[9px] rounded-full bg-status-attention"
         />
+      )}
+      {updating && (
+        <View testID={`${testID}-updating`} className="ml-[4px] shrink-0 flex-row items-center">
+          <View className="-ml-[3px] scale-[0.7]">
+            <Spinner tone="neutral" />
+          </View>
+          <Text allowFontScaling={false} className="text-label text-fg-muted">
+            Updating…
+          </Text>
+        </View>
       )}
     </Pressable>
   );

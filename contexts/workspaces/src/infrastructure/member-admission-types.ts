@@ -36,5 +36,6 @@ export type AdmitMemberResult =
         | "join_limit_reached"
         | "invitation_race"
         | "access_request_race"
+        | "lark_verification_required"
         | "account_deleting";
     };

@@ -38,7 +38,8 @@ export interface BotHomeSettingsProps {
   readonly freshStart: FreshStart;
   readonly onFreshStarted: () => void;
   readonly onTogglePause: () => Promise<void>;
-  readonly onDeleteBot: () => Promise<void>;
+  /** Leaves the Bot at once; the list says how it went. */
+  readonly onDeleteBot: () => void;
   readonly onTryAgain: () => void;
   readonly onOpen: (view: BotHomeView) => void;
 }
@@ -128,7 +129,7 @@ export function BotHomeSettings({
               title: `Delete ${name}?`,
               message: `Its Tasks are assigned to you. Work in progress continues. This removes ${name} with its conversation, its rules and what it has learned. It cannot be undone.`,
               confirmLabel: "Delete",
-              onConfirm: () => void change("Not deleted.", onDeleteBot),
+              onConfirm: onDeleteBot,
             })
           }
         />

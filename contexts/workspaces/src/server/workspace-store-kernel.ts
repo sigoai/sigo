@@ -252,7 +252,7 @@ export class WorkspaceStoreKernel {
     this.ensureMigrated();
     if (readMeta(this.store, "deleted_at") !== undefined) return null;
     const raw = this.store.get(
-      "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
+      "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ? AND paused = 0",
       accountId,
     );
     if (!raw) return null;

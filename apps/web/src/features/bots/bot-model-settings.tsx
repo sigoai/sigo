@@ -7,13 +7,13 @@ import type {
   ModelReadiness,
   ModelSlotTarget,
 } from "@sigo/model-access/contract";
+import { botModelValueRows, withEffort, withModel } from "@sigo/model-access/headless";
 
 import { cn } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotHomePage } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import { ModelValueMenuRow, ProviderRow, type BotModelProvider } from "./bot-model-rows.tsx";
-import { botModelValueRows, withEffort, withModel } from "./bot-model-values.ts";
 import {
   BOT_SETTINGS_FIX_ACTION_CLASS,
   BOT_SETTINGS_ROW_CLASS,

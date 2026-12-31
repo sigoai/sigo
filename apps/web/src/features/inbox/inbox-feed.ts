@@ -1,4 +1,5 @@
 import { AccountInboxStore, EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { untilAborted } from "@sigo/relay/channel-client";
 import { MAX_INBOX_SNAPSHOT_BYTES, readOfflineInbox } from "@sigo/terminals/client";
 import { offlineInboxValue, type TerminalInbox } from "@sigo/terminals/contract";
 
@@ -35,7 +36,8 @@ async function backgroundChannel(client: EnvironmentClient, signal: AbortSignal)
   }
   timer = setTimeout(again, wait);
   try {
-    return await (client.backgroundChannel?.(signal) ?? client.channel());
+    signal.throwIfAborted();
+    return await untilAborted(client.backgroundChannel?.(signal) ?? client.channel(), signal);
   } finally {
     clearTimeout(timer);
   }
@@ -56,6 +58,7 @@ async function* followInbox(
   signal.addEventListener("abort", resume, { once: true });
   try {
     const channel = await backgroundChannel(client, signal);
+    signal.throwIfAborted();
     stop = channel.followInbox((inbox, access) => {
       if (access.failure === "revoked") failure = new RemoteAccessRefused("device_revoked");
       else if (access.status === "update-required")

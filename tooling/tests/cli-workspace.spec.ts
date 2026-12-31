@@ -690,7 +690,7 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
       "task",
       "list",
       "--status",
-      "planned",
+      "Todo",
       "--priority",
       "high",
       "--assignee",

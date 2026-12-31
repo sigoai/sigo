@@ -526,6 +526,22 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     act(() => root.unmount());
   });
 
+  it("returns a failed message ahead of the newer draft", async () => {
+    const failed = Promise.withResolvers<void>();
+    const sendMessage = vi.fn(() => failed.promise);
+    const { root } = open({ state: { items: [history] }, sendMessage });
+    try {
+      type(root, "First question");
+      await press(root, "Send");
+      expect(sendMessage).toHaveBeenCalledOnce();
+      type(root, "Second question");
+      await act(async () => failed.reject(new Error("Offline")));
+      expect(field(root).value).toBe("First question\nSecond question");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("gives a message back with the reason when it was not sent", async () => {
     const sendMessage = vi.fn(async () => {
       throw new Error("Offline");
@@ -576,9 +592,11 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     act(() => root.unmount());
   });
 
-  it("throws the draft away with the Bot, and leaves", async () => {
+  it("leaves before the computer has answered, and throws the draft away with the Bot", async () => {
     const onDeleted = vi.fn();
     const { root, conversation: conv } = open({ state: { items: [history] } }, { onDeleted });
+    const answer = Promise.withResolvers<undefined>();
+    vi.mocked(conv.removeBot).mockReturnValueOnce(answer.promise);
     type(root, "Hello");
     await act(async () => pressMore(root));
     await press(root, "Settings");
@@ -586,6 +604,8 @@ describe("BotChatScreen (IOSBotChat), Tasks and Settings behind the bar button",
     await act(async () => settings?.props.onDeleteBot());
     expect(conv.removeBot).toHaveBeenCalledOnce();
     expect(onDeleted).toHaveBeenCalledOnce();
+    expect(field(root).value).toBe("Hello");
+    await act(async () => answer.resolve(undefined));
     expect(field(root).value).toBe("");
     act(() => root.unmount());
   });

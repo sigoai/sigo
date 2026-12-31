@@ -79,6 +79,14 @@ const socketAttachmentSchema = z.object({
 });
 export type SocketAttachment = z.infer<typeof socketAttachmentSchema>;
 
+export function memberCloseReason(attachment: SocketAttachment, store: SqliteStore) {
+  const paused = store.get(
+    "SELECT 1 FROM ws_roster WHERE account_id=? AND paused=1",
+    attachment.accountId,
+  );
+  return paused && attachment.contractVersion >= 7 ? "member_paused" : "member_removed";
+}
+
 export function parseAttachment(ws: WebSocket): SocketAttachment | null {
   const raw: unknown = ws.deserializeAttachment();
   const parsed = socketAttachmentSchema.safeParse(raw);
@@ -213,7 +221,12 @@ export function createWorkspaceStoreKernel(input: {
         const attachment = parseAttachment(ws);
         if (!attachment || attachment.accountId !== accountId) continue;
         try {
-          ws.close(4403, reason);
+          ws.close(
+            4403,
+            reason === "member_paused" && attachment.contractVersion < 7
+              ? "member_removed"
+              : reason,
+          );
         } catch {
           // Ignore close errors on already-closing sockets.
         }

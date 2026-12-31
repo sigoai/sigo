@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, account=signedIn / signedOut / signingIn / failed / cliLinked, selfHost=false | desktop | partial | 2 |
-| platform=desktop, account=signedOut / signedIn, selfHost=true | desktop | partial | 0 |
+| platform=desktop, account=signedIn / signedOut / signingIn / failed / cliLinked, selfHost=false | desktop | partial | 3 |
+| platform=desktop, account=signedOut / signedIn, selfHost=true | desktop | partial | 1 |
 | platform=desktop, notice=none / newDevice | desktop | partial | 0 |
 | platform=desktop, notice=environmentTaken / keyChanged | desktop | not-started | 0 |
 | platform=desktop, menu=true / false | desktop | partial | 1 |

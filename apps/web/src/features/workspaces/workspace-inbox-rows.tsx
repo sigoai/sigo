@@ -77,6 +77,8 @@ export function workspaceNotificationTitle(notification: AccountNotification): s
       return "Sigo turned off your public Explainer link";
     case "invitation_accepted":
       return `${notification.actorName} joined ${notification.workspace.name}`;
+    case "member_paused":
+      return `${notification.actorName} lost access to ${notification.workspace.name}. Review Lark verification in Members.`;
     case "removed_from_workspace":
       return `You were removed from ${notification.workspace.name}`;
     case "access_request_approved":

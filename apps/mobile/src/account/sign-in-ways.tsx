@@ -51,6 +51,7 @@ export function SignInWays({
   notice,
   problem,
   onSignIn,
+  onLark,
   onScan,
 }: {
   readonly service: URL;
@@ -61,6 +62,7 @@ export function SignInWays({
   /** What went wrong the last time. */
   readonly problem?: string | undefined;
   readonly onSignIn: (provider: AccountProvider) => void;
+  readonly onLark?: (() => void) | undefined;
   readonly onScan: () => void;
 }) {
   const colors = useThemeColors();
@@ -76,7 +78,7 @@ export function SignInWays({
   const waits = !online || signingIn !== undefined;
   const wrong = online
     ? (problem ??
-      (official && !apple && browser.length === 0
+      (official && !apple && !onLark && browser.length === 0
         ? "This server has no way to sign in. Scan the code of a computer that is signed in."
         : undefined))
     : "No internet connection. Sigo needs one to sign you in.";
@@ -133,6 +135,11 @@ export function SignInWays({
             </View>
           ))}
         </View>
+      )}
+      {onLark && (
+        <Button full variant="secondary" disabled={waits} onPress={onLark} testID="sign-in-lark">
+          Continue with Lark
+        </Button>
       )}
       {official ? (
         <Pressable

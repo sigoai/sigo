@@ -1,5 +1,5 @@
 // Terminal observer key queue: reconnect buffering, implicit take-control, and ordered byte flushes.
-import { MAX_TERMINAL_INPUT_BYTES } from "@sigo/terminals/contract";
+import { MAX_TERMINAL_INPUT_CHUNK_BYTES } from "@sigo/terminals/contract";
 import type { MutableRefObject } from "react";
 import { AppState } from "react-native";
 
@@ -105,9 +105,14 @@ export function createKeyQueue(ctx: {
     )
       return;
     clipboard.current?.cancel();
-    const queued = [...(connection.keys ?? []), ...bytes];
-    // Per-request byte cap so holding down a key cannot buffer unboundedly.
-    connection.keys = queued.slice(0, MAX_TERMINAL_INPUT_BYTES);
+    // A key event may contain a whole composition. Never cut off part of it or
+    // replace keys already queued while waiting for a receipt.
+    const queued = (connection.keys ??= []);
+    if (queued.length + bytes.length > MAX_TERMINAL_INPUT_CHUNK_BYTES) {
+      setOperationError("Terminal input buffer is full. That input was not sent.");
+      return;
+    }
+    for (const byte of bytes) queued.push(byte);
     setLost(undefined);
     setOtherInput(undefined);
     continueKeys(connection);
@@ -137,9 +142,8 @@ export function createKeyQueue(ctx: {
       delete connection.keys;
       return;
     }
-    const batch = keys.slice(0, MAX_TERMINAL_INPUT_BYTES);
-    connection.keys = keys.slice(batch.length);
-    void runCommand({ kind: "data", bytes: Uint8Array.from(batch) }, undefined, true);
+    delete connection.keys;
+    void runCommand({ kind: "data", bytes: Uint8Array.from(keys) }, undefined, true);
   }
 
   return {

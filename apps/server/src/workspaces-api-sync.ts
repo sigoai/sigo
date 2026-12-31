@@ -135,6 +135,15 @@ export async function handleWorkspaceSyncApi(
     snapshot.deletedAt !== null ||
     !snapshot.members.some((member) => member.accountId === accountId)
   ) {
+    if (
+      snapshot?.paused?.some((m) => m.accountId === accountId) &&
+      request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER) ===
+        String(WORKSPACE_SYNC_CONTRACT_VERSION)
+    )
+      return cors.apply(
+        request,
+        rpcErrorResponse("MEMBER_PAUSED", 404, "Workspace access paused."),
+      );
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
   }
   const contractVersion = readServedSyncContractVersion(

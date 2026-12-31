@@ -19,9 +19,10 @@ import {
   sampleBot,
   type FakeConversation,
 } from "../test/bot-chat.tsx";
-import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { attach, byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { disk } from "../test/expo-files.ts";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),
@@ -192,10 +193,7 @@ function open({
         canceled: false,
         assets,
       });
-      native.ask.mockImplementationOnce(({ options }, chosen) =>
-        chosen(options.indexOf("Choose a file")),
-      );
-      await press(root, "Add a picture or file");
+      await attach(root, "file");
       await settled();
     },
     /** From the photo library; `size` is what the system says. */
@@ -214,8 +212,7 @@ function open({
         canceled: false,
         assets,
       } as never);
-      native.ask.mockImplementationOnce((_, chosen) => chosen(0));
-      await press(root, "Add a picture or file");
+      await attach(root, "library");
       await settled();
     },
   };

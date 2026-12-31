@@ -1,3 +1,4 @@
+import { withTextBack } from "@sigo/conversations/client";
 import type { ChatRefusal } from "@sigo/daemon-protocol";
 
 import type { ComposerImage } from "./use-composer-images.ts";
@@ -32,11 +33,6 @@ export interface ChatDrafts {
   slot(conversation: string): ChatDraftSlot;
   /** Drops every draft and refuses later ones, such as a send that fails after signing out. */
   dispose(): void;
-}
-
-/** Text that comes back goes ahead of what was typed since, on its own line. */
-export function withTextBack(current: string, text: string): string {
-  return current && text ? `${text}\n${current}` : text || current;
 }
 
 export function createChatDrafts(): ChatDrafts {

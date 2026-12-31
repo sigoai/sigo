@@ -343,6 +343,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       }}
       onGoToInbox={goToInbox}
       onRequestSignIn={join.requestSignIn}
+      onLarkSignIn={(next) => switchTo({ service: join.service!, next })}
     />
   ) : null;
 

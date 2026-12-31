@@ -10,6 +10,7 @@ import { createMemoryPartitions, type SyncPartitionStorage } from "./sync-partit
 import { SyncRowError } from "./sync-row-error.ts";
 import { scheduleRemoval } from "./sync-session-removal.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { disconnect } from "./sync-transport.ts";
 
 // Collections with partitions (ADR-0112). Every row of them is synced and stored on this device, and a
 // session holds only the partitions that are open, because all of them together slow down every page.
@@ -70,16 +71,8 @@ function keepInMemory(runtime: SyncSessionRuntime): SyncPartitionStorage {
 /** Asks the Service for every row again, on a new connection if one is open. */
 function requestSnapshot(runtime: SyncSessionRuntime): void {
   runtime.needsCollectionSnapshot = true;
-  const socket = runtime.activeSocket;
-  if (!socket) return;
-  // What the old connection still delivers must not count as the new snapshot, and a connection that
-  // was only being made must not keep the next one waiting.
-  runtime.activeSocket = null;
-  runtime.activeRpcClient = null;
-  runtime.networkLoss.abort();
-  runtime.networkLoss = new AbortController();
-  runtime.connecting = false;
-  socket.close(1000, "replica_incomplete");
+  if (!runtime.connection) return;
+  disconnect(runtime, "replica_incomplete");
   // Its close event can take minutes.
   runtime.setStatus("disconnected");
   runtime.scheduleReconnect();
@@ -226,7 +219,9 @@ export function holdPartition(runtime: SyncSessionRuntime, partition: string): P
 
 function hold(runtime: SyncSessionRuntime, partition: string) {
   const existing = runtime.partitions.get(partition);
-  if (existing) return { held: existing, reading: Promise.resolve() };
+  // An open page may have started its read during hydration. It is already on
+  // the storage queue, and the first frame needs those rows even in that case.
+  if (existing) return { held: existing, reading: runtime.storageQueue };
   const held: HeldPartition = { listeners: new Set(), isLoaded: false, dropTimer: null };
   runtime.partitions.set(partition, held);
   scheduleDrop(runtime, partition, held);

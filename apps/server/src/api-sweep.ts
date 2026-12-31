@@ -1,11 +1,15 @@
-import { pruneDesktopSignInRequests } from "@sigo/accounts/server";
+import { larkApps, larkAttempts } from "@sigo/accounts/schema";
+import { pruneDesktopSignInRequests, pruneLarkAttempts } from "@sigo/accounts/server";
 import { sweepAccountPushReceipts, sweepLiveActivities } from "@sigo/notifications/gateway";
+import { workspaceLarkApps } from "@sigo/workspaces/schema";
 import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
+import { and, isNotNull, notInArray } from "drizzle-orm";
 
 import type { ApiEnv } from "./api.ts";
 import { openDatabase } from "./database.ts";
 import { sweepExplainerDepartures } from "./explainer-departures.ts";
 import { sweepExplainerReports } from "./explainer-report-store.ts";
+import { sweepVerification } from "./lark-verification.ts";
 import { readApns } from "./live-activity.ts";
 import { recoverMembershipAlerts } from "./workspace-store-membership-alerts.ts";
 import { createWorkspaceStorePort } from "./workspace-store.ts";
@@ -28,6 +32,8 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
     logFailure("Membership alerts", recoverMembershipAlerts(db, env, scheduledTime)),
+    logFailure("Lark setup sweep", pruneLarkAttempts(db)),
+    logFailure("Lark verification", sweepVerification(env, scheduledTime)),
     logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
     logFailure(
       "Account push receipts",
@@ -51,6 +57,17 @@ export async function sweepApi(env: ApiEnv, scheduledTime = Date.now()): Promise
         createWorkspaceStorePort(env.WORKSPACE_STORE, env.WORKSPACE_GRANTS),
       ),
     ),
+  ]);
+  // Purging a Workspace cascades to its binding. Retire the orphaned credentials
+  // and any exchanges still holding copies in the same sweep.
+  const connected = db.select({ id: workspaceLarkApps.connectionId }).from(workspaceLarkApps);
+  await db.batch([
+    db
+      .delete(larkAttempts)
+      .where(
+        and(isNotNull(larkAttempts.connection), notInArray(larkAttempts.connection, connected)),
+      ),
+    db.delete(larkApps).where(notInArray(larkApps.id, connected)),
   ]);
   const failures = results.flatMap((result) =>
     result.status === "rejected" ? [result.reason] : [],

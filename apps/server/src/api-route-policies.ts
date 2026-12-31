@@ -30,6 +30,10 @@ const APP_SESSION_OR_JWT: AccountCredentialPolicy = {
   allow: SESSION_OR_JWT_CREDENTIAL,
   appSessionOnly: true,
 };
+export const LARK_SETTINGS_POLICIES = {
+  read: APP_SESSION_OR_JWT,
+  write: APP_SESSION_ONLY,
+};
 const PUBLIC: AccountCredentialPolicy = { kind: "public" };
 const ENV_SIGNED: AccountCredentialPolicy = {
   kind: "non_account",
@@ -72,9 +76,31 @@ export const API_ROUTE_POLICIES = {
     pattern: "POST /v1/account/environments/:id/grant",
     policy: SESSION_OR_PAT,
   },
+  lark: {
+    pattern:
+      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/workspaces/:id/lark/address, /v1/workspaces/:id/lark/changes, /v1/lark/access, /v1/lark/verify, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
+    policy: {
+      kind: "sub_router",
+      routes: {
+        "GET /v1/lark/authorize": PUBLIC,
+        "GET /v1/lark/access": ANY_ACCOUNT,
+        "GET /v1/lark/verify": PUBLIC,
+        "PUT /v1/workspaces/:id/lark/address": LARK_SETTINGS_POLICIES.write,
+        "GET /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.read,
+        "PUT|PATCH /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.write,
+        "GET /v1/workspaces/:id/lark/changes": LARK_SETTINGS_POLICIES.read,
+        "POST /v1/workspaces/:id/lark/changes": LARK_SETTINGS_POLICIES.write,
+        "POST /v1/lark/login": PUBLIC,
+        "POST /v1/lark/decision": PUBLIC,
+        "GET /api/auth/callback/lark": PUBLIC,
+        "GET /v1/workspaces/:id/lark": LARK_SETTINGS_POLICIES.read,
+        "POST|PUT|PATCH|DELETE /v1/workspaces/:id/lark": LARK_SETTINGS_POLICIES.write,
+      },
+    },
+  },
   account_service: {
     pattern:
-      "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /v1/{desktop,cli}/sign-in-requests*, /v1/account/sessions*, /api/auth/*",
+      "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /v1/{desktop,cli}/sign-in-requests*, /v1/account/{sessions,sign-in-methods}*, /api/auth/*",
     policy: {
       kind: "sub_router",
       routes: {
@@ -88,10 +114,15 @@ export const API_ROUTE_POLICIES = {
         "POST /v1/desktop/sign-in-requests/:id/approve": SESSION_ONLY,
         "POST /v1/cli/sign-in-requests": PUBLIC,
         "GET /v1/cli/sign-in-requests/{browser,browser/:provider,oauth}": PUBLIC,
+        "GET /v1/cli/sign-in-requests/:id": PUBLIC,
+        "POST /v1/cli/sign-in-requests/:id/approve": APP_SESSION_ONLY,
         "POST /v1/cli/sign-in-requests/:id/claim": PUBLIC,
         "POST /v1/cli/sign-in-requests/approve": SESSION_ONLY,
         "POST /api/auth/apple/native-sign-in": PUBLIC,
         "GET /v1/account/sessions": SESSION_ONLY,
+        "GET|POST|DELETE /v1/account/sign-in-methods": APP_SESSION_ONLY,
+        "GET /v1/account/sign-in-methods/launch": PUBLIC,
+        "GET /v1/account/sign-in-methods/browser": PUBLIC,
         "DELETE /v1/account/sessions/:id": SESSION_ONLY,
         "GET /api/auth/jwks": PUBLIC,
         "GET|POST /api/auth/{callback/*,sign-in/social,error,ok}": PUBLIC,

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { assertServiceReady, productionService, webCandidate } from "./desktop-release-service.mjs";
 import { currentDesktop, releaseUnits } from "./official-release-units.mjs";
+import { planRelease } from "./plan-official-release.mjs";
 import { syncContractRangeAt } from "./sync-contract-range.mjs";
 
 const TAG = "desktop-v0.1.10";
@@ -61,6 +62,26 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("a pinned client release can only move Web against its unchanged Service", () => {
+  runGit("switch", "-c", "release/workspace-v5");
+  const candidate = commit(5, 2);
+  runGit("update-ref", "refs/remotes/origin/release/workspace-v5", candidate);
+  runGit("switch", "main");
+  const snapshot = { status: "verified", shas: both(base) };
+  const plan = (units) => planRelease(dir, candidate, units, snapshot);
+  runGit("update-ref", "refs/remotes/origin/main", base);
+  expect(() => plan(["web"])).toThrow("not on main");
+  write("tooling/check/client-release.json", JSON.stringify({ candidate, service: base }));
+  const approved = commit(5, 3, 2);
+  runGit("update-ref", "refs/remotes/origin/main", approved);
+  expect(plan(["web"]).units).toEqual(["web"]);
+  expect(() => plan(["service"])).toThrow("only publish Web");
+  expect(() => planRelease(dir, candidate, ["web"], { ...snapshot, shas: both(approved) })).toThrow(
+    "approved Service",
+  );
+  expect(webCandidate(dir, { desktop: candidate, service: base })).toBe(candidate);
 });
 
 describe("an official release", () => {

@@ -37,6 +37,7 @@ import type { WorkspaceStorePort } from "./workspace-store-port.ts";
 // the oRPC contract stays the single source of procedure types.
 
 export interface WorkspacesContext {
+  lark?: (owner: string) => Promise<import("./router-lark-routes.ts").LarkPort | undefined>;
   grants: (workspaceId: string) => import("./grant-control.ts").WorkspaceGrantPort;
   db: WorkspacesDatabase;
   /** Account resolved from the Bearer session; undefined answers authenticated calls with `UNAUTHORIZED`. */
@@ -164,6 +165,8 @@ export function refusalError(
       return errors.TRANSFER_ALREADY_PENDING();
     case "transfer_not_pending":
       return errors.TRANSFER_NOT_PENDING();
+    case "lark_verification_required":
+      return errors.LARK_VERIFICATION_REQUIRED();
     case "account_deleting":
       // The session belongs to an Account that is going away; answer as if it had already gone.
       return sessionRequired();

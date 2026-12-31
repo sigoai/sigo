@@ -80,8 +80,7 @@ export function createDesktopBridgeClient(
   let nextRequestSeq = 0;
   let nextCarrierStreamId = 0;
   let refreshTimer: unknown = undefined;
-  let inFlightToken: Promise<string | undefined> | undefined;
-  let inFlightTokenForce = false;
+  const tokenRequests = new Map<string, { force: boolean; result: Promise<string | undefined> }>();
 
   const state: {
     status: DesktopBridgeAuthStatus;
@@ -121,7 +120,7 @@ export function createDesktopBridgeClient(
     refreshTimer = timers.setTimeout(() => {
       refreshTimer = undefined;
       if (disposed || state.status !== "authenticated") return;
-      void fetchTokenFromBridge(true, serviceOrigin).catch(() => {
+      void getAccountToken(true, serviceOrigin).catch(() => {
         // Keep the existing in-memory token until it expires or a subsequent request retries.
       });
     }, delayMs);
@@ -134,6 +133,7 @@ export function createDesktopBridgeClient(
       response.token.length > 0 &&
       response.expiresAtMs > 0n
     ) {
+      tokenRequests.clear();
       const expiresAtMs = toSafeNumber(response.expiresAtMs);
       state.status = "authenticated";
       state.serviceOrigin = origin;
@@ -144,22 +144,18 @@ export function createDesktopBridgeClient(
       emitSnapshot();
       return;
     }
-    clearRefreshTimer();
-    state.status = "signed_out";
-    state.serviceOrigin = origin;
-    state.accountId = undefined;
-    state.token = undefined;
-    state.expiresAtMs = undefined;
-    emitSnapshot();
+    applySessionCleared(origin ?? "");
   }
 
   function applySessionCleared(serviceOrigin: string) {
+    tokenRequests.clear();
     clearRefreshTimer();
     state.status = "signed_out";
     if (serviceOrigin) state.serviceOrigin = serviceOrigin;
     state.accountId = undefined;
     state.token = undefined;
     state.expiresAtMs = undefined;
+    events.resetCarriers("signed_out");
     emitSnapshot();
   }
 
@@ -192,15 +188,24 @@ export function createDesktopBridgeClient(
     });
   }
 
-  function fetchTokenFromBridge(
+  function getAccountToken(
     forceRefresh: boolean,
     serviceOrigin: string | undefined,
   ): Promise<string | undefined> {
-    if (inFlightToken && (!forceRefresh || inFlightTokenForce)) {
-      return inFlightToken;
-    }
     const targetOrigin = serviceOrigin ?? state.serviceOrigin ?? defaultServiceOrigin ?? "";
-    const run = request((requestId) => ({
+    const existing = tokenRequests.get(targetOrigin);
+    if (existing && (!forceRefresh || existing.force)) return existing.result;
+    if (
+      !forceRefresh &&
+      (!targetOrigin || targetOrigin === state.serviceOrigin) &&
+      state.status === "authenticated" &&
+      state.token &&
+      state.expiresAtMs !== undefined &&
+      isAccountTokenUsable(state.expiresAtMs, timers.now(), expirySkewMs)
+    ) {
+      return Promise.resolve(state.token);
+    }
+    const run: Promise<string | undefined> = request((requestId) => ({
       requestId,
       payload: {
         case: "requestAccountToken",
@@ -209,7 +214,19 @@ export function createDesktopBridgeClient(
     }))
       .then((reply) => {
         if (reply.payload.case === "accountToken") {
-          return state.status === "authenticated" ? state.token : undefined;
+          const response = reply.payload.value;
+          if (targetOrigin && response.serviceOrigin !== targetOrigin) {
+            throw new DesktopBridgeProtocolError(
+              "origin_mismatch",
+              "Desktop returned a token for another Service.",
+            );
+          }
+          const current = tokenRequests.get(targetOrigin);
+          // Only the current request may update the cache. A newer request, native push or
+          // sign-out has already superseded any other response.
+          if (current?.result === run) applyTokenResponse(response);
+          else if (current) return current.result;
+          return !targetOrigin || state.serviceOrigin === targetOrigin ? state.token : undefined;
         }
         if (reply.payload.case === "sessionCleared") return undefined;
         if (reply.payload.case === "error") {
@@ -224,14 +241,10 @@ export function createDesktopBridgeClient(
         );
       })
       .finally(() => {
-        if (inFlightToken === run) {
-          inFlightToken = undefined;
-          inFlightTokenForce = false;
-        }
+        if (tokenRequests.get(targetOrigin)?.result === run) tokenRequests.delete(targetOrigin);
       });
 
-    inFlightToken = run;
-    inFlightTokenForce = forceRefresh;
+    tokenRequests.set(targetOrigin, { force: forceRefresh, result: run });
     return run;
   }
 
@@ -245,7 +258,8 @@ export function createDesktopBridgeClient(
       return;
     }
     if (envelope.payload.case === "accountToken") {
-      applyTokenResponse(envelope.payload.value);
+      // Replies are checked against their original request before they can update the cache.
+      if (!envelope.requestId) applyTokenResponse(envelope.payload.value);
     } else if (envelope.payload.case === "sessionCleared") {
       applySessionCleared(envelope.payload.value.serviceOrigin);
     } else {
@@ -311,18 +325,8 @@ export function createDesktopBridgeClient(
         listeners.delete(listener);
       };
     },
-    async getAccountToken(reqOptions = {}) {
-      const force = reqOptions.forceRefresh === true;
-      if (
-        !force &&
-        state.status === "authenticated" &&
-        state.token &&
-        state.expiresAtMs !== undefined &&
-        isAccountTokenUsable(state.expiresAtMs, timers.now(), expirySkewMs)
-      ) {
-        return state.token;
-      }
-      return fetchTokenFromBridge(force, reqOptions.serviceOrigin);
+    getAccountToken(reqOptions = {}) {
+      return getAccountToken(reqOptions.forceRefresh ?? false, reqOptions.serviceOrigin);
     },
     requestNativeSignIn(reason, serviceOrigin) {
       if (disposed) return;
@@ -409,6 +413,7 @@ export function createDesktopBridgeClient(
     dispose() {
       if (disposed) return;
       disposed = true;
+      tokenRequests.clear();
       clearRefreshTimer();
       unsubscribe();
       for (const [id, entry] of pending) {
@@ -419,6 +424,7 @@ export function createDesktopBridgeClient(
       state.token = undefined;
       state.expiresAtMs = undefined;
       listeners.clear();
+      events.resetCarriers("disposed");
       events.clear();
     },
   };

@@ -1,7 +1,9 @@
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
-import { isBrowserOffline, untilLost } from "./sync-transport.ts";
+import { closeSocket, disconnect, isBrowserOffline, untilLost } from "./sync-transport.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
+
+const FIRST_SYNC_TIMEOUT_MS = 30_000;
 
 function canConnect(runtime: SyncSessionRuntime): boolean {
   return !runtime.closed && !runtime.revoked && runtime.leader;
@@ -22,27 +24,40 @@ export function scheduleReconnect(runtime: SyncSessionRuntime): void {
 }
 
 export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<void> {
-  if (runtime.halt !== null || runtime.connecting || !canConnect(runtime)) return;
+  if (runtime.halt !== null || runtime.connection || !canConnect(runtime)) return;
+  if (runtime.options.transport.recovery?.resetting) return;
   if (isBrowserOffline()) {
     runtime.setStatus("disconnected");
     return;
   }
-  runtime.connecting = true;
-  let connectedSocket: NonNullable<SyncSessionRuntime["activeSocket"]> | null = null;
-  let stream: AsyncIterable<unknown> | null = null;
-  let lost: AbortSignal | null = null;
+  const controller = new AbortController();
+  const { signal } = controller;
+  runtime.connection = { controller, socket: null, client: null };
+  // A suspended connection can lose both its first reply and the close event.
+  // Bound the handshake and access probe, but allow large snapshots to stream.
+  let deadline: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    if (signal.aborted) return;
+    disconnect(runtime, "sync_timeout");
+    runtime.setStatus("disconnected");
+    runtime.scheduleReconnect();
+  }, FIRST_SYNC_TIMEOUT_MS);
+  const clearDeadline = () => {
+    clearTimeout(deadline);
+    deadline = undefined;
+    signal.removeEventListener("abort", clearDeadline);
+  };
+  signal.addEventListener("abort", clearDeadline, { once: true });
+
+  let stream: AsyncIterable<unknown>;
   try {
     runtime.setStatus("connecting");
-    const { socket, client } = await runtime.options.transport.connect();
-    if (runtime.closed || runtime.revoked || !runtime.leader) {
-      socket.close(1000, "closed");
+    signal.throwIfAborted();
+    const { socket, client } = await runtime.options.transport.connect(signal);
+    if (signal.aborted) {
+      closeSocket(socket, "closed");
       return;
     }
-
-    lost = runtime.networkLoss.signal;
-    connectedSocket = socket;
-    runtime.activeSocket = socket;
-    runtime.activeRpcClient = client;
+    runtime.connection = { controller, socket, client };
 
     // A refusal is the first and only frame, sent outside the RPC stream. The close code that follows
     // it says less, and can arrive after the next connection took over.
@@ -58,9 +73,10 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
       { once: true },
     );
     socket.addEventListener("close", (rawEvent: Event) => {
-      if (runtime.activeSocket === socket) {
-        runtime.activeSocket = null;
-        runtime.activeRpcClient = null;
+      const current = !signal.aborted;
+      if (current) {
+        runtime.connection = null;
+        controller.abort();
       }
       if (runtime.closed || runtime.revoked || wasRefused) return;
       const reason = runtime.options.transport.readRevokedCloseReason?.(rawEvent);
@@ -73,41 +89,45 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
         runtime.requireUpgrade(refused);
         return;
       }
-      // A socket lost with the network can report its close after a newer connection took over.
-      if (lost?.aborted && (runtime.activeSocket !== null || runtime.connecting)) return;
+      if (!current) return;
       runtime.setStatus("disconnected");
       runtime.scheduleReconnect();
     });
 
     stream = await untilLost(
       client.sync({ sinceSeq: runtime.needsCollectionSnapshot ? 0 : runtime.seq }),
-      lost,
+      signal,
     );
   } catch {
-    if (!lost?.aborted && canConnect(runtime) && runtime.halt === null) {
-      const wasRevoked = await runtime.probeAccessRevocation();
-      if (!wasRevoked && !runtime.closed && !runtime.revoked) {
-        runtime.setStatus("disconnected");
-        runtime.scheduleReconnect();
-      }
+    if (signal.aborted) return;
+    const wasRevoked = await runtime.probeAccessRevocation();
+    if (!signal.aborted && !wasRevoked) {
+      disconnect(runtime, "sync_failed");
+      runtime.setStatus("disconnected");
+      runtime.scheduleReconnect();
     }
     return;
-  } finally {
-    if (!lost?.aborted) runtime.connecting = false;
   }
 
-  if (!connectedSocket || !stream) return;
   try {
     for await (const rawEvent of stream) {
-      if (runtime.closed || runtime.revoked || runtime.activeSocket !== connectedSocket) break;
+      if (signal.aborted) break;
+      if (deadline !== undefined) clearDeadline();
       const event = runtime.options.transport.decodeEvent(rawEvent);
       if (event) runtime.applyEvent(event);
       // A snapshot goes to the device as fast as the device takes it, not into memory.
       if (event?.type === "snapshot_chunk") await runtime.storageQueue;
     }
   } catch (error) {
-    // Socket close listener handles disconnect, revocation, and reconnect.
+    if (signal.aborted) return;
     if (error instanceof SyncRowError) runtime.failProtocol(error);
     if (error instanceof SyncUpgradeRequiredError) runtime.requireUpgrade(error);
   }
+
+  // A stream can finish or fail without a socket close. The socket can still
+  // accept mutations, but this replica will no longer receive anyone's changes.
+  if (signal.aborted || runtime.halt !== null) return;
+  disconnect(runtime, "sync_ended");
+  runtime.setStatus("disconnected");
+  runtime.scheduleReconnect();
 }

@@ -98,6 +98,7 @@ const SIGO_INPUTS = [
   "Cargo.lock",
   "rust-toolchain.toml",
   "herdr.lock.toml",
+  "contexts/model-access/src/listed-models.json",
 ];
 
 /** Hashes of the files that `sigo` is built from. */

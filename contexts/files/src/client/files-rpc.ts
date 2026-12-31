@@ -104,7 +104,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
 
   function nextOperationId(): string {
     opCounter += 1;
-    return `files-op-${opCounter}`;
+    return `${sessionId}-op-${opCounter}`;
   }
 
   function start(): DaemonRpcClient {
@@ -137,28 +137,28 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
     }
   }
 
-  async function runUnary<T>(
-    requestOptions: FilesRequestOptions | undefined,
-    exec: (operationId: string, signal?: AbortSignal) => Promise<T>,
-  ): Promise<T> {
+  const runOperation: FilesRpcHost["runOperation"] = async (requestOptions, exec) => {
     if (requestOptions?.signal?.aborted) {
       throw new FilesClientError("cancelled", "Operation cancelled.");
     }
     start();
     const operationId = nextOperationId();
-    const signal = requestOptions?.signal;
-    const unbind = bindExplicitCancel(operationId, signal);
+    const signal = requestOptions?.signal
+      ? AbortSignal.any([lifetime.signal, requestOptions.signal])
+      : lifetime.signal;
+    const unbind = bindExplicitCancel(operationId, requestOptions?.signal);
     try {
-      return await exec(operationId, signal);
+      return await exec(rpc, operationId, signal);
     } catch (error) {
       notifyRevokedIfApplicable(error);
       throw mapProtoRpcError(error, signal);
     } finally {
       unbind();
     }
-  }
+  };
 
   const host: FilesRpcHost = {
+    runOperation,
     start,
     nextOperationId,
     sessionId,
@@ -173,11 +173,11 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
       reference: TerminalReference,
       requestOptions?: FilesRequestOptions,
     ): Promise<FilesRootInfo> {
-      return runUnary(requestOptions, async (operationId, signal) => {
+      return runOperation(requestOptions, async (rpc, operationId, signal) => {
         const resp = await rpc.unary(
           FilesService.method.openRoot,
           { reference, operationId },
-          { priority: "bulk", ...(signal && { signal }) },
+          { priority: "bulk", signal },
         );
         return mapProtoRootInfo(resp.root);
       });
@@ -187,7 +187,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
       target: FilesOpenFileRootTarget,
       requestOptions?: FilesRequestOptions,
     ): Promise<FilesOpenFileRootReply> {
-      return runUnary(requestOptions, async (operationId, signal) => {
+      return runOperation(requestOptions, async (rpc, operationId, signal) => {
         const resp = await rpc.unary(
           FilesService.method.openRootForFile,
           {
@@ -196,7 +196,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
             path: target.path,
             operationId,
           },
-          { priority: "bulk", ...(signal && { signal }) },
+          { priority: "bulk", signal },
         );
         return { root: mapProtoRootInfo(resp.root), relativePath: resp.relativePath };
       });
@@ -206,7 +206,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
       target: FilesOpenSpaceRootTarget,
       requestOptions?: FilesRequestOptions,
     ): Promise<FilesRootInfo> {
-      return runUnary(requestOptions, async (operationId, signal) => {
+      return runOperation(requestOptions, async (rpc, operationId, signal) => {
         const resp = await rpc.unary(
           FilesService.method.openRootForSpace,
           {
@@ -215,7 +215,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
             spaceId: target.spaceId,
             operationId,
           },
-          { priority: "bulk", ...(signal && { signal }) },
+          { priority: "bulk", signal },
         );
         return mapProtoRootInfo(resp.root);
       });
@@ -226,7 +226,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
       target: FilesTerminalPathTarget,
       requestOptions?: FilesTerminalResolveOptions,
     ): Promise<FilesTerminalResolveReply> {
-      return runUnary(requestOptions, async (operationId, signal) => {
+      return runOperation(requestOptions, async (rpc, operationId, signal) => {
         const mode =
           requestOptions?.mode === "check"
             ? FilesTerminalResolveMode.CHECK
@@ -244,7 +244,7 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
             mode,
             operationId,
           },
-          { priority: "bulk", ...(signal && { signal }) },
+          { priority: "bulk", signal },
         );
         if (!resp.found) return { found: false };
         return {
@@ -261,11 +261,11 @@ export function createFilesClient({ rpc, onEnd }: FilesClientOptions): FilesChan
       path: string,
       requestOptions?: FilesRequestOptions,
     ): Promise<FilesDirListReply> {
-      return runUnary(requestOptions, async (operationId, signal) => {
+      return runOperation(requestOptions, async (rpc, operationId, signal) => {
         const resp = await rpc.unary(
           FilesService.method.listDir,
           { root, path, operationId },
-          { priority: "bulk", ...(signal && { signal }) },
+          { priority: "bulk", signal },
         );
         return {
           root: resp.root,

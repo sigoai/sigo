@@ -94,7 +94,12 @@ function openTab(attach: ReturnType<typeof createChannelWorkerHost>, environment
         },
         [port2],
       );
-      return new WorkerProtoStream(port1, options, (_code, message) => new Error(message));
+      return new WorkerProtoStream(
+        port1,
+        options,
+        (_code, message) => new Error(message),
+        () => false,
+      );
     },
     isGateError: () => false,
   });

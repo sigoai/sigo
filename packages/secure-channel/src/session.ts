@@ -122,7 +122,7 @@ class MuxSession implements Session {
   #remoteParity: number;
   #latestRemoteId = 0;
   #streams = new Map<number, MuxStream>();
-  #openings: Opening[] = [];
+  #openings = new Map<number, Opening>();
   #control: Bytes[] = [];
   #unclaimed = new Set<MuxStream>();
   #onStream: ((stream: Stream) => void) | undefined;
@@ -176,7 +176,7 @@ class MuxSession implements Session {
     const id = this.#nextId;
     this.#nextId += 2;
     const stream = this.#create(id, decodeOpen(payload), false);
-    this.#openings.push({ stream, bytes: frame(OPEN, id, payload) });
+    this.#openings.set(id, { stream, bytes: frame(OPEN, id, payload) });
     this.#wake();
     return stream;
   }
@@ -213,6 +213,7 @@ class MuxSession implements Session {
         },
         remove: (stream) => {
           this.#streams.delete(id);
+          this.#openings.delete(id);
           this.#unclaimed.delete(stream);
         },
         reserve: (bytes) => {
@@ -255,7 +256,7 @@ class MuxSession implements Session {
 
   #hasWork() {
     if (this.#failure) return false;
-    if (this.#sendAck || this.#control.length || this.#openings.length) return true;
+    if (this.#sendAck || this.#control.length || this.#openings.size) return true;
     return this.#selectStream() !== undefined;
   }
 
@@ -271,9 +272,9 @@ class MuxSession implements Session {
       await this.#transport.send(control);
       return;
     }
-    const opening = this.#openings.shift();
+    const opening = this.#openings.values().next().value;
     if (opening) {
-      if (!this.#streams.has(opening.stream.id)) return;
+      this.#openings.delete(opening.stream.id);
       opening.stream.openSent();
       await this.#transport.send(opening.bytes);
       return;
@@ -355,7 +356,7 @@ class MuxSession implements Session {
     clearTimeout(this.#authTimer);
     this.#ack.reject(error);
     for (const stream of this.#streams.values()) stream.abort(error);
-    this.#openings = [];
+    this.#openings.clear();
     this.#control = [];
   }
 }

@@ -147,33 +147,46 @@ export async function workerSha(
   return readRuntimeSha(versionResponse.parse(await response.json()).result);
 }
 
+const bindingsResponse = z.object({
+  success: z.literal(true),
+  result: z.object({
+    resources: z.object({
+      bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
+    }),
+  }),
+});
+
+// Unreadable metadata is an error, never proof that a version lacks isolation.
+export async function hasWorkspaceIsolation(
+  env: ReleaseEnvironment,
+  version: string,
+  token?: string,
+) {
+  const response = await accountRequest(
+    `workers/scripts/${workerName("server", env)}/versions/${encodeURIComponent(version)}`,
+    "GET",
+    undefined,
+    token,
+  );
+  if (!response.ok)
+    throw new Error(`Reading ${env} Workspace isolation failed (HTTP ${response.status})`);
+  return bindingsResponse
+    .parse(await response.json())
+    .result.resources.bindings.some(
+      (b) => b.name === "SIGO_WORKSPACE_ISOLATION" && b.type === "plain_text" && b.text === "1",
+    );
+}
+
 // Check the immutable version, including on automatic rollback. An old API
 // would bypass both the route and the admission journal on every request.
 export async function requireWorkspaceIsolation(env: ReleaseEnvironment, version: string) {
-  const response = await accountRequest(
-    `workers/scripts/${workerName("server", env)}/versions/${encodeURIComponent(version)}`,
-  );
-  const metadata = z.object({
-    success: z.literal(true),
-    result: z.object({
-      resources: z.object({
-        bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.unknown() })),
-      }),
-    }),
-  });
-  const parsed = metadata.safeParse(response.ok ? await response.json() : null);
-  if (
-    !parsed.success ||
-    !parsed.data.result.resources.bindings.some(
-      (b) => b.name === "SIGO_WORKSPACE_ISOLATION" && b.type === "plain_text" && b.text === "1",
-    )
-  )
+  if (!(await hasWorkspaceIsolation(env, version)))
     throw new Error("Rollback blocked. Verify Workspace isolation on the destination API version.");
 }
 
 // The independent scheduler alone may write this bucket. Release credentials
 // can read health but cannot inspect content, replace backups or sign points.
-export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+export async function workspaceCoverage(env: ReleaseEnvironment, token?: string) {
   const suffix = env === "staging" ? "-staging" : "";
   const response = await accountRequest(
     "r2/buckets/sigo-workspace-coverage" + suffix + "/objects/coverage.json",
@@ -181,20 +194,44 @@ export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: s
     undefined,
     token,
   );
+  if (!response.ok) return `HTTP ${response.status}`;
   const coverage = z
     .strictObject({
       environment: z.literal(env),
-      ready: z.literal(true),
+      ready: z.boolean(),
       capturedAt: z.int().positive(),
     })
-    .safeParse(response.ok ? await response.json() : null);
+    .safeParse(await response.json().catch(() => null));
+  if (!coverage.success) return "invalid coverage record";
+  if (!coverage.data.ready) return "scheduler reports incomplete coverage";
   const now = Date.now();
-  if (
-    !coverage.success ||
-    coverage.data.capturedAt > now ||
-    now - coverage.data.capturedAt >= 15 * 60000
-  )
+  if (coverage.data.capturedAt > now) return "future timestamp";
+  if (now - coverage.data.capturedAt >= 15 * 60000) return "stale coverage";
+  return "ready";
+}
+
+export async function requireWorkspaceCoverage(env: ReleaseEnvironment, token: string) {
+  const status = await workspaceCoverage(env, token);
+  if (status !== "ready")
     throw new Error(
-      "Workspace backup unverifiable. Resolve the coverage incident and verify a new export before applying migrations.",
+      `Workspace backup unverifiable in ${env} (${status}). Resolve the coverage incident and verify a new export before applying migrations.`,
     );
+}
+
+export async function inspectWorkspaceCoverage() {
+  const inventory = await accountRequest("workers/scripts");
+  if (!inventory.ok) throw new Error(`Worker inventory failed (HTTP ${inventory.status})`);
+  const { result } = scriptsResponse.parse(await inventory.json());
+  const workers = new Set(result.map(({ id }) => id));
+  for (const env of ["staging", "production"] as const) {
+    const suffix = env === "staging" ? "-staging" : "";
+    console.log(
+      JSON.stringify({
+        environment: env,
+        backups: workers.has("sigo-workspace-backups" + suffix),
+        files: workers.has("sigo-workspace-files" + suffix),
+        coverage: await workspaceCoverage(env),
+      }),
+    );
+  }
 }

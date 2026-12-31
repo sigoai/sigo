@@ -1,4 +1,5 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import type { BotSummary, CreateBotRequest } from "@sigo/bots/contract";
+import { codingPlanTarget } from "@sigo/model-access/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, useEffect } from "react";
@@ -10,6 +11,10 @@ import { useAccountBots, type AccountBotsSnapshot } from "./use-account-bots.ts"
 const NOVA = { id: "bot_nova00000001", name: "Nova", status: "active" } as BotSummary;
 
 const readPresence = vi.fn();
+const { updateModelSlots, alertModelNotSwitched } = vi.hoisted(() => ({
+  updateModelSlots: vi.fn(async () => undefined),
+  alertModelNotSwitched: vi.fn(),
+}));
 const nova = (environmentId: string) => ({
   queuedCount: 0,
   quotaExhausted: false,
@@ -17,6 +22,12 @@ const nova = (environmentId: string) => ({
 });
 
 vi.mock("expo-crypto", () => ({ randomUUID: () => "11111111-1111-4111-8111-111111111111" }));
+vi.mock("@sigo/bots/headless", async (load) => ({
+  ...(await load<object>()),
+  createBotOnEnvironment: async () => ({ bot: NOVA }),
+}));
+vi.mock("@sigo/model-access/client", () => ({ updateModelSlots }));
+vi.mock("./alert-model-not-switched.ts", () => ({ alertModelNotSwitched }));
 vi.mock("../account/account-api.ts", () => ({}));
 vi.mock("./cloud-snapshots.ts", () => ({
   mobileCloudOptions: async () => ({
@@ -146,5 +157,20 @@ it("fails when the computers could not be loaded, and loads those again", () => 
   expect(snapshot?.status).toBe("failed");
   snapshot?.retry();
   expect(retryComputers).toHaveBeenCalledOnce();
+  unmount();
+});
+
+it("gives a new Bot the chosen model, and keeps the Bot when that did not arrive", async () => {
+  const unmount = renderProbe();
+  const request = { name: "Nova" } as CreateBotRequest;
+  const brain = codingPlanTarget("codex");
+  await snapshot?.createBotOnEnvironment("studio", request);
+  expect(updateModelSlots).not.toHaveBeenCalled();
+  await snapshot?.createBotOnEnvironment("studio", request, brain);
+  expect(updateModelSlots).toHaveBeenCalledExactlyOnceWith(undefined, { botId: NOVA.id, brain });
+  expect(alertModelNotSwitched).not.toHaveBeenCalled();
+  updateModelSlots.mockRejectedValueOnce(new Error("Offline"));
+  expect(await snapshot?.createBotOnEnvironment("studio", request, brain)).toBe(NOVA);
+  expect(alertModelNotSwitched).toHaveBeenCalledOnce();
   unmount();
 });

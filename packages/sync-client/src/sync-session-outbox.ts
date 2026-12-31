@@ -1,6 +1,7 @@
 import type { SyncMutateInput, SyncMutateOutput } from "./protocol.ts";
 import {
   classifySyncMutationRejection,
+  type PersistedOutboxEntry,
   SyncMutationNotQueuedError,
   SyncMutationRejectedError,
   type SyncClientMutateInput,
@@ -63,7 +64,8 @@ export async function enqueuePersistentMutation(
     reject(error instanceof Error ? error : new Error(String(error)));
     return completion;
   }
-  const count = await outboxStore.count();
+  // Storage accepted the write. A failed tally cannot turn it into a failed mutation.
+  const count = await outboxStore.count().catch(() => runtime.pendingCount + 1);
   if (runtime.mutationWaiters.get(input.mutationId) !== waiter) return completion;
   runtime.setPendingCount(count);
   runtime.tabCoordinator?.broadcast({
@@ -84,10 +86,11 @@ export async function sendOverSocket(
   runtime: SyncSessionRuntime,
   input: SyncMutateInput,
 ): Promise<SyncMutateOutput> {
-  if (!runtime.activeRpcClient) {
+  const { connection } = runtime;
+  if (!connection?.client) {
     throw new Error("Sync session is not connected.");
   }
-  return untilLost(runtime.activeRpcClient.mutate(input), runtime.networkLoss.signal);
+  return untilLost(connection.client.mutate(input), connection.controller.signal);
 }
 
 function canDrainOutbox(runtime: SyncSessionRuntime): boolean {
@@ -97,9 +100,17 @@ function canDrainOutbox(runtime: SyncSessionRuntime): boolean {
     !runtime.revoked &&
     runtime.leader &&
     runtime.status === "synced" &&
-    runtime.activeRpcClient !== null &&
+    runtime.connection?.client != null &&
     !isBrowserOffline()
   );
+}
+
+function retryDrain(runtime: SyncSessionRuntime, delay: number) {
+  if (!canDrainOutbox(runtime) || runtime.retryDrainTimer !== null) return;
+  runtime.retryDrainTimer = setTimeout(() => {
+    runtime.retryDrainTimer = null;
+    void runtime.drainOutbox();
+  }, delay);
 }
 
 export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
@@ -112,15 +123,23 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
   }
   runtime.draining = true;
   try {
+    let entries: PersistedOutboxEntry[] = [];
     while (canDrainOutbox(runtime)) {
-      runtime.drainRequested = false;
-      const entries = await runtime.outboxStore.list();
-      if (!canDrainOutbox(runtime)) break;
-      runtime.setPendingCount(entries.length);
-      if (entries.length === 0) break;
-
+      // A new write or a peer tab may change FIFO order. Otherwise consume
+      // the current batch without reading and decoding every row again.
+      if (entries.length === 0 || runtime.drainRequested) {
+        runtime.drainRequested = false;
+        try {
+          entries = await runtime.outboxStore.list();
+        } catch {
+          retryDrain(runtime, 1_000);
+          break;
+        }
+        if (!canDrainOutbox(runtime)) break;
+        runtime.setPendingCount(entries.length);
+      }
       const now = Date.now();
-      const nextEntry = entries[0];
+      const nextEntry = entries.shift();
       if (!nextEntry) break;
       const recovery = runtime.options.transport.recovery;
       if (
@@ -130,17 +149,16 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           nextEntry.contractVersion !== runtime.options.contractVersion)
       )
         break;
-      const socket = runtime.activeSocket;
+      const socket = runtime.connection?.socket;
+      // Once the outbox entry is gone there is nothing left to retry. Only leaving the
+      // session or restoring a different generation can invalidate its settlement.
+      const canSettle = () =>
+        !runtime.closed &&
+        !runtime.revoked &&
+        !recovery?.resetting &&
+        (!recovery || recovery.generation === nextEntry.recoveryGeneration);
       if (nextEntry.nextAttemptAt > now) {
-        if (runtime.retryDrainTimer === null) {
-          runtime.retryDrainTimer = setTimeout(
-            () => {
-              runtime.retryDrainTimer = null;
-              void runtime.drainOutbox();
-            },
-            Math.max(10, nextEntry.nextAttemptAt - now),
-          );
-        }
+        retryDrain(runtime, Math.max(10, nextEntry.nextAttemptAt - now));
         break;
       }
 
@@ -152,18 +170,15 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
 
       try {
         const ack = await runtime.sendOverSocket(input);
-        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.connection?.socket) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
         await Promise.all(changes.map((change) => storeDelta(runtime, change.seq, change)));
-        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.connection?.socket) break;
         await runtime.outboxStore.remove(nextEntry.mutationId);
-        if (socket !== runtime.activeSocket) break;
-        if (ack.seq > runtime.seq) {
-          runtime.seq = ack.seq;
-        }
-        const remaining = await runtime.outboxStore.count();
-        if (socket !== runtime.activeSocket) break;
+        if (!canSettle()) break;
+        const remaining = Math.max(entries.length, runtime.pendingCount - 1);
+        runtime.seq = Math.max(runtime.seq, ack.seq);
         runtime.setPendingCount(remaining);
         runtime.tabCoordinator?.broadcast({
           type: "outbox_settled",
@@ -181,7 +196,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         runtime.notifySession();
         runtime.notifyMutationAcknowledged(input.type, ack);
       } catch (error) {
-        if (runtime.closed || runtime.revoked || socket !== runtime.activeSocket) break;
+        if (runtime.closed || runtime.revoked || socket !== runtime.connection?.socket) break;
         if (error instanceof SyncRowError) {
           // The Service committed this write but returned rows this client cannot read. Keep the
           // entry: replaying it is idempotent once a readable sync succeeds.
@@ -195,11 +210,17 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         );
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
-          await (runtime.options.archiveRejectedTypes?.has(rejection.type)
-            ? runtime.outboxStore.archive(rejection)
-            : runtime.outboxStore.remove(nextEntry.mutationId));
-          const remaining = await runtime.outboxStore.count();
-          if (socket !== runtime.activeSocket) break;
+          try {
+            await (runtime.options.archiveRejectedTypes?.has(rejection.type)
+              ? runtime.outboxStore.archive(rejection)
+              : runtime.outboxStore.remove(nextEntry.mutationId));
+          } catch {
+            // The rejected entry is still durable. Retry its settlement before moving on.
+            retryDrain(runtime, 1_000);
+            break;
+          }
+          if (!canSettle()) break;
+          const remaining = Math.max(entries.length, runtime.pendingCount - 1);
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({
             type: "outbox_rejected",
@@ -219,21 +240,10 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
 
         // Transient network/transport error: keep entry in outbox and retry after backoff or reconnect.
         const errObj = error instanceof Error ? error : new Error(String(error));
-        const nextAttemptAt = await runtime.outboxStore.recordRetry(nextEntry.mutationId, errObj);
-        if (
-          runtime.status === "synced" &&
-          !runtime.closed &&
-          !runtime.revoked &&
-          runtime.retryDrainTimer === null
-        ) {
-          runtime.retryDrainTimer = setTimeout(
-            () => {
-              runtime.retryDrainTimer = null;
-              void runtime.drainOutbox();
-            },
-            Math.max(25, nextAttemptAt - Date.now()),
-          );
-        }
+        const nextAttemptAt = await runtime.outboxStore
+          .recordRetry(nextEntry.mutationId, errObj)
+          .catch(() => Date.now() + 1_000);
+        retryDrain(runtime, Math.max(25, nextAttemptAt - Date.now()));
         break;
       }
     }
@@ -245,7 +255,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
       !runtime.revoked &&
       runtime.leader &&
       runtime.status === "synced" &&
-      runtime.activeRpcClient
+      runtime.connection?.client
     ) {
       runtime.drainRequested = false;
       void runtime.drainOutbox();

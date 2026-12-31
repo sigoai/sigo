@@ -7,17 +7,12 @@ import path from "node:path";
 import { createVitest } from "vitest/node";
 import { z } from "zod";
 
-import { unitSuiteProjects } from "./ci-test-suites.mjs";
+import { testConcurrency, unitSuiteProjects } from "./ci-test-suites.mjs";
 import { auditDiscoveryParity, auditTestCoverage } from "./test-coverage.mjs";
 
 const cwd = process.cwd();
-// Leave CPU capacity for browser, Worker and Git subprocesses.
-const concurrency = Math.max(
-  1,
-  Math.min(process.platform === "darwin" ? 2 : 4, Math.floor(os.availableParallelism() / 2)),
-);
 const testTaskNames = ["test", "test:tooling", "test:artifacts", "test:browser"];
-const runOptions = [`--concurrency=${concurrency}`, "--continue=dependencies-successful"];
+const runOptions = [`--concurrency=${testConcurrency}`, "--continue=dependencies-successful"];
 const reportSize = 32 * 1024 * 1024;
 
 function readGitPaths(...args) {

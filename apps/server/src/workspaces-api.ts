@@ -1,5 +1,6 @@
 import {
   accountAcceptsRegistration,
+  evaluateCredential,
   readAccountProfiles,
   readAccountProfilesByEmails,
   WebCors,
@@ -21,14 +22,17 @@ import {
 } from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
 
+import { LARK_SETTINGS_POLICIES } from "./api-route-policies.ts";
 import type { CollabRoom } from "./collab-room.ts";
 import { openDatabase, type Database } from "./database.ts";
+import { companyProof } from "./lark-verification.ts";
 import { activeStore } from "./workspace-admission.ts";
 import { readRecoveryNotice } from "./workspace-recovery-notice.ts";
 import { createWorkspaceStorePort, type WorkspaceStore } from "./workspace-store.ts";
 import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
 import { handleSearchDocumentsApi } from "./workspaces-api-documents.ts";
+import { larkSettings } from "./workspaces-api-lark-settings.ts";
 import { handleResolveProjectApi } from "./workspaces-api-projects.ts";
 import {
   invitationEmailSender,
@@ -54,6 +58,7 @@ export async function handleWorkspacesApi(
   request: Request,
   deps: {
     db: Database;
+    larkEnabled: boolean;
     accounts: AccountService;
     config: AccountServiceConfig;
     entitlement: WorkspaceEntitlement;
@@ -117,6 +122,8 @@ export async function handleWorkspacesApi(
     if (!session) return cors.apply(request, new Response(null, { status: 401 }));
     const journal = deps.grants.getByName(id);
     const roster = await journal.roster(id);
+    if (roster?.paused?.some((m) => m.accountId === session.accountId))
+      return cors.apply(request, Response.json({ error: "member_paused" }, { status: 404 }));
     if (
       !roster ||
       roster.deletedAt !== null ||
@@ -173,14 +180,19 @@ export async function handleWorkspacesApi(
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
   }
+  const account = await accounts.authenticate(request);
   const response =
     (await handleWorkspacesRequest(request, {
       // The command handler holds an intent while reading its own unconfirmed D1 writes.
-      db: openDatabase(db.$client),
+      db: Object.assign(openDatabase(db.$client), { larkProof: companyProof }),
       grants: (id) => {
         const journal = deps.grants.getByName(id);
         return {
-          current: (workspace) => journal.current(workspace),
+          current: async (workspace, accountId) => {
+            const roster = await journal.roster(workspace);
+            if (!roster) return false;
+            return roster.paused?.some((m) => m.accountId === accountId) ? "paused" : true;
+          },
           begin: (workspace, operation, actor, subject) =>
             journal.begin(
               workspace,
@@ -192,7 +204,16 @@ export async function handleWorkspacesApi(
           finish: (workspace, token, applied) => journal.finish(workspace, token, applied),
         };
       },
-      accountId: (await accounts.authenticate(request))?.accountId,
+      accountId: account?.accountId,
+      ...(deps.larkEnabled && {
+        lark: async (owner: string) => {
+          const policy =
+            request.method === "GET" ? LARK_SETTINGS_POLICIES.read : LARK_SETTINGS_POLICIES.write;
+          const check = evaluateCredential(account, policy.allow, policy);
+          if (!check.ok || check.account.accountId !== owner) return;
+          return larkSettings({ request, db, accounts, config, grants: deps.grants }, owner);
+        },
+      }),
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       memberProfilesByEmails: (emails) => readAccountProfilesByEmails(db, emails),

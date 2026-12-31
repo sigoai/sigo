@@ -180,6 +180,7 @@ function Page(props: Omit<TerminalsScreenProps, "terminals">) {
     waitingCount: props.workspaceWaiting?.count ?? 0,
     notifications: props.workspaceNotifications ?? [],
     readAt: NOW - 2 * 60_000,
+    followed: new Set(["env"]),
     now: NOW,
   });
   return <TerminalsScreen {...props} terminals={terminals} />;
@@ -254,18 +255,26 @@ afterEach(() => {
 });
 
 describe("TerminalsScreen", () => {
-  it("says for each agent where it is, for how long, and what is new", async () => {
+  it("says for each agent where it is and for how long, in one line", async () => {
     await open([computer([asks, entry("works"), rests])], {}, layout);
-    expect(row("asks").props.accessibilityLabel).toBe(
-      "asks, needs you, sigo, Move on to done?, 12m ago",
-    );
-    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web, Done before");
+    expect(row("asks").props.accessibilityLabel).toBe("asks, needs you, sigo, 12m ago");
+    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web");
     expect(drawn("StateMark")).toHaveLength(1);
-    // Idle is folded, and only the working agent has its chat followed: the question is in the Inbox.
+    // What an agent says or asks is read inside it, so the list follows no chat. Idle is folded.
+    expect(textOf(row("asks"))).not.toContain("Move on");
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(false);
-    expect(fake.computer?.watching()).toEqual([4]);
+    expect(fake.computer?.watching()).toEqual([]);
     await press(renderer, "Idle, 1");
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(true);
+  });
+
+  it("names the Bot that looks after an agent in the place of its Space", async () => {
+    const avatar = { seed: 1, tone: 1 as const };
+    const loan = { botId: "b", botName: "Iris", avatar, answering: false };
+    await open([computer([{ ...entry("works"), loan }])], {}, layout);
+    expect(row("works").props.accessibilityLabel).toBe("works, working, Lent to Iris");
+    expect(textOf(row("works"))).toContain("Lent to Iris");
+    expect(drawn("SpaceMark")).toEqual([]);
   });
 
   it("keeps an agent of an offline computer in its group, gray and without a dot", async () => {
@@ -275,7 +284,7 @@ describe("TerminalsScreen", () => {
       { ...computer([]), computer: { id: "b", name: "b", online: true, lastSeenAt: null } },
     ]);
     expect(shows(renderer, "terminals-group-attention")).toBe(true);
-    expect(row("asks").props.accessibilityLabel).toBe("asks, offline, Move on to done?");
+    expect(row("asks").props.accessibilityLabel).toBe("asks, offline");
     expect(row("asks").props.disabled).toBe(true);
     expect(shows(renderer, "row-needs-you")).toBe(false);
     expect(shows(renderer, "terminals-note")).toBe(false);
@@ -294,6 +303,50 @@ describe("TerminalsScreen", () => {
     expect(drawn("StateMark")).toEqual([]);
     expect(textOf(renderer.container)).not.toContain("Offline");
     expect(fake.computer?.watching()).toEqual([]);
+  });
+
+  it("says that the rows are from the last time until their computer answers, and still opens them", async () => {
+    const old = computer([asks, entry("works")], { connected: false });
+    const openTerminal = vi.fn();
+    const onRetry = vi.fn();
+    const feed = { connectionToken: () => undefined } as never;
+    await open([old], { openTerminal, onRetry, feed });
+    const says = () => shows(renderer, "terminals-switcher-updating");
+    expect(says()).toBe(false);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300)));
+    expect(says()).toBe(true);
+    expect(drawn("StateMark")).toEqual([]);
+    // Its computer cannot check yet what it waits for, so its page opens at once.
+    act(() => void row("asks").props.onPress());
+    expect(openTerminal).toHaveBeenCalledWith(asks.reference, "asks", undefined);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(textOf(byTestID(renderer, "terminals-note"))).toBe(
+      "MacBook Pro has not answered yet. Sigo keeps trying.",
+    );
+    await press(renderer, "Try again");
+    expect(onRetry).toHaveBeenCalledWith("env");
+  });
+
+  it("does not wait for a computer that the phone does not connect to by itself", async () => {
+    const other = { id: "b", name: "b", online: true, lastSeenAt: null };
+    await open([computer([asks]), { ...computer([], { connected: false }), computer: other }]);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(10_000)));
+    expect(shows(renderer, "terminals-switcher-updating")).toBe(false);
+    expect(shows(renderer, "terminals-note")).toBe(false);
+  });
+
+  it("has only what needs the person and unread results in bold", async () => {
+    const mark = { ...asks.mark, read: true };
+    const done = { group: "done", state: "idle" } as const;
+    await open([
+      computer([asks, entry("works"), entry("fresh", done), entry("seen", { ...done, mark })]),
+    ]);
+    const bold = (id: string) =>
+      row(id).queryAll(
+        ({ type, props }) =>
+          type === "Text" && String(props["className"]).includes("font-semibold"),
+      ).length > 0;
+    expect(["asks", "works", "fresh", "seen"].map(bold)).toEqual([true, false, true, false]);
   });
 
   it("shows one Space, and says when another one needs you", async () => {

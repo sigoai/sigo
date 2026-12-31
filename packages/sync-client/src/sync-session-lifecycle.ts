@@ -8,6 +8,7 @@ import {
 } from "./sync-session-partition.ts";
 import { scheduleRemoval } from "./sync-session-removal.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { disconnect } from "./sync-transport.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
 // Session storage queue, local hydration, revocation, and HTTP probing.
@@ -139,15 +140,7 @@ export async function handleRevoked(
   if (runtime.revoked || runtime.closed) return;
   runtime.revoked = true;
   runtime.clearTimers();
-  if (runtime.activeSocket) {
-    try {
-      runtime.activeSocket.close(1000, "revoked");
-    } catch {
-      // Ignore close errors on already-closing socket.
-    }
-    runtime.activeSocket = null;
-    runtime.activeRpcClient = null;
-  }
+  disconnect(runtime, "revoked");
 
   releasePartitions(runtime);
   for (const col of runtime.collectionsByName.values()) col.clearAll();
@@ -209,20 +202,15 @@ export async function refreshGeneration(runtime: SyncSessionRuntime): Promise<vo
   if (!recovery || recovery.resetting || runtime.closed || runtime.revoked) return;
   const generation = await recovery.authorize();
   if (runtime.closed || runtime.revoked || recovery.resetting) return;
-  if (generation === "revoked") {
-    await runtime.handleRevoked("member_removed");
+  if (typeof generation === "string") {
+    await runtime.handleRevoked(generation === "revoked" ? "member_removed" : generation);
     return;
   }
   if (generation <= recovery.generation) return;
   recovery.resetting = true;
   try {
     runtime.setStatus("disconnected");
-    const socket = runtime.activeSocket;
-    runtime.activeSocket = null;
-    runtime.activeRpcClient = null;
-    runtime.networkLoss.abort();
-    runtime.networkLoss = new AbortController();
-    socket?.close(1000, "workspace_restored");
+    disconnect(runtime, "workspace_restored");
     await runtime.storageQueue;
     if (runtime.closed || runtime.revoked) return;
     if (runtime.idbStore) await runtime.idbStore.advanceGeneration(generation);
@@ -250,6 +238,7 @@ export async function refreshGeneration(runtime: SyncSessionRuntime): Promise<vo
     }
   } finally {
     recovery.resetting = false;
+    runtime.scheduleReconnect();
   }
 }
 

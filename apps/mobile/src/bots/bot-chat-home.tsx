@@ -3,6 +3,7 @@ import type { BotSummary } from "@sigo/bots/contract";
 import { unreadTasks, type LivePreviewTarget, type ReviewChangesRef } from "@sigo/bots/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
 
+import { deleteBotFromList } from "./bot-deletions.ts";
 import { BotHome, type BotHomeProps } from "./bot-home.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { BotHomeController } from "./use-bot-home.ts";
@@ -22,6 +23,7 @@ export function BotChatHome({
   onOpenChanges,
   onOpenPreview,
   onFreshStarted,
+  onForget,
   onDeleted,
   onOpenTerminal,
 }: Pick<BotHomeProps, "place" | "bot" | "now" | "taskHome" | "onOpenRoutine" | "onOpenOutside"> & {
@@ -34,6 +36,8 @@ export function BotChatHome({
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
   readonly onOpenPreview: (preview: LivePreviewTarget) => void;
   readonly onFreshStarted: () => void;
+  /** The Bot is gone, and so is what was typed for it. */
+  readonly onForget: () => void;
   readonly onDeleted: () => void;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }) {
@@ -75,9 +79,11 @@ export function BotChatHome({
       onChangeLevel={(autonomyLevel) => conv.updatePolicy({ autonomyLevel })}
       onChangeGuardrails={(guardrails) => conv.updatePolicy({ guardrails })}
       onTogglePause={() => conv.updateBotAction(bot.status === "paused" ? "resume" : "pause")}
-      onDeleteBot={async () => {
-        await conv.removeBot();
+      onDeleteBot={() => {
         home.leave(onDeleted);
+        void deleteBotFromList({ environmentId, botId: bot.id, name: bot.name }, () =>
+          conv.removeBot().then(onForget),
+        );
       }}
       onOpenTerminal={(reference, title) => home.leave(() => onOpenTerminal(reference, title))}
     />

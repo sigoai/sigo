@@ -220,7 +220,7 @@ export function makeTarget(
         await pending.cancel(signal);
       } finally {
         pending.status = { state: "expired" };
-        if (targets.get(id) === target) manager.disconnect(id);
+        if (targets.get(id) === target && target.pending === pending) manager.disconnect(id);
       }
     },
   };

@@ -143,6 +143,20 @@ export function readTask(scope: Scope, task: Snapshot) {
   });
 }
 
+export function eraseWorkspace(scope: Scope, workspaceId: string) {
+  return withTaskStorage(false, async (db) => {
+    const key = [scope.origin, scope.session, workspaceId];
+    await db.runAsync(
+      "DELETE FROM task_snapshot WHERE origin = ? AND session = ? AND workspace = ?",
+      key,
+    );
+    await db.runAsync(
+      "DELETE FROM task_reply WHERE origin = ? AND session = ? AND workspace = ?",
+      key,
+    );
+  });
+}
+
 export function saveTask(scope: Scope, task: Snapshot, context: Discussion | null) {
   return withTaskStorage(!!context, async (db) => {
     const key = [scope.origin, scope.session, task.workspaceId, snapshotKey(task)];

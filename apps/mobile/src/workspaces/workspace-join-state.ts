@@ -1,3 +1,4 @@
+import { WORKSPACE_ERROR_CODES } from "@sigo/workspaces/contract";
 import type {
   PreviewInvitationOutput,
   PreviewInviteLinkOutput,
@@ -5,6 +6,7 @@ import type {
   WorkspaceInboxInvitationItem,
   WorkspaceInviteRole,
 } from "@sigo/workspaces/contract";
+import { workspaceErrorCode } from "@sigo/workspaces/headless";
 
 // Pure view-state derivation for IOSWorkspaceJoin (board IOSWorkspaceJoin, decision 0105, ADR-0052).
 
@@ -373,4 +375,35 @@ export function mobilePresenceSummary(
   if (memberCount === 2) return `${first} and ${second} are here`;
   const others = memberCount - 2;
   return `${first}, ${second}, and ${others} ${others === 1 ? "other" : "others"} are here`;
+}
+
+export function joinFailureMessage(error: unknown): string {
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.invitationExpired:
+      return "This invitation has expired.";
+    case WORKSPACE_ERROR_CODES.invitationRevoked:
+    case WORKSPACE_ERROR_CODES.invitationAlreadyAccepted:
+      return "This invitation is no longer valid.";
+    case WORKSPACE_ERROR_CODES.inviteLinkInvalid:
+      return "This invite link no longer works.";
+    case WORKSPACE_ERROR_CODES.memberLimitReached:
+      return "This Workspace has reached its limit of 200 people.";
+    case WORKSPACE_ERROR_CODES.joinLimitReached:
+      return "On Free, you can join one other Workspace as a Member.";
+    default:
+      return "Could not join this Workspace. Please try again.";
+  }
+}
+
+export function requestAccessErrorMessage(error: unknown): string {
+  switch (workspaceErrorCode(error)) {
+    case WORKSPACE_ERROR_CODES.accessRequestRateLimited:
+      return "You can only request access to this Workspace once every 24 hours.";
+    case WORKSPACE_ERROR_CODES.accessRequestAlreadyPending:
+      return "Your access request is already pending.";
+    case WORKSPACE_ERROR_CODES.notFound:
+      return "This Workspace is no longer available.";
+    default:
+      return "Could not request access. Please try again.";
+  }
 }

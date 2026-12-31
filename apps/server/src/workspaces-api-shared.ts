@@ -16,7 +16,7 @@ export const WORKSPACES_RATE_LIMIT: RateLimitRule = {
 };
 
 export const PREFLIGHT = {
-  methods: "GET, POST, PUT, DELETE",
+  methods: "GET, POST, PUT, PATCH, DELETE",
   headers: `Authorization, Content-Type, X-Filename, ${WORKSPACE_RECOVERY_HEADER}, ${WORKSPACE_SYNC_CONTRACT_HEADER}, ${COLLAB_CONTRACT_HEADER}`,
 };
 
@@ -64,7 +64,7 @@ export function invitationEmailSender(
 }
 
 export function rpcErrorResponse(
-  code: "UNAUTHORIZED" | "NOT_FOUND",
+  code: "UNAUTHORIZED" | "NOT_FOUND" | "MEMBER_PAUSED",
   status: 401 | 404,
   message: string,
 ): Response {

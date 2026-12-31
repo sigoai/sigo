@@ -33,7 +33,7 @@ It draws the state the Host daemon computed (ADR-0102): `ChatSnapshot` from `@si
 ## States
 
 - `platform`: ios / android
-- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
+- `state`: question / longOptions / many / several / longList / permission / panel / page / password / signIn / unsent / stopFailed / notSent / answeredElsewhere / next / home / working / steps / plan / agents / queued / result / blocks / typing / mention / commands / commandsMore / commandsFilter / commandsLoading / commandsNone / commandsFailed / codexCommands / codexSkills / image / attach / menu / settings / settingsModel / settingsEffort / older / loading / loadingLong / notStarted / unavailable / error / offline / largeText
 
 The Gallery draws them from [chat-states.ts](../../../dev/gallery/chat-states.ts), which has the messages as the computer sends them.
 
@@ -44,16 +44,16 @@ The Gallery draws them from [chat-states.ts](../../../dev/gallery/chat-states.ts
 
 ## Props mapping
 
-| Board      | Code                      | Notes                                                                                                                             |
-| ---------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `platform` | the device                | One component; sizes from `useChatLook`                                                                                           |
-| `w`        | the layout                | Drawing only: the size of the column and the space for the system above it                                                        |
-| `h`        | the layout                | Drawing only: the size of the column and the space for the system above it                                                        |
-| `top`      | the layout                | Drawing only: the size of the column and the space for the system above it                                                        |
-| `pane`     | the shell                 | Beside the list there is no Back, but the button that hides the list (`split/list-button.tsx`)                                    |
-| `fold`     | -                         | Pending (decision 0235): the lower half of a half-open iPhone Duo                                                                 |
-| `keys`     | `numberKeys`              | Given on an iPad with a keyboard attached                                                                                         |
-| `state`    | `snapshot`, `draft`, etc. | The phase of `snapshot.state.status` and `snapshot.connection`; `menu`, `settings`, `settingsModel` and `attach` are the screen's |
+| Board      | Code                      | Notes                                                                                                                                               |
+| ---------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `platform` | the device                | One component; sizes from `useChatLook`                                                                                                             |
+| `w`        | the layout                | Drawing only: the size of the column and the space for the system above it                                                                          |
+| `h`        | the layout                | Drawing only: the size of the column and the space for the system above it                                                                          |
+| `top`      | the layout                | Drawing only: the size of the column and the space for the system above it                                                                          |
+| `pane`     | the shell                 | Beside the list there is no Back, but the button that hides the list (`split/list-button.tsx`)                                                      |
+| `fold`     | -                         | Pending (decision 0235): the lower half of a half-open iPhone Duo                                                                                   |
+| `keys`     | `numberKeys`              | Given on an iPad with a keyboard attached                                                                                                           |
+| `state`    | `snapshot`, `draft`, etc. | The phase of `snapshot.state.status` and `snapshot.connection`; `menu`, `settings`, `settingsModel`, `settingsEffort` and `attach` are the screen's |
 
 Code also takes `chat` (the `ChatTerminal` that everything the person does goes to), `computer`, `offline`, `agentName` until the conversation says it, `folder`, `now`, `draft` with `onDraftChange`, `pictures`, `readPicture`, `searchFiles`, `onOpenChanges`, `next`, `onHome`, `numberKeys`, `newResult` (the last turn ended on this screen), `verdict` (what was said about it on Changes) and `dictation`.
 
@@ -66,7 +66,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 - `surface-modal`: the way back to the latest message
 - `line-hair`: hairlines, and the line across of a notice
 - `line-glass`: edge of the bottom card on iOS
-- `line-control`: a task that has not started
+- `line-control`: the ring of a step that waits or is in progress
 - `fill-strong`: `Change something…`
 - `fill-regular`: Stop, keys of a panel, settings, `Try again` for the commands
 - `fill-primary`: Send, the first action
@@ -95,7 +95,7 @@ Code also takes `chat` (the `ChatTerminal` that everything the person does goes 
 - Problems are polite live regions. The skeleton is a progress bar named `Loading the conversation`.
 - Send says `Send 2 answers`. While a picture is on its way it says so.
 - The microphone says `Dictate`, and `Stop dictating` with `selected` while it listens.
-- The light in `WorkingText` stands still with reduced motion.
+- The light in `WorkingText` and the ring of the step in progress stand still with reduced motion.
 
 ## Do not
 

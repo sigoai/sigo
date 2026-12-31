@@ -349,6 +349,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
   }, []);
 }
 
+export { invalidateFileReads } from "./files-queries.ts";
 export { useFilesChanges, type UseFilesChangesOptions } from "./use-files-changes.ts";
 export {
   useFilesOfflineSnapshot,

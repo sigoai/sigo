@@ -29,6 +29,7 @@ import {
 
 import type { CloudApiDeps } from "./cloud-api.ts";
 import type { Database } from "./database.ts";
+import { readBoundedBytes, readBoundedText } from "./request-body.ts";
 
 const MAX_ROUTE_BODY = 8_192;
 
@@ -37,44 +38,6 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
     status,
     headers: { ...headers, "Cache-Control": "no-store" },
   });
-}
-
-async function readBoundedBytes(
-  request: Request,
-  maxBytes: number,
-): Promise<Uint8Array<ArrayBuffer> | undefined> {
-  const declared = Number(request.headers.get("Content-Length") ?? 0);
-  if (Number.isFinite(declared) && declared > maxBytes) return;
-  if (!request.body) return new Uint8Array(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel();
-        return;
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const combined = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return combined;
-}
-
-async function readBoundedText(request: Request, maxBytes: number): Promise<string | undefined> {
-  const bytes = await readBoundedBytes(request, maxBytes);
-  return bytes ? new TextDecoder().decode(bytes) : undefined;
 }
 
 /**

@@ -310,7 +310,10 @@ test("Reconciles two offline members' moves, paste, and deletion without losing 
         .locator('[data-slot="sub-task-row"] button[title]')
         .filter({ hasText: /^Original (first|second) step$/ }),
     ).toHaveText(["Original first step", "Original second step"]);
-    await expect(member.getByText("Parent removed", { exact: true })).toBeVisible();
+    const activity = member.getByRole("region", { name: "Activity", exact: true });
+    await expect(
+      activity.getByRole("listitem").filter({ hasText: "Parent removed" }),
+    ).toContainText("Its former parent PAY-3 was deleted.");
 
     const read = (number: number) =>
       fixture.client

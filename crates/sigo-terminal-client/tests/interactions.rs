@@ -550,6 +550,32 @@ async fn a_dropped_file_waits_for_control_and_is_refused_without_it() {
 }
 
 #[tokio::test]
+async fn a_cancelled_paste_does_not_send_when_control_arrives() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_taking_pane(80, 24).await;
+    tokio::select! {
+        biased;
+        _ = pane.paste_image(TerminalImageType::Png, vec![1], true, Duration::from_secs(5)) => {
+            panic!("paste completed before control arrived");
+        }
+        () = std::future::ready(()) => {}
+    }
+    pane.send_text("next");
+    down_tx
+        .send(control(9, TakeResult::Taken, ControlOwner::SelfOwned))
+        .unwrap();
+    // A subsequent upload is a barrier on the same lane. The cancelled image
+    // must never take the sequence number reserved for this new request.
+    let expected = pane.paste_image_now(TerminalImageType::Png, &[2]).unwrap();
+    loop {
+        if let UpstreamRecord::Image { paste_id, .. } = next_upstream(&mut up_rx, &mut dec).await {
+            assert_eq!(paste_id, expected);
+            break;
+        }
+    }
+    session.shutdown().await;
+}
+
+#[tokio::test]
 async fn an_image_waits_for_control_and_is_refused_without_it() {
     let png = b"\x89PNG\r\n\x1a\n1234";
     let (session, pane, down_tx, mut up_rx, mut dec) = setup_taking_pane(80, 24).await;

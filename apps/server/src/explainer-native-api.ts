@@ -5,9 +5,10 @@ import type { ExplainerResult } from "@sigo/explainers/server";
 import { findWorkspace } from "@sigo/workspaces/server";
 import { sql } from "drizzle-orm";
 
-import { readBoundedText, verifySignedEnvironment } from "./cloud-api-support.ts";
+import { verifySignedEnvironment } from "./cloud-api-support.ts";
 import type { Database } from "./database.ts";
 import type { ExplainerStore } from "./explainer-store.ts";
+import { readBoundedText } from "./request-body.ts";
 
 const nativeExplainerPath = /^\/v1\/explainers\/native\/([a-zA-Z0-9_-]{1,256})$/;
 

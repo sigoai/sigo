@@ -41,7 +41,7 @@ export function channelTopics(mark: ChannelManagerOptions["mark"]): ChannelTopic
     if (!isCurrent(target, attempt, topic)) return;
     if (topic.state.live || (topic.state.unavailable ?? false) !== unavailable)
       topic.set({ ...topic.state, live: false, unavailable });
-    clearTimeout(topic.retry);
+    topic.cancelRetry();
     topic.retry = setTimeout(() => {
       topic.retry = undefined;
       if (isCurrent(target, attempt, topic)) requestTopic(target, attempt, topic);
@@ -108,8 +108,7 @@ export function channelTopics(mark: ChannelManagerOptions["mark"]): ChannelTopic
     if (!attempt.session || attempt.controller.signal.aborted) return;
     for (const topic of target.topics.values()) {
       if (topic.retry === undefined) continue;
-      clearTimeout(topic.retry);
-      topic.retry = undefined;
+      topic.cancelRetry();
       requestTopic(target, attempt, topic);
     }
   }

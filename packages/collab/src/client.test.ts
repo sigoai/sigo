@@ -124,6 +124,39 @@ describe("@sigo/collab/client", () => {
     await session.destroy();
   });
 
+  it("does not report a saved description when IndexedDB is unavailable", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    try {
+      const roomId = formatTaskDescriptionRoomId("task-no-storage");
+      expect(await persistLocalCollabMarkdown("ws-no-storage", roomId, "Draft")).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("does not overwrite a local description when two initial writes race", async () => {
+    const workspaceId = "ws-new-task-race";
+    const roomId = formatTaskDescriptionRoomId("task-race");
+    const writes = await Promise.all([
+      persistLocalCollabMarkdown(workspaceId, roomId, "First"),
+      persistLocalCollabMarkdown(workspaceId, roomId, "Second"),
+    ]);
+    expect(writes.filter(Boolean)).toHaveLength(1);
+    const session = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: "https://api.sigo.test",
+      getToken: () => "test-token",
+      online: false,
+    });
+    try {
+      await session.localReady;
+      expect(session.getMarkdown()).toBe(writes[0] ? "First" : "Second");
+    } finally {
+      await session.destroy();
+    }
+  });
+
   it("seeds local Yjs state for client-created New Tasks, reports IndexedDB cache presence, and builds Tiptap binding extensions", async () => {
     const workspaceId = "ws-new-task-1";
     const roomId = formatTaskDescriptionRoomId("task-new-1");

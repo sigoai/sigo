@@ -7,6 +7,7 @@ import { Pressable, Text, View } from "react-native";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, PersonMark, Sheet, Spinner, type SheetController } from "../ui/index.ts";
 import { accountApi } from "./account-api.ts";
+import { useLarkAddress } from "./lark-address.tsx";
 import type { AccountUser, ParkedAccount } from "./parked-accounts.ts";
 import { notSignedIn, SignInWays } from "./sign-in-ways.tsx";
 import {
@@ -171,6 +172,14 @@ function AddWays({
     accountProbeQueryOptions(service.origin, (signal) => accountApi(service).probe(signal), true),
   );
 
+  const lark = useLarkAddress(service, (next) => {
+    if (next.id !== user?.id) onSwitch(next);
+    else {
+      if (next.session) dropSession(service, next.session);
+      setProblem(`${user.name} is the account that is in use. Choose another one.`);
+    }
+  });
+
   async function signIn(provider: AccountProvider) {
     setSigningIn(provider);
     setProblem(undefined);
@@ -194,18 +203,23 @@ function AddWays({
         <Spinner tone="neutral" accessibilityLabel="Loading the ways to sign in" />
       </View>
     );
+  const canUseLark = probe.data?.kind === "signed_out" && probe.data.lark;
   return (
-    <SignInWays
-      service={service}
-      providers={probe.data?.kind === "signed_out" ? probe.data.providers : []}
-      signingIn={signingIn}
-      problem={
-        probe.data?.kind === "signed_out"
-          ? problem
-          : "Sigo could not be reached. Check your network and try again."
-      }
-      onSignIn={(provider) => void signIn(provider)}
-      onScan={onScan}
-    />
+    <>
+      <SignInWays
+        onLark={canUseLark ? () => void lark.open() : undefined}
+        service={service}
+        providers={probe.data?.kind === "signed_out" ? probe.data.providers : []}
+        signingIn={signingIn}
+        problem={
+          probe.data?.kind === "signed_out"
+            ? problem
+            : "Sigo could not be reached. Check your network and try again."
+        }
+        onSignIn={(provider) => void signIn(provider)}
+        onScan={onScan}
+      />
+      {canUseLark && lark.view}
+    </>
   );
 }

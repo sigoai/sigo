@@ -39,6 +39,13 @@ export async function applyMigrations<Statement>(
   }
 }
 
+/** A disposable, empty Service database needs no intermediate commits. Keep one D1
+ * round trip for setup, leaving seeded migration tests and restarts on per-file batches. */
+export async function initializeEmptyDatabase(d1: D1Migrations) {
+  const statements = migrationFiles().flatMap(migrationStatements);
+  await d1.batch(statements.map((statement) => d1.prepare(statement)));
+}
+
 /**
  * Apply only the migrations that a persisted database does not have yet, and record each one with its statements in one
  * batch, so a Service reopened on the same data (`persistRoot`) starts without replaying its schema.

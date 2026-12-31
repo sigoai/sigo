@@ -172,6 +172,7 @@ export function createRelayDataCarrier(
   }
 
   async function waitForReceipt() {
+    if (failure) throw failure;
     if (waiters.size >= RELAY_V2_WINDOW_FRAMES) throw new Error("Relay send queue exhausted.");
     const waiter = deferred();
     waiters.add(waiter);
@@ -187,12 +188,14 @@ export function createRelayDataCarrier(
       async writable() {
         await open();
         while (!canWrite(RELAY_V2_MAX_FRAME)) await waitForReceipt();
+        if (failure) throw failure;
       },
       async send(bytes) {
         if (!bytes.length || bytes.length > RELAY_V2_MAX_FRAME)
           throw new RangeError("Invalid relay send frame size.");
         await open();
         while (!canWrite(bytes.length)) await waitForReceipt();
+        if (failure) throw failure;
         try {
           sendToSocket(bytes);
           inflight.push(bytes.length);

@@ -21,7 +21,7 @@ vi.mock("expo-linking", () => ({
 vi.mock("expo-network", () => ({ addNetworkStateListener: () => ({ remove: () => undefined }) }));
 vi.mock("expo-web-browser", () => ({ openAuthSessionAsync: device.openAuthSession }));
 vi.mock("expo-apple-authentication", () => ({}));
-vi.mock("expo-crypto", () => ({}));
+vi.mock("expo-crypto", () => ({ getRandomBytesAsync: async () => new Uint8Array(32) }));
 vi.mock("expo-secure-store", () => ({
   getItem: (key: string) => device.secure.get(key) ?? null,
   getItemAsync: async (key: string) => device.secure.get(key) ?? null,
@@ -34,6 +34,7 @@ vi.mock("./service-choice.ts", () => ({
 }));
 
 import { readBearer, readStoredBearer, signIn, signOut } from "./account-client.ts";
+import { signInWithLark } from "./lark-login.ts";
 
 /** Every request that left the phone: its URL and all header values. */
 let requests: { url: string; headers: string }[];
@@ -75,6 +76,57 @@ async function useSession(service: URL) {
   await new AccountApi(service, { bearer: () => readBearer(service) }).readSession();
   await signOut(service);
 }
+
+test("a Lark browser return must match the attempt before the phone accepts a new session", async () => {
+  await signIn(OFFICIAL, "github");
+  const attempt = crypto.randomUUID();
+  const claim = vi.fn();
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (request.url.endsWith("/login"))
+      return Response.json({
+        attempt,
+        launch: OFFICIAL.origin + "/v1/lark/authorize",
+        name: "Payments",
+      });
+    if (request.url.endsWith("/decision")) {
+      claim(await request.json());
+      return Response.json({ handoff: "one-time", workspace: "payments" });
+    }
+    if (request.url.endsWith("/verify"))
+      return Response.json(
+        {},
+        {
+          headers: {
+            "Set-Cookie": "better-auth.session_token=second.signature; Path=/; HttpOnly; Secure",
+          },
+        },
+      );
+    return Response.json({
+      user: { id: "other", name: "Ada", email: "" },
+      session: { expiresAt: "2030-01-01" },
+    });
+  });
+  device.openAuthSession.mockResolvedValueOnce({
+    type: "success",
+    url: "sigo://lark?attempt=" + crypto.randomUUID(),
+  });
+  await expect(signInWithLark(OFFICIAL, { address: "acme" })).rejects.toThrow(
+    "Invalid sign-in return.",
+  );
+  expect(claim).not.toHaveBeenCalled();
+  device.openAuthSession.mockResolvedValueOnce({ type: "cancel" });
+  await expect(signInWithLark(OFFICIAL, { address: "acme" })).resolves.toBeUndefined();
+  device.openAuthSession.mockResolvedValueOnce({
+    type: "success",
+    url: "sigo://lark?attempt=" + attempt,
+  });
+  const next = await signInWithLark(OFFICIAL, { address: "acme" });
+  expect(next?.id).toBe("other");
+  expect(next?.session.bearer).toBe("second.signature");
+  expect(readStoredBearer(OFFICIAL)).toBe(OFFICIAL_TOKEN);
+  expect(claim).toHaveBeenCalledWith({ attempt, mobile: "A".repeat(43) });
+});
 
 test("a session another Service issued through the browser is never used for the configured Service", async () => {
   await signIn(OTHER, "github").catch(() => false);

@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:63932284007a57e9`
+- Source hash: `sha256:3c6f785536345940`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | ready / places / models / cloud / noModel / freePlan / offline / creating / failed / opening / unreachable / first / firstNoModel | "ready" |
+| `state` | enum | ready / places / models / thinking / chosen / key / cloud / noModel / freePlan / offline / creating / failed / opening / unreachable / first / firstNoModel | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, state=ready / cloud / freePlan / offline | desktop | partial | 0 |
-| platform=desktop, state=models / noModel | desktop | partial | 1 |
+| platform=desktop, state=models / noModel / thinking / chosen / key | desktop | partial | 0 |
 | platform=desktop, state=first | desktop | partial | 0 |
 | platform=desktop, state=firstNoModel | desktop | partial | 0 |
 | platform=web, state=ready | web | partial | 0 |
@@ -48,6 +48,12 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 | platform=desktop, state=models | light | `DeskBotNew/platform-desktop__state-models.light.png` |
 | platform=desktop, state=noModel | dark | `DeskBotNew/platform-desktop__state-noModel.dark.png` |
 | platform=desktop, state=noModel | light | `DeskBotNew/platform-desktop__state-noModel.light.png` |
+| platform=desktop, state=thinking | dark | `DeskBotNew/platform-desktop__state-thinking.dark.png` |
+| platform=desktop, state=thinking | light | `DeskBotNew/platform-desktop__state-thinking.light.png` |
+| platform=desktop, state=chosen | dark | `DeskBotNew/platform-desktop__state-chosen.dark.png` |
+| platform=desktop, state=chosen | light | `DeskBotNew/platform-desktop__state-chosen.light.png` |
+| platform=desktop, state=key | dark | `DeskBotNew/platform-desktop__state-key.dark.png` |
+| platform=desktop, state=key | light | `DeskBotNew/platform-desktop__state-key.light.png` |
 | platform=desktop, state=first | dark | `DeskBotNew/platform-desktop__state-first.dark.png` |
 | platform=desktop, state=first | light | `DeskBotNew/platform-desktop__state-first.light.png` |
 | platform=desktop, state=firstNoModel | dark | `DeskBotNew/platform-desktop__state-firstNoModel.dark.png` |
@@ -178,17 +184,36 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Model”
 - “Codex”
 - “Your plan”
-- “DeepSeek Chat”
+- “Default”
+- “Whatever Codex is set to”
+- “GPT-6.2-Sol”
+- “GPT-6.2-Astra”
+- “GPT-6-Luna”
+- “DeepSeek”
 - “API key”
-- “Claude Sonnet”
+- “DeepSeek Chat”
+- “Recommended”
+- “DeepSeek Reasoner”
 - “Claude Code”
 - “Sign in required”
+- “Thinking”
+- “Low”
+- “Fast, for simple work”
+- “Medium”
+- “Speed and depth”
+- “High”
+- “For hard problems”
+- “Extra high”
+- “For the hardest”
 - “Nova”
 - “Choose…”
+- “Codex · Default”
 - “Nova cannot answer before it has one. You can choose it later.”
 - “MacBook Pro is offline, so Nova works on the Cloud computer. Pro · 4 h 12 min left today.”
 - “Works even when your computer sleeps. Pro · 4 h 12 min left today.”
-- “Works while MacBook Pro is awake, on your Codex plan.”
+- “Works while MacBook Pro is awake,”
+- “with your DeepSeek key.”
+- “on your Codex plan.”
 - “Nova was not created. The Cloud computer did not start. Try again.”
 - “Creating…”
 - “Create Bot”

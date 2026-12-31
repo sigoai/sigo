@@ -1,4 +1,3 @@
-import { workspaceRoleSchema } from "@sigo/workspaces/contract";
 import type { WorkspaceRosterSnapshot } from "@sigo/workspaces/server";
 import { DurableObject } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
@@ -8,7 +7,9 @@ import { openDatabase } from "./database.ts";
 import { accounts } from "./schema.ts";
 import { WorkspaceBarrier } from "./workspace-barrier.ts";
 import { disposeRooms } from "./workspace-branch-erasure.ts";
+import { changeVerification, reconcileLark } from "./workspace-grant-lark.ts";
 import { fingerprint, WorkspaceGrantLog } from "./workspace-grant-log.ts";
+import { changeMemberPause, snapshotOf } from "./workspace-grant-pause.ts";
 import {
   installSchema,
   type GrantInstall,
@@ -19,7 +20,7 @@ import {
   repairSchema,
   type GrantRepair,
 } from "./workspace-grant-repair.ts";
-import { digest, isBaseline, readGrants, validChange } from "./workspace-grant-state.ts";
+import { beforeSchema, digest, isBaseline, readGrants } from "./workspace-grant-state.ts";
 import {
   recoverWorkspace,
   type RecoveryBindings,
@@ -167,16 +168,7 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       await this.env.WORKSPACE_STORE.getByName(candidate.bindingId).installRecoveryRoster(
         input.operationId,
         input.digest,
-        {
-          workspaceId: id,
-          workspaceKey: current.key,
-          rosterVersion: current.rosterVersion,
-          deletedAt: current.deletedAt,
-          members: current.members.map(({ accountId, role }) => ({
-            accountId,
-            role: workspaceRoleSchema.parse(role),
-          })),
-        },
+        snapshotOf(current),
       );
       await this.ctx.storage.put(
         "installed-grants",
@@ -283,22 +275,44 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   }
 
   async roster(id: string): Promise<WorkspaceRosterSnapshot | null> {
-    const grants = await this.current(id);
-    if (!grants) return null;
-    return {
-      workspaceId: id,
-      workspaceKey: grants.key,
-      rosterVersion: grants.rosterVersion,
-      deletedAt: grants.deletedAt,
-      members: grants.members.map(({ accountId, role }) => ({
-        accountId,
-        role: workspaceRoleSchema.parse(role),
-      })),
-    };
+    return this.current(id).then((grants) => (grants ? snapshotOf(grants) : null));
+  }
+
+  /** Internal verification transition. Retry the same intent across a lost D1 reply. */
+  async setMemberPaused(id: string, accountId: string, paused: boolean) {
+    const snapshot = await this.ctx.blockConcurrencyWhile(() =>
+      changeMemberPause(id, accountId, paused, this.log, this.ctx.storage, this.env),
+    );
+    return snapshot ? this.pushRoster(snapshot) : false;
+  }
+
+  private async pushRoster(snapshot: WorkspaceRosterSnapshot) {
+    // A roster push calls back into this journal. Release the input gate first.
+    const route = await this.recovery(snapshot.workspaceId, { type: "status" });
+    if (route?.phase !== "open") throw new Error("Workspace unavailable");
+    await this.env.WORKSPACE_STORE.getByName(route.bindingId).pushRoster(snapshot);
+    return true;
+  }
+
+  override async alarm() {
+    // Always read the latest committed grants. A newer pause or restoration
+    // may have superseded the original change while delivery was interrupted.
+    const id = this.ctx.id.name;
+    if (!id) throw new Error("Missing Workspace journal identity");
+    const snapshot = await this.roster(id);
+    if (snapshot && snapshot.deletedAt === null) await this.pushRoster(snapshot);
+  }
+
+  async verifyLark(id: string, request: Parameters<typeof changeVerification>[1]) {
+    const snapshot = await this.ctx.blockConcurrencyWhile(() =>
+      changeVerification(id, request, this.log, this.ctx.storage, this.env),
+    );
+    return snapshot ? this.pushRoster(snapshot) : false;
   }
 
   current(id: string) {
     return this.ctx.blockConcurrencyWhile(async () => {
+      await reconcileLark(id, this.log, this.env.DB);
       const last = await this.log.latest(id);
       if (last?.event !== "commit" || last.state === "null") return null;
       const grants = await readGrants(this.env.DB, id);
@@ -367,6 +381,13 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
       if (operation === "create" || isBaseline(operation)) {
         if (last || (operation === "create") !== (state === "null")) return null;
       } else if (!last || last.state !== state) return null;
+      if (
+        actor &&
+        operation !== "purge" &&
+        state !== "null" &&
+        beforeSchema.parse(JSON.parse(state)).members.some((m) => m.accountId === actor && m.paused)
+      )
+        return null;
       const token = crypto.randomUUID();
       await this.log.append(id, last, {
         event: "intent",
@@ -381,47 +402,8 @@ export class WorkspaceGrants extends DurableObject<RecoveryBindings> {
   }
 
   finish(id: string, token: string, applied = true, reviewedDigest?: string) {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const last = await this.log.latest(id);
-      if (last?.token !== token) {
-        if (
-          this.ctx.storage.sql
-            .exec("SELECT 1 FROM grant_log WHERE token=? AND event='commit'", token)
-            .toArray().length
-        )
-          return;
-        throw new Error("Unknown Workspace grant intent");
-      }
-      if (last.event === "commit") return;
-      if (last.operation === "repair") throw new Error("Resume the approved Workspace repair");
-      const grants = await readGrants(this.env.DB, id);
-      const { actor, operation, subject } = last;
-      const state = JSON.stringify(grants);
-      if (isBaseline(operation) || operation === "reviewedRepair") {
-        const reviewedGrant =
-          operation === "verified-baseline"
-            ? z.tuple([z.string(), z.string()]).parse(JSON.parse(subject ?? "null"))[0]
-            : subject;
-        if (
-          !grants ||
-          (isBaseline(operation) && reviewedGrant && reviewedGrant !== reviewedDigest) ||
-          reviewedDigest !== (await digest(state))
-        )
-          throw new Error("Unverified Workspace baseline");
-      } else if (!applied ? state !== last.state : !validChange(last, grants)) {
-        throw new Error("Unexpected Workspace grant change");
-      }
-      // Persist the floor before exposing a committed departure. Replaying
-      // the intent after a crash must not extend the erasure deadline.
-      if (operation === "purge" && actor && grants && state !== last.state) {
-        const previous = await this.ctx.storage.get<{ seq: number }>("account-erasure");
-        if (previous?.seq !== last.seq + 1)
-          await this.ctx.storage.put("account-erasure", {
-            seq: last.seq + 1,
-            decidedAt: Date.now(),
-          });
-      }
-      await this.log.append(id, last, { event: "commit", token, operation, subject, actor, state });
-    });
+    return this.ctx.blockConcurrencyWhile(() =>
+      this.log.finish(this.env.DB, id, token, applied, reviewedDigest),
+    );
   }
 }

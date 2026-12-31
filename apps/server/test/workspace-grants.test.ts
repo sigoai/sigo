@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { accountTokenSchema } from "@sigo/accounts/contract";
 import {
   workspaceAttachmentPath,
   workspaceAttachmentUploadPath,
@@ -9,8 +10,9 @@ import { WORKSPACE_SYNC_PROTOCOL, workspaceSyncPath } from "@sigo/workspaces/con
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
-import { createTestAccount } from "./accounts.ts";
+import { createTestAccount, seedSigningKey } from "./accounts.ts";
 import { grantRpc } from "./grant-fixtures.ts";
+import { created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
 import { createWorkspace, getWorkspace, headers } from "./workspace-members-helpers.ts";
 import { addWorkspaceMember } from "./workspaces.ts";
@@ -19,6 +21,47 @@ let service: TestService | undefined;
 afterEach(async () => {
   await service?.dispose();
   service = undefined;
+});
+
+test("a paused Member cannot use a Host credential or regain access by rolling back D1", async () => {
+  service = await startService();
+  const d1 = await service.d1();
+  await seedSigningKey(d1);
+  const owner = await createTestAccount(d1);
+  const member = await createTestAccount(d1);
+  const id = String((await createWorkspace(service, owner)).id);
+  await addWorkspaceMember(d1, id, member);
+  const pat = await created(service, member.sessionToken, { name: "Host", expiresInDays: 7 });
+  const issued = await service.fetch("/api/auth/token", { headers: headers(pat.token) });
+  const { token } = accountTokenSchema.parse(await issued.json());
+  const pause = () =>
+    grantRpc(d1, id, "setMemberPaused", { subject: member.accountId, applied: true });
+  const running = service;
+  const read = (credential: string) =>
+    running.fetch(`/v1/workspaces/${id}`, { headers: headers(credential) });
+  for (const credential of [pat.token, token]) expect((await read(credential)).status).toBe(200);
+  expect(await pause()).toBe("true");
+  expect(await pause()).toBe("true");
+  for (const credential of [pat.token, token]) {
+    expect((await read(credential)).status).toBe(404);
+    expect(
+      (
+        await service.dispatchApi(workspaceSyncPath(id), {
+          headers: {
+            Upgrade: "websocket",
+            "x-sigo-recovery-generation": "1",
+            "Sec-WebSocket-Protocol": `${WORKSPACE_SYNC_PROTOCOL}, ${credential}`,
+          },
+        })
+      ).status,
+    ).toBe(404);
+  }
+  await d1
+    .prepare("UPDATE workspace_memberships SET paused=0 WHERE workspace_id=? AND account_id=?")
+    .bind(id, member.accountId)
+    .run();
+  expect((await read(pat.token)).status).toBe(404);
+  expect(await pause()).toBe("false");
 });
 
 test("a forged D1 membership cannot grant access, even with a newer roster version", async () => {

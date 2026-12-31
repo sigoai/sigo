@@ -30,6 +30,7 @@ export interface DesktopBridgeEventBus {
   onPaletteSearchRequest(
     listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
   ): () => void;
+  resetCarriers(reason: string): void;
   clear(): void;
 }
 
@@ -228,6 +229,9 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       return () => {
         paletteSearchListeners.delete(listener);
       };
+    },
+    resetCarriers(reason) {
+      for (const listener of carrierListeners) listener({ kind: "resetAll", reason });
     },
     clear() {
       navigateListeners.clear();

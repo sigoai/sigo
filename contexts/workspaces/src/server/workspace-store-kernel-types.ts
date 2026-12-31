@@ -188,6 +188,10 @@ export interface WorkspaceLifecycleHooks {
     ctx: WorkspaceHookContext,
     event: { readonly accountId: string; readonly role: WorkspaceRole },
   ): void | Promise<void>;
+  onMemberPaused?(
+    ctx: WorkspaceHookContext,
+    event: { readonly accountId: string },
+  ): void | Promise<void>;
   onMemberRemoved?(
     ctx: WorkspaceHookContext,
     event: {

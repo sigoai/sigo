@@ -29,8 +29,32 @@ export function resolveTaskStatusForTaskWrite(
   ctx: WorkspaceMutationContext,
   statusId: string,
 ): ResolvedTaskStatusWrite | undefined {
-  const statuses = readTaskStatuses(ctx.tx);
-  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  return resolveStatus(ctx, statusIndex(ctx), statusId);
+}
+
+function statusIndex(ctx: WorkspaceMutationContext) {
+  return new Map(readTaskStatuses(ctx.tx).map((status) => [status.id, status]));
+}
+
+interface TaskStatusLookup {
+  resolve(id: string): ResolvedTaskStatusWrite | undefined;
+  category(id: string): TaskStatusRow["category"] | undefined;
+}
+
+/** Only valid for the duration of a single batch of Task writes. */
+export function taskStatusLookup(ctx: WorkspaceMutationContext): TaskStatusLookup {
+  const byId = statusIndex(ctx);
+  return {
+    resolve: (id: string) => resolveStatus(ctx, byId, id),
+    category: (id: string) => byId.get(id)?.category,
+  };
+}
+
+function resolveStatus(
+  ctx: WorkspaceMutationContext,
+  statusById: ReadonlyMap<string, TaskStatusRow>,
+  statusId: string,
+): ResolvedTaskStatusWrite | undefined {
   const initial = statusById.get(statusId);
   if (!initial) return undefined;
   const resolved = resolveTaskStatus(statusId, statusById);

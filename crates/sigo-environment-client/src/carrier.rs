@@ -11,7 +11,8 @@
 //! daemon.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::future::Future;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use sigo_rpc::{StatusCode, decode_open_header};
 use sigo_types::error::ErrorKind;
@@ -258,11 +259,13 @@ pub struct CarrierOpenRequest {
     pub open_header: Vec<u8>,
 }
 
-/// Synchronous outcome of [`CarrierProxy::open_stream`].
+/// Outcome of [`CarrierProxy::open_stream`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CarrierOpenOutcome {
     Opened(CarrierAllowedCall),
     Denied(CarrierDenial),
+    /// The caller reset the stream before it opened. No reply is needed.
+    Cancelled,
     Failed {
         status_code: i32,
         domain_code: String,
@@ -308,7 +311,38 @@ enum WriterCommand {
 struct ActiveCarrierStream {
     raw: Arc<dyn CarrierStreamPort>,
     writer_tx: mpsc::Sender<WriterCommand>,
+}
+
+struct StreamSlot {
     cancel: CancellationToken,
+    active: OnceLock<ActiveCarrierStream>,
+}
+
+impl StreamSlot {
+    fn reset(&self) {
+        self.cancel.cancel();
+        if let Some(active) = self.active.get() {
+            active.raw.reset();
+        }
+    }
+}
+
+type StreamMap = Mutex<HashMap<u32, Arc<StreamSlot>>>;
+
+// Reserve the ID before lookup. A dropped open future (e.g. a WebView reload)
+// must release its slot without affecting a later stream that reuses the ID.
+struct Opening<'a> {
+    streams: &'a StreamMap,
+    id: u32,
+    slot: Arc<StreamSlot>,
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        if self.slot.active.get().is_none() {
+            remove_stream(self.streams, self.id, &self.slot);
+        }
+    }
 }
 
 /// Default-deny raw mux forwarding proxy multiplexing Web surface carrier streams onto
@@ -316,7 +350,7 @@ struct ActiveCarrierStream {
 #[derive(Clone)]
 pub struct CarrierProxy {
     sink: Arc<dyn CarrierEventSink>,
-    streams: Arc<Mutex<HashMap<u32, ActiveCarrierStream>>>,
+    streams: Arc<StreamMap>,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -339,7 +373,9 @@ impl CarrierProxy {
         self.streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .len()
+            .values()
+            .filter(|slot| slot.active.get().is_some())
+            .count()
     }
 
     /// Validates `req.open_header` synchronously against [`CARRIER_SERVICE_TABLE`] and, only if
@@ -348,6 +384,19 @@ impl CarrierProxy {
         &self,
         client: &EnvironmentClient,
         req: CarrierOpenRequest,
+    ) -> CarrierOpenOutcome {
+        self.open_stream_with(req, std::future::ready(Ok(client.clone())))
+            .await
+    }
+
+    /// Resolves the computer only after policy validation and ID reservation.
+    /// A reset cancels both lookup and mux acquisition.
+    pub async fn open_stream_with(
+        &self,
+        req: CarrierOpenRequest,
+        resolve: impl Future<
+            Output = Result<EnvironmentClient, Box<dyn std::error::Error + Send + Sync>>,
+        >,
     ) -> CarrierOpenOutcome {
         let allowed = match classify_open_header(&req.open_header) {
             Ok(allowed) => allowed,
@@ -362,72 +411,50 @@ impl CarrierProxy {
             }
         };
 
-        if let Some((status_code, domain_code, message)) = self.check_capacity(req.stream_id) {
-            self.sink.emit(CarrierEvent::StreamReset {
-                stream_id: req.stream_id,
-                status_code,
-                domain_code: domain_code.clone(),
-                message: message.clone(),
-            });
-            return CarrierOpenOutcome::Failed {
-                status_code,
-                domain_code,
-                message,
-            };
-        }
-
-        let opened = client
-            .open_raw_mux_stream(req.priority, req.compressible, req.open_header)
-            .await;
+        let opening = match self.reserve(req.stream_id) {
+            Ok(opening) => opening,
+            Err(error) => return self.fail_open(req.stream_id, error),
+        };
+        let slot = &opening.slot;
+        let opened = tokio::select! {
+            biased;
+            () = slot.cancel.cancelled() => return CarrierOpenOutcome::Cancelled,
+            result = async {
+                let client = resolve.await.map_err(|err| (
+                    StatusCode::Unavailable as i32, "unavailable".to_owned(), err.to_string()
+                ))?;
+                client.open_raw_mux_stream(req.priority, req.compressible, req.open_header)
+                    .await.map_err(|err| map_open_error(&err))
+            } => result,
+        };
         let raw: Arc<dyn CarrierStreamPort> = match opened {
             Ok(stream) => Arc::from(stream),
-            Err(err) => {
-                let (status_code, domain_code, message) = map_open_error(&err);
-                self.sink.emit(CarrierEvent::StreamReset {
-                    stream_id: req.stream_id,
-                    status_code,
-                    domain_code: domain_code.clone(),
-                    message: message.clone(),
-                });
-                return CarrierOpenOutcome::Failed {
-                    status_code,
-                    domain_code,
-                    message,
-                };
+            Err(error) => {
+                if remove_stream(&self.streams, req.stream_id, slot) {
+                    return self.fail_open(req.stream_id, error);
+                }
+                return CarrierOpenOutcome::Cancelled;
             }
         };
 
         let (writer_tx, mut writer_rx) = mpsc::channel(WRITER_CAPACITY);
-        let cancel = self.shutdown.child_token();
-        let entry = ActiveCarrierStream {
-            raw: Arc::clone(&raw),
-            writer_tx,
-            cancel: cancel.clone(),
-        };
-
         {
-            let mut guard = self
+            let guard = self
                 .streams
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if guard.contains_key(&req.stream_id) || guard.len() >= MAX_CARRIER_STREAMS {
+            if !guard
+                .get(&req.stream_id)
+                .is_some_and(|current| Arc::ptr_eq(current, slot))
+            {
+                drop(guard);
                 raw.reset();
-                let status_code = StatusCode::FailedPrecondition as i32;
-                let domain_code = "limit_exceeded".to_owned();
-                let message = "Carrier stream capacity or duplicate ID rejected.".to_owned();
-                self.sink.emit(CarrierEvent::StreamReset {
-                    stream_id: req.stream_id,
-                    status_code,
-                    domain_code: domain_code.clone(),
-                    message: message.clone(),
-                });
-                return CarrierOpenOutcome::Failed {
-                    status_code,
-                    domain_code,
-                    message,
-                };
+                return CarrierOpenOutcome::Cancelled;
             }
-            guard.insert(req.stream_id, entry);
+            slot.active.get_or_init(|| ActiveCarrierStream {
+                raw: Arc::clone(&raw),
+                writer_tx,
+            });
         }
 
         self.sink.emit(CarrierEvent::StreamOpened {
@@ -437,13 +464,13 @@ impl CarrierProxy {
         // Tracked FIFO writer task (guarantees send_frame completes strictly before close_stream).
         let stream_id = req.stream_id;
         let writer_raw = Arc::clone(&raw);
-        let writer_cancel = cancel.clone();
+        let writer_slot = Arc::clone(slot);
         let writer_streams = Arc::clone(&self.streams);
         let writer_sink = Arc::clone(&self.sink);
         self.tracker.spawn(async move {
             loop {
                 let cmd = tokio::select! {
-                    () = writer_cancel.cancelled() => break,
+                    () = writer_slot.cancel.cancelled() => break,
                     next = writer_rx.recv() => match next {
                         Some(cmd) => cmd,
                         None => break,
@@ -453,12 +480,12 @@ impl CarrierProxy {
                     WriterCommand::Frame { data, end_stream } => {
                         let sent = tokio::select! {
                             biased;
-                            () = writer_cancel.cancelled() => break,
+                            () = writer_slot.cancel.cancelled() => break,
                             result = writer_raw.send(data) => result,
                         };
                         if let Err(err) = sent {
                             writer_raw.reset();
-                            let removed = remove_stream(&writer_streams, stream_id);
+                            let removed = remove_stream(&writer_streams, stream_id, &writer_slot);
                             if removed {
                                 let (status_code, domain_code, message) = map_open_error(&err);
                                 writer_sink.emit(CarrierEvent::StreamReset {
@@ -486,27 +513,31 @@ impl CarrierProxy {
         // Tracked reader task forwarding raw response frames (`0x00 || msg`, `0x01 || trailer`)
         // and clean EOF back to the Web surface.
         let reader_raw = raw;
-        let reader_cancel = cancel;
+        let reader_slot = Arc::clone(slot);
         let reader_streams = Arc::clone(&self.streams);
         let reader_sink = Arc::clone(&self.sink);
         self.tracker.spawn(async move {
             loop {
                 let next = tokio::select! {
-                    () = reader_cancel.cancelled() => break,
+                    biased;
+                    () = reader_slot.cancel.cancelled() => break,
                     res = reader_raw.recv() => res,
                 };
                 match next {
                     Ok(Some(data)) => {
+                        if reader_slot.cancel.is_cancelled() {
+                            break;
+                        }
                         reader_sink.emit(CarrierEvent::StreamData { stream_id, data });
                     }
                     Ok(None) => {
-                        if remove_stream(&reader_streams, stream_id) {
+                        if remove_stream(&reader_streams, stream_id, &reader_slot) {
                             reader_sink.emit(CarrierEvent::StreamClosed { stream_id });
                         }
                         break;
                     }
                     Err(err) => {
-                        if remove_stream(&reader_streams, stream_id) {
+                        if remove_stream(&reader_streams, stream_id, &reader_slot) {
                             let (status_code, domain_code, message) = map_open_error(&err);
                             reader_sink.emit(CarrierEvent::StreamReset {
                                 stream_id,
@@ -541,7 +572,7 @@ impl CarrierProxy {
                 .streams
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(entry) = streams.get(&stream_id) else {
+            let Some(entry) = streams.get(&stream_id).and_then(|slot| slot.active.get()) else {
                 return;
             };
             if !matches!(
@@ -553,8 +584,7 @@ impl CarrierProxy {
             streams.remove(&stream_id)
         };
         if let Some(entry) = overflow {
-            entry.cancel.cancel();
-            entry.raw.reset();
+            entry.reset();
             self.sink.emit(CarrierEvent::StreamReset {
                 stream_id,
                 status_code: StatusCode::FailedPrecondition as i32,
@@ -572,14 +602,13 @@ impl CarrierProxy {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&stream_id);
         if let Some(entry) = removed {
-            entry.cancel.cancel();
-            entry.raw.reset();
+            entry.reset();
         }
     }
 
     /// Resets all currently active carrier streams (e.g. on account sign-out or WebView reload).
     pub fn reset_all(&self, reason: &str) {
-        let drained: Vec<(u32, ActiveCarrierStream)> = {
+        let drained: Vec<(u32, Arc<StreamSlot>)> = {
             let mut guard = self
                 .streams
                 .lock()
@@ -587,8 +616,7 @@ impl CarrierProxy {
             guard.drain().collect()
         };
         for (stream_id, entry) in drained {
-            entry.cancel.cancel();
-            entry.raw.reset();
+            entry.reset();
             self.sink.emit(CarrierEvent::StreamReset {
                 stream_id,
                 status_code: StatusCode::Cancelled as i32,
@@ -601,7 +629,7 @@ impl CarrierProxy {
     /// Gracefully cancels all forwarding tasks and waits for the `TaskTracker` to drain.
     pub async fn shutdown(&self) {
         self.shutdown.cancel();
-        let drained: Vec<ActiveCarrierStream> = {
+        let drained: Vec<Arc<StreamSlot>> = {
             let mut guard = self
                 .streams
                 .lock()
@@ -609,54 +637,80 @@ impl CarrierProxy {
             guard.drain().map(|(_, entry)| entry).collect()
         };
         for entry in drained {
-            entry.cancel.cancel();
-            entry.raw.reset();
+            entry.reset();
         }
         self.tracker.close();
         self.tracker.wait().await;
     }
 
-    fn check_capacity(&self, stream_id: u32) -> Option<(i32, String, String)> {
+    fn fail_open(&self, stream_id: u32, error: (i32, String, String)) -> CarrierOpenOutcome {
+        let (status_code, domain_code, message) = error;
+        self.sink.emit(CarrierEvent::StreamReset {
+            stream_id,
+            status_code,
+            domain_code: domain_code.clone(),
+            message: message.clone(),
+        });
+        CarrierOpenOutcome::Failed {
+            status_code,
+            domain_code,
+            message,
+        }
+    }
+
+    fn reserve(&self, stream_id: u32) -> Result<Opening<'_>, (i32, String, String)> {
         if stream_id == 0 {
-            return Some((
+            return Err((
                 StatusCode::InvalidArgument as i32,
                 "invalid_request".to_owned(),
                 "Carrier stream_id must be non-zero.".to_owned(),
             ));
         }
-        let guard = self
+        let mut guard = self
             .streams
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.contains_key(&stream_id) {
-            return Some((
+            return Err((
                 StatusCode::InvalidArgument as i32,
                 "invalid_request".to_owned(),
                 format!("Carrier stream_id {stream_id} is already open."),
             ));
         }
         if guard.len() >= MAX_CARRIER_STREAMS {
-            return Some((
+            return Err((
                 StatusCode::FailedPrecondition as i32,
                 "limit_exceeded".to_owned(),
                 "Carrier active stream limit reached.".to_owned(),
             ));
         }
-        None
+        let slot = Arc::new(StreamSlot {
+            cancel: self.shutdown.child_token(),
+            active: OnceLock::new(),
+        });
+        guard.insert(stream_id, Arc::clone(&slot));
+        Ok(Opening {
+            streams: &self.streams,
+            id: stream_id,
+            slot,
+        })
     }
 }
 
-fn remove_stream(streams: &Mutex<HashMap<u32, ActiveCarrierStream>>, stream_id: u32) -> bool {
-    let removed = streams
+fn remove_stream(streams: &StreamMap, stream_id: u32, slot: &Arc<StreamSlot>) -> bool {
+    let mut guard = streams
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(&stream_id);
-    if let Some(entry) = removed {
-        entry.cancel.cancel();
-        true
-    } else {
-        false
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !guard
+        .get(&stream_id)
+        .is_some_and(|current| Arc::ptr_eq(current, slot))
+    {
+        return false;
     }
+    guard.remove(&stream_id);
+    drop(guard);
+    slot.cancel.cancel();
+    true
 }
 
 fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
@@ -1159,6 +1213,71 @@ mod tests {
         ] if domain_code == "limit_exceeded"));
         proxy.shutdown().await;
         client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn reset_during_lookup_cannot_open_a_stream() {
+        let sink = Arc::new(RecordingSink::new());
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
+        let req = CarrierOpenRequest {
+            stream_id: 7,
+            priority: CarrierStreamPriority::Control,
+            compressible: false,
+            open_header: encode_open_header(&OpenHeader {
+                method: "/sigo.bots.v1.BotsService/ListBots".into(),
+                deadline_ms: 10_000,
+                trace_id: "trace-lookup".into(),
+            }),
+        };
+        let opening = proxy.open_stream_with(req, std::future::pending());
+        let (outcome, ()) = tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(
+                biased;
+                opening,
+                async { proxy.reset_stream(7, "cancelled"); }
+            )
+        })
+        .await
+        .expect("reset must unblock lookup");
+        assert_eq!(outcome, CarrierOpenOutcome::Cancelled);
+        assert_eq!(proxy.active_stream_count(), 0);
+        assert_eq!(sink.snapshot(), Vec::new());
+        proxy.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn dropped_lookup_releases_its_slot_and_reset_cannot_remove_a_replacement() {
+        let (client, open_calls, _, _, _, _) = build_fake_client(Vec::new(), true).await;
+        let sink = Arc::new(RecordingSink::new());
+        let proxy = CarrierProxy::new(Arc::<RecordingSink>::clone(&sink));
+        let req = CarrierOpenRequest {
+            stream_id: 7,
+            priority: CarrierStreamPriority::Control,
+            compressible: false,
+            open_header: encode_open_header(&OpenHeader {
+                method: "/sigo.bots.v1.BotsService/ListBots".into(),
+                deadline_ms: 10_000,
+                trace_id: "trace-reuse".into(),
+            }),
+        };
+        tokio::select! {
+            biased;
+            _ = proxy.open_stream_with(req.clone(), std::future::pending()) => panic!("lookup completed"),
+            () = std::future::ready(()) => {}
+        }
+        let (stale, replacement) = tokio::join!(
+            biased;
+            proxy.open_stream_with(req.clone(), std::future::pending()),
+            async {
+                proxy.reset_all("reload");
+                proxy.open_stream(&client, req).await
+            }
+        );
+        assert_eq!(stale, CarrierOpenOutcome::Cancelled);
+        assert!(matches!(replacement, CarrierOpenOutcome::Opened(_)));
+        assert_eq!(open_calls.load(Ordering::SeqCst), 1);
+        assert_eq!(proxy.active_stream_count(), 1);
+        proxy.shutdown().await;
     }
 
     #[tokio::test]

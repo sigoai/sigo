@@ -3,7 +3,7 @@
 # iOS · Terminals (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:8a83a6cff5e30b38`
+- Source hash: `sha256:5e2d83e38efcced7`
 - Page title: iOS · Terminals
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
+| `state` | enum | open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long | "open" |
 | `scroll` | enum | top / scrolled | "top" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top | ios | partial | 0 |
+| state=open / idleOpen / calm / people / mentions / space / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long, scroll=top | ios | partial | 0 |
 | state=spaceMenu / spaceEmpty / outside, scroll=top | ios | partial | 1 |
 | scroll=scrolled | ios | partial | 0 |
 
@@ -49,6 +49,10 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | state=spaceOffline, scroll=top | light | `IOSInbox/state-spaceOffline__scroll-top.light.png` |
 | state=noConnection, scroll=top | dark | `IOSInbox/state-noConnection__scroll-top.dark.png` |
 | state=noConnection, scroll=top | light | `IOSInbox/state-noConnection__scroll-top.light.png` |
+| state=updating, scroll=top | dark | `IOSInbox/state-updating__scroll-top.dark.png` |
+| state=updating, scroll=top | light | `IOSInbox/state-updating__scroll-top.light.png` |
+| state=updatingLong, scroll=top | dark | `IOSInbox/state-updatingLong__scroll-top.dark.png` |
+| state=updatingLong, scroll=top | light | `IOSInbox/state-updatingLong__scroll-top.light.png` |
 | state=loading, scroll=top | dark | `IOSInbox/state-loading__scroll-top.dark.png` |
 | state=loading, scroll=top | light | `IOSInbox/state-loading__scroll-top.light.png` |
 | state=waitingLong, scroll=top | dark | `IOSInbox/state-waitingLong__scroll-top.dark.png` |

@@ -142,9 +142,7 @@ export function ChatBottom(props: ChatBottomProps) {
           waiting={compose.waiting}
           secret={panel?.secret}
           leading={
-            pictures && compose.takesPictures ? (
-              <ChatFieldAttach onPress={pictures.add} />
-            ) : undefined
+            pictures && compose.takesPictures ? <ChatFieldAttach onAdd={pictures.add} /> : undefined
           }
           pictures={
             pictures && compose.takesPictures && pictures.items.length > 0 ? (

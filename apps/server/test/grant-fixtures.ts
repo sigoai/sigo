@@ -56,6 +56,7 @@ export const grantFixtureWorker = {
  return new Response(JSON.stringify(rows,(_,v)=>v instanceof ArrayBuffer?btoa(String.fromCharCode(...new Uint8Array(v))):v));}
  if(operation==="recovery"){try { return Response.json(await journal.recovery(id, JSON.parse(subject))); }catch(error){return new Response(error.message,{status:409});}}
  if(operation==="rooms"){try{return Response.json(await env.STORE.getByName(id).listRooms());}catch{return new Response("isolated",{status:409});}}
+ if(operation==="setMemberPaused")return Response.json(await journal.setMemberPaused(id,subject,applied));
  if(operation==="current")return Response.json(Boolean(await journal.current(id)));
  if(operation==="finish"){
  const proposal=await journal.proposal(id);

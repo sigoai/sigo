@@ -27,6 +27,10 @@ export interface TerminalViewSwitch {
 
 export interface TerminalDestinations {
   readonly changes: { readonly count?: number | undefined; readonly open: () => void };
+  /** Agent model, effort, and usage limits sheet (Chat and Terminal views for agent terminals). */
+  readonly settings?:
+    | { readonly summary?: string | undefined; readonly open: () => void }
+    | undefined;
   readonly panes?: { readonly count: number; readonly open: () => void } | undefined;
   /** Lends the terminal to a Bot, or takes it back. */
   readonly loan?: LoanAction | undefined;
@@ -34,19 +38,11 @@ export interface TerminalDestinations {
 
 type MenuChoice = TerminalToolKey | TerminalView | "changes" | "settings" | "panes" | "loan";
 
-const SETTINGS_ROW = {
-  value: "settings",
-  label: "Model and limits",
-  icon: "options-outline",
-} as const satisfies ChoiceOption<MenuChoice>;
-
 interface TerminalToolsMenuProps {
   readonly href: string;
   readonly terminalId: string | undefined;
   readonly viewSwitch?: TerminalViewSwitch | undefined;
   readonly destinations?: TerminalDestinations | undefined;
-  /** Chat, when the agent has settings or limits to show. */
-  readonly onSettings?: (() => void) | undefined;
   readonly onReadScreen?: (() => void) | undefined;
   readonly history?: { readonly on: boolean; readonly toggle: () => void } | undefined;
 }
@@ -57,7 +53,6 @@ export function useTerminalTools({
   terminalId,
   viewSwitch,
   destinations,
-  onSettings,
   onReadScreen,
   history,
 }: TerminalToolsMenuProps) {
@@ -82,7 +77,17 @@ export function useTerminalTools({
   const fileCount = destinations?.changes.count;
   const changesCount =
     fileCount === undefined ? undefined : `${fileCount} ${fileCount === 1 ? "file" : "files"}`;
-  const settingsRows = onSettings ? [SETTINGS_ROW] : [];
+  const settings = destinations?.settings;
+  const settingsRows: ChoiceOption<MenuChoice>[] = settings
+    ? [
+        {
+          value: "settings",
+          label: "Model and limits",
+          icon: "options-outline",
+          ...(settings.summary !== undefined && { description: settings.summary }),
+        },
+      ]
+    : [];
   const destinationsRows: ChoiceOption<MenuChoice>[] = destinations
     ? [
         {
@@ -148,7 +153,7 @@ export function useTerminalTools({
         destinations?.changes.open();
         break;
       case "settings":
-        onSettings?.();
+        settings?.open();
         break;
       case "panes":
         destinations?.panes?.open();

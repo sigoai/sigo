@@ -34,11 +34,15 @@ Scrollbar.setTheme({
 export interface ScrollProps {
   horizontal?: boolean;
   /** Length in points of the soft fading edge mask along the scroll axis (e.g. 24 for TabBar). */
-  fadingEdgeLength?: number;
+  fadingEdgeLength?: number | { start?: number; end?: number };
+  /** Whether to show the scroll indicator (defaults to true). */
+  scrollbar?: NonNullable<NshScrollProps["scrollbar"]>;
   /** Enables smooth wheel scrolling on macOS trackpads and mice (defaults to true). */
   smoothWheel?: boolean;
+  scrollEventThrottle?: number;
   class?: string;
   contentClass?: string;
+  style?: NonNullable<NshScrollProps["style"]>;
   testID?: string;
   onScroll?: NonNullable<NshScrollProps["onScroll"]>;
   children?: JSX.Element;
@@ -53,8 +57,11 @@ export function Scroll(props: ScrollProps) {
     "ref",
     "horizontal",
     "fadingEdgeLength",
+    "scrollbar",
+    "scrollEventThrottle",
     "class",
     "contentClass",
+    "style",
     "testID",
     "onScroll",
   ]);

@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import {
   CREATE_TASK_MUTATION,
   DEFAULT_TASK_STATUSES,
+  MAX_CREATE_TASK_BATCH_SIZE,
   TASKS_COLLECTION,
   UPDATE_TASK_MUTATION,
   createTaskResultSchema,
@@ -56,7 +57,7 @@ async function startTaskStore() {
     )?.items;
     return taskRowSchema.array().parse(items);
   }
-  return { mutate, create, tasks, close: () => store.close() };
+  return { store, mutate, create, tasks, close: () => store.close() };
 }
 
 it("updates up to 500 Tasks atomically with a uniform patch", async () => {
@@ -165,10 +166,20 @@ it("allows a 500-descendant follow-up and parent Undo, and refuses the follow-up
   const fixture = await startTaskStore();
   try {
     const parent = await fixture.create("parent");
-    const ids = [];
-    for (let index = 0; index < 500; index += 1) {
-      ids.push((await fixture.create(`child-${String(index)}`, { parentTaskId: parent.id })).id);
-    }
+    const ids = Array.from({ length: 500 }, (_, index) => `child-${String(index)}`);
+    // Exercise the full follow-up and Undo paths without running ten unrelated create batches.
+    const seedChildren = (first: number, last: number) => {
+      fixture.store.run(
+        `WITH RECURSIVE children(n) AS (SELECT CAST(? AS INTEGER) UNION ALL SELECT n + 1 FROM children WHERE n < ?)
+         INSERT INTO tasks (id, number, title, parent_task_id, sub_task_order_key, manual_order_key, created_by, created_at, updated_at)
+         SELECT 'child-' || n, n + 2, 'child-' || n, id, printf('%04d', n), printf('z%04d', n), created_by, created_at, updated_at
+         FROM children CROSS JOIN tasks WHERE id = ?`,
+        first,
+        last,
+        parent.id,
+      );
+    };
+    seedChildren(0, ids.length - 1);
     async function closeParent() {
       const close = await fixture.mutate(UPDATE_TASK_MUTATION, {
         id: parent.id,
@@ -195,7 +206,7 @@ it("allows a 500-descendant follow-up and parent Undo, and refuses the follow-up
       (await fixture.tasks()).filter(({ statusId }) => statusId === "status_planned"),
     ).toHaveLength(501);
 
-    await fixture.create("child-500", { parentTaskId: parent.id });
+    seedChildren(ids.length, ids.length);
     const secondClose = await closeParent();
     await expect(finish(secondClose)).rejects.toThrow("500 Tasks");
     expect(
@@ -221,6 +232,7 @@ it("prompts only when at least one descendant is completed and none are open at 
         indexLiveTaskChildren(await fixture.tasks()),
         parent,
         DEFAULT_TASK_STATUSES,
+        MAX_CREATE_TASK_BATCH_SIZE,
       );
     expect((await check()).canAccept).toBe(false);
     const child = await fixture.create("child", {

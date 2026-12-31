@@ -88,6 +88,8 @@ struct PublisherInner {
 /// as empty, it would say that every Task and loan is over.
 #[derive(Default)]
 struct LastRead {
+    // A live revision may have reached subscribers before its file could be written.
+    persist_failed: bool,
     bots: Vec<BotSummary>,
     accounts: Vec<sigo_chat_apps::AccountPresence>,
     tasks: Vec<ShownTask>,
@@ -211,17 +213,32 @@ impl RuntimeStatePublisher {
         // Taken before the store is read: a change during the computation must make this file stale.
         let store_modified = crate::store_modified(&self.inner.state_dir);
         let mut next = self.compute_snapshot(&mut last_read, now_ms).await;
-        if let Some(previous) = self.inner.updates.borrow().as_ref() {
-            next.revision = previous.revision;
-            if *previous == next {
-                return;
+        let changed = {
+            let published = self.inner.updates.borrow();
+            if let Some(previous) = published.as_ref() {
+                next.revision = previous.revision;
+                *previous != next
+            } else {
+                true
             }
+        };
+        if !changed && !last_read.persist_failed {
+            return;
         }
-        next.revision = next.revision.saturating_add(1);
-        if let Err(err) = conversion::persist(&self.inner.state_dir, &next, store_modified) {
-            tracing::warn!(%err, "Failed to persist runtime-state.pb");
+        if changed {
+            next.revision = next.revision.saturating_add(1);
         }
-        self.inner.updates.send_replace(Some(next));
+        last_read.persist_failed =
+            match conversion::persist(&self.inner.state_dir, &next, store_modified) {
+                Ok(()) => false,
+                Err(err) => {
+                    tracing::warn!(%err, "Failed to persist runtime-state.pb");
+                    true
+                }
+            };
+        if changed {
+            self.inner.updates.send_replace(Some(next));
+        }
     }
 
     async fn compute_snapshot(&self, last_read: &mut LastRead, now_ms: i64) -> Snapshot {
@@ -245,6 +262,7 @@ impl RuntimeStatePublisher {
             loans,
             has_pending_work,
             has_unfinished_attempts,
+            ..
         } = &*last_read;
         let (routines_snapshot, routines_pending) = match self.inner.routines.as_ref() {
             Some(routines) => (

@@ -5,6 +5,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { expect, vi } from "vitest";
 
+import type { AttachWay } from "../ui/patterns/chat-thread/ChatField.tsx";
 import type { ChatMessageView } from "../ui/patterns/chat/chatTypes.ts";
 
 export const NOW = new Date("2026-11-24T12:00:00+08:00").getTime();
@@ -28,6 +29,15 @@ export function textOf(node: TestInstance): string {
 /** Whether anything on the screen has this testID. */
 export function shows(renderer: Root, testID: string): boolean {
   return renderer.container.queryAll((element) => element.props.testID === testID).length > 0;
+}
+
+/** Chooses where a picture or file comes from, in the menu of the plus. */
+export async function attach(renderer: Root, way: AttachWay): Promise<void> {
+  const { onAction } = byTestID(renderer, "chat-field-attach").props;
+  await act(async () => {
+    (onAction as (way: AttachWay) => void)(way);
+    for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+  });
 }
 
 /** Presses the one control with this label. */

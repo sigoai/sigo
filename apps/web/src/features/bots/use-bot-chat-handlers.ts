@@ -8,6 +8,7 @@ import type {
   BotSummary,
 } from "@sigo/bots/contract";
 import type { OwnerConversation } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
@@ -88,7 +89,7 @@ export function useBotChatHandlers({
 
   /** Words that did not arrive go back to where they were written, unless something else stands there since. */
   function giveBack(text: string | undefined) {
-    if (text) setComposerDraft((current) => (current.trim() ? current : text));
+    if (text) setComposerDraft((current) => withTextBack(current, text));
   }
 
   function handleReplyCard(cardId: string, text: string) {

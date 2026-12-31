@@ -185,6 +185,17 @@ test("a file goes as it is with its name, also a photo that the library would co
   expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
 });
 
+test("a way that was chosen already is not asked for again, and keeps the limits", async () => {
+  show("jpeg", PER_CHAT);
+  libraryHas(small, small);
+  await act(async () => field.add("library"));
+  expect(field.items).toHaveLength(2);
+  await act(async () => field.add("library"));
+  expect(field.problem).toBe("Too many.");
+  expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalledOnce();
+  expect(ActionSheetIOS.showActionSheetWithOptions).not.toHaveBeenCalled();
+});
+
 test("a chat with an agent offers no files, and a panel that fails says so", async () => {
   show("jpeg", PER_CHAT);
   await add(FILE);

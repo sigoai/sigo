@@ -14,6 +14,7 @@ import type {
   MobileWorkspaceJoinTarget,
 } from "../workspaces/workspace-join-state.ts";
 import { AccountsSheet, type AccountsActions } from "./accounts-sheet.tsx";
+import { useLarkAddress } from "./lark-address.tsx";
 import type { NextAccount } from "./switch-account.ts";
 import { useAccount } from "./use-account.ts";
 import type { Computer } from "./use-computers.ts";
@@ -104,6 +105,7 @@ export function AccountHome({
     }
   }
 
+  const lark = useLarkAddress(service, (next) => void switchTo(next));
   const { state } = account;
   const signedIn = state.kind === "signed_in";
   const viewerEmail = state.kind === "signed_in" ? state.email : undefined;
@@ -163,6 +165,7 @@ export function AccountHome({
           signingIn={account.signingIn}
           signInFailed={account.signInFailed}
           accountDeleted={account.accountDeleted}
+          onLark={state.lark ? () => void lark.open() : undefined}
           onSignIn={(provider) => void account.signIn(provider)}
           onSwitchAccount={
             account.others.length > 0
@@ -175,6 +178,7 @@ export function AccountHome({
           onChangeService={onChangeService}
           onScan={onScan}
         />
+        {state.lark && lark.view}
         <AccountsSheet controller={accountsSheet} service={service} {...accounts} />
       </>
     );

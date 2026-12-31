@@ -12,7 +12,7 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 
 - The bar: a round button with two lines and the title (`All Spaces` or the chosen Space) at the left, `+` at the right. Both at the left open the side menu, and so does a swipe to the right ([design decision 0243](../../design/decisions/0243-the-phones-side-menu-and-several-accounts.md)). A wide screen has no round button, and a chevron after the title. With a Space chosen `…` stands before `+`; Android also has Search there.
 - Groups in the order of the desktop: `Needs you`, `Done`, `Working`, `Idle`; with a Space chosen also `Other terminals`. A group is its name with a count, then its rows. An empty one is not drawn.
-- A row: the mark of the agent (26) with the red dot on its corner, the name with its Space, the time or the moving dots, and the newest sentence in up to two lines.
+- A row: the mark of the agent (26) with the red dot on its corner, the name, its Space, and the time or the moving dots, all in one line. What a person asks, the folder of a shell and the Bot that looks after an agent stand in the place of the Space.
 - `PhoneTabs` at the bottom, and above it the notice with `Undo`.
 
 ## Variants
@@ -22,10 +22,10 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 ## States
 
 - `platform`: ios / android
-- `state`: open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
+- `state`: open / idleOpen / calm / people / mentions / space / spaceMenu / spaceEmpty / outside / offline / spaceOffline / noConnection / updating / updatingLong / loading / waitingLong / empty / menu / swiped / answered / invitation / accessRequest / explainerRequest / askNotify / long
 - `scroll`: top / scrolled
 
-`mentions` shows Task mentions in waiting order with the author, Task key, title and excerpt, beside an invitation. `people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `askNotify` is the row at the end of the list that asks once for notifications (`inbox/notify-offer.tsx`). `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
+`mentions` shows Task mentions in waiting order with the author, Task key and excerpt, or the title for an assignment, beside an invitation. `people` has rows of persons under `Needs you`; `invitation`, `accessRequest` and `explainerRequest` are the sheet that such a row opens. `space`, `spaceMenu`, `spaceEmpty`, `outside` and `spaceOffline` show one chosen Space. `askNotify` is the row at the end of the list that asks once for notifications (`inbox/notify-offer.tsx`). `offline` is one computer that cannot be reached, `noConnection` the phone itself: it says how old the page is, and nothing moves. `loading` shows after 300 ms, `waitingLong` after 10 seconds. `answered` is an answer from the long press ([IOSQuickReply](../../design/IOSQuickReply.dc.html)) that can still be taken back.
 
 ## Props mapping
 
@@ -41,7 +41,7 @@ Built for the iPhone only, as `TerminalsScreen` in `apps/mobile/src/inbox/termin
 | `tabs`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 | `plus`     | -    | False on iPhone Duo, where the system has them in its column ([DuoColumn](./DuoColumn.spec.md)) |
 
-The newest sentence: the question is in the Inbox entry; what runs or was said last comes from the chat's `Watch` with one row, while the list is open. Where it does not come, the row has only its first line.
+`updating` shows the list from the last time until every computer that is online has answered.
 
 ## Tokens
 
@@ -53,10 +53,10 @@ The newest sentence: the question is in the Inbox entry; what runs or was said l
 
 ## Accessibility
 
-- A row reads its name, its state, its Space, its sentence and its time.
+- A row reads its name, its state, its Space or what stands in its place, and its time.
 - The heading of a group that folds is a button with `aria-expanded`.
 - The menu button says when something waits in another Space; on a wide screen the title does.
-- From the first accessibility text size on, the Space stands on a line of its own, the name may take two lines and the sentence five.
+- From the first accessibility text size on, the Space stands on a line of its own, the name may take two lines and what follows it three.
 
 ## Do not
 

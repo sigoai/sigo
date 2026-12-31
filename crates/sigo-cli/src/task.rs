@@ -11,9 +11,8 @@ use sigo_service_client::GUEST_REFUSAL_MESSAGE;
 use sigo_workspace_replica::{
     CREATE_TASK_MUTATION, CacheInfo, POST_COMMENT_MUTATION, ReplicaMutation,
     TASK_COMMENT_LENGTH_RULE, TaskAssignee, TaskComment, TaskCommentThreadView, TaskFilters,
-    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, resolve_task_status,
-    task_status_for_role, validate_replica_mutation,
+    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
+    parse_task_identifier, resolve_task_status, validate_replica_mutation,
 };
 use uuid::Uuid;
 
@@ -21,7 +20,10 @@ mod comments;
 mod fields;
 
 use comments::{comment_thread_text, find_comment_thread};
-use fields::{assignee_argument, read_task_list, resolve_assignee, resolve_task_fields};
+use fields::{
+    assignee_argument, completed_status, normalized_filter, read_task_list, resolve_assignee,
+    resolve_task_fields,
+};
 
 use crate::codes::ErrorCode;
 use crate::comment_mentions::link_mentions;
@@ -135,24 +137,6 @@ struct TaskWriteConfirmedCommentRecord<'a> {
     comment: &'a TaskComment,
 }
 
-fn normalized_filter(value: Option<&str>, max: usize) -> Result<Option<String>, CliError> {
-    let Some(raw) = value else {
-        return Ok(None);
-    };
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return Ok(None);
-    }
-    if trimmed.chars().count() > max {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            "A Task filter exceeds its supported length.",
-            "sigo task list --help",
-        ));
-    }
-    Ok(Some(trimmed.to_owned()))
-}
-
 fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), CliError> {
     if !workspace.role.may_send(mutation_type) {
         return Err(CliError::new(
@@ -162,21 +146,6 @@ fn assert_can_send(workspace: &Workspace, mutation_type: &str) -> Result<(), Cli
         ));
     }
     Ok(())
-}
-
-fn completed_status(statuses: &[TaskStatusRow]) -> Option<&TaskStatusRow> {
-    if let Some(accepted) = task_status_for_role(statuses, TaskStatusRole::Accepted) {
-        return Some(accepted);
-    }
-    let mut completed: Vec<&TaskStatusRow> = statuses
-        .iter()
-        .filter(|s| {
-            s.category == TaskStatusCategory::Completed
-                && resolve_task_status(&s.id, statuses).is_some_and(|resolved| resolved.id == s.id)
-        })
-        .collect();
-    completed.sort_by_key(|s| s.position);
-    completed.into_iter().next()
 }
 
 async fn read_task_reference(
@@ -214,7 +183,7 @@ async fn read_task_reference(
 
     let (workspace_id, number, task_id) = match parsed {
         ParsedRef::Id(id) => {
-            let ws = select_workspace(&catalog.workspaces, selection, is_json)?;
+            let ws = select_workspace(state_dir, &catalog.workspaces, selection, is_json).await?;
             (ws.id, None, Some(id))
         }
         ParsedRef::Number { key, number } => {
@@ -228,14 +197,18 @@ async fn read_task_reference(
                 let requested = workspace_flag.or(if matches.len() > 1 { selection } else { None });
                 let ws = match (matches.as_slice(), requested) {
                     ([only], None) => only.clone(),
-                    _ => select_workspace(&matches, requested, is_json)?,
+                    _ => select_workspace(state_dir, &matches, requested, is_json).await?,
                 };
                 (ws.id, Some(number), None)
+            } else if let Some(error) = crate::workspace::paused_access(state_dir, &key).await {
+                return Err(error);
             } else if catalog.cache.is_none() {
                 let selected_id = match selection {
-                    Some(sel) => {
-                        Some(select_workspace(&catalog.workspaces, Some(sel), is_json)?.id)
-                    }
+                    Some(sel) => Some(
+                        select_workspace(state_dir, &catalog.workspaces, Some(sel), is_json)
+                            .await?
+                            .id,
+                    ),
                     None => None,
                 };
                 let identifier = format!("{key}-{number}");
@@ -296,7 +269,7 @@ async fn choose_task(
     let catalog = read_catalog(state_dir).await?;
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selection = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selection, is_json)?;
+    let workspace = select_workspace(state_dir, &catalog.workspaces, selection, is_json).await?;
     let WorkspaceReply::TaskList(list) = workspace_request(
         state_dir,
         WorkspaceOperation::TaskList {
@@ -537,7 +510,8 @@ pub async fn run_list(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
 
     let assignee = assignee_argument(&state_dir, opts.assignee.as_deref()).await?;
     let assignee = match assignee.as_deref() {
@@ -553,7 +527,7 @@ pub async fn run_list(
         WorkspaceOperation::TaskList {
             workspace_id: workspace.id,
             filters: TaskFilters {
-                status,
+                status: status.clone(),
                 priority,
                 assignee,
                 search,
@@ -568,6 +542,19 @@ pub async fn run_list(
             "sigo task list",
         ));
     };
+
+    // Validate against the status catalog returned with these rows. The replica
+    // returns no rows for both an unknown filter and a valid status with no Tasks.
+    if let Some(raw) = status.as_deref() {
+        let defaults;
+        let statuses = if result.statuses.is_empty() {
+            defaults = sigo_workspace_replica::default_task_statuses();
+            &defaults
+        } else {
+            &result.statuses
+        };
+        fields::resolve_status_argument(statuses, raw)?;
+    }
 
     let live_statuses: Vec<TaskStatusRow> = result
         .statuses
@@ -896,7 +883,8 @@ pub async fn run_create(
     let env_ws = std::env::var("SIGO_WORKSPACE").ok();
     let selector =
         preferred_workspace_selector(&catalog, opts.workspace.as_deref(), env_ws.as_deref());
-    let workspace = select_workspace(&catalog.workspaces, selector, output.is_json())?;
+    let workspace =
+        select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
     assert_can_send(&workspace, CREATE_TASK_MUTATION)?;
 
     let id: TaskId = new_id()?;
@@ -1058,7 +1046,7 @@ pub async fn run_comment(
 mod tests {
     use super::fields::resolve_status_argument;
     use super::*;
-    use sigo_workspace_replica::default_task_statuses;
+    use sigo_workspace_replica::{TaskStatusRole, default_task_statuses};
     use std::path::PathBuf;
 
     fn shared_statuses() -> Vec<TaskStatusRow> {

@@ -8,6 +8,9 @@ on:
         description: Commit to build (40 characters)
         type: string
         required: true
+      web-only:
+        type: boolean
+        default: false
     outputs:
       artifact-id:
         value: ${{ jobs.build.outputs.artifact-id }}
@@ -55,14 +58,20 @@ jobs:
           VITE_SIGO_OFFICIAL_RELEASE: "1"
           VITE_SIGO_ANDROID_APP_SIGNING_SHA256: ${{ vars.SIGO_ANDROID_APP_SIGNING_SHA256 }}
           SIGO_RELEASE_SHA: ${{ inputs.sha }}
+          WEB_ONLY: ${{ inputs.web-only }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$SIGO_RELEASE_SHA"
-          pnpm exec turbo run build --cache=local:w --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+          targets=(--filter=@sigo/web...)
+          if [[ "$WEB_ONLY" != true ]]; then
+            targets+=(--filter=@sigo/server... --filter=@sigo/relay-worker...)
+          fi
+          pnpm exec turbo run build --cache=local:w "${targets[@]}"
       - name: Package the compiled release
         id: pack
         env:
           RELEASE_SHA: ${{ inputs.sha }}
+          WEB_ONLY: ${{ inputs.web-only }}
         run: |
           set -euo pipefail
           identity=$(node tooling/release/src/cli.ts pack-artifact --workspace candidate \

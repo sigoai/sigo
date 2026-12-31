@@ -40,3 +40,21 @@ export async function fetchFilesDirectory(
       }),
   });
 }
+
+export function invalidateFileReads(
+  queryClient: QueryClient,
+  queryKey: readonly unknown[],
+  before?: number,
+): void {
+  // A first read has no cached value, so invalidation alone would reuse its
+  // in-flight request and let that older answer clear the invalidation.
+  void queryClient.cancelQueries({
+    queryKey,
+    fetchStatus: "fetching",
+    predicate: ({ state }) => state.data === undefined,
+  });
+  void queryClient.invalidateQueries({
+    queryKey,
+    predicate: ({ state }) => before === undefined || state.dataUpdatedAt < before,
+  });
+}

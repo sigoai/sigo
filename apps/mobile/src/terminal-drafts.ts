@@ -1,4 +1,5 @@
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { withTextBack } from "@sigo/conversations/client";
 import { createKeyedStore } from "@sigo/state";
 import {
   useKeyedStore,
@@ -58,6 +59,10 @@ export interface UseTerminalDraftOptions {
 export type TerminalDraftAccessPort = Pick<AccessScopeCoordinator, "isClosed" | "listen">;
 
 export interface TerminalDraftStore {
+  /** The layout can confirm a terminal before its first directory update arrives. */
+  startChat(target: TerminalDraftTarget, text: string): void;
+  awaitingListing(target: TerminalDraftTarget): boolean;
+  markListed(target: TerminalDraftTarget): void;
   get(target: TerminalDraftTarget, view: TerminalDraftView): string;
   set(target: TerminalDraftTarget, view: TerminalDraftView, next: SetStateAction<string>): void;
   clear(target: TerminalDraftTarget, view: TerminalDraftView): void;
@@ -156,7 +161,7 @@ export function terminalDraftTargetFromLink(link: TerminalLink): TerminalDraftTa
 
 function createScopedDraftBucket() {
   const store = createKeyedStore<string, string>({ equals: Object.is });
-  const scopes = new Map<string, RemoteAccessScope>();
+  const scopes = new Map<string, { scope: RemoteAccessScope; unlisted?: boolean }>();
   let boundAccess: TerminalDraftAccessPort | undefined;
   let unlisten: (() => void) | undefined;
   /** Keys whose device copy was already read in this process. */
@@ -195,7 +200,7 @@ function createScopedDraftBucket() {
       // Unreadable device storage starts this pane without a restored draft.
     }
     if (value === "") return;
-    scopes.set(entry.key, entry.scope);
+    scopes.set(entry.key, { scope: entry.scope });
     store.set(entry.key, value);
   }
 
@@ -216,6 +221,7 @@ function createScopedDraftBucket() {
     next: SetStateAction<string>,
     accessSignal?: AbortSignal,
   ): void {
+    if (!writable(entry.scope, accessSignal)) return;
     hydrate(entry);
     const current = store.get(entry.key) ?? "";
     const value = typeof next === "function" ? next(current) : next;
@@ -223,8 +229,7 @@ function createScopedDraftBucket() {
       clearEntry(entry);
       return;
     }
-    if (!writable(entry.scope, accessSignal)) return;
-    scopes.set(entry.key, entry.scope);
+    if (!scopes.has(entry.key)) scopes.set(entry.key, { scope: entry.scope });
     store.set(entry.key, value);
     savePersisted(entry.persist, value);
   }
@@ -232,7 +237,7 @@ function createScopedDraftBucket() {
   function clearScope(scope: AccessScopeCleanup): void {
     const origin = normalizeServiceOrigin(scope.origin);
     store.batch(() => {
-      for (const [key, entry] of scopes) {
+      for (const [key, { scope: entry }] of scopes) {
         if (entry.origin !== origin) continue;
         if (scope.kind === "environment" && entry.environmentId !== scope.environmentId) continue;
         scopes.delete(key);
@@ -312,6 +317,7 @@ function createScopedDraftBucket() {
 
   return {
     get: peek,
+    scopes,
     write,
     clearEntry,
     clearWhere,
@@ -334,8 +340,19 @@ export function createTerminalDraftStore(options?: {
   const persistence = options?.persistence;
   const resolve = (target: TerminalDraftTarget, view: TerminalDraftView) =>
     resolveTerminalDraft(target, view, persistence);
+  const chatDraft = (target: TerminalDraftTarget) => bucket.scopes.get(resolve(target, "chat").key);
 
   return {
+    startChat(target, text) {
+      bucket.write(resolve(target, "chat"), text);
+      const draft = chatDraft(target);
+      if (draft) draft.unlisted = true;
+    },
+    awaitingListing: (target) => chatDraft(target)?.unlisted === true,
+    markListed(target) {
+      const draft = chatDraft(target);
+      if (draft) draft.unlisted = false;
+    },
     get: (target, view) => bucket.get(resolve(target, view)),
     set: (target, view, next) => bucket.write(resolve(target, view), next),
     clear: (target, view) => bucket.clearEntry(resolve(target, view)),
@@ -365,7 +382,7 @@ export function createBotDraftStore(): BotDraftStore {
     move(from, to) {
       const words = bucket.get(resolveBotDraft(from));
       bucket.clearEntry(resolveBotDraft(from));
-      if (words) bucket.write(resolveBotDraft(to), words);
+      if (words) bucket.write(resolveBotDraft(to), (current) => withTextBack(current, words));
     },
     keepConversations(bot, kept) {
       const { key } = resolveBotDraft(bot);

@@ -55,6 +55,7 @@ import { TaskNumbers } from "./workspace-store-task-numbers.ts";
 import {
   createWorkspaceStoreKernel,
   defaultWorkspaceContentModules,
+  memberCloseReason,
   parseAttachment,
   readStoreRequest,
   type SocketAttachment,
@@ -408,10 +409,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       return;
     }
     const currentRole = this.kernel.getMemberRole(attachment.accountId);
-    if (!currentRole) {
-      ws.close(4403, "member_removed");
-      return;
-    }
+    if (!currentRole) return ws.close(4403, memberCloseReason(attachment, this.store));
     if (currentRole !== attachment.role) {
       ws.serializeAttachment({ ...attachment, role: currentRole });
     }

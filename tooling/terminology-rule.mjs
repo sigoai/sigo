@@ -59,7 +59,8 @@ const WORKSPACE_HOME = [
   /^apps\/server\/src\/workspace-file(?:s|-archive|-archive-worker)\.ts$/,
   /^apps\/server\/src\/workspace-explainer-(?:sharing|comments|copies)\.ts$/,
   /^apps\/server\/src\/workspace-(?:admission|barrier|ledger|recovery|recovery-notice|route-schema)\.ts$/,
-  /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair)\.ts$/,
+  /^apps\/server\/src\/workspace-grant(?:s|-state|-log|-repair|-pause|-lark)\.ts$/,
+  /^apps\/server\/src\/lark-verification\.ts$/,
   /^apps\/server\/src\/workspace-operator(?:-workflow|-schema)?\.ts$/,
   /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
@@ -74,6 +75,10 @@ const WORKSPACE_HOME = [
  * Add a path only when the file genuinely talks about the shared container.
  */
 const WORKSPACE_CONSUMERS = [
+  // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
+  /^contexts\/accounts\/src\/infrastructure\/lark-(?:login|mobile)\.ts$/,
+  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-login|sign-in-page)\.tsx?$/,
+  /^apps\/web\/src\/features\/settings\/sign-in-methods\.tsx$/,
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
   /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,
   /^contexts\/explainers\/src\/(?:server|store|store-workspace-copy|search-contract|share-contract|share-store|comment-contract|mention-contract|agent-access-contract|follow-up-comment-contract|follow-up-proof|follow-up-store)\.ts$/,
@@ -109,7 +114,8 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/mobile\/src\/(?:android-push|app-signals|mobile-launch|push-notifications)\.ts$/,
   /^apps\/mobile\/src\/explainers\/explainer-(?:(?:data|comments|sharing)\.ts|(?:ask|screen|search|discussion|interactions|share-sheet)\.tsx)$/,
   /^apps\/mobile\/src\/inbox\//,
-  /^apps\/mobile\/src\/account\/account-home\.tsx$/,
+  /^apps\/mobile\/src\/account\/(?:account-home|lark-address|lark-login)\.tsx?$/,
+  /^apps\/mobile\/src\/settings\/sign-in-methods\.tsx$/,
   /^apps\/mobile\/src\/security\/access-scopes\.ts$/,
 ];
 

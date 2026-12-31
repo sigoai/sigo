@@ -12,7 +12,7 @@ import {
   type CollabBlobStoragePort,
 } from "@sigo/collab/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
-import type { WorkspaceContentModule } from "@sigo/workspaces/server";
+import type { WorkspaceContentModule, WorkspaceHookContext } from "@sigo/workspaces/server";
 
 import type { CollabRoom } from "./collab-room.ts";
 import {
@@ -100,20 +100,22 @@ export function createCollabRoomsWorkspaceModule(deps: {
 }): WorkspaceContentModule {
   const { collabRooms, cloudStorage } = deps;
 
+  async function disconnect(ctx: WorkspaceHookContext, accountId: string, reason: string) {
+    const rooms = ctx.rooms.list({ openOnly: true });
+    await Promise.allSettled(
+      rooms.map((room) =>
+        collabRooms
+          .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
+          .disconnectMember(accountId, reason),
+      ),
+    );
+  }
   return {
     name: "collab-rooms",
     migrations: COLLAB_REVISIONS_MIGRATIONS,
     hooks: {
-      async onMemberRemoved(ctx, event) {
-        const rooms = ctx.rooms.list({ openOnly: true });
-        await Promise.allSettled(
-          rooms.map((room) =>
-            collabRooms
-              .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room.roomId))
-              .disconnectMember(event.accountId, "member_removed"),
-          ),
-        );
-      },
+      onMemberPaused: (ctx, event) => disconnect(ctx, event.accountId, "member_paused"),
+      onMemberRemoved: (ctx, event) => disconnect(ctx, event.accountId, "member_removed"),
 
       async onMemberRoleChanged(ctx, event) {
         const rooms = ctx.rooms.list({ openOnly: true });

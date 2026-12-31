@@ -160,6 +160,18 @@ test("an address with a decision and another conversation stays at that conversa
   expect(page.conversation()).toBe(coupons.id);
 });
 
+test("a failed send keeps both that message and a newer draft", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  const release = computer.hold("SendBotMessage");
+  await send("When is it paid back?");
+  await write("A second question");
+  await act(async () => release());
+  expect(await screen.findByText("Not sent. Try again.")).toBeVisible();
+  expect(await field()).toHaveValue("When is it paid back?\nA second question");
+});
+
 test("a message that failed after the owner went on is back in the conversation it was written in", async () => {
   const { computer } = openPage({ conversation: refunds.id });
   await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));

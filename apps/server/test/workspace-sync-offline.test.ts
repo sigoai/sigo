@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { createTestAccount } from "./accounts.ts";
+import { grantRpc } from "./grant-fixtures.ts";
 import { startService, type TestService } from "./service.ts";
 import { createControllableMiniflareNetwork } from "./workspace-sync-test-network.ts";
 import { verifyOfflineSubtreeReplay } from "./workspace-task-offline-subtree.ts";
@@ -492,7 +493,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
     }
   });
 
-  it("streams full snapshots with progress callbacks, coordinates two tabs on one IndexedDB without duplicate sends, and purges removed members", async () => {
+  it.each(["removed", "paused"])("clears the replica for a %s Member", async (state) => {
     const service = await startService();
     activeService = service;
     const d1 = await service.d1();
@@ -627,15 +628,33 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
         )
         .toEqual(["SHR-1", "SHR-2", "SHR-3", "SHR-4"]);
 
-      // Remove Member via API -> BOTH tabs become revoked, clear memory, and purge the shared IndexedDB!
-      const removeRes = await service.fetch(
-        `/v1/workspaces/${workspace.id}/members/${member.accountId}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${owner.sessionToken}` },
-        },
-      );
-      expect(removeRes.status).toBe(200);
+      async function revoke(accountId: string) {
+        if (state === "paused") {
+          await grantRpc(d1, workspace.id, "setMemberPaused", {
+            subject: accountId,
+            applied: true,
+          });
+          return;
+        }
+        const response = await service.fetch(
+          `/v1/workspaces/${workspace.id}/members/${accountId}`,
+          { method: "DELETE", headers: { Authorization: `Bearer ${owner.sessionToken}` } },
+        );
+        if (response.status !== 200) throw new Error("Member removal failed");
+      }
+      async function pauseOffline() {
+        netTabs.setOnline(false);
+        await expect.poll(() => tabA.getStatus()).toBe("disconnected");
+        const pending = createTaskOptimistically(tabA, { title: "Unsent" });
+        const rejected = pending.confirmed.catch((error: unknown) => error);
+        await revoke(member.accountId);
+        netTabs.setOnline(true);
+        tabA.reconnect();
+        tabB.reconnect();
+        expect(await rejected).toMatchObject({ message: "member_paused" });
+      }
+      if (state === "paused") await pauseOffline();
+      else await revoke(member.accountId);
 
       await expect.poll(() => tabA.getStatus(), { timeout: 2_000 }).toBe("revoked");
       await expect.poll(() => tabB.getStatus(), { timeout: 2_000 }).toBe("revoked");
@@ -652,15 +671,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       expect(await verifyStore.outboxStorage.keys()).toEqual([]);
       verifyStore.close();
 
-      // Also remove OfflineMember while disconnected -> on next startup, 404 probe purges their IndexedDB!
-      const removeOfflineRes = await service.fetch(
-        `/v1/workspaces/${workspace.id}/members/${offlineMember.accountId}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${owner.sessionToken}` },
-        },
-      );
-      expect(removeOfflineRes.status).toBe(200);
+      await revoke(offlineMember.accountId);
 
       let offlineRevokedReason = "";
       const offlineReconnect = openWorkspaceSyncSession({
@@ -679,7 +690,7 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       });
       try {
         await expect.poll(() => offlineReconnect.getStatus(), { timeout: 2_000 }).toBe("revoked");
-        expect(offlineRevokedReason).toBe("member_removed");
+        expect(offlineRevokedReason).toBe(state === "paused" ? "member_paused" : "member_removed");
         expect(offlineReconnect.getCollection(tasksCollectionDescriptor).list()).toEqual([]);
 
         const verifyOfflineStore = createIndexedDbWorkspaceStorage({

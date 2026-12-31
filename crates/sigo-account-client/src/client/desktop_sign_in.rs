@@ -395,7 +395,7 @@ impl AccountClient {
                     // only avoids a Service check on the next startup.
                     let _ = self.keychain.save_session(&active);
                     let _ = self.clear_browser_request_record(service.origin());
-                    state.bearer = Some(active.bearer);
+                    state.bearer = Some(std::sync::Arc::new(active.bearer));
                     state.cached_jwt = None;
                     state.lifecycle = AccountLifecycle::SignedIn {
                         account: active.account,

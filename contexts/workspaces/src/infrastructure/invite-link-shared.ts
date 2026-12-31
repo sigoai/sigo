@@ -25,6 +25,7 @@ export type InviteLinkStoreRefusal = {
     | "member_limit_reached"
     | "join_limit_reached"
     | "invite_link_invalid"
+    | "lark_verification_required"
     | "account_deleting";
 };
 

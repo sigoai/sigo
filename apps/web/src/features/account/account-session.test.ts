@@ -2,7 +2,13 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import type { ParsedLocation } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { accountSessionQuery, requireAccount, returnPathFor } from "./account-session.ts";
+import {
+  accountSessionQuery,
+  requireAccount,
+  returnPathFor,
+  saveReturnPath,
+} from "./account-session.ts";
+import { larkAddressFlow, launchLark, linkLark, linkWithExistingLark } from "./lark-login.ts";
 
 // Account session cache (SIGO-118 A1): the workbench has no active session subscriber, so the cache must not be garbage-collected while idle;
 // otherwise every navigation after a few minutes idle would block on re-fetching the session, and a single fetch failure would replace the whole page with a route error state, unmounting the sidebar and terminal streams.
@@ -52,6 +58,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
 });
 
 test("会话缓存闲置很久也不回收，导航时不再重取会话", async () => {
@@ -90,4 +98,118 @@ test("a return path names its Service as the router will read it", () => {
   const other = "https://evil.example";
   for (const refused of [path(other), path(JSON.stringify(other))])
     expect(returnPathFor(SERVICE, refused)).toBeUndefined();
+});
+
+const protectedPath = "/computers/env?service=https%3A%2F%2Frelay.example.com";
+const choice = "lark=choice&company=Acme&pending=" + "a".repeat(43);
+
+async function addressCallback(path: string, hash: string) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValueOnce(
+      Response.json({
+        attempt: crypto.randomUUID(),
+        launch: SERVICE.origin + "/v1/lark/authorize",
+        name: "Payments",
+      }),
+    ),
+  );
+  saveReturnPath(SERVICE, path);
+  await launchLark(SERVICE, { address: "acme" }, path);
+  return requireAccount({
+    queryClient: createTestQueryClient(),
+    service: SERVICE,
+    location: { ...locationAt("/"), hash },
+  });
+}
+
+test.each([
+  [choice, protectedPath, protectedPath],
+  ["lark=cancelled", protectedPath, protectedPath],
+  [choice, "/computers/env?service=https://other.example", undefined],
+])("address callback %s only carries a same-Service return path", async (hash, path, redirect) => {
+  await expect(addressCallback(path, hash)).rejects.toMatchObject({
+    options: { to: "/login", search: { service: SERVICE.origin, redirect } },
+  });
+});
+
+test("the phone's browser shows the account choice and keeps its return reference", async () => {
+  const mobile = crypto.randomUUID();
+  const hash = choice + "&mobile=" + mobile + "&browser=" + "b".repeat(43);
+  await expect(
+    requireAccount({
+      queryClient: createTestQueryClient(),
+      service: SERVICE,
+      location: { ...locationAt("/"), hash },
+    }),
+  ).rejects.toMatchObject({ options: { to: "/login" } });
+  expect(larkAddressFlow(SERVICE, "/login")).toMatchObject({
+    mobile,
+    result: { lark: "choice", company: "Acme" },
+  });
+});
+
+test("an address link conflict preserves the destination for switching accounts", async () => {
+  await expect(addressCallback(protectedPath, choice)).rejects.toMatchObject({
+    options: { to: "/login" },
+  });
+  const signIn = new URL(SERVICE);
+  linkLark(SERVICE, signIn);
+  const hash = "handoff=abcdefghijklmnop&" + signIn.searchParams.toString();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({}, { headers: { "set-auth-token": "session" } }))
+      .mockResolvedValueOnce(Response.json({ conflict: "Ada", pending: "b".repeat(43) })),
+  );
+  await expect(
+    requireAccount({
+      queryClient: createTestQueryClient(),
+      service: SERVICE,
+      location: { ...locationAt("/"), hash },
+    }),
+  ).rejects.toMatchObject({
+    options: { to: "/login", search: { service: SERVICE.origin, redirect: protectedPath } },
+  });
+});
+
+test("A second Workspace can authenticate the existing Account before linking the new app", async () => {
+  await expect(addressCallback(protectedPath, choice)).rejects.toMatchObject({
+    options: { to: "/login" },
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({
+        attempt: crypto.randomUUID(),
+        launch: SERVICE.origin + "/v1/lark/authorize",
+        name: "Books",
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({}, { headers: { "set-auth-token": "existing" } }))
+    .mockResolvedValueOnce(Response.json({ linked: true, workspace: crypto.randomUUID() }));
+  vi.stubGlobal("fetch", fetch);
+  saveReturnPath(SERVICE, protectedPath);
+  await linkWithExistingLark(SERVICE, "books");
+  await expect(
+    requireAccount({
+      queryClient: createTestQueryClient(),
+      service: SERVICE,
+      location: {
+        ...locationAt("/"),
+        hash: "handoff=qrstuvwxyzabcdef&workspace=" + crypto.randomUUID(),
+      },
+    }),
+  ).rejects.toMatchObject({ options: { href: protectedPath } });
+  expect(fetch).toHaveBeenLastCalledWith(
+    new URL("/v1/lark/decision", SERVICE),
+    expect.objectContaining({
+      headers: expect.objectContaining({ Authorization: "Bearer existing" }),
+    }),
+  );
+  expect(JSON.parse(fetch.mock.calls.at(-1)?.[1].body)).toMatchObject({
+    pending: "a".repeat(43),
+    action: "link",
+  });
 });

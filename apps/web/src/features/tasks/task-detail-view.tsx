@@ -71,9 +71,8 @@ export function TaskDetailView({
     members,
     currentAccountId,
     getAuthToken,
-    createTask,
     createTaskBatch,
-    queueNewTaskCollabSync,
+    createTaskFromDraft,
     canMutate,
     workspaceKey,
     toastNotice,
@@ -382,13 +381,7 @@ export function TaskDetailView({
               onOpenTask={openRelatedTask}
               onUpdate={updateTask}
               onMove={moveTask}
-              onCreate={({ description, ...input }) => {
-                const handle = createTask(input);
-                if (description.trim().length > 0) {
-                  void queueNewTaskCollabSync(handle.id, description, handle.confirmed);
-                }
-              }}
-              labels={labels}
+              onCreate={createTaskFromDraft}
               onCreateBatch={createTaskBatch}
               getToken={getAuthToken}
             />

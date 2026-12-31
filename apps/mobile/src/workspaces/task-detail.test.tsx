@@ -1,14 +1,12 @@
-import { createHash } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-
+import "./testing/task-detail-mocks.ts";
 import { pushContentSchema, pushAlertText } from "@sigo/notifications/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
-import { act, createElement, type Ref } from "react";
+import { act, createElement } from "react";
 import { Linking } from "react-native";
 import { createRoot } from "test-renderer";
-import { beforeEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { eraseMobileOfflineSnapshots } from "../storage/offline-snapshot-db.ts";
 import { useTaskPush } from "./mobile-push.ts";
@@ -20,100 +18,51 @@ import {
   documentResult,
   documentSubject,
   documentTarget,
-  DocumentNotification,
+  taskPage,
 } from "./testing/task-detail-fixture.tsx";
-const dismiss = vi.hoisted(() => vi.fn());
-const platform = vi.hoisted(() => ({ OS: "ios" }));
-const database = new DatabaseSync(":memory:");
-beforeEach(() => {
-  if (database.prepare("SELECT 1 FROM sqlite_master WHERE name = 'task_reply'").get())
-    database.exec("DELETE FROM task_reply; DELETE FROM task_snapshot;");
+import { database, deviceId, dismiss, platform } from "./testing/task-detail-mocks.ts";
+
+it("a reply to a retired task query cannot overwrite the newer offline snapshot", async () => {
+  const read = Promise.withResolvers<Response>();
+  const started = Promise.withResolvers<AbortSignal>();
+  let first = true;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (!request.url.endsWith("/query")) return Response.json({ json: { result: [] } });
+    if (first) {
+      first = false;
+      started.resolve(request.signal);
+      return read.promise;
+    }
+    return Response.json({ json: { recoveryGeneration: 1, result } });
+  });
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const render = (commentId: string) =>
+    act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Page commentId={commentId} />
+        </QueryClientProvider>,
+      ),
+    );
+  const saved = () => database.prepare("SELECT encoded FROM task_snapshot").get()?.encoded;
+  try {
+    await render("mention");
+    const signal = await started.promise;
+    await render("later");
+    await vi.waitFor(() => expect(saved()).toContain("Pay suppliers"));
+    const earlier = { ...result, task: { ...result.task, title: "Earlier title" } };
+    await act(async () => {
+      read.resolve(Response.json({ json: { recoveryGeneration: 1, result: earlier } }));
+    });
+    expect(saved()).toContain("Pay suppliers");
+    expect(signal.aborted).toBe(true);
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+    vi.unstubAllGlobals();
+  }
 });
-vi.mock("expo-secure-store", () => ({
-  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 4,
-  getItemAsync: async (key: string) => localStorage.getItem(key),
-  setItemAsync: async (key: string, value: string) => localStorage.setItem(key, value),
-}));
-vi.mock("expo-crypto", () => ({
-  randomUUID: () => crypto.randomUUID(),
-  getRandomBytesAsync: async () => new Uint8Array(32),
-}));
-vi.mock("expo-sqlite", () => ({
-  openDatabaseAsync: async () => ({
-    getFirstAsync: async (sql: string, ...args: string[]) =>
-      sql.startsWith("PRAGMA cipher_version")
-        ? { cipher_version: "test" }
-        : database.prepare(sql).get(...args),
-    execAsync: async (sql: string) => database.exec(sql),
-    getAllAsync: async (sql: string, ...args: string[]) => database.prepare(sql).all(...args),
-    runAsync: async (sql: string, ...args: (string | number | string[])[]) =>
-      database.prepare(sql).run(...args.flat()),
-  }),
-}));
-vi.mock("../security/access-scopes.ts", () => ({
-  bearerReceipt: (value: string) => createHash("sha256").update(value).digest("hex"),
-  mobileAccess: { isClosed: () => false, listen: () => () => undefined },
-}));
-vi.mock("../environment/relay.ts", () => ({ prewarmMobileNotification: vi.fn() }));
-const deviceId = crypto.randomUUID();
-vi.mock("../push-notifications.ts", () => ({
-  decodePush: vi.fn(),
-  readAccountPushDevice: () => Promise.resolve(deviceId),
-}));
-vi.mock("./workspace-notifications.ts", () => ({ dismissReadTask: dismiss }));
-vi.mock("expo-notifications", () => ({
-  addNotificationReceivedListener: () => ({ remove: vi.fn() }),
-}));
-vi.mock("react-native-quick-base64", () => ({
-  fromByteArray: (bytes: Uint8Array) => Buffer.from(bytes).toString("base64"),
-}));
-vi.mock("react-native", async () => {
-  const { createElement, useImperativeHandle } = await import("react");
-  const host = (name: string) => (props: Record<string, unknown>) =>
-    createElement(name, props, props.children as never);
-  return {
-    Linking: { openURL: vi.fn() },
-    Platform: platform,
-    View: host("View"),
-    Image: host("Image"),
-    Modal: host("Modal"),
-    ScrollView: ({ ref, ...props }: { ref: Ref<{ scrollTo: () => void }> }) => {
-      useImperativeHandle(ref, () => ({ scrollTo: () => undefined }));
-      return host("ScrollView")(props);
-    },
-    KeyboardAvoidingView: host("KeyboardAvoidingView"),
-    Text: host("Text"),
-    Pressable: host("Pressable"),
-  };
-});
-vi.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 20, left: 0 }),
-}));
-vi.mock("../ui/index.ts", async () => ({
-  useCopy: (await import("../ui/infra/use-copy/useCopy.ts")).useCopy,
-  Input: (props: object) => createElement("Input", props),
-  Button: (props: object) => createElement("Button", props),
-  IconButton: (props: object) => createElement("IconButton", props),
-  Skeleton: "Skeleton",
-  SkeletonList: "SkeletonList",
-}));
-vi.mock("../account/account-client.ts", () => ({
-  readBearer: () => Promise.resolve("bearer"),
-  readStoredBearer: () => "bearer",
-}));
-vi.mock("./workspaces-api.ts", () => ({
-  mobileWorkspacesApi: () => ({
-    client: {
-      members: {
-        list: () =>
-          Promise.resolve([
-            { name: "Ada", accountId: "ada", you: true },
-            { name: "Bea", accountId: "bea", you: false },
-          ]),
-      },
-    },
-  }),
-}));
 
 it("opens at the mention, reads only the shown boundary and retries the same reply after a lost answer", async () => {
   const calls: unknown[] = [];
@@ -360,40 +309,42 @@ it("returns from the Android Task to the same page and queues a reply offline", 
   }
 });
 
-function taskPage(commentId: string | null = target.commentId, document = false) {
-  const root = createRoot();
-  const client = createTestQueryClient();
-  const byId = (id: string) => root.container.queryAll((node) => node.props.testID === id)[0];
-  const text = () =>
-    root.container
-      .queryAll((node) => node.type === "Text")
-      .flatMap((node) => node.children)
-      .join(" ");
-  return {
-    byId,
-    text,
-    nodes: root.container,
-    async open() {
-      await act(async () =>
-        root.render(
-          <QueryClientProvider client={client}>
-            {document ? <DocumentNotification /> : <Page commentId={commentId} />}
-          </QueryClientProvider>,
-        ),
-      );
-      if (document) await act(async () => byId("tap-document")?.props.onPress());
-    },
-    close() {
-      act(() => root.unmount());
-      client.clear();
-    },
-    async send(value: string) {
-      await vi.waitFor(() => expect(byId("reply-input")?.props.editable).toBe(true));
-      act(() => byId("reply-input")?.props.onChangeText(value));
-      await act(async () => byId("reply-send")?.props.onPress());
-    },
-  };
-}
+it("removes the local discussion when access pauses and offers verification", async () => {
+  let paused = false;
+  vi.stubGlobal("fetch", async (request: Request | URL) => {
+    if (String(request).endsWith("/v1/lark/access"))
+      return Response.json({
+        workspaces: [
+          { id: "payments", name: "Payments", company: "Acme", status: "paused", deadline: 1 },
+        ],
+      });
+    return paused
+      ? refusal("MEMBER_PAUSED", 404, "Workspace access paused.")
+      : Response.json({ json: { recoveryGeneration: 1, result } });
+  });
+  const first = taskPage();
+  const second = taskPage();
+  const offline = taskPage();
+  try {
+    await first.open();
+    await vi.waitFor(() => expect(first.text()).toContain("Pay suppliers"));
+    first.close();
+    paused = true;
+    await second.open();
+    await vi.waitFor(() => expect(second.text()).toContain("paused"));
+    expect(second.text()).not.toContain("Pay suppliers");
+    expect(second.byId("continue-with-lark")).toBeDefined();
+    second.close();
+    onlineManager.setOnline(false);
+    await offline.open();
+    await vi.waitFor(() => expect(offline.text()).toContain("Could not open this Task"));
+    expect(offline.text()).not.toContain("Pay suppliers");
+  } finally {
+    offline.close();
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+  }
+});
 
 it("renders authorized Workspace images and opens only safe links", async () => {
   const path = "/v1/workspaces/payments/attachments/image123";

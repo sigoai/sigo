@@ -35,6 +35,7 @@ import {
   requestOwner,
   readCredential,
   approval,
+  bindApprovalCancellation,
   notifyApproval,
   type ScopeConnect,
   connectRelay,
@@ -112,7 +113,7 @@ export function createChannelWorkerHost(
                   throw new Error("The Account did not issue this Environment grant.");
                 },
                 pending(review, cancel) {
-                  binding.cancelApproval = cancel;
+                  bindApprovalCancellation(binding, cancel, () => retire(binding));
                   approval(binding, review);
                 },
                 review(review, refusal) {
@@ -370,13 +371,8 @@ export function createChannelWorkerHost(
         const binding = owner.binding;
         const cancel = binding.cancelApproval;
         const lifetime = AbortSignal.any([owner.lifetime.signal, AbortSignal.timeout(4_000)]);
-        binding.cancelApproval = undefined;
         void (cancel?.(lifetime) ?? Promise.resolve()).then(
           () => {
-            if (cancel) {
-              approval(binding);
-              retire(binding);
-            }
             send(port, {
               kind: "approval-canceled",
               id: input.id,

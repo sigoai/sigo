@@ -207,7 +207,7 @@ where
         let root = run_cancellable(
             &self.manager,
             &caller,
-            FilesOperationId::from_wire(&request.operation_id),
+            FilesOperationId::from_wire(&request.operation_id, caller.session_id()),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move { files.open_root(&reference, &mut cancel).await })
@@ -240,7 +240,7 @@ where
         let (root, relative_path) = run_cancellable(
             &self.manager,
             &caller,
-            FilesOperationId::from_wire(&request.operation_id),
+            FilesOperationId::from_wire(&request.operation_id, caller.session_id()),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
                 Box::pin(
@@ -273,7 +273,7 @@ where
         let root = run_cancellable(
             &self.manager,
             &caller,
-            FilesOperationId::from_wire(&request.operation_id),
+            FilesOperationId::from_wire(&request.operation_id, caller.session_id()),
             FILES_ROOT_OPEN_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -309,7 +309,7 @@ where
         let out = run_cancellable(
             &self.manager,
             &caller,
-            FilesOperationId::from_wire(&request.operation_id),
+            FilesOperationId::from_wire(&request.operation_id, caller.session_id()),
             FILES_TERMINAL_RESOLVE_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move {
@@ -340,7 +340,7 @@ where
         let (normalized_path, listed) = run_cancellable(
             &self.manager,
             &caller,
-            FilesOperationId::from_wire(&request.operation_id),
+            FilesOperationId::from_wire(&request.operation_id, caller.session_id()),
             FILES_DIR_LIST_DEADLINE,
             move |mut cancel| {
                 Box::pin(async move { files.list_dir(&root_handle, &req_path, &mut cancel).await })
@@ -366,11 +366,11 @@ where
 
     fn cancel_operation(
         &self,
-        _caller: A::WorkbenchCtx,
+        caller: A::WorkbenchCtx,
         request: CancelOperationRequest,
     ) -> impl Future<Output = Result<CancelOperationResponse, Trailer>> + Send {
         std::future::ready({
-            let cancelled = FilesOperationId::from_wire(&request.operation_id)
+            let cancelled = FilesOperationId::from_wire(&request.operation_id, caller.session_id())
                 .is_some_and(|id| self.manager.cancel_operation(&id));
             Ok(CancelOperationResponse { cancelled })
         })
