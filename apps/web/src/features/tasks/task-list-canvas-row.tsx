@@ -232,6 +232,7 @@ function TaskListHeaderRow({
       />
       {moves.dragId && (
         <ListGroupDragNote
+          folded={item.kind === "closed-header"}
           target={target}
           result={
             target ? view.active : columnId ? moves.plan(moves.dragId, { columnId }) : undefined

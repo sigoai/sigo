@@ -1,10 +1,13 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { ListGroupDragNote } from "../src/features/tasks/task-list-drag-feedback.tsx";
+import { TaskListGroupHeader } from "../src/features/tasks/task-list-group-header.tsx";
 import {
   createSeededSession,
   makeLabel,
+  makeStatus,
   makeTask,
   renderList,
 } from "../src/features/tasks/task-list-test-fixture.tsx";
@@ -13,11 +16,12 @@ import "../src/styles.css";
 
 // What a Task row and a group heading look like (Design Decision 0261). Only a real browser lays text out.
 
-let session: Awaited<ReturnType<typeof createSeededSession>>["session"];
+let session: Awaited<ReturnType<typeof createSeededSession>>["session"] | undefined;
 
 afterEach(() => {
   cleanup();
-  session.close();
+  session?.close();
+  session = undefined;
   document.documentElement.style.fontSize = "";
 });
 
@@ -103,3 +107,43 @@ test("Last change is off until Display shows it", async () => {
   await userEvent.click(screen.getByRole("menuitemcheckbox", { name: "Last change" }));
   await expect.poll(() => rows()[0]?.textContent).toContain("10m");
 });
+
+test.each(["open-header", "closed-header"] as const)(
+  "what a drop would do is in line with the heading (%s)",
+  (kind) => {
+    const group = {
+      statusId: "status_planned",
+      name: "Todo",
+      label: "Todo",
+      category: "unstarted",
+      status: makeStatus({
+        id: "status_planned",
+        name: "Todo",
+        category: "unstarted",
+        position: 0,
+      }),
+      count: 1,
+      tasks: [],
+      isClosed: kind === "closed-header",
+      defaultFolded: kind === "closed-header",
+    } as const;
+    render(
+      <div style={{ position: "relative" }}>
+        <TaskListGroupHeader
+          item={kind === "open-header" ? { kind, group } : { kind, group, expanded: false }}
+          onToggleClosed={() => undefined}
+        />
+        <ListGroupDragNote
+          folded={kind === "closed-header"}
+          target={false}
+          result={undefined}
+          sortedSource
+          ordering="priority"
+          onSwitchToManual={undefined}
+        />
+      </div>,
+    );
+    const middle = (element: Element | null) => box(element).top + box(element).height / 2;
+    expect(middle(screen.getByText(/Sorted by/))).toBeCloseTo(middle(screen.getByText("Todo")), 0);
+  },
+);
