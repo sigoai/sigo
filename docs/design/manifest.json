@@ -846,6 +846,19 @@
     {
       "board": "DeskShell",
       "state": {
+        "update": "none|downloading|ready|available",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/updater/FootUpdateButton.tsx#FootUpdateButton"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar/DeskSidebar.update.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "claudeView": "chat",
         "platform": "desktop"
       },

@@ -3,7 +3,7 @@
 # Desktop · Update complete (DeskUpdateComplete)
 
 - Source: [DeskUpdateComplete.dc.html](../DeskUpdateComplete.dc.html)
-- Source hash: `sha256:903b9c28325551c6`
+- Source hash: `sha256:9cc575ece90c340b`
 - Page title: Desktop · After an update
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -45,7 +45,7 @@ State screenshots (run `pnpm design:render DeskUpdateComplete` into `docs/design
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, toast={{toast}})
+- **DeskShell** (theme={{theme}}, toast={{toast}}, update={{update}})
 
 ## Token
 

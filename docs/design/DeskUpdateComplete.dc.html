@@ -20,14 +20,16 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
 </helmet>
 <!-- Sigo updates itself while nobody uses it. The next time you look, one notice says so, once, and leaves by itself after ten seconds (rule M8). A version that waits for you is said once the same way (decision 0213). required and requiredBusy stay: this version may not go on. unsynced stays too: Restart was pressed while changes of a Workspace had not reached the server, and the restart comes by itself once they have. unsyncedOld: this version can no longer sync (ADR-0090), so nothing waits for them -->
 <div class="{{themeClass}} page">
-  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" toast="{{toast}}" hint-size="100%,900px"></dc-import></div>
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" toast="{{toast}}" update="{{update}}" hint-size="100%,900px"></dc-import></div>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["updated","ready","available","required","requiredBusy","unsynced","unsyncedOld"],"default":"updated"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: {
+    // The foot of the sidebar keeps what the notice said. A notice that stays has the action itself (decision 0256)
+    const update = { ready: 'ready', unsyncedOld: 'ready', available: 'available' }[this.props.state] ?? 'none';
+    return { theme, update, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: {
       updated: { text: 'Sigo is updated to 0.2.0', detail: 'Your agents kept running', action: 'Release notes', kbd: '' },
       ready: { text: 'Sigo 0.2.0 is ready', detail: 'Your agents keep running', action: 'Restart', kbd: '' },
       available: { text: 'Sigo 0.2.0 is available', action: 'Download', kbd: '' },

@@ -19,7 +19,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
-import { messageText } from "./desktop-native-ui.ts";
+import { clickView, messageText } from "./desktop-native-ui.ts";
 import {
   startNativeUpdateFeedServer,
   type NativeUpdateFeedServer,
@@ -307,12 +307,13 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     await session.client.updaterCheck(true);
     await expect.poll(() => session!.client.updaterSnapshot()).toMatchObject(READY);
 
-    await session.client.updaterInstall(false);
+    // The way of the person: `Update` at the foot of the sidebar (design decision 0256).
+    await clickView(session.client, "sidebar-update-ready");
+    const receiptPath = join(dataDir, "update-handoff.json");
+    await expect.poll(() => existsSync(receiptPath)).toBe(true);
     await session.close();
     session = undefined;
 
-    const receiptPath = join(dataDir, "update-handoff.json");
-    expect(existsSync(receiptPath)).toBe(true);
     expect(statSync(receiptPath).mode & 0o777).toBe(0o600);
 
     // Relaunch on v0.2.0 restores placement, route, tab, and deletes the receipt file.

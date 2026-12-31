@@ -158,3 +158,52 @@ export function standingNotice(snapshot: UpdaterSnapshot): StandingNotice | null
       };
   }
 }
+
+/** What the foot of the sidebar shows of the next version (decision 0256). */
+export type FootUpdate =
+  | { readonly kind: "progress"; readonly percent: number; readonly label: string }
+  | { readonly kind: "offer"; readonly run: UpdateAction; readonly label: string }
+  | { readonly kind: "ready"; readonly label: string; readonly detail: string };
+
+/**
+ * The place at the foot of the sidebar (`DeskShell.dc.html`). Null while there is nothing to do or
+ * to follow, and while the notice that stays has the action.
+ */
+export function footUpdate(snapshot: UpdaterSnapshot): FootUpdate | null {
+  const { state } = snapshot;
+  if (snapshot.disabled || standingNotice(snapshot)) return null;
+  switch (state.kind) {
+    case "downloading":
+      return {
+        kind: "progress",
+        percent: state.percent,
+        label: `Downloading Sigo ${state.version}, ${state.percent}%`,
+      };
+    case "preparing":
+      return { kind: "progress", percent: 100, label: `Preparing Sigo ${state.version}` };
+    case "available":
+      return {
+        kind: "offer",
+        run: state.selfInstall ? "update" : "openPage",
+        label: `Download Sigo ${state.version}`,
+      };
+    case "ready":
+      return {
+        kind: "ready",
+        label: `Restart to update to Sigo ${state.version}`,
+        detail: unsyncedDetail(snapshot) ?? "Your agents keep running",
+      };
+    case "failed":
+      // Sigo repeats a check, and a download that it may start by itself.
+      if (state.step === "check" || (state.step === "download" && snapshot.autoCheck)) return null;
+      return {
+        kind: "offer",
+        run: "update",
+        label: `Could not ${state.step} the update. Try again`,
+      };
+    case "upToDate":
+    case "checking":
+    case "restarting":
+      return null;
+  }
+}

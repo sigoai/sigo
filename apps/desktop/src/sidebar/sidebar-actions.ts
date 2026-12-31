@@ -19,6 +19,8 @@ import { type LendActions, nativeLendActions } from "../lending/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
 import { copyText, openLink, toast, toastFailure } from "../ui/index.ts";
+import { runUpdateAction } from "../updater/update-actions.ts";
+import type { UpdateAction } from "../updater/update-words.ts";
 import {
   openWorktreePicker,
   type WorktreePickerMode,
@@ -83,6 +85,7 @@ export interface SidebarActions extends LendActions {
   /** Rejects with what to do when the Bot is still there. */
   readonly deleteBot: (environmentId: string, botId: string) => Promise<void>;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
+  readonly runUpdate: (action: UpdateAction) => void;
   readonly openInFinder: (path: string) => void;
   readonly copyPath: (path: string) => void;
   readonly openInBrowser: (url: string) => void;
@@ -202,6 +205,7 @@ export const nativeSidebarActions: SidebarActions = {
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),
   openSettings,
+  runUpdate: (action) => void runUpdateAction(action),
   openInFinder,
   copyPath: (path) => void copyText(path, "the path", "Path copied"),
   openInBrowser: (url) => void openLink(url),
