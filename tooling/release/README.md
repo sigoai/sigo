@@ -46,6 +46,7 @@ The five-minute scheduler writes `coverage.json` to `sigo-workspace-coverage[-st
 The release command checks this private object before applying D1 migrations and deploying
 the API, including releases that trigger lazy object migrations. Missing, failed, future or
 15-minute-old evidence blocks Service promotion. Web-only releases skip this check.
+The one exception is the [first release with backups](#first-release-with-workspace-backups).
 
 Route the backup Worker's coverage error logs to the incident responder. A ten-minute gap
 raises an alert. At fifteen minutes the Worker records a durable incident and withholds release
@@ -53,6 +54,72 @@ readiness. Check the Workspace scope, capture contention, missing dependencies a
 continuity, then verify a fresh sweep. Monitor absence of scheduler heartbeats independently.
 Self-hosted operators must configure the equivalent bindings and monitoring before treating
 their installation as verified. See the [storage dictionary](../../docs/agents/storage-dictionary.md#independent-workspace-recovery-points).
+
+### First release with Workspace backups
+
+The backup Worker binds `WorkspaceGrants` and reads `workspace_routes`. Both arrive with
+the release that its coverage has to approve. The release command therefore skips the
+coverage check when the live API lacks `SIGO_WORKSPACE_ISOLATION=1` and D1 holds no
+Workspace, hidden ones included. An unreadable version or registry blocks the release.
+Once an API with isolation is live, coverage is always required.
+
+A Workspace created after this release enrolls itself: its grant journal starts at
+`create`, and its first access requests the initial backup. No signed enrollment is
+needed. The automatic and manual rollback both refuse the previous API, so fix a failed
+release forward.
+
+Complete all steps in staging before repeating them in production. Each deletion and
+each production step needs the release owner's confirmation. In the candidate's checkout,
+run `pnpm turbo run build --filter @sigo/server`, then run the commands from
+`apps/server`. `ENV` is `staging` or `production`. `WORKER` is `sigo-workspace-backups`, with `-staging` appended in staging.
+
+1. Confirm that the file Worker and the `files`, `points` and `coverage` buckets exist.
+   The API also binds the backup Worker, so reserve its name with a placeholder that
+   refuses every request:
+
+   ```sh
+   DIR=$(mktemp -d)
+   echo 'export default { fetch: () => new Response(null, { status: 503 }) };' > "$DIR/index.js"
+   echo '{"main":"index.js","compatibility_date":"2026-02-01","workers_dev":false,"preview_urls":false}' > "$DIR/wrangler.json"
+   pnpm exec wrangler deploy --config "$DIR/wrangler.json" --name "$WORKER"
+   ```
+
+2. The release owner sets the signing key. The value stays when the real Worker replaces
+   the placeholder:
+
+   ```sh
+   openssl rand -base64 48 | pnpm exec wrangler secret put POINT_SIGNING_KEY --name "$WORKER"
+   ```
+
+3. List the Workspaces with their Owners and members, and export what has to survive.
+   Then delete them. D1 has no foreign keys to `workspaces` before migration 0045, so
+   name every table. Delete `workspaces` first, or a trigger records member departures:
+
+   ```sql
+   DELETE FROM workspaces;
+   DELETE FROM workspace_memberships;
+   DELETE FROM workspace_member_events;
+   DELETE FROM workspace_invitations;
+   DELETE FROM workspace_invite_links;
+   DELETE FROM workspace_key_aliases;
+   DELETE FROM workspace_access_requests;
+   DELETE FROM workspace_ownership_transfers;
+   DELETE FROM workspace_explainer_departures;
+   DELETE FROM workspace_mention_summaries;
+   ```
+
+   Their Durable Objects and R2 objects remain without a route to them.
+
+4. Dispatch **Release** with `action=release`, `scope=service` and the candidate SHA. The
+   run releases staging first. Its production job stops at the coverage check while
+   production still has Workspaces. After production is emptied, start a new dispatch.
+   Staging then needs ready coverage, so finish steps 5 and 6 there first.
+5. Replace the placeholder with
+   `pnpm exec wrangler deploy --config wrangler.backups.jsonc --env "$ENV"`. New
+   Workspaces cannot open before this step.
+6. Wait for the next five-minute sweep and run `action=inspect-coverage`. Create a
+   Workspace, verify reads, writes and reconnecting, and check that coverage is `ready`
+   again with its first point.
 
 ## Promotion flow
 

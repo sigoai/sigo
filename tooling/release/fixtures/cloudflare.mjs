@@ -25,6 +25,12 @@ function wrangler() {
     record(`migrations ${environment}`);
     return;
   }
+  if (command === "d1" && action === "execute") {
+    if (existsSync(join(directory, "registry-unavailable"))) throw new Error("Query failed");
+    const count = existsSync(join(directory, "no-workspaces")) ? 0 : 1;
+    console.log(JSON.stringify([{ success: true, results: [{ count }] }]));
+    return;
+  }
   const state = readEnvironment(environment);
   const current = state[target];
   if (command === "deploy") {
@@ -176,6 +182,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       const coverage = url.pathname.match(
         /\/sigo-workspace-coverage(-staging)?\/objects\/coverage.json$/u,
       );
+      if (coverage && existsSync(join(directory, "missing-coverage")))
+        return new Response(null, { status: 404 });
       if (coverage)
         return Response.json({
           environment: coverage[1] ? "staging" : "production",

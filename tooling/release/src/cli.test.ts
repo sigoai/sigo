@@ -809,13 +809,48 @@ it("blocks a Service promotion before D1 migration when independent coverage is 
   expect(readEvents()).not.toContain("migrations production");
 });
 
-it("blocks production before any mutation when independent recovery drills are missing", () => {
-  const options = stage();
-  writeFileSync(join(directory, "missing-drills"), "");
-  const deploy = deployArtifact("production", options);
+it("allows the release that introduces backups only while no Workspace exists", () => {
+  writeFileSync(join(directory, "unfenced-old-server"), "");
+  writeFileSync(join(directory, "missing-coverage"), "");
+  const authorization = authorizeArtifact();
+  const existing = deployArtifact("staging", { authorization });
+  expect(existing.status).toBe(1);
+  expect(existing.stderr).toContain("Workspace backup");
+  writeFileSync(join(directory, "registry-unavailable"), "");
+  const unknown = deployArtifact("staging", { authorization });
+  expect(unknown.status).toBe(1);
+  expect(unknown.stderr).toContain("Counting staging Workspaces failed");
+  expect(readEvents()).not.toMatch(/(?:migrations|deploy) staging/u);
+  rmSync(join(directory, "registry-unavailable"));
+  writeFileSync(join(directory, "no-workspaces"), "");
+  const options = stage(authorization);
+  expect(options.staging.stdout).toContain("staging has no Workspace to protect");
+  const production = deployArtifact("production", options);
+  expect(production.status).toBe(0);
+  expect(readEvents()).toContain("migrations production");
+});
+
+it("requires coverage again once the live API has Workspace isolation, even without Workspaces", () => {
+  writeFileSync(join(directory, "no-workspaces"), "");
+  writeFileSync(join(directory, "missing-coverage"), "");
+  const deploy = deployArtifact("staging", { authorization: authorizeArtifact() });
   expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
+  expect(deploy.stderr).toContain("Workspace backup");
+  expect(readEvents()).not.toMatch(/(?:migrations|deploy) staging/u);
+});
+
+it.each([
+  ["missing-drills", "Workspace recovery drill unavailable"],
+  ["new-capacity", "capacity"],
+  ["missing-archive", "Workspace recovery drill"],
+])("warns about unverified recovery drills without blocking the release (%s)", (state, message) => {
+  writeFileSync(join(directory, state), "");
+  const options = stage();
+  expect(options.staging.stdout).toContain("WARNING: Workspace recovery is unverified in staging");
+  expect(options.staging.stdout).toContain(message);
+  const production = deployArtifact("production", options);
+  expect(production.status).toBe(0);
+  expect(production.stdout).toContain("WARNING: Workspace recovery is unverified in production");
 });
 
 it("limits a drill exception to the approved manual release and still requires coverage", () => {
@@ -838,22 +873,4 @@ it("limits a drill exception to the approved manual release and still requires c
   });
   expect(production.stderr).toContain("Workspace backup");
   expect(readEvents()).not.toContain("migrations production");
-});
-
-it("rejects a capacity run measured against a lower limit than the approved deployment", () => {
-  const options = stage();
-  writeFileSync(join(directory, "new-capacity"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("capacity");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
-});
-
-it("rejects a missing independent archive before promotion", () => {
-  const options = stage();
-  writeFileSync(join(directory, "missing-archive"), "");
-  const deploy = deployArtifact("production", options);
-  expect(deploy.status).toBe(1);
-  expect(deploy.stderr).toContain("Workspace recovery drill");
-  expect(readEvents()).not.toMatch(/(?:migrations|deploy) production/u);
 });

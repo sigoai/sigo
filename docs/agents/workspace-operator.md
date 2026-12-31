@@ -8,6 +8,8 @@ The independent identity administrator provisions `OPERATORS/<environment>/<work
 
 ## Upgrading existing Workspaces
 
+This procedure applies to Workspaces created before D1 migration 0038. An environment that keeps none of them follows [First release with Workspace backups](../../tooling/release/README.md#first-release-with-workspace-backups) instead.
+
 Before D1 migration 0038 or first access to a migrated object, close ingress, drain existing sessions and verify an independent export of grants, object state and files. Inventory all existing Workspace IDs including hidden ones. Apply migrations and deploy the candidate under maintenance. Migration 0038 creates generation-one routes only. Unreviewed Workspaces remain inaccessible (P4).
 
 For each existing Workspace, use the private signed envelope below. Send `action=proposal` with environment, workspaceId, incidentId, operationId, operator, issuedAt and expiresAt, without a point or approval. Compare the returned `grantDigest` to SHA-256 of the UTF-8 JSON from `readGrants` against the independently verified export using the same schema and order. Check ownership, roles, invitations, revocations and deletion deadlines against independent records. A digest from live D1 alone cannot establish authority.

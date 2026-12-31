@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { z } from "zod";
 
 import { workerName } from "./cloudflare.ts";
-import { type ReleaseEnvironment, type Target } from "./plan.ts";
+import { MIGRATIONS_DIRECTORY, type ReleaseEnvironment, type Target } from "./plan.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../..");
 const deployOutputSchema = z.object({
@@ -35,6 +35,27 @@ export function wrangler(
     throw new Error(`wrangler ${args.join(" ")} failed in ${directory} (exit ${result.status})`, {
       cause: result.error,
     });
+}
+
+const countSchema = z.tuple([
+  z.object({ success: z.literal(true), results: z.tuple([z.object({ count: z.int().min(0) })]) }),
+]);
+
+/** Counts every Workspace in the environment's registry, including hidden ones. */
+export function countWorkspaces(env: ReleaseEnvironment, artifact: string): number {
+  const config = resolve(artifact, MIGRATIONS_DIRECTORY, "wrangler.json");
+  const query = "SELECT count(*) AS count FROM workspaces";
+  const args = ["d1", "execute", "DB", "--remote", "--env", env, "--json", "--command", query];
+  const result = spawnSync("pnpm", ["exec", "wrangler", ...args, "--config", config], {
+    cwd: resolve(ROOT, "tooling/release"),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (result.status !== 0)
+    throw new Error(`Counting ${env} Workspaces failed (exit ${result.status})`, {
+      cause: result.error,
+    });
+  return countSchema.parse(JSON.parse(result.stdout))[0].results[0].count;
 }
 
 export function deployWorker(
