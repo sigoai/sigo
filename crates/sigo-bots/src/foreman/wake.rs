@@ -14,8 +14,8 @@ use super::requests::{self, Records};
 use super::state::{describe_since, describe_task, fence};
 use super::terminals::{AttemptTerminalsPort, BotsTerminal};
 use crate::attempt_machine::{
-    AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, MAX_SEND_BACKS,
-    RequestId, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
+    AskedOf, AttemptEffect, AttemptEnd, AttemptId, AttemptStatus, AttemptTerminal, MAX_SEND_BACKS,
+    RequestId, RequestStatus, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
 };
 use crate::attempts::{
     AttemptExecutor, Attempts, AttemptsError, EffectOutcome, PendingEffect, Supervisor,
@@ -23,7 +23,7 @@ use crate::attempts::{
 };
 use crate::local_tasks::LocalTaskWork;
 use crate::turns::store::query_turn_by_op;
-use crate::turns::{EarlierTurn, TurnEngine, WAKE_TURNS, WakeTurn, wake_operation};
+use crate::turns::{EarlierTurn, TurnEngine, TurnReply, WAKE_TURNS, WakeTurn, wake_operation};
 
 /// How long an agent waits for the Bot before the owner is asked. Until then nothing says `Needs you`,
 /// so a Bot whose model hangs must not hide the Request. Counted from the stored time of the Request.
@@ -183,30 +183,47 @@ impl SupervisorWaker {
         if !self.turns.can_judge(bot).await
             || self.work.attempts.now_ms() - asked_at > JUDGED_WITHIN_MS
         {
+            self.turns.stop_judging(bot, effect.id).await;
             return not_judged();
         }
-        match self.decide_quietly(bot, effect, prompt).await {
+        match self
+            .decide_quietly(bot, effect, prompt, Some(request))
+            .await
+        {
             Some(outcome) => outcome,
             None => not_judged(),
         }
     }
 
-    /// Runs a judging turn for `effect`, and another one when a restart cut it off. `None` once the
+    /// Runs a turn that decides `request`, or else drafts, for `effect`, and another one when a restart cut it off. `None` once the
     /// Bot had its turns: what it did in them would have removed the effect.
     async fn decide_quietly(
         &self,
         bot: &BotId,
         effect: &PendingEffect,
         prompt: String,
+        request: Option<&RequestId>,
     ) -> Option<EffectOutcome> {
+        // An answer to a Request is read on the Task, and the conversation says nothing of it.
+        let reply = match request {
+            Some(_) => TurnReply::Undecided,
+            None => TurnReply::Always,
+        };
         for turn in 1..=WAKE_TURNS {
             let started = async {
                 let operation = wake_operation(effect.id, turn)?;
                 self.turns
-                    .start_judging_turn(bot, &operation, prompt.clone())
+                    .start_judging_turn(bot, &operation, prompt.clone(), reply)
                     .await
             }
             .await;
+            if let (Ok(WakeTurn::Started), Some(request)) = (&started, request) {
+                let attempts = self.work.attempts.clone();
+                let withdrawn = was_withdrawn(attempts, effect.task.clone(), request.clone());
+                self.turns
+                    .stop_judging_when(bot, effect.id, withdrawn)
+                    .await;
+            }
             return match started {
                 Ok(WakeTurn::StartedBefore(EarlierTurn::Interrupted)) => continue,
                 // The end of a turn has the effects looked at again.
@@ -263,7 +280,7 @@ impl SupervisorWaker {
             None => String::new(),
         };
         let prompt = draft_prompt(&effect.task, &said);
-        match self.decide_quietly(bot, effect, prompt).await {
+        match self.decide_quietly(bot, effect, prompt, None).await {
             Some(outcome) => outcome,
             None => self.keep_plain_words(effect).await,
         }
@@ -519,5 +536,31 @@ fn next_step(work: &TaskWork, attempt: &AttemptId) -> &'static str {
              Sigo asks the owner how to go on, so tell them what they have to do first."
         }
         _ => "There is nothing to do for this Attempt.",
+    }
+}
+
+/// Whether `request` went away before anybody decided it. Ends once it is not the Bot's to decide.
+async fn was_withdrawn(attempts: Attempts, task: TaskId, request: RequestId) -> bool {
+    let mut news = attempts.watch_stored();
+    loop {
+        let (task, id) = (task.clone(), request.clone());
+        let read = attempts.snapshot(move |attempts, conn| {
+            let (work, _) = attempts.read_in(conn, &task)?;
+            Ok(work.request(&id).map(|it| (it.status, it.asked_of)))
+        });
+        match read.await {
+            Ok(Some((RequestStatus::Open, AskedOf::Supervisor))) => {}
+            Ok(Some((status, _))) => {
+                return matches!(status, RequestStatus::Gone | RequestStatus::Expired);
+            }
+            Ok(None) => return true,
+            Err(error) => {
+                tracing::warn!(%error, "A judgement cannot be followed");
+                return false;
+            }
+        }
+        if news.changed().await.is_err() {
+            return false;
+        }
     }
 }

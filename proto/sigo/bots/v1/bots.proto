@@ -1141,6 +1141,8 @@ message AttemptRequest {
   bool cut = 17;
   // A screen that says only that the agent is not signed in. A person signs in there; nothing is asked.
   bool agent_not_signed_in = 18;
+  // Why the Bot answered so, or passed it to its owner, in its own words. Empty when it did neither.
+  string reason = 19;
 }
 
 // Display metadata from the Outside conversation that proposed the Task.

@@ -98,6 +98,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         prompt_text,
         attachments,
         tainted,
+        reply,
         now_ms,
         ..
     } = input;
@@ -112,8 +113,8 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         "INSERT INTO bot_turns (
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
             started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-            prompt_text, updated_at
-         ) VALUES (?1, ?2, ?9, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6)",
+            prompt_text, updated_at, reply
+         ) VALUES (?1, ?2, ?9, ?3, ?4, ?8, ?5, NULL, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
         params![
             turn_id.as_str(),
             bot_id.as_str(),
@@ -124,6 +125,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
             prompt_text,
             status.as_str(),
             conversation.as_str(),
+            reply,
         ],
     )?;
     append_turn_message_tx(
@@ -246,6 +248,21 @@ impl TurnStore {
         let (conversation, op) = (conversation.clone(), op.clone());
         self.sqlite
             .read_async(move |conn| replay(conn, bot, &conversation, &op))
+            .await
+    }
+
+    /// The turn of a wake-up or a judgement, which run in the Main conversation.
+    pub(crate) async fn main_turn(
+        &self,
+        bot: &BotId,
+        operation: &OperationId,
+    ) -> Result<Option<TurnRecord>, StoreError> {
+        let (bot, operation) = (bot.clone(), operation.clone());
+        self.sqlite
+            .read_async(move |conn| {
+                let main = crate::store::main_conversation(conn, &bot)?;
+                query_turn_by_op(conn, &main, &operation)
+            })
             .await
     }
 

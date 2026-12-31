@@ -94,6 +94,9 @@ pub struct InsertQuietTurnInput {
     /// Of the message that this turn answers again.
     pub attachments: MessageAttachments,
     pub tainted: bool,
+    /// Whether the owner gets a message from it. One that starts as `Undecided` shows nothing of itself,
+    /// unless the owner joins it.
+    pub reply: TurnReply,
     /// Whether to insert nothing while another turn of the Bot runs.
     pub only_when_idle: bool,
     pub now_ms: i64,

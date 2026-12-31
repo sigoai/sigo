@@ -114,6 +114,7 @@ pub(super) fn queue_now(tx: &Connection, bot: &BotId, now: i64) -> Result<(), St
                 .to_owned(),
             attachments: crate::MessageAttachments::default(),
             tainted: false,
+            reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
             now_ms: now,
         },

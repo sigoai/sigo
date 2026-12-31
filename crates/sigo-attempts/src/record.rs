@@ -7,7 +7,7 @@ use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_store::row_id;
-use sigo_types::id::{ChatQuestionId, ChatRequestId, TaskId};
+use sigo_types::id::{BotId, ChatQuestionId, ChatRequestId, TaskId};
 
 use super::options::{self, Asks, NotForBot};
 use crate::agent_status::{AgentPanel, ShownRequest, ShownRequestKind};
@@ -375,9 +375,18 @@ pub struct Record {
     pub correction: Option<String>,
     pub corrected_at: Option<i64>,
     pub asked_at: i64,
+    /// Why the Bot answered so, or passed it to its owner, in its own words.
+    pub reason: Option<String>,
 }
 
-const COLUMNS: &str = "request_id, chat_id, asked, guardrail, answer, answered_at, correction, corrected_at, asked_at";
+/// The Bot that gives an answer, and why.
+#[derive(Debug, Clone, Copy)]
+pub struct ByBot<'a> {
+    pub bot: &'a BotId,
+    pub reason: &'a str,
+}
+
+const COLUMNS: &str = "request_id, chat_id, asked, guardrail, answer, answered_at, correction, corrected_at, asked_at, reason";
 
 /// The requests on one Task.
 pub struct Records<'a> {
@@ -409,18 +418,29 @@ impl Records<'_> {
         request: &RequestId,
         answer: &str,
         now_ms: i64,
-        bot: Option<&sigo_types::id::BotId>,
+        by: Option<ByBot<'_>>,
     ) -> Result<(), AttemptsError> {
         self.conn.execute(
-            "UPDATE attempt_asked SET answer = ?3, answered_at = ?4, answered_by_bot = ?5
+            "UPDATE attempt_asked SET answer = ?3, answered_at = ?4, answered_by_bot = ?5,
+                reason = ?6
              WHERE task_id = ?1 AND request_id = ?2",
             params![
                 self.task.as_str(),
                 request.as_str(),
                 answer,
                 now_ms,
-                bot.map(sigo_types::id::BotId::as_str)
+                by.map(|by| by.bot.as_str()),
+                by.map(|by| by.reason)
             ],
+        )?;
+        Ok(())
+    }
+
+    /// Says why the Bot does not answer `request` itself.
+    pub fn passed_on(&self, request: &RequestId, reason: &str) -> Result<(), AttemptsError> {
+        self.conn.execute(
+            "UPDATE attempt_asked SET reason = ?3 WHERE task_id = ?1 AND request_id = ?2",
+            [self.task.as_str(), request.as_str(), reason],
         )?;
         Ok(())
     }
@@ -510,6 +530,7 @@ fn record(row: &Row<'_>) -> rusqlite::Result<Record> {
         correction: row.get(6)?,
         corrected_at: row.get(7)?,
         asked_at: row.get(8)?,
+        reason: row.get(9)?,
     })
 }
 

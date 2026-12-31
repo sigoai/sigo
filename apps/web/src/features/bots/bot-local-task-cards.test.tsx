@@ -702,6 +702,12 @@ test("the card of an agent that is not signed in says so instead of showing its 
   expect(card).not.toHaveTextContent("Not logged in");
 });
 
+test("a request that the Bot passed on says why", async () => {
+  const reason = "The Task does not say which color.";
+  showCards({ ...asking, agentRequests: [{ ...question, reason }] });
+  expect(await asked("Which color?")).toHaveTextContent(reason);
+});
+
 test("a request to a computer that is offline waits", async () => {
   const computer = showCards(asking);
   await asked("Which color?");
@@ -718,11 +724,13 @@ test("the answers of the Bot are listed, and each can be corrected", async () =>
     answeredByBot: true,
     answeredAt: Date.now(),
     answer,
+    reason: `The Task says ${id}.`,
   });
   const requests = [answered("q1", "Red"), answered("q2", "Large")];
   const computer = showCards({ ...working, agentRequests: requests });
   const list = await screen.findByRole("region", { name: "Answers of Iris" });
   expect(list).toHaveTextContent("Iris answered: Large");
+  expect(list).toHaveTextContent("The Task says q2.");
   expect(list).not.toHaveTextContent("Red");
   press("1 earlier answer");
   expect(list).toHaveTextContent("Iris answered: Red");

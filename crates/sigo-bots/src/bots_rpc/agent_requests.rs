@@ -267,6 +267,7 @@ fn show_record(record: Record, state: AgentRequestState) -> AttemptRequest {
         correction: record.correction.unwrap_or_default(),
         asked_at: record.asked_at,
         answered_at: record.answered_at,
+        reason: record.reason.unwrap_or_default(),
         ..AttemptRequest::default()
     }
 }

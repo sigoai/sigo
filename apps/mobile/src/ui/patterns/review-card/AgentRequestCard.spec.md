@@ -26,7 +26,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 
 ## DelegatedAnswers
 
-One line for each answer: `Iris answered: Yes`, since when, and what was asked. The last one is shown, and `2 earlier answers` opens the others. `Correct…` is there while the agent works, and once for each answer. After it the line says `You corrected Iris`, and `The agent does not have it yet` until it does.
+One line for each answer: `Iris answered: Yes`, since when, what was asked, and why the Bot answered so. The last one is shown, and `2 earlier answers` opens the others. `Correct…` is there while the agent works, and once for each answer. After it the line says `You corrected Iris`, and `The agent does not have it yet` until it does.
 
 ## Accessibility
 

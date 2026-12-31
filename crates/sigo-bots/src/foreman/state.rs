@@ -209,6 +209,10 @@ fn write_requests(
             RequestStatus::Gone => "it was answered in the terminal".to_owned(),
             RequestStatus::Expired => "nobody answered it before the Attempt ended".to_owned(),
         };
+        let state = match record.reason.as_deref() {
+            Some(reason) => format!("{state} (your reason: {reason})"),
+            None => state,
+        };
         let title: String = record.asked.title().chars().take(MAX_TITLE_CHARS).collect();
         let id = request.id.as_str();
         let _ = writeln!(text, "Request {id}, \"{title}\": {state}");

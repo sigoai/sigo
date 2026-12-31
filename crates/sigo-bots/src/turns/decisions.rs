@@ -111,6 +111,7 @@ impl TurnEngine {
             attachments,
             // What is sent again keeps its taint even after a clean context start.
             tainted: original.is_none_or(|original| original.tainted),
+            reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
             now_ms: self.core.now_ms(),
         };

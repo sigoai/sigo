@@ -241,6 +241,7 @@ impl Bench {
             kind: "user".to_owned(),
             prompt_text: "Again".to_owned(),
             tainted: false,
+            reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
             now_ms: 2_005,
         };

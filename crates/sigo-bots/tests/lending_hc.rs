@@ -753,6 +753,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
                         json!({
                             "taskId": { "copy": r"on Task (\S+) waits for an answer" },
                             "requestId": { "copy": r"for the request ID (\S+)\." },
+                            "reason": "The Task settles it.",
                             "option": 2,
                         }),
                     )
@@ -832,6 +833,7 @@ fn a_bot_answers_in_a_lent_terminal_until_it_is_taken_back() {
                         json!({
                             "taskId": lent.id,
                             "requestId": { "copy": r"for the request ID (\S+)\." },
+                            "reason": "The Task settles it.",
                             "option": 1,
                         }),
                     )

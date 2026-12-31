@@ -138,6 +138,8 @@ export interface AgentRequest {
   /** A Delegated answer. */
   readonly answeredByBot: boolean;
   readonly answer: string;
+  /** Why the Bot answered so, or passed it to its owner. */
+  readonly reason?: string;
   readonly correction: string;
   /** The agent does not have the correction yet. */
   readonly correctionWaiting: boolean;

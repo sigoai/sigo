@@ -287,6 +287,7 @@ fn the_owner_asks_a_bot_and_accepts_its_result() {
                     json!({
                         "taskId": { "copy": r"on Task (\S+) waits for an answer" },
                         "requestId": { "copy": r"for the request ID (\S+)\." },
+                        "reason": "The Task settles it.",
                         "passToOwner": true,
                     }),
                 )
@@ -867,6 +868,7 @@ fn a_lent_agent_works_for_its_bot_until_it_is_taken_back() {
                         json!({
                             "taskId": { "copy": r"on Task (\S+) waits for an answer" },
                             "requestId": { "copy": r"for the request ID (\S+)\." },
+                            "reason": "The Task settles it.",
                             "option": 2,
                         }),
                     )

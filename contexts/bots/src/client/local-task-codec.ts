@@ -288,6 +288,7 @@ function decodeRequest(proto: ProtoAttemptRequest): AgentRequest {
     canApprove: proto.canApprove,
     answeredByBot: proto.answeredByBot,
     answer: proto.answer,
+    ...(proto.reason && { reason: proto.reason }),
     correction: proto.correction,
     correctionWaiting: proto.correctionWaiting,
     askedAt: proto.askedAt,

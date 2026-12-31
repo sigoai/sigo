@@ -22,9 +22,10 @@ use sigo_bots::{
 use sigo_protocol::bots::v1::{
     AgentRequestAnswer, AgentRequestState, AnswerAgentRequestRequest, AttemptReportOutcome,
     AttemptRequest, BotAvatar, BotsServiceClient, CorrectAgentAnswerRequest, CreateBotRequest,
-    DecideAgentGuardrailRequest, GetBotRequest, ListLocalTasksRequest, LocalTask,
-    LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, MessageWaitReason, ReportAttemptRequest,
-    SendBotMessageRequest, StreamBotsRequest, TaskAttemptState, UpdateBotPolicyRequest,
+    DecideAgentGuardrailRequest, GetBotConversationRequest, GetBotRequest, ListLocalTasksRequest,
+    LocalTask, LocalTaskInboxEntry, LocalTaskState, LocalTaskWait, MessageWaitReason,
+    ReportAttemptRequest, SendBotMessageRequest, StreamBotsRequest, TaskAttemptState,
+    UpdateBotPolicyRequest,
 };
 use sigo_rpc::RpcCallOptions;
 use sigo_types::BoxFuture;
@@ -316,11 +317,15 @@ fn permission(id: &str, command: &str) -> ShownRequest {
     }
 }
 
+/// Why the scripted Bot decides as it does.
+const REASON: &str = "The Task settles it.";
+
 /// Answers the Request that the prompt names.
 fn judges(when: &str, answer: Value) -> Reply {
     let mut arguments = json!({
         "taskId": { "copy": r"on Task (\S+) waits for an answer" },
         "requestId": { "copy": r"for the request ID (\S+)\." },
+        "reason": REASON,
     });
     let Value::Object(answer) = answer else {
         panic!("an answer is an object");
@@ -490,6 +495,29 @@ impl Office {
         assert!(read.decision_cards_json.is_empty(), "{read:?}");
     }
 
+    /// What the Main conversation shows, once no turn runs in it.
+    async fn items(&self) -> Vec<String> {
+        eventually("the Bot to rest", async || {
+            let request = GetBotConversationRequest {
+                bot_id: self.bot.clone(),
+                conversation_id: self.bot.clone(),
+            };
+            let read = self.client.get_bot_conversation(&request, options()).await;
+            let read = read.unwrap();
+            let items = read.items.iter().map(|item| format!("{item:?}"));
+            read.active_turn_json.is_empty().then(|| items.collect())
+        })
+        .await
+    }
+
+    async fn hears(&self, words: &str) {
+        eventually("the Bot to answer", async || {
+            let said = self.items().await.pop()?;
+            said.contains(words).then_some(())
+        })
+        .await;
+    }
+
     fn typed(&self) -> usize {
         self.desk.typed().len()
     }
@@ -509,6 +537,7 @@ async fn settle() {
 fn the_bot_answers_and_the_owner_corrects_it() {
     isolated(the_bot_answers_and_the_owner_corrects_it, async |bench| {
         let (office, _agent) = Office::at_work(&bench).await;
+        let before = office.items().await;
         let judge = bench.brain_replies(&judges("Where should", json!({ "option": 2 })));
         let asks = question("q1", "Where should the page live?", &["/old", "/login"]);
         office.desk.shows(asks);
@@ -524,6 +553,8 @@ fn the_bot_answers_and_the_owner_corrects_it() {
         let answered = office.request(AgentRequestState::Answered).await;
         assert!(answered.answered_by_bot);
         assert_eq!(answered.answer, "/login");
+        assert_eq!(answered.reason, REASON);
+        assert_eq!(office.items().await, before);
         assert_eq!(office.task().await.state(), LocalTaskState::Working);
 
         // The agent gets it once nobody types there.
@@ -623,7 +654,7 @@ fn a_guardrail_never_reaches_the_bot() {
             &Reply::when("Let it push")
                 .call(
                     "bot_answer_request",
-                    json!({ "taskId": task, "requestId": "p1", "option": 1 }),
+                    json!({ "taskId": task, "requestId": "p1", "option": 1, "reason": REASON }),
                 )
                 .say("I cannot."),
         );
@@ -1057,6 +1088,7 @@ fn the_answer_of_a_person_in_the_terminal_wins() {
                         "taskId": { "copy": r"on Task (\S+) waits for an answer" },
                         "requestId": "q1",
                         "option": 1,
+                        "reason": REASON,
                     }),
                 )
                 .say("Decided."),
@@ -1070,10 +1102,11 @@ fn the_answer_of_a_person_in_the_terminal_wins() {
             office.task().await.agent_requests.is_empty().then_some(())
         })
         .await;
-        judge.wake();
-        let refused = judge.event("called").await["reply"].clone();
-        assert_eq!(refused["result"]["isError"], true, "{refused}");
-        settle().await;
+        // Its model still hangs, so the Bot rests only once Sigo stopped the turn.
+        office.items().await;
+        bench.brain_replies(&Reply::when("Are you there?").say("Here."));
+        office.says("Are you there?").await;
+        office.hears("Here.").await;
         assert_eq!(office.typed(), 0);
         office.stop().await;
     });
@@ -1095,6 +1128,7 @@ fn a_judgement_that_takes_too_long_goes_to_the_owner() {
                             "taskId": { "copy": r"on Task (\S+) waits for an answer" },
                             "requestId": "q1",
                             "option": 1,
+                            "reason": REASON,
                         }),
                     )
                     .say("Decided."),
@@ -1111,11 +1145,11 @@ fn a_judgement_that_takes_too_long_goes_to_the_owner() {
             office.request(AgentRequestState::WaitsForOwner).await;
             assert_eq!(office.task().await.state(), LocalTaskState::NeedsYou);
 
-            // The Bot comes too late.
-            judge.wake();
-            let refused = judge.event("called").await["reply"].clone();
-            assert_eq!(refused["result"]["isError"], true, "{refused}");
-            settle().await;
+            // It does not think on about what the owner decides now.
+            office.items().await;
+            bench.brain_replies(&Reply::when("Are you there?").say("Here."));
+            office.says("Are you there?").await;
+            office.hears("Here.").await;
             assert_eq!(office.typed(), 0);
             office.stop().await;
         },
@@ -1345,6 +1379,7 @@ fn looks_after(answer: Value) -> Reply {
     let mut arguments = json!({
         "taskId": { "copy": r"on Task (\S+) stopped again" },
         "requestId": { "copy": r"for the request ID (\S+)\." },
+        "reason": REASON,
     });
     let Value::Object(answer) = answer else {
         panic!("an answer is an object");

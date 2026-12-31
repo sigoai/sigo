@@ -58,6 +58,9 @@ impl ForemanAnswer {
     }
 }
 
+/// One sentence on a card and in the next prompt.
+const MAX_REASON_CHARS: usize = 300;
+
 /// Why a command did nothing. The text goes to the model.
 #[derive(Debug, Error)]
 pub(crate) enum ForemanError {
@@ -110,6 +113,8 @@ pub(crate) enum ForemanError {
          it to the owner."
     )]
     NoReply,
+    #[error("Give your reason in one short sentence of at most {MAX_REASON_CHARS} characters.")]
+    NoReason,
     #[error(
         "This agent stands still until it gets an answer. Take an option, reply, or pass it to the \
          owner."
@@ -213,6 +218,7 @@ struct Answer {
     pass_to_owner: bool,
     #[serde(default)]
     wait: bool,
+    reason: String,
 }
 
 pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
@@ -325,8 +331,9 @@ pub(crate) fn tool_specs() -> Vec<BrainToolSpec> {
                 "reply": text("One sentence for the agent, when no option is right. For a permission it refuses and says why."),
                 "passToOwner": { "type": "boolean", "description": "True when the owner has to decide." },
                 "wait": { "type": "boolean", "description": "Only for an agent that stopped: true when it waits for something that still runs, or for its usage limit." },
+                "reason": text("Why, in one short sentence. The owner reads it beside your answer."),
             }),
-            &["taskId", "requestId"],
+            &["taskId", "requestId", "reason"],
         ),
         spec(
             "bot_write_task",
@@ -943,11 +950,28 @@ impl Foreman<'_> {
             (None, None, false, true) => ToBot::Wait,
             _ => return Err(ForemanError::OneAnswer),
         };
+        let reason = answer
+            .reason
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if reason.is_empty() || reason.chars().count() > MAX_REASON_CHARS {
+            return Err(ForemanError::NoReason);
+        }
         let task = answer.task_id;
         // The answer transaction checks the current assignee, including a handover
         // that happened while the Bot was deciding.
         let (attempts, request) = (&self.work.attempts, answer.request_id.clone());
-        let took = answer_of_bot(attempts, self.bot, &task, self.event(), request, wants).await?;
+        let took = answer_of_bot(
+            attempts,
+            self.bot,
+            &task,
+            self.event(),
+            request,
+            wants,
+            reason,
+        )
+        .await?;
         let text = match took {
             Ok(Took::Sending) => "Sigo gives the agent this answer now.",
             Ok(Took::Passed) => "The owner decides this now.",

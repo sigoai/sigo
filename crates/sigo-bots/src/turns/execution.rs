@@ -294,6 +294,16 @@ impl TurnEngine {
                 ));
             }
         }
+        // A judgement is over with its decision. Another turn, or one that the owner joined, goes on.
+        if tool_name == "bot_answer_request"
+            && let Err(error) = self
+                .core
+                .turn_store
+                .decide_reply(turn_id, TurnReply::Silent)
+                .await
+        {
+            tracing::warn!(turn = %turn_id, %error, "A judgement goes on after its decision");
+        }
         let text = match agents {
             Some(agents) => format!("{}\n\n{agents}", answer.text),
             None => answer.text,
@@ -548,7 +558,7 @@ impl TurnEngine {
         }
         // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
         // once. What runs is decided at the call.
-        if reply != TurnReply::Always {
+        if reply != TurnReply::Always && !kind.owner_talks() {
             specs.push(super::reply::tool());
         }
         specs

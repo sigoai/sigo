@@ -55,12 +55,20 @@ fn queue_answer_tx(
         prompt_text,
         attachments: crate::MessageAttachments::default(),
         tainted: false,
+        reply: crate::turns::TurnReply::Always,
         only_when_idle: false,
         now_ms,
     };
     let turn =
         super::turns::insert_quiet_turn_tx(tx, input, crate::turn_machine::TurnStatus::Queued)?;
     Ok(Some(turn.id))
+}
+
+/// Whether the conversation says nothing of the turn: a judgement that the owner did not join. Its decision
+/// is on the Task.
+fn is_unseen_tx(conn: &Connection, turn_id: &TurnId) -> Result<bool, StoreError> {
+    Ok(query_turn_by_id(conn, turn_id)?
+        .is_some_and(|turn| turn.kind == super::JUDGE_TURN_KIND && !turn.reply.is_known()))
 }
 
 /// Whether another turn waits for the card too, so that it has to stay open.
@@ -263,6 +271,12 @@ impl TurnStore {
                 }
 
                 let mut appended = Vec::new();
+                if is_unseen_tx(&tx, &turn_id)? {
+                    let bot = query_bot_by_id(&tx, &bot_id)?
+                        .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
+                    tx.commit()?;
+                    return Ok(Some((appended, Vec::new(), bot)));
+                }
                 let activity_payload = serde_json::json!({
                     "kind": "activity_summary",
                     "turnId": turn_id,
@@ -367,6 +381,17 @@ impl TurnStore {
                         )
                 }) {
                     return Ok(None);
+                }
+                if is_unseen_tx(&tx, &turn_id)? {
+                    tx.execute(
+                        "UPDATE bot_turns SET status = 'aborted', finished_at = ?1, updated_at = ?1
+                         WHERE id = ?2",
+                        params![finished_at, turn_id.as_str()],
+                    )?;
+                    let bot = query_bot_by_id(&tx, &bot_id)?
+                        .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
+                    tx.commit()?;
+                    return Ok(Some((Vec::new(), Vec::new(), bot)));
                 }
                 // If this turn was parked on a pending card, supersede that card.
                 let mut superseded_cards = Vec::new();
@@ -489,27 +514,31 @@ impl TurnStore {
                 }
 
                 let mut appended = Vec::new();
-                let activity_payload = serde_json::json!({
-                    "kind": "activity_summary",
-                    "turnId": turn_id,
-                    "label": format_worked_duration(duration_ms),
-                    "durationMs": duration_ms.max(0),
-                    "entries": activity_entries,
-                });
-                let (act_item, _) = append_conversation_item_tx(
-                    &tx,
-                    &bot_id,
-                    "activity_summary",
-                    Some(&turn_id),
-                    &activity_payload,
-                    finished_at,
-                    None,
-                    false,
-                )?;
-                let conversation = act_item.conversation_id.clone();
+                if !is_unseen_tx(&tx, &turn_id)? {
+                    let activity_payload = serde_json::json!({
+                        "kind": "activity_summary",
+                        "turnId": turn_id,
+                        "label": format_worked_duration(duration_ms),
+                        "durationMs": duration_ms.max(0),
+                        "entries": activity_entries,
+                    });
+                    let (act_item, _) = append_conversation_item_tx(
+                        &tx,
+                        &bot_id,
+                        "activity_summary",
+                        Some(&turn_id),
+                        &activity_payload,
+                        finished_at,
+                        None,
+                        false,
+                    )?;
+                    appended.push(act_item);
+                }
+                let conversation = query_turn_by_id(&tx, &turn_id)?
+                    .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing")))?
+                    .conversation_id;
                 let owner_talks =
                     super::machine::kind_for(&tx, &bot_id, &conversation)?.owner_talks();
-                appended.push(act_item);
 
                 tx.execute(
                     "UPDATE bot_turns

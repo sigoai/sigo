@@ -23,6 +23,7 @@ fn judges(reply: Reply, option: u32) -> Reply {
     let arguments = json!({
         "taskId": { "copy": r"on Task (\S+) waits for an answer" },
         "requestId": { "copy": r"for the request ID (\S+)\." },
+        "reason": "The Task settles it.",
         "option": option,
     });
     reply.call("bot_answer_request", arguments).say("Decided.")

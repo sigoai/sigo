@@ -570,7 +570,11 @@ impl TurnEngine {
             // Persist Coding plan session cursor in SQLite WAL BEFORE emitting `turn_finished`
             // so even an immediate `SIGKILL` after turn completion never loses the session cursor.
             // A checkpoint committed since the step started replaced the context this session holds.
-            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            // A judgement leaves no items, and its end is still told.
+            let Ok(conversation_id) = self
+                .turn_progress(turn_id)
+                .await
+                .map(|it| it.conversation_id)
             else {
                 return;
             };
@@ -733,7 +737,11 @@ impl TurnEngine {
             )
             .await
         {
-            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            // A judgement leaves no items, and its end is still told.
+            let Ok(conversation_id) = self
+                .turn_progress(turn_id)
+                .await
+                .map(|it| it.conversation_id)
             else {
                 return;
             };
@@ -909,7 +917,11 @@ impl TurnEngine {
             )
             .await
         {
-            let Some(conversation_id) = items.first().map(|item| item.conversation_id.clone())
+            // A judgement leaves no items, and its end is still told.
+            let Ok(conversation_id) = self
+                .turn_progress(turn_id)
+                .await
+                .map(|it| it.conversation_id)
             else {
                 return;
             };
