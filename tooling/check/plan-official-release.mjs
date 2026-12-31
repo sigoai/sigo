@@ -5,6 +5,7 @@ import { clientRelease } from "./client-release.mjs";
 import { git } from "./git.mjs";
 
 const shaPattern = /^[0-9a-f]{40}$/u;
+const MIGRATIONS = "apps/server/migrations";
 
 function requireAncestor(cwd, ancestor, descendant, message) {
   try {
@@ -17,6 +18,7 @@ function requireAncestor(cwd, ancestor, descendant, message) {
 export function planRelease(cwd, sha, units, snapshot, options = {}) {
   const rebaselineFrom = options.rebaselineFrom ?? "";
   const skipWorkspaceDrillsFor = options.skipWorkspaceDrillsFor ?? "";
+  const acceptMissingCoverageFor = options.acceptMissingCoverageFor ?? "";
   if (
     !shaPattern.test(sha) ||
     !Array.isArray(units) ||
@@ -41,6 +43,12 @@ export function planRelease(cwd, sha, units, snapshot, options = {}) {
   const candidate = sha;
   if (skipWorkspaceDrillsFor && skipWorkspaceDrillsFor !== candidate) {
     throw new Error("The Workspace drill exception must match the full release candidate SHA");
+  }
+  if (acceptMissingCoverageFor && acceptMissingCoverageFor !== candidate) {
+    throw new Error("The backup coverage exception must match the full release candidate SHA");
+  }
+  if (acceptMissingCoverageFor && (!units.includes("service") || !shas)) {
+    throw new Error("The backup coverage exception is for a new version of a live Service");
   }
   const baseline = snapshot;
   const client = clientRelease(cwd, candidate);
@@ -69,7 +77,21 @@ export function planRelease(cwd, sha, units, snapshot, options = {}) {
     );
   }
 
-  return { candidate, units, baseline, ...(skipWorkspaceDrillsFor && { skipWorkspaceDrillsFor }) };
+  // The exception repairs backups. A migration cannot be undone, so it waits until a backup exists.
+  if (
+    acceptMissingCoverageFor &&
+    git(cwd, ["diff", "--name-only", shas.service, candidate, "--", MIGRATIONS])
+  ) {
+    throw new Error("A release without backup coverage cannot bring D1 migrations");
+  }
+
+  return {
+    candidate,
+    units,
+    baseline,
+    ...(skipWorkspaceDrillsFor && { skipWorkspaceDrillsFor }),
+    ...(acceptMissingCoverageFor && { acceptMissingCoverageFor }),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -78,6 +100,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const plan = planRelease(process.cwd(), process.env.RELEASE_SHA, units, snapshot, {
     rebaselineFrom: process.env.RELEASE_REBASELINE_FROM ?? "",
     skipWorkspaceDrillsFor: process.env.SKIP_WORKSPACE_DRILLS_FOR ?? "",
+    acceptMissingCoverageFor: process.env.ACCEPT_MISSING_COVERAGE_FOR ?? "",
   });
   console.log(JSON.stringify(plan, null, 2));
   if (process.env.GITHUB_OUTPUT) {

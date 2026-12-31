@@ -46,7 +46,13 @@ The five-minute scheduler writes `coverage.json` to `sigo-workspace-coverage[-st
 The release command checks this private object before applying D1 migrations and deploying
 the API, including releases that trigger lazy object migrations. Missing, failed, future or
 15-minute-old evidence blocks Service promotion. Web-only releases skip this check.
-The one exception is the [first release with backups](#first-release-with-workspace-backups).
+The [first release with backups](#first-release-with-workspace-backups) is one exception.
+
+The other is a release that repairs the backups themselves. Dispatch it by hand with
+`accept-missing-coverage-for` set to the same full SHA as `sha`. It covers that dispatch and
+production only, staging still needs ready coverage, and the job summary records it. The plan
+refuses it when the release brings D1 migrations. Check for lazy Durable Object migrations
+yourself, and keep another copy of the data until a new point is verified.
 
 Route the backup Worker's coverage error logs to the incident responder. A ten-minute gap
 raises an alert. At fifteen minutes the Worker records a durable incident and withholds release

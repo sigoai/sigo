@@ -853,24 +853,29 @@ it.each([
   expect(production.stdout).toContain("WARNING: Workspace recovery is unverified in production");
 });
 
-it("limits a drill exception to the approved manual release and still requires coverage", () => {
-  writeFileSync(join(directory, "missing-drills"), "");
-  const authorization = JSON.parse(authorizeArtifact());
-  authorization.plan.skipWorkspaceDrillsFor = NEW_SHA;
-  const options = { authorization: JSON.stringify(authorization), event: "workflow_dispatch" };
-  expect(deployArtifact("staging", { ...options, event: "push" }).status).toBe(1);
-  authorization.plan.skipWorkspaceDrillsFor = OLD_SHA;
-  expect(
-    deployArtifact("staging", { ...options, authorization: JSON.stringify(authorization) }).status,
-  ).toBe(1);
-  const staging = deployArtifact("staging", options);
-  expect(staging.status).toBe(0);
-  expect(staging.stdout).toContain("Workspace recovery drills skipped");
-  writeFileSync(join(directory, "stale-coverage"), "");
-  const production = deployArtifact("production", {
-    ...options,
-    staged: staging.stdout.trim().split("\n").at(-1) ?? "",
-  });
-  expect(production.stderr).toContain("Workspace backup");
-  expect(readEvents()).not.toContain("migrations production");
-});
+it.each(["skipWorkspaceDrillsFor", "acceptMissingCoverageFor"])(
+  "limits %s to the approved manual release and to what it names",
+  (exception) => {
+    writeFileSync(join(directory, "missing-drills"), "");
+    const authorization = JSON.parse(authorizeArtifact());
+    const deploy = (env: "staging" | "production", sha: string, options = {}) => {
+      authorization.plan[exception] = sha;
+      const manual = { authorization: JSON.stringify(authorization), event: "workflow_dispatch" };
+      return deployArtifact(env, { ...manual, ...options });
+    };
+    expect(deploy("staging", NEW_SHA, { event: "push" }).status).toBe(1);
+    expect(deploy("staging", OLD_SHA).status).toBe(1);
+    const staging = deploy("staging", NEW_SHA);
+    expect(staging.status).toBe(0);
+    const drills = exception === "skipWorkspaceDrillsFor";
+    expect(staging.stdout.includes("Workspace recovery drills skipped")).toBe(drills);
+    writeFileSync(join(directory, "stale-coverage"), "");
+    expect(deploy("staging", NEW_SHA).stderr).toContain("Workspace backup");
+    const staged = staging.stdout.trim().split("\n").at(-1) ?? "";
+    const production = deploy("production", NEW_SHA, { staged });
+    expect(production.status).toBe(drills ? 1 : 0);
+    expect(production.stderr.includes("Workspace backup")).toBe(drills);
+    expect(production.stdout.includes('backups are "stale coverage"')).toBe(!drills);
+    expect(readEvents().includes("migrations production")).toBe(!drills);
+  },
+);
