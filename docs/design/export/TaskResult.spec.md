@@ -24,8 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | not-started | 0 |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | not-started | 0 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | partial | 1 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | partial | 1 |
 
 State screenshots (run `pnpm design:render TaskResult` into `docs/design/export/TaskResult/`, 2×, not committed):
 

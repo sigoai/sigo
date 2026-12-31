@@ -158,6 +158,7 @@ it("keeps what was written until it is sent, and says when it waits for a connec
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   await userEvent.type(field, "Keep the word Pay");
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(await card("r1 waits for your review")).toHaveFocus();
   await userEvent.click(screen.getByRole("button", { name: /^Request changes/ }));
   expect(screen.getByRole("textbox", { name: "What should change in r1?" })).toHaveValue(
     "Keep the word Pay",

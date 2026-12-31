@@ -87,7 +87,7 @@ export function StepSurface({
       }}
       className="group/step mx-auto mt-2.5 mb-4 box-border w-[calc(100%-2rem)] max-w-178 flex-none rounded-panel bg-surface-popover px-4 py-3.5 text-body leading-5 text-fg shadow-composer outline-none focus-visible:shadow-composer-focus"
     >
-      {header && <header className="mb-2 flex items-center gap-2 text-fg-subtle">{header}</header>}
+      {header && <div className="mb-2 flex items-center gap-2 text-fg-subtle">{header}</div>}
       <h2 id={titleId} className="m-0 text-body-xl leading-5.5 font-semibold wrap-anywhere">
         {title}
       </h2>
@@ -147,14 +147,14 @@ export function ChangesField({
     <>
       <textarea
         ref={field}
-        rows={2}
+        rows={1}
         value={value}
         maxLength={TASK_DELIVERY_FEEDBACK_LIMIT}
         aria-labelledby={titleId}
         aria-describedby={problem ? problemId : undefined}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={onKeyDown}
-        className="mt-2 box-border field-sizing-content max-h-60 min-h-16 w-full resize-none rounded-row border-0 bg-fill-faint px-3 py-2 text-body-lg leading-5.5 text-fg outline-none focus:ring-2 focus:ring-line-focus"
+        className="mt-2 box-border field-sizing-content max-h-60 w-full resize-none rounded-row border-0 bg-fill-faint px-3 py-2 text-body-lg leading-5.5 text-fg outline-none focus:ring-2 focus:ring-line-focus"
       />
       {problem && (
         <p id={problemId} role="alert" className="m-0 mt-2 text-danger">

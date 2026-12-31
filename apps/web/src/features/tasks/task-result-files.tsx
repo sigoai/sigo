@@ -34,7 +34,7 @@ export function TaskResultFiles({
   return (
     <div role="group" aria-label="Files" className="mt-2 flex flex-col gap-2.5">
       {shown.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2.5">
+        <div className="grid grid-cols-3 gap-2.5">
           {shown.map((file) =>
             isRecording(file) ? (
               <RecordingTile key={file.id} file={file} url={urlOf(file)} />

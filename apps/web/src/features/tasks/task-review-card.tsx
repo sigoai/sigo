@@ -63,7 +63,7 @@ export function TaskReviewCard({
     currentAccountId,
     roster,
   });
-  useFocusOnOpen(card, step?.kind === "decide" && !isWriting);
+  useCardFocus(card, step?.kind === "decide", isWriting);
 
   function decide(answer: TaskReviewAnswer) {
     if (currentAccountId === null) return;
@@ -94,10 +94,7 @@ export function TaskReviewCard({
             value={draft?.text ?? ""}
             problem={draft?.returned?.problem}
             onChange={(text) => commentDrafts.write(target, task.id, text)}
-            onCancel={() => {
-              setWriting(false);
-              card.current?.focus({ preventScroll: true });
-            }}
+            onCancel={() => setWriting(false)}
             onSend={(feedback) => decide({ decision: "changes_requested", feedback })}
           />
         )}
@@ -157,15 +154,28 @@ function useWriting(draft: ReturnType<typeof useTaskCommentDraft>) {
   };
 }
 
-/** The card has the keyboard when its page opens (rule A16), unless the person does something else already. */
-function useFocusOnOpen(card: { readonly current: HTMLElement | null }, asks: boolean) {
+/**
+ * The card has the keyboard when its page opens (rule A16) and when its field closes, unless the person does
+ * something else already.
+ */
+function useCardFocus(
+  card: { readonly current: HTMLElement | null },
+  asks: boolean,
+  isWriting: boolean,
+) {
   const isOpening = useRef(true);
+  const wasWriting = useRef(false);
   useEffect(() => {
-    if (!asks || !isOpening.current) return;
+    if (isWriting) {
+      wasWriting.current = true;
+      return;
+    }
+    if (!wasWriting.current && !(asks && isOpening.current)) return;
+    wasWriting.current = false;
     isOpening.current = false;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     card.current?.focus({ preventScroll: true });
-  }, [asks, card]);
+  }, [asks, isWriting, card]);
 }
 
 function Step({

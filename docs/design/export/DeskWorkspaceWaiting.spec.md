@@ -3,7 +3,7 @@
 # Desktop · Someone waits in Workspaces (DeskWorkspaceWaiting)
 
 - Source: [DeskWorkspaceWaiting.dc.html](../DeskWorkspaceWaiting.dc.html)
-- Source hash: `sha256:f22beb82e34b2f96`
+- Source hash: `sha256:4d73a0220835132d`
 - Page title: Desktop · Someone waits in Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -31,8 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 2 |
 | state=assignment, platform=web | web | partial | 2 |
 | state=document-mention, platform=web | web | partial | 2 |
-| state=review, platform=desktop | desktop | not-started | 0 |
-| state=review, platform=web | web | not-started | 0 |
+| state=review, platform=desktop | desktop | partial | 0 |
+| state=review, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/design/export/DeskWorkspaceWaiting/`, 2×, not committed):
 
@@ -160,7 +160,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Apple Pay on web checkout”
 - “Claude Code”
 - “delivered PAY-41”
-- “r2 waits for your review.”
+- “The result waits for your review.”
 - “mentioned you in a Document”
 - “Checkout runbook”
 - ““@zio-314 can you check this in Safari 17.2?””

@@ -21107,7 +21107,17 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
       },
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "earlier"
+          },
+          "what": "An open earlier revision shows its findings, checks and files whole. The board shows how many items were met.",
+          "reason": "Someone who opens it compares it with the newest one, and the count alone does not say what changed."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -21120,7 +21130,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -21133,7 +21144,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "TaskResult",
@@ -21144,7 +21156,17 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "earlier"
+          },
+          "what": "An open earlier revision shows its findings, checks and files whole. The board shows how many items were met.",
+          "reason": "Someone who opens it compares it with the newest one, and the count alone does not say what changed."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -21157,7 +21179,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
+      "status": "partial"
     },
     {
       "board": "DeskTaskDetail",
@@ -21170,7 +21193,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
+      "status": "partial"
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -21182,7 +21206,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
-      "status": "not-started"
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -21194,7 +21219,8 @@
       "target": {
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
+      "status": "partial"
     }
   ]
 }

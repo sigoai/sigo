@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:330a90607391e0de`
+- Source hash: `sha256:05d5cd429935d4e3`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -81,10 +81,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=review, platform=desktop, width=narrow | desktop | not-started | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | not-started | 0 |
-| state=review, platform=web, width=narrow | web | not-started | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | partial | 0 |
+| state=review, platform=desktop, width=narrow | desktop | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | partial | 0 |
+| state=review, platform=web, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -983,7 +983,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The next agent that starts PAY-41 gets them with the Task.”
 - “Copy command”
 - “What should change in r3?”
-- “Not sent. r3 came in while you wrote about r2. Look at it first.”
+- “Not sent. r3 came in after r2. Look at it first.”
 - “You accepted r2”
 - “It is sent when you are online.”
 - “r2 waits for Leen’s review”

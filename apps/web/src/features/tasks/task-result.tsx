@@ -124,7 +124,7 @@ function ResultTime({ at, now }: { readonly at: number; readonly now: number }) 
 /** What a person typed, with its lines. */
 function FeedbackText({ children }: { readonly children: string }) {
   return (
-    <p className="m-0 mt-1 text-body-lg leading-5.5 wrap-anywhere whitespace-pre-wrap">
+    <p className="m-0 mt-1 text-body-lg leading-5.5 wrap-anywhere whitespace-pre-wrap text-fg">
       {children}
     </p>
   );
