@@ -4,7 +4,8 @@
 // Outbound requests (GitHub OAuth, etc.) go through the outbound fake so tests have no network dependency.
 import { randomUUID } from "node:crypto";
 import { addAbortListener } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -12,7 +13,7 @@ import { Miniflare, type MiniflareOptions, type WorkerOptions } from "miniflare"
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 import { z } from "zod";
 
-import { initializeEmptyDatabase, applyPendingMigrations } from "./d1.ts";
+import { applyPendingMigrations, copyMigratedDatabase, DATABASE_ID } from "./d1.ts";
 import { bindGrantFixtures, grantFixtureWorker } from "./grant-fixtures.ts";
 
 const STARTUP_TIMEOUT_MS = 20_000;
@@ -150,6 +151,11 @@ export interface TestService {
   sentEmails(): Promise<RecordedEmail[]>;
   /** Switches the recording email sender delivery outcome; needs `email: "recording"`. */
   setEmailDelivery(mode: "sent" | "failed" | "rate_limited"): Promise<void>;
+  /**
+   * Brings the unsent alerts of a Workspace `ms` nearer and returns how many moved; needs `email: "recording"`. Poll it
+   * after a failed send, whose retry is not scheduled until the send ends.
+   */
+  elapse(workspaceId: string, ms: number): Promise<number>;
   /** Sets an account's plan tier (or the default tier when `accountId` is omitted); needs `workspaceEntitlement: "plan"`. */
   setAccountPlan(plan: "free" | "pro" | "max", accountId?: string): Promise<void>;
   dispose(): Promise<void>;
@@ -244,7 +250,11 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   )
     throw new Error("Without relayPort the Relay origin needs its own hostname for routing.");
   const webOrigin = options.webOrigin === null ? "" : (options.webOrigin ?? "https://web.test");
-  const d1Databases = { DB: options.persistRoot ? "sigo" : randomUUID() };
+  const d1Databases = { DB: DATABASE_ID };
+  const temporaryRoot = options.persistRoot
+    ? undefined
+    : mkdtempSync(join(tmpdir(), "sigo-test-service-"));
+  const d1Persist = join(options.persistRoot ?? temporaryRoot ?? "", "d1");
   const r2Buckets = {
     CLOUD_STORAGE: options.persistRoot ? "sigo-cloud" : randomUUID(),
     EXPLAINER_CONTENT: options.persistRoot ? "sigo-explainers" : randomUUID(),
@@ -255,8 +265,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   const outboundOptions = outbound && { outboundService: (request: Request) => outbound(request) };
   const sharedOptions = {
     ...(options.port !== undefined && { host: "127.0.0.1", port: options.port }),
+    d1Persist,
     ...(options.persistRoot && {
-      d1Persist: `${options.persistRoot}/d1`,
       r2Persist: `${options.persistRoot}/r2`,
       durableObjectsPersist: `${options.persistRoot}/do`,
     }),
@@ -520,15 +530,16 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
   async function startWorker() {
     const signal = startupSignal();
     signal.throwIfAborted();
+    if (!existsSync(d1Persist)) await untilAborted(copyMigratedDatabase(d1Persist), signal);
     const replacement = new Miniflare(config(faults));
     worker = replacement;
     try {
       await waitForWorkerOrigin(replacement, signal);
-      const database = await untilAborted(replacement.getD1Database("DB"), signal);
-      await untilAborted(
-        options.persistRoot ? applyPendingMigrations(database) : initializeEmptyDatabase(database),
-        signal,
-      );
+      if (options.persistRoot) {
+        // The persisted data can be older than the newest migration.
+        const database = await untilAborted(replacement.getD1Database("DB"), signal);
+        await untilAborted(applyPendingMigrations(database), signal);
+      }
       signal.throwIfAborted();
     } catch (error) {
       await releaseWorker();
@@ -558,7 +569,21 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
     });
   }
 
-  await startWorker();
+  async function dispose() {
+    lifetime.abort();
+    try {
+      await releaseWorker();
+    } finally {
+      if (temporaryRoot) rmSync(temporaryRoot, { recursive: true, force: true });
+    }
+  }
+
+  try {
+    await startWorker();
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
   return {
     origin,
     relayOrigin,
@@ -614,6 +639,14 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
       if (response.status !== 200)
         throw new Error(`Failed to set test plan: ${String(response.status)}`);
     },
+    async elapse(workspaceId, ms) {
+      if (options.email !== "recording") throw new Error('elapse() needs email: "recording".');
+      const namespace = await currentWorker().getDurableObjectNamespace("WORKSPACE_STORE", SERVER);
+      const store = namespace.get(namespace.idFromName(workspaceId)) as unknown as {
+        elapse(ms: number): Promise<number>;
+      };
+      return store.elapse(ms);
+    },
     async restoreRetiredHost(environmentId, generation) {
       if (!options.restoreRetiredHost)
         throw new Error("Test Service cannot restore a retired host.");
@@ -651,10 +684,7 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         }
       }
     },
-    dispose() {
-      lifetime.abort();
-      return releaseWorker();
-    },
+    dispose,
   };
 }
 

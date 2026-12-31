@@ -1,10 +1,31 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  constants,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+} from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Miniflare } from "miniflare";
+import { Miniflare } from "miniflare";
 
 type D1Migrations = Awaited<ReturnType<Miniflare["getD1Database"]>>;
+
+/** D1 names its files after the database id, so a copied database opens only under the same id. */
+export const DATABASE_ID = "sigo";
+
+const cacheDir = fileURLToPath(
+  new URL("../node_modules/.cache/sigo-test-d1", import.meta.url).href,
+);
+// The resolved path holds the version: another Miniflare can store D1 in another layout.
+const miniflareVersion = createRequire(import.meta.url).resolve("miniflare");
 
 export const migrationsDir = fileURLToPath(new URL("../migrations", import.meta.url).href);
 
@@ -39,13 +60,6 @@ export async function applyMigrations<Statement>(
   }
 }
 
-/** A disposable, empty Service database needs no intermediate commits. Keep one D1
- * round trip for setup, leaving seeded migration tests and restarts on per-file batches. */
-export async function initializeEmptyDatabase(d1: D1Migrations) {
-  const statements = migrationFiles().flatMap(migrationStatements);
-  await d1.batch(statements.map((statement) => d1.prepare(statement)));
-}
-
 /**
  * Apply only the migrations that a persisted database does not have yet, and record each one with its statements in one
  * batch, so a Service reopened on the same data (`persistRoot`) starts without replaying its schema.
@@ -63,4 +77,49 @@ export async function applyPendingMigrations(d1: D1Migrations) {
       d1.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(file),
     ]);
   }
+}
+
+/**
+ * A `d1Persist` directory with every committed migration applied. Replaying the schema was more than half of a Service
+ * start, so it runs once for each set of migrations, and each Service gets its own copy.
+ */
+async function migratedDatabase(): Promise<string> {
+  const hash = createHash("sha256").update(miniflareVersion);
+  for (const file of migrationFiles()) {
+    hash.update(`\0${file}\0`).update(readFileSync(join(migrationsDir, file)));
+  }
+  const ready = join(cacheDir, hash.digest("hex"));
+  if (existsSync(ready)) return ready;
+  mkdirSync(cacheDir, { recursive: true });
+  const building = mkdtempSync(join(cacheDir, "building-"));
+  try {
+    const miniflare = new Miniflare({
+      modules: true,
+      script: "export default { fetch() { return new Response(null); } };",
+      d1Databases: { DB: DATABASE_ID },
+      d1Persist: building,
+    });
+    try {
+      await applyPendingMigrations(await miniflare.getD1Database("DB"));
+    } finally {
+      await miniflare.dispose();
+    }
+    try {
+      renameSync(building, ready);
+    } catch (error) {
+      // Another test process finished the same database first.
+      if (!existsSync(ready)) throw error;
+    }
+  } finally {
+    rmSync(building, { recursive: true, force: true });
+  }
+  return ready;
+}
+
+/** Puts a migrated, empty database in `directory`, which must not exist yet. */
+export async function copyMigratedDatabase(directory: string): Promise<void> {
+  cpSync(await migratedDatabase(), directory, {
+    recursive: true,
+    mode: constants.COPYFILE_FICLONE,
+  });
 }

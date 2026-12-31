@@ -10,86 +10,25 @@ import {
 } from "@sigo/notifications/contract";
 import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
-  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceInboxOutputSchema,
   workspaceSyncRpcBasePath,
 } from "@sigo/workspaces/contract";
 import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 
-import { createTestAccount, createTestSession, type TestAccount } from "./accounts.ts";
+import { createTestSession, type TestAccount } from "./accounts.ts";
 import { grantRpc } from "./grant-fixtures.ts";
 import { startService } from "./service.ts";
-import { openNotification, visiblePush } from "./workspace-push-helpers.ts";
-import { createWorkspaceViaApi, joinMemberViaInviteLink } from "./workspace-tasks-helpers.ts";
+import { SECRET, setup } from "./workspace-mentions-helpers.ts";
+import {
+  ALERT_DELAY,
+  ALERT_RETRY,
+  openNotification,
+  visiblePush,
+} from "./workspace-push-helpers.ts";
 
 // Who waits for a person, as their account Inbox says it on every device (ADR-0112), through the built API
 // Worker with its real store, alarm and D1.
-
-const SECRET = "the launch code is 4711";
-
-async function setup(outbound?: (request: Request) => Promise<Response>) {
-  const service = await startService({ email: "recording", ...(outbound && { outbound }) });
-  onTestFinished(() => service.dispose());
-  const d1 = await service.d1();
-  const people = {
-    ada: await createTestAccount(d1, { name: "Ada", email: "ada@example.com" }),
-    bea: await createTestAccount(d1, { name: "Bea", email: "bea@example.com" }),
-    cem: await createTestAccount(d1, { name: "Cem", email: "cem@example.com" }),
-  };
-  const { ada, bea, cem } = people;
-  const open = async (key: string, name: string) => {
-    const workspace = await createWorkspaceViaApi(service, bea.sessionToken, { key, name });
-    for (const { sessionToken } of [ada, cem])
-      await joinMemberViaInviteLink(service, bea.sessionToken, sessionToken, workspace.id);
-    return workspace;
-  };
-  const request = (account: TestAccount, method: string, path: string, body?: object) =>
-    service.fetch(path, {
-      method,
-      headers: {
-        Origin: "https://web.test",
-        Authorization: `Bearer ${account.sessionToken}`,
-        "Content-Type": "application/json",
-        "x-sigo-recovery-generation": "1",
-        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
-      },
-      ...(body && { body: JSON.stringify(body) }),
-    });
-  const send = async (account: TestAccount, workspaceId: string, type: string, payload: object) => {
-    const mutationId = crypto.randomUUID();
-    const response = await request(
-      account,
-      "POST",
-      `${workspaceSyncRpcBasePath(workspaceId)}/mutate`,
-      { json: { recoveryGeneration: 1, mutationId, type, payload } },
-    );
-    expect(response.status).toBe(200);
-  };
-  const inbox = async (token: string) => {
-    const response = await service.fetch("/v1/workspaces/inbox", {
-      headers: { Origin: "https://web.test", Authorization: `Bearer ${token}` },
-    });
-    expect(response.status).toBe(200);
-    return workspaceInboxOutputSchema.strict().parse(await response.json());
-  };
-  /** All that D1 keeps about who waits. */
-  const stored = async () =>
-    JSON.stringify(
-      (await d1.prepare("SELECT * FROM workspace_mention_summaries ORDER BY account_id").all())
-        .results,
-    );
-  const mention = (account: TestAccount, workspaceId: string, id: string, more: object = {}) =>
-    send(bea, workspaceId, "comments.post", {
-      id,
-      subject: { kind: "task", id: "task" },
-      body: `[@You](sigo://member/${account.accountId}) ${SECRET}`,
-      ...more,
-    });
-  const payments = await open("PAY", "Payments");
-  await send(bea, payments.id, "tasks.create", { id: "task", title: "Pay suppliers" });
-  return { ...people, service, d1, open, request, send, inbox, stored, mention, payments };
-}
 
 test("tells a person on every device who waits in each Workspace, and nobody else", async () => {
   const s = await setup();
@@ -382,7 +321,8 @@ test("delivers a sealed Document mention and clears it when the phone reads the 
       state: "anchored",
     },
   });
-  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(1);
   expect(visiblePush(messages[0])).not.toMatch(/Bea|Runbook|launch code/);
   expect(openNotification(messages[0], key)).toMatchObject({
     title: "Bea in Runbook",
@@ -452,7 +392,7 @@ test("delivers a sealed Document mention and clears it when the phone reads the 
       },
     },
   });
-}, 30_000);
+});
 
 async function encryptedMention(platform: "ios" | "android") {
   const messages: unknown[] = [];
@@ -478,7 +418,8 @@ async function encryptedMention(platform: "ios" | "android") {
     expect(response.status).toBe(encryptionKey ? 200 : 400);
   }
   await s.mention(s.ada, s.payments.id, "first");
-  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(1);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(1);
   const message = messages[0];
   expect(visiblePush(message)).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1/);
   expect(openNotification(message, key)).toMatchObject({
@@ -503,7 +444,7 @@ test("seals a Task mention for a keyed iPhone and rejects keyless registrations"
     to: "ExpoPushToken[" + device + "]",
     data: { registration: device },
   });
-}, 30_000);
+});
 
 test("sends a data-only Android Task mention and withdraws it on the same tag", async () => {
   const { s, device, key, messages, message } = await encryptedMention("android");
@@ -525,7 +466,7 @@ test("sends a data-only Android Task mention and withdraws it on the same tag", 
     collapse,
   });
   expect(messages[1]).not.toHaveProperty("sound");
-}, 30_000);
+});
 
 test("a self-hosted Service sends and withdraws a sealed Task alert through the official gateway", async () => {
   const delivered: unknown[] = [];
@@ -601,7 +542,10 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
   expect((await register("https://untrusted.example")).status).toBe(400);
   expect((await register(gateway.origin.origin)).status).toBe(200);
   await s.mention(s.ada, s.payments.id, "first");
-  await expect.poll(() => delivered.length, { timeout: 55_000 }).toBe(1);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => routes.length).toBe(1);
+  await s.alertAfter(ALERT_RETRY);
+  await expect.poll(() => delivered.length).toBe(1);
   expect(delivered[0]).toMatchObject({ to: token, interruptionLevel: "active", sound: "default" });
   expect(visiblePush(delivered[0])).not.toMatch(/Bea|Pay suppliers|launch code|PAY-1|service.test/);
   const alert = openNotification(delivered[0], key);
@@ -640,9 +584,10 @@ test("a self-hosted Service sends and withdraws a sealed Task alert through the 
   expect(routes[3]).toBe(gateway.origin.origin + pushCredentialPath("receipts"));
   expect((await gateway.fetch(installation, { method: "DELETE", headers })).status).toBe(200);
   await s.mention(s.ada, s.payments.id, "next");
-  await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(5);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => routes.length).toBe(5);
   expect(delivered).toHaveLength(2);
-}, 120_000);
+});
 
 test("a failed receipt lookup leaves other phones eligible for expiry and retries only the failed route", async () => {
   const tickets = [randomUUID(), randomUUID(), randomUUID()];
@@ -676,6 +621,7 @@ test("a failed receipt lookup leaves other phones eligible for expiry and retrie
     expect(response.status).toBe(200);
   }
   await s.mention(s.ada, s.payments.id, "first");
+  await s.alertAfter(ALERT_DELAY);
   await expect.poll(() => sent.length).toBe(2);
   const worker = await s.service.miniflare.getWorker();
   const sweep = () =>
@@ -697,8 +643,9 @@ test("a failed receipt lookup leaves other phones eligible for expiry and retrie
   });
   expect(registration.status).toBe(200);
   await s.mention(s.ada, s.payments.id, "next");
+  await s.alertAfter(ALERT_DELAY);
   await expect.poll(() => sent.slice(2)).toEqual([current]);
-}, 40_000);
+});
 
 test("retries only the failed phone, replaces each Task alert and skips the phone that read it", async () => {
   const first = randomUUID();
@@ -747,7 +694,10 @@ test("retries only the failed phone, replaces each Task alert and skips the phon
       deviceId,
     });
   await post("first");
-  await expect.poll(() => messages.length, { timeout: 48_000 }).toBe(3);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(2);
+  await s.alertAfter(ALERT_RETRY);
+  await expect.poll(() => messages.length).toBe(3);
   expect(
     messages
       .slice(0, 2)
@@ -756,7 +706,8 @@ test("retries only the failed phone, replaces each Task alert and skips the phon
   ).toEqual([first, second].map((id) => "ExpoPushToken[" + id + "]").sort());
   expect(messages[2]?.to).toContain(second);
   await post("newer");
-  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(5);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(5);
   expect(
     messages.slice(3).map((message) => openNotification(message, key).workspace?.commentId),
   ).toEqual(["newer", "newer"]);
@@ -781,12 +732,13 @@ test("retries only the failed phone, replaces each Task alert and skips the phon
   expect(receipts).toHaveLength(1);
   expect(receipts[0]).toHaveLength(5);
   await post("after");
-  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(7);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(7);
   expect(messages[6]?.to).toContain(first);
   await read();
   await expect.poll(() => messages.length).toBe(8);
   expect(openNotification(messages[7], key).state).toBe("handled");
-}, 100_000);
+});
 
 test("seals one assignment per phone and withdraws it on reassignment", async () => {
   const messages: unknown[] = [];
@@ -809,7 +761,8 @@ test("seals one assignment per phone and withdraws it on reassignment", async ()
       assignee: { kind: "member", accountId: recipient.accountId },
     });
   await assign(s.ada);
-  await expect.poll(() => messages.length, { timeout: 15_000 }).toBe(2);
+  await s.alertAfter(ALERT_DELAY);
+  await expect.poll(() => messages.length).toBe(2);
   expect(visiblePush(messages)).not.toMatch(/Bea|Pay suppliers|PAY-1/);
   const alerts = messages.map((message) => openNotification(message, key));
   for (const alert of alerts)
@@ -831,4 +784,4 @@ test("seals one assignment per phone and withdraws it on reassignment", async ()
       collapse: alerts[0]?.collapse,
     });
   await expect.poll(async () => (await s.inbox(s.ada.sessionToken)).waiting).toEqual([]);
-}, 30_000);
+});
