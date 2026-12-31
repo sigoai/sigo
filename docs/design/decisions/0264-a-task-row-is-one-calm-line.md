@@ -1,11 +1,11 @@
 ---
-id: 0261
+id: 0264
 title: "A Task row is one calm line, and its number is never broken"
 group: Workspaces (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0261 A Task row is one calm line, and its number is never broken
+# 0264 A Task row is one calm line, and its number is never broken
 
 > 2026-12-31. The owner compared the Task list with Linear, agreed to the plan, and decided that a row keeps its status circle. Changes the List rows of [0073](./0073-task-list-and-board-views.md) and how a row shows labels in [0147](./0147-task-labels.md). Board: [`DeskTaskList`](../DeskTaskList.dc.html), state `long-numbers`.
 

@@ -14,7 +14,7 @@ import {
 
 import "../src/styles.css";
 
-// What a Task row and a group heading look like (Design Decision 0261). Only a real browser lays text out.
+// What a Task row and a group heading look like (Design Decision 0264). Only a real browser lays text out.
 
 let session: Awaited<ReturnType<typeof createSeededSession>>["session"] | undefined;
 

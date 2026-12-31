@@ -120,7 +120,7 @@ export function TaskListGroupHeader({
   }
 }
 
-/** Words and space, no bar (Design Decision 0261). The space is above, so a heading belongs to the rows below it. */
+/** Words and space, no bar (Design Decision 0264). The space is above, so a heading belongs to the rows below it. */
 function GroupHeading({
   name,
   title,

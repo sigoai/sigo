@@ -123,7 +123,7 @@ body{margin:0}
     </sc-if>
     </sc-if>
 
-    <!-- List: one group per status, the most advanced work on top, empty groups left out, finished ones behind one line. A group is a heading and space, not a bar. A row always shows its status, because its circle is also the button that changes it (decision 0261) -->
+    <!-- List: one group per status, the most advanced work on top, empty groups left out, finished ones behind one line. A group is a heading and space, not a bar. A row always shows its status, because its circle is also the button that changes it (decision 0264) -->
     <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
       <section aria-label="Tasks" style="flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; display: flex; flex-direction: column">
         <sc-if value="{{onlyFinished}}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; padding: 0 32px; color: var(--fg-muted)">{{onlyFinished}}</p></sc-if>
@@ -397,7 +397,7 @@ class Component extends DCLogic {
 
     const PARENTS = { 39: 'Refund flow for partial captures', 40: 'Safari checkout fixes', 43: 'Move invoices to the new PDF renderer', 60: 'Refund one line of an order' };
     const SELECTED = [41, 40, 39, 46, 45, 44, 42, 48];
-    // A number is never broken: the column is as wide as the longest number of the Workspace, so the titles stay in line (decision 0261)
+    // A number is never broken: the column is as wide as the longest number of the Workspace, so the titles stay in line (decision 0264)
     const long = state === 'long-numbers', keyOf = (n) => long ? 'SIGO-' + (n === '…' || n < 45 ? n : n + 1490) : 'PAY-' + n;
     // key, status, title, Assignee, then what else is known. DeskTaskDetail and DeskProjectDetail show the same Tasks
     const task = (n, st, title, who, o) => { o = o || {};
