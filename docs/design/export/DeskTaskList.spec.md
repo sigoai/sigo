@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:60fd19df03abd316`
+- Source hash: `sha256:8c7b11b5e9d9bce2`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -1033,7 +1033,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, Document,”
 - “Needs you”
 - “Mei gave it to you”
-- “Leen: @zio-314 does that settle it for you?”
+- “Claude Code delivered r2 for your review”
 - “Mei: @zio-314 can you check this in Safari 17.2?”
 - “New”
 - “Leen via Codex: Partial refunds now keep the original fee.”

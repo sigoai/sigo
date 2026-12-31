@@ -3,7 +3,7 @@
 # Desktop · Someone waits in Workspaces (DeskWorkspaceWaiting)
 
 - Source: [DeskWorkspaceWaiting.dc.html](../DeskWorkspaceWaiting.dc.html)
-- Source hash: `sha256:27577eca45fdde8f`
+- Source hash: `sha256:f22beb82e34b2f96`
 - Page title: Desktop · Someone waits in Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update / mention / assignment / document-mention | "invitation" |
+| `state` | enum | invitation / overQuota / accessRequest / transfer / explainerRequest / update / mention / assignment / review / document-mention | "invitation" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -31,6 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=mention, platform=web | web | partial | 2 |
 | state=assignment, platform=web | web | partial | 2 |
 | state=document-mention, platform=web | web | partial | 2 |
+| state=review, platform=desktop | desktop | not-started | 0 |
+| state=review, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/design/export/DeskWorkspaceWaiting/`, 2×, not committed):
 
@@ -72,6 +74,10 @@ State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/desi
 | platform=web, state=assignment | light | `DeskWorkspaceWaiting/platform-web__state-assignment.light.png` |
 | platform=web, state=document-mention | dark | `DeskWorkspaceWaiting/platform-web__state-document-mention.dark.png` |
 | platform=web, state=document-mention | light | `DeskWorkspaceWaiting/platform-web__state-document-mention.light.png` |
+| platform=desktop, state=review | dark | `DeskWorkspaceWaiting/platform-desktop__state-review.dark.png` |
+| platform=desktop, state=review | light | `DeskWorkspaceWaiting/platform-desktop__state-review.light.png` |
+| platform=web, state=review | dark | `DeskWorkspaceWaiting/platform-web__state-review.dark.png` |
+| platform=web, state=review | light | `DeskWorkspaceWaiting/platform-web__state-review.light.png` |
 
 ## Shared components
 
@@ -152,6 +158,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei”
 - “gave you PAY-46”
 - “Apple Pay on web checkout”
+- “Claude Code”
+- “delivered PAY-41”
+- “r2 waits for your review.”
 - “mentioned you in a Document”
 - “Checkout runbook”
 - ““@zio-314 can you check this in Safari 17.2?””

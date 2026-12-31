@@ -103,6 +103,9 @@ body{margin:0}
           </section>
           </sc-if>
 
+          <!-- The result of a Task that a person supervises: their own agent delivered it (decision 0067) -->
+          <sc-if value="{{came}}" hint-placeholder-val="{{ false }}"><div style="flex: none; margin-top: 20px"><dc-import name="TaskResult" theme="{{theme}}" state="{{came}}" revision="{{cameAs}}" placed="true" hint-size="100%,560px"></dc-import></div></sc-if>
+
           <div style="flex: none; margin-top: 20px"><dc-import name="TaskActivity" theme="{{theme}}" state="{{talk.state}}" before="{{talk.before}}" between="{{talk.between}}" after="{{talk.after}}" placed="true" hint-size="100%,420px"></dc-import></div>
         </div>
 
@@ -182,7 +185,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["reviewer","planned","assign-bot","blocked","running","question","answered","not-sent","failed","offline","request-changes","changes","accepted","closed","teammate","guest","loading","long","offline-changes","menu","status-menu","label-picker","parent-picker","mark-as","relation-picker","relation-remove","duplicate","history","history-open","history-name","history-name-now","history-restored","slash","convert","co-editing","uploading","deleted","deleted-no-restore","sub-tasks","composer","paste-preview","paste-created","drag-nest","all-done","sub-task-deleted","undo-conflict","comments","comment-writing","comments-unread","comment-arrived","deleted-comment","unassigned","former-member","working","assignee-picker","confirm-unassign","confirm-assign","agent-menu","confirm-end"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["reviewer","review","review-writing","review-changes","review-working","review-superseded","review-offline","review-teammate","review-unassigned","review-accepted","planned","assign-bot","blocked","running","question","answered","not-sent","failed","offline","request-changes","changes","accepted","closed","teammate","guest","loading","long","offline-changes","menu","status-menu","label-picker","parent-picker","mark-as","relation-picker","relation-remove","duplicate","history","history-open","history-name","history-name-now","history-restored","slash","convert","co-editing","uploading","deleted","deleted-no-restore","sub-tasks","composer","paste-preview","paste-created","drag-nest","all-done","sub-task-deleted","undo-conflict","comments","comment-writing","comments-unread","comment-arrived","deleted-comment","unassigned","former-member","working","assignee-picker","confirm-unassign","confirm-assign","agent-menu","confirm-end"],"default":"reviewer"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'reviewer';
@@ -195,11 +198,14 @@ class Component extends DCLogic {
     // Relations (decision 0072): blocked is PAY-44, which waits, and holds PAY-49. mark-as = the menu that sets one, relation-picker = choosing the Task, relation-remove = the pointer is on one, duplicate = PAY-26, which is the same as PAY-39
     // A Task with sub-tasks (PAY-40): sub-tasks, composer, paste-preview, paste-created, drag-nest, all-done, sub-task-deleted, undo-conflict
     // Comments (decision 0215, drawn in TaskActivity): comments = scrolled to them, comment-writing, comments-unread = opened at the first new one, comment-arrived = more came in below, deleted-comment = the Task went while you wrote
+    // A person's own agent delivered (decision 0067, drawn in TaskResult): review = r2 waits for you, review-writing = asking for changes, review-changes = asked, and no agent has the Task yet, review-working = an agent has it again: the result shows what was asked, Agent who does it, and nothing is left to do, review-superseded = r3 came in while you wrote, review-offline = decided without a connection,
+    // review-teammate = it waits for Leen, review-unassigned = nobody has the Task, so nobody is asked, review-accepted = settled, with nothing left to do
     // Who has it (decision 0065): unassigned and former-member are PAY-48. working = Leen has PAY-39 and started an agent on it, assignee-picker = changing that, confirm-unassign and confirm-assign = the question before it, because that work ends. agent-menu = what Leen can do with that work, also when its agent is gone from a desktop app and nothing tells Sigo; confirm-end = the question before it. planned is a Task you have
     const WORK = ['working', 'assignee-picker', 'confirm-unassign', 'confirm-assign', 'agent-menu', 'confirm-end'].includes(state), LOOSE = ['unassigned', 'former-member'].includes(state);
+    const OWN = ['review', 'review-writing', 'review-changes', 'review-working', 'review-superseded', 'review-offline', 'review-teammate', 'review-unassigned', 'review-accepted'].includes(state);
     const atComments = ['comments', 'comment-writing', 'comments-unread'].includes(state);
     const PARENT = ['sub-tasks', 'composer', 'paste-preview', 'paste-created', 'drag-nest', 'all-done', 'sub-task-deleted', 'undo-conflict'].includes(state), dup = state === 'duplicate', blocked = ['blocked', 'mark-as', 'relation-picker', 'relation-remove'].includes(state);
-    const phase = PARENT ? 'parent' : WORK ? 'work' : ['assign-bot', 'parent-picker', 'slash', 'convert', 'uploading', 'co-editing', 'long', 'history-open', 'history-name-now', 'history-restored'].includes(state) ? 'planned' : state === 'history-name' ? 'history' : atComments || ['offline-changes', 'menu', 'status-menu', 'label-picker', 'comment-arrived'].includes(state) ? 'reviewer' : blocked ? 'blocked' : ['answered', 'not-sent'].includes(state) ? 'question' : state === 'request-changes' ? 'reviewer' : state;
+    const phase = OWN ? state : PARENT ? 'parent' : WORK ? 'work' : ['assign-bot', 'parent-picker', 'slash', 'convert', 'uploading', 'co-editing', 'long', 'history-open', 'history-name-now', 'history-restored'].includes(state) ? 'planned' : state === 'history-name' ? 'history' : atComments || ['offline-changes', 'menu', 'status-menu', 'label-picker', 'comment-arrived'].includes(state) ? 'reviewer' : blocked ? 'blocked' : ['answered', 'not-sent'].includes(state) ? 'question' : state === 'request-changes' ? 'reviewer' : state;
     // Status circle (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the Workspace sets the color
     const pie = (frac, r) => {
       if (frac <= 0) return '';
@@ -273,6 +279,21 @@ class Component extends DCLogic {
       'former-member': { title: 'Noor has left Payments', text: 'This Task needs someone who is still here.', buttons: [btn('Assign to me', 'filled', '⌘⏎'), btn('Assign to…')] },
       parent: { title: 'Fix Safari pay click waits for your review', text: 'After it, one sub-task is left.', buttons: [btn('Review PAY-41', 'filled', '⌘⏎')] }
     };
+    // The words of a person's agent are a claim, so the title says what waits and not that it is done
+    const agentIs = (place, time) => ({ who: { who: 'claude', letter: '', name: 'Claude Code' }, place, time }), decide = [btn('Accept', 'filled', '⌘⏎'), btn('Request changes…')];
+    const asked = 'Keep the word Pay on the button. VoiceOver should read the price after it.';
+    const writing = { field: asked, typed: true, focus: true, end: true, buttons: [btn('Cancel', 'plain'), btn('Send', 'filled', '⌘⏎')] };
+    Object.assign(NEXT, {
+      review: { ...agentIs('delivered r2', '18m'), title: 'r2 waits for your review', text: '1 of 3 items is not verified. Accept includes it.', buttons: decide },
+      'review-writing': { title: 'What should change in r2?', ...writing },
+      'review-changes': { title: 'You asked for changes', text: 'The next agent that starts PAY-41 gets them with the Task.', buttons: [btn('Copy command', 'filled', '⌘⏎')] },
+      'review-working': null,
+      'review-superseded': { title: 'What should change in r3?', problem: 'Not sent. r3 came in while you wrote about r2. Look at it first.', ...writing },
+      'review-offline': { title: 'You accepted r2', text: 'It is sent when you are online.', buttons: [] },
+      'review-teammate': { title: 'r2 waits for Leen’s review', text: 'Whoever has the Task decides. You can look and comment, or take it.', buttons: [btn('Review it myself')] },
+      'review-unassigned': { title: 'Nobody is asked to review r2', text: 'Whoever has the Task decides about it.', buttons: [btn('Assign to me', 'filled', '⌘⏎'), btn('Assign to…')] },
+      'review-accepted': null
+    });
     let step = NEXT[phase];
     if (state === 'answered') step = { ...step, buttons: [], quiet: '', text: 'Answered on iPhone: Only Safari' };
     if (state === 'not-sent') step = { ...step, problem: 'Not sent. The cloud computer did not reply. Choose again to send it.' };
@@ -290,13 +311,13 @@ class Component extends DCLogic {
     const targets = state === 'assign-bot' ? [target('Iris', 'Cloud computer'), target('Sentry on-call', 'Mac mini'), target('PR acceptance', 'MacBook Pro')] : null;
 
     // Facts
-    const status = dup ? 'duplicate' : PARENT || WORK ? 'progress' : LOOSE ? 'backlog' : blocked || phase === 'planned' ? 'planned' : ['running', 'question', 'failed', 'offline'].includes(phase) ? 'progress' : phase === 'changes' ? 'changes' : over ? 'accepted' : phase === 'history' ? 'progress' : 'review';
-    const safari = !PARENT && !blocked && !dup && !WORK && !LOOSE, handed = safari && !['planned', 'history'].includes(phase);
+    const status = dup ? 'duplicate' : PARENT || WORK ? 'progress' : LOOSE ? 'backlog' : blocked || phase === 'planned' ? 'planned' : ['running', 'question', 'failed', 'offline'].includes(phase) ? 'progress' : ['review-changes', 'review-working'].includes(phase) || phase === 'changes' ? 'changes' : over || ['review-accepted', 'review-offline'].includes(phase) ? 'accepted' : phase === 'history' ? 'progress' : 'review';
+    const safari = !PARENT && !blocked && !dup && !WORK && !LOOSE, handed = safari && !OWN && !['planned', 'history'].includes(phase);
     // guest and teammate see the Task as one that Leen has, because a result goes to the person behind the Assignee
-    const guest = phase === 'guest', leens = guest || phase === 'teammate' || WORK;
-    const assignee = PARENT || blocked ? 'Mei' : leens || dup ? 'Leen' : state === 'unassigned' ? '' : state === 'former-member' ? 'Noor' : handed ? 'Iris' : 'You';
+    const guest = phase === 'guest', leens = guest || ['teammate', 'review-teammate'].includes(phase) || WORK;
+    const assignee = PARENT || blocked ? 'Mei' : leens || dup ? 'Leen' : ['unassigned', 'review-unassigned'].includes(state) ? '' : state === 'former-member' ? 'Noor' : handed ? 'Iris' : 'You';
     // Who works on it: an agent, its computer and when it started, kept from the start until it ends. It does not say that the agent runs now or that the computer is online, because the Workspace does not know
-    const agent = WORK ? ['Claude Code on Leen’s MacBook', '2 hours ago', '2h'] : phase === 'changes' ? ['Claude Code on the Cloud computer', '2 minutes ago', '2m'] : ['running', 'question', 'offline'].includes(phase) ? ['Claude Code on the Cloud computer', '3 hours ago', '3h'] : null;
+    const agent = phase === 'review-working' ? ['Claude Code on MacBook Pro', '2 minutes ago', '2m'] : WORK ? ['Claude Code on Leen’s MacBook', '2 hours ago', '2h'] : phase === 'changes' ? ['Claude Code on the Cloud computer', '2 minutes ago', '2m'] : ['running', 'question', 'offline'].includes(phase) ? ['Claude Code on the Cloud computer', '3 hours ago', '3h'] : null;
     const fact = (name, value, o) => ({ name, value, note: '', x: false, nobody: false, s: null, p: null, who: null, labels: null, style: 'display: flex; align-items: flex-start;', ...(o ?? {}), text: 'min-width: 0; ' + (o?.wraps ? 'line-height: 18px;' : 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'), button: 'width: 100%; min-height: 30px; display: flex; align-items: ' + (o?.wraps ? 'flex-start' : 'center') + '; gap: 8px; padding: ' + (o?.wraps ? 6 : 5) + 'px 8px; box-sizing: border-box; border: 0; border-radius: var(--radius-row); background: ' + (o?.x ? 'var(--fill-hover)' : o?.open ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (value === 'Add' || value === 'Unassigned' ? 'var(--fg-subtle)' : 'var(--fg)') + '; font: inherit; text-align: left;' });
     const names = LOOSE ? [] : WORK ? ['Feature', 'Checkout', 'Payouts', 'Refund'] : PARENT ? ['Bug', 'Checkout', 'Safari'] : dup ? ['Bug', 'Triage'] : blocked ? ['Bug', 'Payouts'] : ['Bug', ...(state === 'label-picker' ? ['Checkout'] : []), 'Safari'];
     // One row for each related Task, the kind before the first. Pressing one opens it; the cross that comes under the pointer takes the relation away, with Undo
@@ -339,6 +360,7 @@ class Component extends DCLogic {
       : dup ? { before: [['Leen', 'created the Task', 'Dec 9'], ['Mei', 'marked it as a duplicate of PAY-39', 'Dec 10'], ['Mei', 'moved from Todo to Duplicate', 'Dec 10']] }
       : WORK ? { before: [['Mei', 'created the Task', 'Dec 18'], ['Mei', 'assigned it to Leen', '1d'], ['Claude Code', 'started on Leen’s MacBook', '2h', claude], ['Leen', 'moved it to In progress', '2h']] }
       : LOOSE ? { before: [['Mei', 'created the Task', 'Dec 12'], ...(assignee ? [['Mei', 'assigned it to Noor', 'Dec 12'], ['Mei', 'deleted the Task', 'Dec 14'], ['Mei', 'restored the Task', '1h']] : [])] }
+      : OWN ? { between: [['You', 'assigned it to yourself', '1d'], ['Claude Code', 'started on MacBook Pro', '1d', claude]], after: [['Claude Code', 'delivered r1 on MacBook Pro', '1d', claude], ['You', 'asked for changes to r1', '1d'], ['Claude Code', 'started on MacBook Pro', '1h', claude], ['Claude Code', 'delivered r2 on MacBook Pro', '18m', claude], ...(phase === 'review-accepted' ? [['You', 'accepted r2', 'now']] : [])] }
       : leens ? { between: [['Leen', 'assigned it to themselves', '3h'], ['Claude Code', 'started on Leen’s MacBook', '3h', claude]], after: [['Claude Code', 'finished on Leen’s MacBook', '18m', claude]] }
       : { between: [...(handed ? [['You', 'assigned it to Iris', '3h'], ['Claude Code', 'started on the Cloud computer', '3h', claude]] : []), ...(delivered || phase === 'changes' ? [['You', 'answered Iris: Only Safari', '2h']] : [])],
         after: [...(delivered || phase === 'changes' ? [['Claude Code', 'finished on the Cloud computer', '20m', claude], ['PR acceptance', 'tried it for Iris', '19m', bot('PR acceptance')], ['Iris', 'finished', '18m', iris]] : []), ...(phase === 'changes' ? [['You', 'asked for changes', '2m'], ['Claude Code', 'started on the Cloud computer', '2m', claude]] : []), ...(over ? [['You', 'accepted the result', phase === 'closed' ? '4m' : 'now']] : []), ...(phase === 'closed' ? [['You', 'merged #10812', 'now']] : [])] };
@@ -362,10 +384,10 @@ class Component extends DCLogic {
       shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '118px') : '10px',
       // The sidebar agrees with the page: Iris has a red dot only while it asks or its result waits for you
       // While Iris works it has the gray mark and is not counted
-      inbox: ['running', 'changes'].includes(phase) ? { running: ['Iris'] } : { answered: WORK || LOOSE || PARENT && !allDone || ['question', 'reviewer'].includes(phase) && state !== 'answered' || !hasPage ? [] : ['Add an index to the orders table'] },
+      inbox: ['running', 'changes'].includes(phase) ? { running: ['Iris'] } : { answered: WORK || LOOSE || PARENT && !allDone || ['question', 'reviewer'].includes(phase) || OWN && state !== 'answered' || !hasPage ? [] : ['Add an index to the orders table'] },
       hasPage, key: TASK.key, title: TASK.title, parentTitle: !safari || !hasPage ? '' : 'Safari checkout fixes', offlineChanges: state === 'offline-changes',
       aboutBefore: about.slice(0, cut), aboutAfter: about.slice(cut), caret: state === 'co-editing', convert: state === 'convert', done, subs, composer, uploading: state === 'uploading',
-      result: delivered, shots: [{ name: 'Safari', plays: false }, { name: 'Chrome', plays: false }, { name: 'Recording, 42 seconds', plays: true }],
+      result: delivered, came: !OWN ? '' : { 'review-changes': 'changes', 'review-working': 'changes', 'review-accepted': 'accepted', 'review-offline': 'accepted' }[phase] ?? 'waiting', cameAs: phase === 'review-superseded' ? 'r3' : '', shots: [{ name: 'Safari', plays: false }, { name: 'Chrome', plays: false }, { name: 'Recording, 42 seconds', plays: true }],
       talk, scroll: atComments ? 'flex-end' : 'flex-start', scrollEnd: atComments ? '6px' : '0', arrived: state === 'comment-arrived' ? '2 new comments' : '', next: guest ? null : next, targets, targetsOpen: String(!!targets),
       facts: tight || hist ? null : all, line: tight && !hist ? line : null, was, isNow: !was, statusMenu: state === 'status-menu' && !tight, assigneeMenu: state === 'assignee-picker' && !tight, assigneeInLine: state === 'assignee-picker' && tight, agentMenu: state === 'agent-menu' && !tight, agentInLine: state === 'agent-menu' && tight, endWork: row + lit, ask: state.startsWith('confirm-') ? state : '', askStyle: 'position: absolute; inset: 0; z-index: 11; display: grid; place-items: center; ' + (this.props.platform === 'web' ? 'background: var(--fill-scrim);' : 'background: color-mix(in oklch, transparent, var(--fill-scrim) 40%);'), labelMenu: state === 'label-picker' && !tight,
       versions: !hist || small && old ? null : { history: 'chosen' }[state] ?? state.replace('history-', ''), versionsOver: small && hist && !old,

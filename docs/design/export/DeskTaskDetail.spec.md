@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:d2f0dc1ba887b6c4`
+- Source hash: `sha256:330a90607391e0de`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -81,6 +81,10 @@ Manifest records (`docs/design/manifest.json`):
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=review, platform=desktop, width=narrow | desktop | not-started | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | not-started | 0 |
+| state=review, platform=web, width=narrow | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -448,6 +452,46 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=history, width=small | light | `DeskTaskDetail/platform-web__state-history__width-small.light.png` |
 | platform=web, state=history-open, width=small | dark | `DeskTaskDetail/platform-web__state-history-open__width-small.dark.png` |
 | platform=web, state=history-open, width=small | light | `DeskTaskDetail/platform-web__state-history-open__width-small.light.png` |
+| platform=desktop, state=review, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review__width-wide.dark.png` |
+| platform=desktop, state=review, width=wide | light | `DeskTaskDetail/platform-desktop__state-review__width-wide.light.png` |
+| platform=desktop, state=review-writing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-writing__width-wide.dark.png` |
+| platform=desktop, state=review-writing, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-writing__width-wide.light.png` |
+| platform=desktop, state=review-changes, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-changes__width-wide.dark.png` |
+| platform=desktop, state=review-changes, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-changes__width-wide.light.png` |
+| platform=desktop, state=review-working, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-working__width-wide.dark.png` |
+| platform=desktop, state=review-working, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-working__width-wide.light.png` |
+| platform=desktop, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.dark.png` |
+| platform=desktop, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.light.png` |
+| platform=desktop, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.dark.png` |
+| platform=desktop, state=review-offline, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.light.png` |
+| platform=desktop, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-teammate__width-wide.dark.png` |
+| platform=desktop, state=review-teammate, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-teammate__width-wide.light.png` |
+| platform=desktop, state=review-unassigned, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-unassigned__width-wide.dark.png` |
+| platform=desktop, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-unassigned__width-wide.light.png` |
+| platform=desktop, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.dark.png` |
+| platform=desktop, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.light.png` |
+| platform=desktop, state=review, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-review__width-narrow.dark.png` |
+| platform=desktop, state=review, width=narrow | light | `DeskTaskDetail/platform-desktop__state-review__width-narrow.light.png` |
+| platform=web, state=review, width=wide | dark | `DeskTaskDetail/platform-web__state-review__width-wide.dark.png` |
+| platform=web, state=review, width=wide | light | `DeskTaskDetail/platform-web__state-review__width-wide.light.png` |
+| platform=web, state=review-writing, width=wide | dark | `DeskTaskDetail/platform-web__state-review-writing__width-wide.dark.png` |
+| platform=web, state=review-writing, width=wide | light | `DeskTaskDetail/platform-web__state-review-writing__width-wide.light.png` |
+| platform=web, state=review-changes, width=wide | dark | `DeskTaskDetail/platform-web__state-review-changes__width-wide.dark.png` |
+| platform=web, state=review-changes, width=wide | light | `DeskTaskDetail/platform-web__state-review-changes__width-wide.light.png` |
+| platform=web, state=review-working, width=wide | dark | `DeskTaskDetail/platform-web__state-review-working__width-wide.dark.png` |
+| platform=web, state=review-working, width=wide | light | `DeskTaskDetail/platform-web__state-review-working__width-wide.light.png` |
+| platform=web, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.dark.png` |
+| platform=web, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.light.png` |
+| platform=web, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-web__state-review-offline__width-wide.dark.png` |
+| platform=web, state=review-offline, width=wide | light | `DeskTaskDetail/platform-web__state-review-offline__width-wide.light.png` |
+| platform=web, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-web__state-review-teammate__width-wide.dark.png` |
+| platform=web, state=review-teammate, width=wide | light | `DeskTaskDetail/platform-web__state-review-teammate__width-wide.light.png` |
+| platform=web, state=review-unassigned, width=wide | dark | `DeskTaskDetail/platform-web__state-review-unassigned__width-wide.dark.png` |
+| platform=web, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-review-unassigned__width-wide.light.png` |
+| platform=web, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.dark.png` |
+| platform=web, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.light.png` |
+| platform=web, state=review, width=narrow | dark | `DeskTaskDetail/platform-web__state-review__width-narrow.dark.png` |
+| platform=web, state=review, width=narrow | light | `DeskTaskDetail/platform-web__state-review__width-narrow.light.png` |
 
 ## Shared components
 
@@ -455,6 +499,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **AssigneePicker** (theme={{theme}}, state=other, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
+- **TaskResult** (theme={{theme}}, state={{came}}, revision={{cameAs}}, placed=true)
 - **TaskActivity** (theme={{theme}}, state={{talk.state}}, before={{talk.before}}, between={{talk.between}}, after={{talk.after}}, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
@@ -635,6 +680,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “6 files”
           - “+142”
           - “−38”
+    - if `{{came}}`
+      - component **TaskResult**
     - component **TaskActivity**
     - if `{{arrived}}`
       - button type=“button”
@@ -925,12 +972,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click waits for your review”
 - “After it, one sub-task is left.”
 - “Review PAY-41”
-- “Answered on iPhone: Only Safari”
-- “Not sent. The cloud computer did not reply. Choose again to send it.”
-- “gets this and goes on”
+- “Claude Code”
 - “Keep the word Pay on the button. VoiceOver should read the price after it.”
 - “Cancel”
 - “Send”
+- “delivered r2”
+- “r2 waits for your review”
+- “What should change in r2?”
+- “You asked for changes”
+- “The next agent that starts PAY-41 gets them with the Task.”
+- “Copy command”
+- “What should change in r3?”
+- “Not sent. r3 came in while you wrote about r2. Look at it first.”
+- “You accepted r2”
+- “It is sent when you are online.”
+- “r2 waits for Leen’s review”
+- “Whoever has the Task decides. You can look and comment, or take it.”
+- “Nobody is asked to review r2”
+- “Whoever has the Task decides about it.”
+- “Answered on iPhone: Only Safari”
+- “Not sent. The cloud computer did not reply. Choose again to send it.”
+- “gets this and goes on”
 - “All 4 sub-tasks are done”
 - “Tick what is left above, then accept the Task.”
 - “It is the last one.”
@@ -940,6 +1002,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei”
 - “Leen”
 - “Noor”
+- “Claude Code on MacBook Pro”
 - “Claude Code on Leen’s MacBook”
 - “Claude Code on the Cloud computer”
 - “Add”
@@ -1002,7 +1065,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “moved from Todo to Duplicate”
 - “Dec 18”
 - “assigned it to Leen”
-- “Claude Code”
 - “started on Leen’s MacBook”
 - “moved it to In progress”
 - “Dec 12”
@@ -1010,6 +1072,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “deleted the Task”
 - “Dec 14”
 - “restored the Task”
+- “assigned it to yourself”
+- “started on MacBook Pro”
+- “delivered r1 on MacBook Pro”
+- “asked for changes to r1”
+- “delivered r2 on MacBook Pro”
+- “accepted r2”
 - “assigned it to themselves”
 - “finished on Leen’s MacBook”
 - “assigned it to Iris”
