@@ -30,8 +30,8 @@ pub use files_root::{
 pub use kept_tabs::{KeptPane, KeptTabs};
 pub use naming::{
     GroupedSpaceEntry, SpaceWorktreeSummary, TabLabelPane, TabLabelTerminalInfo,
-    TabTerminalProgramInfo, group_spaces_by_worktree, is_default_branch, space_display_name,
-    tab_display_title,
+    TabTerminalProgramInfo, group_spaces_by_worktree, is_default_branch, is_telling_agent_title,
+    space_display_name, tab_display_title,
 };
 pub use port::{LayoutTransportPort, LayoutWatchStreamPort};
 pub use proto_edge::EnvironmentLayoutTransport;

@@ -1003,6 +1003,121 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
 }
 
 #[test]
+fn mounted_unnamed_agent_keeps_directory_and_inbox_title_in_tab_bar_and_pane() {
+    let projection = WorkbenchProjection::new();
+    let env_id: sigo_types::id::EnvironmentId = "env-1".parse().unwrap();
+    let pane_id: sigo_types::id::PaneId = "pane-agy".parse().unwrap();
+    projection.upsert_computer(ComputerMetadataInput {
+        environment_id: env_id.clone(),
+        name: String::from("Workstation"),
+        is_self: true,
+        status: String::from("online"),
+        online: true,
+        ..ComputerMetadataInput::new(env_id.clone())
+    });
+    projection.set_active_scene(
+        &env_id,
+        empty_layout_scene(
+            "core-1",
+            vec![SpaceModel {
+                id: "sp-1".parse().unwrap(),
+                name: Some(String::from("Sigo")),
+                folder: None,
+                tabs: vec![tab(
+                    "tab-agy",
+                    Some("Antigravity"),
+                    vec![terminal_pane("pane-agy", "term-agy")],
+                )],
+            }],
+        ),
+    );
+    let agy_directory = |title: &str| EnvironmentDirectoryInfo {
+        environment_id: env_id.clone(),
+        name: String::from("Workstation"),
+        freshness: DirectoryFreshnessKind::Fresh,
+        core_status: None,
+        cores: vec![ProjectedCoreDirectoryInfo {
+            core_id: "core-1".parse().unwrap(),
+            name: String::from("local"),
+            machine: None,
+            freshness: DirectoryFreshnessKind::Fresh,
+            terminals: vec![ProjectedTerminalInfo {
+                shell_completion: None,
+                terminal_id: "term-agy".parse().unwrap(),
+                name: None,
+                title: title.to_owned(),
+                state: String::from("live"),
+                cwd: None,
+                exit_code: None,
+                finished_at_ms: None,
+                program: Some(ProjectedTerminalProgramInfo {
+                    key: String::from("antigravity"),
+                    name: String::from("Antigravity"),
+                    agent: true,
+                }),
+                chat_hook: false,
+                scratch: None,
+            }],
+        }],
+    };
+    projection.set_directory(&env_id, agy_directory("Check sidebar spacing"));
+
+    // A mounted pane starts with an empty VT title and may emit default agent or shell titles;
+    // none of them may shadow the session title from the Host directory.
+    let mut now = 1_000;
+    for unnamed in [
+        "",
+        "Antigravity",
+        "Antigravity CLI",
+        "⚑ 1 needs you · Antigravity CLI",
+        "Antigravity CLI · New Conversation",
+        "agy",
+        "New Conversation",
+        "~/repos/sigo",
+        "jojo@macbook: ~/repos/sigo",
+        "term-agy",
+    ] {
+        projection.push_pane_title(&pane_id, unnamed.to_owned(), now);
+        now += TITLE_COALESCE_INTERVAL_MS;
+        assert_eq!(
+            projection.tab_bar().tabs[0].title,
+            "Check sidebar spacing",
+            "unnamed VT title {unnamed:?} must not shadow directory title in tab bar"
+        );
+        assert_eq!(
+            projection.pane_chrome(&pane_id).title,
+            "Check sidebar spacing",
+            "unnamed VT title {unnamed:?} must not shadow directory title in pane chrome"
+        );
+    }
+
+    // When the directory still holds an unnamed title (e.g. older host daemon before status.title
+    // projection), the Inbox entry title still names both the top tab and the pane header.
+    projection.set_directory(&env_id, agy_directory("Antigravity"));
+    let mut inbox_entry =
+        make_inbox_entry("env-1", "core-1", "term-agy", "active", "working", "", 1);
+    inbox_entry.title = String::from("Summarize spacing");
+    inbox_entry.agent = String::from("antigravity");
+    projection.set_inbox_snapshot(
+        &env_id,
+        InboxSnapshotInfo {
+            entries: vec![inbox_entry],
+            has_fallback: false,
+            fallback: Vec::new(),
+            handoff: None,
+            approvals: Vec::new(),
+        },
+    );
+    assert_eq!(projection.tab_bar().tabs[0].title, "Summarize spacing");
+    assert_eq!(projection.pane_chrome(&pane_id).title, "Summarize spacing");
+
+    // Once the agent emits an informative live OSC title, both tab bar and pane adopt it at once.
+    projection.push_pane_title(&pane_id, String::from("Fix tab bar title"), now);
+    assert_eq!(projection.tab_bar().tabs[0].title, "Fix tab bar title");
+    assert_eq!(projection.pane_chrome(&pane_id).title, "Fix tab bar title");
+}
+
+#[test]
 fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
     let spaces = projection_with_tabs().sidebar_spaces();
     let given = |terminal: &str| {

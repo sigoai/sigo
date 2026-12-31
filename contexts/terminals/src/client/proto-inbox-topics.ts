@@ -30,6 +30,7 @@ import {
   OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   type OfflineInboxSnapshot,
 } from "../offline-inbox.ts";
+import { shownTitle } from "../tab-label.ts";
 import {
   decodeProtoInboxEvent,
   mapAgentStateFromProto,
@@ -46,7 +47,7 @@ function decodeProtoDisplayEntry(entry: InboxDisplayEntry) {
     createdAt: entry.hasCreatedAt ? entry.createdAt : null,
     group: mapInboxGroupFromProto(entry.group),
     state: mapAgentStateFromProto(entry.state),
-    title: entry.title,
+    title: shownTitle(entry.title),
     agent: entry.agent.length > 0 ? entry.agent : null,
     kind: entry.kind.length > 0 ? entry.kind : null,
     cwd: entry.cwd.length > 0 ? entry.cwd : null,

@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use herdr_client::programs::TerminalProgram;
-use herdr_client::tab_label::{TabLabelTerminal, tab_label};
+use herdr_client::tab_label::{TabLabelTerminal, tab_label, telling_agent_title};
 use sigo_layout_machine::SpaceModel;
 use sigo_types::id::{PaneId, SpaceId, TerminalId};
 use sigo_types::space_name::{SpaceNameSources, space_display_name as shared_space_display_name};
@@ -331,6 +331,22 @@ pub struct TabLabelTerminalInfo {
 pub enum TabLabelPane {
     Terminal(TerminalId),
     Other(PaneId),
+}
+
+/// Returns whether `raw_title` is an informative live title for an agent terminal, reusing
+/// [`herdr_client::tab_label::telling_agent_title`] as the single source of truth.
+#[must_use]
+pub fn is_telling_agent_title(
+    raw_title: &str,
+    address: &TerminalId,
+    program: &TabTerminalProgramInfo,
+) -> bool {
+    let prog = TerminalProgram {
+        key: program.key.clone(),
+        name: program.name.clone(),
+        agent: program.agent,
+    };
+    telling_agent_title(raw_title, address.as_str(), &prog).is_some()
 }
 
 /// Derives a Tab display title reusing [`herdr_client::tab_label::tab_label`].

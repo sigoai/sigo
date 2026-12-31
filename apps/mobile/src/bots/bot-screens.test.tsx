@@ -1,7 +1,7 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import { type BotConversationItem, type BotSummary } from "@sigo/bots/contract";
+import { type BotSummary } from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
-import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { act } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -36,32 +36,6 @@ vi.mock("react-native", async () => {
     },
   };
 });
-const scrollToEnd = vi.hoisted(() => vi.fn());
-vi.mock("../ui/infra/flash-list/FlashList.ts", () => ({
-  FlashList: ({
-    data,
-    ListHeaderComponent,
-    ListFooterComponent,
-    renderItem,
-    ref,
-    ...props
-  }: {
-    data: readonly BotConversationItem[];
-    ListHeaderComponent: ReactNode;
-    ListFooterComponent: ReactNode;
-    renderItem: (info: { item: BotConversationItem }) => ReactNode;
-    ref: Ref<{ scrollToEnd: typeof scrollToEnd }>;
-  }) => {
-    useImperativeHandle(ref, () => ({ scrollToEnd }), []);
-    return createElement(
-      "FlashList",
-      props,
-      ListHeaderComponent,
-      data.map((item) => createElement("Cell", { key: item.id }, renderItem({ item }))),
-      ListFooterComponent,
-    );
-  },
-}));
 vi.mock("../ui/index.ts", async () => {
   const { createElement } = await import("react");
   const { BotAvatar } = await import("../ui/primitives/bot-avatar/BotAvatar.tsx");

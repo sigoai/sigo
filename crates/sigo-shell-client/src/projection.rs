@@ -34,7 +34,7 @@ use sigo_environment_client::{
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
     TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
-    tab_display_title,
+    is_telling_agent_title, tab_display_title,
 };
 use sigo_service_client::AccountEnvironment;
 use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};

@@ -32,9 +32,6 @@ vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
-vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
-  (await import("../test/bot-chat.tsx")).flashListMock(),
-);
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
@@ -140,9 +137,20 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     const header = stackItemHeader(first.container, "bot-iris");
     expect(header).toMatchObject({ hidden: false, title: "", largeTitle: false });
     expect(header.hideBackButton).toBeUndefined();
-    expect(byTestID(first, "bot-chat-timeline").props.contentInsetAdjustmentBehavior).toBe(
-      "automatic",
+    const timeline = byTestID(first, "bot-chat-timeline");
+    expect(timeline.props.inverted).toBe(true);
+    expect(timeline.props.contentInsetAdjustmentBehavior).toBe("never");
+    const [screenItem] = first.container.queryAll(
+      (node) => node.type === "ScreenStackItem" && node.props.screenId === "bot-iris",
     );
+    act(() => screenItem?.props.onHeaderHeightChange({ nativeEvent: { headerHeight: 96 } }));
+    expect(byTestID(first, "bot-chat-timeline").props.contentContainerStyle).toMatchObject({
+      paddingTop: 24,
+      paddingBottom: 104,
+    });
+    expect(byTestID(first, "bot-chat-timeline").props.scrollIndicatorInsets).toEqual({
+      bottom: 96,
+    });
     // At the left, beside the system back button (decision 0234).
     const [titleView] = headerSubviews(header, "ScreenStackHeaderLeftView");
     const title = createRoot({ textComponentTypes: ["Text"] });

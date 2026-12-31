@@ -36,9 +36,6 @@ vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
-vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
-  (await import("../test/bot-chat.tsx")).flashListMock(),
-);
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
   IconButton: "IconButton",

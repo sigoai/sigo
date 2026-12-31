@@ -1,31 +1,29 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import { useRef, useState, type RefObject } from "react";
+import type {
+  FlatList,
+  LayoutChangeEvent,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+} from "react-native";
 
-import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
-
-const FOLLOW_LATEST = {
-  startRenderingFromBottom: true,
-  autoscrollToBottomThreshold: 0.05,
-  animateAutoScrollToBottom: false,
+/**
+ * Native MVCP config for inverted chat lists: keeps the reader's position locked while scrolled up when new messages
+ * or streaming tokens arrive at index 0, and smoothly stays at y = 0 when already at the latest message.
+ */
+export const TIMELINE_MVCP = {
+  minIndexForVisible: 0,
+  autoscrollToTopThreshold: 10,
 };
-const KEEP_READING_POSITION = { startRenderingFromBottom: true };
 const BOTTOM_TOLERANCE = 2;
-/** `pb-6` of the list. */
+/** Visual bottom padding of the inverted list (`paddingTop` in flipped coordinates). */
 const END_PADDING = 24;
 
-export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | null>) {
+export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null>) {
   const following = useRef(true);
   const [atLatest, setAtLatest] = useState(true);
+  const [topScrolled, setTopScrolled] = useState(false);
   const dragOffset = useRef<number | null>(null);
-  const scrollFrame = useRef<number | undefined>(undefined);
-  const contentHeight = useRef(0);
-
-  useEffect(
-    () => () => {
-      if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current);
-    },
-    [],
-  );
+  const viewportHeight = useRef(0);
 
   function follow(next: boolean) {
     if (next === following.current) return;
@@ -37,51 +35,58 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlashListRef<Item> | 
     dragOffset.current = event.nativeEvent.contentOffset.y;
   }
 
-  function onUserScrollEnd() {
+  function onUserMomentumBegin(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    const { y } = event.nativeEvent.contentOffset;
+    dragOffset.current = y;
+    // A fast upward flick can cross the bottom tolerance between drag end and momentum begin.
+    if (following.current && y > BOTTOM_TOLERANCE) follow(false);
+  }
+
+  function onUserScrollEnd(event?: NativeSyntheticEvent<NativeScrollEvent>) {
     dragOffset.current = null;
+    const y = event?.nativeEvent.contentOffset.y;
+    if (!following.current && y !== undefined && y <= BOTTOM_TOLERANCE) follow(true);
   }
 
   function onScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-    const distance = contentSize.height - layoutMeasurement.height - contentOffset.y;
+    // In an inverted list, visual top sits at `contentSize.height - layoutMeasurement.height`.
+    setTopScrolled(contentSize.height - layoutMeasurement.height - contentOffset.y > 1);
     const previous = dragOffset.current;
-    // Layout changes and nested horizontal scrollers do not resume vertical following.
+    // Programmatic scrolls, layout changes, and nested horizontal scrollers do not alter vertical following.
     if (previous === null) return;
     dragOffset.current = contentOffset.y;
-    if (contentOffset.y < previous && distance > BOTTOM_TOLERANCE) follow(false);
-    else if (contentOffset.y > previous && distance <= BOTTOM_TOLERANCE) follow(true);
+    // In an inverted list, y = 0 is the visual bottom (latest) and scrolling up increases y.
+    if (contentOffset.y > previous && contentOffset.y > BOTTOM_TOLERANCE) follow(false);
+    else if (contentOffset.y < previous && contentOffset.y <= BOTTOM_TOLERANCE) follow(true);
   }
 
-  function onContentSizeChange(_width: number, height: number) {
-    contentHeight.current = height;
-    // The Live reply can grow without a FlashList data change.
-    if (!following.current || scrollFrame.current !== undefined) return;
-    scrollFrame.current = requestAnimationFrame(() => {
-      scrollFrame.current = undefined;
-      if (following.current)
-        list.current?.scrollToOffset({ offset: contentHeight.current, animated: false });
-    });
+  function onLayout(event: LayoutChangeEvent) {
+    viewportHeight.current = event.nativeEvent.layout.height;
   }
 
   function jumpToLatest() {
+    dragOffset.current = null;
     follow(true);
-    list.current?.scrollToEnd({ animated: false });
+    list.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
-  /** To something in the footer, whose top is `fromEnd` above the end of the footer. */
+  /** To something in the visual bottom footer (`ListHeaderComponent`), whose top is `fromEnd` above the footer's end. */
   function scrollToFooter(fromEnd: number, barInset: number) {
     follow(false);
-    const offset = contentHeight.current - END_PADDING - fromEnd - barInset - 16;
+    const offset = END_PADDING + fromEnd + barInset + 16 - viewportHeight.current;
     list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: true });
   }
 
   return {
     atLatest,
-    maintainVisibleContentPosition: atLatest ? FOLLOW_LATEST : KEEP_READING_POSITION,
+    topScrolled,
+    maintainVisibleContentPosition: TIMELINE_MVCP,
     onScroll,
     onUserScrollBegin,
+    onUserMomentumBegin,
     onUserScrollEnd,
-    onContentSizeChange,
+    onLayout,
     jumpToLatest,
     scrollToFooter,
   };

@@ -25,6 +25,7 @@ import {
   type QuickReplySend,
   type StaleRequestStatus,
 } from "../quick-reply.ts";
+import { shownTitle } from "../tab-label.ts";
 import {
   mapAgentStateFromProto,
   mapInboxRpcError,
@@ -62,7 +63,7 @@ function decodeProtoAgentSummary(summary: InboxAgentSummary | undefined): InboxA
   if (!summary) return null;
   return {
     state: mapAgentStateFromProto(summary.state),
-    title: summary.title,
+    title: shownTitle(summary.title),
     since: summary.hasSince ? summary.since : null,
   };
 }

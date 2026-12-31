@@ -12,14 +12,12 @@ import {
   type BotDecisionCardView,
   type MemoryReceipt,
 } from "@sigo/bots/contract";
-import type { ReactNode, RefObject } from "react";
-import { Pressable, Text, View } from "react-native";
+import { type ReactElement, type ReactNode, type RefObject } from "react";
+import { FlatList, Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, Button, useColumnWidth } from "../ui/index.ts";
-import { FlashList, type FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import {
   BotAttachments,
@@ -58,7 +56,7 @@ export function BotTimelineGap() {
 }
 
 export function BotChatTimeline({
-  scroll: { list, timeline, scrollProps },
+  scroll: { list, timeline, barInset = 0 },
   conversation,
   computerName,
   items,
@@ -75,9 +73,10 @@ export function BotChatTimeline({
   onChangeModel,
 }: {
   readonly scroll: {
-    readonly list: RefObject<FlashListRef<BotTimelineItem> | null>;
-    readonly timeline: ReturnType<typeof useBotTimelineScroll>;
-    readonly scrollProps: ReturnType<typeof usePageScrolled>["scrollProps"];
+    readonly list: RefObject<FlatList<BotTimelineItem> | null>;
+    readonly timeline: ReturnType<typeof useBotTimelineScroll<BotTimelineItem>>;
+    /** Height of the translucent iOS bar content scrolls behind; 0 when laid out below the bar. */
+    readonly barInset?: number;
   };
   readonly conversation: BotConversationActions;
   readonly computerName: string;
@@ -107,6 +106,150 @@ export function BotChatTimeline({
   const newest = state.items.at(-1);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
+  function renderTimelineItem(item: BotTimelineItem): ReactElement | null {
+    if (item.kind === "report")
+      return (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => onOpenRoutine(item.selection)}
+          className="min-h-12 justify-center"
+        >
+          <Text numberOfLines={1} className="text-label text-fg-muted">
+            {routineTime(item.createdAt, now)}
+            {"  "}
+            <Text className="font-semibold">{item.selection.name}</Text>
+            {"  "}
+            {item.preview}
+          </Text>
+        </Pressable>
+      );
+    if (item.kind === "live_reply") {
+      const liveTurn = { turnId: item.turnId, conversation: conversation.liveConversation };
+      return (
+        <View className="gap-3">
+          <BotLiveActivity {...liveTurn} />
+          <BotLiveReply {...liveTurn} active={active} />
+        </View>
+      );
+    }
+    if (item.kind === "user_message")
+      return (
+        <View className="gap-[6px]">
+          <BotOwnerMessage
+            item={item}
+            botName={botName}
+            sight={
+              item.id === withPicture && (
+                <BotSight
+                  place="message"
+                  target={conversation.target}
+                  botId={item.botId}
+                  botName={botName}
+                  live={live}
+                  onChangeModel={onChangeModel}
+                />
+              )
+            }
+          />
+          {item === newest && (
+            <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
+          )}
+          {waits && item.id === waitsUnder && (
+            // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
+            <Text
+              testID="bot-turn-waits"
+              accessibilityLiveRegion="polite"
+              className="mt-[8px] px-[16px] text-body text-fg-muted"
+            >
+              {botTurnWaitLine(botName, waits)}
+            </Text>
+          )}
+        </View>
+      );
+    if (item.kind === "assistant_message")
+      return (
+        <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
+          <BotAttachments
+            attachments={item.attachments}
+            botId={item.botId}
+            conversationId={item.conversationId}
+            side="start"
+          />
+          <View className="gap-[8px]">
+            {item.parts.map(
+              (part) =>
+                part.kind === "text" &&
+                part.text && <BotReplyBubble key={part.id} text={part.text} />,
+            )}
+          </View>
+          <BotSkippedAttachments skipped={item.skippedAttachments} botName={botName} side="start" />
+        </View>
+      );
+    if (item.kind === "activity_summary") {
+      const { steps, remembered } = toldActivity(item.entries);
+      return (
+        <View>
+          {steps.length > 0 && (
+            <ActivitySummaryBlock
+              id={item.id}
+              label={formatWorkedDuration(item.durationMs)}
+              entries={steps}
+            />
+          )}
+          {remembered.map((receipt) => (
+            <RememberedLine
+              key={receipt.id}
+              receipt={receipt}
+              onOpen={onOpenMemory}
+              onForget={
+                onForget && memoryWithout(state.documents, receipt) !== undefined
+                  ? () => onForget(receipt)
+                  : undefined
+              }
+            />
+          ))}
+        </View>
+      );
+    }
+    if (item.kind === "decision_card") {
+      const card = cardsById.get(item.cardId);
+      if (card?.kind === "new_bot")
+        return (
+          <BotProposalLine card={card} device={mobileDeviceLabel().name} onOpenBot={onOpenBot} />
+        );
+      return card ? (
+        <BotDecisionCard
+          card={card}
+          currentDeviceLabel={mobileDeviceLabel().name}
+          when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
+          botName={botName}
+          onAnswer={NO_ANSWER}
+          onOpenOutside={onOpenOutside}
+        />
+      ) : null;
+    }
+    if (item.code === "stopped")
+      return (
+        <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
+          {item.text}
+        </Text>
+      );
+    return (
+      <View
+        accessibilityLabel={item.code === "created" ? "New" : "Notice"}
+        className="flex-row items-center gap-2.5"
+      >
+        <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+        <Text className="text-center text-label text-fg-muted">{item.text}</Text>
+        <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
+      </View>
+    );
+  }
+
+  // Inverted FlatList anchors index 0 at the visual bottom, so scrolling up into older history moves forward
+  // without measuring unrendered items above the viewport.
+  const reversed = items.toReversed();
+
   return (
     <BotAttachmentsProvider
       target={conversation.target}
@@ -115,197 +258,59 @@ export function BotChatTimeline({
       computerName={computerName}
       items={state.items}
     >
-      <FlashList
+      <FlatList
         ref={list}
-        data={items}
-        extraData={withPicture}
+        data={reversed}
+        inverted
         keyExtractor={(item) => item.id}
-        getItemType={(item) => item.kind}
         maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
-        {...scrollProps}
-        onScroll={(event) => {
-          scrollProps.onScroll(event);
-          timeline.onScroll(event);
-        }}
+        contentInsetAdjustmentBehavior="never"
+        scrollEventThrottle={16}
+        scrollIndicatorInsets={{ bottom: barInset }}
+        removeClippedSubviews={false}
+        initialNumToRender={12}
+        maxToRenderPerBatch={6}
+        windowSize={9}
+        onScroll={timeline.onScroll}
         onScrollBeginDrag={timeline.onUserScrollBegin}
         onScrollEndDrag={timeline.onUserScrollEnd}
-        onMomentumScrollBegin={timeline.onUserScrollBegin}
+        onMomentumScrollBegin={timeline.onUserMomentumBegin}
         onMomentumScrollEnd={timeline.onUserScrollEnd}
-        onContentSizeChange={timeline.onContentSizeChange}
+        onLayout={timeline.onLayout}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 24, paddingHorizontal: side }}
-        testID="bot-chat-timeline"
         ItemSeparatorComponent={BotTimelineGap}
-        ListHeaderComponent={
-          hasEarlierMessages && loadEarlierMessages ? (
-            <View className="items-center pb-4">
-              <Button
-                size="small"
-                variant="secondary"
-                testID="bot-load-earlier"
-                disabled={Boolean(loadingEarlier)}
-                onPress={() => {
-                  void loadEarlierMessages().catch(() =>
-                    onProblem(
-                      "Earlier messages did not load. Try again when the computer is back.",
-                    ),
-                  );
-                }}
-              >
-                {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
-              </Button>
-            </View>
-          ) : null
-        }
-        ListFooterComponent={<>{taskCards}</>}
-        renderItem={({ item }) => {
-          if (item.kind === "report")
-            return (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => onOpenRoutine(item.selection)}
-                className="min-h-12 justify-center"
-              >
-                <Text numberOfLines={1} className="text-label text-fg-muted">
-                  {routineTime(item.createdAt, now)}
-                  {"  "}
-                  <Text className="font-semibold">{item.selection.name}</Text>
-                  {"  "}
-                  {item.preview}
-                </Text>
-              </Pressable>
-            );
-          if (item.kind === "live_reply") {
-            const live = { turnId: item.turnId, conversation: conversation.liveConversation };
-            return (
-              <View key={item.turnId} className="gap-3">
-                <BotLiveActivity {...live} />
-                <BotLiveReply {...live} active={active} />
-              </View>
-            );
-          }
-          if (item.kind === "user_message")
-            return (
-              <View className="gap-[6px]">
-                <BotOwnerMessage
-                  item={item}
-                  botName={botName}
-                  sight={
-                    item.id === withPicture && (
-                      <BotSight
-                        place="message"
-                        target={conversation.target}
-                        botId={item.botId}
-                        botName={botName}
-                        live={live}
-                        onChangeModel={onChangeModel}
-                      />
-                    )
-                  }
-                />
-                {item === newest && (
-                  <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
-                )}
-                {waits && item.id === waitsUnder && (
-                  // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
-                  <Text
-                    testID="bot-turn-waits"
-                    accessibilityLiveRegion="polite"
-                    className="mt-[8px] px-[16px] text-body text-fg-muted"
-                  >
-                    {botTurnWaitLine(botName, waits)}
-                  </Text>
-                )}
-              </View>
-            );
-          if (item.kind === "assistant_message")
-            return (
-              <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
-                <BotAttachments
-                  attachments={item.attachments}
-                  botId={item.botId}
-                  conversationId={item.conversationId}
-                  side="start"
-                />
-                <View className="gap-[8px]">
-                  {item.parts.map(
-                    (part) =>
-                      part.kind === "text" &&
-                      part.text && <BotReplyBubble key={part.id} text={part.text} />,
-                  )}
-                </View>
-                <BotSkippedAttachments
-                  skipped={item.skippedAttachments}
-                  botName={botName}
-                  side="start"
-                />
-              </View>
-            );
-          if (item.kind === "activity_summary") {
-            const { steps, remembered } = toldActivity(item.entries);
-            return (
-              <View key={item.id}>
-                {steps.length > 0 && (
-                  <ActivitySummaryBlock
-                    id={item.id}
-                    label={formatWorkedDuration(item.durationMs)}
-                    entries={steps}
-                  />
-                )}
-                {remembered.map((receipt) => (
-                  <RememberedLine
-                    key={receipt.id}
-                    receipt={receipt}
-                    onOpen={onOpenMemory}
-                    onForget={
-                      onForget && memoryWithout(state.documents, receipt) !== undefined
-                        ? () => onForget(receipt)
-                        : undefined
-                    }
-                  />
-                ))}
-              </View>
-            );
-          }
-          if (item.kind === "decision_card") {
-            const card = cardsById.get(item.cardId);
-            if (card?.kind === "new_bot")
-              return (
-                <BotProposalLine
-                  card={card}
-                  device={mobileDeviceLabel().name}
-                  onOpenBot={onOpenBot}
-                />
-              );
-            return card ? (
-              <BotDecisionCard
-                key={card.id}
-                card={card}
-                currentDeviceLabel={mobileDeviceLabel().name}
-                when={formatBotRelativeTime(card.settledAt ?? card.createdAt, now)}
-                botName={botName}
-                onAnswer={NO_ANSWER}
-                onOpenOutside={onOpenOutside}
-              />
-            ) : null;
-          }
-          if (item.code === "stopped")
-            return (
-              <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
-                {item.text}
-              </Text>
-            );
-          return (
-            <View
-              accessibilityLabel={item.code === "created" ? "New" : "Notice"}
-              className="flex-row items-center gap-2.5"
-            >
-              <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
-              <Text className="text-center text-label text-fg-muted">{item.text}</Text>
-              <View style={[styles.separatorLine, { backgroundColor: colors.lineHair }]} />
-            </View>
-          );
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingTop: 24,
+          paddingBottom: 8 + barInset,
+          paddingHorizontal: side,
         }}
+        testID="bot-chat-timeline"
+        {...(taskCards !== null &&
+          taskCards !== undefined && { ListHeaderComponent: <>{taskCards}</> })}
+        {...(hasEarlierMessages &&
+          loadEarlierMessages && {
+            ListFooterComponent: (
+              <View className="items-center pb-4">
+                <Button
+                  size="small"
+                  variant="secondary"
+                  testID="bot-load-earlier"
+                  disabled={Boolean(loadingEarlier)}
+                  onPress={() => {
+                    void loadEarlierMessages().catch(() =>
+                      onProblem(
+                        "Earlier messages did not load. Try again when the computer is back.",
+                      ),
+                    );
+                  }}
+                >
+                  {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
+                </Button>
+              </View>
+            ),
+          })}
+        renderItem={({ item }) => renderTimelineItem(item)}
       />
     </BotAttachmentsProvider>
   );

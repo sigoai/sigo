@@ -6,6 +6,8 @@ import {
   findOpenedSpace,
   layoutFailureState,
   spaceTabs,
+  terminalLabel,
+  terminalScreenTitle,
   unplacedTerminals,
 } from "./space-views.ts";
 
@@ -308,5 +310,75 @@ describe("unplacedTerminals", () => {
         ({ terminal }) => terminal.terminalId,
       ),
     ).toEqual(["t1", "t2"]);
+  });
+});
+
+describe("terminalLabel and terminalScreenTitle", () => {
+  const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
+
+  test("strips Antigravity CLI and attention prefixes from terminal and header titles", () => {
+    expect(
+      terminalLabel({
+        terminalId: "t126",
+        name: null,
+        title: "Antigravity CLI · Remove Antigravity title prefix",
+        program: antigravity,
+      }),
+    ).toBe("Remove Antigravity title prefix");
+
+    expect(
+      terminalScreenTitle({
+        terminal: {
+          name: null,
+          title: "⚑ 1 needs you · Antigravity CLI · Remove Antigravity title prefix",
+          program: antigravity,
+        },
+        inboxTitle: "Antigravity CLI · Remove Antigravity title prefix",
+        fallbackTitle: "Antigravity",
+        terminalId: "t126",
+      }),
+    ).toBe("Remove Antigravity title prefix");
+
+    // Unnamed Antigravity live title must not shadow a telling Inbox title.
+    expect(
+      terminalScreenTitle({
+        terminal: {
+          name: null,
+          title: "⚑ 1 needs you · Antigravity CLI",
+          program: antigravity,
+        },
+        inboxTitle: "First prompt title",
+        fallbackTitle: "Antigravity",
+        terminalId: "t126",
+      }),
+    ).toBe("First prompt title");
+
+    // Deep links carry only the terminal address, so keep the default agent title instead of t126.
+    expect(
+      terminalScreenTitle({
+        terminal: {
+          name: null,
+          title: "Antigravity",
+          program: antigravity,
+        },
+        inboxTitle: undefined,
+        fallbackTitle: "t126",
+        terminalId: "t126",
+      }),
+    ).toBe("Antigravity");
+
+    // Explicit terminal names stay verbatim.
+    expect(
+      terminalScreenTitle({
+        terminal: {
+          name: "Custom name",
+          title: "Antigravity CLI · Summarized",
+          program: antigravity,
+        },
+        inboxTitle: "Summarized",
+        fallbackTitle: "Summarized",
+        terminalId: "t126",
+      }),
+    ).toBe("Custom name");
   });
 });

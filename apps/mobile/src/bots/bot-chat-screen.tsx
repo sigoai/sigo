@@ -14,11 +14,9 @@ import {
 } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useRef, useState } from "react";
-import { View, type TextInputInstance } from "react-native";
+import { View, type FlatList, type TextInputInstance } from "react-native";
 
-import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { botDrafts } from "../terminal-drafts.ts";
-import type { FlashListRef } from "../ui/infra/flash-list/FlashList.ts";
 import { AfterAnswer } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatHome } from "./bot-chat-home.tsx";
@@ -81,10 +79,9 @@ export function BotChatScreen({
   const [outsideId, setOutsideId] = useState(initialOutside);
   const [answered, setAnswered] = useState(false);
   const input = useRef<TextInputInstance>(null);
-  const list = useRef<FlashListRef<BotTimelineItem>>(null);
+  const list = useRef<FlatList<BotTimelineItem>>(null);
   const results = useRef<LocalTaskCardsHandle>(null);
   const timeline = useBotTimelineScroll(list);
-  const { scrolled, scrollProps } = usePageScrolled();
 
   const target = { service, environmentId, botId };
   const [view, setView] = useState<RoutineView>({});
@@ -166,7 +163,7 @@ export function BotChatScreen({
     place: { environmentName, quotaExhausted, online },
     live,
     home,
-    scrolled,
+    scrolled: timeline.topScrolled,
     onProblem: say,
   });
   const routines = useBotRoutinePages({
@@ -249,7 +246,7 @@ export function BotChatScreen({
           <BotFirstPage bot={bot} onPick={write} />
         ) : (
           <BotChatTimeline
-            scroll={{ list, timeline, scrollProps }}
+            scroll={{ list, timeline, barInset: page.barInset }}
             conversation={conv}
             computerName={environmentName}
             items={botTimelineItems(
@@ -349,6 +346,7 @@ export function BotChatScreen({
             onChangesTo={setChangesTo}
             onSend={(words) => {
               setAnswered(false);
+              if (!timeline.atLatest) timeline.jumpToLatest();
               void send(words);
             }}
             onReplyCard={(cardId, words) => {

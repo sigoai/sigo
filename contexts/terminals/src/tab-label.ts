@@ -1,1 +1,6 @@
-export { shownTitle, tabLabel, type TabLabelTerminal } from "@sigo/environment/contract";
+export {
+  isUnnamedSession,
+  shownTitle,
+  tabLabel,
+  type TabLabelTerminal,
+} from "@sigo/environment/contract";

@@ -21,7 +21,7 @@ export {
   projectedTerminalScratchSchema as terminalScratchSchema,
   type ProjectedTerminalScratch as TerminalScratch,
 };
-export { shownTitle, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
+export { isUnnamedSession, shownTitle, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
 
 export { formatTerminalId, sameTerminalReference } from "./reference.ts";
 export { terminalReferenceSchema, type TerminalReference };

@@ -8,6 +8,7 @@ import { useEffect, useEffectEvent, useState, type ComponentProps } from "react"
 import { View } from "react-native";
 
 import { ComputerUpdateCallout } from "./account/computer-update-callout.tsx";
+import { terminalScreenTitle } from "./account/space-views.ts";
 import { useNetworkReconnect } from "./app-signals.ts";
 import { chatClientFor, computerName } from "./chat-client.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
@@ -196,7 +197,7 @@ export function TerminalScreen({
       <View style={styles.screen}>
         <PageHeaderDeclaration
           header={terminalPageHeader({
-            title,
+            title: shownTitle(title),
             subtitle: subtitleOf(place),
             reference: link.reference,
           })}
@@ -215,7 +216,7 @@ export function TerminalScreen({
       <View style={styles.screen}>
         <PageHeaderDeclaration
           header={terminalPageHeader({
-            title,
+            title: shownTitle(title),
             subtitle: subtitleOf(place),
             reference: link.reference,
           })}
@@ -235,8 +236,12 @@ export function TerminalScreen({
     chatState !== undefined &&
     (chatState.status.settings.length > 0 || chatState.status.limits !== undefined);
   const settingsSummary = chatState ? chatSettingsSummary(chatState.status.settings) : undefined;
-  const viewTitle =
-    projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
+  const viewTitle = terminalScreenTitle({
+    terminal: projection.terminal,
+    inboxTitle: entry?.title,
+    fallbackTitle: title,
+    terminalId: link.reference.terminalId,
+  });
   const shownPlace = folder ? { ...place, folder } : place;
   const destinations: TerminalDestinations = {
     changes: {

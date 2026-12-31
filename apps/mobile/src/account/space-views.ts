@@ -9,7 +9,12 @@ import {
   type LayoutSpace,
   type LayoutNode,
 } from "@sigo/layout/contract";
-import { tabLabel, type TerminalDirectory } from "@sigo/terminals/contract";
+import {
+  isUnnamedSession,
+  shownTitle,
+  tabLabel,
+  type TerminalDirectory,
+} from "@sigo/terminals/contract";
 
 import { folderName } from "../inbox/inbox-view.ts";
 import type { TerminalPlace } from "../terminal-link.ts";
@@ -76,8 +81,35 @@ export interface UnplacedTerminal {
 export function terminalLabel(
   terminal: Pick<Terminal, "name" | "title" | "terminalId" | "program">,
 ): string {
-  const title = terminal.title === terminal.terminalId ? "" : terminal.title;
+  const title = terminal.title === terminal.terminalId ? "" : shownTitle(terminal.title);
   return terminal.name?.trim() || title || terminal.program?.name || "Terminal";
+}
+
+/**
+ * Title shown in the mobile Terminal/Chat header: explicit terminal name wins, otherwise the
+ * cleaned live terminal title, without letting an unnamed agent default (such as "Antigravity" or
+ * "Antigravity CLI") shadow a telling Inbox or navigation title.
+ */
+export function terminalScreenTitle({
+  terminal,
+  inboxTitle,
+  fallbackTitle,
+  terminalId,
+}: {
+  readonly terminal: Pick<Terminal, "name" | "title" | "program"> | undefined;
+  readonly inboxTitle: string | undefined;
+  readonly fallbackTitle: string;
+  readonly terminalId: string;
+}): string {
+  const explicitName = terminal?.name?.trim();
+  if (explicitName) return explicitName;
+  const live = shownTitle(terminal?.title ?? "");
+  const fallback = shownTitle(inboxTitle ?? "") || shownTitle(fallbackTitle);
+  const tellingFallback = fallback !== "" && fallback !== terminalId && !isUnnamedSession(fallback);
+  if (terminal?.program?.agent && isUnnamedSession(live) && tellingFallback) {
+    return fallback;
+  }
+  return live || fallback;
 }
 
 function terminalAt(

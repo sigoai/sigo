@@ -1,5 +1,6 @@
 // Mobile detail page descriptors: first-frame native bars.
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { shownTitle } from "@sigo/terminals/contract";
 
 import type { BotChatScreenProps } from "./bots/bot-chat-props.ts";
 import { BotChatScreen } from "./bots/bot-chat-screen.tsx";
@@ -37,11 +38,11 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
     return { title: entry.name ?? "Bot" };
   if (entry.kind === "changes")
     return {
-      ...terminalPageHeader({ title: entry.title, subtitle: "" }),
+      ...terminalPageHeader({ title: shownTitle(entry.title), subtitle: "" }),
       ground: "grouped",
     };
   return terminalPageHeader({
-    title: entry.title ?? entry.link.reference.terminalId,
+    title: shownTitle(entry.title ?? entry.link.reference.terminalId),
     subtitle: terminalPlaceSubtitle(
       entry.place,
       entry.link.reference.terminalId,

@@ -12,21 +12,26 @@ import {
   type BotActionTarget,
   type OutsideWindow,
 } from "@sigo/bots/headless";
-import { Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 
+import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { BotAvatar, Button, Skeleton, SkeletonList, WorkingText, useSheet } from "../ui/index.ts";
-import { FlashList } from "../ui/infra/flash-list/FlashList.ts";
 import {
   BotAttachments,
   BotAttachmentsProvider,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
+import { TIMELINE_MVCP } from "./use-bot-timeline-scroll.ts";
 
 const BONES = ["w-[92%]", "w-[78%]", "w-[64%]"] as const;
+
+function OutsideMessageGap() {
+  return <View className="h-[22px]" />;
+}
 
 interface OutsidePageProps {
   readonly bot: BotSummary;
@@ -175,19 +180,31 @@ export function BotOutsideConversation({
   readonly onFresh: () => void;
   readonly animateActivity?: boolean;
 }) {
+  const { barInset } = usePageHeader(undefined);
   const last = transcript.items.at(-1);
   const justReset = last?.kind === "system_notice" && last.code === "context_reset";
+  const messages = outsideMessages(transcript, bot.name).toReversed();
   return (
     <View className="flex-1 bg-surface-canvas" testID="bot-outside-conversation">
-      <FlashList
-        data={outsideMessages(transcript, bot.name)}
+      <FlatList
+        data={messages}
+        inverted
         keyExtractor={(item) => item.id}
-        maintainVisibleContentPosition={{
-          startRenderingFromBottom: true,
-          autoscrollToBottomThreshold: 0.1,
+        maintainVisibleContentPosition={TIMELINE_MVCP}
+        contentInsetAdjustmentBehavior="never"
+        scrollIndicatorInsets={{ bottom: barInset }}
+        removeClippedSubviews={false}
+        initialNumToRender={15}
+        maxToRenderPerBatch={6}
+        windowSize={9}
+        keyboardShouldPersistTaps="handled"
+        ItemSeparatorComponent={OutsideMessageGap}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 16,
+          paddingTop: 16,
+          paddingBottom: 16 + barInset,
         }}
-        contentContainerClassName="p-4"
-        ItemSeparatorComponent={() => <View className="h-[22px]" />}
         renderItem={({ item }) =>
           item.kind === "notice" ? (
             <Text className="text-center text-label text-fg-subtle">{item.text}</Text>

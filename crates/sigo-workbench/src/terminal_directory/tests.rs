@@ -51,6 +51,14 @@ fn shown_title_strips_leading_prefixed_and_trailing_spinners() {
     assert_eq!(shown_title("[ ! ] Action Required"), "Action Required");
     assert_eq!(shown_title("[ . ] Action Required"), "Action Required");
     assert_eq!(shown_title("[ ! ] Other"), "[ ! ] Other");
+    assert_eq!(
+        shown_title("Antigravity CLI · Test question tool multiple choice"),
+        "Test question tool multiple choice"
+    );
+    assert_eq!(
+        shown_title("⚑ 1 needs you · Antigravity CLI · Fix mobile title"),
+        "Fix mobile title"
+    );
 }
 
 #[test]
@@ -167,5 +175,82 @@ fn a_failed_reconnect_says_what_to_do() {
     assert!(
         connect_failure(&machine("connected", ""), &"old-id".parse().unwrap())
             .is_some_and(|message| message.contains("Another machine"))
+    );
+}
+
+#[test]
+fn project_terminal_prefers_telling_status_title_and_falls_back_to_first_prompt() {
+    let from_status: CoreTerminal = serde_json::from_value(json!({
+        "address": "t1",
+        "title": "Antigravity",
+        "state": "live",
+        "cwd": "/repo",
+        "argv": ["agy"],
+        "labels": { "sigo.prompt": "First prompt" },
+        "status": {
+            "state": "idle",
+            "app": "antigravity",
+            "title": "Summarize sidebar spacing"
+        }
+    }))
+    .unwrap();
+    let projected = project_terminal(&from_status).unwrap();
+    assert_eq!(projected.title, "Summarize sidebar spacing");
+    assert_eq!(projected.program.as_ref().unwrap().key, "antigravity");
+    assert!(projected.program.as_ref().unwrap().agent);
+
+    let unnamed_status: CoreTerminal = serde_json::from_value(json!({
+        "address": "t2",
+        "title": "Antigravity",
+        "state": "live",
+        "cwd": "/repo",
+        "argv": ["agy"],
+        "labels": { "sigo.prompt": "First prompt" },
+        "status": {
+            "state": "idle",
+            "app": "antigravity",
+            "title": "Antigravity"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        project_terminal(&unnamed_status).unwrap().title,
+        "First prompt"
+    );
+
+    let summarized_agy: CoreTerminal = serde_json::from_value(json!({
+        "address": "t3",
+        "title": "⚑ 1 needs you · Antigravity CLI · Remove Antigravity prefix",
+        "state": "live",
+        "cwd": "/repo",
+        "argv": ["agy"],
+        "labels": { "sigo.prompt": "First prompt" },
+        "status": {
+            "state": "blocked",
+            "app": "antigravity"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        project_terminal(&summarized_agy).unwrap().title,
+        "Remove Antigravity prefix"
+    );
+
+    let waiting_unnamed_agy: CoreTerminal = serde_json::from_value(json!({
+        "address": "t4",
+        "title": "⚑ 1 needs you · Antigravity CLI",
+        "state": "live",
+        "cwd": "/repo",
+        "argv": ["agy"],
+        "labels": { "sigo.prompt": "First prompt" },
+        "status": {
+            "state": "blocked",
+            "app": "antigravity"
+        }
+    }))
+    .unwrap();
+    assert_eq!(
+        project_terminal(&waiting_unnamed_agy).unwrap().title,
+        "First prompt"
     );
 }

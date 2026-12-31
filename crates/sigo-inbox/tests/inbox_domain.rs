@@ -269,3 +269,94 @@ fn a_finished_turn_in_a_lent_terminal_is_the_bots_to_read() {
     assert_eq!(working.state, Some(AgentState::Working));
     assert!(!working.loan.unwrap().answering);
 }
+
+#[test]
+fn inbox_strips_antigravity_title_prefixes_and_falls_back_from_unnamed_status_title() {
+    let agy = |address: &str, title: &str, status_title: Option<&str>, prompt: Option<&str>| {
+        let mut status = serde_json::json!({
+            "state": "idle",
+            "app": "antigravity"
+        });
+        if let Some(st) = status_title {
+            status["title"] = serde_json::json!(st);
+        }
+        let labels = match prompt {
+            Some(p) => serde_json::json!({ "sigo.prompt": p }),
+            None => serde_json::json!({}),
+        };
+        serde_json::from_value::<CoreTerminal>(serde_json::json!({
+            "address": address,
+            "name": null,
+            "title": title,
+            "cwd": "/tmp",
+            "state": "live",
+            "screen": "exact",
+            "argv": ["agy"],
+            "cols": 80,
+            "rows": 24,
+            "labels": labels,
+            "keep": false,
+            "reported": true,
+            "status": status,
+            "created_ms": 1000,
+            "status_ms": 2000,
+            "turn": 1,
+            "foreground": {
+                "pid": 1,
+                "name": "agy",
+                "argv": ["agy"],
+                "cwd": "/tmp"
+            }
+        }))
+        .expect("valid CoreTerminal")
+    };
+
+    let projected = project_inbox(
+        &"env-1".parse().unwrap(),
+        &[CoreTerminals {
+            core_id: "core-1".parse().unwrap(),
+            core_name: None,
+            terminals: vec![
+                agy(
+                    "t1",
+                    "Antigravity CLI · Test question tool multiple choice",
+                    None,
+                    Some("First prompt"),
+                ),
+                agy(
+                    "t2",
+                    "⚑ 1 needs you · Antigravity CLI · Fix mobile title",
+                    None,
+                    Some("First prompt"),
+                ),
+                agy(
+                    "t3",
+                    "Antigravity",
+                    Some("Antigravity CLI · Status summary"),
+                    Some("First prompt"),
+                ),
+                agy(
+                    "t4",
+                    "⚑ 1 needs you · Antigravity CLI",
+                    Some("Antigravity"),
+                    Some("First prompt"),
+                ),
+            ],
+            placed: None,
+            machine: None,
+        }],
+    );
+
+    let title_of = |addr: &str| {
+        projected
+            .inbox
+            .entries
+            .iter()
+            .find(|e| e.reference.address.as_str() == addr)
+            .map(|e| e.title.as_str())
+    };
+    assert_eq!(title_of("t1"), Some("Test question tool multiple choice"));
+    assert_eq!(title_of("t2"), Some("Fix mobile title"));
+    assert_eq!(title_of("t3"), Some("Status summary"));
+    assert_eq!(title_of("t4"), Some("First prompt"));
+}

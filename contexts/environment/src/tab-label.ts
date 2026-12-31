@@ -12,12 +12,46 @@ export interface TabLabelTerminal {
   program?: ProjectedTerminalProgram | undefined;
 }
 
+const UNNAMED_SESSION_TITLES = new Set([
+  "claude code",
+  "antigravity",
+  "antigravity cli",
+  "agy",
+  "new conversation",
+]);
+
 /** Strip leading status symbols while preserving leading brackets or quotes (herdr-app agents/tabs mod `clean`). */
 function clean(title: string): string {
   return title
     .replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "")
     .replace(/^\[ [!.] \] /, "")
     .trim();
+}
+
+function looksLikePath(title: string): boolean {
+  return /^[~/]|^[A-Za-z]:\\/.test(title.replace(/^[^\p{L}\p{N}~/]+/u, ""));
+}
+
+/** Whether `live` starts with a shell `user@host` token without rejecting scoped packages (`@sigo/layout`) or handles (`@alice`). */
+function looksLikeUserAtHost(live: string): boolean {
+  const first = live.trimStart().split(/\s+/u, 1)[0] ?? "";
+  const at = first.indexOf("@");
+  if (at <= 0 || at === first.length - 1) return false;
+  const user = first.slice(0, at);
+  const host = first.slice(at + 1);
+  return /^[A-Za-z0-9_.-]+$/.test(user) && /^[A-Za-z0-9_-]/.test(host);
+}
+
+/**
+ * Whether a shown title is only an agent's default name or an inherited shell title.
+ * Matches `crates/herdr-client/src/tab_label.rs:is_unnamed_session`.
+ */
+export function isUnnamedSession(shown: string): boolean {
+  const live = clean(shown);
+  if (live === "" || looksLikePath(shown) || looksLikeUserAtHost(live)) {
+    return true;
+  }
+  return UNNAMED_SESSION_TITLES.has(live.toLowerCase());
 }
 
 /** Lead pane terminal of a tab: the first one reported by an agent, or the first pane if none. */
@@ -52,14 +86,11 @@ export function tabLabel(
   if (lead && program?.agent && (!named || name === program.name)) {
     const title = shownTitle(lead.title);
     const live = clean(title);
-    // clean() strips leading ~ or /: strip only status symbols before checking whether it looks like a path.
-    const path = /^[~/]|^[A-Za-z]:\\/.test(title.replace(/^[^\p{L}\p{N}~/]+/u, ""));
     const telling =
       live !== "" &&
       live !== lead.terminalId &&
       live !== program.name &&
-      !path &&
-      !live.includes("@") &&
+      !isUnnamedSession(title) &&
       live.toLowerCase() !== program.key;
     if (telling) label = live;
   }

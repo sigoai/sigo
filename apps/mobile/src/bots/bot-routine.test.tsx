@@ -280,6 +280,3 @@ it("reads and replies in the original hit without sending a draft after reconnec
   );
   act(() => again.unmount());
 });
-vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
-  (await import("../test/bot-chat.tsx")).flashListMock(),
-);

@@ -39,6 +39,7 @@ import {
   type OperationApprovalState,
 } from "../operation-approval.ts";
 import type { TerminalReference } from "../reference.ts";
+import { shownTitle } from "../tab-label.ts";
 
 export type { ExtendedInboxMarkAction };
 
@@ -187,7 +188,7 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
     createdAt: entry.hasCreatedAt ? entry.createdAt : null,
     group: mapInboxGroupFromProto(entry.group),
     state: mapAgentStateFromProto(entry.state),
-    title: entry.title,
+    title: shownTitle(entry.title),
     agent: entry.agent.length > 0 ? entry.agent : null,
     kind: entry.kind.length > 0 ? entry.kind : null,
     message: entry.hasMessage ? entry.message : null,
@@ -281,13 +282,13 @@ export function decodeProtoInboxSnapshot(snapshot: ProtoInboxSnapshot): Terminal
     fallback: snapshot.hasFallback
       ? snapshot.fallback.map((item) => ({
           reference: mapRefFromProto(item.reference),
-          title: item.title,
+          title: shownTitle(item.title),
         }))
       : null,
     ...(snapshot.handoff && {
       handoff: {
         reference: mapRefFromProto(snapshot.handoff.reference),
-        title: snapshot.handoff.title,
+        title: shownTitle(snapshot.handoff.title),
         leftAt: snapshot.handoff.leftAt,
         expiresAt: snapshot.handoff.expiresAt,
       },

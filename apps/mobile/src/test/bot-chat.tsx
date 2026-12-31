@@ -4,7 +4,7 @@
  */
 import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
 import type { FreshStart } from "@sigo/bots/headless";
-import { act, createElement, useImperativeHandle, type ReactNode, type Ref } from "react";
+import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { vi } from "vitest";
 
 import type { BotConversationRoutes } from "../bots/use-bot-conversation-page.tsx";
@@ -13,6 +13,7 @@ import { noLocalTasks } from "./no-local-tasks.ts";
 
 /** What the native list, the message field and the system's question were told to do. */
 export const native = {
+  scrollToOffset: vi.fn(),
   scrollToEnd: vi.fn(),
   /** Of a row that moves sideways. */
   scrollTo: vi.fn(),
@@ -37,6 +38,49 @@ export function reactNativeMock() {
     ActivityIndicator: "ActivityIndicator",
     Alert: { alert: vi.fn() },
     AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) },
+    FlatList: ({
+      ref,
+      data,
+      inverted,
+      renderItem,
+      keyExtractor,
+      ListHeaderComponent,
+      ListFooterComponent,
+      ItemSeparatorComponent,
+      ...props
+    }: {
+      readonly ref?: Ref<unknown>;
+      readonly data: readonly unknown[] | null | undefined;
+      readonly inverted?: boolean;
+      readonly renderItem: (info: { readonly item: unknown; readonly index: number }) => ReactNode;
+      readonly keyExtractor?: (item: unknown, index: number) => string;
+      readonly ListHeaderComponent?: ReactNode;
+      readonly ListFooterComponent?: ReactNode;
+      readonly ItemSeparatorComponent?: () => ReactNode;
+    }) => {
+      useImperativeHandle(ref, () => ({
+        scrollToOffset: native.scrollToOffset,
+        scrollToEnd: native.scrollToEnd,
+      }));
+      const rows = data ?? [];
+      const ordered = inverted
+        ? rows.map((item, index) => ({ item, index })).toReversed()
+        : rows.map((item, index) => ({ item, index }));
+      return createElement(
+        "FlatList",
+        { ...props, data, inverted },
+        inverted ? ListFooterComponent : ListHeaderComponent,
+        ordered.map(({ item, index }, position) =>
+          createElement(
+            Fragment,
+            { key: keyExtractor ? keyExtractor(item, index) : String(index) },
+            position > 0 && ItemSeparatorComponent ? createElement(ItemSeparatorComponent) : null,
+            renderItem({ item, index }),
+          ),
+        ),
+        inverted ? ListHeaderComponent : ListFooterComponent,
+      );
+    },
     Image: "Image",
     KeyboardAvoidingView: "KeyboardAvoidingView",
     Linking: { openURL: vi.fn(async () => undefined) },
@@ -44,7 +88,10 @@ export function reactNativeMock() {
     Platform: { OS: "ios", Version: 18 },
     Pressable: "Pressable",
     ScrollView: ({ ref, ...props }: { readonly ref?: Ref<unknown> }) => {
-      useImperativeHandle(ref, () => ({ scrollTo: native.scrollTo }));
+      useImperativeHandle(ref, () => ({
+        scrollTo: native.scrollTo,
+        scrollToEnd: native.scrollToEnd,
+      }));
       return createElement("ScrollView", props);
     },
     StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5, create: <T,>(styles: T) => styles },
@@ -55,35 +102,6 @@ export function reactNativeMock() {
     },
     View: "View",
     useWindowDimensions: () => ({ width: 390, height: 844 }),
-  };
-}
-
-/** A list that draws every row. */
-export function flashListMock() {
-  return {
-    FlashList: <Item extends { readonly id: string }>({
-      data,
-      ListHeaderComponent,
-      ListFooterComponent,
-      renderItem,
-      ref,
-      ...props
-    }: {
-      readonly data: readonly Item[];
-      readonly ListHeaderComponent: ReactNode;
-      readonly ListFooterComponent: ReactNode;
-      readonly renderItem: (row: { readonly item: Item }) => ReactNode;
-      readonly ref: Ref<Pick<typeof native, "scrollToEnd">>;
-    }) => {
-      useImperativeHandle(ref, () => native);
-      return createElement(
-        "FlashList",
-        props,
-        ListHeaderComponent,
-        data.map((item) => createElement("Cell", { key: item.id }, renderItem({ item }))),
-        ListFooterComponent,
-      );
-    },
   };
 }
 

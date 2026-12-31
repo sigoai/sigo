@@ -611,6 +611,7 @@ describe("proto-inbox client", () => {
           entries: [
             {
               ...sampleProtoEntry,
+              title: "⚑ 1 needs you · Antigravity CLI · Run probe command",
               agent: "antigravity",
               kind: "permission",
               message: "Run this command?",
@@ -627,7 +628,7 @@ describe("proto-inbox client", () => {
         tail: ["Requesting permission for:", "  touch probe.txt"],
         agent: {
           state: AgentState.NEEDS_YOU,
-          title: "Antigravity",
+          title: "Antigravity CLI · Run probe command",
           hasSince: true,
           since: 2000,
         },
@@ -640,6 +641,7 @@ describe("proto-inbox client", () => {
     try {
       const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
       expect(inbox.entries[0]?.permission).toEqual(permission);
+      expect(inbox.entries[0]?.title).toBe("Run probe command");
 
       const preview = await previewProtoInbox(
         rpc,
@@ -653,6 +655,7 @@ describe("proto-inbox client", () => {
       );
       expect(preview).toMatchObject({
         status: "current",
+        agent: { title: "Run probe command" },
         permission,
       });
     } finally {

@@ -54,7 +54,7 @@ export {
 } from "./environment-stream-contract.ts";
 export { shownTitle } from "./shown-title.ts";
 
-export { tabLabel, type TabLabelTerminal } from "./tab-label.ts";
+export { isUnnamedSession, tabLabel, type TabLabelTerminal } from "./tab-label.ts";
 
 export {
   ENVIRONMENT_HELLO_MAX_BYTES,

@@ -8,6 +8,7 @@ import {
   type TerminalInbox,
 } from "./inbox.ts";
 import { terminalReferenceSchema } from "./reference.ts";
+import { shownTitle } from "./tab-label.ts";
 
 export const OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 export const MAX_INBOX_SNAPSHOT_ENTRIES = 50;
@@ -105,7 +106,7 @@ function sanitizeEntry(entry: InboxEntry): SanitizedInboxEntry {
     createdAt: entry.createdAt,
     group: entry.group,
     state: entry.state,
-    title: truncateCodePoints(entry.title, MAX_INBOX_SNAPSHOT_TITLE_LENGTH),
+    title: truncateCodePoints(shownTitle(entry.title), MAX_INBOX_SNAPSHOT_TITLE_LENGTH),
     agent:
       entry.agent === null
         ? null
@@ -183,7 +184,7 @@ export function hydrateOfflineInboxEntry(entry: SanitizedInboxEntry): InboxEntry
     createdAt: entry.createdAt,
     group: entry.group,
     state: entry.state,
-    title: entry.title,
+    title: shownTitle(entry.title),
     agent: entry.agent,
     kind: entry.kind,
     message: null,

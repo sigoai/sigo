@@ -32,6 +32,7 @@ import {
   type ProjectedMachine,
   type ProjectedTerminal,
 } from "../environment-stream-contract.ts";
+import { shownTitle } from "../shown-title.ts";
 import { EnvironmentHelloRefused } from "./protocol-session.ts";
 
 export class ProtoCoreUnavailableError extends Error {
@@ -159,7 +160,7 @@ function mapProjectedTerminal(terminal: ProtoProjectedTerminal): ProjectedTermin
   return {
     terminalId: terminal.terminalId,
     name: terminal.name ?? null,
-    title: terminal.title,
+    title: shownTitle(terminal.title),
     state: isFinished ? "finished" : "live",
     ...(terminal.cwd !== undefined && { cwd: terminal.cwd }),
     ...(isFinished

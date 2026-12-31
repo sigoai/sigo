@@ -3,8 +3,39 @@ use super::{
     PaneNode, ProjectedCoreDirectoryInfo, ProjectedTerminalInfo, ProjectionState, TabBarSlice,
     TabId, TabItemSlice, TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo,
     TerminalId, agent_state_for_terminal, chosen_name, higher_agent_state,
-    inbox_entry_for_terminal, shown_agent_state, tab_display_title,
+    inbox_entry_for_terminal, is_telling_agent_title, shown_agent_state, tab_display_title,
 };
+
+/// Resolves the live display title for a terminal pane from the VT coalescer, the Host directory
+/// (`status.title` / `sigo.prompt` / session title), and the Inbox entry.
+///
+/// For agent terminals, an empty or unnamed coalesced VT title (such as `"Antigravity"`,
+/// `"Claude Code"`, a path, or `user@host`) must not shadow a telling Host directory or Inbox
+/// title.
+fn live_terminal_title(
+    terminal_id: &TerminalId,
+    program: Option<&TabTerminalProgramInfo>,
+    coalesced: Option<&str>,
+    dir_title: Option<&str>,
+    inbox_title: Option<&str>,
+) -> Option<String> {
+    let telling = |text: Option<&str>| -> Option<String> {
+        let trimmed = text?.trim();
+        if trimmed.is_empty() || trimmed == terminal_id.as_str() {
+            return None;
+        }
+        if let Some(prog) = program.filter(|p| p.agent)
+            && !is_telling_agent_title(trimmed, terminal_id, prog)
+        {
+            return None;
+        }
+        Some(trimmed.to_owned())
+    };
+
+    telling(coalesced)
+        .or_else(|| telling(dir_title))
+        .or_else(|| telling(inbox_title))
+}
 
 /// The active tab, the tabs of the active Space (`space_name` is left to the caller), every pane
 /// in them, and who else watches the active tab.
@@ -124,31 +155,38 @@ fn build_tab_item(
         addresses.push(TabLabelPane::Terminal(terminal_id.clone()));
         let dir_entry = term_lookup.get(terminal_id).copied();
         available |= record.meta.online && dir_entry.is_some();
-        let title = state
-            .coalescer
-            .published(&pane.id)
-            .and_then(|c| c.title.as_deref())
-            .or_else(|| dir_entry.map(|(_, t)| t.title.as_str()))
-            .or(pane.title.as_deref())
-            .unwrap_or_default()
-            .to_owned();
-        terminals.push(TabLabelTerminalInfo {
-            address: terminal_id.clone(),
-            title,
-            program: dir_entry.and_then(|(_, t)| t.program.as_ref()).map(|p| {
-                TabTerminalProgramInfo {
-                    key: p.key.clone(),
-                    name: p.name.clone(),
-                    agent: p.agent,
-                }
-            }),
-        });
         let core_id = dir_entry.map_or(&layout.core_id, |(c, _)| &c.core_id);
-        if let Some(entry) = inbox_entry_for_terminal(&record.inbox_entries, core_id, terminal_id) {
+        let inbox_entry = inbox_entry_for_terminal(&record.inbox_entries, core_id, terminal_id);
+        if let Some(entry) = inbox_entry {
             let shown = shown_agent_state(entry);
             unread |= !entry.mark.read && shown == Some("Done");
             agent_state = higher_agent_state(agent_state, shown);
         }
+        let program =
+            dir_entry
+                .and_then(|(_, t)| t.program.as_ref())
+                .map(|p| TabTerminalProgramInfo {
+                    key: p.key.clone(),
+                    name: p.name.clone(),
+                    agent: p.agent,
+                });
+        let title = live_terminal_title(
+            terminal_id,
+            program.as_ref(),
+            state
+                .coalescer
+                .published(&pane.id)
+                .and_then(|c| c.title.as_deref()),
+            dir_entry.map(|(_, t)| t.title.as_str()),
+            inbox_entry.map(|e| e.title.as_str()),
+        )
+        .or_else(|| pane.title.clone())
+        .unwrap_or_default();
+        terminals.push(TabLabelTerminalInfo {
+            address: terminal_id.clone(),
+            title,
+            program,
+        });
     }
 
     let lead = terminals
@@ -277,17 +315,29 @@ fn build_pane_chrome(
             let program_key = program.map(|p| p.key.clone());
             let program_name = program.map(|p| p.name.clone());
             let is_agent = program.is_some_and(|p| p.agent);
+            let tab_program = program.map(|p| TabTerminalProgramInfo {
+                key: p.key.clone(),
+                name: p.name.clone(),
+                agent: p.agent,
+            });
             // A terminal without a title is titled with its own address, which names nothing.
-            let telling = |text: Option<&str>| {
+            let telling_plain = |text: Option<&str>| {
                 text.map(str::trim)
                     .filter(|t| !t.is_empty() && *t != terminal_id.as_str())
                     .map(str::to_owned)
             };
             let title = chosen_name(pane.title.as_deref(), program)
                 .map(str::to_owned)
-                .or_else(|| telling(coalesced.and_then(|c| c.title.as_deref())))
-                .or_else(|| telling(dir_entry.map(|(_, t)| t.title.as_str())))
-                .or_else(|| telling(dir_entry.and_then(|(_, t)| t.name.as_deref())))
+                .or_else(|| {
+                    live_terminal_title(
+                        terminal_id,
+                        tab_program.as_ref(),
+                        coalesced.and_then(|c| c.title.as_deref()),
+                        dir_entry.map(|(_, t)| t.title.as_str()),
+                        inbox_detail.map(|d| d.title.as_str()),
+                    )
+                })
+                .or_else(|| telling_plain(dir_entry.and_then(|(_, t)| t.name.as_deref())))
                 .or_else(|| program_name.clone())
                 .unwrap_or_else(|| String::from("Terminal"));
 

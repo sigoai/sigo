@@ -91,10 +91,19 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> Option<ProjectedTerminal>
             .get(CHAT_BRIDGE_LABEL)
             .is_some_and(|v| !v.is_empty());
 
+    let status_title = term
+        .status
+        .as_ref()
+        .and_then(|s| s.title.as_deref())
+        .map(herdr_client::tab_label::shown_title)
+        .filter(|title| !herdr_client::tab_label::is_unnamed_session(title));
+    let title = status_title
+        .unwrap_or_else(|| herdr_client::tab_label::session_title(&term.title, &term.labels));
+
     Some(ProjectedTerminal {
         terminal_id: term.address.parse().ok()?,
         name,
-        title: herdr_client::tab_label::session_title(&term.title, &term.labels),
+        title,
         state,
         cwd,
         exit_code: if is_finished { term.exit_code } else { None },

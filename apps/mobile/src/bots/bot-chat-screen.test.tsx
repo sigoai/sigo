@@ -36,9 +36,6 @@ vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
-vi.mock("../ui/infra/flash-list/FlashList.ts", async () =>
-  (await import("../test/bot-chat.tsx")).flashListMock(),
-);
 vi.mock("../ui/patterns/menu/Menu.tsx", () => ({ Menu: "Menu" }));
 vi.mock("../ui/index.ts", async () => ({
   ...(await (await import("../test/bot-chat.tsx")).uiMock()),
@@ -202,7 +199,63 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
-  it("offers the way back to the end once the person scrolled up", () => {
+  it("virtualizes newest-first and offers the way back to the end once the person scrolled up", () => {
+    const earlier: BotConversationItem = {
+      ...history,
+      id: "assistant-t-old",
+      turnId: "t-old",
+      seq: 1,
+      createdAt: 1000,
+    };
+    const { root } = open({ state: { items: [earlier, history] } });
+    const scrollTo = (y: number, contentHeight = 1100, viewport = 300) => ({
+      nativeEvent: {
+        contentOffset: { y },
+        contentSize: { height: contentHeight },
+        layoutMeasurement: { height: viewport },
+      },
+    });
+    const timeline = () => byTestID(root, "bot-chat-timeline");
+    expect(shows(root, "chat-jump")).toBe(false);
+    expect(timeline().props.inverted).toBe(true);
+    expect((timeline().props.data as readonly { id: string }[]).map(({ id }) => id)).toEqual([
+      history.id,
+      earlier.id,
+    ]);
+    expect(timeline().props.maintainVisibleContentPosition).toEqual({
+      minIndexForVisible: 0,
+      autoscrollToTopThreshold: 10,
+    });
+    expect(timeline().props.removeClippedSubviews).toBe(false);
+    expect(timeline().props.windowSize).toBe(9);
+    expect(timeline().props.initialNumToRender).toBe(12);
+
+    // In an inverted list, y = 0 is the visual bottom and scrolling up increases y.
+    act(() => {
+      const list = timeline();
+      list.props.onScrollBeginDrag(scrollTo(0));
+      list.props.onScroll(scrollTo(60));
+    });
+    expect(shows(root, "chat-jump")).toBe(true);
+    expect(timeline().props.maintainVisibleContentPosition).toEqual({
+      minIndexForVisible: 0,
+      autoscrollToTopThreshold: 10,
+    });
+
+    act(() => {
+      // The finger is up: programmatic or layout scroll events must not resume following.
+      const list = timeline();
+      list.props.onScrollEndDrag(scrollTo(60));
+      list.props.onScroll(scrollTo(0));
+    });
+    expect(shows(root, "chat-jump")).toBe(true);
+    act(() => byTestID(root, "chat-jump").props.onPress());
+    expect(native.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    expect(shows(root, "chat-jump")).toBe(false);
+    act(() => root.unmount());
+  });
+
+  it("detaches on a fast upward flick and re-attaches when momentum returns to the bottom", () => {
     const { root } = open({ state: { items: [history] } });
     const scrollTo = (y: number) => ({
       nativeEvent: {
@@ -211,20 +264,27 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
         layoutMeasurement: { height: 300 },
       },
     });
-    expect(shows(root, "chat-jump")).toBe(false);
+    const timeline = () => byTestID(root, "bot-chat-timeline");
+
+    // A fast upward flick can lift before y > 2 and cross the threshold at momentum begin.
     act(() => {
-      const list = byTestID(root, "bot-chat-timeline");
-      list.props.onScrollBeginDrag(scrollTo(800));
-      list.props.onScroll(scrollTo(740));
+      const list = timeline();
+      list.props.onScrollBeginDrag(scrollTo(0));
+      list.props.onScrollEndDrag(scrollTo(1));
+      list.props.onMomentumScrollBegin(scrollTo(80));
     });
+    expect(shows(root, "chat-jump")).toBe(true);
+    expect(native.scrollToOffset).not.toHaveBeenCalled();
+
+    // Scrolling back down to y <= 2 re-attaches to latest and hides the jump button.
     act(() => {
-      // The finger is up: what moves the text now is not the person.
-      const list = byTestID(root, "bot-chat-timeline");
-      list.props.onScrollEndDrag();
-      list.props.onScroll(scrollTo(800));
+      const list = timeline();
+      list.props.onScrollBeginDrag(scrollTo(80));
+      list.props.onScroll(scrollTo(20));
+      list.props.onScrollEndDrag(scrollTo(10));
+      list.props.onMomentumScrollBegin(scrollTo(8));
+      list.props.onMomentumScrollEnd(scrollTo(0));
     });
-    act(() => byTestID(root, "chat-jump").props.onPress());
-    expect(native.scrollToEnd).toHaveBeenCalledWith({ animated: false });
     expect(shows(root, "chat-jump")).toBe(false);
     act(() => root.unmount());
   });

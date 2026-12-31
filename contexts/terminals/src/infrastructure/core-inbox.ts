@@ -195,7 +195,12 @@ async function writeSeen(
 export function inboxEntryTitle(
   terminal: Pick<CoreTerminal, "address" | "name" | "title" | "status">,
 ): string {
-  return terminal.status?.title || terminal.name || shownTitle(terminal.title) || terminal.address;
+  return (
+    (terminal.status?.title ? shownTitle(terminal.status.title) : "") ||
+    terminal.name ||
+    shownTitle(terminal.title) ||
+    terminal.address
+  );
 }
 
 export function inboxFallbackTitle(

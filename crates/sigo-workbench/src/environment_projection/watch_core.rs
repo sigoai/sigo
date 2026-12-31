@@ -516,7 +516,8 @@ impl EnvironmentProjectionHub {
             return None;
         }
 
-        // The event has no labels, so an unnamed session is read again below for its first prompt.
+        // The event has no labels or status, so an unnamed session (or one carrying a
+        // status.title) is read again below so its status title or first prompt stays intact.
         if let CoreEventType::Title(Some(title)) = &event_type
             && let cleaned = crate::terminal_directory::shown_title(title)
             && !herdr_client::tab_label::is_unnamed_session(&cleaned)
@@ -524,37 +525,49 @@ impl EnvironmentProjectionHub {
             let delta = {
                 let mut g = self.inner.state.lock_unpoisoned();
                 let host = g.hosts.get_mut(host_core_id)?;
-                host.terminal_event_seqs.insert(terminal_id.clone(), seq);
-                let list = if is_machine {
-                    host.machine_terminals
-                        .entry(target_core_id.clone())
-                        .or_default()
-                } else {
-                    &mut host.local_terminals
-                };
-                let existing = list
-                    .iter_mut()
-                    .find(|t| t.terminal_id.as_str() == stripped_addr);
-                if let Some(term) = existing {
-                    term.title = cleaned;
-                    let mut proj = term.clone();
-                    proj.shell_completion = None;
-                    g.revision = g.revision.saturating_add(1);
-                    let rev = g.revision;
-                    let delta = EnvironmentDelta {
-                        revision: rev,
-                        generation: g.generation,
-                        core_id: target_core_id.clone(),
-                        upserts: vec![proj],
-                        removes: Vec::new(),
-                        core: None,
-                        remove_core: false,
-                        freshness: DirectoryFreshness::Fresh,
-                    };
-                    g.record_history(rev, EnvironmentEvent::Delta(delta.clone()));
-                    Some(delta)
-                } else {
+                let has_status_title = host
+                    .last_feed_snapshot
+                    .as_ref()
+                    .and_then(|snap| snap.terminals.iter().find(|t| t.address == terminal))
+                    .and_then(|t| t.status.as_ref())
+                    .and_then(|s| s.title.as_deref())
+                    .map(crate::terminal_directory::shown_title)
+                    .is_some_and(|t| !herdr_client::tab_label::is_unnamed_session(&t));
+                if has_status_title {
                     None
+                } else {
+                    host.terminal_event_seqs.insert(terminal_id.clone(), seq);
+                    let list = if is_machine {
+                        host.machine_terminals
+                            .entry(target_core_id.clone())
+                            .or_default()
+                    } else {
+                        &mut host.local_terminals
+                    };
+                    let existing = list
+                        .iter_mut()
+                        .find(|t| t.terminal_id.as_str() == stripped_addr);
+                    if let Some(term) = existing {
+                        term.title = cleaned;
+                        let mut proj = term.clone();
+                        proj.shell_completion = None;
+                        g.revision = g.revision.saturating_add(1);
+                        let rev = g.revision;
+                        let delta = EnvironmentDelta {
+                            revision: rev,
+                            generation: g.generation,
+                            core_id: target_core_id.clone(),
+                            upserts: vec![proj],
+                            removes: Vec::new(),
+                            core: None,
+                            remove_core: false,
+                            freshness: DirectoryFreshness::Fresh,
+                        };
+                        g.record_history(rev, EnvironmentEvent::Delta(delta.clone()));
+                        Some(delta)
+                    } else {
+                        None
+                    }
                 }
             };
             if let Some(delta) = delta {
