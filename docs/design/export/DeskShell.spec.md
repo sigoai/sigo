@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:55dce1ec124ab1c7`
+- Source hash: `sha256:9ee5888f6a7c12d4`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -225,7 +225,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 - **Scrollbar** (theme={{theme}}, height={{region.thumb}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lent}}, size=14)
 - **StateMark** (theme={{theme}}, state={{r.state}})
-- **TabLight** (theme={{theme}}, count={{t.lightDots}})
+- **TabLight** (theme={{theme}}, count={{t.lightDots}}, gap=7)
 - **StateMark** (theme={{theme}}, state={{t.state}})
 - **StateMark** (theme={{theme}}, state={{m.state}})
 - **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, lend={{p.lend}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, row-focus={{p.rowFocus}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})

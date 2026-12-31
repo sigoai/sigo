@@ -27,6 +27,7 @@ import { AgentNotifications } from "./src/notifications/index.ts";
 import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { openSettings, SettingsWindow } from "./src/settings/index.ts";
+import { resolveBarLine } from "./src/shell/index.ts";
 import { createTabKeys, DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 import { dialogOverMain, OutOfFocus } from "./src/ui/index.ts";
 import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
@@ -64,6 +65,10 @@ connectReadyExplainers({ cards: await SigoExplainerReady.snapshot(), shortcuts }
 
 const mainWindowOpen = signal(true);
 const mainWindowFocused = signal(false);
+/** Where the shell stands its top row, which the window controls are part of. */
+const barLine = signal(resolveBarLine(true, true));
+/** Height of the red, yellow and green buttons of macOS. */
+const WINDOW_CONTROL_SIZE = 14;
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
 // Creating the menu bar item takes main-thread time that the first window needs more. NSH shows a
@@ -143,7 +148,11 @@ mount(() => (
         reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot.window().windowTitle}
-      titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
+      titleBar={{
+        style: "hidden",
+        height: 2 * barLine(),
+        controlsOffset: { x: 18, y: barLine() - WINDOW_CONTROL_SIZE / 2 },
+      }}
       defaultSize={{ width: 1280, height: 900 }}
       defaultPosition="center"
       minSize={{ width: 640, height: 420 }}
@@ -166,6 +175,7 @@ mount(() => (
           <OutOfFocus active={() => dialogOverMain() || webSurface().dialog}>
             <DesktopShell
               snapshot={snapshot}
+              onBarLine={(line) => barLine.set(line)}
               windowChrome={windowChrome}
               sidebarChrome={sidebarChrome}
               tabBar={tabBar}

@@ -159,7 +159,7 @@ export function StripTab(props: StripTabProps) {
           testID={`tab-${props.tab().id}`}
           selected={front()}
           accessibilityLabel={label()}
-          class={`w-full h-[26px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${shownMark() && !front() ? "pr-[9px]" : "pr-[28px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
+          class={`w-full h-[30px] pl-2.5 flex-row items-center gap-[7px] rounded-(--radius-row) corner-squircle border-[0.5px] cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${shownMark() && !front() ? "pr-[9px]" : "pr-[28px]"} ${front() ? "bg-surface-pane border-line" : "border-transparent hover:bg-fill-hover"}`}
           onPress={() => {
             const again = nowMs() - pressedAt() < DOUBLE_CLICK_MS;
             pressedAt.set(again ? 0 : nowMs());
@@ -207,7 +207,7 @@ export function StripTab(props: StripTabProps) {
         closable() ? (
           <NshButton
             testID={`tab-close-${props.tab().id}`}
-            class="absolute top-[3px] right-[3px] w-5 h-5 items-center justify-center rounded-(--radius-inner) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
+            class="absolute top-[5px] right-[5px] w-5 h-5 items-center justify-center rounded-(--radius-inner) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
             accessibilityLabel={`Close ${props.tab().title}`}
             tooltip={<Tooltip placement="bottom">{front() ? "Close ⌘W" : "Close"}</Tooltip>}
             onPress={props.onClose}
