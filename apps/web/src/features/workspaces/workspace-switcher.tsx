@@ -1,6 +1,6 @@
 import type { DeletedWorkspace, Workspace, WorkspaceColor } from "@sigo/workspaces/contract";
 import { ChevronDown, Lock } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef } from "react";
 
 import {
   cn,
@@ -49,6 +49,12 @@ export function workspaceTone(color: WorkspaceColor): 1 | 2 | 3 | 4 {
   return TONE[color];
 }
 
+export interface SwitcherMenu {
+  readonly open: boolean;
+  /** Time left to restore a Workspace is measured from here, so render stays pure. */
+  readonly openedAt: number;
+}
+
 export function WorkspaceSwitcher({
   workspaces,
   current,
@@ -57,6 +63,8 @@ export function WorkspaceSwitcher({
   onNewWorkspace,
   onOpenSettings,
   onRestore,
+  menu,
+  onMenuChange,
 }: {
   workspaces: readonly Workspace[];
   current: Workspace | undefined;
@@ -66,13 +74,17 @@ export function WorkspaceSwitcher({
   onNewWorkspace: () => void;
   onOpenSettings: () => void;
   onRestore: (workspaceId: string) => void;
+  /** The view owns it: checking access moves this switcher to another header, where the menu has to stay open. */
+  menu: SwitcherMenu;
+  onMenuChange: (menu: SwitcherMenu) => void;
 }) {
   // `New Workspace…` opens a dialog that takes focus; the menu must not pull focus back to its trigger as it closes.
   const handingOff = useRef(false);
-  // Time left is measured when the menu opens, so render stays pure.
-  const [openedAt, setOpenedAt] = useState(0);
   return (
-    <DropdownMenu onOpenChange={(open) => open && setOpenedAt(Date.now())}>
+    <DropdownMenu
+      open={menu.open}
+      onOpenChange={(open) => onMenuChange({ open, openedAt: open ? Date.now() : menu.openedAt })}
+    >
       <DropdownMenuTrigger
         aria-label={current ? `${current.name}, switch Workspace` : "Workspaces, switch Workspace"}
         data-slot="workspace-switcher"
@@ -129,7 +141,7 @@ export function WorkspaceSwitcher({
         )}
         {deleted.length > 0 && (
           <>
-            <RecentlyDeleted deleted={deleted} now={openedAt} onRestore={onRestore} />
+            <RecentlyDeleted deleted={deleted} now={menu.openedAt} onRestore={onRestore} />
             <DropdownMenuSeparator />
           </>
         )}

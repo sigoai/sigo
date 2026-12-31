@@ -46,6 +46,7 @@ test.beforeAll(async ({ browser }) => {
   owner = await createTestAccount(await site.service.d1(), {
     name: "ada",
     email: DEFAULT_GITHUB_USER.email,
+    github: DEFAULT_GITHUB_USER,
   });
   const account = { site, owner };
   home = await startLinkedEnvironment({
