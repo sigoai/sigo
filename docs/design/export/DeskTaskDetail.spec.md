@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:05d5cd429935d4e3`
+- Source hash: `sha256:d267670caaf8b26f`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -81,9 +81,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | partial | 0 |
 | state=review, platform=desktop, width=narrow | desktop | partial | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | partial | 0 |
 | state=review, platform=web, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
@@ -462,6 +462,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=review-working, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-working__width-wide.light.png` |
 | platform=desktop, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.dark.png` |
 | platform=desktop, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.light.png` |
+| platform=desktop, state=review-newer, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-newer__width-wide.dark.png` |
+| platform=desktop, state=review-newer, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-newer__width-wide.light.png` |
 | platform=desktop, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.dark.png` |
 | platform=desktop, state=review-offline, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.light.png` |
 | platform=desktop, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-teammate__width-wide.dark.png` |
@@ -482,6 +484,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=review-working, width=wide | light | `DeskTaskDetail/platform-web__state-review-working__width-wide.light.png` |
 | platform=web, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.dark.png` |
 | platform=web, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.light.png` |
+| platform=web, state=review-newer, width=wide | dark | `DeskTaskDetail/platform-web__state-review-newer__width-wide.dark.png` |
+| platform=web, state=review-newer, width=wide | light | `DeskTaskDetail/platform-web__state-review-newer__width-wide.light.png` |
 | platform=web, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-web__state-review-offline__width-wide.dark.png` |
 | platform=web, state=review-offline, width=wide | light | `DeskTaskDetail/platform-web__state-review-offline__width-wide.light.png` |
 | platform=web, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-web__state-review-teammate__width-wide.dark.png` |
@@ -984,6 +988,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy command”
 - “What should change in r3?”
 - “Not sent. r3 came in after r2. Look at it first.”
+- “r3 came in after r2.”
+- “Look at the new result before you decide.”
+- “Show r3”
 - “You accepted r2”
 - “It is sent when you are online.”
 - “r2 waits for Leen’s review”

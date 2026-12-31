@@ -1,4 +1,5 @@
 import { createTestQueryClient } from "@sigo/state/testing";
+import { taskDeliveriesCollectionDescriptor } from "@sigo/tasks/client";
 import type { TaskDeliveryRow, TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceRole } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
@@ -89,7 +90,7 @@ async function openTask(
       </WorkspaceTasksSyncProvider>
     </QueryClientProvider>,
   );
-  return { mutate, emitRejection };
+  return { session, mutate, emitRejection };
 }
 
 const card = (name: string | RegExp) => screen.findByRole("region", { name });
@@ -239,4 +240,22 @@ it("gives the command for the next agent, and is quiet while one works", async (
   });
   expect(await screen.findByText(/Keep the word Pay/)).toBeVisible();
   expect(screen.queryByRole("region", { name: "You asked for changes" })).toBeNull();
+});
+
+it("does not let a newer result take the place of the one that is looked at", async () => {
+  const { session, mutate } = await openTask([makeDelivery()]);
+  await card("r1 waits for your review");
+  const newer = makeDelivery({ id: "work-2", revision: 2, summary: "Another way." });
+  act(() =>
+    session
+      .getPartition("t-1")
+      .getCollection(taskDeliveriesCollectionDescriptor)
+      .applyOptimisticUpsert("m-2", newer),
+  );
+  const look = await card("r2 came in after r1.");
+  expect(within(look).queryByRole("button", { name: /^Accept/ })).toBeNull();
+  await userEvent.click(within(look).getByRole("button", { name: /^Show r2/ }));
+  const review = await card("r2 waits for your review");
+  await userEvent.click(within(review).getByRole("button", { name: /^Accept/ }));
+  expect(sent(mutate)).toMatchObject([{ payload: { revision: 2, decision: "accepted" } }]);
 });

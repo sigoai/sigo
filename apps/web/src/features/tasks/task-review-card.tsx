@@ -63,7 +63,16 @@ export function TaskReviewCard({
     currentAccountId,
     roster,
   });
-  useCardFocus(card, step?.kind === "decide", isWriting);
+  const asks = step?.kind === "decide";
+  useCardFocus(card, asks, isWriting);
+  const { read, isNewer, readNewest } = useReadDelivery(delivery, asks);
+  const newer = `${deliveryName(delivery)} came in after ${deliveryName(read)}.`;
+
+  function showNewest() {
+    readNewest();
+    const page = card.current?.closest('[data-slot="task-detail-view"]');
+    page?.querySelector('[data-slot="task-result"]')?.scrollIntoView({ block: "start" });
+  }
 
   function decide(answer: TaskReviewAnswer) {
     if (currentAccountId === null) return;
@@ -85,24 +94,41 @@ export function TaskReviewCard({
     });
   }
 
-  if (step?.kind === "decide" && canMutate && isWriting)
+  if (asks && canMutate && isWriting)
     return (
-      <StepSurface ref={card} title={`What should change in ${deliveryName(delivery)}?`}>
+      <StepSurface ref={card} title={`What should change in ${deliveryName(read)}?`}>
         {(titleId) => (
           <ChangesField
             titleId={titleId}
             value={draft?.text ?? ""}
-            problem={draft?.returned?.problem}
+            problem={isNewer ? `${newer} Look at it first.` : draft?.returned?.problem}
+            sendLabel={isNewer ? `Show ${deliveryName(delivery)}` : "Send"}
             onChange={(text) => commentDrafts.write(target, task.id, text)}
             onCancel={() => setWriting(false)}
-            onSend={(feedback) => decide({ decision: "changes_requested", feedback })}
+            onSend={(feedback) =>
+              isNewer ? showNewest() : decide({ decision: "changes_requested", feedback })
+            }
           />
         )}
       </StepSurface>
     );
 
+  if (asks && canMutate && isNewer)
+    return (
+      <StepSurface
+        ref={card}
+        title={newer}
+        text="Look at the new result before you decide."
+        onShortcut={showNewest}
+      >
+        <StepButton isMain onClick={showNewest}>
+          {`Show ${deliveryName(delivery)}`}
+        </StepButton>
+      </StepSurface>
+    );
+
   // The person may not decide any more, so there is no field that the words could be in.
-  const stranded = step?.kind !== "decide" && draft?.text && (
+  const stranded = !asks && draft?.text && (
     <div className="flex w-full max-w-178 flex-none self-center px-4 pt-2.5 last:pb-4">
       <UnsentTaskComment
         target={target}
@@ -152,6 +178,18 @@ function useWriting(draft: ReturnType<typeof useTaskCommentDraft>) {
     isWriting: state.isWriting,
     setWriting: (isWriting: boolean) => setState((before) => ({ ...before, isWriting })),
   };
+}
+
+/**
+ * The revision that the person has before them. A newer one that comes in while they are asked about it does
+ * not take its place, so that nobody decides about a result that they did not see.
+ */
+function useReadDelivery(newest: TaskDeliveryRow, asks: boolean) {
+  const current = { id: newest.id, revision: newest.revision, asks };
+  const [read, setRead] = useState(current);
+  const isNewer = read.id !== newest.id && read.asks;
+  if (!isNewer && (read.id !== newest.id || read.asks !== asks)) setRead(current);
+  return { read, isNewer, readNewest: () => setRead(current) };
 }
 
 /**

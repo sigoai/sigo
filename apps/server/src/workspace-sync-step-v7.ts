@@ -36,7 +36,8 @@ const actor = { actorId: "ada", actorName: "Ada", via: "Codex" };
 
 /**
  * v8 adds Task relations and Delivery revisions. Clients up to v7 pass over a collection they do not know.
- * They cannot decide about a result, and reading does not settle a review, so they do not see that one waits. A batch of new
+ * They cannot decide about a result, and reading does not settle a review, so they do not see that one waits. One row holds all
+ * that is new on a Task, so until somebody decides they do not see its other news either, except a mention. A batch of new
  * Tasks may name labels since v8, where v7 forbade the field, so a v7 batch is valid as it is.
  */
 export const TASK_WORKFLOW_STEP: SyncContractStep = {

@@ -104,6 +104,7 @@ export function ChangesField({
   titleId,
   value,
   problem,
+  sendLabel,
   onChange,
   onCancel,
   onSend,
@@ -111,6 +112,7 @@ export function ChangesField({
   readonly titleId: string;
   readonly value: string;
   readonly problem: string | undefined;
+  readonly sendLabel: string;
   readonly onChange: (text: string) => void;
   readonly onCancel: () => void;
   readonly onSend: (feedback: string) => void;
@@ -166,7 +168,7 @@ export function ChangesField({
           Cancel
         </StepButton>
         <StepButton isMain disabled={!feedback} onClick={send}>
-          Send
+          {sendLabel}
         </StepButton>
       </div>
     </>

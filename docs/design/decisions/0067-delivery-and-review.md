@@ -72,6 +72,7 @@ Boards: [`TaskResult`](../TaskResult.dc.html), [`DeskTaskDetail`](../DeskTaskDet
 - **Whoever has the Task reviews it.** There is no picker. A teammate sees whom it waits for and can take it with `Review it myself`; when nobody has the Task, the page offers `Assign to me` and `Assign to...`. Guests read.
 - **After `Request changes` the card gives the command for the next agent,** and goes once one has started. The feedback stands above the result until there is a newer one.
 - **What was written is never lost.** It stays on the device until it is sent. When a newer revision came first, it is back in its field with the reason.
+- **A newer result never takes the place of the one that is looked at.** The card says that it came in and has one button, `Show r3`. Only then can it be decided.
 - **In lists a red dot says that a result waits for you.** The title is bold only for what is unread, and reading does not take the dot away. `Updates` says who delivered. The card over the Workspace leads to the page and is not shown on it.
 
 ## Rationale

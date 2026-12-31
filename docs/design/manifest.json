@@ -21122,7 +21122,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
         "platform": "desktop",
         "width": "wide"
       },
@@ -21171,7 +21171,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
         "platform": "web",
         "width": "wide"
       },

@@ -64,7 +64,11 @@ test("tells a person on every device who waits in each Workspace, and nobody els
   expect(said).not.toHaveProperty("mentions");
   const { items, waitingMentions } = said;
   // An installed app that does not know them still reads the rest.
-  const installed = workspaceInboxOutputSchema.omit({ waitingMentions: true, waiting: true });
+  const installed = workspaceInboxOutputSchema.omit({
+    waitingMentions: true,
+    waiting: true,
+    waitingReviews: true,
+  });
   expect(installed.parse(said)).toEqual({ items: [], notifications: [] });
   expect(items).toEqual([]);
   expect(waitingMentions).toMatchObject([
@@ -78,7 +82,7 @@ test("tells a person on every device who waits in each Workspace, and nobody els
     },
     { workspace: { name: "Design Crit" }, subject: { key: "CRIT-1" }, via: "Codex" },
   ]);
-  const empty = { items: [], notifications: [], waiting: [] };
+  const empty = { items: [], notifications: [], waiting: [], waitingReviews: [] };
   for (const other of [bea, cem]) expect(await s.inbox(other.sessionToken)).toEqual(empty);
 
   // Pausing hides both Inbox projections only for the affected Workspace.

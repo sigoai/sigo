@@ -291,24 +291,32 @@ test("the person who has the Task reviews what an agent delivered", async ({ bro
     await agent.deliver("pay", { files }, begun);
 
     await expect(step(page, "r4 waits for your review")).toBeVisible();
+    // Another agent delivers while the person looks at r4.
+    await agent.deliver("pay", { files });
+    await expect(step(page, "r5 came in after r4.")).toBeVisible();
+    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-newer" });
+    await card(page)
+      .getByRole("button", { name: /^Show r5/ })
+      .click();
+    await expect(step(page, "r5 waits for your review")).toBeVisible();
     await page.context().setOffline(true);
     await card(page)
       .getByRole("button", { name: /^Accept/ })
       .click();
-    await expect(step(page, "You accepted r4")).toContainText("It is sent when you are online.");
+    await expect(step(page, "You accepted r5")).toContainText("It is sent when you are online.");
     await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-offline" });
     await page.context().setOffline(false);
     await expect(card(page)).toHaveCount(0, { timeout: 30_000 });
-    await expect(result(page)).toContainText("r4, accepted by you");
+    await expect(result(page)).toContainText("r5, accepted by you");
     await expect
       .poll(() => agent.task("pay"))
       .toMatchObject({
         statusId: "status_accepted",
-        delivery: { revision: 4, state: "accepted" },
+        delivery: { revision: 5, state: "accepted" },
       });
     const activity = page.getByRole("region", { name: "Activity", exact: true });
-    await expect(activity).toContainText("Claude Code delivered r4 on MacBook Pro");
-    await expect(activity).toContainText("Leen accepted r4");
+    await expect(activity).toContainText("Claude Code delivered r5 on MacBook Pro");
+    await expect(activity).toContainText("Leen accepted r5");
     await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-accepted" });
     await captureResult(page, "accepted");
   } finally {
