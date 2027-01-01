@@ -408,3 +408,60 @@ test("finds the pane on each side of the focused one, and none past the edge", (
   expect(layout.paneToward("right")).toBeUndefined();
   expect(layout.paneToward("up")).toBeUndefined();
 });
+
+test("a failure while closing leaves the Space open, so the notice must describe the actual close", async () => {
+  const { layout, computer, tabIds } = open(
+    space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")),
+  );
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["a", "c"]);
+  const notice = layout.store.getState().notice;
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b", "c"]);
+  expect(notice?.text).toBe("Closed 1 tab");
+});
+
+test("a retry of an interrupted undo returns to the original front tab", async () => {
+  const { layout, computer, tabIds } = open(
+    space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")),
+  );
+  layout.showTab({ spaceId: "s", tabId: "b" });
+  await layout.closeSpace("s", NAMES);
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["b"]);
+  const place = await layout.undo();
+  expect(tabIds()).toEqual(["a", "b", "c"]);
+  expect(computer.ended).toEqual([]);
+  expect(place).toEqual({ spaceId: "s", tabId: "b" });
+  expect(layout.store.getState().fronts.s).toBe("b");
+});
+
+test("a partial close beyond the history limit restores all its tabs together", async () => {
+  const tabs = Array.from({ length: 22 }, (_, i) => tab("a" + i, "t" + i));
+  const { layout, computer, tabIds } = open(space("s", ...tabs));
+  layout.showTab({ spaceId: "s", tabId: "a0" });
+  let remaining = 21;
+  const interrupt = () => {
+    if (remaining-- === 0) throw new Error("offline");
+    computer.meanwhile = interrupt;
+  };
+  computer.meanwhile = interrupt;
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["a0"]);
+  expect(layout.store.getState().notice?.text).toBe("Closed 21 tabs");
+  await layout.undo();
+  await vi.runAllTimersAsync();
+  expect(tabIds()).toEqual(tabs.map(({ id }) => id));
+  expect(computer.ended).toEqual([]);
+});

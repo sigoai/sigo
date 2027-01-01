@@ -304,7 +304,8 @@ export class CoreLayout {
           entries.push(closed);
         }
       } finally {
-        if (entries.length) this.#scene.recordClosedSpace(entries, names.space, agents);
+        const stillOpen = this.#layout.value?.spaces.some(({ id }) => id === spaceId) ?? false;
+        this.#history.recordSpace(entries, names.space, agents, stillOpen);
         this.#publish();
       }
     });
@@ -432,7 +433,7 @@ export class CoreLayout {
         if (pane) focused[id] = pane;
       }
     }
-    const { notice } = this.#scene;
+    const { notice } = this.#history;
     // At once: a tab must not leave the layout before another one is in front.
     this.store.setState({ layout: this.#layout, fronts, focused, notice });
     this.#time(notice);
