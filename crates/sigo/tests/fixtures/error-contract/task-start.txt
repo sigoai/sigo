@@ -1,2 +1,2 @@
-remote | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"This terminal is on a Remote machine.","next":"Run sigo task start in an agent terminal on this computer."}} |
+remote | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"This terminal is on a Remote machine.","next":"Run sigo task start in an agent on this computer."}} |
 unlinked | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"This computer needs a linked Account.","next":"Link this computer with sigo computer link."}} |
