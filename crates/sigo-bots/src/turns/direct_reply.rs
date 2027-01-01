@@ -82,6 +82,8 @@ fn step(tool: Option<&str>) -> &'static str {
 
 struct Row {
     status: TurnStatus,
+    /// The state of its wait, when it waits for a model.
+    wait: Option<String>,
     tool: Option<String>,
     text: String,
     card: Option<(DecisionCardId, Option<String>)>,
@@ -91,7 +93,11 @@ impl From<Row> for DirectReply {
     fn from(row: Row) -> Self {
         match row.status {
             TurnStatus::Queued => Self::Working {
-                step: "Waiting to start",
+                step: match row.wait.as_deref() {
+                    Some("blocked") => "Waiting until the model is back",
+                    Some("asks") => "Waiting for you in Sigo",
+                    _ => "Waiting to start",
+                },
             },
             TurnStatus::ParkedDecision => Self::Working {
                 step: "Waiting for you in Sigo",
@@ -114,8 +120,11 @@ impl From<Row> for DirectReply {
                     (TurnStatus::Interrupted, _) | (_, Some("interrupted")) => {
                         FailureCause::Interrupted
                     }
-                    // Without a card, the notice about the model is what tells the owner.
-                    (_, Some("model_access") | None) => FailureCause::ModelUnavailable,
+                    (
+                        _,
+                        Some("model_access" | "limit_reached" | "invalid_key" | "out_of_credit")
+                        | None,
+                    ) => FailureCause::ModelUnavailable,
                     _ => FailureCause::NoAnswer,
                 };
                 Self::Failed(TurnFailure { cause, card })
@@ -147,7 +156,8 @@ impl OwnerMessages {
                                FROM bot_conversation_items i
                               WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
                               ORDER BY i.seq DESC LIMIT 1),
-                            c.id, json_extract(c.payload_json, '$.failureCode')
+                            c.id, json_extract(c.payload_json, '$.failureCode'),
+                            (SELECT state FROM bot_turn_waits w WHERE w.turn_id = t.id)
                          FROM bot_turns t LEFT JOIN bot_decision_cards c
                            ON c.conversation_id = t.conversation_id AND c.kind = 'error'
                           AND json_extract(c.payload_json, '$.turnId') = t.id
@@ -160,8 +170,10 @@ impl OwnerMessages {
                         |row| {
                             let card = sigo_store::row_optional_id(row, 3)?;
                             let code = row.get(4)?;
+                            let wait = row.get(5)?;
                             Ok(Row {
                                 status: TurnStatus::from_str_lossy(&row.get::<_, String>(0)?),
+                                wait,
                                 tool: row.get(1)?,
                                 text: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                                 card: card.map(|card| (card, code)),

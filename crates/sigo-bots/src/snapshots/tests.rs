@@ -1973,6 +1973,39 @@ async fn the_attachments_of_a_side_conversation_move_with_it_and_go_with_it() {
 }
 
 #[tokio::test]
+async fn a_bot_moves_with_a_file_of_a_message_that_was_canceled() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    source
+        .open_side(&bot, "side_week", "turn_week", "Look", "Seen.")
+        .await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "UPDATE bot_conversation_items SET kind = 'canceled_message',
+                     payload_json = json_set(payload_json, '$.kind', 'canceled_message')
+                 WHERE kind = 'user_message';
+                 INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                    media_type, size, sha256, bytes, stored_size, created_at)
+                 SELECT 'att_1', bot_id, conversation_id, id, 0, 'week.log', 'application/octet-stream',
+                    4, printf('%064d', 1), 'kept', 4, 5
+                 FROM bot_conversation_items WHERE kind = 'canceled_message';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["core"]["attachments"].as_array().unwrap().len(), 1);
+    target.import(&bundle, &bot).await.unwrap();
+}
+
+#[tokio::test]
 async fn a_move_keeps_where_notes_came_from_what_can_be_undone_and_what_was_forgotten() {
     use crate::memory::{AtWork, Edit, MemoryError};
     let source = Computer::new(&"env-source".parse().unwrap()).await;

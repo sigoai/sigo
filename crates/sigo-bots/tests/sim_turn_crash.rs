@@ -2457,8 +2457,9 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[path = "sim_turn_crash/side.rs"]
+#[path = "sim_turn_crash/model_waits.rs"]
 mod model_waits;
+#[path = "sim_turn_crash/side.rs"]
 mod side;
 #[path = "sim_turn_crash/waiting.rs"]
 mod waiting;

@@ -149,11 +149,7 @@ async fn ends_that_are_told_together_start_a_turn_once() {
             let (store, bot) = (driver.turn_store.clone(), driver.bot_id.clone());
             tokio::spawn(async move {
                 store.settle_waits(&bot, None, BASE_NOW + 1).await.unwrap();
-                store
-                    .claim_waiting(&bot, BASE_NOW + 1)
-                    .await
-                    .unwrap()
-                    .len()
+                store.claim_waiting(&bot, BASE_NOW + 1).await.unwrap().len()
             })
         });
         let told: Vec<_> = told.collect();
@@ -163,14 +159,10 @@ async fn ends_that_are_told_together_start_a_turn_once() {
         }
         assert_eq!(started, 1, "{turn}");
         let id: TurnId = turn.parse().unwrap();
-        let settled = driver.turn_store.settle_turn_aborted(
-            &driver.bot_id,
-            &id,
-            "",
-            &[],
-            0,
-            BASE_NOW + 2,
-        );
+        let settled =
+            driver
+                .turn_store
+                .settle_turn_aborted(&driver.bot_id, &id, "", &[], 0, BASE_NOW + 2);
         settled.await.unwrap().unwrap();
     }
 }
@@ -237,11 +229,19 @@ async fn a_limit_halfway_keeps_the_text_and_never_runs_a_call_again() {
 #[derive(Debug, Clone, Copy)]
 enum WaitOp {
     /// What holds the Bot back is looked at: a limit, or nothing.
-    Settle { blocked: bool },
+    Settle {
+        blocked: bool,
+    },
     Claim,
-    AskModel { turn: usize },
-    MeetLimit { turn: usize },
-    Answer { turn: usize },
+    AskModel {
+        turn: usize,
+    },
+    MeetLimit {
+        turn: usize,
+    },
+    Answer {
+        turn: usize,
+    },
     Crash,
     HoursPass(i64),
 }

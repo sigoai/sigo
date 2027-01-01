@@ -15,7 +15,8 @@ use common::connector_bot::{CONNECTION, FakeConnectors, READ_TOOL, eventually};
 use common::{FakeActivity, SavedSocket, clock};
 use serde_json::{Value, json};
 use sigo_bots::{
-    BotsServiceState, BotsStore, ChatMessage, ChatTarget, Config, ConnectorsPort, ModelAccessPort,
+    BotsServiceState, BotsStore, ChatMessage, ChatTarget, Config, ConnectorsPort, DirectReply,
+    ModelAccessPort,
 };
 use sigo_model_access::{ModelReadiness, ModelReadinessFix, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::change_waiting_messages_request::{
@@ -792,4 +793,36 @@ async fn a_message_of_a_chat_app_is_refused_and_not_kept() {
     );
     assert_eq!(sent.await.unwrap_err().code, "model_not_ready");
     assert_eq!(talk.waits().await, []);
+}
+
+/// One that was taken, and meets the limit then, waits like any other. The chat app asks for the turn.
+#[tokio::test]
+async fn a_message_of_a_chat_app_that_meets_the_limit_is_answered_there_later() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "fail": "usage limit" }]));
+    let port = talk.state.turns.owner_messages();
+    let bot: BotId = talk.bot.parse().unwrap();
+    let sent = port.send(
+        bot.clone(),
+        "op".parse().unwrap(),
+        ChatMessage::new("Telegram", "Hello"),
+        ChatTarget::Main,
+    );
+    let turn = sent.await.unwrap();
+    let wait = talk
+        .wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert!(!wait.messages[0].can_edit, "it was not written in Sigo");
+    assert_eq!(
+        port.direct_reply(&bot, &turn).await.unwrap(),
+        Some(DirectReply::Working {
+            step: "Waiting until the model is back"
+        })
+    );
+    talk.is_ready().await;
+    eventually("the answer", async || {
+        let reply = port.direct_reply(&bot, &turn).await.unwrap();
+        (reply == Some(DirectReply::Replied("Done.".to_owned()))).then_some(())
+    })
+    .await;
 }

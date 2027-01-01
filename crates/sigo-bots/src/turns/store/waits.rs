@@ -257,12 +257,15 @@ fn write_payload(
     item: &BotConversationItem,
     kind: &str,
     turn: Option<&TurnId>,
+    now: i64,
     change: impl FnOnce(&mut serde_json::Map<String, Value>),
 ) -> Result<(), StoreError> {
     let mut payload: Value =
         serde_json::from_str(&item.payload_json).map_err(std::io::Error::other)?;
     if let Some(fields) = payload.as_object_mut() {
         fields.insert("kind".to_owned(), kind.into());
+        // A client can hold a copy from before, and keeps the later one.
+        fields.insert("changedAt".to_owned(), now.into());
         if let Some(turn) = turn {
             fields.insert("turnId".to_owned(), turn.as_str().into());
         }
@@ -418,7 +421,7 @@ fn cancel_tx(
          WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM bot_turn_messages WHERE turn_id = ?1)",
         params![turn.as_str(), now],
     )?;
-    write_payload(conn, item, CANCELED_MESSAGE, None, |fields| {
+    write_payload(conn, item, CANCELED_MESSAGE, None, now, |fields| {
         fields.insert("canceled".to_owned(), serde_json::json!(wait));
     })?;
     Ok(vec![read_item(conn, conversation, &item.id)?])
@@ -455,7 +458,7 @@ fn take_up_tx(
         &item.id,
         wait.map_or(now, |wait| wait.wanted_at),
     )?;
-    write_payload(conn, item, "user_message", Some(&turn), |fields| {
+    write_payload(conn, item, "user_message", Some(&turn), now, |fields| {
         fields.remove("canceled");
         fields.remove("steered");
     })?;
@@ -548,7 +551,7 @@ fn change_one_tx(
                      taint_source = COALESCE(taint_source, ?3) WHERE id = ?1",
                 params![waiting.turn.as_str(), prompt.tainted, prompt.taint_source],
             )?;
-            write_payload(tx, &stored, "user_message", None, |fields| {
+            write_payload(tx, &stored, "user_message", None, now, |fields| {
                 fields.insert("text".to_owned(), text.as_str().into());
             })?;
             if !text.is_empty() {
