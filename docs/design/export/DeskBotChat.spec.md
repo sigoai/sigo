@@ -113,7 +113,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=closed, state=madeRoutine, width=wide, fresh=none | web | not-started | 0 |
 | platform=desktop, panel=closed / tasksProjects, state=projectAsked, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=sent / messageNotSent, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=thinking / progress / writing / seen / next / stopped / withdrawn / limitBefore / waitSeveral / waitEdit / waitCanceled / offlineBefore / turnWaits / stillWanted, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=thinking / progress, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=writing / seen / next / stopped / withdrawn / limitBefore / waitSeveral / waitEdit / waitCanceled / offlineBefore / turnWaits / stillWanted, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=summaryFailed, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=full, width=wide, fresh=none | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=corrected / forgot, width=wide, fresh=none | desktop | partial | 0 |
@@ -121,7 +122,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=full, width=narrow, fresh=none | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=corrected, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=web, panel=closed, state=sent / messageNotSent, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=closed, state=thinking / progress / writing / seen / next / stopped / withdrawn / limitBefore / waitSeveral / waitEdit / waitCanceled / offlineBefore / turnWaits / stillWanted, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=thinking / progress, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=closed, state=writing / seen / next / stopped / withdrawn / limitBefore / waitSeveral / waitEdit / waitCanceled / offlineBefore / turnWaits / stillWanted, width=wide, fresh=none | web | not-started | 0 |
 | platform=web, panel=closed, state=summaryFailed, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=full, width=wide, fresh=none | web | partial | 1 |
 | platform=web, panel=closed, state=corrected / forgot, width=wide, fresh=none | web | partial | 0 |

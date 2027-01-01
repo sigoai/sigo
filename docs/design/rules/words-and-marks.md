@@ -179,6 +179,10 @@ Before anything waits, one line above the field: `Your Codex plan is used up unt
 | Searches older messages                       | `Looking through your earlier messages`                    |
 | Reads, makes, changes or deletes Routines     | `Looking at its Routines`; `Preparing the Routine`         |
 | Uses a connector; asks for one                | `Reading Linear`, `Writing to Linear`; `Asking for Notion` |
+| Looks for what its connectors can do          | `Looking at your connected services`                       |
+| Uses a service that Sigo cannot name          | `Using a connected service`                                |
+| Reads a file that you sent                    | `Reading the file`                                         |
+| Asks you something; proposes a Bot            | `Preparing a question for you`; `Preparing a new Bot`      |
 | Prepares something to send                    | `Preparing a message`                                      |
 | Waits for a service for more than ten seconds | `Waiting for Linear`                                       |
 

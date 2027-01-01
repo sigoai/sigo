@@ -122,6 +122,20 @@ impl TurnEngine {
         preapproved_call_id: Option<&'a ToolCallId>,
     ) -> BoxFuture<'a, Result<ToolCallFlow, ToolRunError>> {
         Box::pin(async move {
+            let shown = call.clone();
+            let run = self.run_shown_call(bot_id, turn_id, call, preapproved_call_id);
+            self.show_step(bot_id, turn_id, &shown, run).await
+        })
+    }
+
+    fn run_shown_call<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        turn_id: &'a TurnId,
+        call: ModelToolCall,
+        preapproved_call_id: Option<&'a ToolCallId>,
+    ) -> BoxFuture<'a, Result<ToolCallFlow, ToolRunError>> {
+        Box::pin(async move {
             let state = self
                 .conversation_for_turn(bot_id, turn_id)
                 .await

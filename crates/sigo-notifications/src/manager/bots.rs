@@ -15,21 +15,44 @@ use crate::crypto::{
 use crate::ports::BotPushSnapshotPort;
 use crate::store::DeliveryState;
 
+/// How long a device that shows the conversation may take to say that the answer was read.
+const REPLY_WAITS_MS: u64 = 10_000;
+
+fn reply_due(alert: &BotPushAlert) -> u64 {
+    let answered_at = u64::try_from(alert.created_at.0).unwrap_or(0);
+    answered_at.saturating_add(REPLY_WAITS_MS)
+}
+
+/// An answer does not wait for the person, so it does not count.
+fn badge_of<'a>(alerts: impl Iterator<Item = &'a BotPushAlert>) -> u32 {
+    let waiting = alerts.filter(|alert| alert.category != BotPushCategory::Reply);
+    u32::try_from(waiting.count()).unwrap_or(u32::MAX)
+}
+
 impl NotificationsManager {
+    /// When the next answer that nobody has read yet is sent. `since` is when the last pass began: one
+    /// that came due while it ran may have been left out.
+    pub(super) fn next_reply_due(bot_source: &dyn BotPushSnapshotPort, since: u64) -> Option<u64> {
+        let alerts = bot_source.list_alerts().into_iter();
+        alerts
+            .filter(|alert| alert.category == BotPushCategory::Reply && !alert.resolved)
+            .map(|alert| reply_due(&alert))
+            .filter(|due| *due > since)
+            .min()
+    }
+
     pub(super) async fn withdraw_handled_bots(
         &self,
         bot_source: &dyn BotPushSnapshotPort,
         trusted: &HashSet<DeviceId>,
     ) {
-        let active_keys: HashSet<AlertKey> = bot_source
-            .list_alerts()
-            .into_iter()
-            .filter(|a| !a.resolved)
-            .map(|a| a.key)
-            .collect();
+        let mut active_alerts = bot_source.list_alerts();
+        active_alerts.retain(|alert| !alert.resolved);
+        let badge = badge_of(active_alerts.iter());
+        let active_keys: HashSet<AlertKey> =
+            active_alerts.into_iter().map(|alert| alert.key).collect();
         let cutoff = self.now_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let rows = self.inner.store.list_withdrawable_bots(cutoff);
-        let badge = u32::try_from(active_keys.len()).unwrap_or(u32::MAX);
         for row in rows {
             if active_keys.contains(&row.request_key) {
                 continue;
@@ -99,9 +122,15 @@ impl NotificationsManager {
         if active_alerts.is_empty() {
             return false;
         }
-        let badge = u32::try_from(active_alerts.len()).unwrap_or(u32::MAX);
+        let badge = badge_of(active_alerts.iter());
+        let present = !self.inner.inbox.is_away();
         let mut sent_count = 0usize;
         for alert in active_alerts {
+            let now = self.now_ms();
+            let is_reply = alert.category == BotPushCategory::Reply;
+            if is_reply && now < reply_due(&alert) {
+                continue;
+            }
             let options =
                 if alert.category == BotPushCategory::Question && !alert.options.is_empty() {
                     Some(alert.options.into_iter().take(3).collect())
@@ -122,8 +151,14 @@ impl NotificationsManager {
             };
             let target_json = serde_json::to_string(&target).unwrap_or_default();
             let alert_tag = format!("bot:{}", alert.category.as_str());
-            let now = self.now_ms();
             for recipient in &recipients {
+                // Held back, not dropped: when the person leaves their computer, it can still be news.
+                if is_reply
+                    && ((present && recipient.done_only_when_away)
+                        || alert.created_at < recipient.registered_at)
+                {
+                    continue;
+                }
                 let id = DeliveryId::generate();
                 let reserved = self.inner.store.reserve_delivery(
                     &id,
@@ -142,10 +177,10 @@ impl NotificationsManager {
                 let content = fit_push_content(
                     PushContent {
                         delivery_id: id.clone(),
-                        state: if alert.category == BotPushCategory::Error {
-                            PushContentState::Error
-                        } else {
-                            PushContentState::Blocked
+                        state: match alert.category {
+                            BotPushCategory::Error => PushContentState::Error,
+                            BotPushCategory::Reply => PushContentState::Done,
+                            _ => PushContentState::Blocked,
                         },
                         title: alert.title.clone(),
                         message: Some(alert.message.clone()),

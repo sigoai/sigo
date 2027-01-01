@@ -4,7 +4,7 @@ import type { WaitingMessagesView } from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
-import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
+import { BotNowLine } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
 import { BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
 import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
@@ -313,7 +313,7 @@ export const botConversationGalleryEntry: GalleryEntry = {
               ]}
             />
             <BotTimelineGap />
-            <ActivitySummaryBlock id="now" label="Planning the next step" entries={[]} live />
+            <BotNowLine words="Checking the result" since={undefined} />
           </View>
         </GalleryAttachments>
       ),

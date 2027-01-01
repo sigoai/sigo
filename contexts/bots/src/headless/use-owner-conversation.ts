@@ -76,7 +76,7 @@ export function useOwnerConversation(
     online,
     waitsFor,
     newOperationId,
-    reading = true,
+    reading,
     main,
     saved,
     onOpened,
@@ -85,8 +85,11 @@ export function useOwnerConversation(
     /** What keeps a message on this device while the computer is not online. The computer, when left out. */
     readonly waitsFor?: MessageWait | undefined;
     readonly newOperationId: () => string;
-    /** Whether the owner looks at this conversation now. */
-    readonly reading?: boolean;
+    /**
+     * Whether a person looks at this conversation now. An answer that no device marks read becomes a
+     * notification (docs/domain-model.md), so a page that is open and not looked at must say `false`.
+     */
+    readonly reading: boolean;
     /** The Main conversation, from the read of the Bot that its page makes. */
     readonly main?: BotConversationContent | undefined;
     /** What this device keeps of the conversation, for when the computer is away. */

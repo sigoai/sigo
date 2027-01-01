@@ -1,5 +1,5 @@
 import type { BotAttachment, SkippedAttachment } from "./attachments.ts";
-import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
+import { botNow, botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
 import type { BotConversationTranscript } from "./bot-wire-schemas.ts";
 
 export type OutsideMessage =
@@ -73,7 +73,6 @@ export function outsideMessages(
       (item) => item.kind === "assistant_message" && item.turnId === active.turnId,
     )
   ) {
-    const status = active.parts.find((part) => part.kind === "status");
     const reads = active.parts.flatMap((part) =>
       part.kind === "activity" ? activityLines(part.entries) : [],
     );
@@ -87,12 +86,7 @@ export function outsideMessages(
       attachments: [],
       skippedAttachments: [],
       activity: reads,
-      working:
-        status?.status === "tool" && status.toolName
-          ? status.toolName
-          : status?.status === "writing"
-            ? "Writing…"
-            : "Thinking…",
+      working: botNow(active.parts)?.words ?? "Writing",
     });
   }
   return rows;

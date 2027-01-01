@@ -216,7 +216,8 @@ export const botReplyPartSchema: z.ZodReadonly<
         kind: z.ZodLiteral<"status">;
         id: z.ZodString;
         status: z.ZodEnum<{ thinking: "thinking"; writing: "writing"; tool: "tool" }>;
-        toolName: z.ZodOptional<z.ZodString>;
+        step: z.ZodOptional<z.ZodString>;
+        since: z.ZodOptional<z.ZodNumber>;
       }>,
     ],
     "kind"
@@ -237,12 +238,37 @@ export const botReplyPartSchema: z.ZodReadonly<
       kind: z.literal("status"),
       id: botReplyPartIdSchema,
       status: z.enum(["thinking", "writing", "tool"]),
-      toolName: z.string().min(1).max(128).optional(),
+      /** What the Bot does now, in the words of the computer. Only with `tool`. */
+      step: z.string().min(1).max(200).optional(),
+      /** Since when it does this, on the clock of the computer. */
+      since: z.number().int().optional(),
     }),
   ])
   .readonly();
 
 export type BotReplyPart = z.infer<typeof botReplyPartSchema>;
+
+export interface BotNow {
+  readonly words: string;
+  readonly since: number | undefined;
+}
+
+/** What the line about now says. Nothing while an answer is written, because its text stands there. */
+export function botNow(parts: readonly BotReplyPart[]): BotNow | undefined {
+  const status = parts.find((part) => part.kind === "status");
+  if (!status || status.status === "writing") return;
+  return { words: status.step ?? "Thinking", since: status.since };
+}
+
+/** The time beside the line about now, such as `8s` or `1m 20s`. None before the fifth second. */
+export function botStepTime(ms: number): string | undefined {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 5) return;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes === 0) return `${seconds}s`;
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
 
 export function botReplyText(parts: readonly BotReplyPart[]): string {
   return parts.flatMap((part) => (part.kind === "text" ? [part.text] : [])).join("\n");

@@ -84,7 +84,7 @@ pub(crate) struct BrainToolSpec {
 pub(crate) enum ProviderStreamEvent {
     Thinking,
     TextDelta(String),
-    ToolStarted { name: String },
+    ToolStarted,
     ToolFinished,
 }
 

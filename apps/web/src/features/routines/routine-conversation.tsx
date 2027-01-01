@@ -19,6 +19,7 @@ import { useRef, useState } from "react";
 
 import { MessageComposer, toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import { usePersonLooks } from "../../ui/lib/person-looks.ts";
 import { BotAskCard } from "../bots/bot-ask-card.tsx";
 import { BotSkillActions } from "../bots/bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading } from "../bots/bot-chat-gate.tsx";
@@ -77,7 +78,7 @@ export function RoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, waitsFor, newOperationId },
+    { online, waitsFor, newOperationId, reading: usePersonLooks() },
   );
   const input = useRef<HTMLTextAreaElement>(null);
   const waiting = useWaitingMessages(outgoing.waiting, {

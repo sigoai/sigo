@@ -34,6 +34,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import { usePersonLooks } from "../../ui/lib/person-looks.ts";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import { AttachmentRow } from "./bot-message-attachments.tsx";
@@ -98,6 +99,7 @@ export function LocalTaskView({
   const said = useTaskConversation(target, bot.id, conversation, task, {
     online: !offline,
     newOperationId,
+    reading: usePersonLooks(),
   });
   const page = localTaskPage(
     task,

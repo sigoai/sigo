@@ -92,6 +92,10 @@ pub enum BotPushCategory {
     Error,
     Question,
     Pairing,
+    /// An answer that nobody has looked at. A phone knows it as a delivery: released ones refuse a
+    /// category that they do not know, and it is opened in the same way.
+    #[serde(rename(serialize = "delivery"))]
+    Reply,
 }
 
 impl BotPushCategory {
@@ -102,6 +106,7 @@ impl BotPushCategory {
             Self::Error => "error",
             Self::Question => "question",
             Self::Pairing => "pairing",
+            Self::Reply => "reply",
         }
     }
 }
@@ -504,9 +509,10 @@ pub(crate) fn build_push_message(
     } else if let Some(cat) = bot_category {
         match cat {
             BotPushCategory::Guardrail | BotPushCategory::Question => ("time-sensitive", "high"),
-            BotPushCategory::Delivery | BotPushCategory::Error | BotPushCategory::Pairing => {
-                ("active", "high")
-            }
+            BotPushCategory::Delivery
+            | BotPushCategory::Error
+            | BotPushCategory::Pairing
+            | BotPushCategory::Reply => ("active", "high"),
         }
     } else {
         match content.state {

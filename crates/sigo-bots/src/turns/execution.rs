@@ -543,71 +543,7 @@ impl TurnEngine {
         reply: TurnReply,
         routine_turn: bool,
     ) -> Vec<BrainToolSpec> {
-        let mut specs = self.conversation_tools(kind);
-        if matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
-            specs.push(super::questions::tool());
-        }
-        if kind == ConversationKind::MAIN {
-            specs.push(super::new_bot::tool());
-        }
-        if kind.owner_talks() {
-            specs.push(BrainToolSpec {
-                name: "routine_read_reports".to_owned(),
-                description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
-                parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
-            });
-            specs.push(read_tool());
-        }
-        if routine_turn && kind.is_routine() {
-            specs.push(BrainToolSpec {
-                name: "routine_nothing_to_report".to_owned(),
-                description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
-                parameters: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
-            });
-        }
-        // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
-        // once. What runs is decided at the call.
-        if reply != TurnReply::Always && !kind.owner_talks() {
-            specs.push(super::reply::tool());
-        }
-        specs
-    }
-
-    fn conversation_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
-        if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
-            // What came with its own messages tells the group nothing new.
-            return vec![attachment_text::tool(), super::proposals::tool()];
-        }
-        let mut specs = builtin_tool_specs();
-        if kind.is_routine() {
-            specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
-        }
-        if kind == ConversationKind::TASK {
-            // What an agent wrote changes nothing that other conversations read.
-            specs.retain(|spec| {
-                !matches!(spec.name.as_str(), UPDATE_MEMORY | "save_skill")
-                    && !spec.name.starts_with("propose_routine_")
-            });
-        }
-        if self.ports.connectors.is_some() {
-            specs.extend(connector_tool_specs());
-        }
-        if kind.read_or_propose() {
-            specs.retain(|spec| {
-                matches!(
-                    spec.name.as_str(),
-                    READ_ATTACHMENT
-                        | "bot_read_tasks"
-                        | "bot_read_result"
-                        | "list_routines"
-                        | "read_skill"
-                        | SEARCH_TOOLS
-                        | CALL_TOOL
-                )
-            });
-            specs.push(super::proposals::tool());
-        }
-        specs
+        offered_tools(kind, reply, routine_turn, self.ports.connectors.is_some())
     }
 
     /// What the model reads before the conversation, with the compaction checkpoint in it: its epoch
@@ -855,6 +791,80 @@ impl TurnEngine {
 
         Ok((system_prompt, messages, epoch))
     }
+}
+
+/// Every tool that a turn can get. The name of a conversation has its own.
+pub(super) fn offered_tools(
+    kind: ConversationKind,
+    reply: TurnReply,
+    routine_turn: bool,
+    connectors: bool,
+) -> Vec<BrainToolSpec> {
+    let mut specs = conversation_tools(kind, connectors);
+    if matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
+        specs.push(super::questions::tool());
+    }
+    if kind == ConversationKind::MAIN {
+        specs.push(super::new_bot::tool());
+    }
+    if kind.owner_talks() {
+        specs.push(BrainToolSpec {
+            name: "routine_read_reports".to_owned(),
+            description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
+            parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
+        });
+        specs.push(read_tool());
+    }
+    if routine_turn && kind.is_routine() {
+        specs.push(BrainToolSpec {
+            name: "routine_nothing_to_report".to_owned(),
+            description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
+            parameters: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
+        });
+    }
+    // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
+    // once. What runs is decided at the call.
+    if reply != TurnReply::Always && !kind.owner_talks() {
+        specs.push(super::reply::tool());
+    }
+    specs
+}
+
+fn conversation_tools(kind: ConversationKind, connectors: bool) -> Vec<BrainToolSpec> {
+    if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
+        // What came with its own messages tells the group nothing new.
+        return vec![attachment_text::tool(), super::proposals::tool()];
+    }
+    let mut specs = builtin_tool_specs();
+    if kind.is_routine() {
+        specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
+    }
+    if kind == ConversationKind::TASK {
+        // What an agent wrote changes nothing that other conversations read.
+        specs.retain(|spec| {
+            !matches!(spec.name.as_str(), UPDATE_MEMORY | "save_skill")
+                && !spec.name.starts_with("propose_routine_")
+        });
+    }
+    if connectors {
+        specs.extend(connector_tool_specs());
+    }
+    if kind.read_or_propose() {
+        specs.retain(|spec| {
+            matches!(
+                spec.name.as_str(),
+                READ_ATTACHMENT
+                    | "bot_read_tasks"
+                    | "bot_read_result"
+                    | "list_routines"
+                    | "read_skill"
+                    | SEARCH_TOOLS
+                    | CALL_TOOL
+            )
+        });
+        specs.push(super::proposals::tool());
+    }
+    specs
 }
 
 fn bridge_error(text: String) -> McpToolCallResult {

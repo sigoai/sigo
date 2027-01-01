@@ -99,7 +99,9 @@ pub use turn_machine::{
 pub use turns::adapters::kept::KeepCliProcesses;
 pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
-pub use turns::store::{DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore};
+pub use turns::store::{
+    DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore, UnreadReply,
+};
 pub use turns::{
     ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, DirectReply, FailureCause,
     FinishedTurn, MessageSource, OutsideError, OutsideMessage, OutsideReply, Overheard,

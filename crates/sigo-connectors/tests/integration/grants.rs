@@ -326,6 +326,37 @@ async fn an_added_server_is_on_or_off() {
     assert_eq!(fixture.grants(&id).await, levels(&[(BOT, "write")]));
 }
 
+/// A person reads it while a Bot calls the tool, so an effect that nobody knows yet is left open.
+#[tokio::test]
+async fn a_call_names_its_service_and_whether_it_only_reads() {
+    use sigo_connectors::{CalledService, ConversationKind, ToolSearch};
+    let service = FakeService::start(vec![
+        FakeTool::read("list_issues", "SIGO-1"),
+        FakeTool::write("save_issue", "saved"),
+    ])
+    .await;
+    let fixture = Fixture::new(catalog_at(&[("linear", &service)])).await;
+    let id = sign_in(&fixture, BOT).await.parse().unwrap();
+    let search = ToolSearch {
+        conversation: ConversationKind::Owner,
+        bot_id: BOT.parse().unwrap(),
+        query: "issue".to_owned(),
+        connection_id: None,
+    };
+    fixture.state.search_tools(search).await.unwrap();
+    for (tool, reads) in [
+        ("list_issues", Some(true)),
+        ("save_issue", Some(false)),
+        ("new_tool", None),
+    ] {
+        let name = "Linear".to_owned();
+        let called = fixture.state.called_service(&id, tool).await;
+        assert_eq!(called, Some(CalledService { name, reads }), "{tool}");
+    }
+    let gone = "conn_gone".parse().unwrap();
+    assert_eq!(fixture.state.called_service(&gone, "x").await, None);
+}
+
 #[tokio::test]
 async fn outside_reads_discover_and_run_only_granted_reads() {
     use sigo_connectors::{ConnectorToolInput, ConnectorToolResult, ConversationKind, ToolSearch};

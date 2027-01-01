@@ -47,12 +47,13 @@ impl NotificationsManager {
                     break;
                 }
 
+                let began = mgr.now_ms();
                 let more = mgr.pass().await;
                 if more && !shutdown.is_cancelled() {
                     continue;
                 }
 
-                let next_wake = mgr.next_wake_ms();
+                let next_wake = mgr.next_wake_ms(began);
                 match next_wake {
                     Some(at_ms) => {
                         let wait_ms = at_ms.saturating_sub(mgr.now_ms()).max(RECEIPT_MIN_WAIT_MS);
@@ -105,19 +106,16 @@ impl NotificationsManager {
         }
     }
 
-    fn next_wake_ms(&self) -> Option<u64> {
+    fn next_wake_ms(&self, last_pass: u64) -> Option<u64> {
         if !self.inner.store.db_exists() {
             return None;
         }
         let cutoff = self.now_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let receipt = self.inner.store.earliest_receipt_due(cutoff);
         let live_activity = self.inner.transport.next_live_activity_wake_ms();
-        match (receipt, live_activity) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) => Some(a),
-            (None, Some(b)) => Some(b),
-            (None, None) => None,
-        }
+        let bot_source = self.inner.config.bot_push.as_ref().map(|feed| &feed.source);
+        let reply = bot_source.and_then(|source| Self::next_reply_due(source.as_ref(), last_pass));
+        [receipt, live_activity, reply].into_iter().flatten().min()
     }
 
     async fn pass(&self) -> bool {

@@ -23,7 +23,7 @@ pub(super) const NAME_CONVERSATION: &str = "bot_name_conversation";
 const ANSWER_NEXT: &str = "The owner has seen no answer yet: write the whole answer now, with every \
     source and link that belongs to it.";
 
-fn name_tool() -> BrainToolSpec {
+pub(super) fn name_tool() -> BrainToolSpec {
     BrainToolSpec {
         name: NAME_CONVERSATION.to_owned(),
         description: format!(

@@ -18,6 +18,7 @@ mod task_conversations;
 mod tools;
 mod turns;
 mod types;
+mod unread_replies;
 
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
@@ -34,6 +35,7 @@ pub(crate) use task_conversations::{
 pub(super) use turns::insert_quiet_turn_tx;
 pub(crate) use turns::{UnansweredMessage, context_tainted_conn, wake_turn};
 pub use types::*;
+pub use unread_replies::UnreadReply;
 
 use crate::records::{BotConversationItem, BotSummary};
 use serde_json::Value;
