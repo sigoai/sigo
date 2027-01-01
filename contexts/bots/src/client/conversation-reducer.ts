@@ -7,6 +7,7 @@ import type {
   BotStreamEvent,
   BotSummary,
   GetBotResponse,
+  WaitingMessages,
 } from "../contract.ts";
 import {
   upsertBotConversation,
@@ -17,6 +18,15 @@ import {
 export interface BotConversationContent {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** What waits for a model or for the owner. Absent while this client does not know. */
+  readonly waits?: readonly WaitingMessages[] | undefined;
+}
+
+/** Whether `next` is a later copy of an item: its owner changed it, or took it back, in between. */
+export function isNewerItem(next: BotConversationItem, known: BotConversationItem): boolean {
+  const changed = (item: BotConversationItem) =>
+    ("changedAt" in item ? item.changedAt : undefined) ?? 0;
+  return changed(next) > changed(known);
 }
 
 interface BotState {
@@ -91,7 +101,7 @@ export function withoutBotConversation(
   };
 }
 
-/** Adds items to their own conversation. An item that the conversation already has stays as it is. */
+/** Adds items to their own conversation. One that is there already gives way only to a later copy. */
 export function addBotConversationItems(
   state: BotConversationsState,
   conversationId: string,
@@ -101,12 +111,18 @@ export function addBotConversationItems(
   const added = items.filter(
     (item) =>
       item.conversationId === conversationId &&
-      !current.items.some((existing) => existing.seq === item.seq || existing.id === item.id),
+      !current.items.some(
+        (existing) =>
+          (existing.seq === item.seq || existing.id === item.id) && !isNewerItem(item, existing),
+      ),
   );
   if (!added.length) return state;
   return withContent(state, conversationId, {
     ...current,
-    items: [...current.items, ...added].sort((a, b) => a.seq - b.seq),
+    items: [
+      ...current.items.filter(({ id }) => !added.some((item) => item.id === id)),
+      ...added,
+    ].sort((a, b) => a.seq - b.seq),
   });
 }
 
@@ -165,8 +181,8 @@ export function applyBotConversationEvent(
     case "snapshot": {
       const snapshot = event.conversation;
       if (snapshot && snapshot.bot.id === botId) {
-        // Items are never changed or removed, so those already here stay. A read brings the ones
-        // that this client missed. The turns that run are exactly the ones the snapshot names.
+        // Items are never removed, so those already here stay. A read brings the ones that this client
+        // missed, the later copies, and what waits. The turns that run are exactly the ones the snapshot names.
         // A conversation that left the list was deleted while this client was away.
         const listed = new Set(snapshot.conversations.map(({ id }) => id));
         const deleted = new Set(
@@ -223,6 +239,13 @@ export function applyBotConversationEvent(
         ...state,
         conversationList: upsertBotConversation(state.conversationList, event.conversation),
       };
+    }
+    case "message_waits_updated": {
+      if (event.botId !== botId) return state;
+      return withContent(state, event.conversationId, {
+        ...botConversationContent(state, event.conversationId),
+        waits: event.waits,
+      });
     }
     case "conversation_deleted": {
       if (event.botId !== botId) return state;

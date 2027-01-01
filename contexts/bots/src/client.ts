@@ -4,6 +4,10 @@ export {
   deleteBotConversation,
   renameBotConversation,
 } from "./client/bot-conversation-changes-rpc.ts";
+export {
+  changeWaitingMessages,
+  type ChangedWaitingMessages,
+} from "./client/waiting-messages-rpc.ts";
 export { listBotInbox, updateBotPolicy } from "./client/bot-inbox-rpc.ts";
 export {
   acceptDelivery,

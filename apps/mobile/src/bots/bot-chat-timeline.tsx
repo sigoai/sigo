@@ -264,6 +264,8 @@ export function BotChatTimeline({
         />
       ) : null;
     }
+    // `Canceled` and its `Undo` come with the line of a message that waits (SIGO-1583).
+    if (item.kind === "canceled_message") return null;
     if (item.code === "stopped")
       return (
         <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">

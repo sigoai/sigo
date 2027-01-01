@@ -40,6 +40,20 @@ export type BotConversationItem =
       readonly steered?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
+      /** When the owner last changed it while it waited. The newer one of two copies counts. */
+      readonly changedAt?: number | undefined;
+      readonly createdAt: number;
+    }
+  | {
+      /** A message that the owner took back while it waited. No model reads it, and it can come back. */
+      readonly kind: "canceled_message";
+      readonly id: string;
+      readonly botId: string;
+      readonly conversationId: string;
+      readonly seq: number;
+      readonly operationId?: string | undefined;
+      readonly text: string;
+      readonly changedAt?: number | undefined;
       readonly createdAt: number;
     }
   | {
@@ -120,6 +134,18 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       steered: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),
+      changedAt: z.number().int().optional(),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("canceled_message"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      conversationId: conversationIdSchema,
+      seq: z.number().int().positive(),
+      operationId: z.string().min(1).max(128).optional(),
+      text: z.string(),
+      changedAt: z.number().int().optional(),
       createdAt: z.number().int(),
     }),
     z.object({
