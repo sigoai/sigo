@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, watch};
 use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
 use crate::cli_sessions::SessionsOfTurn;
 
+use super::adapters::codex_server::CodexServers;
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
@@ -223,6 +224,7 @@ pub(crate) struct ProviderInvokeRequest {
     pub state_dir: PathBuf,
     /// `None` when the CLI must keep no session.
     pub sessions: Option<SessionsOfTurn>,
+    pub codex: Arc<CodexServers>,
 }
 
 impl ProviderInvokeRequest {

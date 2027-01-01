@@ -6,6 +6,7 @@ use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod codex_server;
 pub(crate) mod kept;
 pub(crate) mod launch;
 pub(crate) mod mcp_bridge;
@@ -15,6 +16,7 @@ pub(crate) mod session;
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::process::ExitStatus;
+use std::sync::Arc;
 
 use serde_json::Value;
 #[cfg(unix)]
@@ -26,11 +28,11 @@ use self::claude::{
     ClaudeStreamDecoder, MAX_CLAUDE_EVENT_BYTES, build_claude_args, denied_at_start, denied_calls,
     extract_claude_assistant_text,
 };
-use self::codex::build_codex_args;
+use self::codex_server::CodexServers;
 use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use self::prompt::Prompt;
 use self::session::{CliSession, Launch, SessionEvent};
-use crate::cli_sessions::UsedSessions;
+use crate::cli_sessions::{SessionsOfTurn, UsedSessions};
 use crate::turns::provider::{
     ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
 };
@@ -157,15 +159,7 @@ fn build_cli_args(
             effort,
             resume.is_some(),
             resume,
-            mcp_bridge.map(|bridge| bridge.config_path.as_path()),
-        ),
-        "codex-app-server" => build_codex_args(
-            model_id,
-            effort,
-            resume.is_some(),
-            resume,
-            mcp_bridge.map(|bridge| bridge.url.as_str()),
-            prompt,
+            mcp_bridge.and_then(|bridge| bridge.config_path.as_deref()),
         ),
         _ => build_antigravity_args(model_id, effort, resume.is_some(), resume, &prompt.text()),
     }
@@ -301,6 +295,8 @@ struct CliOutput {
     saw_claude_partial: bool,
     terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
     terminal_done: bool,
+    /// What Codex wrote of a message that is not complete.
+    unfinished: String,
     /// What nobody has read yet.
     events: VecDeque<ProviderStreamEvent>,
     claude: ClaudeStreamDecoder,
@@ -412,7 +408,7 @@ impl CliOutput {
             self.refuse_denied(&denied);
             return denied.is_empty();
         }
-        if matches!(ev_type, "system" | "thread.started" | "turn.started") {
+        if ev_type == "system" {
             return true;
         }
         if is_claude
@@ -473,26 +469,6 @@ impl CliOutput {
                     self.say(&text);
                 }
             }
-            "item.started" => {
-                if let Some(item) = obj.get("item")
-                    && item.get("type").and_then(Value::as_str) == Some("reasoning")
-                {
-                    self.happened(ProviderStreamEvent::Thinking);
-                }
-            }
-            "item.completed" => {
-                if let Some(item) = obj.get("item") {
-                    let item_type = item.get("type").and_then(Value::as_str).unwrap_or("");
-                    if item_type == "agent_message"
-                        && let Some(text) = item.get("text").and_then(Value::as_str)
-                    {
-                        self.saw_first_content_event = true;
-                        self.say(text);
-                    } else if item_type == "reasoning" {
-                        self.happened(ProviderStreamEvent::Thinking);
-                    }
-                }
-            }
             "tool_call" => {
                 if let Some((call_id, name)) = native_tool_ids(obj) {
                     self.saw_first_content_event = true;
@@ -507,27 +483,6 @@ impl CliOutput {
                         arguments,
                     });
                 }
-            }
-            "turn.completed" => {
-                if let Some(usage) = parse_usage_object(obj.get("usage")) {
-                    self.captured_usage = Some(usage);
-                }
-                self.saw_first_content_event = true;
-                self.terminal_done = true;
-            }
-            "turn.failed" => {
-                let msg = obj
-                    .get("error")
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Codex turn failed")
-                    .to_owned();
-                let (code, quota) = classify_error_code(&msg);
-                let resets_at = obj
-                    .get("error")
-                    .and_then(parse_resets_at)
-                    .or_else(|| parse_resets_at(obj));
-                self.terminal_error = Some((code, msg, quota, resets_at));
             }
             "result" => {
                 let denied = denied_calls(obj);
@@ -600,7 +555,6 @@ fn denied_message(denied: &[String]) -> String {
 
 fn keep_no_session(adapter: &str, args: &mut Vec<String>) -> std::io::Result<()> {
     match adapter {
-        "codex-app-server" => args.insert(1, "--ephemeral".to_owned()),
         "claude-agent-sdk" => args.push("--no-session-persistence".to_owned()),
         _ => {
             return Err(std::io::Error::other(
@@ -626,13 +580,14 @@ pub(crate) async fn invoke_coding_plan_cli(
         _ = cancel_rx.wait_for(|&v| v) => {
             return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
         }
-        prompt = Prompt::of(req) => prompt,
+        prompt = Prompt::of(req, adapter != "codex-app-server") => prompt,
     };
     let launch = Launch {
         adapter: adapter.to_owned(),
         executable_path: executable_path.to_owned(),
         model_id: model_id.clone(),
         effort: effort.map(ToOwned::to_owned),
+        system_prompt: req.system_prompt.clone(),
         tools: req.tools.clone(),
         persists: req.sessions.is_some(),
         state_dir: req.state_dir.clone(),
@@ -642,9 +597,21 @@ pub(crate) async fn invoke_coding_plan_cli(
         .as_ref()
         .filter(|id| req.mode_delta && !id.as_str().is_empty());
     let (mut sessions, kept) = UsedSessions::begin(req.sessions.as_ref(), &launch, resume).await;
-    let mut session = kept.unwrap_or_else(|| CliSession::new(launch));
-    let started = session.start_turn(resume, &prompt, req.mcp_executor.clone());
-    if let Err(err) = started.await {
+    let opens_thread = launch.is_codex() && kept.is_none();
+    let mut session = kept.unwrap_or_else(|| CliSession::new(launch, &req.codex));
+    let started = tokio::select! {
+        // Codex can take long to open a thread. What is half open is closed with the session.
+        _ = cancel_rx.wait_for(|&v| v), if opens_thread => None,
+        started = session.start_turn(resume, &prompt, req.mcp_executor.clone()) => Some(started),
+    };
+    let Some(started) = started else {
+        session.close().await;
+        return ProviderStepOutcome::Aborted {
+            partial_text: String::new(),
+            cli_session_id: None,
+        };
+    };
+    if let Err(err) = started {
         sessions.end(session).await;
         let (agent_name, agent_label) = agent_names(adapter, executable_path);
         return ProviderStepOutcome::Failed(ProviderFailure {
@@ -680,6 +647,27 @@ pub(crate) async fn invoke_coding_plan_cli(
     };
     sessions.end(session).await;
     outcome
+}
+
+/// Opens the thread that the next turn of a conversation with Codex needs, unless it is there. No
+/// model is asked. The turn does without it when this fails, and then says why it cannot run.
+pub(crate) async fn prepare_codex(
+    launch: Launch,
+    resume: Option<&CliSessionId>,
+    sessions: &SessionsOfTurn,
+    servers: &Arc<CodexServers>,
+) {
+    let (used, kept) = UsedSessions::begin(Some(sessions), &launch, resume).await;
+    let session = if let Some(kept) = kept {
+        kept
+    } else {
+        let mut session = CliSession::new(launch, servers);
+        if let Err(error) = session.prepare(resume).await {
+            tracing::debug!(%error, "Codex is not ready before the next message");
+        }
+        session
+    };
+    used.end(session).await;
 }
 
 fn agent_names(adapter: &str, executable_path: &str) -> (String, String) {
@@ -823,7 +811,6 @@ fn unexpected_tool(adapter: &str, event: &Value, allowed: &HashSet<&str>) -> boo
         return !native_tool_ids(event).is_some_and(|(_, name)| allowed.contains(name));
     }
     match adapter {
-        "codex-app-server" => codex::unexpected_tool(event, allowed),
         "claude-agent-sdk" => claude::unexpected_tool(event, allowed),
         _ => antigravity::unexpected_tool(event),
     }
@@ -835,20 +822,15 @@ fn native_tool_ids(value: &Value) -> Option<(ToolCallId, &str)> {
     Some((call_id, name))
 }
 
-fn signal_child(pid: Option<u32>, adapter: &str) {
+fn signal_child(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
-        let signal = if adapter == "claude-agent-sdk" || adapter == "codex-app-server" {
-            Signal::Interrupt
-        } else {
-            Signal::Terminate
-        };
         // The child leads its own process group. It may have exited already.
-        let _ = signal_process_group(pid, signal);
+        let _ = signal_process_group(pid, Signal::Terminate);
     }
     #[cfg(not(unix))]
     {
-        let _ = (pid, adapter);
+        let _ = pid;
     }
 }
 

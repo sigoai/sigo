@@ -392,6 +392,7 @@ mod tests {
 
     use super::*;
     use crate::KeepCliProcesses;
+    use crate::turns::adapters::codex_server::CodexServers;
 
     struct NoLease;
 
@@ -530,7 +531,9 @@ mod tests {
         let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
         let sqlite = store.sqlite().clone();
         let clock = Arc::new(sigo_types::time::SystemClock);
-        let kept = KeptSessions::new(KeepCliProcesses::default(), Arc::new(NoLease));
+        let codex = Arc::new(CodexServers::new());
+        let keep = KeepCliProcesses::default();
+        let kept = KeptSessions::new(keep, Arc::new(NoLease), Arc::clone(&codex));
         let sessions = Arc::new(CliSessions::new(
             sqlite.clone(),
             home.folders.clone(),
@@ -546,6 +549,7 @@ mod tests {
             executable_path: "claude".to_owned(),
             model_id: "default".parse().unwrap(),
             effort: None,
+            system_prompt: String::new(),
             tools: Vec::new(),
             persists: true,
             state_dir: state.clone(),
@@ -555,7 +559,7 @@ mod tests {
         assert!(kept.is_none());
         assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
         assert!(file.exists());
-        used.end(CliSession::new(launch)).await;
+        used.end(CliSession::new(launch, &codex)).await;
         assert!(!file.exists());
         let rows = sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";
