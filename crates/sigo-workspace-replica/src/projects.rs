@@ -461,6 +461,7 @@ pub struct ProjectOutcome {
     pub id: String,
     pub project_id: ProjectId,
     pub sentence: String,
+    pub note: Option<String>,
     pub order_key: String,
     pub met_by: Option<AccountId>,
     pub met_at: Option<i64>,
@@ -473,6 +474,9 @@ impl ProjectOutcome {
             && is_strict_uuid(self.project_id.as_str())
             && !self.sentence.trim().is_empty()
             && crate::project_validation::is_valid_project_summary(&self.sentence)
+            && self.note.as_deref().is_none_or(|note| {
+                !note.trim().is_empty() && crate::project_validation::is_valid_project_summary(note)
+            })
             && !self.order_key.is_empty()
             && self
                 .order_key

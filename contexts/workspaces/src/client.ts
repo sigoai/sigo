@@ -64,3 +64,4 @@ export {
   resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
+export { mutateOutcomeOptimistically } from "./client/project-outcome-client.ts";

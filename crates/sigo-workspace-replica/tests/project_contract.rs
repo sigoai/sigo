@@ -172,6 +172,7 @@ fn counts_only_active_outcomes_and_round_trips_their_state() {
         project_id: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
         id: "22222222-2222-4222-8222-222222222222".to_owned(),
         sentence: "A receipt is delivered".to_owned(),
+        note: Some("Check refunds".to_owned()),
         order_key: "aV".to_owned(),
         met_by: Some("acct_1".parse().unwrap()),
         met_at: Some(0),

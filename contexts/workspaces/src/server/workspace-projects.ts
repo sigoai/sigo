@@ -191,6 +191,11 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
               AND json_extract(payload, '$.toValue') = 'backlog';
           `,
         },
+        {
+          version: 9,
+          name: "add_outcome_note",
+          sql: "ALTER TABLE project_outcomes ADD COLUMN note TEXT",
+        },
       ],
     },
     mutations: {

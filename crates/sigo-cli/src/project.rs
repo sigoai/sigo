@@ -566,6 +566,9 @@ pub async fn run_view(
             outcome.id,
             sanitize_display(&outcome.sentence)
         ));
+        if let Some(note) = &outcome.note {
+            lines.push(format!("  {}", sanitize_display(note)));
+        }
     }
     if !brief.is_empty() {
         lines.push(format!("\n{brief}\n"));

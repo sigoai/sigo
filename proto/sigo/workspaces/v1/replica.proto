@@ -521,6 +521,7 @@ message ProjectOutcomeEntry {
   optional string met_by = 5;
   optional int64 met_at = 6;
   optional int64 deleted_at = 7;
+  optional string note = 8;
 }
 
 message GetProjectResponse {

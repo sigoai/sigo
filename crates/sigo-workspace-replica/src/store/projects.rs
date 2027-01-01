@@ -402,6 +402,7 @@ fn apply_outcome_change(
             id: id.to_owned(),
             project_id: project_id.clone(),
             sentence: sentence.trim().to_owned(),
+            note: None,
             order_key,
             met_by: None,
             met_at: None,
@@ -416,6 +417,9 @@ fn apply_outcome_change(
         UPDATE_OUTCOME_MUTATION => {
             if let Some(sentence) = payload["sentence"].as_str() {
                 row.sentence = sentence.trim().to_owned();
+            }
+            if let Some(note) = payload.get("note") {
+                row.note = note.as_str().map(|value| value.trim().to_owned());
             }
         }
         MARK_MET_MUTATION if row.met_at.is_none() => {

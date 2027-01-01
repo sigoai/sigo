@@ -66,6 +66,39 @@ it("shares a Member's outcome with a Guest and records its creation in Project A
   });
 });
 
+it("shares a reopening note and preserves the previous value without rewriting a concurrent edit", async () => {
+  const identity = { projectId, id };
+  await mutate("projects.addOutcome", { ...identity, sentence });
+  await mutate("projects.markMet", identity);
+  await mutate("projects.reopenOutcome", identity);
+  await mutate(
+    "projects.updateOutcome",
+    { ...identity, sentence: "A receipt is downloadable" },
+    "owner",
+  );
+  await mutate("projects.updateOutcome", { ...identity, note: "缺少退款测试" });
+  const saved = await mutate("projects.updateOutcome", { ...identity, note: "缺少发票测试" });
+  expect(saved.result).toMatchObject({
+    outcome: { metAt: null, sentence: "A receipt is downloadable", note: "缺少发票测试" },
+  });
+  const snapshot = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  expect(snapshot.collections).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        collection: "project_outcomes",
+        items: [expect.objectContaining({ note: "缺少发票测试" })],
+      }),
+    ]),
+  );
+  const events = snapshot.collections.find(
+    ({ collection }) => collection === "project_events",
+  )?.items;
+  const previous = events?.[0];
+  expect(previous).toMatchObject({ kind: "outcome_updated" });
+  expect(JSON.parse(String(previous?.fromValue))).toMatchObject({ note: "缺少退款测试" });
+});
+
 it("orders concurrent mark and reopen commands, records both previous states and ignores a repeated mark", async () => {
   const created = await mutate("projects.addOutcome", { projectId, id, sentence });
   const identity = { projectId, id };

@@ -14,7 +14,7 @@ import {
 import { readActiveProject, writeProjectEvent } from "./workspace-project-rows.ts";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "./workspace-store-kernel.ts";
 
-const columns = `id, project_id AS projectId, sentence, order_key AS orderKey,
+const columns = `id, project_id AS projectId, sentence, note, order_key AS orderKey,
   met_by AS metBy, met_at AS metAt, deleted_at AS deletedAt`;
 
 export function hasActiveOutcome(
@@ -94,7 +94,16 @@ export function addOutcome(
     throw new WorkspaceStoreError("CONFLICT", "That outcome already exists.");
   }
   const orderKey = insertKey(ctx, input.data);
-  const outcome = { projectId, id, sentence, orderKey, metAt: null, metBy: null, deletedAt: null };
+  const outcome = {
+    projectId,
+    id,
+    sentence,
+    note: null,
+    orderKey,
+    metAt: null,
+    metBy: null,
+    deletedAt: null,
+  };
   ctx.tx.run(
     "INSERT INTO project_outcomes (id, project_id, sentence, order_key) VALUES (?, ?, ?, ?)",
     id,
@@ -135,10 +144,18 @@ export function changeOutcome(
     throw new WorkspaceStoreError("NOT_FOUND", "Choose an active outcome in this Project.");
   }
   const previous = projectOutcomeSchema.parse(row);
-  if ("sentence" in input.data && typeof input.data.sentence === "string") {
-    if (previous.sentence === input.data.sentence) return { outcome: previous };
-    const outcome = { ...previous, sentence: input.data.sentence };
-    ctx.tx.run("UPDATE project_outcomes SET sentence = ? WHERE id = ?", outcome.sentence, id);
+  if (kind === "outcome_updated") {
+    const patch = updateOutcomeInputSchema.parse(input.data);
+    const sentence = patch.sentence ?? previous.sentence;
+    const note = patch.note === undefined ? previous.note : patch.note;
+    if (sentence === previous.sentence && note === previous.note) return { outcome: previous };
+    const outcome = { ...previous, sentence, note };
+    ctx.tx.run(
+      "UPDATE project_outcomes SET sentence = ?, note = ? WHERE id = ?",
+      sentence,
+      note ?? null,
+      id,
+    );
     return publish(ctx, kind, previous, outcome);
   }
   if (kind === "outcome_moved") {

@@ -22,10 +22,13 @@ const sentence: z.ZodString = z
   .min(1)
   .max(300)
   .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
+const note: z.ZodOptional<z.ZodNullable<z.ZodString>> = sentence.nullable().optional();
 export const updateOutcomeInputSchema: z.ZodObject<
-  Identity & { sentence: z.ZodString },
+  Identity & { sentence: z.ZodOptional<z.ZodString>; note: typeof note },
   z.core.$strict
-> = z.strictObject({ ...identity, sentence });
+> = z
+  .strictObject({ ...identity, sentence: sentence.optional(), note })
+  .refine((input) => input.sentence !== undefined || input.note !== undefined);
 type Position = Identity & {
   beforeId: z.ZodOptional<z.ZodUUID>;
   afterId: z.ZodOptional<z.ZodUUID>;
@@ -47,6 +50,7 @@ export const addOutcomeInputSchema: z.ZodObject<
 export const projectOutcomeSchema: z.ZodObject<
   Identity & {
     sentence: z.ZodString;
+    note: typeof note;
     orderKey: z.ZodString;
     metBy: z.ZodNullable<z.ZodString>;
     metAt: z.ZodNullable<z.ZodNumber>;
@@ -56,6 +60,7 @@ export const projectOutcomeSchema: z.ZodObject<
   .object({
     ...identity,
     sentence,
+    note,
     orderKey: z
       .string()
       .min(1)

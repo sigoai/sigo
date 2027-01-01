@@ -996,6 +996,19 @@
             }
           ]
         },
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "minLength": 1,
+              "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "orderKey": {
           "minLength": 1,
           "pattern": "^[0-9A-Za-z]+$",
@@ -5129,6 +5142,19 @@
                   }
                 ]
               },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "orderKey": {
                 "minLength": 1,
                 "pattern": "^[0-9A-Za-z]+$",
@@ -5739,6 +5765,19 @@
                   }
                 ]
               },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "orderKey": {
                 "minLength": 1,
                 "pattern": "^[0-9A-Za-z]+$",
@@ -5833,6 +5872,19 @@
                   {
                     "maxLength": 128,
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
                     "type": "string"
                   },
                   {
@@ -5951,6 +6003,19 @@
                   }
                 ]
               },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "orderKey": {
                 "minLength": 1,
                 "pattern": "^[0-9A-Za-z]+$",
@@ -6045,6 +6110,19 @@
                   {
                     "maxLength": 128,
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
                     "type": "string"
                   },
                   {
@@ -6600,6 +6678,19 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
             "type": "string"
           },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "projectId": {
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -6614,8 +6705,7 @@
         },
         "required": [
           "projectId",
-          "id",
-          "sentence"
+          "id"
         ],
         "type": "object"
       },
@@ -6657,6 +6747,19 @@
                   {
                     "maxLength": 128,
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "minLength": 1,
+                    "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Cs}]+$",
                     "type": "string"
                   },
                   {
