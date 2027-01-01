@@ -30,6 +30,7 @@ The checklist of a Task once a result answered it. Board [TaskChecklist](../../d
 | `who`      | --   | Pending: the agent or Bot that delivered.                                  |
 | `revision` | --   | Pending: written as `r2`.                                                  |
 | `guest`    | --   | Pending: a Guest only reads, so there are no boxes.                        |
+| `settled`  | --   | Pending: the revision was accepted, so an empty box goes and a tick stays. |
 | `placed`   | --   | Board only: drops the stage around the list when another board imports it. |
 
 ## Tokens

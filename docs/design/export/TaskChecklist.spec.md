@@ -3,7 +3,7 @@
 # Component · TaskChecklist what a result says about each item (TaskChecklist)
 
 - Source: [TaskChecklist.dc.html](../TaskChecklist.dc.html)
-- Source hash: `sha256:bda0c0aa57b8bcd4`
+- Source hash: `sha256:0edc2e94c8959d5c`
 - Page title: Component · Checklist of a Task that was answered
 - Group: Shared components
 - Preview size: 760 × 300
@@ -20,6 +20,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `who` | data | — | — |
 | `revision` | data | — | — |
 | `guest` | data | — | — |
+| `settled` | data | — | — |
 | `placed` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):

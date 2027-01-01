@@ -22,7 +22,7 @@ date: 2027-01-01
 
 - **Once a result answers the checklist, each item in the description has the agent's verdict in place of its checkbox**, in the order the person wrote. `Met` is one line, and one with a note has an arrow that opens it. `Not met` and `Not verified` say so in words and are always open. Below stands who checked it: `Checked by Claude Code in r2. 2 of 3 met`.
 - **The Result does not repeat the list.** An earlier result that is opened shows its own, because the description has the verdicts of the newest one only.
-- **A person's tick and an agent's verdict are two facts.** The box for the tick is at the end of the row: always there on what is not met or not verified, because that is what a person checks by hand, and under the pointer or with the keyboard on the rest. Ticking changes no verdict and no count.
+- **A person's tick and an agent's verdict are two facts.** The box for the tick is at the end of the row: always there on what is not met or not verified, because that is what a person checks by hand, and under the pointer or with the keyboard on the rest. Ticking changes no verdict and no count. **Once the result is accepted an empty box goes**, because nobody is asked to check any more, and a tick that a person made stays. Until then a Guest sees ticks and no empty boxes.
 - **When the checklist was changed after the delivery, the checkboxes are back**, because the verdicts answer other words. The verdicts stay in the Result under the note that says so. A tick is not such a change.
 - With several lists in one description, the line on who checked it stands under the last one.
 
@@ -46,7 +46,7 @@ date: 2027-01-01
 
 ### `Undo` needs the Service
 
-`decideTaskDelivery` refuses a decision on a closed Task, and the decision is in the record that everyone sees. So `Undo` is **a withdrawal of the decision**: recorded in the Activity, synced, and allowed to whoever decided while the revision is still the newest and no work started since. It opens the revision again and gives the Task the status it had before. A decision that is held back and sent late is no substitute: the page would say `Accepted` while nobody else sees it, and closing the window would lose it (P4 over P1). Until the Service has it, the app shows `Review next` without `Undo`.
+`decideTaskDelivery` refuses a decision on a closed Task, and the decision is in the record that everyone sees. So `Undo` is **a withdrawal of the decision**: recorded in the Activity, synced, and allowed only to the person who decided, while the revision is still the newest and no work started since. It opens the revision again and gives the Task the status it had before. A decision that is held back and sent late is no substitute: the page would say `Accepted` while nobody else sees it, and closing the window would lose it (P4 over P1). Until the Service has it (SIGO-1592), the app shows `Review next` without `Undo`.
 
 ### Reading
 
@@ -92,7 +92,7 @@ P1 decides: the reviewer reads each item once, with its answer, and goes from on
 
 - Rules [M14](../rules/main-window.md), [A20](../rules/answering.md) and the roles in [Text sizes](../rules/text.md). `pnpm design:check` covers the boards; the rest is checked by eye.
 
-## Not settled
+## Settled later
 
-- The phone page of a Task still shows the list in the Result.
-- Whether a teammate may withdraw a decision for someone who is away.
+- **Only the person who decided may withdraw the decision.** A teammate reopens the Task instead. SIGO-1592 adds the withdrawal to the Service.
+- **The phone follows later** (SIGO-1593). Until then its page of a Task shows the list in the Result.

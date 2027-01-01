@@ -3,7 +3,7 @@
 # Component · TaskResult what came of a Task (TaskResult)
 
 - Source: [TaskResult.dc.html](../TaskResult.dc.html)
-- Source hash: `sha256:b852bfea274b6716`
+- Source hash: `sha256:7d41267cabb6bfdf`
 - Page title: Component · Result of a Task
 - Group: Shared components
 - Preview size: 760 × 820

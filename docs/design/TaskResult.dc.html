@@ -68,7 +68,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', who,
       stageStyle: placed ? 'position: relative;' : 'position: relative; width: 100%; min-height: 820px; box-sizing: border-box; padding: 24px; overflow: hidden; background: var(--surface-pane); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased',
-      head: rev + ' by ' + name + (is('accepted') ? ', accepted by you' : ''), time: '18m',
+      head: rev + ' by ' + name + (is('accepted') ? ', accepted by you' : ''), time: rev === 'r3' ? 'now' : '18m',
       feedback: is('changes') ? 'Keep the word Pay on the button. VoiceOver should read the price after it.' : '',
       summary: is('long') ? ['Refunds of partial captures work from the payment page and from the API.', 'The rounding of other currencies needs a decision: our bank rounds up, our ledger rounds to the nearest cent.'] : is('bare') ? ['Updated the four links in the footer. I opened each of them.'] : ['The pay window opens as soon as the button is pressed. The click was lost while the address form closed, so the button now listens to pointerup.'],
       listChanged: is('list-changed') ? 'The checklist was changed after this. These are the items that the agent was given.' : '',
