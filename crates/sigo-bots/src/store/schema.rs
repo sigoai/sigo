@@ -584,10 +584,16 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 48,
+        name: "turn_waits",
+        sql: include_str!("turn_waits.sql"),
+    },
+    Migration {
+        version: 49,
         name: "held_memory",
         // A session from before has a memory in its prompt that nobody kept, so its hash no longer
         // fits and the next turn begins a new one.
         sql: "ALTER TABLE bot_cli_cursors ADD COLUMN memory_begun_with TEXT NOT NULL DEFAULT '';
+              ALTER TABLE bot_cli_cursors ADD COLUMN memory_known TEXT NOT NULL DEFAULT '';
               ALTER TABLE bot_cli_cursors ADD COLUMN memory_told_through TEXT;",
     },
 ];

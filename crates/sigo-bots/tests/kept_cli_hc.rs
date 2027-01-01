@@ -17,14 +17,14 @@ use common::{FakeActivity, open_state_keeping, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
-use sigo_platform::process::{Signal, is_process_alive, signal_process};
+use sigo_platform::process::is_process_alive;
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotConversationRequest, DeleteBotRequest,
     GetBotConversationRequest, NewBotAttachment, PutBotAttachmentRequest, SaveBotDocumentRequest,
     SendBotMessageRequest, StopBotTurnRequest, put_bot_attachment_request::Target,
 };
 use sigo_rpc::RpcCallOptions;
-use test_bench::{Reply, Script, TestBench, eventually, isolated};
+use test_bench::{Reply, Script, TestBench, eventually, isolated, kill};
 
 struct Chat {
     bench: TestBench,
@@ -305,11 +305,6 @@ fn a_lost_process_is_not_noticed() {
         let chat = Chat::open(bench).await;
         let bot = chat.bot().await;
         let first = chat.say(&bot, "First").await;
-        let kill = async |pid: u32| {
-            signal_process(pid, Signal::Kill).unwrap();
-            // It stays a zombie until Sigo looks.
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
 
         // Lost between two turns: another process resumes the session.
         kill(first.pid()).await;
@@ -438,8 +433,7 @@ fn a_memory_that_changes_elsewhere_reaches_the_process_that_waits() {
             // What was edited by hand, and a session whose process is gone.
             let file = chat.bench.state_dir().join("bots").join(&bot);
             std::fs::write(file.join("MEMORY.md"), "# Memory\n\n- Ada reviews\n").unwrap();
-            signal_process(own.pid(), Signal::Kill).unwrap();
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            kill(own.pid()).await;
             let fourth = chat.say(&bot, "Fourth").await;
             assert!(fourth.resumes().is_some() && !fourth.prompt().contains("Third"));
             assert!(fourth.prompt().contains("- Ada reviews\n"));
@@ -485,6 +479,37 @@ fn a_session_that_is_rebuilt_begins_with_the_newest_memory() {
             let fourth = chat.say(&bot, "Fourth").await;
             is_newest(&fourth, &long);
             assert_eq!(chat.say(&bot, "Fifth").await.pid(), fourth.pid());
+            chat.close().await;
+        },
+    );
+}
+
+/// Another conversation can work at the same time.
+#[test]
+fn a_memory_that_changes_during_a_turn_is_told_with_the_next_one() {
+    isolated(
+        a_memory_that_changes_during_a_turn_is_told_with_the_next_one,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            chat.remembers(&bot, "# Memory\n\n- Ken is away\n").await;
+            let hangs = Reply::when("First").hang().say("Re: First");
+            let script = chat.bench.brain_replies(&hangs);
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(message(&bot, "First", Vec::new())).await;
+            let first = prompted(&script).await;
+            chat.remembers(&bot, "# Memory\n\n- Ada reviews\n").await;
+            script.wake();
+            let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+            turn.unwrap().unwrap();
+
+            let second = chat.say(&bot, "Second").await;
+            assert_eq!((second.pid(), second.number()), (first.pid(), 2));
+            let (gone, new) = second.prompt().split_once("new or corrected").unwrap();
+            assert!(gone.contains("- Ken is away\n") && new.contains("- Ada reviews\n"));
+            let third = chat.say(&bot, "Third").await;
+            assert_eq!(third.number(), 3);
+            assert!(!third.prompt().contains("memory_update"));
             chat.close().await;
         },
     );

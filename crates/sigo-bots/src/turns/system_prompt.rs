@@ -3,9 +3,11 @@
 
 use std::fmt;
 
-use sigo_types::id::ConversationId;
+use sigo_types::id::{CliSessionId, ConversationId, ModelId};
 
-use super::provider::BrainMessage;
+use super::provider::{BrainMessage, BrainToolSpec};
+use super::store::CliSessionBasis;
+use super::{CliCursorResolution, TurnEngine};
 use crate::memory::{HeldMemory, MemoryNow, MemoryUpdate};
 
 /// The role of the message that tells a session what changed in the memory. It is part of no record.
@@ -70,7 +72,7 @@ impl SystemPrompt {
             update,
             memory: HeldMemory {
                 begun_with: held.begun_with.clone(),
-                told_through: self.memory.told_through(),
+                ..self.memory.held()
             },
         })
     }
@@ -80,5 +82,36 @@ impl SystemPrompt {
 impl fmt::Display for SystemPrompt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.with_memory(self.memory.text()))
+    }
+}
+
+impl TurnEngine {
+    /// The session that holds the conversation, and from which message on it does not. `None` when
+    /// the turn needs a new one.
+    pub(super) async fn session_to_go_on(
+        &self,
+        conversation: &ConversationId,
+        epoch: u32,
+        system_prompt: &SystemPrompt,
+        (adapter, model_id, tools): (&str, &ModelId, &[BrainToolSpec]),
+        messages: &[BrainMessage],
+    ) -> Option<(CliSessionId, usize, GoingOn)> {
+        let store = &self.core.turn_store;
+        let cursor = store.get_cli_cursor(conversation, adapter, epoch).await;
+        let going_on = system_prompt.going_on(&cursor.ok()??.memory, conversation)?;
+        let basis = CliSessionBasis {
+            adapter,
+            model_id,
+            system_prompt: &going_on.prompt,
+            tools,
+        };
+        let resolved = store.resolve_cli_cursor(conversation, epoch, basis, messages);
+        match resolved.await {
+            Ok(CliCursorResolution::Resume {
+                cli_session_id,
+                delta_start_index,
+            }) => Some((cli_session_id, delta_start_index, going_on)),
+            _ => None,
+        }
     }
 }

@@ -108,6 +108,7 @@ fn says(text: &str) -> Value {
 impl Bench {
     async fn send(&self, conversation_id: &str, operation_id: &str, text: &str) {
         let message = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: conversation_id.to_owned(),
             bot_id: self.bot_id.clone(),
             text: text.to_owned(),

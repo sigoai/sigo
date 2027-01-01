@@ -18,6 +18,8 @@ const MAX_UPDATE_CHARS: usize = 8000;
 pub(crate) struct HeldMemory {
     /// `MEMORY.md` in the system prompt of the session.
     pub begun_with: String,
+    /// `MEMORY.md` as the session knows it after all updates.
+    pub known: String,
     /// The last change that the session knows. `None` before the first one.
     pub told_through: Option<String>,
 }
@@ -48,14 +50,13 @@ impl MemoryNow {
     pub(crate) fn held(&self) -> HeldMemory {
         HeldMemory {
             begun_with: self.text().to_owned(),
-            told_through: self.told_through(),
+            known: self.text().to_owned(),
+            // Without a file nothing is told, so all of it is told once the file is back.
+            told_through: self
+                .text
+                .as_ref()
+                .and(self.changes.last().map(|change| change.id.clone())),
         }
-    }
-
-    /// Without a file nothing is told, so all of it is told once the file is back.
-    pub(crate) fn told_through(&self) -> Option<String> {
-        self.text.as_ref()?;
-        self.changes.last().map(|change| change.id.clone())
     }
 
     /// What a session of `conversation` that knows `held` has to hear.
@@ -75,7 +76,7 @@ impl MemoryNow {
             },
         };
         let now = notes::placed(text);
-        if changed_place(&notes::placed(&held.begun_with), &now) {
+        if changed_place(&notes::placed(&held.known), &now) {
             return MemoryUpdate::Rebuild;
         }
         let new = self.changes.get(told..).unwrap_or_default();
@@ -195,6 +196,7 @@ mod tests {
     fn held(begun_with: &str, told_through: Option<&str>) -> HeldMemory {
         HeldMemory {
             begun_with: begun_with.to_owned(),
+            known: begun_with.to_owned(),
             told_through: told_through.map(ToOwned::to_owned),
         }
     }
@@ -289,6 +291,17 @@ mod tests {
         let same = now("## On leave\n- Ken\n", changes);
         assert_eq!(same.since(&unknown, &here()), MemoryUpdate::Rebuild);
         assert_eq!(same.since(&begun, &here()), MemoryUpdate::Nothing);
+
+        // The same for a note that it learned from an update.
+        let learned = HeldMemory {
+            begun_with: "# Memory\n".to_owned(),
+            ..begun
+        };
+        assert_eq!(same.since(&learned, &here()), MemoryUpdate::Nothing);
+        assert_eq!(
+            another_heading.since(&learned, &here()),
+            MemoryUpdate::Rebuild
+        );
     }
 
     #[test]

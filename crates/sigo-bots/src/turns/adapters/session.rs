@@ -554,7 +554,9 @@ impl Turn {
             codex::Meaning::UnexpectedTool => self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS),
             codex::Meaning::Over => {
                 if let Some(("limit_reached", .., resets_at)) = &mut self.output.terminal_error {
-                    *resets_at = thread.limit_resets_at();
+                    let met = thread.met_limit();
+                    *resets_at = met.resets_at;
+                    self.output.met_limit = met;
                 }
                 self.over = Some(Over::Answered);
             }

@@ -40,6 +40,7 @@ impl Bench {
         self.state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: self.bot_id.clone(),
                 bot_id: self.bot_id.clone(),
                 text: text.to_owned(),

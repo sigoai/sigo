@@ -64,6 +64,8 @@ impl Bench {
         now_ms: i64,
     ) -> InsertUserTurnInput {
         InsertUserTurnInput {
+            unanswerable: Unanswerable::Refuse,
+            wanted_at: None,
             opens: opens.then_some(OpenedConversation::Side),
             conversation_id: conversation.parse().unwrap(),
             speaker: None,

@@ -469,7 +469,7 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
             // Later migrations add two columns to each of these.
             let later = match *name {
                 "bot_turns" => ", NULL, NULL",
-                "bot_cli_cursors" => ", '', NULL",
+                "bot_cli_cursors" => ", '', '', NULL",
                 _ => "",
             };
             rows(db, &format!("SELECT *{later} FROM {name} ORDER BY {order}"))
@@ -482,11 +482,14 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
 
     assert_eq!(rows(db, conversations), kept);
     for ((name, order), expected) in tables.iter().zip(before) {
-        assert_eq!(
-            rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")),
-            expected,
-            "{name}"
-        );
+        let mut now = rows(db, &format!("SELECT * FROM {name} ORDER BY {order}"));
+        // Later migrations add columns, and nothing is known of them for what was there.
+        for (row, was) in now.iter_mut().zip(&expected) {
+            let added = row.split_off(was.len());
+            let unknown = |it: &Value| matches!(it, Value::Null | Value::Integer(0));
+            assert!(added.iter().all(unknown), "{name}");
+        }
+        assert_eq!(now, expected, "{name}");
     }
     assert_eq!(
         rows(db, "SELECT id FROM bot_turns ORDER BY rowid"),

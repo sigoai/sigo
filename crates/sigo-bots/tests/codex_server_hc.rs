@@ -12,12 +12,12 @@ use common::{FakeActivity, open_state_keeping};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
-use sigo_platform::process::{Signal, is_process_alive, signal_process};
+use sigo_platform::process::is_process_alive;
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, GetBotConversationRequest, SaveBotDocumentRequest,
     SendBotMessageRequest, StopBotTurnRequest,
 };
-use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated};
+use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated, kill};
 
 struct Chat {
     bench: TestBench,
@@ -241,8 +241,7 @@ fn a_memory_that_changes_elsewhere_reaches_the_thread_that_waits() {
             assert!(prompt.contains("- Likes tea\n") && !prompt.contains("<system>"));
 
             // A lost server: the thread is resumed with the prompt that it began with.
-            signal_process(pid(&own), Signal::Kill).unwrap();
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            kill(pid(&own)).await;
             remembers("# Memory\n\n- Ken is back\n").await;
             let fourth = chat.say(&bot, "Fourth").await;
             assert_eq!(fourth["resumes"], first["thread"]);
@@ -296,8 +295,7 @@ fn a_lost_server_is_not_noticed() {
         let chat = Chat::open(bench).await;
         let bot = chat.bot().await;
         let first = chat.say(&bot, "First").await;
-        signal_process(pid(&first), Signal::Kill).unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        kill(pid(&first)).await;
         let second = chat.say(&bot, "Second").await;
         assert_ne!(pid(&second), pid(&first));
         assert_eq!(second["resumes"], first["thread"]);

@@ -137,6 +137,9 @@ impl TurnJoining {
         let Some((from, messages)) = sent else {
             return Ok(None);
         };
+        // Nobody can change them from here on.
+        let items = core.turn_store.messages_of(&from).await?;
+        core.emit_changed_items(&items).await;
         let mut messages: Vec<_> = messages
             .into_iter()
             .map(|message| message.for_model(false))

@@ -320,6 +320,7 @@ it("opens a conversation with its first message, and leaves none behind when not
     operationId: expect.any(String),
     opensConversation: false,
     attachmentIds: [],
+    wantedAt: expect.any(Number),
   });
   await app.back();
   expect(app.rows()).toHaveLength(2);

@@ -238,6 +238,13 @@ impl BotsServiceState {
         self.core.turn_store.side_conversations().await
     }
 
+    /// Something changed in Model access: a limit, a sign-in, a key or the model of a Bot. Messages may
+    /// have waited for it.
+    pub async fn model_access_changed(&self) {
+        self.turns.publish_model_readiness(None).await;
+        self.turns.start_all_waiting().await;
+    }
+
     pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
         self.turns.publish_model_readiness(bot_ids).await;
     }
@@ -389,9 +396,8 @@ impl BotsServiceState {
             work.attempts.look_again();
         }
         self.turns.go_on_later(bot_id).await;
-        if action == "resume" {
-            self.turns.start_waiting(bot_id).await;
-        }
+        // A pause is something to wait for, and a resume ends that.
+        self.turns.start_waiting(bot_id).await;
         Ok(bot)
     }
 

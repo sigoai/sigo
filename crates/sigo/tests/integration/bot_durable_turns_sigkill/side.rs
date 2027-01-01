@@ -33,6 +33,7 @@ pub(super) async fn send(
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: conversation.to_owned(),
                 bot_id: bot.to_owned(),
                 text: text.to_owned(),

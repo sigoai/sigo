@@ -7,25 +7,22 @@ use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
 use super::joining::TurnJoining;
-use super::store::CliSessionBasis;
-use super::system_prompt::{GoingOn, SystemPrompt};
+use super::system_prompt::SystemPrompt;
 use super::{
-    Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, CliCursorResolution,
-    FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
-    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
-    ResolvedBrainTarget, ToolCallFlow, ToolRunError, TurnContextError, TurnEngine,
-    TurnMcpToolExecutor, TurnRecord, TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
-    compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
-    is_session_resume_failure, mpsc, request_images, tool_effect_for_name, wait_at_barrier,
+    Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, FinishedCliSession,
+    JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
+    ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
+    TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
+    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, request_images,
+    tool_effect_for_name, wait_at_barrier,
 };
 use crate::memory::HeldMemory;
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
     step as machine_step,
 };
-use sigo_types::id::{
-    BotId, CliSessionId, ConversationId, ConversationItemId, ModelId, ToolCallId, TurnId,
-};
+use sigo_types::id::{BotId, CliSessionId, ConversationId, ConversationItemId, ToolCallId, TurnId};
 
 /// How the tool calls of one step ended.
 enum StepCalls {
@@ -636,10 +633,29 @@ impl TurnEngine {
         failure: &ProviderFailure,
     ) {
         match target {
-            ResolvedBrainTarget::SubscriptionCli { cli_kind, .. } if failure.is_quota_exhausted => {
+            ResolvedBrainTarget::SubscriptionCli {
+                cli_kind, model_id, ..
+            } if failure.is_quota_exhausted => {
                 if let Some(ref ma) = self.ports.model_access {
                     ma.report_cli_quota_exhausted(
                         cli_kind,
+                        failure.limit_is_of_model.then_some(model_id),
+                        &failure.summary,
+                        failure.resets_at.map(UnixMs),
+                        vec![bot_id.clone()],
+                    )
+                    .await;
+                }
+            }
+            ResolvedBrainTarget::SubscriptionCli { .. }
+                if failure.failure_code == "auth_failed" =>
+            {
+                self.report_signed_out(target).await;
+            }
+            ResolvedBrainTarget::HttpApi { credential_id, .. } if failure.is_quota_exhausted => {
+                if let Some(ref ma) = self.ports.model_access {
+                    ma.report_credential_limit(
+                        credential_id,
                         &failure.summary,
                         failure.resets_at.map(UnixMs),
                         vec![bot_id.clone()],
@@ -750,17 +766,14 @@ impl TurnEngine {
             () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
         };
-        if turn.kind == "user"
-            && kind.owner_talks()
-            && let Err(error) = self
-                .core
-                .turn_store
-                .record_model_step(
-                    turn_id,
-                    matches!(target, ResolvedBrainTarget::HttpApi { .. }),
-                )
-                .await
-        {
+        let store = &self.core.turn_store;
+        let http = matches!(target, ResolvedBrainTarget::HttpApi { .. });
+        let recorded = match turn.kind.as_str() {
+            "user" if kind.owner_talks() => store.record_model_step(turn_id, http).await,
+            "user" => store.mark_asked(turn_id).await,
+            _ => Ok(()),
+        };
+        if let Err(error) = recorded {
             return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
         }
         let messages = request.messages.clone();
@@ -893,35 +906,6 @@ impl TurnEngine {
                     .insert(conversation.clone(), (epoch, *usage));
             }
             return step_outcome;
-        }
-    }
-
-    /// The session that holds the conversation, and from which message on it does not. `None` when
-    /// the turn needs a new one.
-    async fn session_to_go_on(
-        &self,
-        conversation: &ConversationId,
-        epoch: u32,
-        system_prompt: &SystemPrompt,
-        (adapter, model_id, tools): (&str, &ModelId, &[BrainToolSpec]),
-        messages: &[BrainMessage],
-    ) -> Option<(CliSessionId, usize, GoingOn)> {
-        let store = &self.core.turn_store;
-        let cursor = store.get_cli_cursor(conversation, adapter, epoch).await;
-        let going_on = system_prompt.going_on(&cursor.ok()??.memory, conversation)?;
-        let basis = CliSessionBasis {
-            adapter,
-            model_id,
-            system_prompt: &going_on.prompt,
-            tools,
-        };
-        let resolved = store.resolve_cli_cursor(conversation, epoch, basis, messages);
-        match resolved.await {
-            Ok(CliCursorResolution::Resume {
-                cli_session_id,
-                delta_start_index,
-            }) => Some((cli_session_id, delta_start_index, going_on)),
-            _ => None,
         }
     }
 
@@ -1072,6 +1056,7 @@ fn local_failure(code: &str, summary: String) -> ProviderFailure {
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
     }
 }

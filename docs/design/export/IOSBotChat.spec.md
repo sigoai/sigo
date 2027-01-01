@@ -88,13 +88,15 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=about / skills / remembered | android | partial | 0 |
 | platform=android, state=madeRoutine | android | not-started | 0 |
 | platform=ios, state=sent / seen / next / messageNotSent | ios | partial | 0 |
-| platform=ios, state=thinking / progress / writing / stopped / withdrawn / limitBefore / turnWaits | ios | not-started | 0 |
+| platform=ios, state=thinking / progress / writing / stopped / withdrawn / turnWaits | ios | not-started | 0 |
+| platform=ios, state=limitBefore | ios | partial | 0 |
 | platform=ios, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | ios | partial | 0 |
 | platform=ios, state=summaryFailed | ios | partial | 0 |
 | platform=ios, state=full | ios | partial | 1 |
 | platform=ios, state=corrected / forgot | ios | partial | 0 |
 | platform=android, state=sent / seen / next / messageNotSent | android | partial | 0 |
-| platform=android, state=thinking / progress / writing / stopped / withdrawn / limitBefore / turnWaits | android | not-started | 0 |
+| platform=android, state=thinking / progress / writing / stopped / withdrawn / turnWaits | android | not-started | 0 |
+| platform=android, state=limitBefore | android | partial | 0 |
 | platform=android, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | android | partial | 0 |
 | platform=android, state=summaryFailed | android | partial | 0 |
 | platform=android, state=full | android | partial | 1 |
@@ -654,10 +656,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=stopped | light | `IOSBotChat/platform-ios__state-stopped.light.png` |
 | platform=ios, state=withdrawn | dark | `IOSBotChat/platform-ios__state-withdrawn.dark.png` |
 | platform=ios, state=withdrawn | light | `IOSBotChat/platform-ios__state-withdrawn.light.png` |
-| platform=ios, state=limitBefore | dark | `IOSBotChat/platform-ios__state-limitBefore.dark.png` |
-| platform=ios, state=limitBefore | light | `IOSBotChat/platform-ios__state-limitBefore.light.png` |
 | platform=ios, state=turnWaits | dark | `IOSBotChat/platform-ios__state-turnWaits.dark.png` |
 | platform=ios, state=turnWaits | light | `IOSBotChat/platform-ios__state-turnWaits.light.png` |
+| platform=ios, state=limitBefore | dark | `IOSBotChat/platform-ios__state-limitBefore.dark.png` |
+| platform=ios, state=limitBefore | light | `IOSBotChat/platform-ios__state-limitBefore.light.png` |
 | platform=ios, state=waitSeveral | dark | `IOSBotChat/platform-ios__state-waitSeveral.dark.png` |
 | platform=ios, state=waitSeveral | light | `IOSBotChat/platform-ios__state-waitSeveral.light.png` |
 | platform=ios, state=waitMenu | dark | `IOSBotChat/platform-ios__state-waitMenu.dark.png` |
@@ -696,10 +698,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=stopped | light | `IOSBotChat/platform-android__state-stopped.light.png` |
 | platform=android, state=withdrawn | dark | `IOSBotChat/platform-android__state-withdrawn.dark.png` |
 | platform=android, state=withdrawn | light | `IOSBotChat/platform-android__state-withdrawn.light.png` |
-| platform=android, state=limitBefore | dark | `IOSBotChat/platform-android__state-limitBefore.dark.png` |
-| platform=android, state=limitBefore | light | `IOSBotChat/platform-android__state-limitBefore.light.png` |
 | platform=android, state=turnWaits | dark | `IOSBotChat/platform-android__state-turnWaits.dark.png` |
 | platform=android, state=turnWaits | light | `IOSBotChat/platform-android__state-turnWaits.light.png` |
+| platform=android, state=limitBefore | dark | `IOSBotChat/platform-android__state-limitBefore.dark.png` |
+| platform=android, state=limitBefore | light | `IOSBotChat/platform-android__state-limitBefore.light.png` |
 | platform=android, state=waitSeveral | dark | `IOSBotChat/platform-android__state-waitSeveral.dark.png` |
 | platform=android, state=waitSeveral | light | `IOSBotChat/platform-android__state-waitSeveral.light.png` |
 | platform=android, state=waitMenu | dark | `IOSBotChat/platform-android__state-waitMenu.dark.png` |
