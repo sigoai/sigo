@@ -1,7 +1,7 @@
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
 import { createAppRouter } from "../../router.tsx";
@@ -29,7 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("a trusted computer that stops answering opens its saved overview even while listed online", async () => {
+async function openSavedComputer(settings = "") {
   const service = new URL("https://relay.example.com");
   const id = "1b9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
   const name = "Attic";
@@ -79,13 +79,28 @@ test("a trusted computer that stops answering opens its saved overview even whil
     ],
   });
   const history = createMemoryHistory({
-    initialEntries: [`/?service=${encodeURIComponent(service.origin)}`],
+    initialEntries: [`/?service=${encodeURIComponent(service.origin)}${settings}`],
   });
   const router = createAppRouter({ queryClient }, history);
   render(<RouterProvider router={router} />, { container: document });
 
+  return { router, id, enroll };
+}
+
+test("a trusted computer that stops answering opens its saved overview even while listed online", async () => {
+  const { router, id, enroll } = await openSavedComputer();
   expect(await screen.findByRole("region", { name: "Computer overview" })).toBeVisible();
   expect(await screen.findByText(/last saw it/)).toBeVisible();
   expect(router.state.location.pathname).toBe(`/computers/${id}`);
+  expect(enroll).not.toHaveBeenCalled();
+});
+
+test("Devices stays open when the browser opens a trusted computer", async () => {
+  const { router, id, enroll } = await openSavedComputer("&settings=devices");
+  await waitFor(() => expect(router.state.location.pathname).toBe(`/computers/${id}`));
+  expect(router.state.location.search.settings).toBe("devices");
+  expect(await screen.findByRole("heading", { name: "Devices" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+  expect(await screen.findByRole("region", { name: "Computer overview" })).toBeVisible();
   expect(enroll).not.toHaveBeenCalled();
 });

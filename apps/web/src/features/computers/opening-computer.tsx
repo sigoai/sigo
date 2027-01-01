@@ -1,4 +1,4 @@
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useSearch } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -20,6 +20,7 @@ export function OpeningComputer({
   computer: AccountComputerInbox["computer"];
   onBack?: () => void;
 }) {
+  const settings = useSearch({ strict: false, select: (search) => search.settings });
   const client = useAccountInbox().clientFor(computer.id);
   const retry = useEnvironmentReconnect(client);
   const state = useEnvironmentTopology(client, false, true);
@@ -41,14 +42,15 @@ export function OpeningComputer({
 
   // A saved directory can arrive before the live stream. Wait for an actual failure
   // before showing the offline overview if the account still lists the computer online.
-  if (!onBack && (!computer.online || state.retryAttempt > 0))
-    return <Navigate {...computerLink(computer.id)} state={{ restored: true }} replace />;
-  if (isComputerLive(state) && directory) {
-    if (places.cores.length && !places.layouts && !places.unreadable) return null;
-    const space = places.spaces?.[0];
+  const offline = !onBack && (!computer.online || state.retryAttempt > 0);
+  if (offline || (isComputerLive(state) && directory)) {
+    if (!offline && places.cores.length && !places.layouts && !places.unreadable) return null;
+    const space = offline ? undefined : places.spaces?.[0];
+    const link = computerLink(computer.id, space && { core: space.coreId, space: space.spaceId });
     return (
       <Navigate
-        {...computerLink(computer.id, space && { core: space.coreId, space: space.spaceId })}
+        {...link}
+        search={{ ...link.search, settings }}
         state={{ restored: true }}
         replace
       />

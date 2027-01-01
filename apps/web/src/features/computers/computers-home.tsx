@@ -14,7 +14,7 @@ import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desk
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
-import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
+import { linkedWorkspaceResource, workspacesLink } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { FirstUse } from "./first-use.tsx";
 import { OpeningComputer } from "./opening-computer.tsx";
@@ -124,6 +124,6 @@ function NextPlace({
   if (workspaces.isError) return <AccountUnreachable onRetry={() => void workspaces.refetch()} />;
   if (!workspaces.data) return null;
   const first = workspaces.data[0];
-  if (first) return <Navigate to="/" search={{ workspaces: first.id }} replace />;
+  if (first) return <Navigate {...workspacesLink(first.id)} replace />;
   return <FirstUse name={name} computers={computers} onChoose={onChoose} />;
 }

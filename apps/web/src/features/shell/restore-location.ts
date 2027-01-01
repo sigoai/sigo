@@ -91,7 +91,8 @@ export function useRestoredFallback(target: "there" | "gone" | undefined): void 
   const restored = useLocation({ select: ({ state }) => state.restored === true });
   useEffect(() => {
     if (!restored) return;
-    if (target === "gone") void navigate({ to: "/", search: {}, replace: true });
+    if (target === "gone")
+      void navigate({ to: "/", search: ({ settings }) => ({ settings }), replace: true });
     if (target !== "there") return;
     const { href, state } = history.location;
     history.replace(href, { ...state, restored: undefined, silent: true });
