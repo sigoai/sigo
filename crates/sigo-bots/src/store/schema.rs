@@ -562,6 +562,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "attempt_conversations",
         sql: include_str!("../../../sigo-attempts/src/attempt_conversations.sql"),
     },
+    Migration {
+        version: 44,
+        name: "tool_summaries",
+        sql: include_str!("tool_summaries.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.
