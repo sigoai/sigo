@@ -16,6 +16,16 @@ pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
 /// Older ones do not know every argument of [`build_codex_args`].
 pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = Some([0, 180, 0]);
 
+/// What Codex offers its model inside its `exec` tool, which runs JavaScript in a closed V8 isolate
+/// and cannot be turned off. The first setting takes `apply_patch` out, which tells whether a file
+/// exists and whether a guessed line is in it, and the tools for MCP resources. The second offers
+/// the tools of Sigo beside `exec` instead of inside it. `codex --help` names neither, so a test
+/// with the real Codex checks them.
+const EXEC_SETTINGS: [&str; 2] = [
+    "features.code_mode.excluded_tool_namespaces=[\"functions\"]",
+    "features.code_mode.direct_only_tool_namespaces=[\"mcp__sigo\"]",
+];
+
 const MAX_SETTING_BYTES: usize = 64 * 1024;
 
 pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
@@ -28,6 +38,9 @@ pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     let item = &event["item"];
     match item["type"].as_str() {
         Some("agent_message" | "reasoning" | "error") => false,
+        // With `EXEC_SETTINGS`, a script has only a clock and a tool that asks the user. `wait` waits
+        // for a script. Only a new session reports the two.
+        Some("tool_call") => !matches!(item["tool"].as_str(), Some("exec" | "wait")),
         Some("mcp_tool_call") => {
             item["server"].as_str() != Some(MCP_SERVER_NAME)
                 || !item["tool"]
@@ -167,6 +180,11 @@ pub(super) fn build_codex_args(
     ] {
         args.extend(["--disable".to_owned(), feature.to_owned()]);
     }
+    args.extend(
+        EXEC_SETTINGS
+            .iter()
+            .flat_map(|setting| ["-c".to_owned(), (*setting).to_owned()]),
+    );
     if include_model {
         args.push("--model".to_owned());
         args.push(model_id.to_string());
@@ -217,10 +235,7 @@ mod tests {
             .iter()
             .position(|arg| arg == "--ignore-user-config")
             .unwrap();
-        let end = args
-            .iter()
-            .position(|arg| arg == "auth_elicitation")
-            .unwrap();
+        let end = args.iter().position(|arg| arg == EXEC_SETTINGS[1]).unwrap();
         args.drain(start..=end);
         args
     }

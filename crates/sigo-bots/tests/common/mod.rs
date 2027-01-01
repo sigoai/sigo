@@ -344,7 +344,8 @@ pub(crate) fn clock() -> Arc<FakeClock> {
 }
 
 /// Resolves every Bot to one fake executable. A file `<executable>.version` beside it says which
-/// version was detected; without one it is the version that Sigo was probed with.
+/// version was detected; without one it is the version that Sigo was probed with. A file
+/// `<executable>.model` names another model than the one of the tests.
 pub(crate) struct CliModelAccess {
     pub executable: PathBuf,
 }
@@ -380,6 +381,8 @@ impl ModelAccessPort for CliModelAccess {
         } else {
             ("codex-app-server", "codex", "gpt-5-codex")
         };
+        let chosen = std::fs::read_to_string(self.executable.with_extension("model"));
+        let model_id = chosen.unwrap_or_else(|_| model_id.to_owned());
         let detected = std::fs::read_to_string(self.executable.with_extension("version"));
         let cli_version = detected.map_or([2, 1, 358], |v| serde_json::from_str(&v).unwrap());
         Box::pin(async move {
