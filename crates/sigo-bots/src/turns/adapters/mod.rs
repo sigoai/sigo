@@ -306,6 +306,17 @@ struct CliOutput {
 }
 
 impl CliOutput {
+    /// How long the CLI may take for its next line.
+    fn next_line_within_ms(&self, deadlines: CliTurnDeadlines) -> u64 {
+        if self.terminal_done {
+            LAST_WORDS_MS
+        } else if self.saw_first_content_event {
+            deadlines.idle_ms
+        } else {
+            deadlines.first_event_ms
+        }
+    }
+
     async fn accept_antigravity(
         &mut self,
         obj: &Value,
@@ -746,13 +757,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         let mut line_buf = Vec::new();
         loop {
             line_buf.clear();
-            let wait_ms = if output.terminal_done {
-                LAST_WORDS_MS
-            } else if output.saw_first_content_event {
-                deadlines.idle_ms
-            } else {
-                deadlines.first_event_ms
-            };
+            let wait_ms = output.next_line_within_ms(deadlines);
             let read_res = tokio::select! {
                 _ = cancel_rx.wait_for(|&v| v), if !aborted => {
                     aborted = true;
