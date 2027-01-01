@@ -65,7 +65,7 @@ export function useBotsSidebarHidden() {
 /** A stuck link must not leave a click without an answer. */
 const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
 
-function webBotTarget(
+export function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
   environmentId: string,

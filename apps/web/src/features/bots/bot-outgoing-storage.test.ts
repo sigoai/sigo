@@ -2,7 +2,12 @@
 import type { OutgoingMessage } from "@sigo/bots/contract";
 import { beforeEach, expect, test } from "vitest";
 
-import { botOutgoing, forgetBotOutgoing } from "./bot-outgoing-storage.ts";
+import {
+  botOutgoing,
+  botsWithKeptMessages,
+  countKeptMessages,
+  forgetBotOutgoing,
+} from "./bot-outgoing-storage.ts";
 
 const origin = "https://api.example.com";
 const message: OutgoingMessage = {
@@ -45,4 +50,17 @@ test("another window shows what this one sends", () => {
   localStorage.setItem(key, JSON.stringify([message]));
   window.dispatchEvent(new StorageEvent("storage", { key }));
   expect(outgoing.store.getState().messages).toEqual([message]);
+});
+
+test("the browser knows which Bots it keeps messages for, and how many a sign-out deletes", () => {
+  botOutgoing(origin, "env-1", "iris").add(message);
+  const nova = botOutgoing(origin, "env-1", "nova");
+  nova.add(message);
+  nova.add({ ...message, operationId: "other" });
+  nova.cancel("other");
+  botOutgoing("https://self.example.com", "env-1", "iris").add(message);
+  expect(botsWithKeptMessages(origin, "env-1").toSorted()).toEqual(["iris", "nova"]);
+  expect(botsWithKeptMessages(origin, "env-2")).toEqual([]);
+  // What was canceled is no loss, and another Service is not signed out of.
+  expect(countKeptMessages(origin)).toBe(2);
 });

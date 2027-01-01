@@ -148,7 +148,7 @@ export {
 } from "./bot-attachments.ts";
 export { useNewBotProposal } from "./use-new-bot-proposal.ts";
 export { useMessageWait } from "./use-message-wait.ts";
-export { useOutgoingDelivery } from "./outgoing-delivery.ts";
+export { deliverKept, useKeptDelivery, type KeptComputer } from "./kept-delivery.ts";
 export {
   useWaitingMessages,
   type WaitingMessagesView,

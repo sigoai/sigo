@@ -1,4 +1,4 @@
-import { createOutgoingMessages, type OutgoingMessages } from "@sigo/bots/client";
+import { countKept, createOutgoingMessages, type OutgoingMessages } from "@sigo/bots/client";
 import { remoteAccessStorageKey, remoteAccessStoragePrefix } from "@sigo/state/react";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
@@ -45,6 +45,40 @@ export function botOutgoing(
   });
   stores.set(name, store);
   return store;
+}
+
+/** What is stored for the Bots of a Service, by computer and Bot. */
+function keptKeys(
+  origin: string,
+): readonly { name: string; environmentId: string; botId: string }[] {
+  const prefix = BOT_OUTGOING_PREFIX + remoteAccessStoragePrefix(origin);
+  try {
+    return Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index),
+    ).flatMap((name) => {
+      if (!name?.startsWith(prefix)) return [];
+      const [environmentId, botId] = name.slice(prefix.length).split(":").map(decodeURIComponent);
+      return environmentId && botId ? [{ name, environmentId, botId }] : [];
+    });
+  } catch {
+    // Storage that cannot be listed keeps nothing.
+    return [];
+  }
+}
+
+/** The Bots of a computer that this browser keeps messages for. */
+export function botsWithKeptMessages(origin: string, environmentId: string): readonly string[] {
+  return keptKeys(origin).flatMap((each) =>
+    each.environmentId === environmentId ? each.botId : [],
+  );
+}
+
+/** How many messages are deleted when this browser signs out of a Service. */
+export function countKeptMessages(origin: string): number {
+  return keptKeys(origin).reduce(
+    (count, { name }) => count + countKept(localStorage.getItem(name)),
+    0,
+  );
 }
 
 /** Forgets the messages that a sign-out or a revocation no longer allows on this device. */

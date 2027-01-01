@@ -64,3 +64,14 @@ it("forgets the messages to a revoked computer, and all of them with the account
   outgoing.of(SERVICE, "env-studio", "iris").add(message);
   expect(disk.size).toBe(0);
 });
+
+it("knows after a start which Bots it keeps messages for, and how many a sign-out deletes", () => {
+  const { start } = phone();
+  const before = start();
+  before.of(SERVICE, "env-mac", "iris").add(message);
+  before.of(SERVICE, "env-studio", "nova").add(message);
+  const again = start();
+  expect(again.botsWithKept(SERVICE, "env-mac")).toEqual(["iris"]);
+  expect(again.countKept(SERVICE)).toBe(2);
+  expect(again.countKept("https://other.example")).toBe(0);
+});

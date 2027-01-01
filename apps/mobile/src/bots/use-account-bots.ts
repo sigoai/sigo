@@ -3,6 +3,7 @@ import type { BotSummary, CreateBotRequest } from "@sigo/bots/contract";
 import {
   createBotOnEnvironment,
   useAccountBotQueries,
+  useKeptDelivery,
   type BotListStatus,
 } from "@sigo/bots/headless";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
@@ -17,6 +18,7 @@ import type { AccountComputer } from "../inbox/account-inbox-feed.ts";
 import { accountBotsStore } from "./account-bots-store.ts";
 import { alertModelNotSwitched } from "./alert-model-not-switched.ts";
 import { botComputerOnline, useMobileCloudUsage } from "./bot-computer.ts";
+import { botOutgoing } from "./bot-outgoing.ts";
 import type { AccountBotEntry } from "./bot-rows.ts";
 import { mobileCloudOptions } from "./cloud-snapshots.ts";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
@@ -76,6 +78,16 @@ export function useAccountBots(
   const { catalogs, status, retry } = useAccountBotQueries(
     targets,
     active && computers !== undefined,
+  );
+
+  // What this phone keeps goes to every computer that is online, not only to the one in use.
+  useKeptDelivery(
+    targets.map((target) => ({
+      target,
+      online: target.online && !target.quotaExhausted,
+      bots: () => botOutgoing.botsWithKept(origin, target.environmentId),
+    })),
+    active,
   );
 
   const entries = targets.flatMap((target, index) => {

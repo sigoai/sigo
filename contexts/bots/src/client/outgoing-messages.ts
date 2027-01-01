@@ -67,6 +67,11 @@ type Change = (messages: readonly OutgoingMessage[]) => readonly OutgoingMessage
 
 const NOTHING: ReadonlySet<string> = new Set();
 
+/** How many messages a stored value holds that are gone when it is deleted. */
+export function countKept(raw: string | null): number {
+  return parse(raw).filter((message) => !isCanceled(message)).length;
+}
+
 function parse(raw: string | null): readonly OutgoingMessage[] {
   if (raw === null) return [];
   try {

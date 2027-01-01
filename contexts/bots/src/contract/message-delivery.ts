@@ -251,6 +251,14 @@ export function beforeItWaits(
     : `${what} What you send waits ${keptOn(device)}.`;
 }
 
+/** What signing out does to the messages that this device keeps. Undefined when there are none. */
+export function signOutDeletes(count: number, device: string): string | undefined {
+  if (count === 0) return undefined;
+  return count === 1
+    ? `1 message that waits ${keptOn(device)} is deleted.`
+    : `${count} messages that wait ${keptOn(device)} are deleted.`;
+}
+
 /** The question before old messages are answered after all. */
 export interface StillWanted {
   readonly title: string;
