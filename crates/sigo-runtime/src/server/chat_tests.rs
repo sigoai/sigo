@@ -1181,6 +1181,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "First message".into(),
@@ -1240,6 +1241,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "Hello from Sigo".into(),

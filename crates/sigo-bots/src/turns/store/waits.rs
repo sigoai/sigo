@@ -38,10 +38,11 @@ macro_rules! held {
 }
 pub(super) use held;
 
-/// The turns that can wait for a model: the owner said something, and no model answers it yet.
+/// The turns that can wait for a model: the owner said something, and no model answers it yet. The first
+/// turn of a Routine hit is of another kind, and what the owner says about it is one of these.
 const OF_OWNER: &str = "bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id \
      WHERE t.status = 'queued' AND t.kind = 'user' AND c.kind = 'owner' \
-       AND c.scope IN ('main', 'side', 'task') AND c.ended = 0";
+       AND c.ended = 0";
 
 /// A message of the owner that is no longer wanted. It is no `user_message`, so nothing reads it as
 /// something that was said.
@@ -158,6 +159,14 @@ pub(super) fn take_back_unasked_tx(conn: &Connection, now: i64) -> Result<(), St
          WHERE status IN ('running', 'compacting')
            AND id IN (SELECT turn_id FROM bot_turn_waits WHERE state = 'released')",
         [now],
+    )?;
+    Ok(())
+}
+
+pub(super) fn mark_asked_tx(conn: &Connection, turn: &TurnId) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_turn_waits SET state = 'started' WHERE turn_id = ?1",
+        [turn.as_str()],
     )?;
     Ok(())
 }
@@ -789,7 +798,7 @@ impl TurnStore {
                 let (bot, conversation) = (&record.bot_id, &record.conversation_id);
                 let waits = record.kind == "user"
                     && matches!(record.status.as_str(), "running" | "compacting")
-                    && super::machine::kind_for(&tx, bot, conversation)?.owner_talks();
+                    && !super::machine::kind_for(&tx, bot, conversation)?.is_outside();
                 if !waits {
                     return Ok(None);
                 }
@@ -955,6 +964,14 @@ impl TurnStore {
                 )?;
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
+            .await
+    }
+
+    /// A model is asked about a turn, so its work can have begun, and a crash no longer undoes its start.
+    pub(in crate::turns) async fn mark_asked(&self, turn: &TurnId) -> Result<(), StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .write_async(move |conn| mark_asked_tx(conn, &turn))
             .await
     }
 

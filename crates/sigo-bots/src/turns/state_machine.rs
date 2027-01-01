@@ -767,17 +767,14 @@ impl TurnEngine {
             () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
         };
-        if turn.kind == "user"
-            && kind.owner_talks()
-            && let Err(error) = self
-                .core
-                .turn_store
-                .record_model_step(
-                    turn_id,
-                    matches!(target, ResolvedBrainTarget::HttpApi { .. }),
-                )
-                .await
-        {
+        let store = &self.core.turn_store;
+        let http = matches!(target, ResolvedBrainTarget::HttpApi { .. });
+        let recorded = match turn.kind.as_str() {
+            "user" if kind.owner_talks() => store.record_model_step(turn_id, http).await,
+            "user" => store.mark_asked(turn_id).await,
+            _ => Ok(()),
+        };
+        if let Err(error) = recorded {
             return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
         }
         let system_prompt = &request.system_prompt;

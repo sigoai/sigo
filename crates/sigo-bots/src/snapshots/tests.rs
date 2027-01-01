@@ -1186,6 +1186,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         .bots
         .turns
         .send_message(sigo_protocol::bots::v1::SendBotMessageRequest {
+            wanted_at: None,
             bot_id: owner_id.clone(),
             conversation_id: request.conversation_id.clone(),
             operation_id: "op_attempt".to_owned(),

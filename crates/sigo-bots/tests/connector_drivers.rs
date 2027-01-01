@@ -277,6 +277,7 @@ impl Bench {
             .state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bench.bot_id.clone(),
                 bot_id: bench.bot_id.clone(),
                 text: "File the bug".to_owned(),
@@ -878,6 +879,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         .state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bench.bot_id.clone(),
             bot_id: bench.bot_id.clone(),
             operation_id: "op-followup".to_owned(),
@@ -2361,6 +2363,7 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
             .state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bench.bot_id.clone(),
                 bot_id: bench.bot_id.clone(),
                 text: if i == 0 {
@@ -2425,6 +2428,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                 .state
                 .turns
                 .send_message(SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bench.bot_id.clone(),
                     bot_id: bench.bot_id.clone(),
                     text: text.to_string(),

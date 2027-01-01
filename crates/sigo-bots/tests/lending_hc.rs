@@ -495,6 +495,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
@@ -617,6 +618,7 @@ fn a_lent_agent_is_told_where_the_files_of_its_task_are() {
             let id = put.unwrap().attachment.unwrap().id;
             let seen = bench.brain_replies(&Reply::when("Look at this").say("Seen."));
             let message = SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: office.bot.clone(),
                 bot_id: office.bot.clone(),
                 text: "Look at this".to_owned(),

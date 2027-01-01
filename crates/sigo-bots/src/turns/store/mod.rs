@@ -3,6 +3,7 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 
 mod cards;
+mod cli_cursors;
 mod connections;
 mod helpers;
 mod machine;

@@ -151,6 +151,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         let error = state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 bot_id: bot_id.clone(),
                 conversation_id,
                 text: "Wrong conversation".to_owned(),
@@ -284,6 +285,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Hello".to_owned(),
@@ -348,6 +350,7 @@ async fn a_message_names_the_operation_that_sent_it_and_a_repeat_adds_nothing() 
     .await;
     let bot_id = create_blank_bot(&state, "OperationBot").await;
     let message = |operation: &str| SendBotMessageRequest {
+        wanted_at: None,
         conversation_id: bot_id.clone(),
         bot_id: bot_id.clone(),
         text: "Hello".to_owned(),
@@ -432,6 +435,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Start a slow turn".to_owned(),

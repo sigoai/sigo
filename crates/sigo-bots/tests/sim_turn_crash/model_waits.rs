@@ -58,10 +58,11 @@ impl SimDriver {
 
     /// A model is asked from here on.
     async fn ask_model(&self, turn: &str) {
-        let asked = self
-            .turn_store
-            .record_model_step(&turn.parse().unwrap(), false);
-        asked.await.unwrap();
+        let turn = turn.parse().unwrap();
+        self.turn_store
+            .record_model_step(&turn, false)
+            .await
+            .unwrap();
     }
 
     async fn crash(&self, now: i64) {
@@ -135,6 +136,29 @@ async fn a_crash_while_a_message_goes_on_undoes_its_start_until_a_model_was_aske
     assert_eq!(driver.error_cards(), 1);
     driver.settle(None, BASE_NOW + 8).await;
     assert_eq!(driver.claim(BASE_NOW + 8).await, Vec::<String>::new());
+}
+
+/// What the owner says about a Routine report waits and goes on like any other message.
+#[tokio::test]
+async fn a_message_about_a_routine_report_waits_too() {
+    let driver = SimDriver::new().await;
+    driver.seed_message("hit_a", "turn_a");
+    driver
+        .inspect
+        .execute_batch(
+            "UPDATE bot_conversations SET scope = 'routine', title = NULL, title_source = NULL,
+                 opened_by_operation = NULL WHERE id = 'hit_a'",
+        )
+        .unwrap();
+    driver.settle(Some(limit()), BASE_NOW).await;
+    assert_eq!(driver.claim(BASE_NOW).await, Vec::<String>::new());
+    driver.settle(None, BASE_NOW + 1).await;
+    assert_eq!(driver.claim(BASE_NOW + 1).await, ["turn_a"]);
+    let turn = "turn_a".parse().unwrap();
+    let held = driver
+        .turn_store
+        .hold_turn(&turn, limit(), "", BASE_NOW + 2);
+    assert!(held.await.unwrap().is_some());
 }
 
 /// A sign-in, a timer and a start tell of the same end at the same time.

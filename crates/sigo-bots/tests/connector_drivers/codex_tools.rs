@@ -114,6 +114,7 @@ fn install(root: &Root, program: &str) -> Arc<CliModelAccess> {
 impl Bench {
     async fn send(&self, operation_id: &str) {
         let message = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot_id.clone(),
             bot_id: self.bot_id.clone(),
             text: "Find the tool".to_owned(),
