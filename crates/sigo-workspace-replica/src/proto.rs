@@ -5,15 +5,15 @@ use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
-use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
+use crate::projects::{ProjectOutcome, ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::relations::{TaskRelationEntry, TaskRelationSide};
 use crate::types::{
     TaskAssignee, TaskLabel, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
     TaskStatusRole, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
-    DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
-    TaskAssignee as WireAssignee, TaskCommentEntry, TaskCommentThreadEntry,
+    DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectOutcomeEntry, ProjectProgressEntry,
+    ReplicaCacheInfo, TaskAssignee as WireAssignee, TaskCommentEntry, TaskCommentThreadEntry,
     TaskCommentThreadResolutionEntry, TaskEntry, TaskLabelEntry, TaskProjectContextEntry,
     TaskRelationEntry as WireRelation, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
     task_assignee::Target,
@@ -733,6 +733,30 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
             .transpose()?,
         deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
         updated_at: entry.updated_at,
+    })
+}
+
+pub fn project_outcome_to_proto(outcome: &ProjectOutcome) -> ProjectOutcomeEntry {
+    ProjectOutcomeEntry {
+        id: outcome.id.clone(),
+        project_id: outcome.project_id.to_string(),
+        sentence: outcome.sentence.clone(),
+        order_key: outcome.order_key.clone(),
+        met_by: outcome.met_by.as_ref().map(ToString::to_string),
+        met_at: outcome.met_at,
+        deleted_at: outcome.deleted_at,
+    }
+}
+
+pub fn project_outcome_from_proto(entry: ProjectOutcomeEntry) -> Result<ProjectOutcome, IdError> {
+    Ok(ProjectOutcome {
+        id: entry.id,
+        project_id: entry.project_id.parse()?,
+        sentence: entry.sentence,
+        order_key: entry.order_key,
+        met_by: entry.met_by.map(|id| id.parse()).transpose()?,
+        met_at: entry.met_at,
+        deleted_at: entry.deleted_at,
     })
 }
 

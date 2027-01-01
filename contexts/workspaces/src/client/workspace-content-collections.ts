@@ -7,6 +7,11 @@ import {
   type WorkspaceProject,
 } from "../project-contract.ts";
 import {
+  PROJECT_OUTCOMES_COLLECTION,
+  projectOutcomeSchema,
+  type ProjectOutcome,
+} from "../project-outcome-contract.ts";
+import {
   defineWorkspaceCollection,
   type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncCollectionEntry,
@@ -26,7 +31,15 @@ export const projectEventsCollectionDescriptor: WorkspaceSyncCollectionDescripto
     getKey: (event) => event.id,
   });
 
+export const projectOutcomesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<ProjectOutcome> =
+  defineWorkspaceCollection({
+    name: PROJECT_OUTCOMES_COLLECTION,
+    schema: projectOutcomeSchema,
+    getKey: (outcome) => outcome.id,
+  });
+
 export const WORKSPACE_CONTENT_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   projectsCollectionDescriptor,
   projectEventsCollectionDescriptor,
+  projectOutcomesCollectionDescriptor,
 ];

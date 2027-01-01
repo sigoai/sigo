@@ -152,43 +152,36 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
 }
 
 #[test]
-fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
-    let statuses = default_task_statuses();
-    let pid = "11111111-1111-4111-8111-111111111111";
-    let make_task = |id: &str, status_id: &str, deleted: Option<i64>| TaskRow {
-        id: id.parse().unwrap(),
-        number: Some(1),
-        identifier: Some("PAY-1".to_owned()),
-        title: "t".to_owned(),
-        status_id: status_id.parse().unwrap(),
-        priority: TaskPriority::None,
-        assignee: None,
-        work: None,
-        delivery: None,
-        due_date: None,
-        description_markdown: String::new(),
-        description_source: "client".to_owned(),
-        project_id: Some(pid.parse().unwrap()),
-        parent_task_id: None,
-        sub_task_order_key: None,
-        manual_order_key: "aV".to_owned(),
-        label_ids: vec![],
-        created_by: "acct_1".to_owned(),
-        created_at: 1,
-        updated_at: 1,
-        deleted_at: deleted,
-        deleted_by: None,
+fn counts_only_active_outcomes_and_round_trips_their_state() {
+    let outcome = ProjectOutcome {
+        project_id: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
+        id: "22222222-2222-4222-8222-222222222222".to_owned(),
+        sentence: "A receipt is delivered".to_owned(),
+        order_key: "aV".to_owned(),
+        met_by: Some("acct_1".parse().unwrap()),
+        met_at: Some(0),
+        deleted_at: None,
     };
-    let tasks = vec![
-        make_task("t1", "status_accepted", None),
-        make_task("t2", "status_planned", None),
-        make_task("t3", "status_duplicate", None),
-        make_task("t4", "status_accepted", Some(999)),
-    ];
-    let progress = task_project_progress(&pid.parse().unwrap(), &tasks, &statuses);
+    assert_eq!(
+        project_outcome_from_proto(project_outcome_to_proto(&outcome)).unwrap(),
+        outcome
+    );
+    let progress = calculate_project_progress(&[
+        outcome.clone(),
+        ProjectOutcome {
+            met_by: None,
+            met_at: None,
+            ..outcome.clone()
+        },
+        ProjectOutcome {
+            deleted_at: Some(999),
+            ..outcome
+        },
+    ]);
     assert_eq!(progress.completed, 1);
     assert_eq!(progress.total, 2);
     assert_eq!(progress.ratio, Some(0.5));
+    assert_eq!(calculate_project_progress(&[]).ratio, None);
 }
 
 #[test]

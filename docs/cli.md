@@ -177,7 +177,9 @@ Write `@` and the name of a member to mention them: `sigo task comment PAY-41 "@
 
 Whoever comments or is mentioned follows the Task and hears of what comes next. `sigo task view` shows who resolved a thread, and a reply opens it again. Resolving, reactions, `Following`, and `Updates` are in the app only, and reading a Task with `sigo task view` leaves it unread in the app.
 
-List Projects with `sigo project list --json` or open one with `sigo project view "Payments v2"`. Project commands accept the 12-character short ID from the list, a full ID, or the slug and short ID from a Web link. The short ID remains valid after a rename. Project view shows the brief's Markdown snapshot and progress as completed Tasks out of all Tasks except canceled Tasks.
+List Projects with `sigo project list --json` or open one with `sigo project view "Payments v2"`. Project commands accept the 12-character short ID from the list, a full ID, or the slug and short ID from a Web link. The short ID remains valid after a rename. Project view shows the brief's Markdown snapshot and ordered outcomes. Progress counts met outcomes out of active outcomes. With no outcomes, the ratio is null.
+
+Use `sigo project outcome add "Payments v2" "The shop can send a receipt"`. Copy the outcome ID from the result or from `sigo project view`. Pass the Project and outcome ID to `sigo project outcome edit` followed by the new sentence. Use `sigo project outcome move` with `--before <id>` or `--after <id>` to place it beside another outcome. The `mark-met`, `reopen` and `delete` commands take the same Project and outcome ID. With `--json`, a `project_outcome_write` result includes both IDs, the mutation ID, the queued state and the confirmed outcome when available.
 
 Create a Project with `sigo project create "Payments v2" --status backlog --color tile-3 --repository github.com/acme/pay`. Update it with `sigo project edit "Payments v2" --status in-progress --target-date 2027-01-14`. The first repository is the default. Pass comma-separated Git remotes in host, HTTPS, or SSH form, or use `--repository none` to clear the list. A Project lead must be a Workspace Owner or Member.
 

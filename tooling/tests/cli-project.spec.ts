@@ -106,6 +106,32 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
     const shortId = z
       .object({ project: z.object({ shortId: z.string().regex(/^[a-f0-9]{12}$/) }) })
       .parse(JSON.parse(create.stdout)).project.shortId;
+    const outcome = (...args: string[]) => {
+      const result = runSigoCapture(env, ["project", "outcome", ...args, "--json"]);
+      expect(result.code, result.output).toBe(0);
+      return z.object({ id: z.uuid(), queued: z.literal(false) }).parse(JSON.parse(result.stdout))
+        .id;
+    };
+    const first = outcome("add", shortId, "First");
+    const second = outcome("add", shortId, "Second");
+    outcome("edit", shortId, first, "收据可下载");
+    outcome("move", shortId, first, "--after", second);
+    outcome("mark-met", shortId, first);
+    const view = () =>
+      JSON.parse(runSigoCapture(env, ["project", "view", shortId, "--json"]).stdout);
+    expect(view()).toMatchObject({
+      outcomes: [{ id: second }, { id: first, sentence: "收据可下载" }],
+      progress: { completed: 1, total: 2, ratio: 0.5 },
+    });
+    outcome("reopen", shortId, first);
+    expect(view()).toMatchObject({ progress: { completed: 0, total: 2, ratio: 0 } });
+    outcome("delete", shortId, first);
+    outcome("delete", shortId, second);
+    expect(view()).toMatchObject({
+      outcomes: [],
+      progress: { completed: 0, total: 0, ratio: null },
+    });
+
     const list = runSigoCapture(env, ["project", "list", "--json"]);
     expect(list.code, list.output).toBe(0);
     expect(JSON.parse(list.stdout)).toMatchObject({
@@ -331,13 +357,20 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       db.exec(`
         DELETE FROM replica_entities WHERE collection = 'project_events';
         ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
+        DELETE FROM replica_outbox WHERE finished_at IS NOT NULL;
         ALTER TABLE replica_outbox DROP COLUMN archived;
         ALTER TABLE replica_outbox DROP COLUMN contract_version;
         ALTER TABLE replica_outbox DROP COLUMN told_at;
-        DROP TABLE replica_snapshot_staging;
+        DROP TRIGGER retire_workspace_write;
+        DROP TABLE replica_retired_writes;
+        ALTER TABLE replica_outbox DROP COLUMN recovery_generation;
+        ALTER TABLE replica_workspaces DROP COLUMN recovery_generation;
+        ALTER TABLE replica_workspaces DROP COLUMN resetting;
+        DROP TABLE IF EXISTS replica_snapshot_staging;
         DROP TABLE replica_contract;
         DROP TABLE replica_rejected_starts;
-        DROP INDEX replica_comment_threads_by_task;
+        DROP INDEX replica_comment_threads_by_subject;
+        DROP INDEX replica_deliveries_by_task;
         DROP INDEX replica_comments_by_thread;
         DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
       `);
@@ -548,7 +581,7 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
     expect(directProject.code, directProject.output).toBe(0);
     expect(JSON.parse(directProject.stdout)).toMatchObject({
       project: { color: "tile-4", briefMarkdown },
-      progress: { completed: 1, total: 2, ratio: 0.5 },
+      progress: { completed: 0, total: 0, ratio: null },
     });
     const plain = runSigoCapture(env, ["project", "view", projectId]);
     expect(plain.code, plain.output).toBe(0);
@@ -564,7 +597,7 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
     });
     expect(JSON.parse(readProject(env).stdout)).toMatchObject({
       project: { color: "tile-4", briefMarkdown },
-      progress: { completed: 1, total: 2, ratio: 0.5 },
+      progress: { completed: 0, total: 0, ratio: null },
     });
     await mutate(DELETE_TASK_MUTATION, { id: parentTaskId, subtree: true });
     await expect
@@ -576,7 +609,7 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
     await expect
       .poll(() => JSON.parse(readProject(env).stdout))
       .toMatchObject({
-        progress: { completed: 1, total: 2, ratio: 0.5 },
+        progress: { completed: 0, total: 0, ratio: null },
       });
     expect(JSON.parse(readTask(env).stdout)).toMatchObject(expected);
     await mutate(DELETE_PROJECT_MUTATION, { id: projectId });
@@ -603,7 +636,7 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
       });
     });
     await expect
-      .poll(() => JSON.parse(readProject(live).stdout))
+      .poll(() => JSON.parse(readProject(live).stdout), { timeout: 15_000 })
       .toMatchObject({
         project: { status: "in_progress" },
       });

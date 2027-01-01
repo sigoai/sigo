@@ -1,13 +1,17 @@
 use crate::short_id::ProjectShortId;
 use sigo_types::id::{AccountId, ProjectId};
-use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::project_validation::{is_strict_uuid, is_valid_short_id, project_short_id};
-use crate::types::{
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, resolve_task_status,
-};
+use crate::types::TaskProjectContext;
+
+pub const ADD_OUTCOME_MUTATION: &str = "projects.addOutcome";
+pub const UPDATE_OUTCOME_MUTATION: &str = "projects.updateOutcome";
+pub const MOVE_OUTCOME_MUTATION: &str = "projects.moveOutcome";
+pub const DELETE_OUTCOME_MUTATION: &str = "projects.deleteOutcome";
+pub const MARK_MET_MUTATION: &str = "projects.markMet";
+pub const REOPEN_OUTCOME_MUTATION: &str = "projects.reopenOutcome";
 
 pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
 pub const UPDATE_PROJECT_MUTATION: &str = "projects.update";
@@ -459,59 +463,58 @@ pub fn sort_workspace_projects(projects: &mut [WorkspaceProject]) {
     });
 }
 
-pub fn calculate_project_progress<I>(categories: I) -> ProjectProgress
-where
-    I: IntoIterator<Item = TaskStatusCategory>,
-{
-    let mut completed: i64 = 0;
-    let mut total: i64 = 0;
-    for category in categories {
-        if category == TaskStatusCategory::Canceled {
-            continue;
-        }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectOutcome {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub sentence: String,
+    pub order_key: String,
+    pub met_by: Option<AccountId>,
+    pub met_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+}
+
+impl ProjectOutcome {
+    pub fn valid(&self) -> bool {
+        is_strict_uuid(&self.id)
+            && is_strict_uuid(self.project_id.as_str())
+            && !self.sentence.trim().is_empty()
+            && crate::project_validation::is_valid_project_summary(&self.sentence)
+            && !self.order_key.is_empty()
+            && self
+                .order_key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric())
+            && self.met_at.is_some() == self.met_by.is_some()
+            && self.met_at.is_none_or(|time| time >= 0)
+            && self.deleted_at.is_none_or(|time| time >= 0)
+    }
+}
+
+pub fn project_outcomes(
+    project_id: &ProjectId,
+    mut rows: Vec<ProjectOutcome>,
+) -> Vec<ProjectOutcome> {
+    rows.retain(|row| row.project_id == *project_id && row.deleted_at.is_none());
+    rows.sort_by(|a, b| a.order_key.cmp(&b.order_key));
+    rows
+}
+
+pub fn calculate_project_progress(outcomes: &[ProjectOutcome]) -> ProjectProgress {
+    let mut completed: i32 = 0;
+    let mut total: i32 = 0;
+    for outcome in outcomes.iter().filter(|row| row.deleted_at.is_none()) {
         total += 1;
-        if category == TaskStatusCategory::Completed {
+        if outcome.met_at.is_some() {
             completed += 1;
         }
     }
     ProjectProgress {
-        completed,
-        total,
-        ratio: if total == 0 {
-            None
-        } else {
-            Some(
-                f64::from(i32::try_from(completed).unwrap_or(i32::MAX))
-                    / f64::from(i32::try_from(total).unwrap_or(i32::MAX)),
-            )
-        },
+        completed: i64::from(completed),
+        total: i64::from(total),
+        ratio: (total != 0).then(|| f64::from(completed) / f64::from(total)),
     }
-}
-
-pub fn task_project_progress(
-    project_id: &ProjectId,
-    tasks: &[TaskRow],
-    statuses: &[TaskStatusRow],
-) -> ProjectProgress {
-    let categories: HashMap<&str, TaskStatusCategory> = statuses
-        .iter()
-        .map(|s| {
-            let category = resolve_task_status(&s.id, statuses)
-                .map_or(s.category, |resolved| resolved.category);
-            (s.id.as_str(), category)
-        })
-        .collect();
-    calculate_project_progress(
-        tasks
-            .iter()
-            .filter(|t| t.project_id.as_ref() == Some(project_id) && t.deleted_at.is_none())
-            .map(|t| {
-                categories
-                    .get(t.status_id.as_str())
-                    .copied()
-                    .unwrap_or(TaskStatusCategory::Unstarted)
-            }),
-    )
 }
 
 // ---- Protobuf conversions ----

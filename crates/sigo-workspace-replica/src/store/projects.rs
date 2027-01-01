@@ -9,7 +9,7 @@ use sigo_service_client::Workspace;
 use sigo_store::StoreError;
 
 use super::helpers::{
-    load_cached_task, read_all_tasks, read_task_checkpoint, read_task_statuses, read_workspace_tx,
+    load_cached_task, read_task_checkpoint, read_task_statuses, read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use crate::model::{ProjectListSnapshot, ProjectViewSnapshot, ReadContentError};
@@ -23,14 +23,15 @@ use crate::projects::{
     UPDATE_PROJECT_MUTATION,
 };
 use crate::projects::{
-    ProjectOverlay, WorkspaceProject, apply_project_overlay, matching_workspace_projects,
-    sort_workspace_projects, task_project_progress,
+    ProjectOutcome, ProjectOverlay, WorkspaceProject, apply_project_overlay,
+    calculate_project_progress, matching_workspace_projects, project_outcomes,
+    sort_workspace_projects,
 };
 use crate::store::WorkspaceReplicaStore;
 use crate::store::invalid_data;
 use crate::types::{
-    CREATE_TASK_MUTATION, PROJECTS_COLLECTION, TaskRow, TaskStatusCategory, TaskStatusRow,
-    UPDATE_TASK_MUTATION, WorkspaceReplicaScope,
+    CREATE_TASK_MUTATION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, TaskRow,
+    TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceReplicaScope,
 };
 
 impl WorkspaceReplicaStore {
@@ -116,34 +117,26 @@ impl WorkspaceReplicaStore {
                 };
                 let project = (*project).clone();
 
-                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
-                let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
-                let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
-                let projected_tasks =
-                    optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
-                let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some())
-                {
-                    let by_id: HashMap<TaskId, TaskRow> = projected_tasks
-                        .iter()
-                        .map(|t| (t.id.clone(), t.clone()))
-                        .collect();
-                    let mut rows = Vec::with_capacity(projected_tasks.len());
-                    for mut task in projected_tasks {
-                        if task.parent_task_id.is_some() {
-                            task.project_id =
-                                effective_task_project_id(&task, |id| by_id.get(id).cloned());
-                        }
-                        rows.push(task);
-                    }
-                    rows
-                } else {
-                    projected_tasks
-                };
-                let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+                let mut statement = conn.prepare(
+                    "SELECT data FROM replica_entities WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+                )?;
+                let rows = statement.query_map(
+                    params![scope_id, workspace.id.as_str(), PROJECT_OUTCOMES_COLLECTION],
+                    |row| row.get::<_, String>(0),
+                )?;
+                let mut outcomes = Vec::new();
+                for row in rows {
+                    let outcome = serde_json::from_str::<ProjectOutcome>(&row?)
+                        .map_err(|err| invalid_data(format!("invalid outcome row: {err}")))?;
+                    outcomes.push(outcome);
+                }
+                let outcomes = project_outcomes(&project.id, outcomes);
+                let progress = calculate_project_progress(&outcomes);
 
                 Ok(Ok(ProjectViewSnapshot {
                     workspace,
                     project,
+                    outcomes,
                     progress,
                     cache,
                 }))

@@ -587,12 +587,14 @@ enum ExplainerCommand {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// Add, edit, move, mark, reopen or delete an outcome.
+    Outcome(crate::project::OutcomeArgs),
     /// List Projects from the local replica.
     List {
         #[arg(long)]
         workspace: Option<String>,
     },
-    /// Show a Project and its Markdown brief.
+    /// Show a Project, its outcomes and progress.
     View {
         project: Option<String>,
         #[arg(long)]

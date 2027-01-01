@@ -512,9 +512,20 @@ message GetProjectRequest {
   string reference = 3;
 }
 
+message ProjectOutcomeEntry {
+  string id = 1;
+  string project_id = 2;
+  string sentence = 3;
+  string order_key = 4;
+  optional string met_by = 5;
+  optional int64 met_at = 6;
+  optional int64 deleted_at = 7;
+}
+
 message GetProjectResponse {
   WorkspaceEntry workspace = 1;
   ProjectEntry project = 2;
   ProjectProgressEntry progress = 3;
   ReplicaCacheInfo cache = 4;
+  repeated ProjectOutcomeEntry outcomes = 5;
 }

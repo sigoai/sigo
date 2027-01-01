@@ -79,6 +79,11 @@ fn valid_row(collection: &str) -> Value {
             "icon": null, "status": "planned", "leadAccountId": null, "targetDate": null,
             "repositories": [], "createdAt": 1, "updatedAt": 1
         }),
+        "project_outcomes" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "sentence": "Receipt sent", "orderKey": "aV", "metAt": null, "metBy": null, "deletedAt": null
+        }),
         "project_events" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
             "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "kind": "status",

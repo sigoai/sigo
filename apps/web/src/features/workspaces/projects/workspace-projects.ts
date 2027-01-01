@@ -1,7 +1,7 @@
-import { resolveTaskStatus } from "@sigo/tasks/contract";
-import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
+import { useWorkspaceTasks } from "@sigo/tasks/headless";
 import {
   deleteProjectOptimistically,
+  projectOutcomesCollectionDescriptor,
   projectsCollectionDescriptor,
   restoreProjectOptimistically,
   updateProjectOptimistically,
@@ -11,6 +11,7 @@ import {
   deletedProjectMessage,
   updateProjectInputSchema,
   type UpdateProjectInput,
+  type ProjectOutcome,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import {
@@ -31,20 +32,26 @@ export function useWorkspaceProjects(session: WorkspaceSyncSession) {
 
 export function useProjectTaskMetrics(session: WorkspaceSyncSession) {
   const { items: tasks } = useWorkspaceTasks(session);
-  const { items: statuses } = useWorkspaceTaskStatuses(session);
-  const statusById = new Map(statuses.map((status) => [status.id, status]));
-  const categoriesByProject = new Map<string, string[]>();
+  const { items: outcomes } = useWorkspaceSyncCollection(
+    session,
+    projectOutcomesCollectionDescriptor,
+  );
+  const metrics = new Map<string, { taskCount: number; outcomes: ProjectOutcome[] }>();
+  for (const outcome of outcomes) {
+    const current = metrics.get(outcome.projectId);
+    if (current) current.outcomes.push(outcome);
+    else metrics.set(outcome.projectId, { taskCount: 0, outcomes: [outcome] });
+  }
   for (const task of tasks) {
     if (!task.projectId || task.deletedAt !== null) continue;
-    const category = resolveTaskStatus(task.statusId, statusById)?.category ?? "unstarted";
-    const entries = categoriesByProject.get(task.projectId);
-    if (entries) entries.push(category);
-    else categoriesByProject.set(task.projectId, [category]);
+    const current = metrics.get(task.projectId);
+    if (current) current.taskCount += 1;
+    else metrics.set(task.projectId, { taskCount: 1, outcomes: [] });
   }
   return new Map(
-    Array.from(categoriesByProject, ([id, entries]) => [
+    Array.from(metrics, ([id, { taskCount, outcomes }]) => [
       id,
-      { taskCount: entries.length, progress: calculateProjectProgress(entries) },
+      { taskCount, progress: calculateProjectProgress(outcomes) },
     ]),
   );
 }

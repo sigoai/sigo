@@ -268,7 +268,20 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
 export type ProjectEvent = {
   id: string;
   projectId: string;
-  kind: "status" | "lead" | "target_date" | "name" | "repositories" | "deleted" | "restored";
+  kind:
+    | "outcome_met"
+    | "outcome_reopened"
+    | "outcome_updated"
+    | "outcome_moved"
+    | "outcome_deleted"
+    | "outcome_added"
+    | "status"
+    | "lead"
+    | "target_date"
+    | "name"
+    | "repositories"
+    | "deleted"
+    | "restored";
   actorAccountId: string | null;
   actorName: string | null;
   /** System lead-clear events keep the former lead's name here, with their Account ID as fallback. */
@@ -280,7 +293,21 @@ export type ProjectEvent = {
 export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
-  kind: z.enum(["status", "lead", "target_date", "name", "repositories", "deleted", "restored"]),
+  kind: z.enum([
+    "outcome_met",
+    "outcome_reopened",
+    "outcome_updated",
+    "outcome_moved",
+    "outcome_deleted",
+    "outcome_added",
+    "status",
+    "lead",
+    "target_date",
+    "name",
+    "repositories",
+    "deleted",
+    "restored",
+  ]),
   actorAccountId: projectAccountIdSchema.nullable(),
   actorName: z.string().nullable(),
   fromValue: z.string().nullable(),

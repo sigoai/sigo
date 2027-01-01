@@ -11,6 +11,15 @@ import {
   projectLinkReference,
   RESOLVE_PROJECT_LINK_QUERY,
 } from "../project-links.ts";
+import {
+  MARK_MET_MUTATION,
+  REOPEN_OUTCOME_MUTATION,
+  UPDATE_OUTCOME_MUTATION,
+  MOVE_OUTCOME_MUTATION,
+  DELETE_OUTCOME_MUTATION,
+  ADD_OUTCOME_MUTATION,
+  PROJECT_OUTCOMES_COLLECTION,
+} from "../project-outcome-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
 import {
@@ -18,6 +27,7 @@ import {
   handleProjectLifecycle,
   handleUpdateProject,
 } from "./workspace-project-mutations.ts";
+import { addOutcome, changeOutcome, readProjectOutcomes } from "./workspace-project-outcomes.ts";
 import {
   emitProject,
   projectColumns,
@@ -131,9 +141,32 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
           name: "index_deleted_projects",
           sql: "CREATE INDEX project_deleted_at_idx ON projects (deleted_at) WHERE deleted_at IS NOT NULL",
         },
+        {
+          version: 5,
+          name: "add_project_outcomes",
+          sql: `
+            CREATE TABLE project_outcomes (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              sentence TEXT NOT NULL,
+              order_key TEXT NOT NULL,
+              met_by TEXT,
+              met_at INTEGER,
+              deleted_at INTEGER,
+              CHECK ((met_by IS NULL) = (met_at IS NULL))
+            );
+            CREATE INDEX project_outcome_order_idx ON project_outcomes (project_id, order_key);
+          `,
+        },
       ],
     },
     mutations: {
+      [DELETE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_deleted"),
+      [MOVE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_moved"),
+      [UPDATE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_updated"),
+      [MARK_MET_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_met"),
+      [REOPEN_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_reopened"),
+      [ADD_OUTCOME_MUTATION]: addOutcome,
       [CREATE_PROJECT_MUTATION]: handleCreateProject,
       [UPDATE_PROJECT_MUTATION]: handleUpdateProject,
       [DELETE_PROJECT_MUTATION]: (ctx, payload) => handleProjectLifecycle(ctx, payload, "deleted"),
@@ -152,6 +185,7 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
     },
     readSnapshot: (tx) => [
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
+      { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },
       { collection: PROJECT_EVENTS_COLLECTION, items: readProjectEvents(tx) },
     ],
     bodyAdapters: [

@@ -14,6 +14,7 @@ export {
   createIndexedDbWorkspaceStorage,
   defineWorkspaceCollection,
   projectEventsCollectionDescriptor,
+  projectOutcomesCollectionDescriptor,
   projectsCollectionDescriptor,
   deleteWorkspaceSyncReplica,
   eraseWorkspaceSyncReplicas,

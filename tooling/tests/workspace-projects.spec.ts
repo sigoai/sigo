@@ -207,7 +207,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), title: name, statusId, projectId },
       });
     }
-    await expect(page.getByRole("group", { name: "Project properties" })).toContainText("1 of 2");
+    await expect(page.getByRole("group", { name: "Project properties" })).toContainText("0 of 0");
     await shot(page, "DeskProjectDetail", { state: "overview", width: "wide" });
     await page.setViewportSize({ width: 1100, height: 900 });
     await shot(page, "DeskProjectDetail", { state: "overview", width: "narrow" });

@@ -1,7 +1,7 @@
 use crate::comments::TaskCommentThreadView;
 use crate::deliveries::TaskDelivery;
 use crate::mutations::{CacheInfo, ReplicaMutation};
-use crate::projects::{ProjectProgress, WorkspaceProject};
+use crate::projects::{ProjectOutcome, ProjectProgress, WorkspaceProject};
 use crate::relations::TaskRelationEntry;
 use crate::task_list::TaskRelations;
 use crate::types::{
@@ -102,6 +102,7 @@ pub struct ProjectListSnapshot {
 pub struct ProjectViewSnapshot {
     pub workspace: Workspace,
     pub project: WorkspaceProject,
+    pub outcomes: Vec<ProjectOutcome>,
     pub progress: ProjectProgress,
     pub cache: CacheInfo,
 }

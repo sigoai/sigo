@@ -3,6 +3,7 @@ import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   PROJECT_STATUS_LABELS,
+  projectOutcomeSchema,
   projectStatusSchema,
   type ProjectEvent,
 } from "@sigo/workspaces/contract";
@@ -27,12 +28,33 @@ function readRepositories(value: string | null): string[] {
   }
 }
 
+function outcomeSentence(value: string | null): string {
+  if (!value) return "";
+  try {
+    return projectOutcomeSchema.parse(JSON.parse(value)).sentence;
+  } catch {
+    return "";
+  }
+}
+
 function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string, string>): string {
   const actor = event.actorAccountId
     ? (memberNames.get(event.actorAccountId) ?? event.actorName ?? "Former member")
     : "Sigo";
   const { fromValue, toValue } = event;
   switch (event.kind) {
+    case "outcome_added":
+      return `${actor} added ${outcomeSentence(toValue)}`;
+    case "outcome_updated":
+      return `${actor} changed ${outcomeSentence(fromValue)} to ${outcomeSentence(toValue)}`;
+    case "outcome_moved":
+      return `${actor} moved ${outcomeSentence(fromValue)}`;
+    case "outcome_deleted":
+      return `${actor} deleted ${outcomeSentence(fromValue)}`;
+    case "outcome_met":
+      return `${actor} marked ${outcomeSentence(fromValue)} as met`;
+    case "outcome_reopened":
+      return `${actor} reopened ${outcomeSentence(fromValue)}`;
     case "status": {
       const status = projectStatusSchema.safeParse(toValue);
       if (!status.success) return `${actor} changed the status`;

@@ -25,9 +25,9 @@ use crate::manager::{
 use crate::mutations::{ReplicaMutation, TaskFilters, takes_attribution};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
-    document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
-    status_to_proto, task_label_to_proto, task_relation_to_proto, task_to_proto,
-    unsent_change_to_proto, workspace_to_proto,
+    document_to_proto, project_context_to_proto, project_outcome_to_proto,
+    project_progress_to_proto, project_to_proto, status_to_proto, task_label_to_proto,
+    task_relation_to_proto, task_to_proto, unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -317,6 +317,11 @@ where
         Ok(GetProjectResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             project: Some(project_to_proto(&snapshot.project)),
+            outcomes: snapshot
+                .outcomes
+                .iter()
+                .map(project_outcome_to_proto)
+                .collect(),
             progress: Some(project_progress_to_proto(snapshot.progress)),
             cache: Some(cache_to_proto(snapshot.cache)),
         })

@@ -1,0 +1,163 @@
+import type { SqliteExecutor } from "@sigo/sqlite-store";
+import { z } from "zod";
+
+import { generateSortKeyBetween } from "../contract/sort-key.ts";
+import {
+  PROJECT_OUTCOMES_COLLECTION,
+  addOutcomeInputSchema,
+  moveOutcomeInputSchema,
+  type OutcomePosition,
+  updateOutcomeInputSchema,
+  outcomeIdentitySchema,
+  projectOutcomeSchema,
+  type ProjectOutcome,
+} from "../project-outcome-contract.ts";
+import { readActiveProject, writeProjectEvent } from "./workspace-project-rows.ts";
+import { WorkspaceStoreError, type WorkspaceMutationContext } from "./workspace-store-kernel.ts";
+
+const columns = `id, project_id AS projectId, sentence, order_key AS orderKey,
+  met_by AS metBy, met_at AS metAt, deleted_at AS deletedAt`;
+
+export function readProjectOutcomes(tx: SqliteExecutor): ProjectOutcome[] {
+  return tx
+    .all(`SELECT ${columns} FROM project_outcomes ORDER BY project_id, order_key`)
+    .map((row) => projectOutcomeSchema.parse(row));
+}
+
+function insertKey(tx: SqliteExecutor, position: OutcomePosition, current?: string): string {
+  const { projectId, id, beforeId, afterId } = position;
+  const siblings = tx
+    .all(
+      "SELECT id, order_key AS key FROM project_outcomes WHERE project_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY order_key",
+      projectId,
+      id,
+    )
+    .map((row) => z.object({ id: z.string(), key: z.string() }).parse(row));
+  const index = beforeId
+    ? siblings.findIndex((row) => row.id === beforeId)
+    : afterId
+      ? siblings.findIndex((row) => row.id === afterId) + 1
+      : siblings.length;
+  if (index < 0 || (afterId && siblings[index - 1]?.id !== afterId)) {
+    throw new WorkspaceStoreError(
+      "CONFLICT",
+      "The outcome order changed. Refresh and choose its position again.",
+    );
+  }
+  const low = siblings[index - 1]?.key;
+  const high = siblings[index]?.key;
+  if (current && (!low || low < current) && (!high || current < high)) return current;
+  return generateSortKeyBetween(low, high).replace(/0+$/, "");
+}
+
+export function addOutcome(
+  ctx: WorkspaceMutationContext,
+  raw: unknown,
+): { outcome: ProjectOutcome } {
+  const input = addOutcomeInputSchema.safeParse(raw);
+  if (!input.success)
+    throw new WorkspaceStoreError("INVALID_MUTATION", "Enter an outcome sentence.");
+  const { projectId, id, sentence } = input.data;
+  if (!readActiveProject(ctx.tx, projectId)) {
+    throw new WorkspaceStoreError("NOT_FOUND", "Choose an active Project.");
+  }
+  if (ctx.tx.get("SELECT 1 FROM project_outcomes WHERE id = ?", id)) {
+    throw new WorkspaceStoreError("CONFLICT", "That outcome already exists.");
+  }
+  const orderKey = insertKey(ctx.tx, input.data);
+  const outcome = { projectId, id, sentence, orderKey, metAt: null, metBy: null, deletedAt: null };
+  ctx.tx.run(
+    "INSERT INTO project_outcomes (id, project_id, sentence, order_key) VALUES (?, ?, ?, ?)",
+    id,
+    projectId,
+    sentence,
+    orderKey,
+  );
+  return publish(ctx, "outcome_added", null, outcome);
+}
+
+type OutcomeChange =
+  | "outcome_deleted"
+  | "outcome_moved"
+  | "outcome_met"
+  | "outcome_reopened"
+  | "outcome_updated";
+
+export function changeOutcome(
+  ctx: WorkspaceMutationContext,
+  raw: unknown,
+  kind: OutcomeChange,
+): { outcome: ProjectOutcome } {
+  const schema =
+    kind === "outcome_updated"
+      ? updateOutcomeInputSchema
+      : kind === "outcome_moved"
+        ? moveOutcomeInputSchema
+        : outcomeIdentitySchema;
+  const input = schema.safeParse(raw);
+  if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Choose an outcome.");
+  const { id, projectId } = input.data;
+  const row = ctx.tx.get(
+    `SELECT ${columns} FROM project_outcomes WHERE project_id = ? AND id = ? AND deleted_at IS NULL`,
+    projectId,
+    id,
+  );
+  if (!row || !readActiveProject(ctx.tx, projectId)) {
+    throw new WorkspaceStoreError("NOT_FOUND", "Choose an active outcome in this Project.");
+  }
+  const previous = projectOutcomeSchema.parse(row);
+  if ("sentence" in input.data && typeof input.data.sentence === "string") {
+    if (previous.sentence === input.data.sentence) return { outcome: previous };
+    const outcome = { ...previous, sentence: input.data.sentence };
+    ctx.tx.run("UPDATE project_outcomes SET sentence = ? WHERE id = ?", outcome.sentence, id);
+    return publish(ctx, kind, previous, outcome);
+  }
+  if (kind === "outcome_moved") {
+    const orderKey = insertKey(ctx.tx, input.data, previous.orderKey);
+    if (orderKey === previous.orderKey) return { outcome: previous };
+    ctx.tx.run("UPDATE project_outcomes SET order_key = ? WHERE id = ?", orderKey, id);
+    return publish(ctx, kind, previous, { ...previous, orderKey });
+  }
+  if (kind === "outcome_deleted") {
+    ctx.tx.run("UPDATE project_outcomes SET deleted_at = ? WHERE id = ?", ctx.now, id);
+    return publish(ctx, kind, previous, { ...previous, deletedAt: ctx.now });
+  }
+  const met = kind === "outcome_met";
+  if (met === (previous.metAt !== null)) return { outcome: previous };
+  const outcome = {
+    ...previous,
+    metAt: met ? ctx.now : null,
+    metBy: met ? ctx.actorAccountId : null,
+  };
+  ctx.tx.run(
+    "UPDATE project_outcomes SET met_at = ?, met_by = ? WHERE id = ?",
+    outcome.metAt,
+    outcome.metBy,
+    id,
+  );
+  return publish(ctx, kind, previous, outcome);
+}
+
+function publish(
+  ctx: WorkspaceMutationContext,
+  kind: "outcome_added" | OutcomeChange,
+  previous: ProjectOutcome | null,
+  outcome: ProjectOutcome,
+) {
+  const { id, projectId } = outcome;
+  ctx.emitChange({
+    collection: PROJECT_OUTCOMES_COLLECTION,
+    entityId: id,
+    op: "upsert",
+    payload: outcome,
+  });
+  writeProjectEvent(ctx, {
+    projectId,
+    kind,
+    actorAccountId: ctx.actorAccountId,
+    actorName: ctx.actorName,
+    fromValue: previous && JSON.stringify(previous),
+    toValue: JSON.stringify(outcome),
+  });
+  return { outcome };
+}

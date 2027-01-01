@@ -67,7 +67,13 @@ function upgrade(target: TestService, workspaceId: string, protocols: string, be
   });
 }
 
-function pull(target: TestService, workspaceId: string, token: string, version?: string) {
+function pull(
+  target: TestService,
+  workspaceId: string,
+  token: string,
+  version?: string,
+  sinceSeq = 0,
+) {
   return target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/pull`, {
     method: "POST",
     headers: {
@@ -76,7 +82,7 @@ function pull(target: TestService, workspaceId: string, token: string, version?:
       "x-sigo-recovery-generation": "1",
       ...(version !== undefined && { [WORKSPACE_SYNC_CONTRACT_HEADER]: version }),
     },
-    body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 1 } }),
+    body: JSON.stringify({ json: { sinceSeq, recoveryGeneration: 1 } }),
   });
 }
 
@@ -134,6 +140,55 @@ describe("Workspace sync contract version", () => {
     });
     expect((await pull(target, workspaceId, token)).status).toBe(426);
     expect((await pull(target, workspaceId, token, String(CURRENT))).status).toBe(200);
+  });
+
+  it("keeps v8 Project Activity readable after a v9 outcome write", async () => {
+    const { service: target, owner, workspaceId } = await setup();
+    const token = owner.sessionToken;
+    const projectId = crypto.randomUUID();
+    const mutate = async (version: number, type: string, payload: object) => {
+      const response = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-sigo-recovery-generation": "1",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+        },
+        body: JSON.stringify({
+          json: { mutationId: crypto.randomUUID(), type, payload, recoveryGeneration: 1 },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return z.object({ json: z.object({ seq: z.number() }) }).parse(await response.json()).json
+        .seq;
+    };
+    const sinceSeq = await mutate(8, "projects.create", { id: projectId, name: "Payments" });
+    await mutate(CURRENT, "projects.addOutcome", {
+      projectId,
+      id: crypto.randomUUID(),
+      sentence: "Receipt sent",
+    });
+    const snapshot = await pull(target, workspaceId, token, "8");
+    expect(await snapshot.json()).toMatchObject({
+      json: {
+        collections: expect.arrayContaining([
+          {
+            collection: "project_events",
+            items: expect.arrayContaining([expect.objectContaining({ kind: "name" })]),
+          },
+        ]),
+      },
+    });
+    const delta = await pull(target, workspaceId, token, "8", sinceSeq);
+    expect(await delta.json()).toMatchObject({
+      json: {
+        changes: [
+          { collection: "project_outcomes", seq: sinceSeq + 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: sinceSeq + 2 },
+        ],
+      },
+    });
   });
 
   it("lets browsers send the version header across origins", async () => {

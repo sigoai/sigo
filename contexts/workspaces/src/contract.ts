@@ -116,6 +116,24 @@ export {
   type WorkspaceProject,
 } from "./project-contract.ts";
 
+export {
+  ADD_OUTCOME_MUTATION,
+  UPDATE_OUTCOME_MUTATION,
+  MOVE_OUTCOME_MUTATION,
+  DELETE_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
+  REOPEN_OUTCOME_MUTATION,
+  PROJECT_OUTCOMES_COLLECTION,
+  addOutcomeInputSchema,
+  updateOutcomeInputSchema,
+  moveOutcomeInputSchema,
+  outcomeIdentitySchema,
+  outcomeResultSchema,
+  projectOutcomeSchema,
+  type ProjectOutcome,
+  type OutcomePosition,
+} from "./project-outcome-contract.ts";
+
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
 
 export {

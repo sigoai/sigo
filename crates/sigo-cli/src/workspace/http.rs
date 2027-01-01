@@ -1,17 +1,18 @@
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
     FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
-    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECTS_COLLECTION, Path,
-    ProjectListData, ProjectViewData, ReplicaMutation, ResolvedAccount, ResolvedTask,
-    ServiceClient, ServiceError, TASK_DELIVERIES_COLLECTION, TASK_LABELS_COLLECTION,
-    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView,
-    TaskDelivery, TaskFilters, TaskGraph, TaskId, TaskListData, TaskListRow, TaskProjectContext,
-    TaskRow, TaskStatusRow, TaskTable, TaskViewData, Value, Workspace, WorkspaceDocument,
-    WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember, WorkspaceMutateInput,
-    WorkspaceOperation, WorkspaceProject, WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply,
-    effective_task_project_id, json, matching_workspace_projects, read_workspace_default,
-    resolve_account, resolve_task_status, save_workspace_default, service_failure,
-    sort_workspace_projects, task_project_progress, unconfirmed_service_write,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECT_OUTCOMES_COLLECTION,
+    PROJECTS_COLLECTION, Path, ProjectListData, ProjectOutcome, ProjectViewData, ReplicaMutation,
+    ResolvedAccount, ResolvedTask, ServiceClient, ServiceError, TASK_DELIVERIES_COLLECTION,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskDelivery, TaskFilters, TaskGraph, TaskId, TaskListData, TaskListRow,
+    TaskProjectContext, TaskRow, TaskStatusRow, TaskTable, TaskViewData, Value, Workspace,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember,
+    WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject, WorkspacePullOutput,
+    WorkspaceQueryInput, WorkspaceReply, calculate_project_progress, json,
+    matching_workspace_projects, project_outcomes, read_workspace_default, resolve_account,
+    resolve_task_status, save_workspace_default, service_failure, sort_workspace_projects,
+    unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -281,27 +282,28 @@ async fn task_list(
     }))
 }
 
+fn rows<T: serde::de::DeserializeOwned>(items: Vec<Value>) -> Result<Vec<T>, CliError> {
+    items
+        .into_iter()
+        .map(serde_json::from_value)
+        .collect::<Result<_, _>>()
+        .map_err(|_| unreadable())
+}
+
+fn unreadable() -> CliError {
+    CliError::new(
+        ErrorCode::Failed,
+        "Could not read your Workspace from the Service.",
+        "sigo workspace list",
+    )
+}
+
 /// Everything about Tasks in one read, as the replica of a computer holds it.
 async fn pull_task_table(
     client: &ServiceClient,
     account: &ResolvedAccount,
     workspace: &WorkspaceId,
 ) -> Result<(TaskTable, Vec<TaskDelivery>), CliError> {
-    fn rows<T: serde::de::DeserializeOwned>(items: Vec<Value>) -> Result<Vec<T>, CliError> {
-        items
-            .into_iter()
-            .map(serde_json::from_value)
-            .collect::<Result<_, _>>()
-            .map_err(|_| unreadable())
-    }
-    fn unreadable() -> CliError {
-        CliError::new(
-            ErrorCode::Failed,
-            "Could not read your Workspace from the Service.",
-            "sigo workspace list",
-        )
-    }
-
     let pulled = client
         .pull_workspace(account.credential.bearer.expose_secret(), workspace, 0)
         .await
@@ -459,40 +461,21 @@ async fn read_project_view(
         ));
     };
     let mut projects = Vec::new();
-    let mut tasks = Vec::new();
-    let mut statuses = Vec::new();
+    let mut outcomes = Vec::new();
     for col in collections {
-        if col.collection == PROJECTS_COLLECTION {
-            for item in col.items {
-                if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
-                    projects.push(proj.with_default_short_id());
+        match col.collection.as_str() {
+            PROJECTS_COLLECTION => {
+                for item in col.items {
+                    if let Ok(proj) = serde_json::from_value::<WorkspaceProject>(item) {
+                        projects.push(proj.with_default_short_id());
+                    }
                 }
             }
-        } else if col.collection == TASKS_COLLECTION {
-            for item in col.items {
-                if let Ok(task) = serde_json::from_value::<TaskRow>(item) {
-                    tasks.push(task);
-                }
-            }
-        } else if col.collection == TASK_STATUSES_COLLECTION {
-            for item in col.items {
-                if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
-                    statuses.push(status);
-                }
-            }
+            PROJECT_OUTCOMES_COLLECTION => outcomes.extend(rows::<ProjectOutcome>(col.items)?),
+            _ => {}
         }
     }
-    project_view(workspace, &reference, &projects, tasks, &statuses)
-}
-
-fn project_view(
-    workspace: Workspace,
-    reference: &str,
-    projects: &[WorkspaceProject],
-    tasks: Vec<TaskRow>,
-    statuses: &[TaskStatusRow],
-) -> Result<WorkspaceReply, CliError> {
-    let matches = matching_workspace_projects(projects, reference);
+    let matches = matching_workspace_projects(&projects, &reference);
     let [project] = matches.as_slice() else {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -501,24 +484,19 @@ fn project_view(
         ));
     };
     let project = (*project).clone();
-    let effective_tasks = if tasks.iter().any(|t| t.parent_task_id.is_some()) {
-        let by_id: std::collections::HashMap<TaskId, TaskRow> =
-            tasks.iter().map(|t| (t.id.clone(), t.clone())).collect();
-        let mut rows = Vec::with_capacity(tasks.len());
-        for mut task in tasks {
-            if task.parent_task_id.is_some() {
-                task.project_id = effective_task_project_id(&task, |id| by_id.get(id).cloned());
-            }
-            rows.push(task);
-        }
-        rows
-    } else {
-        tasks
-    };
-    let progress = task_project_progress(&project.id, &effective_tasks, statuses);
+    if !outcomes.iter().all(ProjectOutcome::valid) {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not read Project outcomes.",
+            "sigo project view",
+        ));
+    }
+    let outcomes = project_outcomes(&project.id, outcomes);
+    let progress = calculate_project_progress(&outcomes);
     Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
         workspace,
         project,
+        outcomes,
         progress: Some(progress),
         cache: None,
     })))
