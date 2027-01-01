@@ -125,7 +125,7 @@ fn before(
     for (attempt, record) in earlier.filter(|(attempt, _)| attempt.id != *this) {
         before.worked |= record.started_at_ms.is_some();
         // The work of a lent agent is in the owner's own place, with the owner's own changes.
-        let AttemptTerminal::Bot(terminal) = &attempt.terminal else {
+        let Some(AttemptTerminal::Bot(terminal)) = attempt.terminal() else {
             continue;
         };
         if before.directory.is_none() {

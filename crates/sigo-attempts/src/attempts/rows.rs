@@ -11,8 +11,9 @@ use sigo_types::id::TaskId;
 
 use super::{AttemptRecord, AttemptsError};
 use crate::attempt_machine::{
-    AgentRequest, Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptRefused, AttemptStatus,
-    AttemptTerminal, EventId, FailureQuestion, RequestId, TaskOutcome, TaskWork, TerminalHold,
+    AgentRequest, Attempt, AttemptEffect, AttemptEnd, AttemptId, AttemptPlace, AttemptRefused,
+    AttemptStatus, AttemptTerminal, EventId, FailureQuestion, RequestId, TaskOutcome, TaskWork,
+    TerminalHold,
 };
 
 /// Reads and writes the rows of one Task.
@@ -120,7 +121,15 @@ impl Rows<'_> {
             }
             work.attempts.push(Attempt {
                 id,
-                terminal: self.json("terminal", &row.terminal)?,
+                place: match (row.terminal, row.outside_directory) {
+                    (Some(terminal), None) => {
+                        AttemptPlace::Terminal(self.json("terminal", &terminal)?)
+                    }
+                    (None, Some(directory)) => AttemptPlace::Outside {
+                        directory: directory.into(),
+                    },
+                    place => return Err(self.unreadable("place", format!("{place:?}"))),
+                },
                 origin: self.json("origin", &row.origin)?,
                 status,
             });
@@ -133,7 +142,7 @@ impl Rows<'_> {
         self.query(
             "SELECT id, terminal, origin, requirements_version, status, ending,
                 failure_question, created_at, started_at, ended_at, directory, nudged,
-                limit_resets_at, limit_waited_ms
+                limit_resets_at, limit_waited_ms, outside_directory
              FROM attempt_history WHERE task_id = ?1 ORDER BY position",
             |row| {
                 Ok(AttemptRow {
@@ -151,6 +160,7 @@ impl Rows<'_> {
                     nudged: row.get(11)?,
                     limit_resets_at: row.get(12)?,
                     limit_waited_ms: row.get(13)?,
+                    outside_directory: row.get(14)?,
                 })
             },
         )
@@ -247,22 +257,27 @@ impl Rows<'_> {
                 )?;
                 continue;
             }
+            let (terminal, outside) = match &attempt.place {
+                AttemptPlace::Terminal(terminal) => (Some(json(terminal)?), None),
+                AttemptPlace::Outside { directory } => (None, Some(directory.to_string_lossy())),
+            };
             let started_at = (attempt.status == AttemptStatus::Running).then_some(now_ms);
             self.conn
                 .execute(
                     "INSERT INTO attempt_history (id, task_id, position, terminal, origin,
-                        requirements_version, status, created_at, started_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                        requirements_version, status, created_at, started_at, outside_directory)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                     params![
                         attempt.id.as_str(),
                         task,
                         position(index)?,
-                        json(&attempt.terminal)?,
+                        terminal,
                         json(&attempt.origin)?,
                         requirements()?.0,
                         status,
                         now_ms,
-                        started_at
+                        started_at,
+                        outside
                     ],
                 )
                 .map_err(|error| taken(error, &attempt.id))?;
@@ -376,7 +391,8 @@ impl Rows<'_> {
 
 struct AttemptRow {
     id: String,
-    terminal: String,
+    terminal: Option<String>,
+    outside_directory: Option<String>,
     origin: String,
     requirements_version: u32,
     directory: Option<String>,

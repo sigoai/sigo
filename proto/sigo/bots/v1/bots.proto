@@ -1497,6 +1497,54 @@ message ReportAttemptRequest {
   string token = 1;
   AttemptReportOutcome outcome = 2;
   string summary = 3;
+  // What a report on a Workspace Task holds beside the summary (ADR-0132). Only with DONE.
+  AttemptReportDetails details = 4;
 }
 
-message ReportAttemptResponse {}
+// All of it is what the agent says.
+message AttemptReportDetails {
+  // One for each item of the Acceptance checklist.
+  repeated AttemptReportFinding findings = 1;
+  repeated AttemptReportCheck checks = 2;
+  // A link that starts with https.
+  optional string pull_request = 3;
+  // Read by the command, so the Host opens no path that a caller names.
+  repeated AttemptReportFile files = 4;
+}
+
+enum AttemptReportFindingKind {
+  ATTEMPT_REPORT_FINDING_KIND_UNSPECIFIED = 0;
+  ATTEMPT_REPORT_FINDING_KIND_MET = 1;
+  ATTEMPT_REPORT_FINDING_KIND_NOT_MET = 2;
+  ATTEMPT_REPORT_FINDING_KIND_NOT_VERIFIED = 3;
+}
+
+message AttemptReportFinding {
+  string item = 1;
+  AttemptReportFindingKind finding = 2;
+  string note = 3;
+}
+
+enum AttemptReportCheckResult {
+  ATTEMPT_REPORT_CHECK_RESULT_UNSPECIFIED = 0;
+  ATTEMPT_REPORT_CHECK_RESULT_PASSED = 1;
+  ATTEMPT_REPORT_CHECK_RESULT_FAILED = 2;
+  ATTEMPT_REPORT_CHECK_RESULT_SKIPPED = 3;
+}
+
+message AttemptReportCheck {
+  string name = 1;
+  AttemptReportCheckResult result = 2;
+  optional string url = 3;
+}
+
+message AttemptReportFile {
+  string name = 1;
+  string content_type = 2;
+  bytes content = 3;
+}
+
+message ReportAttemptResponse {
+  // The result goes to a Workspace, now or when the computer is online.
+  bool workspace = 1;
+}

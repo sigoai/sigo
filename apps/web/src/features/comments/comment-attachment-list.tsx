@@ -1,12 +1,12 @@
-import { isInlineAttachmentType } from "@sigo/collab/schema";
 import { File } from "lucide-react";
-import { use, useEffect, useEffectEvent, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "../../ui/index.ts";
 import { downloadFile } from "../../ui/lib/download-file.ts";
 import { useNear } from "../../ui/lib/use-near.ts";
 import type { CommentAttachment } from "./comment-attachments.ts";
 import { CommentFilesContext } from "./comment-files.ts";
+import { useShownFile } from "./use-shown-file.ts";
 
 // The images and files of a comment (TaskActivity `attachments`, decision 0215). Only the Service says what is an image:
 // what it does not serve as one is a file, whatever the comment says about it.
@@ -48,7 +48,7 @@ export function useSaveCommentFile(name: string, url: string) {
   return { save: files ? () => void save() : undefined, state };
 }
 
-function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url" | "size">) {
+export function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url" | "size">) {
   const { save, state } = useSaveCommentFile(name, url);
   const note =
     state === "loading" ? "Downloading\u2026" : state === "failed" ? "Not downloaded. Retry" : size;
@@ -77,49 +77,12 @@ function CommentFile({ name, url, size }: Pick<CommentAttachment, "name" | "url"
 
 /** Its place has one size from the start, so that nothing moves when it arrives. */
 export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "url">) {
-  const files = use(CommentFilesContext);
-  const canLoad = files !== null;
   // A long discussion has every comment in the page, and must not ask for all of its images at once.
   const [tile, near] = useNear<HTMLButtonElement>();
-  const load = useEffectEvent((signal: AbortSignal) => files?.load(url, signal));
-  const [image, setImage] = useState<{ readonly url: string; readonly shown: string | null }>();
-  const [attempt, setAttempt] = useState(0);
+  const { src, failed, fail } = useShownFile(url, near);
   const [open, setOpen] = useState(false);
-  const current = image?.url === url ? image : undefined;
-  const failed = current?.shown === null;
 
-  useEffect(() => {
-    if (!canLoad || !near) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    let shown: string | null = null;
-    void load(signal)
-      ?.then((blob) => {
-        if (signal.aborted) return;
-        if (isInlineAttachmentType(blob.type)) shown = URL.createObjectURL(blob);
-        setImage({ url, shown });
-      })
-      .catch(() => {
-        if (!signal.aborted) setImage({ url, shown: null });
-      });
-    return () => {
-      controller.abort();
-      if (shown !== null) URL.revokeObjectURL(shown);
-    };
-  }, [url, canLoad, near, attempt]);
-
-  const retry = useEffectEvent(() => {
-    setImage(undefined);
-    setAttempt((before) => before + 1);
-  });
-  useEffect(() => {
-    if (!failed) return;
-    window.addEventListener("online", retry);
-    return () => window.removeEventListener("online", retry);
-  }, [failed]);
-
-  if (!canLoad || failed) return <CommentFile name={name} url={url} size={undefined} />;
-  const src = current?.shown;
+  if (failed) return <CommentFile name={name} url={url} size={undefined} />;
   return (
     <>
       <button
@@ -136,24 +99,42 @@ export function CommentImage({ name, url }: Pick<CommentAttachment, "name" | "ur
           <img
             src={src}
             alt=""
-            // The bytes come from a person: what does not decode is a file after all.
-            onError={() => setImage({ url, shown: null })}
+            onError={fail}
             className="block size-full object-cover object-top"
           />
         )}
       </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent size="xl" aria-describedby={undefined} className="p-3">
-          <DialogTitle className="truncate pr-8 pl-1 text-body font-medium">{name}</DialogTitle>
-          {src && (
-            <img
-              src={src}
-              alt={name}
-              className="block max-h-[80vh] w-full rounded-row object-contain"
-            />
-          )}
-        </DialogContent>
-      </Dialog>
+      <FileViewer name={name} open={open} onOpenChange={setOpen}>
+        {src && (
+          <img
+            src={src}
+            alt={name}
+            className="block max-h-[80vh] w-full rounded-row object-contain"
+          />
+        )}
+      </FileViewer>
     </>
+  );
+}
+
+/** One image or recording over the page. */
+export function FileViewer({
+  name,
+  open,
+  onOpenChange,
+  children,
+}: {
+  readonly name: string;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly children: ReactNode;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent size="xl" aria-describedby={undefined} className="p-3">
+        <DialogTitle className="truncate pr-8 pl-1 text-body font-medium">{name}</DialogTitle>
+        {children}
+      </DialogContent>
+    </Dialog>
   );
 }

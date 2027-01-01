@@ -1,4 +1,4 @@
-import type { SqliteStore } from "@sigo/sqlite-store";
+import type { NamespaceMigrationSet, SqliteStore } from "@sigo/sqlite-store";
 import { SyncStore } from "@sigo/sync-store";
 
 import type { WorkspaceRosterSnapshot } from "../application/workspace-store-port.ts";
@@ -181,6 +181,11 @@ export class WorkspaceStoreKernel {
    */
   ensureMigrated(): void {
     this.sync.ensureMigrated();
+  }
+
+  /** Every migration set of a Workspace, in the order in which they run. */
+  get migrationSets(): readonly NamespaceMigrationSet[] {
+    return this.sync.migrationSets;
   }
 
   /** Migrations queue immediate work at zero. Arm it on a cold read even without a subsequent write. */

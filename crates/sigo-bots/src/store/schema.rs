@@ -547,6 +547,16 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "task_conversations",
         sql: include_str!("task_conversations.sql"),
     },
+    Migration {
+        version: 41,
+        name: "outside_attempts",
+        sql: include_str!("../../../sigo-attempts/src/outside.sql"),
+    },
+    Migration {
+        version: 42,
+        name: "published_evidence",
+        sql: include_str!("../../../sigo-attempts/src/published.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

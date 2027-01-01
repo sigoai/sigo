@@ -6,7 +6,7 @@ import {
   upsertDocumentSearchIndex,
 } from "@sigo/documents/server";
 import { explainerSearchTerms } from "@sigo/explainers/server";
-import type { SqliteStore } from "@sigo/sqlite-store";
+import type { NamespaceMigrationSet, SqliteStore } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import type { GrantNamespace } from "./workspace-admission.ts";
@@ -71,6 +71,7 @@ export async function rebuildStore(
   ctx: DurableObjectState,
   env: WorkspaceStoreBindings,
   store: SqliteStore,
+  migrations: readonly NamespaceMigrationSet[],
   frozen: WorkspaceRoute,
   point: RebuildPoint,
   read: ReadPage,
@@ -99,7 +100,7 @@ export async function rebuildStore(
       throw new Error("Candidate already imported");
     return { ...candidate, ...previous };
   }
-  await importTables(ctx.storage, point.tables, read);
+  await importTables(ctx.storage, migrations, point.tables, read);
   const sql = ctx.storage.sql;
   if (
     sql.exec("SELECT value FROM ws_meta WHERE key='workspace_id'").one().value !== point.workspaceId

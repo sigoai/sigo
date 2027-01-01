@@ -73,7 +73,7 @@ pub(in crate::foreman) fn prompt(
     if record.asked.kind == AskedKind::Stopped {
         let lent = state
             .attempt(&waits.attempt)
-            .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
+            .is_some_and(|it| matches!(it.terminal(), Some(AttemptTerminal::Lent(_))));
         let stuck = if lent {
             "The owner lent you this terminal, so you cannot stop its agent."
         } else {

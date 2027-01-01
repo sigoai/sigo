@@ -9,7 +9,7 @@ import { createContext, useMemo, useState } from "react";
 import { sendTaskComment } from "../tasks/send-task-comment.ts";
 import {
   documentCommentDrafts,
-  type TaskCommentDraftTarget,
+  type CommentTarget,
   type TaskCommentDraftScope,
 } from "../tasks/task-comment-drafts.ts";
 import { useWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
@@ -23,7 +23,7 @@ export interface DocumentCard {
   readonly id: string;
   readonly anchor: DocumentCommentAnchor;
   readonly thread?: DiscussionThread;
-  readonly target: TaskCommentDraftTarget;
+  readonly target: CommentTarget;
 }
 export type DocumentComments = ReturnType<typeof useDocumentComments>;
 export const DocumentCommentsContext = createContext<DocumentComments | null>(null);
@@ -80,7 +80,7 @@ export function useDocumentComments(
     toggle(true);
     select(id);
   }
-  function send(target: TaskCommentDraftTarget, body: string) {
+  function send(target: CommentTarget, body: string) {
     setResolved(false);
     sendTaskComment(
       sync,

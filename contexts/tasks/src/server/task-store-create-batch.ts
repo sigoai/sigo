@@ -3,17 +3,20 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/worksp
 import { z } from "zod";
 
 import {
+  MAX_CREATE_TASK_BATCH_SIZE,
   createManyTasksInputSchema,
   createManyTasksResultSchema,
   type CreateManyTasksResult,
   type CreateTaskInput,
   type TaskAddedSubTask,
+  type TaskRelation,
   type UndoCreatedTasksResult,
 } from "../contract.ts";
 import {
   claimTaskDescriptionConversion,
   recordTaskDescriptionConversion,
 } from "./task-description-conversion.ts";
+import { changeTaskRelations } from "./task-relations.ts";
 import { createTask } from "./task-store-create.ts";
 import { handleDeleteTask } from "./task-store-deletion.ts";
 import { recordTaskEvent } from "./task-store-records.ts";
@@ -25,6 +28,9 @@ const batchReceiptSchema = z.object({
   undone_mutation_id: z.string().nullable(),
   purged: z.number(),
 });
+
+/** A Durable Object refuses a row above 2 MB, and the receipt repeats every new Task. */
+const RECEIPT_BYTE_LIMIT = 1_900_000;
 
 const conflictSchema = z.enum(["edited", "moved", "deleted", "child", "comment"]);
 const conflictMessages = {
@@ -54,21 +60,25 @@ export function handleCreateManyTasks(
 ): CreateManyTasksResult | UndoCreatedTasksResult {
   const parsed = createManyTasksInputSchema.safeParse(rawPayload);
   if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Provide between 1 and 50 Tasks.");
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      `Provide between 1 and ${String(MAX_CREATE_TASK_BATCH_SIZE)} Tasks, with valid fields and relations.`,
+    );
   }
   const input = parsed.data;
   return "tasks" in input
-    ? createBatch(ctx, input.tasks, input.conversion)
+    ? createBatch(ctx, input.tasks, input.relations ?? [], input.conversion)
     : undoBatch(ctx, input.undoOperationId);
 }
 
 function createBatch(
   ctx: WorkspaceMutationContext,
   inputs: readonly CreateTaskInput[],
+  relations: readonly TaskRelation[],
   conversion?: DescriptionConversionSource,
 ): CreateManyTasksResult {
-  const receipt = readBatchReceipt(ctx, ctx.mutationId);
-  if (receipt) return createManyTasksResultSchema.parse(JSON.parse(receipt.result_json));
+  const existing = readBatchReceipt(ctx, ctx.mutationId);
+  if (existing) return createManyTasksResultSchema.parse(JSON.parse(existing.result_json));
 
   if (conversion) {
     const winner = claimTaskDescriptionConversion(ctx, conversion, inputs);
@@ -82,6 +92,15 @@ function createBatch(
   const ids = new Set(inputs.map(({ id }) => id));
   if (ids.size !== inputs.length) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Provide each Task id only once.");
+  }
+  // Without this, creating Tasks could change others, and Undo would not bring them back.
+  const isForeign = ({ kind, taskId, relatedTaskId }: TaskRelation) =>
+    !ids.has(taskId) && (kind === "duplicate_of" || !ids.has(relatedTaskId));
+  if (relations.some(isForeign)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "A relation must belong to a Task that is created with it.",
+    );
   }
 
   const createdIds = new Set<string>();
@@ -100,12 +119,28 @@ function createBatch(
   for (const { task } of tasks) {
     task.manualOrderKey = readStoredTask(ctx.tx, task.id)?.manual_order_key ?? task.manualOrderKey;
   }
-  const result = { operationId: ctx.mutationId, tasks };
+  const related =
+    relations.length > 0 ? changeTaskRelations(ctx, { add: relations, remove: [] }, ids) : null;
+  // A duplicate has moved to its status by now.
+  const moved = new Map(related?.tasks.map((task) => [task.id, task]));
+  for (const entry of tasks) entry.task = moved.get(entry.task.id) ?? entry.task;
+  const result = {
+    operationId: ctx.mutationId,
+    tasks,
+    ...(related && { relations: related.added }),
+  };
+  const receipt = JSON.stringify(result);
+  if (new TextEncoder().encode(receipt).byteLength > RECEIPT_BYTE_LIMIT) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "The descriptions of these Tasks are too long for one write. Create the Tasks in smaller parts.",
+    );
+  }
   ctx.tx.run(
     "INSERT INTO task_create_batches (id, actor_id, result_json) VALUES (?, ?, ?)",
     ctx.mutationId,
     ctx.actorAccountId,
-    JSON.stringify(result),
+    receipt,
   );
   for (const id of ids) {
     ctx.tx.run(

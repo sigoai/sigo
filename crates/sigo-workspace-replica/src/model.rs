@@ -1,6 +1,9 @@
 use crate::comments::TaskCommentThreadView;
+use crate::deliveries::TaskDelivery;
 use crate::mutations::{CacheInfo, ReplicaMutation};
 use crate::projects::{ProjectProgress, WorkspaceProject};
+use crate::relations::TaskRelationEntry;
+use crate::task_list::TaskRelations;
 use crate::types::{
     TaskLabel, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
     WorkspaceDocumentListItem,
@@ -42,6 +45,8 @@ pub struct CatalogSnapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnsentChange {
     pub state: &'static str,
+    /// What the Service said when it refused the change.
+    pub refusal: Option<String>,
     pub recovery_generation: i64,
     pub workspace: Workspace,
     pub mutation: ReplicaMutation,
@@ -52,6 +57,7 @@ pub struct UnsentChange {
 pub struct TaskListSnapshot {
     pub workspace: Workspace,
     pub tasks: Vec<TaskRow>,
+    pub relations: TaskRelations,
     pub statuses: Vec<TaskStatusRow>,
     pub labels: Vec<TaskLabel>,
     pub cache: CacheInfo,
@@ -61,6 +67,9 @@ pub struct TaskListSnapshot {
 pub struct TaskViewSnapshot {
     pub workspace: Workspace,
     pub task: TaskRow,
+    pub relations: Vec<TaskRelationEntry>,
+    /// The Delivery revisions, the newest first.
+    pub deliveries: Vec<TaskDelivery>,
     pub status: Option<TaskStatusRow>,
     pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,

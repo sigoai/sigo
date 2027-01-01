@@ -784,11 +784,14 @@ mod tests {
         let attempt = AttemptId::from_static("a1");
         let start = AttemptInput::Owner(sigo_bots::OwnerCommand::Start {
             attempt: attempt.clone(),
-            terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
-                core_id: "core".parse().unwrap(),
-                terminal_id: "terminal".parse().unwrap(),
-            }),
-            conversation: "session".parse().unwrap(),
+            place: sigo_bots::StartPlace::Terminal {
+                terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
+                    core_id: "core".parse().unwrap(),
+                    terminal_id: "terminal".parse().unwrap(),
+                }),
+                conversation: "session".parse().unwrap(),
+                directory: "/repo".into(),
+            },
         });
         work.attempts
             .apply(&task, EventId::new("start"), start)

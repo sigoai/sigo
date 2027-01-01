@@ -15,7 +15,7 @@ export async function subjectOfCommentTarget(
   target: string,
 ): Promise<CommentSubject | null> {
   const { kind, id } = readDraftTarget(target);
-  if (kind === "task") return { kind, id };
+  if (kind === "task" || kind === "review") return { kind: "task", id };
   if (kind === "document") return null;
   const partition =
     kind === "thread"

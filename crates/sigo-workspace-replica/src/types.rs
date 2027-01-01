@@ -2,6 +2,7 @@
 //! `@sigo/workspaces/contract`.
 
 use crate::comments::{COMMENT_THREADS_COLLECTION, COMMENTS_COLLECTION};
+use crate::deliveries::{TASK_DELIVERIES_COLLECTION, TaskDeliverySummary};
 use crate::short_id::DocumentShortId;
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
@@ -18,10 +19,15 @@ pub const TASK_STATUSES_COLLECTION: &str = "task_statuses";
 pub const DOCUMENTS_COLLECTION: &str = "documents";
 pub const PROJECTS_COLLECTION: &str = "projects";
 pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
+pub const TASK_RELATIONS_COLLECTION: &str = "task_relations";
 
 pub const CREATE_TASK_MUTATION: &str = "tasks.create";
 pub const MOVE_TASK_MUTATION: &str = "tasks.move";
 pub const UPDATE_TASK_MUTATION: &str = "tasks.update";
+pub const CREATE_MANY_TASKS_MUTATION: &str = "tasks.createMany";
+pub const CHANGE_TASK_RELATIONS_MUTATION: &str = "tasks.changeRelations";
+/// Most Tasks that one `tasks.createMany` may create.
+pub const MAX_CREATE_TASK_BATCH_SIZE: usize = 100;
 pub const CREATE_DOCUMENT_MUTATION: &str = "documents.create";
 pub const GET_DOCUMENT_QUERY: &str = "documents.get";
 
@@ -68,6 +74,8 @@ pub fn is_replica_collection(collection: &str) -> bool {
             | DOCUMENTS_COLLECTION
             | PROJECTS_COLLECTION
             | PROJECT_EVENTS_COLLECTION
+            | TASK_RELATIONS_COLLECTION
+            | TASK_DELIVERIES_COLLECTION
     )
 }
 
@@ -810,6 +818,9 @@ pub struct TaskRow {
     pub assignee: Option<TaskAssignee>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<TaskWork>,
+    /// The newest Delivery revision, when an agent delivered one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<TaskDeliverySummary>,
     pub due_date: Option<String>,
     pub description_markdown: String,
     pub description_source: String,
@@ -839,6 +850,9 @@ pub struct TaskListRow {
     pub assignee: Option<TaskAssignee>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<TaskWork>,
+    /// The newest Delivery revision, when an agent delivered one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery: Option<TaskDeliverySummary>,
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
@@ -865,6 +879,7 @@ impl From<TaskRow> for TaskListRow {
             priority: task.priority,
             assignee: task.assignee,
             work: task.work,
+            delivery: task.delivery,
             due_date: task.due_date,
             description_source: task.description_source,
             project_id: task.project_id,

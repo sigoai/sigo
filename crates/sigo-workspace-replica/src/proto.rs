@@ -1,10 +1,12 @@
 use crate::comments::{
     TaskComment, TaskCommentThread, TaskCommentThreadResolution, TaskCommentThreadView,
 };
+use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
+use crate::relations::{TaskRelationEntry, TaskRelationSide};
 use crate::types::{
     TaskAssignee, TaskLabel, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
     TaskStatusRole, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
@@ -13,10 +15,11 @@ use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
     TaskAssignee as WireAssignee, TaskCommentEntry, TaskCommentThreadEntry,
     TaskCommentThreadResolutionEntry, TaskEntry, TaskLabelEntry, TaskProjectContextEntry,
-    TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry, task_assignee::Target,
+    TaskRelationEntry as WireRelation, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
+    task_assignee::Target,
 };
 use sigo_service_client::{Workspace, WorkspaceRole};
-use sigo_types::id::{IdError, TaskCommentId};
+use sigo_types::id::{IdError, TaskCommentId, TaskLabelId};
 
 // ---- Protobuf conversions ----
 
@@ -132,7 +135,7 @@ pub fn task_label_from_proto(entry: TaskLabelEntry) -> Result<TaskLabel, IdError
         name: entry.name,
         archived_at: entry.archived.then_some(0),
         deleted_at: None,
-        merged_into_id: None,
+        merged_into_id: entry.merged_into_id.map(|id| id.parse()).transpose()?,
     })
 }
 
@@ -141,7 +144,32 @@ pub(crate) fn task_label_to_proto(label: TaskLabel) -> TaskLabelEntry {
         id: label.id.into_inner(),
         name: label.name,
         archived: label.archived_at.is_some(),
+        merged_into_id: label.merged_into_id.map(TaskLabelId::into_inner),
     }
+}
+
+pub fn task_relation_to_proto(entry: TaskRelationEntry) -> WireRelation {
+    WireRelation {
+        side: entry.side.as_str().to_owned(),
+        task_id: entry.task_id.into_inner(),
+        identifier: entry.identifier,
+        title: entry.title,
+        status_id: entry.status_id.into_inner(),
+        holds: entry.holds,
+    }
+}
+
+pub fn task_relation_from_proto(entry: WireRelation) -> Result<TaskRelationEntry, IdError> {
+    Ok(TaskRelationEntry {
+        side: TaskRelationSide::parse(&entry.side).ok_or(IdError::InvalidFormat {
+            id_type: "relation side",
+        })?,
+        task_id: entry.task_id.parse()?,
+        identifier: entry.identifier,
+        title: entry.title,
+        status_id: entry.status_id.parse()?,
+        holds: entry.holds,
+    })
 }
 
 pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
@@ -159,6 +187,12 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
                 TaskAssignee::Member { account_id } => Target::AccountId(account_id.to_string()),
                 TaskAssignee::Bot { bot_id } => Target::BotId(bot_id.to_string()),
             }),
+        }),
+        delivery: task.delivery.map(|delivery| {
+            sigo_protocol::workspaces::v1::TaskDeliverySummaryEntry {
+                revision: i64::from(delivery.revision),
+                state: delivery.state.as_str().to_owned(),
+            }
         }),
         work: task
             .work
@@ -222,6 +256,12 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
             }),
             None => None,
         },
+        delivery: entry.delivery.and_then(|delivery| {
+            Some(TaskDeliverySummary {
+                revision: delivery.revision.try_into().ok()?,
+                state: TaskDeliveryState::parse(&delivery.state)?,
+            })
+        }),
         work: entry
             .work
             .map(|work| -> Result<_, IdError> {
@@ -378,6 +418,7 @@ pub fn cache_to_proto(cache: CacheInfo) -> ReplicaCacheInfo {
     ReplicaCacheInfo {
         synced_at_ms: cache.synced_at.0,
         age_ms: cache.age_ms,
+        current: cache.current,
     }
 }
 
@@ -385,6 +426,7 @@ pub fn cache_from_proto(entry: ReplicaCacheInfo) -> CacheInfo {
     CacheInfo {
         synced_at: sigo_types::time::UnixMs(entry.synced_at_ms),
         age_ms: entry.age_ms,
+        current: entry.current,
     }
 }
 
@@ -721,6 +763,7 @@ pub(crate) fn unsent_change_to_proto(change: &UnsentChange) -> UnsentChangeEntry
         mutation_type: change.mutation.mutation_type.clone(),
         payload_json: change.mutation.payload.to_string(),
         queued_at: change.queued_at,
+        refusal: change.refusal.clone(),
         state: change.state.into(),
         recovery_generation: change.recovery_generation,
     }

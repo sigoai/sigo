@@ -263,13 +263,14 @@ fn write_attempt(
     attempt: &Attempt,
     record: &AttemptRecord,
 ) -> Result<(), AttemptsError> {
-    let earlier = match &attempt.terminal {
-        AttemptTerminal::Bot(terminal) => Attempts::earlier_work_in(conn, terminal.label())?,
-        AttemptTerminal::Lent(_) => None,
+    let earlier = match attempt.terminal() {
+        Some(AttemptTerminal::Bot(terminal)) => Attempts::earlier_work_in(conn, terminal.label())?,
+        Some(AttemptTerminal::Lent(_)) | None => None,
     };
-    let place = match (&attempt.terminal, &record.directory) {
-        (AttemptTerminal::Lent(_), _) => "in a terminal the owner lent".to_owned(),
-        (AttemptTerminal::Bot(_), Some(WorkDirectory::NewWorktree { repository })) => {
+    let place = match (attempt.terminal(), &record.directory) {
+        (None, _) => "outside of a terminal that Sigo knows".to_owned(),
+        (Some(AttemptTerminal::Lent(_)), _) => "in a terminal the owner lent".to_owned(),
+        (Some(AttemptTerminal::Bot(_)), Some(WorkDirectory::NewWorktree { repository })) => {
             let repository = shown(repository);
             match earlier {
                 None => format!("in a new Worktree of {repository}"),
@@ -286,14 +287,14 @@ fn write_attempt(
                 ),
             }
         }
-        (AttemptTerminal::Bot(_), Some(WorkDirectory::Named(path))) => {
+        (Some(AttemptTerminal::Bot(_)), Some(WorkDirectory::Named(path))) => {
             let without = match earlier {
                 Some(EarlierWork::NotHere) => " without the work of the agents before it",
                 _ => "",
             };
             format!("in {}{without}", shown(path))
         }
-        (AttemptTerminal::Bot(_), None) => "in the terminal of an earlier Attempt".to_owned(),
+        (Some(AttemptTerminal::Bot(_)), None) => "in the terminal of an earlier Attempt".to_owned(),
     };
     let evidence = sigo_tasks::LocalTasks::evidence(conn, &attempt.id)?;
     let (state, says) = match &attempt.status {
@@ -323,14 +324,15 @@ fn write_attempt(
                 ("it did not start", Some(why.clone()))
             }
             AttemptEnd::Lost(LossReason::TerminalGone) => (
-                match &attempt.terminal {
-                    AttemptTerminal::Bot(_) => "its terminal is gone",
-                    AttemptTerminal::Lent(_) => {
+                match attempt.terminal() {
+                    Some(AttemptTerminal::Bot(_)) | None => "its terminal is gone",
+                    Some(AttemptTerminal::Lent(_)) => {
                         "its agent left the terminal or the terminal is gone, so the loan is over"
                     }
                 },
                 None,
             ),
+            AttemptEnd::Lost(LossReason::TakenOver) => ("another agent took it over", None),
             AttemptEnd::Canceled => ("stopped", None),
         },
     };
@@ -343,7 +345,7 @@ fn write_attempt(
     }
     if let Some(evidence) = evidence {
         let _ = writeln!(text, "Changes: {}", totals(&evidence.changes));
-        if matches!(attempt.terminal, AttemptTerminal::Lent(_)) {
+        if matches!(attempt.terminal(), Some(AttemptTerminal::Lent(_))) {
             let _ = writeln!(
                 text,
                 "They are counted from when the owner lent the terminal, and the owner's own edits \

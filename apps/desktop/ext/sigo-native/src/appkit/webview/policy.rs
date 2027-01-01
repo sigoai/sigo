@@ -171,6 +171,7 @@ pub(crate) fn derive_service_origins(service_origin: &str) -> Option<ServiceOrig
 /// - `connect-src` admits `'self'` plus the active Service HTTP(S) and WS(S) origins only
 ///   (never Relay; Environment traffic goes through the Rust carrier).
 /// - `img-src` allows `'self'`, any `https:` host (avatars/Markdown images), `data:`, and `blob:`.
+/// - `media-src` adds `blob:` for a recording that the page read with the credential of the Account.
 #[must_use]
 pub(crate) fn build_csp(service_origin: Option<&str>) -> String {
     let connect_src = match service_origin.and_then(derive_service_origins) {
@@ -183,6 +184,7 @@ pub(crate) fn build_csp(service_origin: Option<&str>) -> String {
          style-src 'self' 'unsafe-inline'; \
          connect-src {connect_src}; \
          img-src 'self' https: data: blob:; \
+         media-src 'self' blob:; \
          font-src 'self' data:; \
          worker-src 'self' blob:; \
          frame-src 'self' blob: data:; \
@@ -1065,6 +1067,7 @@ mod tests {
         assert!(csp.contains("style-src 'self' 'unsafe-inline';"));
         assert!(csp.contains("connect-src 'self' https://api.sigo.sh wss://api.sigo.sh;"));
         assert!(csp.contains("img-src 'self' https: data: blob:;"));
+        assert!(csp.contains("media-src 'self' blob:;"));
         assert!(csp.contains("font-src 'self' data:;"));
         assert!(csp.contains("frame-src 'self' blob: data:;"));
         assert!(csp.contains("object-src 'none';"));

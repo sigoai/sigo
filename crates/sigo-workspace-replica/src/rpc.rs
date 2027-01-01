@@ -9,25 +9,25 @@ use sigo_protocol::workspaces::v1::{
     GetTaskResponse, ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest,
     ListProjectsResponse, ListTasksRequest, ListTasksResponse, ListUnsentChangesRequest,
     ListUnsentChangesResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
-    SelectWorkspaceResponse, WorkspaceReplicaService,
+    SelectWorkspaceResponse, TaskRelationsEntry, WorkspaceReplicaService,
 };
 use sigo_rpc::{RpcAuthorizer, TerminalOwnerCall, Trailer};
 use sigo_types::error::DomainError;
 use sigo_types::peer::PeerCredentials;
 
-use crate::comments::{POST_COMMENT_MUTATION, is_agent_name};
+use crate::comments::is_agent_name;
 use crate::config::CallerAgentPort;
 use crate::error::ReplicaError;
 use crate::manager::{
     WorkspaceReplicaManager,
     handlers::{Credential, WorkspaceQuery},
 };
-use crate::mutations::{ReplicaMutation, TaskFilters};
+use crate::mutations::{ReplicaMutation, TaskFilters, takes_attribution};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
     document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
-    status_to_proto, task_label_to_proto, task_to_proto, unsent_change_to_proto,
-    workspace_to_proto,
+    status_to_proto, task_label_to_proto, task_relation_to_proto, task_to_proto,
+    unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -72,18 +72,20 @@ impl WorkspaceReplicaRpc {
         }
     }
 
-    /// Replaces what the caller says about its agent with what this computer knows.
+    /// Names the agent that writes (ADR-0077): the one this computer sees, else the one the caller
+    /// says it is. The name is for people and never keeps a write back, so one that the Service would
+    /// refuse is left out.
     async fn attribute(&self, mutation: &mut ReplicaMutation, caller: PeerCredentials) {
-        if mutation.mutation_type != POST_COMMENT_MUTATION {
+        if !takes_attribution(&mutation.mutation_type) {
             return;
         }
         let Some(payload) = mutation.payload.as_object_mut() else {
             return;
         };
-        payload.remove("via");
-        if let Some(agent) = self.caller_agent.agent_name(caller).await
-            && is_agent_name(&agent)
-        {
+        let said = payload.remove("via");
+        let seen = self.caller_agent.agent_name(caller).await;
+        let agent = seen.or_else(|| said?.as_str().map(ToOwned::to_owned));
+        if let Some(agent) = agent.filter(|agent| is_agent_name(agent)) {
             payload.insert("via".to_owned(), agent.into());
         }
     }
@@ -148,6 +150,12 @@ where
             priority: None,
             assignee: (!filters.assignee.is_empty()).then_some(filters.assignee),
             search: (!filters.search.is_empty()).then_some(filters.search),
+            parent: (!filters.parent_task_id.is_empty())
+                .then(|| filters.parent_task_id.parse())
+                .transpose()
+                .map_err(|_| into_trailer(ReplicaError::usage("Invalid Task ID.")))?,
+            label: (!filters.label.is_empty()).then_some(filters.label),
+            ready: filters.ready,
         };
         let snapshot = self
             .manager
@@ -155,6 +163,7 @@ where
                 query(request.credential, &request.workspace_id)?,
                 filters,
                 priority,
+                request.confirm,
             )
             .await
             .map_err(into_trailer)?;
@@ -166,6 +175,14 @@ where
                 .labels
                 .into_iter()
                 .map(task_label_to_proto)
+                .collect(),
+            relations: snapshot
+                .relations
+                .into_iter()
+                .map(|(task, relations)| TaskRelationsEntry {
+                    task_id: task.into_inner(),
+                    relations: relations.into_iter().map(task_relation_to_proto).collect(),
+                })
                 .collect(),
             cache: Some(cache_to_proto(snapshot.cache)),
         })
@@ -205,6 +222,16 @@ where
                 .map(comment_thread_to_proto)
                 .collect(),
             project: snapshot.project.as_ref().map(project_context_to_proto),
+            relations: snapshot
+                .relations
+                .into_iter()
+                .map(task_relation_to_proto)
+                .collect(),
+            deliveries_json: snapshot
+                .deliveries
+                .iter()
+                .filter_map(|delivery| serde_json::to_string(delivery).ok())
+                .collect(),
             content_trust: snapshot.content_trust,
             cache: Some(cache_to_proto(snapshot.cache)),
         })

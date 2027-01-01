@@ -258,9 +258,10 @@ fn letter(
     let (state, record) = known
         .find(|(state, _)| state.id == *attempt)
         .ok_or(AttemptsError::NotFound)?;
-    if !work.holds(&state.terminal) {
-        return Err(NotSent::TakenBack);
-    }
+    let terminal = state
+        .terminal()
+        .filter(|terminal| work.holds(terminal))
+        .ok_or(NotSent::TakenBack)?;
     let mut since_ms = record.created_at_ms;
     let words = match &pending.effect {
         AttemptEffect::SendCorrection { request, text, .. } => {
@@ -281,7 +282,7 @@ fn letter(
                 .iter()
                 .zip(&records)
                 .take_while(|(state, _)| state.id != *attempt)
-                .filter(|(earlier, _)| earlier.terminal == state.terminal)
+                .filter(|(earlier, _)| earlier.terminal() == Some(terminal))
                 .last();
             let known = earlier.map(|(_, earlier)| earlier.requirements);
             Words::Feedback {
@@ -305,8 +306,8 @@ fn letter(
         terminal: BotsTerminal::for_assignee(
             &pending.assignee,
             bot_name,
-            &state.terminal,
-            Attempts::lent_conversation(conn, task, &state.terminal)?,
+            terminal,
+            Attempts::lent_conversation(conn, task, terminal)?,
         ),
         since_ms,
         words,

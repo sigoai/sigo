@@ -3,6 +3,25 @@ import { fileURLToPath } from "node:url";
 import { defineConfig, type ReporterDescription } from "@playwright/test";
 import { z } from "zod";
 
+// The suite writes as a person, also when a coding agent runs it. These are the variables by which the
+// CLI names an agent (crates/sigo-cli/src/acting_agent.rs).
+for (const name of [
+  "AI_AGENT",
+  "AGENT",
+  "CLAUDECODE",
+  "CODEX_THREAD_ID",
+  "CODEX_SANDBOX",
+  "CODEX_CI",
+  "CURSOR_AGENT",
+  "GEMINI_CLI",
+  "ANTIGRAVITY_AGENT",
+  "OPENCODE",
+  "PI_CODING_AGENT",
+  "COPILOT_CLI",
+  "COPILOT_AGENT_SESSION_ID",
+])
+  delete process.env[name];
+
 const workerLimit = process.env.SIGO_TEST_WORKERS;
 const workers =
   workerLimit === undefined ? undefined : z.coerce.number().int().positive().parse(workerLimit);

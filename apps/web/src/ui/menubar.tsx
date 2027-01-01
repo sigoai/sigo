@@ -17,6 +17,7 @@ import {
   OVERLAY_SUB_TRIGGER_CLASS,
   overlayContentVariants,
 } from "./lib/overlay-shell.ts";
+import { reportPointerExit } from "./lib/submenu-pointer.ts";
 import { cn } from "./lib/utils.ts";
 import { usePortalContainer } from "./portal-container.tsx";
 
@@ -213,6 +214,7 @@ function MenubarSubTrigger({
   className,
   inset,
   children,
+  onPointerLeave,
   ...props
 }: React.ComponentProps<typeof MenubarPrimitive.SubTrigger> & {
   inset?: boolean;
@@ -223,6 +225,10 @@ function MenubarSubTrigger({
       data-inset={inset}
       className={cn(OVERLAY_SUB_TRIGGER_CLASS, className)}
       {...props}
+      onPointerLeave={(event) => {
+        reportPointerExit(event);
+        onPointerLeave?.(event);
+      }}
     >
       {children}
       <ChevronRightIcon className={OVERLAY_SUB_CHEVRON_CLASS} />

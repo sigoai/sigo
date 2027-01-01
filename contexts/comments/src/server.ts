@@ -16,6 +16,7 @@ export {
   announceSubjectTitle,
   setUpdatesHidden,
   recordTaskChangeNews,
+  setReviewWaiting,
   readUpdates,
   readSubjectUnread,
   forgetUpdates,

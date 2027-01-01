@@ -35,6 +35,7 @@ use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
 mod agent_requests;
+mod attempt_report;
 mod leftovers;
 mod lending;
 mod local_task_inbox;
@@ -43,7 +44,8 @@ mod policy;
 mod service;
 mod stream_inbox;
 
-use self::local_tasks::{read_report, task_id};
+use self::attempt_report::{read_handed, read_report};
+use self::local_tasks::task_id;
 use self::stream_inbox::{SentInbox, changes_inbox};
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::attempts::AttemptsError;
@@ -585,13 +587,17 @@ where
         request: ReportAttemptRequest,
     ) -> Result<ReportAttemptResponse, Trailer> {
         let (outcome, summary) = read_report(&request)?;
+        let handed = request.details.map(read_handed).transpose()?;
         let _lease = self.state.activity.acquire_lease();
-        self.state
+        let reported = self
+            .state
             .evidence_capture()?
-            .report(request.token, outcome, summary)
+            .report(request.token, outcome, summary, handed)
             .await
             .map_err(DomainError::from)?;
-        Ok(ReportAttemptResponse {})
+        Ok(ReportAttemptResponse {
+            workspace: reported.workspace,
+        })
     }
 
     async fn open_follow_up_task(

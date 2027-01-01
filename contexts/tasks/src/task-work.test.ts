@@ -3,7 +3,7 @@ import { WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { expect, it, onTestFinished } from "vitest";
 
 import { tasksCollectionDescriptor } from "./client.ts";
-import { listTaskEventsResultSchema, taskRowSchema } from "./contract.ts";
+import { formatTaskEventSummary, listTaskEventsResultSchema, taskRowSchema } from "./contract.ts";
 import { createTasksWorkspaceModule } from "./server.ts";
 
 const roster = {
@@ -260,6 +260,35 @@ it("cancels work when the Assignee becomes a Guest", async () => {
   expect((await f.events()).filter((e) => e.kind === "work_ended")).toMatchObject([
     { payload: { work, outcome: "canceled" } },
   ]);
+});
+
+it("lets the Assignee end the work when its computer is unlinked, and keeps the Task theirs", async () => {
+  const f = await fixture();
+  await f.start();
+  f.links.clear();
+  await expect(
+    f.mutate(
+      "tasks.endWork",
+      { taskId: "task", environmentId: "mac", workId: "attempt", outcome: "canceled" },
+      "not-mine",
+      "ada",
+    ),
+  ).rejects.toMatchObject({ code: "CONFLICT" });
+  await f.end("canceled");
+  expect(await f.snapshot()).toMatchObject([{ assignee, statusId: "status_in_progress" }]);
+  const events = await f.events();
+  expect(events.at(-1)).toMatchObject({ kind: "work_ended", actorName: "Leen" });
+  expect(events.map((event) => formatTaskEventSummary(event)).at(-1)).toBe(
+    "Claude Code was ended on Leen's MacBook by Leen",
+  );
+  // The late report of its agent changes nothing.
+  await expect(
+    f.mutate(
+      "tasks.endWork",
+      { taskId: "task", environmentId: "mac", workId: "attempt", outcome: "completed" },
+      "late",
+    ),
+  ).rejects.toMatchObject({ data: { reason: "work_ended" } });
 });
 
 it("keeps a stale report from ending a new Attempt and a retry from reviving old work", async () => {

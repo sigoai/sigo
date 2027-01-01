@@ -25,7 +25,8 @@ impl WorkspaceReplicaStore {
                 }
                 let mut stmt = conn.prepare(
                     "SELECT workspace.data, item.mutation, item.queued_at, item.recovery_generation,
-                     item.ack_seq IS NOT NULL, item.first_attempt_at IS NOT NULL OR item.error_code = 'unconfirmed'
+                     item.ack_seq IS NOT NULL, item.first_attempt_at IS NOT NULL OR item.error_code = 'unconfirmed',
+                     item.error_code = 'usage', json_extract(item.result, '$')
                      FROM replica_outbox AS item
                      JOIN replica_workspaces AS workspace
                        ON workspace.scope_id = item.scope_id AND workspace.id = item.workspace_id
@@ -39,12 +40,16 @@ impl WorkspaceReplicaStore {
                         .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
                     let mutation: ReplicaMutation = serde_json::from_str(&row.get::<_, String>(1)?)
                         .map_err(|err| invalid_data(format!("invalid outbox mutation: {err}")))?;
+                    let refused = row.get::<_, Option<bool>>(6)?.unwrap_or(false);
                     changes.push(UnsentChange {
                         workspace,
                         mutation,
                         queued_at: row.get(2)?,
                         recovery_generation: row.get(3)?,
-                        state: if row.get(4)? {
+                        refusal: if refused { row.get(7)? } else { None },
+                        state: if refused {
+                            "refused"
+                        } else if row.get(4)? {
                             "confirmed_unobserved"
                         } else if row.get::<_, Option<bool>>(5)?.unwrap_or(false) {
                             "unknown"

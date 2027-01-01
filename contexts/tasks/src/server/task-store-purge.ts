@@ -7,8 +7,10 @@ import {
   TASK_COMPLETIONS_COLLECTION,
   TASK_RESTORE_WINDOW_MS,
 } from "../contract.ts";
+import { purgeTaskDeliveries } from "./task-delivery-records.ts";
 import { pruneManualOrderReceipts } from "./task-manual-order-records.ts";
 import { readTaskDeletionSnapshot } from "./task-parent-recovery.ts";
+import { purgeTaskRelations } from "./task-relation-records.ts";
 import { taskCompletionEventJoin, taskCompletionEventPredicate } from "./task-store-queries.ts";
 import { taskPurgeAlarmOwner } from "./task-store-schema.ts";
 
@@ -63,6 +65,8 @@ function purgeTaskBatch(ctx: WorkspaceSystemTxContext, rootId: string) {
   for (const row of rows) {
     const { id } = idSchema.parse(row);
     purgeDiscussion(ctx, { kind: "task", id });
+    purgeTaskRelations(ctx, id);
+    purgeTaskDeliveries(ctx, id);
 
     for (const event of ctx.tx.all(
       `SELECT event.id FROM tasks task ${taskCompletionEventJoin}

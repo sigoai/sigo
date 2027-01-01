@@ -120,14 +120,16 @@ impl RpcAuthorizer for TestAuthorizer {
 }
 
 struct FakeCredentialPort {
+    /// Reads that find no account, as when the computer starts without a connection.
+    unknown_reads: usize,
     reads: Arc<AtomicUsize>,
 }
 
 impl ReplicaCredentialPort for FakeCredentialPort {
     fn read<'a>(&'a self, service: &'a str) -> BoxFuture<'a, Option<StoredReplicaCredential>> {
         Box::pin(async move {
-            self.reads.fetch_add(1, Ordering::SeqCst);
-            (service == SERVICE).then(|| StoredReplicaCredential {
+            let earlier = self.reads.fetch_add(1, Ordering::SeqCst);
+            (service == SERVICE && earlier >= self.unknown_reads).then(|| StoredReplicaCredential {
                 bearer: SecretString::new("fixture-bearer".to_owned()),
                 account_id: "acct-1".parse().unwrap(),
                 receipt_id: Some("rcpt-1".parse().unwrap()),
@@ -239,6 +241,7 @@ fn cram_config(dir: &Path, clock: Arc<FakeClock>, tasks: TaskTracker) -> Config 
     Config::new(dir.to_path_buf(), tasks)
         .with_clock(clock)
         .with_credential_port(Arc::new(FakeCredentialPort {
+            unknown_reads: 0,
             reads: Arc::new(AtomicUsize::new(0)),
         }))
         .with_account_link_port(Arc::new(FakeAccountLinkPort))
@@ -302,6 +305,7 @@ async fn generated_service_reads_writes_forgets_and_shuts_down_through_narrow_po
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             filters: None,
+            confirm: false,
         },
     )
     .await
@@ -424,6 +428,7 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
     let config = Config::new(dir.clone(), tracker.clone())
         .with_clock(clock)
         .with_credential_port(Arc::new(FakeCredentialPort {
+            unknown_reads: 1,
             reads: Arc::clone(&reads),
         }))
         .with_account_link_port(Arc::new(FakeAccountLinkPort))
@@ -434,13 +439,13 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
         );
     let manager = WorkspaceReplicaManager::new(config);
     manager.resume_pending_outboxes_at_boot();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    while reads.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while reads.load(Ordering::SeqCst) < 2 && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(
-        reads.load(Ordering::SeqCst) >= 1,
-        "boot task read credential"
+        reads.load(Ordering::SeqCst) >= 2,
+        "the boot task asks again for an account it did not know"
     );
     assert!(!tracker.is_empty(), "boot task is owned by the TaskTracker");
     manager.shutdown().await;
@@ -450,7 +455,7 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
 }
 
 #[tokio::test]
-async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_claims() {
+async fn a_comment_carries_the_agent_that_this_computer_saw_before_the_one_it_claims() {
     let dir = temp_state_dir("sigo-replica-via");
     // The sender gives up on writes that are older than the Service remembers, by the real clock.
     let clock = Arc::new(FakeClock::new(SystemClock.now()));
@@ -468,6 +473,7 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
             credential: Some(credential.clone()),
             workspace_id: "ws-sim".to_owned(),
             filters: None,
+            confirm: false,
         },
     )
     .await
@@ -477,7 +483,7 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
 
     for (seen, id) in [
         (Some("Codex"), "by-codex"),
-        (None, "by-a-person"),
+        (None, "by-an-agent-outside"),
         (Some("two\nlines"), "by-a-strange-agent"),
     ] {
         let rpc = WorkspaceReplicaRpc::new(manager.clone(), Arc::new(FakeCallerAgent(seen)));
@@ -525,8 +531,8 @@ async fn a_comment_carries_the_agent_that_this_computer_saw_and_not_the_one_it_c
     assert_eq!(
         via,
         [
-            ("by-a-person".to_owned(), None),
             ("by-a-strange-agent".to_owned(), None),
+            ("by-an-agent-outside".to_owned(), Some("Claimed".to_owned())),
             ("by-codex".to_owned(), Some("Codex".to_owned())),
         ]
     );

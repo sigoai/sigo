@@ -1,0 +1,23 @@
+[
+  { "name": "no list", "description": "Fix the links.", "items": [] },
+  {
+    "name": "ticks say nothing, and other lists are no checklist",
+    "description": "Fix it.\n\n- [ ] It works in Firefox\n- [x] A test covers it\n- [X] It is written down\n- Not an item\n1. Neither is this",
+    "items": ["It works in Firefox", "A test covers it", "It is written down"]
+  },
+  {
+    "name": "nested, other markers and Windows line ends",
+    "description": "* [ ] Outer\r\n    + [ ]   Inner with room  \r\n- [ ] ",
+    "items": ["Outer", "Inner with room"]
+  },
+  {
+    "name": "code is no checklist",
+    "description": "```md\n- [ ] An example\n~~~\n- [ ] Still an example\n```\n- [ ] A real one",
+    "items": ["A real one"]
+  },
+  {
+    "name": "text in another script and twice the same item",
+    "description": "- [ ] \u6309\u94ae\u53ef\u4ee5\u70b9\u51fb\n- [ ] Twice\n- [ ] Twice",
+    "items": ["\u6309\u94ae\u53ef\u4ee5\u70b9\u51fb", "Twice", "Twice"]
+  }
+]

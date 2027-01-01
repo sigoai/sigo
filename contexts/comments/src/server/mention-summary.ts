@@ -35,7 +35,7 @@ export type PublishMentionSummaries = (
 export async function markAllMentionSummaries(ctx: WorkspaceHookContext): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     const waiting = system.tx.all(
-      "SELECT DISTINCT account_id FROM comment_update_items WHERE (is_mention = 1 OR kind = 'owner') AND read_by IS NULL",
+      "SELECT DISTINCT account_id FROM comment_update_items WHERE (is_mention = 1 OR kind IN ('owner', 'review')) AND read_by IS NULL",
     );
     for (const raw of waiting) markMentionSummary(system, accountSchema.parse(raw).account_id);
   });
@@ -55,11 +55,11 @@ function readWaitingSummary(
     const shared = { actorId, via, at, since: waiting.since };
     if (waiting.reason === "mention" && news.kind === "comment") {
       items.push({ ...shared, subject: display, commentId: news.commentId, excerpt: news.excerpt });
-    } else if (waiting.reason === "assignment" && display.kind === "task") {
+    } else if (waiting.reason !== "mention" && display.kind === "task") {
       items.push({
         ...shared,
         subject: display,
-        reason: "assignment",
+        reason: waiting.reason,
         commentId: null,
         excerpt: "",
       });

@@ -125,14 +125,19 @@ export class SyncStore {
     this.now = options.now ?? Date.now;
   }
 
+  /** Every migration set of this store, in the order in which they run. */
+  get migrationSets(): readonly NamespaceMigrationSet[] {
+    return [this.schema, ...(this.options.migrations ?? [])];
+  }
+
   ensureMigrated(): void {
     if (this.migrated) return;
     if (this.migrationFailure) {
       throw this.options.onMigrationError?.(this.migrationFailure) ?? this.migrationFailure;
     }
     try {
-      const { store, migrations = [] } = this.options;
-      runNamespaceMigrations(store, [this.schema, ...migrations], {
+      const { store } = this.options;
+      runNamespaceMigrations(store, this.migrationSets, {
         now: this.now,
         allowUnregisteredObjects: store.driver === "durable-object",
       });

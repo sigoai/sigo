@@ -126,8 +126,8 @@ export interface SyncCollection<T extends Record<string, unknown>> {
   readonly name: string;
   get(id: string): T | undefined;
   has(id: string): boolean;
-  /** Whether the Service has this row. False for one that this device added and has not sent yet. */
-  isConfirmed(id: string): boolean;
+  /** The row as the Service has it, without what this device changed and has not sent yet. */
+  getConfirmed(id: string): T | undefined;
   list(): readonly T[];
   getState(): readonly T[];
   getInitialState(): readonly T[];

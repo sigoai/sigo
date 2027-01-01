@@ -70,8 +70,8 @@ use uuid::Uuid;
 
 use crate::attempt_machine::{
     AttemptEffect, AttemptId, AttemptInput, AttemptRefused, EventId, OwnerCommand, RequestId,
-    RequestStatus, Supervision, SupervisorWake, SystemEvent, TaskOutcome, TaskWork, WorkDirectory,
-    step_attempt,
+    RequestStatus, StartPlace, Supervision, SupervisorWake, SystemEvent, TaskOutcome, TaskWork,
+    WorkDirectory, step_attempt,
 };
 
 #[expect(
@@ -99,6 +99,16 @@ pub enum AttemptsError {
     AlreadyReported,
     #[error("Sigo does not wait for this report any more: the work was canceled or started again.")]
     ReportTooLate,
+    #[error("Another agent took this Task over, so Sigo does not take this report.")]
+    ReportTakenOver,
+    /// An agent of the same person has the Task on this computer.
+    #[error("This Task is already being worked on this computer.")]
+    AlreadyWorked,
+    /// The report cannot stand as it is. Its token still works.
+    #[error(transparent)]
+    ReportRefused(sigo_types::delivery::ReportRefused),
+    #[error("This Task takes only a summary. Leave out --from.")]
+    ReportTakesSummaryOnly,
     #[error("Sigo does not know this token.")]
     ReportUnknown,
     /// The place that keeps the Task refused.
@@ -151,11 +161,15 @@ impl IntoDomainError for AttemptsError {
         let (kind, code) = match self {
             Self::Task(error) => return error,
             Self::Store(error) => return error.into_domain_error(),
-            Self::AlreadyReported | Self::ReportTooLate => {
+            Self::AlreadyReported | Self::ReportTooLate | Self::ReportTakenOver => {
                 (ErrorKind::FailedPrecondition, codes::ATTEMPT_REPORT_CLOSED)
+            }
+            Self::ReportRefused(_) | Self::ReportTakesSummaryOnly => {
+                (ErrorKind::InvalidArgument, codes::INVALID_REQUEST)
             }
             Self::ReportUnknown => (ErrorKind::NotFound, codes::ATTEMPT_REPORT_UNKNOWN),
             Self::NotFound => (ErrorKind::NotFound, codes::TASK_NOT_FOUND),
+            Self::AlreadyWorked => (ErrorKind::Conflict, codes::TASK_ALREADY_WORKED),
             Self::TerminalBusy => (ErrorKind::FailedPrecondition, codes::TERMINAL_UNAVAILABLE),
             Self::Unreadable { .. } => (ErrorKind::Internal, codes::INTERNAL_ERROR),
             Self::Refused(ref refused) => match refused {
@@ -192,7 +206,7 @@ impl AttemptsError {
     const fn next_step(&self) -> Option<&'static str> {
         match self {
             Self::AlreadyReported => Some("Stop here. Do not run the command again."),
-            Self::ReportTooLate => {
+            Self::ReportTooLate | Self::ReportTakenOver => {
                 Some("Stop working on this task and do not run the command again.")
             }
             Self::ReportUnknown => Some(
@@ -599,9 +613,13 @@ impl Attempts {
         let started = match &input {
             AttemptInput::Owner(OwnerCommand::Start {
                 attempt,
-                conversation,
-                ..
-            }) => Some((attempt.clone(), conversation.clone())),
+                place:
+                    StartPlace::Terminal {
+                        conversation,
+                        directory,
+                        ..
+                    },
+            }) => Some((attempt.clone(), conversation.clone(), directory.clone())),
             _ => None,
         };
         let (after, effects) = step_attempt(&before, id, input, supervision)?;
@@ -646,14 +664,19 @@ impl Attempts {
             || Ok(tasks.requirements(conn, task)?.version),
             now_ms,
         )?;
-        if let Some((attempt, conversation)) = started {
+        if let Some((attempt, conversation, directory)) = started {
             conn.execute(
                 "UPDATE attempt_terminals SET conversation_id = ?2, attached_at = ?3,
-                    title = '', directory = '', device_label = '', drafted = 1, agent = 'busy',
+                    title = '', directory = ?4, device_label = '', drafted = 1, agent = 'busy',
                     given_version = (SELECT requirements_version FROM attempt_history WHERE id = ?1),
                     given_at = ?3, released_at = NULL
                  WHERE (task_id, terminal) = (SELECT task_id, terminal FROM attempt_history WHERE id = ?1)",
-                (attempt.as_str(), conversation.as_str(), now_ms),
+                (
+                    attempt.as_str(),
+                    conversation.as_str(),
+                    now_ms,
+                    directory.to_string_lossy(),
+                ),
             )?;
         }
         for (effect, pending) in rows.effects()? {
@@ -924,7 +947,8 @@ impl Attempts {
     }
 }
 
-/// Whether something is left that only a running Runtime can carry on, or clean up.
+/// Whether something is left that only a running Runtime can carry on, or clean up. An agent outside
+/// of a terminal needs none until it reports: nothing about it can be watched.
 pub fn needs_recovery(conn: &Connection, state_dir: &Path) -> Result<bool, StoreError> {
     Ok(has_unfinished_attempts(conn)?
         || workspace::has_pending_work(conn)?
@@ -933,7 +957,7 @@ pub fn needs_recovery(conn: &Connection, state_dir: &Path) -> Result<bool, Store
 
 pub fn has_unfinished_attempts(conn: &Connection) -> Result<bool, StoreError> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM attempt_history WHERE ended_at IS NULL)",
+        "SELECT EXISTS (SELECT 1 FROM attempt_history WHERE ended_at IS NULL AND terminal IS NOT NULL)",
         [],
         |row| row.get(0),
     )?)

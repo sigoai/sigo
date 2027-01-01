@@ -372,9 +372,9 @@ describe("batch creation", () => {
     });
   });
 
-  it("accepts 50 rows and rejects empty, over-limit, and child-first batches", async () => {
+  it("accepts 100 rows and rejects empty, over-limit, and child-first batches", async () => {
     const h = await taskWorkspace();
-    const tasks = Array.from({ length: 51 }, (_, row) => ({
+    const tasks = Array.from({ length: 101 }, (_, row) => ({
       id: `task-${row}`,
       title: `Task ${row}`,
       ...(row > 0 && { parentTaskId: "task-0" }),
@@ -386,11 +386,11 @@ describe("batch creation", () => {
         code: "INVALID_MUTATION",
       });
     }
-    const result = await h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks: tasks.slice(0, 50) });
+    const result = await h.mutate(CREATE_MANY_TASKS_MUTATION, { tasks: tasks.slice(0, 100) });
     const created = createManyTasksResultSchema.parse(result.result);
-    expect(created.tasks).toHaveLength(50);
+    expect(created.tasks).toHaveLength(100);
     expect(created.tasks[0]?.task.number).toBe(1);
-    expect(created.tasks[49]?.task.number).toBe(50);
+    expect(created.tasks[99]?.task.number).toBe(100);
   });
 
   it("rolls back earlier rows when a later row is invalid", async () => {

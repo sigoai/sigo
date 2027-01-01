@@ -1,4 +1,4 @@
-import type { UpdateNews } from "@sigo/comments/contract";
+import type { SubjectUpdate, UpdateNews } from "@sigo/comments/contract";
 
 import { cn } from "../../ui/index.ts";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
@@ -24,24 +24,54 @@ export function taskNewsText(
       return news.excerpt ? `${who}: ${news.excerpt}` : `${who} commented`;
     case "status":
       return statusName ? `${who} moved it to ${statusName}` : `${who} changed the status`;
+    case "review":
+      return `${news.via ?? name} delivered a result for your review`;
     case "owner":
       return `${who} gave it to you`;
   }
 }
 
+/** What a Task in a list shows of its update. A review that waits is something to do, not something to read. */
+export function taskRowSigns(update: SubjectUpdate | undefined): {
+  readonly hasNews: boolean;
+  readonly needsReview: boolean;
+} {
+  return {
+    hasNews: update !== undefined && update.news.kind !== "review",
+    needsReview: update?.waiting?.reason === "review",
+  };
+}
+
+/** Red says that somebody waits, here as everywhere. What is only new has no mark. */
+export function NeedsYouDot({ label = "Needs you" }: { readonly label?: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="size-1.75 flex-none rounded-capsule bg-status-attention"
+    />
+  );
+}
+
+export const REVIEW_WAITS = "Waits for your review";
+
 /** The title of a Task in a list. Bold is all that says that something is new (decision 0009). */
 export function TaskRowTitle({
   title,
   hasNews,
+  needsReview = false,
   news,
 }: {
   readonly title: string;
   readonly hasNews: boolean;
+  readonly needsReview?: boolean;
   readonly news: TaskRowNews | undefined;
 }) {
   return (
     <>
       <span className={cn("min-w-0 truncate", hasNews && "font-semibold")}>{title}</span>
+      {needsReview && !news && <NeedsYouDot label={REVIEW_WAITS} />}
       {news && (
         <span className="ml-0.5 min-w-0 flex-1 truncate text-body text-fg-muted">{news.text}</span>
       )}
@@ -78,15 +108,7 @@ export function TaskRowEnd({
     );
   return (
     <span className="grid size-3 flex-none place-items-center">
-      {/* Red says that somebody waits, here as everywhere. What is only new has no mark. */}
-      {news.needsYou && (
-        <span
-          role="img"
-          aria-label="Needs you"
-          title="Needs you"
-          className="size-1.75 rounded-capsule bg-status-attention"
-        />
-      )}
+      {news.needsYou && <NeedsYouDot />}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { TASKS_COLLECTION, TASK_STATUS_ROLES } from "../contract.ts";
 import { migrateTaskAssignees } from "./task-assignee-migration.ts";
 import { taskBulkMigration } from "./task-bulk-migration.ts";
 import { taskCreateBatchSql } from "./task-create-batch-migration.ts";
+import { taskDeliveriesSql } from "./task-delivery-migration.ts";
 import { TASK_DISCUSSION_MIGRATIONS } from "./task-discussion-migrations.ts";
 import {
   taskLabelsSql,
@@ -12,6 +13,7 @@ import {
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
 import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
+import { taskRelationsSql } from "./task-relation-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { renameDefaultTaskStatuses } from "./task-status-rename-migration.ts";
 import { migrateSubTaskOrder } from "./task-sub-task-order-migration.ts";
@@ -399,5 +401,7 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     { version: 40, name: "task_work", sql: taskWorkSql },
     { version: 41, name: "task_batch_work_guard", sql: taskBatchWorkGuardSql },
     { version: 42, name: "rename_default_task_statuses", sql: renameDefaultTaskStatuses },
+    { version: 43, name: "task_relations", sql: taskRelationsSql },
+    { version: 44, name: "task_deliveries", sql: taskDeliveriesSql },
   ],
 };

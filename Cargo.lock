@@ -4621,6 +4621,7 @@ dependencies = [
  "serde_path_to_error",
  "sigo-types",
  "thiserror",
+ "url",
  "zeroize",
 ]
 

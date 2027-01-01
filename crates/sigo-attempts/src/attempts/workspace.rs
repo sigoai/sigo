@@ -1,19 +1,25 @@
 //! A Workspace Task is read by the Host from its replica. Only the requirements
 //! actually given to the agent and the writes awaiting handoff live here.
 
+use std::path::PathBuf;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_tasks::{
     DeliveryRevision, LocalAssignee, LocalTaskError, RequirementsVersion, TaskOutcome,
     TaskRequirements,
 };
-use sigo_types::error::DomainError;
-use sigo_types::id::{
-    AccountId, CliSessionId, EnvironmentId, TaskId, WorkspaceId, WorkspaceMutationId,
-};
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
+use sigo_types::error::{DomainError, IntoDomainError};
+use sigo_types::id::{AccountId, EnvironmentId, TaskId, WorkspaceId, WorkspaceMutationId};
 use uuid::Uuid;
 
+use super::rows::json;
 use super::{Attempts, AttemptsError, ReportToken, TaskPort, new_attempt_id};
-use crate::{AttemptInput, AttemptTerminal, EventId, LentTerminal, OwnerCommand};
+use crate::evidence::Baseline;
+use crate::{
+    Attempt, AttemptId, AttemptInput, AttemptPlace, AttemptTerminal, EventId, OwnerCommand,
+    StartPlace, TaskWork,
+};
 
 #[derive(Clone)]
 pub struct WorkspaceStart {
@@ -26,14 +32,18 @@ pub struct WorkspaceStart {
     pub agent: String,
     pub title: String,
     pub description: String,
-    pub terminal: LentTerminal,
-    pub conversation: CliSessionId,
-    pub active_work: Option<crate::AttemptId>,
+    pub place: StartPlace,
+    /// The work on the Task that the replica knows of on this computer.
+    pub active_work: Option<AttemptId>,
+    /// End work that another agent has on this computer first.
+    pub take_over: bool,
 }
 
 pub struct WorkspaceStarted {
     pub requirements: TaskRequirements,
     pub token: String,
+    /// A new Attempt whose directory nobody has recorded yet.
+    pub unrecorded: Option<(AttemptId, PathBuf)>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,7 +79,7 @@ pub struct ActiveWorkspaceWork {
     pub account: AccountId,
     pub workspace: WorkspaceId,
     pub task: TaskId,
-    pub work: crate::AttemptId,
+    pub work: AttemptId,
     settled: bool,
 }
 
@@ -129,15 +139,26 @@ impl TaskPort for WorkspaceTasks {
     fn record_evidence(
         &self,
         tx: &rusqlite::Transaction<'_>,
-        task: &TaskId,
+        _: &TaskId,
         _: &sigo_types::id::EvidenceId,
-        attempt: &crate::AttemptId,
+        attempt: &AttemptId,
         evidence: &crate::evidence::Evidence,
         _: i64,
     ) -> Result<(), DomainError> {
-        tx.execute("UPDATE attempt_workspace_requirements SET summary = ?3
-            WHERE task_id = ?1 AND version = (SELECT requirements_version FROM attempt_history WHERE id = ?2)",
-            params![task.as_str(), attempt.as_str(), evidence.summary]).map_err(LocalTaskError::from)?;
+        let stored =
+            |text: Result<String, AttemptsError>| text.map_err(IntoDomainError::into_domain_error);
+        tx.execute(
+            "INSERT INTO attempt_workspace_evidence (attempt_id, summary, changes, commands, published)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                attempt.as_str(),
+                evidence.summary,
+                stored(json(&evidence.changes))?,
+                stored(json(&evidence.commands))?,
+                evidence.published.as_ref().map(json).map(stored).transpose()?
+            ],
+        )
+        .map_err(LocalTaskError::from)?;
         Ok(())
     }
 
@@ -145,34 +166,17 @@ impl TaskPort for WorkspaceTasks {
         &self,
         tx: &rusqlite::Transaction<'_>,
         task: &TaskId,
-        attempt: &crate::AttemptId,
+        attempt: &AttemptId,
         end: &crate::AttemptEnd,
     ) -> Result<(), AttemptsError> {
         let outcome = match end {
-            crate::AttemptEnd::Delivered(_) => "completed",
+            crate::AttemptEnd::Delivered(_) => return queue_report(tx, task, attempt),
             crate::AttemptEnd::GaveUp { .. } => "abandoned",
             crate::AttemptEnd::Lost(_) => "lost",
             // The Service has already ended or refused this work.
             crate::AttemptEnd::Canceled => return Ok(()),
         };
-        let (remote, environment): (String, String) = tx.query_row(
-            "SELECT remote_task_id, environment_id FROM attempt_workspace_tasks WHERE task_id = ?1",
-            [task.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let payload = serde_json::json!({
-            "taskId": remote, "environmentId": environment, "workId": attempt, "outcome": outcome
-        });
-        tx.execute(
-            "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
-            SELECT ?1, ?2, 'tasks.endWork', ?3, recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
-            params![
-                task.as_str(),
-                Uuid::new_v4().to_string(),
-                payload.to_string()
-            ],
-        )?;
-        Ok(())
+        queue_end(tx, task, attempt, outcome)
     }
 
     fn revisions(
@@ -188,7 +192,132 @@ impl TaskPort for WorkspaceTasks {
     }
 }
 
+/// Queues the result of `work`, which also ends it. The payload is what was recorded with the evidence.
+fn queue_report(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    work: &AttemptId,
+) -> Result<(), AttemptsError> {
+    let (remote, environment, mut payload): (
+        String,
+        String,
+        serde_json::Map<String, serde_json::Value>,
+    ) = tx.query_row(
+        "SELECT remote_task_id, environment_id, published
+         FROM attempt_workspace_tasks JOIN attempt_workspace_evidence ON attempt_id = ?2
+         WHERE task_id = ?1",
+        [task.as_str(), work.as_str()],
+        |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                super::evidence_rows::parsed(row, 2)?,
+            ))
+        },
+    )?;
+    payload.insert("taskId".to_owned(), remote.into());
+    payload.insert("environmentId".to_owned(), environment.into());
+    payload.insert("workId".to_owned(), work.as_str().into());
+    queue(tx, task, DELIVER_TASK_MUTATION, &payload.into())
+}
+
+fn queue(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    mutation: &str,
+    payload: &serde_json::Value,
+) -> Result<(), AttemptsError> {
+    tx.execute(
+        "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
+         SELECT ?1, ?2, ?3, ?4, recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
+        params![task.as_str(), Uuid::new_v4().to_string(), mutation, payload.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Queues the end of `work` without a result for the Service.
+fn queue_end(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    work: &AttemptId,
+    outcome: &str,
+) -> Result<(), AttemptsError> {
+    let (remote, environment): (String, String) = tx.query_row(
+        "SELECT remote_task_id, environment_id FROM attempt_workspace_tasks WHERE task_id = ?1",
+        [task.as_str()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let payload = serde_json::json!({
+        "taskId": remote, "environmentId": environment, "workId": work, "outcome": outcome
+    });
+    queue(tx, task, "tasks.endWork", &payload)
+}
+
+impl StartPlace {
+    const fn directory(&self) -> &PathBuf {
+        match self {
+            Self::Terminal { directory, .. } | Self::Outside { directory } => directory,
+        }
+    }
+}
+
 impl WorkspaceStart {
+    /// Whether the agent that asks is the one at `current`. Sigo recognizes one only by its terminal
+    /// and its conversation. What an agent outside says of itself proves nothing.
+    fn is_by_agent_of(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        task: &TaskId,
+        current: &Attempt,
+    ) -> Result<bool, AttemptsError> {
+        let StartPlace::Terminal {
+            terminal,
+            conversation,
+            ..
+        } = &self.place
+        else {
+            return Ok(false);
+        };
+        let terminal = AttemptTerminal::Lent(terminal.clone());
+        Ok(current.terminal() == Some(&terminal)
+            && Attempts::lent_conversation(tx, task, &terminal)?.as_ref() == Some(conversation))
+    }
+
+    fn begin(
+        self,
+        attempts: &Attempts,
+        tx: &rusqlite::Transaction<'_>,
+        task: &TaskId,
+        now: i64,
+    ) -> Result<AttemptId, AttemptsError> {
+        let attempt = new_attempt_id();
+        tx.execute(
+            "UPDATE attempt_workspace_tasks SET environment_id = ?2, recovery_generation = ?3 WHERE task_id = ?1",
+            params![task.as_str(), self.environment.as_str(), self.recovery_generation],
+        )?;
+        tx.execute(
+            "INSERT INTO attempt_workspace_requirements (task_id, version, title, description)
+             SELECT ?1, COALESCE(MAX(version), 0) + 1, ?2, ?3
+             FROM attempt_workspace_requirements WHERE task_id = ?1",
+            params![task.as_str(), self.title, self.description],
+        )?;
+        let input = AttemptInput::Owner(OwnerCommand::Start {
+            attempt: attempt.clone(),
+            place: self.place,
+        });
+        attempts.apply_in(tx, task, EventId::new(attempt.as_str()), input, now)?;
+        let payload = serde_json::json!({
+            "taskId": self.task, "environmentId": self.environment,
+            "agentName": self.agent, "startedAt": now
+        });
+        tx.execute(
+            "INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
+             VALUES (?1, ?2, 'tasks.startWork', ?3, ?4)",
+            params![task.as_str(), attempt.as_str(), payload.to_string(), self.recovery_generation],
+        )?;
+        Ok(attempt)
+    }
+
     fn local_key(&self, tx: &rusqlite::Transaction<'_>, now: i64) -> Result<TaskId, AttemptsError> {
         let key = tx
             .query_row(
@@ -224,7 +353,7 @@ impl Attempts {
     pub async fn reconcile_workspace_work(
         &self,
         observer: &dyn WorkspaceWorkObserver,
-        reporting: Option<&crate::AttemptId>,
+        reporting: Option<&AttemptId>,
     ) -> Result<bool, AttemptsError> {
         let active = self.active_workspace_work().await?;
         for item in &active {
@@ -272,7 +401,7 @@ impl Attempts {
 
     async fn settle_workspace_work(
         &self,
-        work: crate::AttemptId,
+        work: AttemptId,
         status: WorkspaceWorkStatus,
     ) -> Result<(), AttemptsError> {
         self.transaction(move |this, tx, now| {
@@ -294,10 +423,11 @@ impl Attempts {
             };
             if reason.is_some() && ended {
                 // Correct only the provisional report, even if the terminal has
-                // started another Attempt since then.
+                // started another Attempt since then. Its result still goes to the Service, which
+                // refuses it with the reason, so that its person finds it among the unsent changes.
                 tx.execute(
                     "UPDATE attempt_history SET ending = ?2 WHERE id = ?1 AND ended_at IS NOT NULL",
-                    params![work.as_str(), super::rows::json(&crate::AttemptEnd::Canceled)?],
+                    params![work.as_str(), json(&crate::AttemptEnd::Canceled)?],
                 )?;
                 tx.execute(
                     "DELETE FROM attempt_workspace_writes WHERE task_id = ?1
@@ -305,15 +435,11 @@ impl Attempts {
                     params![task.as_str(), work.as_str()],
                 )?;
             } else if reason.is_some() {
-                let (state, _) = this.read_in(tx, &task)?;
-                let Some(AttemptTerminal::Lent(terminal)) = state.attempt(&work).map(|a| &a.terminal) else {
-                    return Err(AttemptsError::NotFound);
-                };
                 this.apply_in(
                     tx,
                     &task,
                     EventId::new(format!("workspace-canceled:{}", work.as_str())),
-                    AttemptInput::Owner(OwnerCommand::ReleaseTerminal { terminal: terminal.clone() }),
+                    AttemptInput::Owner(OwnerCommand::EndWork { attempt: work.clone() }),
                     now,
                 )?;
             }
@@ -324,6 +450,9 @@ impl Attempts {
         }).await
     }
 
+    /// Starts Workspace work for the agent that asks, or gives it a new report token for the work it
+    /// has already.
+    ///
     /// A Workspace ID and Task ID are meaningful only in their Account's replica.
     /// Use a separate local key so even a colliding Local Task ID cannot take over its work.
     pub async fn start_workspace(
@@ -333,63 +462,74 @@ impl Attempts {
         self.transaction(move |this, tx, now| {
             let task = request.local_key(tx, now)?;
             let (work, _) = this.read_in(tx, &task)?;
-            let conflict = || AttemptsError::Task(DomainError::new(
-                sigo_types::error::ErrorKind::Conflict,
-                sigo_types::error::codes::TERMINAL_UNAVAILABLE,
-                "This Task is already being worked on this computer.",
-            ).with_detail("next", "Return to the original agent terminal or wait for it to finish."));
-            if let Some(active) = &request.active_work
-                && work.unfinished_attempt().is_none_or(|current| &current.id != active) {
-                return Err(conflict());
+            // The state directory was reset since, so no agent here can report on it.
+            let forgotten = request
+                .active_work
+                .as_ref()
+                .filter(|active| work.attempt(active).is_none());
+            if forgotten.is_some() && !request.take_over {
+                return Err(AttemptsError::AlreadyWorked);
             }
-            let attempt = if let Some(current) = work.unfinished_attempt() {
-                let original: i64 = tx.query_row(
-                    "SELECT recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
-                    [task.as_str()],
-                    |row| row.get(0),
-                )?;
-                if original != request.recovery_generation {
-                    return Err(conflict());
+            if let Some(forgotten) = forgotten {
+                queue_end(tx, &task, forgotten, "lost")?;
+            }
+            let directory = request.place.directory().clone();
+            let mut unrecorded = None;
+            let attempt = match work.unfinished_attempt() {
+                Some(current) if request.take_over => {
+                    let taken = Self::recorded_place(tx, &task, &work, current)?;
+                    let input = AttemptInput::Owner(OwnerCommand::TakeOver { attempt: current.id.clone() });
+                    let event = EventId::new(format!("taken-over:{}", current.id.as_str()));
+                    this.apply_in(tx, &task, event, input, now)?;
+                    let attempt = request.begin(this, tx, &task, now)?;
+                    // It goes on with what is there, and both are one piece of work to review.
+                    match taken.filter(|(place, _)| *place == directory) {
+                        Some((_, baseline)) => Self::set_baseline(tx, &attempt, &baseline)?,
+                        None => unrecorded = Some((attempt.clone(), directory)),
+                    }
+                    attempt
                 }
-                let conversation = Self::lent_conversation(tx, &task, &current.terminal)?;
-                if current.terminal != AttemptTerminal::Lent(request.terminal)
-                    || conversation.as_ref() != Some(&request.conversation)
-                {
-                    return Err(if request.active_work.is_some() { conflict() } else { AttemptsError::TerminalBusy });
+                Some(current) => {
+                    let original: i64 = tx.query_row(
+                        "SELECT recovery_generation FROM attempt_workspace_tasks WHERE task_id = ?1",
+                        [task.as_str()],
+                        |row| row.get(0),
+                    )?;
+                    if original != request.recovery_generation || !request.is_by_agent_of(tx, &task, current)? {
+                        return Err(AttemptsError::AlreadyWorked);
+                    }
+                    current.id.clone()
                 }
-                current.id.clone()
-            } else {
-                let attempt = new_attempt_id();
-                tx.execute(
-                    "UPDATE attempt_workspace_tasks SET environment_id = ?2, recovery_generation = ?3 WHERE task_id = ?1",
-                    params![task.as_str(), request.environment.as_str(), request.recovery_generation],
-                )?;
-                tx.execute("INSERT INTO attempt_workspace_requirements (task_id, version, title, description)
-                    SELECT ?1, COALESCE(MAX(version), 0) + 1, ?2, ?3
-                    FROM attempt_workspace_requirements WHERE task_id = ?1",
-                    params![task.as_str(), request.title, request.description])?;
-                let input = AttemptInput::Owner(OwnerCommand::Start {
-                    attempt: attempt.clone(),
-                    terminal: request.terminal,
-                    conversation: request.conversation,
-                });
-                this.apply_in(tx, &task, EventId::new(attempt.as_str()), input, now)?;
-                let payload = serde_json::json!({
-                    "taskId": request.task, "environmentId": request.environment,
-                    "agentName": request.agent, "startedAt": now
-                });
-                tx.execute("INSERT INTO attempt_workspace_writes (task_id, mutation_id, mutation, payload, recovery_generation)
-                    VALUES (?1, ?2, 'tasks.startWork', ?3, ?4)",
-                    params![task.as_str(), attempt.as_str(), payload.to_string(), request.recovery_generation])?;
-                attempt
+                None => {
+                    let attempt = request.begin(this, tx, &task, now)?;
+                    unrecorded = Some((attempt.clone(), directory));
+                    attempt
+                }
             };
             let token = ReportToken::new();
             token.give_to(tx, &attempt)?;
             Ok(WorkspaceStarted {
                 requirements: this.requirements_in(tx, &task)?,
                 token: token.as_str().to_owned(),
+                unrecorded,
             })
         }).await
+    }
+
+    /// Where the agent of `attempt` works and what was there when it began.
+    fn recorded_place(
+        conn: &Connection,
+        task: &TaskId,
+        work: &TaskWork,
+        attempt: &Attempt,
+    ) -> Result<Option<(PathBuf, Baseline)>, AttemptsError> {
+        let directory = match &attempt.place {
+            AttemptPlace::Outside { directory } => Some(directory.clone()),
+            AttemptPlace::Terminal(_) => {
+                Self::lent_place(conn, task, work, &attempt.id)?.map(|(directory, _)| directory)
+            }
+        };
+        Ok(directory.zip(Self::baseline_in(conn, &attempt.id)?))
     }
 
     /// Each linked Account and Workspace has its own FIFO. A failed handoff
