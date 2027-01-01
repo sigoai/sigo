@@ -35,13 +35,20 @@ import {
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
+import { TaskRowNumber } from "./task-row-number.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
 
+// The button is larger than its glyph and reaches into the gaps beside it, so it moves nothing apart.
+const GLYPH_BUTTON =
+  "-mx-1.75 grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
+
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
+  /** See `widestTaskNumber`. */
+  readonly widestNumber: string;
   readonly hierarchy?: {
     readonly depth: number;
     readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
@@ -80,12 +87,15 @@ export interface TaskListRowProps {
   readonly movePreview?: boolean | undefined;
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
+  /** Ends the row with the time of the last change. */
+  readonly showLastChange?: boolean | undefined;
   readonly now: number;
 }
 
 export function TaskListRow({
   task,
   workspaceKey,
+  widestNumber,
   hierarchy,
   status,
   hasNews = false,
@@ -116,6 +126,7 @@ export function TaskListRow({
   movePreview,
   onMoveKeyDown,
   onMoveBlur,
+  showLastChange = false,
   now,
 }: TaskListRowProps) {
   const isPendingNumber = task.number === null;
@@ -128,7 +139,7 @@ export function TaskListRow({
   const statusName = status?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
-  const indent = Math.min(depth, 3) * 6 + (selection ? 7 : 0);
+  const indent = Math.min(depth, 3) * 6 + (selection ? 6 : 0);
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
@@ -189,7 +200,7 @@ export function TaskListRow({
           aria-label={`${hierarchy.expanded ? "Collapse" : "Expand"} ${task.title}`}
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
-          className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="absolute grid h-7 w-6 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
           style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
         >
           <ChevronRight
@@ -214,7 +225,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className={GLYPH_BUTTON}
             >
               <TaskPriorityIcon priority={task.priority} withRole={false} />
             </button>
@@ -225,16 +236,9 @@ export function TaskListRow({
       )}
 
       {/* Identifier (or muted pending placeholder `PAY-...`) */}
-      <span
-        aria-label={identifierAria}
-        data-pending-number={isPendingNumber ? "true" : undefined}
-        className={cn(
-          "w-13 flex-none text-label tabular-nums",
-          isPendingNumber ? "text-fg-disabled" : "text-fg-muted",
-        )}
-      >
+      <TaskRowNumber widest={widestNumber} label={identifierAria} pending={isPendingNumber}>
         {displayIdentifier}
-      </span>
+      </TaskRowNumber>
 
       {/* Status glyph */}
       {canMutate ? (
@@ -253,7 +257,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className={GLYPH_BUTTON}
             >
               <TaskStatusGlyph status={status} statuses={statuses} />
             </button>
@@ -401,7 +405,7 @@ export function TaskListRow({
         <TaskAssigneeAvatar name={name} />
       )}
 
-      <TaskRowEnd updatedAt={task.updatedAt} news={news} now={now} />
+      <TaskRowEnd updatedAt={showLastChange ? task.updatedAt : undefined} news={news} now={now} />
 
       {/* Row overflow menu for Delete Task (hidden for Guests) */}
       {canMutate && (

@@ -57,7 +57,7 @@ body{margin:0}
     <h3 style="{{s.title}}">{{card.title}}</h3>
     <!-- It came from an Outside conversation: who asked and where, whole, and a press opens that conversation (decision 0219). Names are other people's text -->
     <sc-if value="{{card.origin}}" hint-placeholder-val="{{ false }}"><button type="button" class="bdc-quiet" style="{{s.origin}}"><span style="min-width: 0; overflow-wrap: anywhere">Asked by <bdi>{{card.origin.who}}</bdi> in <bdi>{{card.origin.where}}</bdi></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
-    <!-- The text scrolls as one part between the title and the buttons, which stay (decision 0264) -->
+    <!-- The text scrolls as one part between the title and the buttons, which stay (decision 0265) -->
     <div style="{{s.read}}">
     <sc-if value="{{card.about}}" hint-placeholder-val="{{ true }}"><p style="{{s.about}}">{{card.about}}</p></sc-if>
 

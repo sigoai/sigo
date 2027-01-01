@@ -9,7 +9,7 @@ date: 2026-12-25
 
 > 2026-12-25, for SIGO-1266. It makes A8 of the [answering rules](../rules/answering.md) exact.
 
-> 2026-12-31: on the cards of a Bot and its agents, a long text is no longer cut. It scrolls inside the card, and `Approve` waits for its end ([0264](./0264-a-long-request-scrolls-inside-its-card.md)). The cut and `Show full text` stay for the job of a proposed Bot and the tools of a connector.
+> 2026-12-31: on the cards of a Bot and its agents, a long text is no longer cut. It scrolls inside the card, and `Approve` waits for its end ([0265](./0265-a-long-request-scrolls-inside-its-card.md)). The cut and `Show full text` stay for the job of a proposed Bot and the tools of a connector.
 
 ## Background
 

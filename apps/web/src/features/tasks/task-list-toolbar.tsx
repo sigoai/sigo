@@ -21,7 +21,7 @@ import {
   DropdownMenuSubTrigger,
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
-import type { TaskGroupingPreferences } from "./task-display-preferences.ts";
+import { useShowLastChange, type TaskGroupingPreferences } from "./task-display-preferences.ts";
 import { TaskFilterButton } from "./task-filter-button.tsx";
 import { taskFilterChoices } from "./task-filter-choices.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
@@ -78,6 +78,7 @@ export function TaskListToolbar({
     showCompleted,
     showEmptyColumns,
   } = groupingPreferences;
+  const { showLastChange, setShowLastChange } = useShowLastChange();
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const [assigneeOpen, setAssigneeOpen] = useState(false);
@@ -240,6 +241,8 @@ export function TaskListToolbar({
           onGroupingChange={(next) => view.change({ grouping: next })}
           subTasks={subTasks}
           onSubTasksChange={(next) => view.change({ subTasks: next })}
+          showLastChange={showLastChange}
+          onShowLastChangeChange={setShowLastChange}
         />
       </header>
       {secondRow && (
