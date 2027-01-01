@@ -65,7 +65,7 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
     await capture("suggest");
     await page.getByRole("button", { name: "Skip" }).click();
     await page.reload();
-    await expect(page.getByText("My computers").first()).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
     await expect(page.getByText("Add another way to sign in")).toHaveCount(0);
     const settings = new URL(site.entry);
     settings.searchParams.set("settings", "account");

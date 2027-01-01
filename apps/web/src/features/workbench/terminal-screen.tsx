@@ -52,7 +52,7 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
   refused: {
     title: "This browser lost access to this computer",
     detail:
-      "The computer removed this browser, or it is no longer in your account. Open My computers to connect it again. Your program is still running.",
+      "The computer removed this browser, or it is no longer in your account. Check Settings > Devices, then reconnect from the sidebar. Your program is still running.",
     retry: true,
   },
   unavailable: {

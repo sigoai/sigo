@@ -327,7 +327,7 @@ export const environmentLinks: SQLiteTableWithColumns<{
     // Add foreign key once the accounts context lands; store account identifier text for now.
     accountId: text("account_id").notNull(),
     publicKey: text("public_key").notNull(),
-    // Name shown in "My computers", unique in the account and including its number (environment-names.ts); older rows may be null.
+    // Name shown in the computer list, unique in the account and including its number (environment-names.ts); older rows may be null.
     name: text("name"),
     // What the daemon reported last; null in a row from before the names were separate.
     defaultName: text("default_name"),

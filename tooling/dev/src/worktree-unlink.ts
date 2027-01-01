@@ -16,7 +16,7 @@ import { devStateDirectory, readEnvLocal } from "./dev-environment.ts";
 // are released from the account's Environment quota. It never fails the removal: every outcome is a
 // notice or a warning on stderr and the exit code is 0. The token is read from `.env.local` or the shell and never printed.
 
-const MANUAL = "Remove it manually in Settings -> My computers.";
+const MANUAL = "Remove it manually in Settings > Devices.";
 const NEVER_LINKED = "Skipped computer unlink: this worktree never linked a computer.";
 
 /** Unlink the Computers of the worktree at `root`; returns the notices to print. */

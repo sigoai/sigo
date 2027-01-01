@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import type { AccountsDatabase } from "./auth.ts";
 import { rateLimits } from "./schema.ts";
 
-// Non-account endpoints (signing proxy, "My computers") are rate-limited by client IP in the shared rate_limits table alongside better-auth;
+// Non-account endpoints (signing proxy, the computer list) are rate-limited by client IP in the shared rate_limits table alongside better-auth;
 // keys use the `sigo:` prefix and bucket name so they never collide with better-auth's "IP + path" keys.
 
 /** Rate-limit rule for an endpoint group: at most `max` requests per IP within `windowSeconds`. */

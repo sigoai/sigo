@@ -11,7 +11,7 @@ The Sigo server running on a computer, together with the state and trust boundar
 _Avoid_: Machine (in architecture/API), Host (when referring to the Sigo trust domain)
 
 **Computer**:
-The user-facing name for an installed or cloud environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The user-facing name for an installed or cloud environment in the UI (`Settings > Devices`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (as the primary user-facing name for a host computer)
 
 **Installed environment**:

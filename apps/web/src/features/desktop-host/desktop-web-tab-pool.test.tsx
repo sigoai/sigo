@@ -97,9 +97,8 @@ function renderSurface() {
   };
 }
 
-test("New Bot keeps its draft while its tab is hidden, and closing it shows My computers", async () => {
+test("New Bot keeps its draft while its tab is hidden, and closing it returns to an empty tab", async () => {
   const surface = renderSurface();
-  await screen.findByRole("heading", { name: "My computers" });
 
   await surface.open("bot:new", "/?bot=new&env=env-local");
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), {
@@ -119,11 +118,14 @@ test("New Bot keeps its draft while its tab is hidden, and closing it shows My c
   expect(surface.routeOf("other")).toBe("/?bot=bot_123456abcdef&env=env-local");
 });
 
-test("My computers is on one card, and a Bot page draws its own", async () => {
+test("The initial tab is empty, and a Bot page draws its own card", async () => {
   const surface = renderSurface();
-  const heading = await screen.findByRole("heading", { name: "My computers" });
-  expect(heading.closest('[data-slot="desktop-page-card"]')).not.toBeNull();
-  expect(document.querySelectorAll('[data-slot="desktop-page-card"]')).toHaveLength(1);
+  const tab = await waitFor(() => {
+    const active = document.querySelector('[data-slot="desktop-web-tab"][data-active="true"]');
+    expect(active).not.toBeNull();
+    return active!;
+  });
+  expect(tab).toBeEmptyDOMElement();
 
   await surface.open("bot", "/?bot=bot_123456abcdef&env=env-local");
   const bot = await waitFor(() => {

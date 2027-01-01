@@ -568,7 +568,7 @@ export interface ComputerConflictSnapshot {
   atSignIn: boolean;
 }
 
-/** Acyclic view-model summary of one Computer in `My computers` and the sidebar. */
+/** Acyclic view-model summary of one Computer in `Devices` and the sidebar. */
 export interface ComputerEntrySnapshot {
   environmentId: string;
   name: string;
@@ -3104,7 +3104,7 @@ export declare const SigoComputer: SigoComputerModule;
 export interface SigoComputersModule {
   /** Returns a read-only reactive signal of the multi-computer view-model snapshot. */
   snapshot(): Promise<Accessor<ComputersSnapshot>>;
-  /** Triggers an asynchronous refresh of `My computers` and remote Relay connections. */
+  /** Triggers an asynchronous refresh of `Devices` and remote Relay connections. */
   refresh(): Promise<ComputersSnapshot>;
   /** Retries a refused or offline remote computer (`DP-032`). */
   retryComputer(environmentId: string): Promise<ComputersSnapshot>;
@@ -3114,7 +3114,7 @@ export interface SigoComputersModule {
   requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
   /** Cancels a pending offline computer removal prompt. */
   cancelRemoveComputer(): Promise<ComputersSnapshot>;
-  /** Confirms removal of an offline computer from `My computers` (`DP-045`). */
+  /** Confirms removal of an offline computer from `Devices` (`DP-045`). */
   confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
   /** Dials a machine of a computer again. Rejects with the reason when it stays away. */
   reconnectMachine(environmentId: string, machineId: string): Promise<void>;

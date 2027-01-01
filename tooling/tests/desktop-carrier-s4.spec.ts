@@ -243,13 +243,15 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
       await expect(page.getByText(botName, { exact: true })).toBeVisible();
       expect(wsDialed).toEqual([]);
 
-      // 2. Legacy Settings routes fall back to My computers without starting Settings requests.
+      // 2. Legacy Settings routes leave the embedded tab empty without starting Settings requests.
       carrierMethods.length = 0;
       for (const section of ["models", "account"]) {
         await page.goto(`${site.entry}&settings=${section}`, { waitUntil: "domcontentloaded" });
-        await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible({
-          timeout: 15_000,
-        });
+        await expect(page.locator('[data-slot="desktop-web-tab"][data-active="true"]')).toBeVisible(
+          {
+            timeout: 15_000,
+          },
+        );
         await expect(page.locator('[data-slot="models-settings-page"]')).toHaveCount(0);
         await expect(page.locator('[data-layout="settings"]')).toHaveCount(0);
       }

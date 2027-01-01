@@ -24,7 +24,7 @@ import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
 import { SignInWays } from "./sign-in-ways.tsx";
 import { useSignOut } from "./sign-out.ts";
 
-// Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
+// Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or to the root route.
 
 type DesktopSignInApproval = {
   readonly cli: boolean;

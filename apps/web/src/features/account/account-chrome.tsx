@@ -14,7 +14,7 @@ import { signedOutState } from "./account-session.ts";
 import { SigoMark } from "./brand-icons.tsx";
 import { useSignOut } from "./sign-out.ts";
 
-// Shared chrome for account pages: brand mark, account avatar with initial fallback, signed-in account with sign-out (WebEnvironments board header), and line icons.
+// Shared chrome for account pages: brand mark, account avatar with initial fallback, signed-in account with sign-out, and line icons.
 
 export function Brand() {
   return (

@@ -1,6 +1,7 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -22,6 +23,7 @@ function seededClient(account: AccountSession | null) {
   const client = createTestQueryClient();
   client.setQueryData(accountQueryKeys.session(SERVICE), account);
   client.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments: [] });
+  client.setQueryData(workspacesQueryKeys.list(SERVICE), []);
   return client;
 }
 
@@ -43,9 +45,11 @@ beforeEach(() => {
     vi.fn(() => Promise.reject(new TypeError("offline"))),
   );
   sessionStorage.clear();
+  localStorage.setItem(`sigo-account:${SERVICE}`, "token");
 });
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -74,16 +78,17 @@ describe("service validation", () => {
     renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Device code already used" })).toBeVisible();
     const home = new URL(
-      screen.getByRole("link", { name: "View my computers" }).getAttribute("href") ?? "",
+      screen.getByRole("link", { name: "Open Devices" }).getAttribute("href") ?? "",
       "http://web.test",
     );
     expect(home.pathname).toBe("/");
+    expect(home.searchParams.get("settings")).toBe("devices");
     expect(home.searchParams.get("service")).toBe(SERVICE);
   });
 });
 
 describe("auth guards", () => {
-  test("unauthenticated access to My computers redirects to sign-in without redirect param", async () => {
+  test("unauthenticated access to the root route redirects to sign-in without redirect param", async () => {
     const router = renderAt(`/?service=${encodeURIComponent(SERVICE)}`, seededClient(null));
     expect(await screen.findByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/login");
@@ -112,19 +117,19 @@ describe("auth guards", () => {
     expect(router.state.location.search).toEqual({ service: SERVICE, user_code: "ABCD2345" });
   });
 
-  test("external redirect is dropped and returns to My computers", async () => {
+  test("external redirect is dropped and opens first use", async () => {
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: "//evil.example.com/" })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
 
-  test("redirect to another service is dropped and stays on current My computers", async () => {
+  test("redirect to another service is dropped and stays on the current service", async () => {
     const other = `/device?${new URLSearchParams({ service: "https://other.example.com", user_code: "ABCD2345" })}`;
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: other })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
@@ -149,7 +154,7 @@ describe("auth guards", () => {
   test("preloading device confirmation does not fetch the device code", async () => {
     const queryClient = seededClient(ADA);
     const router = renderAt(`/?service=${encodeURIComponent(SERVICE)}`, queryClient);
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     await router.preloadRoute({
       to: "/device",
       search: { service: SERVICE, user_code: "ABCD2345" },

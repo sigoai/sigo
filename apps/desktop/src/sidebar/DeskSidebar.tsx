@@ -256,7 +256,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
     agents,
     bots: () => ({ signedIn: signedIn(), hidden: props.bots?.().hiddenBotIds.length ?? 0 }),
     scratch: () => props.scratch?.(),
-    serviceOrigin: () => (signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : ""),
     onNewBot: newBot,
     onOpenNewTerminal: props.onOpenNewTerminal,
     onRename: (key) => renamingKey.set(key),

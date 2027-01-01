@@ -15,15 +15,15 @@ import { MissingService } from "./account-states.tsx";
 import { selectedService } from "./service-choice.ts";
 
 // Confirmation page for `sigo computer link --device-code` (route `/device?user_code=`): user verifies the code shown in the terminal and approves or denies.
-// Shares the narrow column layout from WebPair and the top bar from WebEnvironments (design README "Connection & Account").
+// Shares the narrow column layout from WebPair and the account header.
 
 function Finished({ title, children }: { title: string; children: string }) {
   return (
     <div className="flex flex-col gap-4 text-center">
       <h1 className="m-0 text-headline font-semibold">{title}</h1>
       <p className="m-0 text-body-lg">{children}</p>
-      <Link className="text-body" to="/">
-        View my computers
+      <Link className="text-body" to="/" search={{ settings: "devices" }}>
+        Open Devices
       </Link>
     </div>
   );

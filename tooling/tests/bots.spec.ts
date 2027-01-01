@@ -495,7 +495,7 @@ test.describe("Bots (SIGO-370)", () => {
       await confirmDialog.getByRole("button", { name: "Delete" }).click();
 
       await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
-      // The browser leaves the deleted Bot for My computers, which lists no Bots.
+      // The browser leaves the deleted Bot for the workbench.
       await pageA.goto(localEnv.href);
       await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible({
         timeout: 15_000,

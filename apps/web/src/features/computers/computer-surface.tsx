@@ -1,4 +1,4 @@
-import { Link, Outlet, useLocation, useSearch } from "@tanstack/react-router";
+import { Outlet, useLocation, useSearch } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -14,7 +14,7 @@ import { useRestoredFallback } from "../shell/restore-location.ts";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
-import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
+import { DevicesLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
 function refusalCopy(reason: Exclude<RemoteRefusal, "not_in_account">): {
   heading: string;
@@ -124,15 +124,7 @@ export function ComputerRouteBody() {
           >
             {requestCancelled ? "Ask again" : "Reconnect"}
           </Button>
-          {requestCancelled && (
-            <Link
-              to="/"
-              search={{}}
-              className="text-body text-fg-muted no-underline hover:underline"
-            >
-              Back to My computers
-            </Link>
-          )}
+          {requestCancelled && <DevicesLink />}
         </div>
       </section>
     );
@@ -152,7 +144,7 @@ export function ComputerRouteBody() {
         >
           Reconnect
         </Button>
-        <HomeLink />
+        <DevicesLink />
       </PlaceUnavailable>
     );
   }

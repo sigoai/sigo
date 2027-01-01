@@ -46,7 +46,7 @@ test("sign-in page marks the last used provider per service across sign-out", as
   await expect(googleButton).not.toContainText("Last used");
 
   await githubButton.click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
 
   await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
@@ -146,7 +146,7 @@ test("sign-in page renders and completes sign-in when browser storage throws", a
   await expect(googleButton).not.toContainText("Last used");
 
   await githubButton.click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
   await expect(sidebarOf(page)).toContainText("Ada Lovelace");
   expect(pageErrors).toEqual([]);
 });

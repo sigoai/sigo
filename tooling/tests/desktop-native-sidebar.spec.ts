@@ -201,7 +201,6 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
 
   test("the menu of this computer opens General in Settings", async () => {
     const { client, environmentId } = sidebar;
-    // Signed out, there is no My computers page to show.
     expect(await openMenuFrom(client, `sidebar-row-computer:${environmentId}`, "right")).toEqual([
       "New Space",
       "---",

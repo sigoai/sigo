@@ -19,10 +19,10 @@ import {
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 
-// Native NSH Desktop Account-Relay & My Computers parity E2E suite (SIGO-1055, ADR-0087).
+// Native NSH Desktop Account-Relay & Devices parity E2E suite (SIGO-1055, ADR-0087).
 // Covers DP-037 (external CLI Host daemon already running links immediately on sign-in),
 // DP-038 (dev-mode non-managed Host daemon links immediately on sign-in), and
-// DP-045 (My computers offline removal confirmation, quota update, self/online guard).
+// DP-045 (Devices offline removal confirmation, quota update, self/online guard).
 
 const hc = process.env.SIGO_TEST_HC;
 
@@ -56,7 +56,7 @@ function hostDaemonEnv(
   return env;
 }
 
-test.describe("native NSH desktop account relay link & My computers management @desktop-native", () => {
+test.describe("native NSH desktop account relay link & Devices management @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -141,7 +141,7 @@ test.describe("native NSH desktop account relay link & My computers management @
     });
   }
 
-  test("DP-045: My computers removes a seeded offline computer after confirming while This computer and online computers cannot be removed", async () => {
+  test("DP-045: Devices removes a seeded offline computer after confirming while This computer and online computers cannot be removed", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
     test.skip(

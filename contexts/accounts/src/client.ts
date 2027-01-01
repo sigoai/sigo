@@ -203,7 +203,7 @@ export class AccountApi {
     return session;
   }
 
-  /** "My computers": account computer quota and linked environments (including online status and environment public key). */
+  /** Account computer quota and linked environments (including online status and environment public key). */
   async readEnvironments(signal?: AbortSignal): Promise<AccountEnvironments> {
     const response = await this.#authorized(new URL(ACCOUNT_ENVIRONMENTS_PATH, this.service), {
       signal,
@@ -227,7 +227,7 @@ export class AccountApi {
   }
 
   /**
-   * "My computers": remove an offline computer from the Account, guarded by the link generation read from the list. `link_changed`
+   * Remove an offline computer from the Account, guarded by the link generation read from the list. `link_changed`
    * means the computer is back online or re-linked since the list was read (refresh and retry); `unlink_pending` means the Relay has not confirmed the
    * disconnect yet (retry later). Removing an already-removed computer succeeds.
    */
