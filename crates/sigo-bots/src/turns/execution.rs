@@ -1,7 +1,8 @@
 use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
-use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, read_tool};
+use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, RECALL, read_tool};
+use super::memory_tool::UPDATE_MEMORY;
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -72,7 +73,7 @@ impl TurnEngine {
                     is_error: true,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
@@ -92,13 +93,16 @@ impl TurnEngine {
                     is_error,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == UPDATE_MEMORY {
+            return self.update_memory(bot_id, turn_id, args, tainted).await;
         }
         if tool_name == NAME_CONVERSATION {
             return self
@@ -128,7 +132,7 @@ impl TurnEngine {
                         is_error: true,
                         details: None,
                     },
-                    memory_receipt: None,
+                    activity: Vec::new(),
                     documents_updated: false,
                     tainted_output: false,
                 };
@@ -146,7 +150,7 @@ impl TurnEngine {
                     is_error: out.result.is_error,
                     details: out.result.details,
                 },
-                memory_receipt: out.activity_receipt,
+                activity: out.activity_receipt.into_iter().collect(),
                 documents_updated: false,
                 tainted_output: out.tainted_output,
             };
@@ -177,9 +181,7 @@ impl TurnEngine {
                 .await;
         }
         Box::pin(execute_builtin_tool(
-            &self.core.bot_store,
             &self.core.files,
-            self.core.now_ms(),
             bot_id,
             call_id,
             tool_name,
@@ -204,7 +206,7 @@ impl TurnEngine {
                     is_error,
                     details,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output,
             };
@@ -330,7 +332,7 @@ impl TurnEngine {
                     is_error: true,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
@@ -487,7 +489,7 @@ impl TurnEngine {
         };
         tools::ExecutedToolOutcome {
             result,
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output,
         }
@@ -583,7 +585,7 @@ impl TurnEngine {
         if kind == ConversationKind::TASK {
             // What an agent wrote changes nothing that other conversations read.
             specs.retain(|spec| {
-                !matches!(spec.name.as_str(), "bot_update_memory" | "save_skill")
+                !matches!(spec.name.as_str(), UPDATE_MEMORY | "save_skill")
                     && !spec.name.starts_with("propose_routine_")
             });
         }
@@ -654,6 +656,9 @@ impl TurnEngine {
                 "<conversation>\nThis conversation is about Task {task} and nothing else. Only the owner reads it. You \
                  have other conversations with the owner, and nothing said there is here.\n</conversation>"
             ));
+        }
+        if kind.owner_talks() {
+            sys_sections.push(RECALL.to_owned());
         }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));

@@ -254,7 +254,7 @@ export function BotChatScreen({
             onProblem={say}
             onOpenOutside={setOutsideId}
             onOpenMemory={() => home.open({ page: "memory" })}
-            onForget={live ? (receipt) => void handlers.forget(receipt) : undefined}
+            onUndoMemory={live ? (receipt) => void handlers.undoMemory(receipt) : undefined}
             onEditMessage={(text) => {
               handlers.giveBack(text);
               write();

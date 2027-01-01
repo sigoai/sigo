@@ -47,15 +47,77 @@ Each CLI was asked with the arguments of Sigo, a disposable home and a local fak
 
 Codex puts the `SKILL.md` of a skill from the owner's folders into the request when a text names it, as `$name` or with its path in `[$x](path)` (SIGO-1496). It has no switch for all of them: `skills.include_instructions=false` removes only the list, and `skills.bundled.enabled=false` covers only the skills that come with Codex. A folder without skills would need another `CODEX_HOME`, which also holds the sign-in. So Sigo passes the documented setting `skills.config` with `enabled=false` for each name and each absolute path that the prompt has in one of these two forms. The model reads the same characters and no skill. The setting is one argument, of which Linux takes 128 KiB. When it would be over 64 KiB, Sigo puts a space after every `$` of the prompt instead, and Codex 0.180.0 was seen to find no name in either form then. The list of the owner's other skills, with their names and descriptions, is still in the request.
 
+Codex gives its models an `exec` tool that runs JavaScript in a closed V8 isolate, and has no switch that turns it off (SIGO-1570). It starts no command, but inside it Codex 0.180.0 offered `apply_patch`, whose errors tell whether any file exists and whether a guessed line is in it, tools for MCP resources, and the tools of Sigo. A new session reports `exec` as an event of its own, so the first call of a tool of Sigo ended the turn. Sigo passes two settings on `exec` and `exec resume`:
+
+- `features.code_mode.excluded_tool_namespaces=["functions"]` takes out `apply_patch` and the tools for MCP resources.
+- `features.code_mode.direct_only_tool_namespaces=["mcp__sigo"]` offers the tools of Sigo beside `exec`, not inside it.
+
+What is left in `exec` is a clock and a tool that asks the user, which Codex refuses without its TUI. So `exec` and `wait`, which waits for a script, are not unexpected tools. They are harmless only while the two settings work: a resumed session reports neither of them, so Sigo cannot watch what a script does. A session from before the settings has lost `apply_patch` too when it is resumed, so the cursor hash stays. Codex does not start with a setting that it does not know, but it can change what one means. `codex --help` names neither, so run this after each update of Codex. It asks no model and reads nothing of the owner:
+
+```sh
+SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test connector_drivers codex_tools
+```
+
 The adapter declares its minimum verified version through `sigo_bots::minimum_isolated_cli_version`. A version requires a signed-in test with the real CLI, owner customization fixtures and Sigo's bridge, including a fresh turn and a resume. The following probes used a disposable home with an instruction file, settings, a plugin entry, a hook, an MCP server and an out-of-directory file. The test home had no active subscription login.
 
 | CLI tried           | Launch restrictions and observed result                                                                                                                                                                                                             | Isolation | Minimum verified version |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------ |
-| Codex 0.180.0       | Ignores user config and rules and disables shell, plugins, hooks, web search and other native features. Both commands reached the login check.                                                                                                      | Unproven  | None                     |
+| Codex 0.180.0       | Ignores user config and rules and disables shell, plugins, hooks, web search and other native features, and takes the file tools out of `exec`. Both commands reached the login check. `~/.codex/AGENTS.md` of the owner is still in the request.   | Unproven  | None                     |
 | Claude Code 2.1.358 | Uses empty setting sources, strict MCP, no native tools, no slash commands and no Chrome. Sigo checks explicit owner denials separately. Fresh init showed only the Sigo bridge tool before login failed. Resume rejected the synthetic session ID. | Unproven  | None                     |
 | Antigravity 1.6.4   | The print adapter has no Sigo MCP integration or native tool switch. Fresh launch required login. Resume rejected the synthetic conversation ID.                                                                                                    | Unproven  | None                     |
 
 The probes did not establish whether a signed-in model could read the file, see private instructions, or call the bridge on either turn. All three adapters return `None` for Outside conversations.
+
+## Several sessions of one account at once (SIGO-1577)
+
+Measured on 2027-01-01 on macOS with the signed-in CLIs of one owner and the arguments of Sigo, 37 model calls in all. `app-server` had the same features turned off. The arguments of Codex were those before SIGO-1570, which changes only the tools it is offered. **Claude Code, Codex and Antigravity may each run several sessions of one account at the same time, in different conversations. Within one conversation the turns stay in order.** What happens when a sign-in is renewed meanwhile is verified only as far as the last table says.
+
+### What the lock of a Bot protects today
+
+`model_slots` in the turn engine gives a subscription CLI exclusive access for each step of a turn (SIGO-1339). It was a precaution: ADR-0105 could not test signed-in sessions.
+
+- **It makes the conversations of one Bot take turns,** and it keeps a CLI and an API model apart while the model of the Bot changes. Nothing was found that needs either.
+- **It does not protect the sign-in or the limits of the account.** Another Bot, a Task conversation, an Attempt and the owner's own terminals use the same account without it.
+- **It does not protect a session file.** One turn at a time in each conversation does that, with the cursor, which has the conversation in its key and is consumed before a resume.
+- **It costs summaries.** A summary waits for the lock inside its limit of 30 s, so a long step of another conversation leads to the fallback.
+
+So SIGO-1584 can remove it for all three CLIs. It has to keep one turn at a time in each conversation, also for a kept process.
+
+### What was seen
+
+Three sessions in each row, each with its own code word, started together. In the rows marked with a star, Claude Code and Codex ran at the same time, six sessions in all.
+
+| CLI                 | Way                                                 | Result                              |
+| ------------------- | --------------------------------------------------- | ----------------------------------- |
+| Claude Code 2.1.358 | New process, new session                            | 3 of 3 answered                     |
+| Claude Code 2.1.358 | New process, `--resume` *                           | 3 of 3, each with its own code word |
+| Claude Code 2.1.358 | Kept `stream-json` process, two turns *             | 6 of 6, each with its own code word |
+| Codex 0.180.0       | `exec`, new session                                 | 3 of 3 answered                     |
+| Codex 0.180.0       | `exec resume` *                                     | 3 of 3, each with its own code word |
+| Codex 0.180.0       | One `app-server`, a turn on each of three threads * | 3 of 3                              |
+| Codex 0.180.0       | `thread/resume` in a new `app-server` *             | 3 of 3, each with its own code word |
+| Antigravity 1.6.6   | New, then `--conversation`                          | 9 of 9, each with its own code word |
+
+- **Sign-in:** the date, size and hash of each sign-in file, and the date of the Keychain item of Claude Code, did not change while these sessions ran, and no CLI asked to sign in.
+- **Session files:** every line of the twelve files of Claude Code and Codex is valid JSON, and no file has the code word of another session. Those of Antigravity were not opened.
+- **Limits:** no limit was reached. Each new Claude Code process reports the use of the whole account in `rate_limit_event`; the second turn of a kept process sent none. `app-server` sends `account/rateLimits/updated` without a thread. `codex exec` reports nothing. So a limit belongs to the account and not to a conversation, and parallel turns reach it sooner and together.
+
+**Two processes on one session are not safe.** Claude Code accepted both, and both answers hang on the same message in the file, so the next resume can follow only one of them. Codex refused the second with `already has an active writer`.
+
+### Renewing the sign-in
+
+| CLI         | How it is protected                                                                                                                                                                                                                                                                               | Seen with sessions in parallel                                                                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude Code | By a lock between processes, as its changelog says. Its source is not public. Races that signed out parallel sessions were fixed in 2.1.81, 2.1.129, 2.1.133 and 2.1.136, and later fixes reach up to 2.1.354                                                                                     | not verified                                                                                                                                                         |
+| Codex       | In one process, one renewal at a time. Between processes, only the write to `auth.json` is locked and the request is not, so two processes can send the same one-time token. The one that loses gets an error, and reads the file again after the next 401. Read in the source of `rust-v0.180.0` | not verified                                                                                                                                                         |
+| Antigravity | Not documented                                                                                                                                                                                                                                                                                    | another program of the owner renewed the sign-in, and three sessions that started in the next second all answered. Several sessions that renew at once: not verified |
+
+No renewal was forced, because a failed one signs the owner out.
+
+- **What is left for Claude Code:** versions before 2.1.136 have known faults. A newer one can still fail a request while another process renews; that error can be tried again.
+- **What is left for Codex:** what its server does with a token that was sent twice is not known. Codex also loses a renewal when its process ends in the middle of it, which leaves a used token in `auth.json` ([openai/codex#62688](https://github.com/openai/codex/issues/62688), open, and the code of 0.180.0 still does not wait). Every process that Sigo ends by force has this risk, with or without the lock.
+- **So one `app-server` for all threads of Codex is better than one for each conversation,** and it should end only when it is idle. That gives its threads one renewal at a time. It does not cover the owner's own Codex. The three threads of the test shared one set of Sigo's tools; a set for each thread was not tried, and SIGO-1581 has to prove it or keep a process for each conversation.
+- **The lock of a Bot changes none of this.** Other Bots, Attempts and the owner's terminals already renew the same sign-in beside it. Removing it adds processes, not a new kind of risk.
 
 ## Considered Options
 

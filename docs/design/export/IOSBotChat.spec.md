@@ -88,9 +88,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=about / skills / remembered | android | partial | 0 |
 | platform=android, state=madeRoutine | android | not-started | 0 |
 | platform=ios, state=sent / messageNotSent | ios | partial | 0 |
-| platform=ios, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full / corrected / forgot | ios | not-started | 0 |
+| platform=ios, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full | ios | not-started | 0 |
+| platform=ios, state=corrected / forgot | ios | partial | 0 |
 | platform=android, state=sent / messageNotSent | android | partial | 0 |
-| platform=android, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full / corrected / forgot | android | not-started | 0 |
+| platform=android, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full | android | not-started | 0 |
+| platform=android, state=corrected / forgot | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 

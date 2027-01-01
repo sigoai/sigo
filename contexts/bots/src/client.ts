@@ -49,6 +49,7 @@ export {
   botsProblem,
   isAttachmentGone,
   isModelNotReady,
+  memoryUndoProblem,
   type BotsProblem,
 } from "./client/bots-errors.ts";
 export { sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";

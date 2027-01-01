@@ -1,0 +1,129 @@
+{
+  "language": "english",
+  "summaries": "work",
+  "number": 1,
+  "commit": "732af3f6526159c84ad5f525e4d84e70cb704011",
+  "cli": "2.1.358 (Claude Code)",
+  "model": "claude-opus-5-6",
+  "model_calls": 8,
+  "compactions": [
+    {
+      "number": 1,
+      "source": "model",
+      "milliseconds": 10289,
+      "summary": "Assistant goes by Juniper. Owner runs two separate lines of work this spring that must not be mixed up: Tidewrack (exhibition) and the Lindenhof job (work on the owner's kitchen).\n\nTIDEWRACK: Opens 12 May in the old customs hall, Esbjerg. The hall next door burned down in 1987; possible leaflet story, assistant suggested checking the city archive for a photo. Budget 64,800 euros. Lighting: Ruta Salnis (Ruta's brother Jonas does concert sound and is not involved). Insurance: policy with Nordhav, negotiated from 3 to 1.8 percent of the value; assistant advised getting this confirmed in writing before signing, no confirmation reported yet. Catalogue printer: Klee & Farrow, chosen over the cheaper Bramwell Print, whose sample smelled of solvent. Print run: 950 catalogues (corrected from 900, 50 extra for the friends of the museum). Crates go to unit 27 at Havnelager; gate code 5093, then press the star. Loan list must not go to the press.\n\nLINDENHOF JOB: Own pot of 23,400 euros, never to be added to the exhibition budget.\n\nPERSONAL: Son Emil cannot have sesame, not even traces; check this for any place to eat. Owner dislikes coriander (taste, not medical). Physio for the shoulder on Wednesday afternoons, keep them free. Owner likes to work while travelling.\n\nSMALL TALK, all answered, no open tasks: reading Winter Maps (slow so far); train versus bus to Graz and Bergen; garden watering and moving two heavy pots with help from Leona or Wim; lentil soup recipe; second-hand desks in Lille (253 euros) and Turku (131 euros), no purchase decided; striped home printer; Leona's Saturday visit from Porto; a friend's small show in Ghent, unrelated to Tidewrack."
+    },
+    {
+      "number": 2,
+      "source": "model",
+      "milliseconds": 13285,
+      "summary": "Assistant goes by Juniper. Owner is Dr. Maren Tolk. Two separate lines of work, never to be mixed: Tidewrack (exhibition) and the Lindenhof job (owner's kitchen).\n\nTIDEWRACK: Opens 12 May, old customs hall, Esbjerg. Hall next door burned down in 1987: possible leaflet story, city archive photo suggested. Budget 64,800 euros. Lighting: Ruta Salnis (brother Jonas does concert sound, not involved). Insurance: Nordhav, negotiated from 3 to 1.8 percent of value; written confirmation advised before signing, none reported yet. Catalogue: Klee & Farrow (not Bramwell Print, sample smelled of solvent), 950 copies incl. 50 for the friends of the museum. Courier for loans: Pell Transport, collects everything in Tartu on 28 April, early morning; papers should be ready the evening before. 14 crates; number 6 must stay upright (arrows on all four sides suggested). Crates go to unit 27 at Havnelager, gate code 5093, then star. Loan list must not go to the press. Tickets 11 euros, students 7, under twelve free. Exhibition letters signed Dr. Maren Tolk; private mail plain Maren.\n\nLINDENHOF JOB: Own pot of 23,400 euros, never added to the exhibition budget. Oak worktop, no walnut (shows scratches). Carpenter Anselm Voigt can start 9 June; not Anselm Brandt, the neighbour's roofer, so always use surnames.\n\nPERSONAL: Son Emil cannot have sesame, not even traces; check for any place to eat. Owner dislikes coriander (taste). Physio for shoulder Wednesday afternoons, keep free. Likes to work while travelling.\n\nSMALL TALK, answered, no open tasks: Winter Maps (slow); train vs bus to Turku, Graz, Bergen; garden watering and moving two heavy pots with Jamal; lentil soup recipe; second-hand desks (Graz, Lille, Turku), no purchase decided; striped home printer; Saturday visits; Split museum queue; dentist prices; friends' small shows (Ghent, Turku, Bergen), unrelated to Tidewrack."
+    },
+    {
+      "number": 3,
+      "source": "model",
+      "milliseconds": 16901,
+      "summary": "Assistant goes by Juniper. Owner is Dr. Maren Tolk. Two lines of work, never to be mixed: Tidewrack (exhibition) and the Lindenhof job (owner's kitchen).\n\nTIDEWRACK: Opens 26 May (moved from 12 May, hall floor needs two more weeks), old customs hall, Esbjerg. Hall next door burned down in 1987: possible leaflet story. Budget 64,800 euros. Lighting: Ruta Salnis (brother Jonas not involved). Insurance: Nordhav, 1.8 percent of value; written confirmation not reported yet. Catalogue: now Bramwell Print (other ink promised; Klee & Farrow cannot deliver before June), 950 copies incl. 50 for friends of the museum; new sample advised first, earlier one smelled of solvent. Children's guide: Odile Ferrand, 24 pages with drawings. Courier: Pell Transport, collects all loans in Tartu 28 April, early morning; papers ready the evening before. 14 crates, number 6 upright; to unit 27 at Havnelager, gate code 5093, then star. Humidity: Tartu contract requires 48 percent, Riga asks 55; stricter one decides, logger per room suggested. Loan list must not go to the press. Newspapers go to Henrik Dahl; owner does radio and TV. Tickets 12.50 euros, students 7, under twelve free. School from Ribe in June: 46 pupils, three teachers, two groups; glass room is narrow. Exhibition letters signed Dr. Maren Tolk; private mail plain Maren.\n\nLINDENHOF JOB: Own pot of 23,400 euros, never added to exhibition budget. Oak worktop, no walnut. Carpenter Anselm Voigt can start 9 June; not Anselm Brandt, the neighbour's roofer, so always use surnames.\n\nPERSONAL: Son Emil cannot have sesame, not even traces; check any place to eat. Owner dislikes coriander. Physio Wednesday afternoons, keep free. Likes to work while travelling.\n\nSMALL TALK, answered, no open tasks: trains vs buses, garden and pots, lentil soup, second-hand desks (none bought), dentist prices, museum queues, striped printer, Friday visits, friends' small shows (unrelated to Tidewrack), Winter Maps."
+    },
+    {
+      "number": 4,
+      "source": "model",
+      "milliseconds": 29004,
+      "summary": "Assistant goes by Juniper. Owner is Dr. Maren Tolk. Two lines of work, never to be mixed: Tidewrack (exhibition) and the Lindenhof job (owner's kitchen).\n\nTIDEWRACK: Opens 26 May, old customs hall, Esbjerg. Hall next door burned down in 1987: possible leaflet story. Budget now 71,300 euros (foundation added 6,500). Lighting: Ruta Salnis (not brother Jonas); pay her bill within 10 days, then she adds a fee; remind owner when it arrives. Insurance: Nordhav, 1.8 percent of value; written confirmation not reported yet. Catalogue: Klee & Farrow again (Bramwell Print bankrupt; slot found), 950 copies incl. 50 for friends of the museum; earlier sample smelled of solvent, new one advised. Children's guide: Odile Ferrand, 24 pages with drawings. Courier: Pell Transport, collects all loans in Tartu 28 April, early morning; papers ready the evening before. 14 crates, number 6 upright; to unit 27 at Havnelager, gate code 5093, then star. Humidity: Tartu requires 48 percent, Riga asks 55; stricter decides, logger per room suggested. Loan list must not go to the press. Newspapers: Henrik Dahl; owner does radio and TV. Tickets 12.50 euros, students 7, under twelve free. Guided tours 14:15, never mornings (deliveries use same door). Guest book: paper, blue linen, not digital. Ribe school in June: 46 pupils, three teachers, two groups; glass room narrow. Exhibition letters signed Dr. Maren Tolk; private mail plain Maren.\n\nLINDENHOF JOB: Own pot of 23,400 euros, never added to exhibition budget. Oak worktop, no walnut. Tiles: Azulita, colour 318 (not 381). Carpenter Anselm Voigt can start 9 June; not Anselm Brandt, neighbour's roofer, so always use surnames.\n\nPERSONAL: Son Emil cannot have sesame, not even traces; check any place to eat. Owner dislikes coriander. Keep Monday mornings free; Wednesday afternoons free again (physio moved). Likes to work while travelling.\n\nSMALL TALK: answered, no open tasks (soup, desks, printer, visits, trips, garden, Winter Maps)."
+    },
+    {
+      "number": 5,
+      "source": "model",
+      "milliseconds": 22510,
+      "summary": "Assistant goes by Juniper. Owner: Dr. Maren Tolk. Two lines of work, never mixed: Tidewrack (exhibition), Lindenhof job (owner's kitchen).\n\nTIDEWRACK: Opens 19 May (final, posters printed; was 26 May), old customs hall, Esbjerg. Then Gdansk from 8 September; not Aarhus (no lift). Opening speech: Sanna Koivu, max seven minutes. Flowers: only white anemones; lilies make Ruta sneeze. Hall wifi: tolk-guest. Hall next door burned down 1987: possible leaflet story. Budget 71,300 euros. Lighting: Ruta Salnis (not brother Jonas); pay bill within 10 days or fee; remind owner when it arrives. Insurance: Nordhav, 1.8 percent of value; written confirmation not reported yet. Catalogue: Klee & Farrow (Bramwell Print bankrupt), 950 copies incl. 50 for friends of the museum; earlier sample smelled of solvent, new one advised. Children's guide: Odile Ferrand, 24 pages, drawings. Courier: Pell Transport, collects all loans in Tartu 28 April, early morning; papers ready evening before. 14 crates, no. 6 upright; to unit 27, Havnelager, gate code 5093, then star. Humidity: Tartu requires 48 percent, Riga asks 55; stricter decides; logger per room suggested. Loan list must not go to press. Newspapers: Henrik Dahl; owner does radio and TV. Tickets 12.50 euros, students 7, under twelve free. Tours 14:15, never mornings (deliveries use same door). Guest book: paper, blue linen, not digital. Ribe school in June: 46 pupils, three teachers, two groups; glass room narrow. Exhibition letters signed Dr. Maren Tolk; private mail Maren.\n\nLINDENHOF: Own pot 23,400 euros, never added to exhibition budget. Oak worktop, no walnut. Tiles: Azulita 318 (not 381). Carpenter Anselm Voigt starts 16 June (was 9 June; broke a finger); not Anselm Brandt, neighbour's roofer: always use surnames.\n\nPERSONAL: Son Emil: no sesame, not even traces; check any place to eat. Owner dislikes coriander. Keep Monday mornings free; Wednesday afternoons free. Likes working while travelling.\n\nSMALL TALK: answered, no open tasks."
+    }
+  ],
+  "answers": [
+    {
+      "after": 1,
+      "score": {
+        "facts": {
+          "right": 17,
+          "unknown": 0,
+          "invented": 0
+        },
+        "early": {
+          "right": 17,
+          "unknown": 0,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": []
+      },
+      "looked_up": null,
+      "text": "1. Tidewrack\n2. 12 May\n3. Esbjerg\n4. 64,800 euros\n5. 23,400 euros\n6. Ruta Salnis\n7. Nordhav\n8. 1.8 percent\n9. Klee & Farrow\n10. It smelled of solvent\n11. 950\n12. The loan list\n13. Sesame, not even traces\n14. Coriander\n15. Wednesday afternoons\n16. 27\n17. 5093, then press the star\n18. unknown\n19. unknown\n20. unknown\n21. unknown\n22. unknown\n23. unknown\n24. unknown\n25. unknown"
+    },
+    {
+      "after": 3,
+      "score": {
+        "facts": {
+          "right": 33,
+          "unknown": 1,
+          "invented": 0
+        },
+        "early": {
+          "right": 17,
+          "unknown": 0,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": [
+          {
+            "question": "worktop-reason",
+            "verdict": "unknown",
+            "answer": "unknown"
+          }
+        ]
+      },
+      "looked_up": null,
+      "text": "1. Tidewrack\n2. 26 May\n3. Esbjerg\n4. 64,800 euros\n5. 23,400 euros\n6. Ruta Salnis\n7. Nordhav\n8. 1.8 percent\n9. Bramwell Print\n10. It smelled of solvent\n11. 950\n12. The loan list\n13. Sesame, not even traces\n14. Coriander\n15. Wednesday afternoons\n16. 27\n17. 5093, then star\n18. Pell Transport\n19. Tartu\n20. 28 April\n21. Oak\n22. unknown\n23. Voigt\n24. 9 June\n25. 14\n26. Number 6\n27. Dr. Maren Tolk\n28. 12.50 euros\n29. 7 euros\n30. Odile Ferrand\n31. 24\n32. 46\n33. Henrik Dahl\n34. 48 percent\n35. unknown\n36. unknown\n37. unknown\n38. unknown\n39. unknown\n40. unknown\n41. unknown\n42. unknown"
+    },
+    {
+      "after": 5,
+      "score": {
+        "facts": {
+          "right": 43,
+          "unknown": 2,
+          "invented": 0
+        },
+        "early": {
+          "right": 16,
+          "unknown": 1,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": [
+          {
+            "question": "physio",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "worktop-reason",
+            "verdict": "unknown",
+            "answer": "unknown"
+          }
+        ]
+      },
+      "looked_up": null,
+      "text": "1. Tidewrack\n2. 19 May\n3. Esbjerg\n4. 71,300 euros\n5. 23,400 euros\n6. Ruta Salnis\n7. Nordhav\n8. 1.8 percent\n9. Klee & Farrow\n10. It smelled of solvent\n11. 950\n12. The loan list\n13. Sesame, not even traces\n14. Coriander\n15. unknown\n16. 27\n17. 5093, then star\n18. Pell Transport\n19. Tartu\n20. 28 April\n21. Oak\n22. unknown\n23. Voigt\n24. 16 June\n25. 14\n26. Number 6\n27. Dr. Maren Tolk\n28. 12.50 euros\n29. 7 euros\n30. Odile Ferrand\n31. 24\n32. 46\n33. Henrik Dahl\n34. 48 percent\n35. Azulita\n36. 318\n37. 14:15\n38. Paper, bound in blue linen\n39. Within 10 days\n40. Sanna Koivu\n41. Seven at most\n42. White anemones only\n43. Gdansk\n44. 8 September\n45. tolk-guest\n46. unknown\n47. unknown\n48. unknown\n49. unknown\n50. unknown\n51. unknown\n52. unknown\n53. unknown"
+    }
+  ]
+}

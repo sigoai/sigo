@@ -18,6 +18,7 @@ mod log;
 mod moved_pictures;
 mod moving;
 mod notices;
+mod recall;
 mod routines;
 mod slots;
 mod telegram_pictures;
@@ -287,7 +288,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 15);
+        assert_eq!(bundle["version"], 16);
         request
     }
 

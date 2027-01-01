@@ -53,6 +53,13 @@ export function attachmentTrouble(error: unknown, computerName: string): UploadP
   }
 }
 
+/** Why a change of the memory was not taken back. */
+export function memoryUndoProblem(error: unknown): string {
+  return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.MEMORY_CHANGED_AGAIN
+    ? "This note was changed since. Nothing was undone."
+    : "Could not undo it. Memory is as it was. Try again.";
+}
+
 /** A message named an Attachment that waited for longer than a day, so it has to be uploaded again. */
 export function isAttachmentGone(error: unknown): boolean {
   return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.ATTACHMENT_NOT_FOUND;

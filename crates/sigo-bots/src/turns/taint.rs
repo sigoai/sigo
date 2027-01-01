@@ -303,7 +303,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
         let (title, detail) = match req.tool_name {
             "bot_update_memory" => (
                 "Approve MEMORY.md update".to_owned(),
-                "The Bot received text from outside. Approve only if you trust this note in MEMORY.md.",
+                "The Bot received text from outside. Approve only if you trust this change of MEMORY.md.",
             ),
             "save_skill" => (
                 "Approve a skill".to_owned(),

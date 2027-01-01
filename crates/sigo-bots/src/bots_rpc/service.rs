@@ -5,7 +5,8 @@ use sigo_protocol::bots::v1::{
     GetBotConversationRequest, GetBotConversationResponse, GetBotDocumentRequest,
     GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotConversationsRequest,
     ListBotConversationsResponse, ListBotsResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    SaveBotDocumentResponse, UndoBotMemoryChangeRequest, UndoBotMemoryChangeResponse,
+    UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
@@ -206,6 +207,20 @@ impl BotsServiceState {
             .await
             .map_err(trailer)?;
         Ok(SaveBotDocumentResponse {
+            document: Some(document.into()),
+            bot: Some(bot.into()),
+        })
+    }
+    pub async fn undo_memory(
+        &self,
+        request: UndoBotMemoryChangeRequest,
+    ) -> Result<UndoBotMemoryChangeResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let (document, bot) = self
+            .undo_memory_change(&bot_id, &request.change_id)
+            .await
+            .map_err(trailer)?;
+        Ok(UndoBotMemoryChangeResponse {
             document: Some(document.into()),
             bot: Some(bot.into()),
         })

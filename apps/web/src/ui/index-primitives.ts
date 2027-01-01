@@ -47,6 +47,7 @@ export { LendDialog } from "./lend-dialog.tsx";
 export type { LendDialogProps } from "./lend-dialog.tsx";
 export { BotProposalCard, type BotProposalCardProps } from "./bot-proposal-card.tsx";
 export { BotMessage } from "./bot-message.tsx";
+export { BotReplyNote } from "./bot-reply.tsx";
 export { BotDecisionCard } from "./bot-decision-card.tsx";
 export type { BotDecisionCardProps } from "./bot-decision-card.tsx";
 export { BottomNotice } from "./bottom-notice.tsx";

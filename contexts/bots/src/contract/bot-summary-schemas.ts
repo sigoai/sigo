@@ -89,8 +89,10 @@ export type BotActivityEntry =
   | {
       readonly kind: "memory_receipt";
       readonly id: string;
-      readonly summary: string;
-      readonly addedLine: string;
+      /** What the note said. Absent for a new one. */
+      readonly before?: string | undefined;
+      /** What the note says now. Absent when it is gone. */
+      readonly after?: string | undefined;
       readonly createdAt: number;
     }
   | {
@@ -141,12 +143,15 @@ export type BotActivityEntry =
       readonly createdAt: number;
     };
 
+/** The computer cuts longer words at 2000 characters, each at most two UTF-16 units. */
+const MAX_RECEIPT_CHARS = 4000;
+
 export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("memory_receipt"),
     id: z.string().min(1).max(128),
-    summary: z.string().min(1).max(400),
-    addedLine: z.string().min(1).max(2000),
+    before: z.string().min(1).max(MAX_RECEIPT_CHARS).optional(),
+    after: z.string().min(1).max(MAX_RECEIPT_CHARS).optional(),
     createdAt: z.number().int(),
   }),
   z.object({

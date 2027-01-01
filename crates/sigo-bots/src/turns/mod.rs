@@ -23,6 +23,7 @@ mod attachment_text;
 mod execution;
 mod http_tools;
 mod lifecycle;
+mod memory_tool;
 mod messaging;
 mod new_bot;
 mod owner_messages;
@@ -321,6 +322,7 @@ pub(crate) struct TurnEnginePorts {
     /// The Local Tasks, or the migration drift that keeps them closed.
     pub local_tasks: Result<LocalTaskWork, DomainError>,
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    pub relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.
@@ -498,6 +500,8 @@ pub(crate) fn bot_document_to_json(doc: &BotDocument) -> Value {
         "content": doc.content,
         "updatedAt": doc.updated_at,
         "updatedBy": doc.updated_by,
+        "undoableChanges": doc.undoable_changes,
+        "undoneChanges": doc.undone_changes,
     })
 }
 

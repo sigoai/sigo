@@ -241,10 +241,7 @@ export {
   importBotMigrationResponseSchema,
   botPurpose,
   countRules,
-  memoryWithout,
-  rememberedWords,
   toldActivity,
-  type MemoryReceipt,
   isBotFirstMessageState,
   isBotUnread,
   isBotWorking,
@@ -343,6 +340,7 @@ export {
 
 export * from "./contract/agent-request-view.ts";
 export * from "./contract/answering-view.ts";
+export * from "./contract/memory-receipts.ts";
 export * from "./contract/decision-card-view.ts";
 export * from "./contract/new-bot.ts";
 export * from "./contract/failed-question-view.ts";

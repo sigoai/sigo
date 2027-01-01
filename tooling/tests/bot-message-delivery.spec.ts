@@ -105,12 +105,21 @@ const DEAF_CHANNEL = `
 
 /** Loses what the computer says to the browser, while the computer still gets what the browser sends. */
 async function connection(page: Page) {
-  let patched: Promise<unknown> | undefined;
-  // Playwright can run code in a dedicated worker only. The app takes one where there is no shared one.
-  await page.addInitScript(() => Reflect.deleteProperty(window, "SharedWorker"));
-  page.on("worker", (worker) => {
-    if (worker.url().includes("channel.worker")) patched = worker.evaluate(DEAF_CHANNEL);
-  });
+  await page.addInitScript((deafChannel) => {
+    // The app takes a dedicated worker where there is no shared one, and only that one can be started differently.
+    Reflect.deleteProperty(window, "SharedWorker");
+    const Original = window.Worker;
+    window.Worker = class extends Original {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        const script = `import ${JSON.stringify(String(url))};\n${deafChannel}`;
+        const channel = String(url).includes("channel.worker");
+        super(
+          channel ? URL.createObjectURL(new Blob([script], { type: "text/javascript" })) : url,
+          options,
+        );
+      }
+    };
+  }, DEAF_CHANNEL);
   const tell = (deaf: boolean) =>
     page.evaluate((value) => {
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel has no target origin.
@@ -118,8 +127,6 @@ async function connection(page: Page) {
     }, deaf);
   return {
     async loseAnswers() {
-      expect(patched).toBeDefined();
-      await patched;
       await page.evaluate(() => {
         new BroadcastChannel("e2e-lost").addEventListener("message", () =>
           Reflect.set(window, "answersLost", true),
@@ -149,6 +156,8 @@ async function write(page: Page, text: string) {
 
 test.describe("A message to a Bot", () => {
   test.setTimeout(150_000);
+  // The policy of the page allows no worker from a script of this spec.
+  test.use({ bypassCSP: true });
 
   test.beforeAll(async ({ browser }) => {
     root = mkdtempSync("/tmp/sigo-bot-delivery-");

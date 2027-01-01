@@ -575,14 +575,13 @@ test("streams a formatted reply without rendering the timeline and announces set
           {
             kind: "memory_receipt",
             id: "receipt",
-            summary: "Updated MEMORY.md",
-            addedLine: "Review the source.",
+            after: "Review the source.",
             createdAt: 1,
           },
         ],
       },
     });
-    expect(screen.getByText("Review the source.")).toBeVisible();
+    expect(screen.getByText("Remembered: Review the source.")).toBeVisible();
     expect(selection?.toString()).toBe("Summary");
     expect(screen.getByRole("heading", { name: "Summary" })).toBe(heading);
     expect(screen.getByText("first").closest("strong")).toBeVisible();
@@ -759,7 +758,7 @@ test("a chat label is isolated below its message and device messages have no lab
         { ...message, seq: 2, id: "m2", source: { kind: "chat_account", label } },
       ]}
       bot={iris}
-      memory={{ documents: irisDocuments, onOpen: vi.fn(), onForget: undefined }}
+      memory={{ documents: irisDocuments, onOpen: vi.fn(), onUndo: undefined }}
       cardsById={new Map()}
       activeTurn={null}
       taskCards={null}

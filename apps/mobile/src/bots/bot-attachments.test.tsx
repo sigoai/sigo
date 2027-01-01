@@ -444,7 +444,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         onOpenRoutine={vi.fn()}
         onOpenOutside={vi.fn()}
         onOpenMemory={vi.fn()}
-        onForget={undefined}
+        onUndoMemory={undefined}
         onChangeModel={onChangeModel}
         onEditMessage={vi.fn()}
         onRetryCard={vi.fn()}

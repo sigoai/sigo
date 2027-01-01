@@ -29,7 +29,7 @@ export type BotConversationItem =
       readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
-      /** The operation that sent it, for a message that a device of the owner sent since protocol 13. */
+      /** The operation that sent it, for a message that a device of the owner sent since protocol 14. */
       readonly operationId?: string | undefined;
       readonly text: string;
       readonly source: MessageSource;
@@ -205,6 +205,9 @@ export interface BotDocument {
   readonly content: string;
   readonly updatedAt: number;
   readonly updatedBy: "user" | "bot";
+  /** Changes of the Bot, by the id of their receipt, that can be undone now. Only Memory has any. */
+  readonly undoableChanges: readonly string[];
+  readonly undoneChanges: readonly string[];
 }
 
 export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
@@ -213,6 +216,8 @@ export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
   content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
   updatedAt: z.number().int(),
   updatedBy: z.enum(["user", "bot"]),
+  undoableChanges: z.array(z.string()).readonly(),
+  undoneChanges: z.array(z.string()).readonly(),
 });
 
 /** Snapshot of an in-flight BotTurn while streaming. */

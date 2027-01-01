@@ -386,7 +386,7 @@ test.describe("Bots (SIGO-370)", () => {
         "saved that to MEMORY.md",
         { timeout: 15_000 },
       );
-      const remembered = pageA.locator('[data-slot="bot-remembered"]').last();
+      const remembered = pageA.locator('[data-slot="bot-memory-change"]').last();
       await expect(remembered).toContainText("Always prefer pnpm over npm in this repo.", {
         timeout: 15_000,
       });
@@ -415,8 +415,9 @@ test.describe("Bots (SIGO-370)", () => {
         .poll(() => readFileSync(join(botDir, "SOUL.md"), "utf8"))
         .toContain("Keep PR diffs concise.");
 
-      // Undo takes the line out of MEMORY.md again, and goes away with it.
-      await remembered.getByRole("button", { name: /^Undo: forget / }).click();
+      // Undo takes the note out of MEMORY.md again, and the line says so.
+      await remembered.getByRole("button", { name: /^Undo: / }).click();
+      await expect(remembered).toContainText("Undone: Always prefer pnpm");
       await expect(remembered.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
       await expect
         .poll(() => readFileSync(join(botDir, "MEMORY.md"), "utf8"))

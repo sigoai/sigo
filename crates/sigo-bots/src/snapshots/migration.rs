@@ -46,7 +46,7 @@ use sigo_routines::{
 /// version 14 the topics of the owner's direct chat in a chat app: which conversation each one is, where
 /// a reply goes, and which conversation every delivered part came from (ADR-0116). Any other version is
 /// refused with the computer to update, because a part that nobody reads would be lost without a word.
-const BUNDLE_VERSION: u32 = 15;
+const BUNDLE_VERSION: u32 = 16;
 
 /// How long a move waits for the turns at work before it asks the owner.
 const TURN_WAIT: Duration = Duration::from_secs(5);
@@ -194,6 +194,8 @@ pub struct BotCoreMigrationData {
     pub bot: Value,
     pub soul: String,
     pub memory: String,
+    /// The history of the notes in `memory`.
+    pub memory_changes: Vec<crate::memory::MemoryChange>,
     pub items: Vec<Value>,
     pub decision_cards: Vec<Value>,
     pub outside_conversations: Vec<OutsideMigrationData>,
@@ -388,6 +390,7 @@ pub(super) async fn build_migration_bundle(
                 bot: bot_summary_to_json(&bot),
                 soul,
                 memory,
+                memory_changes: crate::memory::read_changes(conn, &bid)?,
                 items: items.iter().map(bundled_item).collect(),
                 decision_cards: cards
                     .iter()

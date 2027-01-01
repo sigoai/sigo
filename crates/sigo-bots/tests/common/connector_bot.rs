@@ -23,6 +23,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
+use sigo_types::time::FakeClock;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -222,11 +223,20 @@ pub(crate) struct Fixture {
     pub(crate) state: Arc<BotsServiceState>,
     pub(crate) connectors: Arc<FakeConnectors>,
     pub(crate) bot_id: BotId,
+    pub(crate) clock: Arc<FakeClock>,
 }
 
 pub(crate) async fn open_bots(
     root: &Path,
     connectors: &Arc<FakeConnectors>,
+) -> Arc<BotsServiceState> {
+    open_bots_at(root, connectors, &clock()).await
+}
+
+pub(crate) async fn open_bots_at(
+    root: &Path,
+    connectors: &Arc<FakeConnectors>,
+    clock: &Arc<FakeClock>,
 ) -> Arc<BotsServiceState> {
     let state_dir = root.join("state");
     let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(connectors);
@@ -241,7 +251,7 @@ pub(crate) async fn open_bots(
         TaskTracker::new(),
         Arc::new(super::SavedSocket(None)),
     )
-    .with_clock(clock())
+    .with_clock(Arc::<FakeClock>::clone(clock))
     .with_model_access(Arc::new(CliModelAccess {
         executable: root.join("codex"),
     }))
@@ -282,7 +292,8 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
 
         let connectors = Arc::new(FakeConnectors::default());
-        let state = open_bots(&root, &connectors).await;
+        let clock = clock();
+        let state = open_bots_at(&root, &connectors, &clock).await;
         let bot_id = state
             .create_bot(CreateBotRequest {
                 name: "Approver".to_owned(),
@@ -305,6 +316,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             state,
             connectors,
             bot_id,
+            clock,
         }
     }
 
@@ -346,12 +358,16 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     }
 
     pub(crate) async fn send_as(&self, operation_id: &str) -> TurnId {
+        self.write("File the checkout bug", operation_id).await
+    }
+
+    pub(crate) async fn write(&self, text: &str, operation_id: &str) -> TurnId {
         self.state
             .turns
             .send_message(SendBotMessageRequest {
                 conversation_id: self.bot_id.to_string(),
                 bot_id: self.bot_id.to_string(),
-                text: "File the checkout bug".to_owned(),
+                text: text.to_owned(),
                 operation_id: operation_id.to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,

@@ -1,9 +1,11 @@
 //! The tools of a Bot about its conversations with its owner (ADR-0116): it names a Side
 //! conversation in the first turn that it answers there, and it lists those conversations by
-//! title and reads one.
+//! title, searches them and reads one.
 
 mod read;
+mod search;
 pub(super) use read::{READ_CONVERSATIONS, read_tool};
+pub(super) use search::RECALL;
 
 use serde_json::Value;
 use sigo_types::id::{BotId, TurnId};
@@ -16,6 +18,10 @@ use crate::ConversationKind;
 use crate::presets::truncate_preview;
 
 pub(super) const NAME_CONVERSATION: &str = "bot_name_conversation";
+/// A coding plan shows the owner only what it writes after its last call. A model that names the
+/// conversation before it answers takes the answer for given and adds one line to it.
+const ANSWER_NEXT: &str = "The owner has seen no answer yet: write the whole answer now, with every \
+    source and link that belongs to it.";
 
 fn name_tool() -> BrainToolSpec {
     BrainToolSpec {
@@ -43,7 +49,7 @@ fn answered(text: impl Into<String>, is_error: bool) -> ExecutedToolOutcome {
             is_error,
             details: None,
         },
-        memory_receipt: None,
+        activity: Vec::new(),
         documents_updated: false,
         tainted_output: false,
     }
@@ -144,11 +150,14 @@ impl TurnEngine {
             Ok(Some(conversation)) => {
                 self.emit_conversation_updated(bot_id, &conversation).await;
                 answered(
-                    format!("This conversation is now titled \"{title}\"."),
+                    format!("This conversation is now titled \"{title}\". {ANSWER_NEXT}"),
                     false,
                 )
             }
-            Ok(None) => answered("This conversation already has its title. It stays.", false),
+            Ok(None) => answered(
+                format!("This conversation already has its title. It stays. {ANSWER_NEXT}"),
+                false,
+            ),
             Err(_) => answered("Sigo could not save the title. The first words stay.", true),
         }
     }

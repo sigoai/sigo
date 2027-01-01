@@ -333,7 +333,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               memory: {
                 documents,
                 onOpen: () => home.show({ page: "memory" }),
-                onForget: canReadLive ? handlers.handleForget : undefined,
+                onUndo: canReadLive ? handlers.handleUndoMemory : undefined,
+                undoing: handlers.undoing,
               },
               earlier: {
                 has: hasEarlierMessages,

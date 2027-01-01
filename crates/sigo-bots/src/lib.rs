@@ -24,6 +24,7 @@ mod foreman;
 mod lending;
 mod live_preview;
 mod local_tasks;
+mod memory;
 mod presets;
 mod records;
 mod skills_sink;
