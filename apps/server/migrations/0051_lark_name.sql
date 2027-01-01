@@ -1,0 +1,1 @@
+ALTER TABLE `lark_attempts` ADD `name` text;

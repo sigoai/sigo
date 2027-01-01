@@ -41,6 +41,24 @@ export function larkSettings(
     return session?.accountId === owner ? session : undefined;
   };
   const changed = { code: "LARK_REVIEW_CHANGED" } as const;
+  // Runs after the app is saved. A failure here must not report the connection as failed,
+  // because the attempt is used up: the Owner hears that joining is still off instead.
+  const openToCompany = async (id: string) => {
+    try {
+      const review = await verificationReview(db, id);
+      const pending = review?.members.filter((m) => m.status === "pending");
+      if (!pending) return false;
+      const saved = await grants.getByName(id).verifyLark(id, {
+        owner,
+        pending: pending.map((m) => m.accountId),
+        automatic: true,
+      });
+      return saved;
+    } catch (error) {
+      console.error("Automatic joining did not turn on", error);
+      return false;
+    }
+  };
   return {
     async read({ id, attempt }) {
       if (attempt) return larkSetupStatus(db, owner, id, attempt);
@@ -84,7 +102,7 @@ export function larkSettings(
       });
       return typeof result === "string" ? { error: result, status: 400 } : result;
     },
-    async confirm({ id: target, attempt, company, replace }) {
+    async confirm({ id: target, attempt, company, replace, autoJoin }) {
       const session = await recent();
       if (!session) return { error: "sign_in_again", status: 403 };
       const [row] = await binding(target);
@@ -122,7 +140,8 @@ export function larkSettings(
               .where(sql`${workspaces.id} = ${target} and ${guard}`),
           ),
       );
-      return error ? { error, status: 409 } : { saved: true };
+      if (error) return { error, status: 409 };
+      return { saved: true, ...(autoJoin && { autoJoin: await openToCompany(target) }) };
     },
     async address({ id, address }) {
       const saved = await claimWorkspaceAddress(db, id, owner, address);

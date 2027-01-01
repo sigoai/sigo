@@ -15,13 +15,13 @@ The first team customer works in Lark and wants its people to enter Sigo with th
 - **The Owner connects the company's own Lark app** by App ID and App Secret. No organization or team is added: the company is a property of the Workspace, its `tenant_key`.
 - **Verification belongs to a person and a Workspace,** not to a session or a device. Web, Desktop, Mobile, the CLI and the Host daemon's replica all follow it without a prompt of their own.
 - **Members must pass.** The Owner is never locked out, or nobody could repair the setup. Guests are exempt and join by invitation only.
-- **`Company members join automatically` is off by default,** because each one is billed. When it is off, a colleague without an invitation sends an Access request.
+- **`Company members join automatically` is offered when the Owner connects the app, and is on by default there.** An Owner who connects the company expects its people to get in. The switch stands beside the button and says that no approval is needed, that current Members have 7 days to verify, and that each Member is billed on a paid plan. Leaving it on turns on verification and automatic joining together. When it is off, a colleague without an invitation sends an Access request. Changed on 2027-01-01 by the owner: it was off by default because of billing, and the first colleague to sign in met an Access request. Workspaces that are already connected keep their setting.
 - Several Workspaces may use the same app, each with its own settings.
 
 ### Lark is also a way to sign in to an Account (P1)
 
 - **A Lark identity is the region, the App ID and the `open_id`.** Sigo never links or creates by email: anyone can create a Lark company and give a member any address.
-- **An unknown identity asks before it creates anything:** `Create account` or `I already use Sigo`. The second signs in the usual way and links. An identity that belongs to another Account offers to switch to it. Accounts are never merged.
+- **An unknown identity asks before it creates anything:** `Create account` or `I already use Sigo`. The first names the new Account after the person in Lark, so that colleagues can find and mention them. The second signs in the usual way and links. An identity that belongs to another Account offers to switch to it. Accounts are never merged.
 - **After a first sign-in with Lark, Sigo asks for a second way to sign in,** so that leaving the company does not cost the person their Account. [ADR-0130](./0130-an-email-alone-does-not-open-an-account.md) says when another provider may join an Account. This needs `Settings > Sign-in methods`, which no client has today.
 - **From a link, the Workspace is known.** From the sign-in page, `Continue with Lark` asks for the **Workspace address** and then remembers it. An address is unique on the Service. After a change the old one keeps leading to the same Workspace and is never given to another, so nobody can take it over to imitate a sign-in page.
 

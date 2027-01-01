@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 
 import {
   Button,
-  Input,
   SettingsGroup,
   SettingsRow,
   Dialog,
@@ -22,57 +21,9 @@ import {
   riskMessage,
   type Changes,
 } from "./workspace-lark-changes.tsx";
+import { Company } from "./workspace-lark-company.tsx";
 import { Credentials, RedirectUrl, type Props } from "./workspace-lark-credentials.tsx";
 import { VerificationSettings } from "./workspace-lark-verification.tsx";
-
-function Company({
-  name,
-  company,
-  confirm,
-  pending,
-}: {
-  name: string;
-  company: string | null;
-  confirm: (value: string) => void;
-  pending: boolean;
-}) {
-  const [draft, setDraft] = useState("");
-  const value = company ?? draft.trim();
-  return (
-    <>
-      {!company && (
-        <Input
-          label="Company name"
-          value={draft}
-          maxLength={256}
-          onChange={(event) => setDraft(event.target.value)}
-          hint="Enter the company name shown on Lark's consent page."
-        />
-      )}
-      <div className="text-body">
-        <strong>
-          Connect {value || "your company"} to {name}?
-        </strong>
-        <p className="text-fg-muted">
-          People at {value || "your company"} will be able to sign in with Lark. Publish the app in
-          Lark so your colleagues can use it.
-        </p>
-      </div>
-      <p className="text-label text-fg-subtle">
-        Leaving {value || "your company"} does not end access. Remove people from Members when they
-        leave.
-      </p>
-      <Button
-        variant="primary"
-        className="self-end"
-        disabled={!value || pending}
-        onClick={() => confirm(value)}
-      >
-        Connect {value || "company"}
-      </Button>
-    </>
-  );
-}
 
 function Waiting({
   transport,
@@ -83,12 +34,18 @@ function Waiting({
   refresh,
   reset,
   start,
-}: Props & { attempt: string; reset: () => void; start: (attempt: string) => void }) {
+  onJoiningOff,
+}: Props & {
+  attempt: string;
+  reset: () => void;
+  start: (attempt: string) => void;
+  onJoiningOff?: () => void;
+}) {
   const status = useLarkStatus(transport, id, attempt);
   const action = useMutation({
     retry: false,
     gcTime: 0,
-    mutationFn: async (company: string | null) => {
+    mutationFn: async ({ company, autoJoin }: { company: string | null; autoJoin?: boolean }) => {
       if (company === "") {
         const tab = openTab("Opening Lark");
         const result = await writeLark(transport, (api) => api.start({ id, attempt }));
@@ -110,12 +67,14 @@ function Waiting({
           attempt,
           company,
           ...(replacement && { replace: replacement.connection }),
+          ...(autoJoin && { autoJoin }),
         }),
       );
       if (typeof result === "string") return result;
+      if (autoJoin && "saved" in result && !result.autoJoin) onJoiningOff?.();
       refresh();
     },
-    onSuccess: (_result, company) => {
+    onSuccess: (_result, { company }) => {
       if (company === null) reset();
     },
   });
@@ -143,7 +102,7 @@ function Waiting({
           )}
           <Button
             disabled={action.isPending}
-            onClick={() => action.mutate(status.data?.company ?? null)}
+            onClick={() => action.mutate({ company: status.data?.company ?? null })}
           >
             Replace Lark app
           </Button>
@@ -153,7 +112,7 @@ function Waiting({
           name={name}
           company={status.data?.company ?? null}
           pending={action.isPending}
-          confirm={(value) => action.mutate(value)}
+          confirm={(value, autoJoin) => action.mutate({ company: value, autoJoin })}
         />
       ) : (
         <div className="text-body">
@@ -177,7 +136,7 @@ function Waiting({
       )}
       {(status.isError || action.isError) && <p role="alert">{larkMessages.offline}</p>}
       <div className="flex justify-end gap-2">
-        <Button disabled={action.isPending} onClick={() => action.mutate(null)}>
+        <Button disabled={action.isPending} onClick={() => action.mutate({ company: null })}>
           Cancel
         </Button>
         {status.isError && <Button onClick={() => void status.refetch()}>Retry</Button>}
@@ -185,7 +144,7 @@ function Waiting({
           <Button
             disabled={action.isPending}
             variant="primary"
-            onClick={() => action.mutate(startAgain ? null : "")}
+            onClick={() => action.mutate({ company: startAgain ? null : "" })}
           >
             {startAgain ? "Start again" : replacement ? "Open Lark again" : "Open browser again"}
           </Button>
@@ -246,6 +205,7 @@ function BrowserLarkSettings(props: Props) {
   const client = useQueryClient();
   const [replacement, setReplacement] = useState<Changes>();
   const [replaced, setReplaced] = useState(false);
+  const [joiningOff, setJoiningOff] = useState(false);
   const refresh = () => {
     props.refresh();
     void changes.refetch();
@@ -265,6 +225,7 @@ function BrowserLarkSettings(props: Props) {
         attempt={attempt}
         start={setAttempt}
         reset={() => setAttempt(undefined)}
+        onJoiningOff={() => setJoiningOff(true)}
       />
     );
   if (!app || rotateSecret)
@@ -305,6 +266,12 @@ function BrowserLarkSettings(props: Props) {
           </Button>
         </SettingsRow>
       </SettingsGroup>
+      {joiningOff && (
+        <p role="alert" className="text-body">
+          {app.company} is connected, but automatic joining did not turn on. Check Lark verification
+          below.
+        </p>
+      )}
       <VerificationSettings id={props.id} company={app.company} />
       {changes.data ? (
         <LarkChanges

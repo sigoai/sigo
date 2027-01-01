@@ -49,21 +49,20 @@ async function start(interruptPausedRoster = false, recordEmail = false) {
   });
 }
 
-async function connect(owner: TestAccount, workspaceId: string) {
+async function connect(owner: TestAccount, workspaceId: string, autoJoin?: true) {
   const setup = await request(owner, "/v1/workspaces/" + workspaceId + "/lark", "POST", {
     appId: "cli_example",
     secret: "test-application-key",
   });
   const attempt = z.object({ attempt: z.uuid() }).parse(await setup.clone().json()).attempt;
   expect((await authorize(setup)).status).toBe(200);
-  expect(
-    (
-      await request(owner, "/v1/workspaces/" + workspaceId + "/lark", "PUT", {
-        attempt,
-        company: "Acme",
-      })
-    ).status,
-  ).toBe(200);
+  const saved = await request(owner, "/v1/workspaces/" + workspaceId + "/lark", "PUT", {
+    attempt,
+    company: "Acme",
+    ...(autoJoin && { autoJoin }),
+  });
+  expect(saved.status).toBe(200);
+  expect(await saved.json()).toEqual({ saved: true, ...(autoJoin && { autoJoin }) });
 }
 
 async function sweep(time: number) {
@@ -545,4 +544,29 @@ test("Automatic joining respects the 200-person cap and leaves sign-in available
   expect((await verifyAddress(colleague)).status).toBe(200);
   expect((await request(colleague, path)).status).toBe(404);
   expect(await (await request(owner, path)).json()).toMatchObject({ memberCount: 200 });
+});
+
+test("Connecting with automatic joining lets a colleague in at once and gives Members 7 days", async () => {
+  await start();
+  const db = await service.d1();
+  const owner = await createTestAccount(db);
+  const member = await createTestAccount(db);
+  const colleague = await createTestAccount(db);
+  await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
+  await addWorkspaceMember(db, id, member);
+  const started = Date.now();
+  await connect(owner, id, true);
+  const review = z
+    .object({ enabled: z.literal(true), autoJoin: z.literal(true), deadline: z.int() })
+    .loose()
+    .parse(await (await request(owner, verification)).json());
+  expect(review.deadline).toBeGreaterThanOrEqual(started + 7 * 86400000);
+  expect(review).toMatchObject({ members: [{ accountId: member.accountId, status: "pending" }] });
+  expect((await request(member, path)).status).toBe(200);
+  expect(
+    (await request(owner, path + "/lark/address", "PUT", { address: "payments" })).status,
+  ).toBe(200);
+  const join = await prepareVerification(colleague, undefined, "payments");
+  expect((await join()).status).toBe(200);
+  expect(await (await request(colleague, path)).json()).toMatchObject({ role: "member" });
 });

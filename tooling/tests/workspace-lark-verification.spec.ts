@@ -67,6 +67,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await expect(browser.getByText("Return to Workspace settings", { exact: false })).toBeVisible();
     await browser.close();
     await dialog.getByLabel("Company name").fill("Acme");
+    await dialog.getByRole("switch", { name: "Company members join automatically" }).click();
     await dialog.getByRole("button", { name: "Connect Acme" }).click();
     await expect(dialog.getByText("Acme", { exact: true })).toBeVisible();
     await expect(dialog.getByText("test-application-key")).toHaveCount(0);

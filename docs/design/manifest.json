@@ -20735,7 +20735,7 @@
       "board": "DeskLarkSetup",
       "state": {
         "platform": "desktop",
-        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
       },
       "platform": "desktop",
       "fixture": "manual:verify-desktop",
@@ -20746,7 +20746,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
           },
           "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
           "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
@@ -20758,7 +20758,7 @@
       "board": "DeskLarkSetup",
       "state": {
         "platform": "web",
-        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+        "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
       },
       "platform": "web",
       "target": {
@@ -20769,7 +20769,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "company"
+            "state": "company|approval"
           },
           "what": "When Lark only supplies the tenant key, the Owner enters the company name shown on Lark's consent page",
           "reason": "The company name is a display label. The tenant key stays authoritative without requesting additional permissions.",
@@ -20777,7 +20777,7 @@
         },
         {
           "state": {
-            "state": "connected|saved"
+            "state": "connected|joiningOff|saved"
           },
           "what": "The connected group includes address editing and verification alongside the company and app details",
           "reason": "Automatic joining and app changes have their own delivery tickets.",
@@ -20785,7 +20785,7 @@
         },
         {
           "state": {
-            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|connected|replace|rejected|saved|selfHosted"
+            "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
           },
           "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
           "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",

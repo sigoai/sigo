@@ -51,7 +51,7 @@ export async function writeLark(
   transport: AccountTransport,
   operation: (
     api: WorkspacesClient["lark"],
-  ) => Promise<{ saved: true } | z.infer<typeof larkLaunchSchema>>,
+  ) => Promise<{ saved: true; autoJoin?: boolean | undefined } | z.infer<typeof larkLaunchSchema>>,
 ) {
   try {
     const result = await operation(createWorkspacesApi(transport).client.lark);
