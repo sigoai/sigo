@@ -682,8 +682,8 @@ impl Process {
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
-        // Unbounded: a turn has its prompt, its stop and what the owner says meanwhile, and one turn
-        // runs at a time.
+        // One turn runs at a time.
+        // Unbounded: a turn has its prompt, its stop and what the owner says meanwhile.
         let (input, lines) = mpsc::unbounded_channel();
         let mut writer = JoinSet::new();
         writer.spawn(write_input(stdin, lines));

@@ -138,6 +138,8 @@ Seen with the signed-in Codex 0.180.0 (`gpt-6.3-astra`) through Sigo on 2027-01-
 - The very first turn took 8.2 s although its thread was ready, and the thread was ready 13.5 s after the conversation was opened. Codex itself needed about 2 s of that when it was measured alone, with the second start for the list of models. The rest was not looked into.
 - The owner's `AGENTS.md` asks for Chinese also when the question is in English. All 12 answers to English questions were English, one to a German question was German, and the Bot gave its own name and said that it is no coding agent.
 
+- Two threads worked at the same time, each with a tool of its own (5 more requests, with the same arguments but not through Sigo). Each call went to the bridge of its thread. The model of the second one was told to use the tool of the first and said that it is not available. A message that was sent while the tool of the first ran was named when the tool had ended, and the answer followed it.
+
 The terms of use of a subscription behind another product are not judged here (SIGO-676 is open).
 
 ## Several sessions of one account at once (SIGO-1577)

@@ -124,9 +124,9 @@ struct Opened {
 
 /// Who waits for the answer to a request.
 enum Waiting {
-    Call(oneshot::Sender<Result<Value, String>>),
+    Call(oneshot::Sender<std::io::Result<Value>>),
     /// The events of a thread can follow its answer at once, so the reader takes it up.
-    Thread(oneshot::Sender<Result<Opened, String>>),
+    Thread(oneshot::Sender<std::io::Result<Opened>>),
     /// A message for the turn that runs in the thread. Only a refusal matters here.
     Message {
         thread: CliSessionId,
@@ -146,7 +146,6 @@ struct Wires {
 
 /// What the reader of the output and the callers share.
 struct Connection {
-    /// Unbounded, because each line is asked for by a caller who waits for its effect.
     input: mpsc::UnboundedSender<String>,
     /// `None` once the process is gone.
     wires: Mutex<Option<Wires>>,
@@ -174,8 +173,7 @@ impl Connection {
     async fn call(&self, method: &str, params: &Value) -> std::io::Result<Value> {
         let (answer, answered) = oneshot::channel();
         self.ask(method, params, Some(Waiting::Call(answer)))?;
-        let answered = answered.await.map_err(|_| ended())?;
-        answered.map_err(std::io::Error::other)
+        answered.await.map_err(|_| ended())?
     }
 
     fn close_thread(&self, id: &str) {
@@ -241,7 +239,7 @@ impl Connection {
         };
         let refused = message.pointer("/error/message").and_then(Value::as_str);
         let answer = match refused {
-            Some(error) => Err(error.to_owned()),
+            Some(error) => Err(std::io::Error::other(error.to_owned())),
             None => Ok(taken(&mut message, "result")),
         };
         match waiting {
@@ -260,12 +258,14 @@ impl Connection {
                     let id = answer.pointer("/thread/id").and_then(Value::as_str);
                     let id: CliSessionId = id
                         .and_then(|id| id.parse().ok())
-                        .ok_or("It named no thread.")?;
+                        .ok_or_else(|| std::io::Error::other("It named no thread."))?;
+                    // Unbounded: a slow conversation must not hold up the others, and a turn has an end.
                     let (sender, events) = mpsc::unbounded_channel();
                     wires.threads.insert(id.to_string(), sender);
                     if let Some(name) = wires.foreign.remove(id.as_str()) {
                         self.close_thread(id.as_str());
-                        return Err(format!("It started the MCP server \"{name}\"."));
+                        let started = format!("It started the MCP server \"{name}\".");
+                        return Err(std::io::Error::other(started));
                     }
                     Ok(Opened { id, events })
                 });
@@ -367,6 +367,7 @@ impl Server {
         let leader = child.id();
         #[cfg(unix)]
         let guard = super::launch::guard(leader.ok_or_else(ended)?)?;
+        // Unbounded: each line is asked for by a caller who waits for its effect.
         let (input, lines) = mpsc::unbounded_channel();
         let connection = Arc::new(Connection {
             input,

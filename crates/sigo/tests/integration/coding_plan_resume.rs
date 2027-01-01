@@ -1486,12 +1486,7 @@ async fn cli_turn_supervision_timeout_and_quota_exhaustion_writeback() {
 
     let codex_script = format!(
         r#"#!/bin/sh
-cat >/dev/null
-n_file="$(dirname "$0")/sup.count"
-n=$(cat "$n_file" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" > "$n_file"
-if [ "$n" -eq 1 ]; then
+if ! grep -q "Hit quota limit"; then
   sleep 10
   exit 0
 fi
