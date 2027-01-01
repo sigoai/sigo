@@ -1,6 +1,8 @@
 mod parked;
+mod room;
 mod summary;
 use crate::attachments::PicturesSeen;
+pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
@@ -18,7 +20,7 @@ use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
     step as machine_step,
 };
-use sigo_types::id::{BotId, CliSessionId, ConversationItemId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, CliSessionId, ConversationId, ConversationItemId, ToolCallId, TurnId};
 
 /// How the tool calls of one step ended.
 enum StepCalls {
@@ -356,21 +358,25 @@ impl TurnEngine {
             let prepared = async {
                 let turn = self.turn_progress(&turn_id).await?;
                 let prompt = self
-                    .prepare_turn_prompt(&target, conversation, kind, &turn, step_index == 1)
+                    .prepare_turn_prompt(
+                        &target,
+                        conversation,
+                        kind,
+                        &turn,
+                        (step_index == 1).then(|| stopped(&turn_token, cancel_rx.clone())),
+                    )
                     .await?;
                 Ok::<_, TurnContextError>((turn, prompt))
             };
             let (turn, (system_prompt, messages, epoch)) = match prepared.await {
                 Ok(prepared) => prepared,
                 Err(err) => {
-                    let failure = err.into();
-                    self.report_model_failure(&bot_id, &target, &failure).await;
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        failure,
+                        err.into(),
                     )
                     .await;
                     return;
@@ -473,6 +479,7 @@ impl TurnEngine {
                 }
                 ProviderStepOutcome::Failed(failure) => {
                     self.report_model_failure(&bot_id, &target, &failure).await;
+                    let failure = self.name_full_context(conversation, failure).await;
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
@@ -695,10 +702,10 @@ impl TurnEngine {
     async fn prepare_turn_prompt(
         &self,
         target: &ResolvedBrainTarget,
-        conversation: &sigo_types::id::ConversationId,
+        conversation: &ConversationId,
         kind: crate::ConversationKind,
         turn: &TurnRecord,
-        first_step: bool,
+        stop: Option<impl Future<Output = ()> + Send>,
     ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
         let images = &self.core.attachments;
@@ -706,39 +713,22 @@ impl TurnEngine {
             .build_turn_prompt(bot_id, conversation, kind, turn_id)
             .await?;
         request_images::choose(images, bot_id, target, &mut messages).await;
-        // Automatic context compaction if transcript exceeds budget; rebuild prompt and
-        // compaction epoch immediately so stale CLI session cursors are invalidated.
-        if first_step {
-            let usage = self
-                .prompt_usage
-                .lock_unpoisoned()
-                .remove(conversation)
-                .filter(|(reported_epoch, _)| *reported_epoch == epoch)
-                .map(|(_, usage)| usage)
-                .unwrap_or_default();
-            let budget = compaction_trigger_tokens(usage.window);
-            let tokens = usage.input.unwrap_or_else(|| {
-                estimate_tokens(&system_prompt)
-                    + messages
-                        .iter()
-                        .map(request_images::estimate_message_tokens)
-                        .sum::<usize>()
-            });
-            if tokens > budget {
-                match self
-                    .run_compaction_checkpoint(conversation, Some(turn_id), None, budget)
-                    .await
-                {
-                    Ok(_) => {
-                        (system_prompt, messages, epoch) = self
-                            .build_turn_prompt(bot_id, conversation, kind, turn_id)
-                            .await?;
-                        request_images::choose(images, bot_id, target, &mut messages).await;
-                    }
-                    Err(err @ TurnContextError::Limit(_)) => return Err(err),
-                    Err(err) => tracing::warn!(%err,"Skipped automatic compaction"),
-                }
-            }
+        // Rebuild the prompt and its epoch after a compaction, so that stale CLI session cursors are
+        // invalidated.
+        if let Some(stop) = stop
+            && self
+                .make_room(
+                    conversation,
+                    turn_id,
+                    (&system_prompt, &messages, epoch),
+                    stop,
+                )
+                .await?
+        {
+            (system_prompt, messages, epoch) = self
+                .build_turn_prompt(bot_id, conversation, kind, turn_id)
+                .await?;
+            request_images::choose(images, bot_id, target, &mut messages).await;
         }
         if turn.reply == TurnReply::Undecided && !kind.owner_talks() {
             system_prompt.push_str("\n\n");
@@ -995,6 +985,17 @@ impl TurnEngine {
     }
 }
 
+/// Ends when the owner stops the turn or the Runtime shuts down.
+async fn stopped(
+    turn: &tokio_util::sync::CancellationToken,
+    mut cancelled: tokio::sync::watch::Receiver<bool>,
+) {
+    tokio::select! {
+        () = turn.cancelled() => {}
+        _ = cancelled.wait_for(|stop| *stop) => {}
+    }
+}
+
 /// The Coding plan session that the last step leaves behind.
 fn finished_session<'a>(
     target: &'a ResolvedBrainTarget,
@@ -1024,7 +1025,8 @@ fn finished_session<'a>(
 impl From<TurnContextError> for ProviderFailure {
     fn from(error: TurnContextError) -> Self {
         match error {
-            TurnContextError::Limit(failure) => *failure,
+            TurnContextError::Model(failure) => *failure,
+            full @ TurnContextError::Full => local_failure(CONTEXT_FULL, full.to_string()),
             other => local_failure("model_error", other.to_string()),
         }
     }

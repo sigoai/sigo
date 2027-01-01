@@ -1,4 +1,5 @@
 import type { BotConversationSummary } from "./conversation-list-schemas.ts";
+import type { BotConversationItem } from "./conversation-schemas.ts";
 import type { BotDecisionCardView } from "./tasks.ts";
 
 /** What says where the cards of a Bot are. */
@@ -66,4 +67,19 @@ export function workOfConversation<Card extends { readonly task: { readonly aske
     cards: work.cards.filter(({ task }) => isHere(task)),
     taskIds: new Set(work.tasks?.filter(isHere).map(({ id }) => id)),
   };
+}
+
+/** The messages of a full conversation that wait for room in it, the newest last (design decision 0272). */
+export function messagesWithoutRoom(
+  items: readonly BotConversationItem[],
+  cards: Iterable<BotDecisionCardView>,
+): readonly string[] {
+  const waiting = new Set(
+    [...cards].map((card) =>
+      card.status === "pending" && card.kind === "error" && card.payload.cause === "context_full"
+        ? card.payload.retryItemId
+        : undefined,
+    ),
+  );
+  return items.flatMap(({ id }) => (waiting.has(id) ? [id] : []));
 }

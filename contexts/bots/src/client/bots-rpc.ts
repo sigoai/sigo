@@ -354,6 +354,20 @@ export async function startCleanBotContext(
   );
 }
 
+/** Has the Bot sum up the older messages of a conversation. Every message stays when it cannot. */
+export async function compactBotContext(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await rpc.unary(
+    BotsService.method.compactBotContext,
+    { botId, conversationId },
+    signal && { signal },
+  );
+}
+
 export async function markBotRead(
   rpc: DaemonRpcClient,
   botId: string,

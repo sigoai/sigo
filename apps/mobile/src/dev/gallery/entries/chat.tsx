@@ -2,6 +2,7 @@
 import type { GalleryEntry } from "../gallery-types.ts";
 import { agentPageEntries } from "./chat-agent-page.tsx";
 import { agentRequestGalleryEntries } from "./chat-agent-requests.tsx";
+import { botReplyGalleryEntry } from "./chat-bot-reply.tsx";
 import { chatCompositeEntries } from "./chat-entries-composite.tsx";
 import { chatPrimitiveEntries } from "./chat-entries-primitives.tsx";
 import { reviewCardGalleryEntries } from "./chat-review-cards.tsx";
@@ -11,6 +12,7 @@ export const chatEntries: readonly GalleryEntry[] = [
   ...chatCompositeEntries,
   ...reviewCardGalleryEntries,
   ...agentRequestGalleryEntries,
+  botReplyGalleryEntry,
   ...chatStateEntries,
   ...agentPageEntries,
   ...chatPrimitiveEntries,

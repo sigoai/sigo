@@ -519,7 +519,12 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
     .unwrap();
     db.execute_batch(
         "DROP TABLE bot_memory_changes;
-         DELETE FROM schema_migrations WHERE namespace = 'bots' AND name = 'memory_changes';",
+         ALTER TABLE bot_conversations DROP COLUMN summary_failed_at;
+         DROP TABLE bot_turn_waits;
+         ALTER TABLE bot_turn_messages DROP COLUMN item_id;
+         ALTER TABLE bot_turn_messages DROP COLUMN wanted_at;
+         ALTER TABLE bot_turn_messages DROP COLUMN editing_until;
+         DELETE FROM schema_migrations WHERE namespace = 'bots' AND version >= 45;",
     )
     .unwrap();
     drop(db);

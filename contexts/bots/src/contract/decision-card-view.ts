@@ -10,11 +10,11 @@ import type {
 import { newBotLine } from "./new-bot.ts";
 import type { SettledLine } from "./review-view.ts";
 
-export interface TurnErrorStep {
-  readonly label: string;
-  /** Unset for the step that opens the models of the Bot. */
-  readonly answer?: ErrorDecisionAnswer;
-}
+export type TurnErrorStep = { readonly label: string } & (
+  | { readonly answer: ErrorDecisionAnswer }
+  /** What the step opens: the models of the Bot, or the question `Start fresh?`. */
+  | { readonly opens: "models" | "fresh_start" }
+);
 
 export interface TurnErrorWords {
   readonly title: string;
@@ -43,6 +43,15 @@ export function turnErrorWords(payload: ErrorDecisionPayload, botName: string): 
       ...(payload.quote && { message: payload.quote }),
       steps: [...retry, dismiss],
     };
+  if (payload.cause === "context_full")
+    return {
+      title: payload.title,
+      text: payload.summary,
+      steps: [
+        canRetry ? { label: "Try again", answer: { decision: "retry" } } : dismiss,
+        { label: "Start fresh\u2026", opens: "fresh_start" },
+      ],
+    };
   const tail = payload.outputTail ?? [];
   return {
     title: `${botName} did not get an answer`,
@@ -53,7 +62,11 @@ export function turnErrorWords(payload: ErrorDecisionPayload, botName: string): 
     ...(tail.length > 0 && {
       said: { label: `What ${payload.agentLabel ?? "the agent"} said`, text: tail.join("\n") },
     }),
-    steps: [...retry, { label: "Use another model" }, ...(canRetry ? [] : [dismiss])],
+    steps: [
+      ...retry,
+      { label: "Use another model", opens: "models" },
+      ...(canRetry ? [] : [dismiss]),
+    ],
   };
 }
 

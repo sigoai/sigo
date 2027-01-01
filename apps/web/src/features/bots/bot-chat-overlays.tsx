@@ -1,53 +1,14 @@
 import type { BotSummary } from "@sigo/bots/contract";
 import { freshStartCopy, type FreshStart, type FreshStartPlace } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
-import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { AddProviderDialog } from "./add-provider/index.ts";
 import { BotConversationDeleteDialog } from "./bot-conversation-delete-dialog.tsx";
 import type { BotConversationActions } from "./bot-conversation-menu.tsx";
 import { BotFreshStartDialog } from "./bot-fresh-start.tsx";
-import { BotHomePanel, type BotHomePanelProps } from "./bot-home-panel.tsx";
 import { BotMigrationDialog } from "./bot-migration-dialog.tsx";
 import { useModelAccessOverview } from "./model-access-api.ts";
-
-/** The panel beside the conversation, with the question before a fresh start (decision 0205). */
-export function BotChatHome({
-  freshStart,
-  freshStartPlace,
-  ...props
-}: Omit<BotHomePanelProps, "onStartFresh"> & {
-  /** Of the conversation that stands beside the panel. */
-  readonly freshStart: FreshStart;
-  readonly freshStartPlace: FreshStartPlace;
-}) {
-  const { bot } = props;
-  const [askingFreshStart, setAskingFreshStart] = useState(false);
-  return (
-    <>
-      <BotHomePanel
-        {...props}
-        onStartFresh={() => {
-          freshStart.reset();
-          setAskingFreshStart(true);
-        }}
-      />
-      {askingFreshStart && (
-        <BotFreshStartDialog
-          botName={bot.name}
-          place={freshStartPlace}
-          freshStart={freshStart}
-          onClose={() => setAskingFreshStart(false)}
-          onDone={() => {
-            setAskingFreshStart(false);
-            toast.success(freshStartCopy(bot.name, freshStartPlace).done);
-          }}
-        />
-      )}
-    </>
-  );
-}
 
 interface BotChatDialogsProps {
   readonly bot: BotSummary;
@@ -57,8 +18,17 @@ interface BotChatDialogsProps {
   readonly migrationDirection: "to_cloud" | "to_local" | null;
   /** What the owner does with a Side conversation; the question before a delete is asked here. */
   readonly changes: BotConversationActions | undefined;
+  /** The question before a fresh start (decision 0205), while it is asked. */
+  readonly freshStart:
+    | {
+        readonly state: FreshStart;
+        readonly place: FreshStartPlace;
+        readonly answers: boolean;
+        readonly onClose: () => void;
+      }
+    | undefined;
   readonly onReplaceCredentialClose: () => void;
-  readonly onMigrationOpenChange: (open: boolean) => void;
+  readonly onMigrationClose: () => void;
 }
 
 export function BotChatDialogs({
@@ -68,8 +38,9 @@ export function BotChatDialogs({
   replaceCredentialId,
   migrationDirection,
   changes,
+  freshStart,
   onReplaceCredentialClose,
-  onMigrationOpenChange,
+  onMigrationClose,
 }: BotChatDialogsProps) {
   const replaceOverview = useModelAccessOverview(
     environmentId,
@@ -105,11 +76,24 @@ export function BotChatDialogs({
         />
       )}
 
+      {freshStart && (
+        <BotFreshStartDialog
+          botName={bot.name}
+          place={freshStart.place}
+          freshStart={freshStart.state}
+          onClose={freshStart.onClose}
+          onDone={() => {
+            freshStart.onClose();
+            if (!freshStart.answers) toast.success(freshStartCopy(bot.name, freshStart.place).done);
+          }}
+        />
+      )}
+
       <BotConversationDeleteDialog botName={bot.name} changes={changes} />
 
       <BotMigrationDialog
         open={migrationDirection !== null}
-        onOpenChange={onMigrationOpenChange}
+        onOpenChange={(open) => !open && onMigrationClose()}
         bot={bot}
         sourceEnvironmentId={environmentId}
         direction={migrationDirection ?? (bot.runtime === "cloud" ? "to_local" : "to_cloud")}

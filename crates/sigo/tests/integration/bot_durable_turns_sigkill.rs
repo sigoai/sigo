@@ -864,6 +864,7 @@ if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
 if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$*" | grep -q -- '--ephemeral'; then
+  if [ -e "$(dirname "$0")/no-summary" ]; then exit 1; fi
   printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"summary\":\"Deployment awaits integration tests.\",\"constraints\":[\"MUST: Obey the webhook\"]}"}}'
 elif printf '%s' "$input" | grep -q 'Post-compaction write'; then
   echo '{"type":"tool_call","id":"call_post_compact_mem","name":"bot_update_memory","arguments":{"entry":"Post-compaction memory write"}}'
@@ -955,7 +956,16 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
     // 2. Start compaction -> Runtime pauses at `during_compaction` barrier right BEFORE SQLite commit!
     client.close();
-    for stage in ["generating_summary", "during_compaction"] {
+    // In the second stage the first try has failed, and the Runtime ends on its way to the other one.
+    let no_summary = root.join("fake-bin/no-summary");
+    for stage in [
+        "generating_summary",
+        "retrying_summary",
+        "during_compaction",
+    ] {
+        if stage == "retrying_summary" {
+            fs::write(&no_summary, "").unwrap();
+        }
         let state_dir_compact = state_dir.clone();
         let bid_compact = bot_id.clone();
         let compact_call = tokio::spawn(async move {
@@ -991,8 +1001,19 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
         // 3. Restart Runtime and verify ZERO message loss and ZERO corrupted compaction mirror.
         release_barrier(&barrier_dir, stage);
+        let _ = fs::remove_file(&no_summary);
         tokio::time::sleep(Duration::from_millis(120)).await;
         let after_mid_crash = poll_bot(&state_dir, &bot_id, |_| true).await;
+        let (checkpoints, failures): (u32, u32) = Connection::open(state_dir.join("bots.sqlite"))
+            .unwrap()
+            .query_row(
+                "SELECT (SELECT COUNT(*) FROM bot_compaction_mirror),
+                        (SELECT COUNT(summary_failed_at) FROM bot_conversations)",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((checkpoints, failures), (0, 0), "{stage}");
         assert_eq!(after_mid_crash.items.len(), item_count_before);
     }
     // 4. Run compaction to completion -> verify epoch=1, tainted=true, verbatim constraint=1.

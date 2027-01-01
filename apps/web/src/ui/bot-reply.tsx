@@ -22,7 +22,7 @@ export function BotReplyNote({
   readonly children: ReactNode;
 }) {
   return (
-    <p data-slot={slot} className="m-0 max-w-full text-body text-pretty text-fg-muted">
+    <p data-slot={slot} className="m-0 max-w-full text-body leading-5 text-pretty text-fg-muted">
       <span role="status">{children}</span>
       {action && (
         <>

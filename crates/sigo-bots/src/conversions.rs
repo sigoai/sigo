@@ -104,6 +104,7 @@ impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
                 busy_owner_conversations: wait.busy_owner_conversations,
                 busy_outside_conversations: wait.busy_outside_conversations,
             }),
+            summary_failed: value.summary_failed,
         }
     }
 }

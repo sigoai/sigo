@@ -19,7 +19,9 @@
 //! 11. a turn that waits for a slot still waits after a crash, and the line starts in the same
 //!     order: the turns of the owner first, then the others, each as they arrived. The oracle is
 //!     the machine of one conversation and knows no slots, so the random traces have no line;
-//!     the waiting boundaries check this on a fixed one.
+//!     the waiting boundaries check this on a fixed one;
+//! 12. a turn that waits for a model is given to one at most once for each wait, whatever crashes and
+//!     however many times its end is told (`model_waits.rs`).
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -98,6 +100,8 @@ enum SimOp {
     CompactionCommit {
         unquoted_candidate: bool,
     },
+    /// Both tries of a summary failed. What ends the Runtime before or between them leaves no effect.
+    SummaryFailed,
     StartCleanContext,
     ModelCompleted,
     StopTurn,
@@ -141,6 +145,7 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
         2 => (50u64..=700).prop_map(|advance_ms| SimOp::AdvanceClock { advance_ms }),
         1 => Just(SimOp::CompactionRequired),
         2 => any::<bool>().prop_map(|unquoted_candidate| SimOp::CompactionCommit { unquoted_candidate }),
+        2 => Just(SimOp::SummaryFailed),
         1 => Just(SimOp::StartCleanContext),
         2 => Just(SimOp::ModelCompleted),
         1 => Just(SimOp::StopTurn),
@@ -364,6 +369,10 @@ impl SimDriver {
             loaded.compaction_mirror, self.oracle.compaction_mirror,
             "compaction mirror parity"
         );
+        assert_eq!(
+            loaded.summary_failed_at, self.oracle.summary_failed_at,
+            "summary failure parity"
+        );
         let mut loaded_cursors = loaded.cli_cursors.clone();
         loaded_cursors.sort_by(|a, b| {
             a.adapter
@@ -562,7 +571,15 @@ impl SimDriver {
             }
         }
 
+        let mirror_before = self.oracle.compaction_mirror.clone();
         apply_effect(&mut self.oracle, effect);
+        if matches!(effect, TurnEffect::RecordSummaryFailure { .. }) {
+            assert_eq!(
+                self.oracle.compaction_mirror, mirror_before,
+                "a failed summary replaced the one before"
+            );
+            assert!(self.oracle.summary_failed_at.is_some());
+        }
         let clean_start = matches!(effect, TurnEffect::StartCleanContext { .. });
         if clean_start {
             self.untrusted_since_clean_start = false;
@@ -629,6 +646,10 @@ impl SimDriver {
             );
         }
         if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
+            assert_eq!(
+                self.oracle.summary_failed_at, None,
+                "a failure outlived the next summary"
+            );
             assert!(
                 self.oracle
                     .cli_cursors
@@ -1259,12 +1280,15 @@ impl SimDriver {
                 };
                 let event = TurnEvent::CompactionCommit {
                     turn_id,
-                    instructions: Some("sim compaction".to_owned()),
-                    summary: None,
+                    summary: "Summary of the simulation".to_owned(),
                     retain_tokens: SIM_RETAINED_TOKENS,
                     candidates,
                 };
                 self.execute_event(event, crash_pick).await
+            }
+            SimOp::SummaryFailed => {
+                self.execute_event(TurnEvent::SummaryFailed, crash_pick)
+                    .await
             }
             SimOp::StartCleanContext => {
                 self.execute_event(TurnEvent::StartCleanContext, crash_pick)
@@ -1417,9 +1441,8 @@ impl SimDriver {
                 },
                 TurnEvent::CompactionCommit {
                     turn_id: Some(turn_id.clone()),
-                    instructions: None,
                     candidates: Vec::new(),
-                    summary: None,
+                    summary: "late".to_owned(),
                     retain_tokens: SIM_RETAINED_TOKENS,
                 },
                 TurnEvent::ModelCompleted {
@@ -1939,6 +1962,22 @@ async fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
         StepOutcome::Crashed
     );
     assert!(driver.oracle.compaction_mirror.is_none());
+    // The Runtime ends after the first try failed: nobody knows of it, and nothing is lost.
+    let items = driver.oracle.items.len();
+    assert_eq!(
+        driver.run_op(SimOp::SummaryFailed, Some(0)).await,
+        StepOutcome::Crashed
+    );
+    assert_eq!(driver.oracle.summary_failed_at, None);
+    assert!(driver.oracle.items.len() >= items);
+    // It ends right after both failed and that was kept.
+    assert_eq!(
+        driver.run_op(SimOp::SummaryFailed, None).await,
+        StepOutcome::Applied
+    );
+    driver.crash_and_reconcile().await;
+    assert!(driver.oracle.summary_failed_at.is_some());
+    assert!(driver.oracle.compaction_mirror.is_none());
     assert!(
         driver
             .oracle
@@ -2419,6 +2458,7 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
 }
 
 #[path = "sim_turn_crash/side.rs"]
+mod model_waits;
 mod side;
 #[path = "sim_turn_crash/waiting.rs"]
 mod waiting;

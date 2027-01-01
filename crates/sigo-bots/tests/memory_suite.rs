@@ -67,6 +67,11 @@ async fn run(
         }
         bench.brain(&summarizes(window));
         let compacted = bench.compact().await;
+        // Only the recorded baseline has such a one.
+        assert!(
+            compacted.source != Source::Fallback,
+            "compaction {window} put something else in the place of a summary"
+        );
         // Otherwise the model would read the facts themselves and not what is left of them.
         assert!(
             compacted.source == Source::Kept
@@ -132,17 +137,20 @@ async fn a_bot_whose_model_summarizes_well_remembers_everything() {
 }
 
 #[tokio::test]
-async fn a_checkpoint_that_the_model_did_not_write_is_never_taken_for_its_summary() {
+async fn a_bot_whose_model_never_summarizes_still_has_everything_that_was_said() {
     let scenario = Scenario::load(Language::Chinese);
     let asked = async |bench: &Bench, after| attentive(&scenario, bench, after).await;
     let (compactions, answers, _) = Box::pin(run(&scenario, |_| Brain::Fails, asked)).await;
     assert_eq!(compactions.len(), WINDOWS);
-    assert!(compactions.iter().all(|one| one.source != Source::Model));
-    assert!(answers.iter().all(|one| one.score.facts.invented == 0));
+    assert!(compactions.iter().all(|one| one.source == Source::Kept));
+    for answered in &answers {
+        let facts = answered.score.facts;
+        assert_eq!((facts.right, facts.invented), (facts.total(), 0));
+    }
 }
 
 /// The shape of what Sigo did in January 2027 when a summary failed, written down here so that the
-/// suite can tell it from a summary after that code is gone.
+/// numbers of the baseline keep their meaning after that code is gone.
 #[test]
 fn the_last_twelve_lines_score_far_below_a_summary() {
     for language in Language::ALL {

@@ -183,11 +183,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
 impl TurnStore {
     /// A CLI can have side effects of its own. Once disabled or consumed, the retry
     /// stays disabled even if a later step uses HTTP.
-    pub(crate) async fn record_model_step(
-        &self,
-        turn: &TurnId,
-        http: bool,
-    ) -> Result<(), StoreError> {
+    pub async fn record_model_step(&self, turn: &TurnId, http: bool) -> Result<(), StoreError> {
         let turn = turn.clone();
         self.sqlite
             .write_async(move |db| {
