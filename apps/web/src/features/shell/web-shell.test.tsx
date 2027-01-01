@@ -107,6 +107,31 @@ test("one shell stays in place while the page changes", async () => {
   expect(studio).toHaveAttribute("aria-current", "page");
 });
 
+test("opening an unavailable computer leaves the selected filter intact", async () => {
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC, VPS]);
+  const router = renderAt("/");
+  const aside = await sidebar();
+  const button = await within(aside).findByRole("button", { name: /^Filter by computer/ });
+  fireEvent.keyDown(button, { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitemradio", { name: "Studio" }));
+  await waitFor(() => expect(button).toHaveAccessibleName("Filter by computer: Studio"));
+  const missing = "00000000-0000-0000-0000-000000000000";
+  await router.navigate({
+    to: "/computers/$environmentId",
+    params: { environmentId: missing },
+    search: { service: SERVICE },
+  });
+  await waitFor(() => expect(router.state.location.pathname).toEqual("/computers/" + missing));
+  expect(button).toHaveAccessibleName("Filter by computer: Studio");
+
+  await router.navigate({
+    to: "/computers/$environmentId",
+    params: { environmentId: VPS },
+    search: { service: SERVICE },
+  });
+  await waitFor(() => expect(button).toHaveAccessibleName("Filter by computer: Attic"));
+});
+
 test("the sidebar says when the computers could not be loaded, and loads them again", async () => {
   localStorage.setItem(`sigo-account:${SERVICE}`, "token");
   renderAt("/?workspaces=open", undefined, false);
