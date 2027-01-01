@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:4987baef1a5fecdd`
+- Source hash: `sha256:066996404bad5dc5`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -648,7 +648,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{r.work}}`
                     - component **MarkIcon**
                     - “{{r.work.text}}”
-                  - if `{{r.blocked}}` “Blocked”
+                  - if `{{r.blocked}}`
+                    - span role=“img” aria-label=“{{r.blocked}}” title=“{{r.blocked}}”
+                      - svg
+                      - “{{r.waits}}”
                   - if `{{r.subs}}`
                     - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
                     - if `{{r.tip}}`
@@ -751,7 +754,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                       - if `{{r.work}}`
                         - component **MarkIcon**
                         - “{{r.work.text}}”
-                      - if `{{r.blocked}}` “Blocked”
+                      - if `{{r.blocked}}`
+                        - span role=“img” aria-label=“{{r.blocked}}” title=“{{r.blocked}}”
+                          - svg
+                          - “{{r.waits}}”
                       - if `{{r.subs}}`
                         - span aria-label=“Sub-tasks: {{r.subs}}” “{{r.subs}}”
                         - if `{{r.tip}}`
@@ -886,7 +892,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sub-tasks of {{r.title}}”
 - “Select {{r.key}}”
 - “›”
-- “Blocked”
 - “Sub-tasks: {{r.subs}}”
 - “Change labels”
 - “Assign…”
@@ -972,14 +977,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout”
 - “Leen”
 - “Overdue”
-- “Blocked”
 - “Assigned to”
 - “, your Bot”
 - “Unassigned”
 - “Claude Code on”
 - “, started”
 - “Gets its number when you are online”
-- “Waits for”
+- “Waiting on”
 - “, needs you”
 - “Mei”
 - “Infra”
@@ -1007,6 +1011,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Remove the legacy coupon table”
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
+- “PAY-44”
 - “Show the card brand while typing”
 - “Show how much is left to refund”
 - “Keep the old invoice numbers when a PDF is made again”
@@ -1042,7 +1047,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, Document,”
 - “Needs you”
 - “Mei gave it to you”
-- “Leen: @zio-314 does that settle it for you?”
+- “Claude Code delivered a result for your review”
 - “Mei: @zio-314 can you check this in Safari 17.2?”
 - “New”
 - “Leen via Codex: Partial refunds now keep the original fee.”
@@ -1097,6 +1102,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Finished”
 - “Folded”
 - “Sub-tasks done”
+- “Blocked”
 - “Agent”
 - “Links”
 - “Last change”

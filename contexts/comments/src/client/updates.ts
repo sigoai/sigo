@@ -27,11 +27,12 @@ function markBatch(session: WorkspaceSyncSession, updates: readonly SubjectUpdat
     mutationId,
     type: MARK_UPDATES_READ_MUTATION,
     payload,
-    optimistic: updates.map(({ id }) => ({
-      collection: COMMENT_UPDATES_COLLECTION,
-      op: "delete" as const,
-      id,
-    })),
+    // Reading does not settle a review, so it goes on to wait here as well.
+    optimistic: updates.flatMap(({ id, waiting }) =>
+      waiting?.reason === "review"
+        ? []
+        : [{ collection: COMMENT_UPDATES_COLLECTION, op: "delete" as const, id }],
+    ),
   });
   return { mutationId, updates, confirmed };
 }

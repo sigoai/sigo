@@ -10,13 +10,15 @@ mod capture;
 pub mod changes;
 mod checks;
 mod commands;
+mod publish;
 
-pub use self::capture::EvidenceCapture;
+pub use self::capture::{EvidenceCapture, Reported};
 pub use self::changes::{
     Baseline, CapturedChanges, ChangeKind, ChangedFile, Changes, NoPatch, Snapshot, snapshot,
 };
 pub use self::checks::{Basis, CheckRefused, Finding, GivenCheck, ItemCheck, judge};
 pub use self::commands::Commands;
 pub use self::commands::{CommandOutcome, RanCommand};
+pub use self::publish::{Handed, HandedFile};
 
 pub use sigo_tasks::evidence::Evidence;

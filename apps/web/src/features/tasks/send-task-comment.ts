@@ -18,7 +18,7 @@ import {
 // stops in between, the next start sends it again under the same id, which the outbox and the Service take only once.
 
 /** Whether the device could not even keep a change, so that no refusal will ever bring it back. */
-function isCommentLost(error: unknown): boolean {
+export function isCommentLost(error: unknown): boolean {
   return error instanceof SyncMutationNotQueuedError || error instanceof SyncUpgradeRequiredError;
 }
 

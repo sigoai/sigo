@@ -20,8 +20,10 @@ import {
   TaskStatusGlyph,
   formatShortDueDate,
 } from "./task-glyphs.tsx";
+import { NeedsYouDot, REVIEW_WAITS } from "./task-news.tsx";
 import { TaskAssigneePicker, TaskPriorityPicker, TaskStatusPicker } from "./task-pickers.tsx";
 import { resolvedTaskStatusId } from "./task-status-resolution.ts";
+import { TaskWaitingMark } from "./task-waiting.tsx";
 import type { SubTaskRowMove } from "./use-sub-task-moves.ts";
 
 const propertyButton =
@@ -30,11 +32,13 @@ const propertyButton =
 export function SubTaskRow({
   task,
   hasNews = false,
+  needsReview = false,
   move,
   highlighted,
   statuses,
   members,
   progress,
+  waitingOn,
   depth,
   canMutate,
   now,
@@ -46,11 +50,15 @@ export function SubTaskRow({
   readonly task: TaskRow;
   /** This person has not read everything about it. */
   readonly hasNews?: boolean;
+  /** Its result waits for this person. */
+  readonly needsReview?: boolean;
   readonly move: SubTaskRowMove | undefined;
   readonly highlighted?: boolean | undefined;
   readonly statuses: readonly TaskStatusRow[];
   readonly members: readonly WorkspaceMember[];
   readonly progress: SubTaskProgress | undefined;
+  /** The Tasks that hold this one now. */
+  readonly waitingOn?: readonly TaskRow[] | undefined;
   readonly depth: number;
   readonly canMutate: boolean;
   readonly now: number;
@@ -188,6 +196,8 @@ export function SubTaskRow({
       >
         {task.title}
       </button>
+      {needsReview && <NeedsYouDot label={REVIEW_WAITS} />}
+      <TaskWaitingMark blockers={waitingOn} />
       <SubTaskProgressChip progress={progress} statuses={statuses} />
       {hasDueDate && task.dueDate !== null && (
         <span

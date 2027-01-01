@@ -98,7 +98,7 @@ fn shown_by_its_terminal(work: &TaskWork, decision: &OwnerDecision) -> bool {
         let mut attempts = work.attempts.iter();
         attempts.find(|attempt| attempt.id == request.attempt)
     });
-    attempt.is_some_and(|attempt| matches!(attempt.terminal, AttemptTerminal::Lent(_)))
+    attempt.is_some_and(|attempt| matches!(attempt.terminal(), Some(AttemptTerminal::Lent(_))))
 }
 
 fn asked_at(conn: &Connection, task: &TaskId, request: &RequestId) -> Result<i64, AttemptsError> {

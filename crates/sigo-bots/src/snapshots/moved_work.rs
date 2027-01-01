@@ -307,13 +307,15 @@ impl LocalTaskWork {
                     continue;
                 };
                 let event = EventId::new(format!("bot-moves:{}", attempt.id.as_str()));
-                let stop = match attempt.terminal.clone() {
-                    AttemptTerminal::Bot(terminal) => {
+                let stop = match attempt.terminal().cloned() {
+                    Some(AttemptTerminal::Bot(terminal)) => {
                         AttemptInput::Supervisor(SupervisorCommand::Stop { terminal })
                     }
-                    AttemptTerminal::Lent(terminal) => {
+                    Some(AttemptTerminal::Lent(terminal)) => {
                         AttemptInput::Owner(OwnerCommand::ReleaseTerminal { terminal })
                     }
+                    // A Bot supervises none of these.
+                    None => continue,
                 };
                 attempts.apply_in(tx, &task, event, stop, now_ms)?;
                 // The Bot has no turn of its own before it is copied, so the owner is asked now.

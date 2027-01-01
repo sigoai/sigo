@@ -1,7 +1,7 @@
 //! What Sigo tells an agent: the work, what must change in it, and how to report.
 
 use sigo_tasks::{RequirementsVersion, TaskRequirements};
-use sigo_types::report_command::{ReportCommand, ReportOutcome};
+use sigo_types::report_command::ReportCommand;
 
 use super::{EarlierWork, Handed};
 
@@ -58,7 +58,7 @@ open.
 {how}",
         title = task.title.as_str(),
         description = task.description.as_str(),
-        how = how_to_report(check, report),
+        how = report.instructions(check),
     )
 }
 
@@ -174,7 +174,7 @@ finished already, {check} and report now. Earlier report commands do not work an
 
 {how}",
         opening = lent_opening(task.version),
-        how = how_to_report(check, report),
+        how = report.instructions(check),
     )
 }
 
@@ -209,7 +209,7 @@ Go on from where you stopped. Earlier report commands{gone} do not work any more
         } else {
             " and earlier paths to the files of the task"
         },
-        how = how_to_report("check your work against the task and these changes", report),
+        how = report.instructions("check your work against the task and these changes"),
     )
 }
 
@@ -235,7 +235,7 @@ pub fn nudge_text(report: &ReportCommand) -> String {
 Earlier report commands do not work any more.
 
 {how}",
-        how = how_to_report("check your work against the task", report),
+        how = report.instructions("check your work against the task"),
     )
 }
 
@@ -246,31 +246,7 @@ pub fn continue_text(report: &ReportCommand) -> String {
 more.
 
 {how}",
-        how = how_to_report("check your work against the task", report),
-    )
-}
-
-fn how_to_report(check: &str, report: &ReportCommand) -> String {
-    let done = report.line(
-        ReportOutcome::Done,
-        "<what you changed and how you checked it>",
-    );
-    let gave_up = report.line(ReportOutcome::GaveUp, "<why, and what is missing>");
-    format!(
-        "Before you finish, {check}. Then run this command, on its own:
-
-{done}
-
-If you cannot finish the task, run this one instead:
-
-{gave_up}
-
-- Replace only the words in the last quotes, and keep the single quotes. Write a single quote in \
-them as '\\''.
-- Run it until it says that Sigo has your report. If it prints an error, do what the error says.
-- If a sandbox blocks it, ask to run the same command outside the sandbox.
-- Do not report before the work is finished. If you need a decision, ask here and do not report.
-"
+        how = report.instructions("check your work against the task"),
     )
 }
 

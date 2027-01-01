@@ -108,23 +108,23 @@ From the first one comes the proposed Task `Make the payout export faster`, `Ask
 
 ### Open
 
-| Key    | Title                                           | Status            | Assignee | Due              | Project         | Bot and more                                 |
-| ------ | ----------------------------------------------- | ----------------- | -------- | ---------------- | --------------- | -------------------------------------------- |
-| PAY-43 | Move invoices to the new PDF renderer           | Staging           | Mei      |                  |                 |                                              |
-| PAY-73 | Rotate webhook signing secrets                  | Staging           | Leen     |                  |                 |                                              |
-| PAY-74 | Send payout receipts in the merchant’s language | Staging           | zio-314  |                  | Instant payouts |                                              |
-| PAY-75 | Show 3-D Secure errors next to the card field   | Staging           | Mei      |                  | Payments v2     |                                              |
-| PAY-38 | Update pricing copy                             | Changes requested | zio-314  | Dec 18 (overdue) |                 |                                              |
-| PAY-36 | Retry webhook deliveries with backoff           | In review         | Leen     |                  |                 | urgent                                       |
-| PAY-41 | Fix Safari pay click                            | In review         | Iris     | Dec 29           | Payments v2     | its result waits for you; sub-task of PAY-40 |
-| PAY-40 | Safari checkout fixes                           | In progress       | Mei      |                  | Payments v2     | 2 of 4 sub-tasks done                        |
-| PAY-39 | Refund flow for partial captures                | In progress       | Leen     |                  | Payments v2     | Claude Code on Leen’s MacBook, 2h            |
-| PAY-46 | Apple Pay on web checkout                       | Next up           | zio-314  | Jan 8            | Payments v2     |                                              |
-| PAY-45 | Safari 16 Apple Pay sheet fallback              | Next up           | Mei      |                  | Payments v2     | sub-task of PAY-40                           |
-| PAY-44 | Reconcile failed payouts                        | Todo              | Mei      |                  | Instant payouts | waits for PAY-39                             |
-| PAY-42 | Remove the legacy coupon table                  | Todo              | Mei      |                  |                 |                                              |
-| PAY-49 | Audit payout CSV export                         | Backlog           | zio-314  |                  | Instant payouts |                                              |
-| PAY-48 | Saved cards for returning customers             | Backlog           | nobody   |                  | Payments v2     |                                              |
+| Key    | Title                                           | Status            | Assignee | Due              | Project         | Bot and more                                                      |
+| ------ | ----------------------------------------------- | ----------------- | -------- | ---------------- | --------------- | ----------------------------------------------------------------- |
+| PAY-43 | Move invoices to the new PDF renderer           | Staging           | Mei      |                  |                 |                                                                   |
+| PAY-73 | Rotate webhook signing secrets                  | Staging           | Leen     |                  |                 |                                                                   |
+| PAY-74 | Send payout receipts in the merchant’s language | Staging           | zio-314  |                  | Instant payouts |                                                                   |
+| PAY-75 | Show 3-D Secure errors next to the card field   | Staging           | Mei      |                  | Payments v2     |                                                                   |
+| PAY-38 | Update pricing copy                             | Changes requested | zio-314  | Dec 18 (overdue) |                 |                                                                   |
+| PAY-36 | Retry webhook deliveries with backoff           | In review         | Leen     |                  |                 | urgent                                                            |
+| PAY-41 | Fix Safari pay click                            | In review         | Iris     | Dec 29           | Payments v2     | its result waits for you; sub-task of PAY-40                      |
+| PAY-40 | Safari checkout fixes                           | In progress       | Mei      |                  | Payments v2     | 2 of 4 sub-tasks done                                             |
+| PAY-39 | Refund flow for partial captures                | In progress       | Leen     |                  | Payments v2     | Claude Code on Leen’s MacBook, 2h                                 |
+| PAY-46 | Apple Pay on web checkout                       | Next up           | zio-314  | Jan 8            | Payments v2     |                                                                   |
+| PAY-45 | Safari 16 Apple Pay sheet fallback              | Next up           | Mei      |                  | Payments v2     | sub-task of PAY-40                                                |
+| PAY-44 | Reconcile failed payouts                        | Todo              | Mei      |                  | Instant payouts | blocked by PAY-39 and by PAY-30, which is done; related to PAY-36 |
+| PAY-42 | Remove the legacy coupon table                  | Todo              | Mei      |                  |                 |                                                                   |
+| PAY-49 | Audit payout CSV export                         | Backlog           | zio-314  |                  | Instant payouts | blocked by PAY-39 and PAY-44                                      |
+| PAY-48 | Saved cards for returning customers             | Backlog           | nobody   |                  | Payments v2     |                                                                   |
 
 ### Finished
 
@@ -145,7 +145,7 @@ From the first one comes the proposed Task `Make the payout export faster`, `Ask
 | PAY-47 | Support Safari 15                           | Canceled  | nobody        | (sub-task of PAY-40)             |
 | PAY-62 | Try the headless browser renderer           | Canceled  | Mei           |                                  |
 | PAY-63 | Keep both renderers behind a switch         | Canceled  | Mei           |                                  |
-| PAY-26 | Refund fails when two cards paid            | Duplicate | Leen          |                                  |
+| PAY-26 | Refund fails when two cards paid            | Duplicate | Leen          | (duplicate of PAY-39)            |
 
 Two more are used only where a Task mentions an Explainer: `PAY-80 Answer an agent from the lock screen` and `PAY-81 Terminal link in alerts`.
 

@@ -24,6 +24,15 @@ import {
 } from "./task-bulk.ts";
 import { GET_TASK_CONTEXT_QUERY, taskContextSchema } from "./task-context.ts";
 import {
+  DECIDE_TASK_DELIVERY_MUTATION,
+  DELIVER_TASK_MUTATION,
+  TASK_DELIVERIES_COLLECTION,
+  decideTaskDeliveryInputSchema,
+  deliverTaskInputSchema,
+  taskDeliveryResultSchema,
+  taskDeliveryRowSchema,
+} from "./task-deliveries.ts";
+import {
   UNDO_TASK_DISPOSITION_MUTATION,
   UPDATE_MANY_TASKS_MUTATION,
   taskBatchUpdateResultSchema,
@@ -66,6 +75,13 @@ import {
   updateTaskLabelInputSchema,
 } from "./task-labels.ts";
 import { MANUAL_ORDER_TASKS_MUTATION, manualTaskOrderInputSchema } from "./task-manual-order.ts";
+import {
+  CHANGE_TASK_RELATIONS_MUTATION,
+  TASK_RELATIONS_COLLECTION,
+  changeTaskRelationsInputSchema,
+  changeTaskRelationsResultSchema,
+  taskRelationRowSchema,
+} from "./task-relations.ts";
 import {
   CREATE_TASK_STATUS_MUTATION,
   DELETE_TASK_STATUS_MUTATION,
@@ -155,10 +171,17 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
     [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
     [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
     [TASK_VIEWS_COLLECTION]: taskViewRowSchema,
+    [TASK_RELATIONS_COLLECTION]: taskRelationRowSchema,
+    [TASK_DELIVERIES_COLLECTION]: taskDeliveryRowSchema,
   },
   mutations: {
     [START_TASK_WORK_MUTATION]: { input: startTaskWorkInputSchema, result: taskWorkResultSchema },
     [END_TASK_WORK_MUTATION]: { input: endTaskWorkInputSchema, result: taskWorkResultSchema },
+    [DELIVER_TASK_MUTATION]: { input: deliverTaskInputSchema, result: taskDeliveryResultSchema },
+    [DECIDE_TASK_DELIVERY_MUTATION]: {
+      input: decideTaskDeliveryInputSchema,
+      result: taskDeliveryResultSchema,
+    },
     [CREATE_TASK_MUTATION]: {
       input: createTaskInputSchema,
       attribution,
@@ -195,6 +218,11 @@ export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
       result: taskBatchUpdateResultSchema,
     },
     [MOVE_TASK_MUTATION]: { input: moveTaskInputSchema, attribution, result: moveTaskResultSchema },
+    [CHANGE_TASK_RELATIONS_MUTATION]: {
+      input: changeTaskRelationsInputSchema,
+      attribution,
+      result: changeTaskRelationsResultSchema,
+    },
     [MANUAL_ORDER_TASKS_MUTATION]: {
       input: manualTaskOrderInputSchema,
       attribution,

@@ -22,6 +22,8 @@ import {
   TASK_LABELS_COLLECTION,
   TASK_LABEL_GROUPS_COLLECTION,
   TASK_VIEWS_COLLECTION,
+  TASK_DELIVERIES_COLLECTION,
+  type TaskDeliveryRow,
   type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
@@ -210,6 +212,8 @@ export async function createSeededSession(options: {
   readonly reactions?: readonly CommentReaction[];
   /** Account ids of who follows the first Task. */
   readonly followers?: readonly string[];
+  /** What was delivered on the first Task. */
+  readonly deliveries?: readonly TaskDeliveryRow[];
   readonly labels?: readonly TaskLabelRow[];
   readonly statuses?: readonly TaskStatusRow[];
   readonly views?: readonly TaskViewRow[];
@@ -245,6 +249,7 @@ export async function createSeededSession(options: {
           [TASK_COMPLETIONS_COLLECTION]: [],
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
           [TASK_LABEL_GROUPS_COLLECTION]: [],
+          [TASK_DELIVERIES_COLLECTION]: options.deliveries ?? [],
           [TASK_VIEWS_COLLECTION]: options.views ?? [],
           [COMMENT_UPDATES_COLLECTION]: options.updates ?? [],
           [COMMENT_THREADS_COLLECTION]: (options.comments ?? [])
@@ -271,8 +276,8 @@ export async function createSeededSession(options: {
     },
     outbox: {
       enqueue: async (input) => {
-        // A View change, a comment, a follow or a reading stays pending, which keeps showing it as the person made it.
-        if (/^taskViews\.|^comments\.|setFollowing|UpdatesRead/.test(input.type))
+        // These stay pending, which keeps showing them as the person made them.
+        if (/^taskViews\.|^comments\.|setFollowing|UpdatesRead|decideDelivery/.test(input.type))
           return new Promise(() => undefined);
         const rawPayload =
           input.payload && typeof input.payload === "object"

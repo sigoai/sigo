@@ -79,10 +79,10 @@ export {
 } from "./task-detail-helpers.ts";
 export {
   TaskDetailPropertiesSidebar,
-  TaskDetailPropertyChips,
   type DetailPickerKind,
   type TaskDetailPropertiesProps,
 } from "./task-detail-properties.tsx";
+export { TaskDetailPropertyChips } from "./task-detail-property-chips.tsx";
 export {
   TaskDetailView,
   type TaskDetailDescriptionSlotProps,

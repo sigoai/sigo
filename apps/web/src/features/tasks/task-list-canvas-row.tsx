@@ -28,8 +28,15 @@ import {
   type TaskListRowState,
 } from "./task-list-row-state.ts";
 import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
-import { taskNewsText, TaskNewsTime, TaskRowEnd, TaskRowTitle } from "./task-news.tsx";
+import {
+  taskNewsText,
+  TaskNewsTime,
+  TaskRowEnd,
+  taskRowSigns,
+  TaskRowTitle,
+} from "./task-news.tsx";
 import { TaskRowNumber } from "./task-row-number.tsx";
+import type { WaitingTasks } from "./task-waiting.tsx";
 import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -44,6 +51,7 @@ export interface TaskListRowView {
     readonly tasksById: ReadonlyMap<string, TaskRow>;
     readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
     readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+    readonly waitingByTask: WaitingTasks;
     readonly statusById: ReadonlyMap<string, TaskStatusRow>;
     readonly isProjectList: boolean;
     readonly updates: ReadonlyMap<string, SubjectUpdate>;
@@ -125,7 +133,8 @@ export function TaskListItemRow({
       }}
       {...shared}
       status={status}
-      hasNews={display.updates.has(task.id)}
+      waitingOn={display.waitingByTask.get(task.id)}
+      {...taskRowSigns(display.updates.get(task.id))}
       news={
         item.update && {
           text: taskNewsText(item.update.news, shared.memberNameById, status?.name),

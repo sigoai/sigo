@@ -38,6 +38,8 @@ struct UnsentChange {
     queued_at: i64,
     state: String,
     recovery_generation: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refusal: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -72,6 +74,7 @@ impl TryFrom<UnsentChangeEntry> for UnsentChange {
             queued_at: entry.queued_at,
             recovery_generation: entry.recovery_generation,
             state: entry.state,
+            refusal: entry.refusal,
         })
     }
 }
@@ -224,6 +227,7 @@ fn change_name(mutation_type: &str) -> &str {
         "tasks.create" => "New Task",
         "tasks.update" => "Task edit",
         "tasks.comment" | "comments.post" => "Task comment",
+        "tasks.deliver" => "Report of an agent",
         "documents.create" => "New Document",
         "projects.create" => "New Project",
         "projects.update" => "Project edit",
@@ -252,6 +256,7 @@ fn unsent_text(changes: &[UnsentChange]) -> String {
         ));
         let status = match change.state.as_str() {
             "unsent" => "Unsent",
+            "refused" => "Refused by the Service",
             "confirmed_unobserved" => "Confirmed before recovery, not yet observed",
             _ => "Unknown outcome",
         };
@@ -259,6 +264,9 @@ fn unsent_text(changes: &[UnsentChange]) -> String {
             "  {status} (generation {})",
             change.recovery_generation
         ));
+        if let Some(refusal) = &change.refusal {
+            lines.push(format!("  {}", sanitize_display(refusal)));
+        }
         if let Value::Object(fields) = &change.payload {
             for (name, value) in fields {
                 push_field(&mut lines, name, value);
@@ -312,6 +320,7 @@ mod tests {
             queued_at: 0,
             state: "unknown".into(),
             recovery_generation: 1,
+            refusal: None,
         }
     }
 

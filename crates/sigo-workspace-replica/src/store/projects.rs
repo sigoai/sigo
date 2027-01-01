@@ -7,7 +7,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use sigo_service_client::Workspace;
 use sigo_store::StoreError;
-use sigo_types::time::UnixMs;
 
 use super::helpers::{
     load_cached_task, read_all_tasks, read_task_checkpoint, read_task_statuses, read_workspace_tx,
@@ -57,10 +56,7 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let mut projects: Vec<WorkspaceProject> = read_projected_project_rows(
                     conn,
                     &scope_id,
@@ -105,10 +101,7 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let projects = read_projected_project_rows(
                     conn,
                     &scope_id,

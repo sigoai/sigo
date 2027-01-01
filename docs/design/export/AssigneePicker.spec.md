@@ -3,7 +3,7 @@
 # Component · AssigneePicker who has a Task (AssigneePicker)
 
 - Source: [AssigneePicker.dc.html](../AssigneePicker.dc.html)
-- Source hash: `sha256:7b8a784c6179aeef`
+- Source hash: `sha256:6a1a2fae8b027279`
 - Page title: Component · AssigneePicker who has a Task
 - Group: Shared components
 - Preview size: 480 × 420
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several | "unassigned" |
+| `state` | enum | unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several / confirm-end | "unassigned" |
 | `placed` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -25,12 +25,12 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=unassigned / me / other / search / no-match / guest-match / several / filter | desktop | partial | 1 |
 | state=former / bots | desktop | not-started | 0 |
-| state=confirm-unassign / confirm-assign / confirm-several | desktop | partial | 1 |
+| state=confirm-unassign / confirm-assign / confirm-several / confirm-end | desktop | partial | 1 |
 | state=unassigned / me / other / search / no-match / guest-match / several / filter | web | partial | 1 |
 | state=former / bots | web | not-started | 0 |
-| state=confirm-unassign / confirm-assign / confirm-several | web | partial | 1 |
-| state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several | desktop | not-started | 0 |
-| state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several | web | not-started | 0 |
+| state=confirm-unassign / confirm-assign / confirm-several / confirm-end | web | partial | 1 |
+| state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several / confirm-end | desktop | not-started | 0 |
+| state=unassigned / me / other / former / search / no-match / guest-match / several / filter / bots / confirm-unassign / confirm-assign / confirm-several / confirm-end | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render AssigneePicker` into `docs/design/export/AssigneePicker/`, 2×, not committed):
 
@@ -62,6 +62,8 @@ State screenshots (run `pnpm design:render AssigneePicker` into `docs/design/exp
 | state=confirm-assign | light | `AssigneePicker/state-confirm-assign.light.png` |
 | state=confirm-several | dark | `AssigneePicker/state-confirm-several.dark.png` |
 | state=confirm-several | light | `AssigneePicker/state-confirm-several.light.png` |
+| state=confirm-end | dark | `AssigneePicker/state-confirm-end.dark.png` |
+| state=confirm-end | light | `AssigneePicker/state-confirm-end.light.png` |
 
 ## Shared components
 
@@ -150,10 +152,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unassign”
 - “Assignee”
 - “Assign to…”
-- “Its terminal and files stay there.”
+- “Sigo does not stop the agent, and its files stay there.”
 - “Unassign PAY-39?”
 - “This ends the work of Claude Code on Leen’s MacBook.”
 - “Assign PAY-39 to Mei?”
 - “Assign to Mei”
 - “Assign 8 Tasks to Mei?”
 - “This ends the work of Claude Code on Leen’s MacBook for PAY-39.”
+- “End the work on PAY-39?”
+- “End work”
+- “Claude Code on Leen’s MacBook can no longer report on it.”

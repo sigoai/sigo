@@ -5,23 +5,29 @@ use std::collections::HashMap;
 use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use sigo_store::StoreError;
-use sigo_types::time::UnixMs;
+use sigo_types::delivery::DELIVER_TASK_MUTATION;
 
 use super::helpers::{
     parse_replica_task, read_all_tasks, read_task_checkpoint, read_task_comment_threads,
-    read_task_labels, read_task_statuses, read_workspace_tx,
+    read_task_deliveries, read_task_labels, read_task_relations, read_task_statuses,
+    read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use super::projects::read_projected_project_rows;
 use crate::comments::optimistic_task_comment_threads;
+use crate::deliveries::{TaskDeliveryState, optimistic_deliveries};
 use crate::model::{ReadContentError, TaskListSnapshot, TaskViewSnapshot};
-use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, TaskFilters};
-use crate::optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
+use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, ReplicaMutation, TaskFilters};
+use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
 use crate::projects::WorkspaceProject;
+use crate::relations::{TaskRelationEntry, TaskRelationRow, optimistic_relations};
 use crate::store::WorkspaceReplicaStore;
+use crate::task_graph::TaskGraph;
+use crate::task_list::TaskTable;
 use crate::types::{
-    CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, WorkspaceReplicaScope,
-    resolve_task_status,
+    CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
+    MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
+    WorkspaceReplicaScope, default_task_statuses, resolve_task_status,
 };
 
 pub(super) const START_REFUSED: &str = "The Service refused this start.";
@@ -101,7 +107,7 @@ impl WorkspaceReplicaStore {
                             Some(crate::TaskAssignee::Member { account_id })
                                 if account_id == account =>
                             {
-                                "This work ended on the Workspace."
+                                "Its Assignee ended it on the page of the Task."
                             }
                             _ => "The Task was reassigned.",
                         },
@@ -109,6 +115,41 @@ impl WorkspaceReplicaStore {
                 Ok(crate::WorkCheck::Ended(reason.into()))
             })
             .await
+    }
+
+    /// The number of the revision that waits for a review, when `mutation` is an agent that would close
+    /// its Task as completed. The Service refuses it too; this says so at once, also offline.
+    pub(crate) async fn review_in_the_way(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace: &WorkspaceId,
+        mutation: &ReplicaMutation,
+    ) -> Result<Option<u32>, StoreError> {
+        let field = |name| mutation.payload.get(name).and_then(Value::as_str);
+        let (Some(task), Some(status), Some(_), UPDATE_TASK_MUTATION) = (
+            field("id").and_then(|id| id.parse::<TaskId>().ok()),
+            field("statusId").and_then(|id| id.parse().ok()),
+            field("via"),
+            mutation.mutation_type.as_str(),
+        ) else {
+            return Ok(None);
+        };
+        let view = self
+            .read_task_view(scope, workspace, None, Some(&task))
+            .await?;
+        let waits = view.ok().and_then(|view| view.task.delivery);
+        let Some(delivery) = waits.filter(|it| it.state == TaskDeliveryState::Open) else {
+            return Ok(None);
+        };
+        let key = scope.scope_key();
+        let workspace = workspace.clone();
+        let statuses = self
+            .backend
+            .read(move |conn| read_task_statuses(conn, &key, &workspace))
+            .await?;
+        let closes = resolve_task_status(&status, &statuses)
+            .is_some_and(|it| it.category == crate::TaskStatusCategory::Completed);
+        Ok(closes.then_some(delivery.revision))
     }
 
     pub async fn read_task_list(
@@ -135,42 +176,30 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
                 let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
-                let projected = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
-                let effective_rows = if projected.iter().any(|t| t.parent_task_id.is_some()) {
-                    let by_id: HashMap<TaskId, TaskRow> = projected
-                        .iter()
-                        .map(|t| (t.id.clone(), t.clone()))
-                        .collect();
-                    let mut rows = Vec::with_capacity(projected.len());
-                    for mut task in projected {
-                        if task.parent_task_id.is_some() {
-                            task.project_id =
-                                effective_task_project_id(&task, |id| by_id.get(id).cloned());
-                        }
-                        rows.push(task);
-                    }
-                    rows
-                } else {
-                    projected
+                let relations = read_task_relations(conn, &scope_id, &workspace_id)?;
+                let mut table = TaskTable {
+                    tasks: optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id),
+                    relations: optimistic_relations(relations, &overlay, &account_id),
+                    labels: read_task_labels(conn, &scope_id, &workspace_id)?,
+                    statuses,
                 };
-                let selected = select_task_rows(effective_rows, &statuses, &filters, &account_id);
+                let (tasks, relations) = table.list(&filters, &account_id);
                 Ok(Ok(TaskListSnapshot {
                     workspace,
-                    tasks: selected,
-                    statuses,
-                    labels: read_task_labels(conn, &scope_id, &workspace_id)?,
+                    tasks,
+                    relations,
+                    statuses: table.statuses,
+                    labels: table.labels,
                     cache,
                 }))
             })
             .await
     }
+
     pub async fn read_task_view(
         &self,
         scope: &WorkspaceReplicaScope,
@@ -196,10 +225,7 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let statuses = read_task_statuses(conn, &scope_id, &workspace_id)?;
 
@@ -232,35 +258,18 @@ impl WorkspaceReplicaStore {
                     None => None,
                 };
 
-                let target_id = base
-                    .as_ref()
-                    .map(|t| t.id.clone())
-                    .or_else(|| task_id.clone())
-                    .or_else(|| {
-                        let target_num = number?;
-                        overlay.iter().find_map(|entry| {
-                            let res = entry.result.as_ref()?;
-                            let confirmed_num =
-                                res.pointer("/task/number").and_then(Value::as_i64)?;
-                            if confirmed_num == target_num {
-                                res.pointer("/task/id")
-                                    .and_then(Value::as_str)
-                                    .and_then(|id| id.parse().ok())
-                            } else {
-                                None
-                            }
-                        })
-                    });
-                let Some(target_id) = target_id else {
-                    return Ok(Err(ReadContentError::TaskNotFound));
-                };
-
                 let needs_tree = overlay.iter().any(|entry| {
-                    entry.mutation.mutation_type == MOVE_TASK_MUTATION
-                        || entry.mutation.payload.get("parentTaskId").is_some()
-                        || entry.mutation.mutation_type == CREATE_TASK_MUTATION
-                        || entry.mutation.mutation_type == "tasks.manualOrder"
-                        || entry.mutation.mutation_type == "tasks.boardMove"
+                    entry.mutation.payload.get("parentTaskId").is_some()
+                        || matches!(
+                            entry.mutation.mutation_type.as_str(),
+                            MOVE_TASK_MUTATION
+                                | CREATE_TASK_MUTATION
+                                | CREATE_MANY_TASKS_MUTATION
+                                | CHANGE_TASK_RELATIONS_MUTATION
+                                | "tasks.manualOrder"
+                                | "tasks.boardMove"
+                                | DELIVER_TASK_MUTATION
+                        )
                 });
                 let tree: Option<HashMap<TaskId, TaskRow>> = if needs_tree {
                     let all_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
@@ -269,6 +278,21 @@ impl WorkspaceReplicaStore {
                     Some(projected.into_iter().map(|t| (t.id.clone(), t)).collect())
                 } else {
                     None
+                };
+                let target_id = base
+                    .as_ref()
+                    .map(|task| task.id.clone())
+                    .or_else(|| task_id.clone())
+                    .or_else(|| {
+                        // Created here a moment ago: it has its number, and the replica not its row.
+                        let created = tree.as_ref()?.values();
+                        let mut created = created.filter(|task| task.number.is_some());
+                        created
+                            .find(|task| task.number == number)
+                            .map(|task| task.id.clone())
+                    });
+                let Some(target_id) = target_id else {
+                    return Ok(Err(ReadContentError::TaskNotFound));
                 };
 
                 let project_one = |id: &TaskId, current: Option<TaskRow>| -> Option<TaskRow> {
@@ -300,7 +324,7 @@ impl WorkspaceReplicaStore {
                     return Ok(Err(ReadContentError::TaskNotFound));
                 }
 
-                let project_id = effective_task_project_id(&task, |parent_id| {
+                let find_task = |id: &TaskId| {
                     let raw: Option<String> = conn
                         .query_row(
                             "SELECT data FROM replica_entities
@@ -309,16 +333,17 @@ impl WorkspaceReplicaStore {
                                 scope_id,
                                 workspace.id.as_str(),
                                 TASKS_COLLECTION,
-                                parent_id.as_str()
+                                id.as_str()
                             ],
                             |r| r.get(0),
                         )
                         .optional()
                         .ok()
                         .flatten();
-                    let parent = raw.and_then(|r| parse_replica_task(&workspace, &r).ok());
-                    project_one(parent_id, parent)
-                });
+                    let stored = raw.and_then(|raw| parse_replica_task(&workspace, &raw).ok());
+                    project_one(id, stored)
+                };
+                let project_id = effective_task_project_id(&task, find_task);
                 task.project_id.clone_from(&project_id);
 
                 let project = match project_id {
@@ -343,8 +368,23 @@ impl WorkspaceReplicaStore {
                     &account_id,
                 );
                 let status = resolve_task_status(&task.status_id, &statuses).cloned();
+                let relations = optimistic_relations(
+                    read_task_relations(conn, &scope_id, &workspace_id)?,
+                    &overlay,
+                    &account_id,
+                );
+                let relations = related_tasks(&task, &statuses, &relations, find_task);
+
+                let deliveries = optimistic_deliveries(
+                    read_task_deliveries(conn, &scope_id, &workspace_id, &task.id)?,
+                    &overlay,
+                    &task.id,
+                    &account_id,
+                );
 
                 Ok(Ok(TaskViewSnapshot {
+                    relations,
+                    deliveries,
                     workspace,
                     task,
                     status,
@@ -356,4 +396,42 @@ impl WorkspaceReplicaStore {
             })
             .await
     }
+}
+
+/// The relations of `task`, with only the Tasks that they and the rule about blockers need.
+fn related_tasks(
+    task: &TaskRow,
+    statuses: &[TaskStatusRow],
+    relations: &[TaskRelationRow],
+    find: impl Fn(&TaskId) -> Option<TaskRow>,
+) -> Vec<TaskRelationEntry> {
+    let mut pending: Vec<TaskId> = relations
+        .iter()
+        .map(|row| &row.relation)
+        .filter(|it| it.task_id == task.id || it.related_task_id == task.id)
+        .flat_map(|it| [it.task_id.clone(), it.related_task_id.clone()])
+        .collect();
+    if pending.is_empty() {
+        return Vec::new();
+    }
+    let mut needed: HashMap<TaskId, TaskRow> = HashMap::from([(task.id.clone(), task.clone())]);
+    pending.extend(task.parent_task_id.clone());
+    // Which top-level Task they are under decides when a delivered blocker lets go.
+    while let Some(id) = pending.pop() {
+        if needed.contains_key(&id) {
+            continue;
+        }
+        if let Some(found) = find(&id) {
+            pending.extend(found.parent_task_id.clone());
+            needed.insert(id, found);
+        }
+    }
+    let defaults;
+    let statuses = if statuses.is_empty() {
+        defaults = default_task_statuses();
+        &defaults
+    } else {
+        statuses
+    };
+    TaskGraph::new(needed.values(), statuses, relations).entries(&task.id)
 }

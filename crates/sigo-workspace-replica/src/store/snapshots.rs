@@ -358,10 +358,11 @@ impl WorkspaceReplicaStore {
                 if let Some(expected_seq) = seq {
                     // An incomplete replica cannot be confirmed: it still needs a snapshot.
                     let current = read_whole_checkpoint(&tx, &scope_id, &workspace_id)?;
-                    if current != Some(expected_seq) {
+                    let Some(current) = current.filter(|current| *current >= expected_seq) else {
                         return Ok(SyncResult::Gap);
-                    }
-                    write_task_checkpoint(&tx, &scope_id, &workspace_id, expected_seq, now_ms)?;
+                    };
+                    // The live stream may have brought more while this answer was on its way.
+                    write_task_checkpoint(&tx, &scope_id, &workspace_id, current, now_ms)?;
                 }
                 update_workspace_metadata(&tx, &scope_id, &workspace, &metadata)?;
                 tx.commit()?;

@@ -71,6 +71,11 @@ impl TaskDescription {
         &self.0
     }
 
+    /// [`Self::checklist`] on its own.
+    pub fn items(&self) -> Vec<String> {
+        self.checklist().into_iter().map(str::to_owned).collect()
+    }
+
     /// The items of the **Acceptance checklist**, in order. A tick says nothing: an item has no
     /// status of its own.
     pub fn checklist(&self) -> Vec<&str> {

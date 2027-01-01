@@ -11,6 +11,8 @@ pub struct ReplicaError {
     pub message: String,
     /// Contract version the Service requires, set with `sync_contract_mismatch` when known.
     pub required_version: Option<u32>,
+    /// What to do, where the caller cannot know it.
+    pub next: Option<&'static str>,
 }
 
 /// The Service refused this build's Workspace sync contract version (ADR-0090). Syncing stays
@@ -42,6 +44,7 @@ impl ReplicaError {
             code,
             message: message.into(),
             required_version: None,
+            next: None,
         }
     }
 
@@ -77,6 +80,21 @@ impl ReplicaError {
         )
     }
 
+    /// For a command that decides from the rows. Reading stays possible (ADR-0132).
+    pub fn not_confirmed() -> Self {
+        Self {
+            next: Some(
+                "Check the connection to the Service, then run the same command again. sigo task list \
+                 shows what this computer knew last.",
+            ),
+            ..Self::new(
+                ErrorKind::Unavailable,
+                codes::SYNC_PENDING,
+                "The Service did not answer, so the Tasks on this computer may be out of date.",
+            )
+        }
+    }
+
     pub fn unreadable_sync_data() -> Self {
         Self::new(
             ErrorKind::Internal,
@@ -97,8 +115,12 @@ impl ReplicaError {
 impl IntoDomainError for ReplicaError {
     fn into_domain_error(self) -> DomainError {
         let error = DomainError::new(self.kind, self.code, self.message);
-        match self.required_version {
+        let error = match self.required_version {
             Some(version) => error.with_detail(DETAIL_REQUIRED_VERSION, version.to_string()),
+            None => error,
+        };
+        match self.next {
+            Some(next) => error.with_detail("next", next),
             None => error,
         }
     }

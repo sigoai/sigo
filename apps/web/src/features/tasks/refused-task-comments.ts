@@ -9,6 +9,7 @@ import {
 } from "@sigo/comments/contract";
 import { deletedDocumentConflictDataSchema } from "@sigo/documents/contract";
 import { parseDeletedTaskConflict, tasksCollectionDescriptor } from "@sigo/tasks/client";
+import { DECIDE_TASK_DELIVERY_MUTATION } from "@sigo/tasks/contract";
 import {
   isOutdatedWorkspaceChange,
   type WorkspaceMutationRejection,
@@ -30,10 +31,11 @@ import type { TaskToastNotice } from "./workspace-tasks-sync-helpers.ts";
 // A comment that is refused for good gives its text back to the field it came from (decision 0215, ADR-0112). The outbox
 // keeps the change until its text is in the draft, so a crash between the two loses nothing.
 
-/** Changes that carry text from a comment field. The outbox does not drop them when they are refused. */
+/** Changes that can carry text from a field. The outbox does not drop them when they are refused. */
 export const TASK_COMMENT_TEXT_MUTATIONS: ReadonlySet<string> = new Set([
   POST_COMMENT_MUTATION,
   EDIT_COMMENT_MUTATION,
+  DECIDE_TASK_DELIVERY_MUTATION,
 ]);
 
 // Loose, because an older or newer version of Sigo may have written it.
@@ -51,12 +53,18 @@ const postedSchema = z.union([
   z.object({ threadId: z.string().min(1), body: z.string().min(1) }),
 ]);
 const editedSchema = z.object({ id: z.string().min(1), body: z.string().min(1) });
+/** `Request changes`. `Accept` has no text. */
+const changesSchema = z.object({ taskId: z.string().min(1), feedback: z.string().min(1) });
 
 /** What was written, and the field it came from. */
 function writtenIn({ type, payload }: WorkspaceMutationRejection) {
   if (type === EDIT_COMMENT_MUTATION) {
     const edited = editedSchema.safeParse(payload).data;
     return edited && { target: `comment:${edited.id}` as const, text: edited.body };
+  }
+  if (type === DECIDE_TASK_DELIVERY_MUTATION) {
+    const asked = changesSchema.safeParse(payload).data;
+    return asked && { target: `review:${asked.taskId}` as const, text: asked.feedback };
   }
   if (type !== POST_COMMENT_MUTATION) return undefined;
   const posted = postedSchema.safeParse(payload).data;
@@ -81,8 +89,16 @@ function deletedDocument(rejection: WorkspaceMutationRejection) {
   return deletedDocumentConflictDataSchema.safeParse(rejection.data).data;
 }
 
+function reviewProblemOf(rejection: WorkspaceMutationRejection): string {
+  if (isOutdatedWorkspaceChange(rejection))
+    return "Not sent. It was written before Sigo was updated.";
+  // The Service says what came in between, or who decides now.
+  return `Not sent. ${rejection.reason || "Sigo could not save it."}`;
+}
+
 function problemOf(rejection: WorkspaceMutationRejection, target: TaskCommentDraftTarget): string {
   const { kind } = readDraftTarget(target);
+  if (kind === "review") return reviewProblemOf(rejection);
   const isEdit = kind === "comment";
   const why = () => {
     if (isOutdatedWorkspaceChange(rejection)) return "It was written before Sigo was updated.";
@@ -125,8 +141,8 @@ export function refusedTaskComment(
   const document = deletedDocument(rejection);
   const subject: CommentSubject | null =
     written.subject ??
-    (kind === "task"
-      ? { kind, id }
+    (kind === "task" || kind === "review"
+      ? { kind: "task", id }
       : document
         ? { kind: "document", id: document.documentId }
         : deletedTask
@@ -171,7 +187,12 @@ export async function giveBackRefusedComments(
       const comment = await resolveRefusedComment(session, rejection);
       // Signing out or leaving has just removed the drafts from this device.
       if (isOver()) break;
-      if (!comment) continue;
+      if (!comment) {
+        // A refused `Accept` has no text to keep, and was told when it was refused.
+        if (rejection.type === DECIDE_TASK_DELIVERY_MUTATION)
+          await session.discardArchivedMutation?.(rejection.mutationId);
+        continue;
+      }
       told.push(rejection);
       if (!comment.subject) continue;
       const kept = drafts.giveBack({ ...comment, taskId: comment.subject.id });
@@ -189,8 +210,13 @@ function noticeOf(
   copy: () => void,
 ): Omit<TaskToastNotice, "id"> {
   const aboutTaskId = comment.subject?.kind === "task" ? comment.subject.id : undefined;
-  const isEdit = readDraftTarget(comment.target).kind === "comment";
-  const message = isEdit ? "Your edit was not saved" : "Your comment was not posted";
+  const { kind } = readDraftTarget(comment.target);
+  const isEdit = kind === "comment";
+  const message = isEdit
+    ? "Your edit was not saved"
+    : kind === "review"
+      ? "Your request was not sent"
+      : "Your comment was not posted";
   const deleted = parseDeletedTaskConflict(rejection);
   const place = () => {
     if (deletedDocument(rejection)) return "The Document was deleted.";
@@ -223,7 +249,7 @@ function noticeOf(
   return {
     kind: "rejected",
     message,
-    detail: `Open ${task?.identifier ?? "the Task"} to ${isEdit ? "save" : "post"} it again. Your text is still there.`,
+    detail: `Open ${task?.identifier ?? "the Task"} to ${isEdit ? "save" : kind === "review" ? "send" : "post"} it again. Your text is still there.`,
     aboutTaskId,
     undoable: false,
   };

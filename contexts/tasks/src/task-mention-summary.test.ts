@@ -650,3 +650,43 @@ it("keeps the same delivery identity when one Task is read during a bundle retry
     through: w.alerts[0]?.through,
   });
 });
+
+it("a result rings once for its reviewer and stays until they decide", async () => {
+  const at = await openWorkspace();
+  const deliver = async (workId: string) => {
+    await at.kernel.executeMutation({
+      accountId: "ada",
+      mutationId: workId,
+      type: "tasks.startWork",
+      payload: { taskId: "task", environmentId: "mac", agentName: "Codex", startedAt: 1 },
+    });
+    await at.send("ada", "tasks.deliver", {
+      taskId: "task",
+      environmentId: "mac",
+      workId,
+      summary: "Done",
+      findings: [],
+      checks: [],
+      pullRequest: null,
+      files: [],
+      source: { kind: "not_recorded" },
+    });
+  };
+  await deliver("one");
+  await at.ring(10_000);
+  expect(at.alerts).toMatchObject([
+    { accountId: "ada", state: "blocked", reason: "review", title: "Codex delivered PAY-1" },
+  ]);
+  expect(at.published.get("ada")).toMatchObject({ reason: "review", via: "Codex" });
+  const decide = (revision: number, decision: object) =>
+    at.send("ada", "tasks.decideDelivery", { taskId: "task", revision, ...decision });
+  await decide(1, { decision: "changes_requested", feedback: "Again" });
+  await at.ring(10_000);
+  expect(at.alerts.at(-1)).toMatchObject({ state: "handled", reason: "review" });
+  expect(at.published.get("ada")).toBeNull();
+  // The next revision is another thing to decide.
+  await deliver("two");
+  await at.ring(10_000);
+  expect(at.alerts.at(-1)).toMatchObject({ state: "blocked", reason: "review" });
+  expect(at.alerts).toHaveLength(3);
+});

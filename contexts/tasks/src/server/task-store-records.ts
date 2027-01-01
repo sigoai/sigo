@@ -25,6 +25,7 @@ import {
   type TaskWork,
   type TaskWorkOutcome,
 } from "../contract.ts";
+import { askForReview } from "./task-delivery-records.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
@@ -85,6 +86,7 @@ export function recordWorkEnd(
   taskId: string,
   work: TaskWork,
   outcome: TaskWorkOutcome,
+  revision?: number,
 ): void {
   recordTaskEvent(ctx, {
     taskId,
@@ -93,7 +95,7 @@ export function recordWorkEnd(
     actorName: ctx.actorName ?? null,
     fromValue: work.id,
     toValue: outcome,
-    payload: { work, outcome },
+    payload: { work, outcome, ...(revision !== undefined && { revision }) },
     note: null,
     createdAt: ctx.now,
   });
@@ -356,11 +358,9 @@ export function clearAssignments(
       note,
       createdAt: txCtx.now,
     });
-    const updatedTask = toTaskRow(
-      { ...row, assignee: null, work_json: null, updated_at: txCtx.now },
-      txCtx.workspaceKey,
-      projectForTask(txCtx.tx, row),
-    );
+    const released = { ...row, assignee: null, work_json: null, updated_at: txCtx.now };
+    askForReview(txCtx, released);
+    const updatedTask = toTaskRow(released, txCtx.workspaceKey, projectForTask(txCtx.tx, row));
     emitTask(txCtx, updatedTask);
   }
 }

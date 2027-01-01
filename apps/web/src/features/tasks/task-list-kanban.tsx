@@ -1,4 +1,5 @@
-import { ProjectTaskKanban, type ProjectTaskKanbanProps } from "./project-task-kanban.tsx";
+import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
+import { ProjectTaskKanban } from "./project-task-kanban.tsx";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
 export function TaskListKanban({

@@ -4,7 +4,7 @@ use crate::types::WorkspaceScopeKey;
 use sigo_types::id::WorkspaceId;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -16,9 +16,21 @@ use crate::manager::{
     ActiveScope, CatalogRefreshOutcome, LiveSession, LiveStreamEntry, OutboxEntryState, ScopeGuard,
     WorkspaceReplicaManager,
 };
+use crate::report_files::ReportFiles;
 use crate::sender::run_workspace_outbox;
 use crate::store::WorkspaceReplicaStore;
-use crate::sync::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
+use crate::sync::{
+    PullOutcome, ReplicaCredential, StreamProgress, pull_workspace_replica, sync_workspace_replica,
+};
+
+/// When a request asks the Service before it reads the replica.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AskService {
+    /// The live stream keeps the replica up to date while it is connected.
+    UnlessLive,
+    /// The caller decides from the rows. A stream whose connection died can look connected.
+    Always,
+}
 
 impl WorkspaceReplicaManager {
     pub(crate) async fn ensure_live(
@@ -146,7 +158,7 @@ impl WorkspaceReplicaManager {
             return;
         }
         let key = credential.scope.scope_key();
-        let (stream_cancel_rx, caught_up, received, roster_revision) = {
+        let (stream_cancel_rx, progress, roster_revision) = {
             let mut guard = self.inner.state.lock_unpoisoned();
             let Some(scope) = guard.scopes.get_mut(&key) else {
                 return;
@@ -159,18 +171,16 @@ impl WorkspaceReplicaManager {
             }
             let tx = live.cancel_tx.child_token();
             let rx = tx.clone();
-            let caught_up = Arc::new(AtomicBool::new(false));
-            let received = Arc::new(AtomicU64::new(0));
+            let progress = Arc::new(StreamProgress::default());
             let roster_rev = Arc::clone(&live.roster_revision);
             live.streams.insert(
                 workspace_id.to_owned(),
                 LiveStreamEntry {
                     cancel_tx: tx,
-                    caught_up: Arc::clone(&caught_up),
-                    received: Arc::clone(&received),
+                    progress: Arc::clone(&progress),
                 },
             );
-            (rx, caught_up, received, roster_rev)
+            (rx, progress, roster_rev)
         };
 
         let mgr = self.clone();
@@ -182,7 +192,6 @@ impl WorkspaceReplicaManager {
         let tasks = self.inner.tasks.clone();
         tasks.spawn(async move {
             let roster_ref = Arc::clone(&roster_revision);
-            let caught_ref = Arc::clone(&caught_up);
             let mgr_revoked = mgr.clone();
             let store_revoked = store_clone.clone();
             let cred_revoked = cred_clone.clone();
@@ -195,12 +204,9 @@ impl WorkspaceReplicaManager {
                 cred_clone.clone(),
                 ws_id.clone(),
                 stream_cancel_rx,
-                &received,
+                &progress,
                 move || {
                     roster_ref.fetch_add(1, Ordering::Relaxed);
-                },
-                move || {
-                    caught_ref.store(true, Ordering::Release);
                 },
                 async move || {
                     roster_revoked.fetch_add(1, Ordering::Relaxed);
@@ -230,7 +236,7 @@ impl WorkspaceReplicaManager {
                 && live
                     .streams
                     .get(&ws_id)
-                    .is_some_and(|e| Arc::ptr_eq(&e.caught_up, &caught_up))
+                    .is_some_and(|e| Arc::ptr_eq(&e.progress, &progress))
             {
                 live.streams.remove(&ws_id);
             }
@@ -312,6 +318,7 @@ impl WorkspaceReplicaManager {
                     cred_clone.clone(),
                     cancel_rx.clone(),
                     Arc::clone(&wake),
+                    ReportFiles::new(&mgr.inner.state_dir),
                     async move || {
                         !mgr_can.inner.shutdown.is_cancelled()
                             && mgr_can.link_matches(&scope_can).await
@@ -485,12 +492,15 @@ impl WorkspaceReplicaManager {
         Ok((store, credential, guard))
     }
 
+    /// Reads the list of Workspaces once for a session, and says whether the Service gave it for this
+    /// request (`CacheInfo::current`).
     pub(crate) async fn ensure_catalog_fresh(
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
         scope_key: &WorkspaceScopeKey,
-    ) -> Result<(), ReplicaError> {
+    ) -> Result<bool, ReplicaError> {
+        let mut current = false;
         let already_synced = {
             let guard = self.inner.state.lock_unpoisoned();
             guard
@@ -503,6 +513,7 @@ impl WorkspaceReplicaManager {
             match self.refresh_catalog_once(store, credential).await {
                 CatalogRefreshOutcome::Unauthorized => return Err(ReplicaError::sign_in_required()),
                 CatalogRefreshOutcome::Synced => {
+                    current = true;
                     if self.ensure_live(store, credential).await {
                         let mut guard = self.inner.state.lock_unpoisoned();
                         if let Some(live) = guard
@@ -525,26 +536,29 @@ impl WorkspaceReplicaManager {
         {
             return Err(ReplicaError::sign_in_required());
         }
-        Ok(())
+        Ok(current)
     }
 
+    /// Brings the replica up to date, and says whether the Service confirmed it for this request
+    /// (`CacheInfo::current`). Without an answer the replica is read as it is.
     pub(crate) async fn ensure_workspace_fresh(
         &self,
         store: &WorkspaceReplicaStore,
         credential: &ReplicaCredential,
         scope_key: &WorkspaceScopeKey,
         workspace_id: &WorkspaceId,
-    ) -> Result<(), ReplicaError> {
-        let stream_caught_up = {
+        ask: AskService,
+    ) -> Result<bool, ReplicaError> {
+        let mut current = ask == AskService::UnlessLive && {
             let guard = self.inner.state.lock_unpoisoned();
             guard
                 .scopes
                 .get(scope_key)
                 .and_then(|s| s.live.as_ref())
                 .and_then(|l| l.streams.get(workspace_id))
-                .is_some_and(|e| e.caught_up.load(Ordering::Acquire))
+                .is_some_and(|stream| stream.progress.is_caught_up())
         };
-        if !stream_caught_up {
+        if !current {
             let gen_before = self.generation_of(scope_key);
             let mut pulled = pull_workspace_replica(
                 store,
@@ -591,6 +605,7 @@ impl WorkspaceReplicaManager {
                     return Err(mismatch.into());
                 }
                 PullOutcome::Synced { .. } => {
+                    current = true;
                     self.set_contract_mismatch(&credential.scope.service, None);
                     self.ensure_workspace_stream(store, credential, workspace_id)
                         .await;
@@ -613,7 +628,7 @@ impl WorkspaceReplicaManager {
         {
             return Err(ReplicaError::sign_in_required());
         }
-        Ok(())
+        Ok(current)
     }
 
     /// Waits for the collections that a first view does without. A Task shown without its comments

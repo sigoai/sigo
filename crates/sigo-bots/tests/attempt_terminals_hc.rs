@@ -212,6 +212,7 @@ impl Foreman {
             token: token.to_owned(),
             outcome: outcome.into(),
             summary: summary.to_owned(),
+            details: None,
         };
         let reported = self
             .tasks

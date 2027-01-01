@@ -80,9 +80,7 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
     await expect(activity).toContainText("Claude Code could not finish on Leen's MacBook");
     await expect(page.getByRole("complementary", { name: "Properties" })).not.toContainText(name);
     await end(await start(), "lost");
-    await expect(activity).toContainText(
-      "Claude Code ended on Leen's MacBook when its terminal was closed",
-    );
+    await expect(activity).toContainText("Claude Code ended on Leen's MacBook without a report");
     await end(await start(), "completed");
     await expect(activity).toContainText("Claude Code finished on Leen's MacBook");
     const properties = page.getByRole("complementary", { name: "Properties" });
@@ -95,12 +93,43 @@ test("See who started work and confirm before ending it", async ({ browser }) =>
       await picker.getByRole("option", { name: action, exact: true }).click();
       await expect(confirm).toHaveAccessibleName(title);
       await expect(confirm).toContainText(
-        `This ends the work of ${name}. Its terminal and files stay there.`,
+        `This ends the work of ${name}. Sigo does not stop the agent, and its files stay there.`,
       );
       await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
       await captureProjectDesign(confirm, "web", "AssigneePicker", { state });
       await captureProjectDesign(page, "web", "DeskTaskDetail", { state }, ["wide", "narrow"]);
     };
+    await start();
+    await expect(properties).toContainText(name);
+    // Only the person whose work it is can end it, and it stays their Task.
+    const agent = page.getByRole("button", { name: `Agent: ${name}` });
+    await expect(guestProperties).toContainText(name);
+    await expect(guest.getByRole("button", { name: `Agent: ${name}` })).toHaveCount(0);
+    const askToEnd = async () => {
+      await agent.click();
+      await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "agent-menu" });
+      await page.getByRole("menuitem", { name: "End work…" }).click();
+      await expect(confirm).toHaveAccessibleName("End the work on PAY-1?");
+      await expect(confirm).toContainText(
+        `${name} can no longer report on it. Sigo does not stop the agent, and its files stay there.`,
+      );
+      await expect(confirm.getByRole("button", { name: "Cancel" })).toBeFocused();
+    };
+    await askToEnd();
+    await captureProjectDesign(confirm, "web", "AssigneePicker", { state: "confirm-end" });
+    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "confirm-end" }, [
+      "wide",
+      "narrow",
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(properties).toContainText(name);
+    await askToEnd();
+    await confirm.getByRole("button", { name: "End work" }).click();
+    await expect(properties).not.toContainText(name);
+    await expect(guestProperties).not.toContainText(name);
+    await expect(assignee).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Undo/ })).toHaveCount(0);
+    await expect(activity).toContainText("Claude Code was ended on Leen's MacBook by Leen");
     await start();
     await expect(properties).toContainText(name);
     await ask("Unassign", "confirm-unassign", "Unassign PAY-1?");

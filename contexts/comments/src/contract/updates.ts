@@ -26,6 +26,9 @@ const actor: NewsActor = {
   via: z.string().nullable(),
 };
 
+/** What can wait for a person. Reading settles the first two, and only a decision settles a review. */
+const UPDATE_WAITING_REASONS = ["mention", "assignment", "review"] as const;
+
 /** The latest waiting item, or the latest news when nothing waits. */
 const updateNewsSchema: z.ZodDiscriminatedUnion<
   [
@@ -34,6 +37,7 @@ const updateNewsSchema: z.ZodDiscriminatedUnion<
     >,
     z.ZodObject<NewsActor & { kind: z.ZodLiteral<"status"> }>,
     z.ZodObject<NewsActor & { kind: z.ZodLiteral<"owner"> }>,
+    z.ZodObject<NewsActor & { kind: z.ZodLiteral<"review"> }>,
   ],
   "kind"
 > = z.discriminatedUnion("kind", [
@@ -47,6 +51,8 @@ const updateNewsSchema: z.ZodDiscriminatedUnion<
   z.object({ kind: z.literal("status"), ...actor }),
   /** The Task was given to the person. */
   z.object({ kind: z.literal("owner"), ...actor }),
+  /** A result waits for the decision of the person. `via` is the agent that delivered it. */
+  z.object({ kind: z.literal("review"), ...actor }),
 ]);
 export type UpdateNews = z.infer<typeof updateNewsSchema>;
 
@@ -55,7 +61,7 @@ export const subjectUpdateSchema: z.ZodObject<{
   subject: typeof commentSubjectSchema;
   waiting: z.ZodNullable<
     z.ZodObject<{
-      reason: z.ZodEnum<{ mention: "mention"; assignment: "assignment" }>;
+      reason: z.ZodEnum<{ mention: "mention"; assignment: "assignment"; review: "review" }>;
       since: z.ZodNumber;
     }>
   >;
@@ -70,7 +76,7 @@ export const subjectUpdateSchema: z.ZodObject<{
     /** What waits for this person and when it first started waiting. */
     waiting: z
       .object({
-        reason: z.enum(["mention", "assignment"]),
+        reason: z.enum(UPDATE_WAITING_REASONS),
         since: z.number().int().nonnegative(),
       })
       .nullable(),
@@ -96,7 +102,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 function isUpdateNews(raw: unknown): boolean {
   if (!isRecord(raw) || !isId(raw["actorId"], 128)) return false;
   if (!isNullableText(raw["actorName"]) || !isNullableText(raw["via"])) return false;
-  if (raw["kind"] !== "comment") return raw["kind"] === "status" || raw["kind"] === "owner";
+  if (raw["kind"] !== "comment")
+    return raw["kind"] === "status" || raw["kind"] === "owner" || raw["kind"] === "review";
   return isId(raw["commentId"]) && typeof raw["excerpt"] === "string";
 }
 
@@ -104,7 +111,7 @@ function isWaiting(raw: unknown): boolean {
   return (
     raw === null ||
     (isRecord(raw) &&
-      (raw["reason"] === "mention" || raw["reason"] === "assignment") &&
+      UPDATE_WAITING_REASONS.some((reason) => reason === raw["reason"]) &&
       isCount(raw["since"]))
   );
 }

@@ -8,7 +8,10 @@ import { emitUpdatesOf } from "./updates.ts";
 /** As long as `Undo` can bring them back. */
 const READ_ITEMS_KEPT_MS = 24 * 60 * 60 * 1000;
 
-/** A person has seen what was new on these subjects, up to `through`. What came after stays unread. */
+/**
+ * A person has seen what was new on these subjects, up to `through`. What came after stays unread, and
+ * so does a review: seeing a result is not deciding about it (ADR-0125).
+ */
 export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknown): null {
   const { subjects, through, deviceId, commentIds, heading } = parse(
     markUpdatesReadInputSchema,
@@ -27,7 +30,7 @@ export function handleMarkUpdatesRead(ctx: WorkspaceMutationContext, raw: unknow
       : "";
   const read = ctx.tx.all(
     `UPDATE comment_update_items SET read_by = ?, read_at = ?
-     WHERE account_id = ? AND read_by IS NULL AND seq <= ?
+     WHERE account_id = ? AND read_by IS NULL AND seq <= ? AND kind <> 'review'
        AND subject_key IN (SELECT value FROM json_each(?))
      ${filter}
      RETURNING subject_key, is_mention, kind`,

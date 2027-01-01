@@ -4,6 +4,8 @@ status: proposed
 
 # A Workspace Task Is Worked on a Computer: a Shared Record and Private Work
 
+> Amended 2026-12-31 by [ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md) (accepted): under one top-level Task a delivered blocker is enough, an agent can take a Task outside of a Sigo terminal, and `Blocked by`, then delivery and review for a person's own agent, are built before Bots as Assignees. What this ADR says about Bots is still not reviewed.
+
 Date: 2026-12-28. Decided by the agent on delegation from the owner, within the direction and under the brief recorded in [ADR-0114](./0114-attempts-are-their-own-context.md); the owner has not reviewed it yet. Builds on [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md), [ADR-0059](./0059-local-first-workspace-sync.md) and [ADR-0090](./0090-versioned-workspace-sync-contract.md). Amends [ADR-0033](./0033-personal-accounts-and-boards.md) (one Assignee in the contract; which Bots a Task can be assigned to, for now), [ADR-0063](./0063-sigo-cli.md) (Task commands) and [ADR-0112](./0112-task-comments-threads-and-per-person-updates.md) (which change raises the sync contract).
 
 A Workspace Task and the work on it have never met in code. The Task can be given to a member and never to a Bot, and has no Execution state, no relations and no Delivery revisions, and the Task events are a closed list without any of them. Attempts, results and reviews exist for Local Tasks only, on the computer. The `sigo` CLI cannot write a description, labels, a Project or a parent, and has no way for an agent to take a Task. Mobile has no Workspace client at all.
@@ -37,7 +39,7 @@ A Workspace Task and the work on it have never met in code. The Task can be give
 
 ### The Execution state is published by the computer that works
 
-- **One computer works a Task at a time.** Starting is a write the Service accepts only when no other Environment holds unfinished work on that Task. It checks that the Environment is linked to the acting Account, and that this Account is the person behind the Assignee. A start made offline that is refused later ends its Attempt as canceled and says which computer has the Task.
+- **One computer works a Task at a time.** Starting is a write the Service accepts only when no other Environment holds unfinished work on that Task. It checks that the Environment is linked to the acting Account, and that this Account is the person behind the Assignee. A start needs a connection ([ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md)). When the connection is lost right after it and another computer is faster, the Attempt ends as canceled and says which computer has the Task.
 - **The computer writes each change** through the replica's outbox: `Queued`, `Waiting on blockers`, `Running`, `Waiting on <person>`, `Waiting for agent limit`, `Failed`, `Finished`. It writes changes of state only, never a heartbeat.
 - **`Waiting for computer` is derived, never written.** A computer cannot report that it is gone. The Service knows from the Relay whether the computer of a Workspace is linked right now, and keeps that on the Bot's row and on the Execution state. A Task whose computer is offline reads `Waiting for computer`, whatever was reported last.
 - **Task status moves with it,** through the status roles that exist: the first start, a presented revision and `Request changes` each move the Task as Design Decision 0065 says. A failed Attempt moves nothing.

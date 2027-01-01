@@ -279,3 +279,37 @@ export function runNamespaceMigrations(
   const durationMs = Math.max(0, now() - startedAt);
   return { applied, durationMs };
 }
+
+function migrationKey({ namespace, version, name }: AppliedMigration): string {
+  return `${namespace}/${version}/${name}`;
+}
+
+/**
+ * The migration sets as they were when only `applied` had run, so that an older database can be built
+ * again and then brought forward. Throws when `applied` holds a migration that the sets do not have, or
+ * leaves out one that comes before another it holds.
+ */
+export function migrationSetsAt(
+  sets: readonly NamespaceMigrationSet[],
+  applied: readonly AppliedMigration[],
+): NamespaceMigrationSet[] {
+  const earlier = sets.map((set) => {
+    const versions = applied.filter((row) => row.namespace === set.namespace).length;
+    return { ...set, migrations: set.migrations.slice(0, versions) };
+  });
+  const known = new Set(
+    earlier.flatMap(({ namespace, migrations }) =>
+      migrations.map(({ version, name }) => migrationKey({ namespace, version, name })),
+    ),
+  );
+  const given = new Set(applied.map(migrationKey));
+  if (
+    given.size !== applied.length ||
+    given.size !== known.size ||
+    [...given].some((it) => !known.has(it))
+  )
+    throw new SqliteMigrationError(
+      "The applied migrations are not an earlier state of these sets.",
+    );
+  return earlier;
+}

@@ -222,7 +222,7 @@ pub(super) fn accepted_result(
     else {
         return Ok(None);
     };
-    let AttemptTerminal::Bot(terminal) = &attempt.terminal else {
+    let Some(AttemptTerminal::Bot(terminal)) = attempt.terminal() else {
         return Ok(None);
     };
     let Some(directory) = Attempts::launch_directory(conn, terminal.label())? else {

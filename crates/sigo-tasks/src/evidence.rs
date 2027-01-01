@@ -169,4 +169,6 @@ pub struct Evidence {
     /// What the result says about what the owner asked, in the words of the Bot that checked it. Empty
     /// until it was presented.
     pub conclusion: String,
+    /// All that the Workspace gets of it. `None` on a Local Task, whose result stays here.
+    pub published: Option<sigo_types::delivery::Report>,
 }

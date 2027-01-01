@@ -1,17 +1,29 @@
 use super::types::{
     AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
-    AttemptOrigin, AttemptStatus, AttemptTerminal, OwnerDecision, RequestId, RequestStatus,
-    ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
+    AttemptOrigin, AttemptPlace, AttemptStatus, AttemptTerminal, OwnerDecision, RequestId,
+    RequestStatus, ReviewStatus, TaskDisplay, TaskOutcome, TaskWork, TerminalHold,
 };
 
 impl Attempt {
+    /// The terminal its agent works in. `None` for an agent outside of one.
+    pub const fn terminal(&self) -> Option<&AttemptTerminal> {
+        match &self.place {
+            AttemptPlace::Terminal(terminal) => Some(terminal),
+            AttemptPlace::Outside { .. } => None,
+        }
+    }
+
+    pub const fn is_outside(&self) -> bool {
+        self.terminal().is_none()
+    }
+
     pub const fn is_unfinished(&self) -> bool {
         !matches!(self.status, AttemptStatus::Ended(_))
     }
 
     /// Whether it goes on in the Bot terminal of an earlier Attempt, whose agent is still there.
     pub fn goes_on(&self) -> bool {
-        matches!(&self.terminal, AttemptTerminal::Bot(at) if *at.label() != self.id)
+        matches!(self.terminal(), Some(AttemptTerminal::Bot(at)) if *at.label() != self.id)
     }
 
     /// Whether an agent is at it, also one that waits for its limit.
@@ -109,7 +121,7 @@ impl TaskWork {
                 AttemptStatus::Ended(AttemptEnd::GaveUp { .. } | AttemptEnd::Lost(_)) => true,
                 // The owner alone ends a loan, and that is no try of the Bot.
                 AttemptStatus::Ended(AttemptEnd::Canceled) => {
-                    matches!(attempt.terminal, AttemptTerminal::Bot(_))
+                    matches!(attempt.terminal(), Some(AttemptTerminal::Bot(_)))
                 }
                 AttemptStatus::Ended(AttemptEnd::Delivered(_))
                 | AttemptStatus::Queued

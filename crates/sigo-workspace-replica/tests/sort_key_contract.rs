@@ -19,6 +19,7 @@ fn sample_task(
         priority: TaskPriority::None,
         assignee: None,
         work: None,
+        delivery: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),

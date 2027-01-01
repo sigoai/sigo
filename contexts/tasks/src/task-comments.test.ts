@@ -168,7 +168,13 @@ it("sends the Tasks first and names the comments as what may arrive later", asyn
   const collections = await f.snapshot();
   expect(
     collections.filter(({ deferred }) => deferred).map(({ collection }) => collection),
-  ).toEqual(["comment_threads", "comments", "comment_reactions", "comment_followers"]);
+  ).toEqual([
+    "task_deliveries",
+    "comment_threads",
+    "comments",
+    "comment_reactions",
+    "comment_followers",
+  ]);
   expect(collections.findIndex(({ collection }) => collection === "tasks")).toBeLessThan(
     collections.findIndex(({ deferred }) => deferred),
   );

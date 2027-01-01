@@ -257,6 +257,16 @@ const MIG_14_RECOVERY: Migration = Migration {
     ",
 };
 
+const MIG_15_DELIVERIES: Migration = Migration {
+    version: 15,
+    name: "index_task_deliveries",
+    sql: "
+        CREATE INDEX replica_deliveries_by_task
+          ON replica_entities(scope_id, workspace_id, json_extract(data, '$.taskId'))
+          WHERE collection = 'task_deliveries';
+    ",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -274,5 +284,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_12_REJECTED_STARTS,
         MIG_13_COMMENT_SUBJECTS,
         MIG_14_RECOVERY,
+        MIG_15_DELIVERIES,
     ],
 };

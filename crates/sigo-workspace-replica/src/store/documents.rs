@@ -2,7 +2,6 @@ use rusqlite::{OptionalExtension, params};
 use sigo_store::StoreError;
 use sigo_types::id::DocumentId;
 use sigo_types::id::WorkspaceId;
-use sigo_types::time::UnixMs;
 use std::collections::HashMap;
 
 use super::helpers::{read_task_checkpoint, read_workspace_tx};
@@ -38,10 +37,7 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 let queued = queued_documents(&overlay, workspace.role);
                 let mut documents: HashMap<DocumentId, WorkspaceDocumentListItem> = HashMap::new();
@@ -103,10 +99,7 @@ impl WorkspaceReplicaStore {
                 else {
                     return Ok(Err(ReadContentError::SyncPending));
                 };
-                let cache = CacheInfo {
-                    synced_at: UnixMs(synced_at),
-                    age_ms: (now_ms - synced_at).max(0),
-                };
+                let cache = CacheInfo::stored(synced_at, now_ms);
                 let raw: Option<String> = conn
                     .query_row(
                         "SELECT data FROM replica_entities

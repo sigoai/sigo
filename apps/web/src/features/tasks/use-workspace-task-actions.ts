@@ -1,7 +1,9 @@
 import {
+  changeTaskRelationsOptimistically,
   createTaskOptimistically,
   createTasksOptimistically,
   undoCreatedTasks,
+  undoTaskRelationChange,
   deleteTaskOptimistically,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
@@ -14,7 +16,12 @@ import {
   type CreateTasksOptimisticallyHandle,
   type UpdateTaskOptimisticallyInput,
 } from "@sigo/tasks/client";
-import type { MoveTaskPositionInput, ResolvedTask, TaskRow } from "@sigo/tasks/contract";
+import type {
+  MoveTaskPositionInput,
+  ResolvedTask,
+  TaskRelation,
+  TaskRow,
+} from "@sigo/tasks/contract";
 import { uuidv7 } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import type { RefObject } from "react";
@@ -229,6 +236,22 @@ export function useWorkspaceTaskActions({
     };
   }
 
+  function changeTaskRelations(
+    change: { readonly add?: readonly TaskRelation[]; readonly remove?: readonly TaskRelation[] },
+    message: string,
+  ): void {
+    if (!canMutate || !session) return;
+    const { mutationId, confirmed } = changeTaskRelationsOptimistically(session, {
+      ...change,
+      actorAccountId: currentAccountId ?? undefined,
+    });
+    const withdraw = recordWorkspaceUndo(mutationId, message, () => {
+      void undoTaskRelationChange(session, mutationId).confirmed.catch(() => undefined);
+    });
+    // The Service refused it and says why in its own notice, so there is nothing to undo.
+    void confirmed.catch(withdraw);
+  }
+
   function undoLast(): void {
     if (!canUndo || !session) return;
     const entry = undoStackRef.current.pop();
@@ -250,6 +273,7 @@ export function useWorkspaceTaskActions({
     resolveTaskIdentifier,
     showInfoToast,
     recordWorkspaceUndo,
+    changeTaskRelations,
     moveTask: (move: MoveTaskPositionInput) => {
       if (session && canMutate) moveWorkspaceTask(session, workspaceKey, move, recordWorkspaceUndo);
     },

@@ -9,6 +9,13 @@ export function formatTaskRef(task: TaskRow, workspaceKey: string): string {
   return task.title;
 }
 
+/** `PAY-41`, or `PAY-\u2026` until the Service has given the number. */
+export function formatTaskNumber(task: TaskRow, workspaceKey: string): string {
+  if (task.number === null) return `${workspaceKey}-\u2026`;
+  if (!workspaceKey && task.identifier) return task.identifier;
+  return `${workspaceKey}-${String(task.number)}`;
+}
+
 /** Track whether the Task detail container is narrower than the wide two-column layout. */
 export function useIsNarrowDetail(
   containerRef: React.RefObject<HTMLDivElement | null>,
