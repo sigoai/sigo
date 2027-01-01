@@ -90,6 +90,7 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await line.getByRole("button", { name: "Cancel" }).click();
       await expect(line).toContainText("Canceled");
       await line.getByRole("button", { name: "Undo" }).click();
+      await expect(line).toContainText("Waits until Nova has a model");
       await page.reload();
       await expect(said).toHaveText("Hello again");
       await expect(line).toContainText("Waits until Nova has a model");
