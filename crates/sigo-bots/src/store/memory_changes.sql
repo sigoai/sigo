@@ -61,3 +61,6 @@ SET payload_json = json_set(payload_json, '$.entries', json((
 )))
 WHERE kind = 'activity_summary' AND instr(payload_json, '"memory_receipt"') > 0
     AND json_valid(payload_json);
+
+-- The search finds no note in what the tool said when it wrote it, or a forgotten one comes back.
+DELETE FROM bot_tool_summaries WHERE tool_name = 'bot_update_memory';

@@ -564,6 +564,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 44,
+        name: "tool_summaries",
+        sql: include_str!("tool_summaries.sql"),
+    },
+    Migration {
+        version: 45,
         name: "memory_changes",
         sql: include_str!("memory_changes.sql"),
     },

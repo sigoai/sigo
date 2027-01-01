@@ -770,6 +770,11 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     params![taint_source, now, message.turn_id.as_str()],
                 )?;
             }
+            if let Some(result) = &tool_call.result {
+                let (turn, call, tool) =
+                    (&tool_call.turn_id, &tool_call.call_id, &tool_call.tool_name);
+                super::searching::save_summary_tx(conn, turn, call, tool, &result.text, *now)?;
+            }
             insert_turn_message_tx(conn, message)?;
         }
         TurnEffect::RecordToolOutcomeUnknown { tool_call, message } => {

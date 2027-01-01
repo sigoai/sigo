@@ -316,6 +316,21 @@ async fn what_was_forgotten_comes_back_only_when_the_owner_asks_for_it() {
 }
 
 #[tokio::test]
+async fn a_search_does_not_find_a_forgotten_note_in_what_the_tool_answered() {
+    let bot = Bot::with_memory("# Memory\n").await;
+    let words = "Ken is away until January 12";
+    bot.hears("Note it", &update(&json!({ "entry": words })))
+        .await;
+    bot.hears("Drop it", &update(&json!({ "note": words })))
+        .await;
+    let search = r#"call bot_read_conversations '{"search":"January"}'"#;
+    bot.hears("What about Ken?", search).await;
+    let saw = bot.fixture.cli_saw();
+    assert!(saw.contains("\"result\""), "{saw}");
+    assert!(!saw.contains("January 12"), "{saw}");
+}
+
+#[tokio::test]
 async fn what_left_by_a_correction_by_undo_or_by_hand_is_not_added_again_either() {
     let bot = Bot::with_memory(MEMORY).await;
     bot.hears(

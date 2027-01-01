@@ -591,3 +591,84 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 38", []).unwrap();
     assert!(rehearse_bots(&sample.path).unwrap().is_some());
 }
+
+/// Migration 44 keeps a short form of the results that were committed before it. A receipt that
+/// cannot be read costs its own row and not the start of the Runtime.
+#[test]
+fn tool_results_from_before_are_cut_and_kept_for_the_search() {
+    let sample = Sample::new();
+    let plan = schema_plan();
+    let before = plan
+        .migrations
+        .iter()
+        .position(|m| m.version == 44)
+        .unwrap();
+    let mut db = open_writer(&sample.path, &StoreConfig::default()).unwrap();
+    let old = SchemaPlan {
+        namespace: "bots",
+        migrations: &plan.migrations[..before],
+    };
+    rehearse_and_apply(&sample.path, &mut db, &old).unwrap();
+    let long = format!("开头{}结尾", "x".repeat(5_000));
+    let result = |text: &str| serde_json::json!({ "text": text, "isError": false }).to_string();
+    db.execute_batch(
+        "INSERT INTO bot_conversations (id, bot_id, kind, access_level)
+         VALUES ('group', 'aa', 'outside', 'read')",
+    )
+    .unwrap();
+    for (conversation, call, tool, status, json) in [
+        ("aa", "long", "bot_read_tasks", "committed", result(&long)),
+        ("aa", "short", "fetch", "committed", result("Two open.")),
+        ("aa", "blank", "fetch", "committed", result(" ")),
+        ("aa", "broken", "fetch", "committed", "{not json".to_owned()),
+        ("aa", "unknown", "fetch", "uncertain", result("No end.")),
+        (
+            "aa",
+            "file",
+            "bot_read_attachment",
+            "committed",
+            result("A file."),
+        ),
+        (
+            "group",
+            "theirs",
+            "fetch",
+            "committed",
+            result("Of a group."),
+        ),
+    ] {
+        db.execute(
+            "INSERT INTO bot_tool_idempotency (bot_id, conversation_id, pi_tool_call_id, turn_id,
+                tool_name, effect_class, args_json, args_hash, status, result_json, updated_at)
+             VALUES ('aa', ?1, ?2, 't1', ?3, 'read', '{}', 'hash', ?4, ?5, 7)",
+            [conversation, call, tool, status, &json],
+        )
+        .unwrap();
+    }
+    rehearse_and_apply(&sample.path, &mut db, &plan).unwrap();
+    let kept = rows(
+        &db,
+        "SELECT call_id, length(summary), substr(summary, 1, 2), substr(summary, -2), created_at
+         FROM bot_tool_summaries ORDER BY call_id",
+    );
+    let text = |text: &str| Value::Text(text.to_owned());
+    assert_eq!(
+        kept,
+        [
+            [
+                text("long"),
+                Value::Integer(1_997),
+                text("开头"),
+                text("结尾"),
+                Value::Integer(7)
+            ],
+            [
+                text("short"),
+                Value::Integer(9),
+                text("Tw"),
+                text("n."),
+                Value::Integer(7)
+            ],
+        ]
+    );
+}

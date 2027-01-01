@@ -155,6 +155,14 @@ impl TurnStore {
                         params![now_ms, turn_id.as_str()],
                     )?;
                 }
+                super::searching::save_summary_tx(
+                    &tx,
+                    &turn_id,
+                    &call_id,
+                    &tool_name,
+                    &result_text,
+                    now_ms,
+                )?;
                 append_turn_message_tx(
                     &tx,
                     &bot_id,
