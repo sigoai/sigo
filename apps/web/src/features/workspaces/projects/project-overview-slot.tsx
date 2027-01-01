@@ -101,7 +101,7 @@ export function ProjectCompletionBanner({
     <div className="flex min-h-10 flex-wrap items-center justify-between gap-2.5 rounded-inner bg-status-done-dim py-1.5 pr-1.5 pl-3">
       <span role="status" className="inline-flex items-center gap-2.5 text-body text-fg">
         <CircleCheck aria-hidden="true" className="size-3.5 text-status-done" />
-        All tasks are done.
+        All outcomes are met.
       </span>
       {canComplete && (
         <Button

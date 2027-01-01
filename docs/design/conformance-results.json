@@ -1144,54 +1144,6 @@
     },
     {
       "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done-member__width-narrow.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done-member__width-narrow.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done-member__width-wide.dark.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "file": "platform-web__state-all-done-member__width-wide.light.png",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskProjectDetail",
       "file": "platform-web__state-deleted__width-narrow.dark.png",
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
       "status": "over-threshold"

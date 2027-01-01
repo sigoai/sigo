@@ -7,6 +7,8 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
+  ADD_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
   UPDATE_PROJECT_MUTATION,
   workspaceProjectSchema,
   workspaceSchema,
@@ -129,7 +131,7 @@ test("Project Overview edits a brief on demand and shows Activity and lead compl
       statusId: "status_canceled",
       projectId,
     });
-    await expect(page.getByText("All tasks are done.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("All outcomes are met.", { exact: true })).toHaveCount(0);
     await mutate(CREATE_TASK_MUTATION, {
       id: crypto.randomUUID(),
       title: "New ledger",
@@ -139,6 +141,9 @@ test("Project Overview edits a brief on demand and shows Activity and lead compl
 
     const activity = page.getByRole("complementary", { name: "Activity" });
     await expect(activity.getByRole("listitem").first()).toContainText("Mei completed PAY-2");
+    const outcome = { id: crypto.randomUUID(), projectId };
+    await mutate(ADD_OUTCOME_MUTATION, { ...outcome, sentence: "The ledger can settle a payment" });
+    await mutate(MARK_MET_MUTATION, outcome);
     const complete = page.getByRole("button", { name: "Complete project", exact: true });
     await expect(complete).toBeVisible();
     const projectViolations = await page
@@ -149,7 +154,7 @@ test("Project Overview edits a brief on demand and shows Activity and lead compl
         return violations.map(({ id }) => id);
       });
     expect(projectViolations).toEqual([]);
-    await expect(memberPage.getByText("All tasks are done.", { exact: true })).toBeVisible();
+    await expect(memberPage.getByText("All outcomes are met.", { exact: true })).toBeVisible();
     await expect(
       memberPage.getByRole("button", { name: "Complete project", exact: true }),
     ).toHaveCount(0);
@@ -168,7 +173,7 @@ test("Project Overview edits a brief on demand and shows Activity and lead compl
     await page.setViewportSize({ width: 1440, height: 900 });
     await memberPage.setViewportSize({ width: 1440, height: 900 });
     await complete.click();
-    await expect(page.getByText("All tasks are done.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("All outcomes are met.", { exact: true })).toHaveCount(0);
     await expect(activity.getByRole("listitem").first()).toContainText("Mei moved to Completed");
 
     await mutate(UPDATE_PROJECT_MUTATION, { id: projectId, leadAccountId: member.accountId });

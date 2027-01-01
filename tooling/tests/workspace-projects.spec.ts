@@ -8,6 +8,9 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
+  ADD_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
+  DELETE_OUTCOME_MUTATION,
   CREATE_PROJECT_MUTATION,
   workspaceSchema,
   workspaceProjectSchema,
@@ -209,6 +212,27 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     }
     await expect(page.getByRole("group", { name: "Project properties" })).toContainText("0 of 0");
     await shot(page, "DeskProjectDetail", { state: "overview", width: "wide" });
+    const outcome = { projectId, id: crypto.randomUUID() };
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: ADD_OUTCOME_MUTATION,
+      payload: { ...outcome, sentence: "Every receipt downloads" },
+    });
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: MARK_MET_MUTATION,
+      payload: outcome,
+    });
+    await expect(
+      page.getByRole("status").filter({ hasText: "All outcomes are met." }),
+    ).toBeVisible();
+    await expect(page.getByText("All tasks are done.", { exact: true })).toHaveCount(0);
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: DELETE_OUTCOME_MUTATION,
+      payload: outcome,
+    });
+    await expect(page.getByText("All outcomes are met.", { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1100, height: 900 });
     await shot(page, "DeskProjectDetail", { state: "overview", width: "narrow" });
     await page.setViewportSize({ width: 1440, height: 900 });

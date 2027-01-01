@@ -10,7 +10,11 @@ import {
   type TestInfo,
 } from "@playwright/test";
 
-import { workspaceProjectSchema } from "../../contexts/workspaces/src/contract.ts";
+import {
+  ADD_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
+  workspaceProjectSchema,
+} from "../../contexts/workspaces/src/contract.ts";
 import {
   createProject,
   projectMod,
@@ -174,6 +178,7 @@ function activity(page: Page) {
 async function verifyCompletion(
   member: Page,
   owner: Page,
+  fixture: ProjectAcceptance,
   platform: ProjectPlatform,
   info: TestInfo,
 ) {
@@ -205,7 +210,20 @@ async function verifyCompletion(
   await projectTab(member, /^Tasks /).click();
   await scanProject(member.locator(projectDetails), "tasks", info);
   await changeTaskStatus(member, "In progress", "Done");
-  const banner = (page: Page) => page.getByText("All tasks are done.", { exact: true });
+  const project = (await readProjects(fixture)).find(({ name }) => name === renamed);
+  if (!project) throw new Error("Expected the Project.");
+  const outcome = { id: crypto.randomUUID(), projectId: project.id };
+  await fixture.client.mutate({
+    type: ADD_OUTCOME_MUTATION,
+    mutationId: crypto.randomUUID(),
+    payload: { ...outcome, sentence: "The ledger handles card payments" },
+  });
+  await fixture.client.mutate({
+    type: MARK_MET_MUTATION,
+    mutationId: crypto.randomUUID(),
+    payload: outcome,
+  });
+  const banner = (page: Page) => page.getByText("All outcomes are met.", { exact: true });
   const complete = (page: Page) =>
     page.getByRole("button", { name: "Complete project", exact: true });
   await expect(complete(member)).toBeVisible();
@@ -340,7 +358,7 @@ async function verifyProjectAcceptance(
     await verifyBrief(member, owner, fixture);
     await verifyOfflineQueue(owner, member, fixture);
     await scanProject(member.getByRole("region", { name: "Payments Projects" }), "list", info);
-    await verifyCompletion(member, owner, platform, info);
+    await verifyCompletion(member, owner, fixture, platform, info);
     await verifyDeletion(member, owner, fixture, platform, info);
   } finally {
     await fixture.dispose();

@@ -12920,7 +12920,19 @@
         "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
       },
       "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "all-done|all-done-member",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The completion banner says All outcomes are met",
+          "reason": "ADR-0131 counts outcomes. A Project may have open Tasks when every outcome is met",
+          "ticket": "SIGO-1615"
+        }
+      ]
     },
     {
       "board": "DeskProjectDetail",

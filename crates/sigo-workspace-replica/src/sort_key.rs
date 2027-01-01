@@ -90,6 +90,22 @@ pub fn generate_sort_key_between(
     before: Option<&str>,
     after: Option<&str>,
 ) -> Result<String, SortKeyBoundsError> {
+    let base = preview_sort_key_between(before, after)?;
+    let lo = before.unwrap_or("");
+    let hi = after.unwrap_or("");
+    // Append 2 base-62 jitter characters so concurrent sibling inserts rarely collide.
+    let jittered = format!("{base}{}", random_base62(2));
+    if (lo.is_empty() || lo < jittered.as_str()) && (hi.is_empty() || jittered.as_str() < hi) {
+        return Ok(jittered);
+    }
+    Ok(base)
+}
+
+/// A stable position for a pending write. The Service assigns the authoritative key.
+pub(crate) fn preview_sort_key_between(
+    before: Option<&str>,
+    after: Option<&str>,
+) -> Result<String, SortKeyBoundsError> {
     let lo = before.unwrap_or("");
     let hi = after.unwrap_or("");
     if !lo.is_empty() && !hi.is_empty() && lo >= hi {
@@ -134,11 +150,6 @@ pub fn generate_sort_key_between(
         midpoint_between(lo, hi)
     };
 
-    // Append 2 base-62 jitter characters so concurrent sibling inserts rarely collide.
-    let jittered = format!("{base}{}", random_base62(2));
-    if (lo.is_empty() || lo < jittered.as_str()) && (hi.is_empty() || jittered.as_str() < hi) {
-        return Ok(jittered);
-    }
     Ok(base)
 }
 

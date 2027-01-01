@@ -239,9 +239,39 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     };
     await expect.poll(hasOriginalProjectEvent).toBe(true);
     const queuedWrite = z.object({ id: z.uuid(), mutationId: z.uuid(), queued: z.literal(true) });
+    const projectIdForOutcomes = z
+      .object({ project: z.object({ id: z.uuid() }) })
+      .parse(JSON.parse(online.stdout)).project.id;
+    const outcome = (...args: string[]) => {
+      const result = call(env, "outcome", args[0]!, projectIdForOutcomes, ...args.slice(1));
+      expect(result.code, result.output).toBe(0);
+      return z.object({ id: z.uuid() }).parse(JSON.parse(result.stdout)).id;
+    };
+    const first = outcome("add", "The first goal");
+    const second = outcome("add", "The second goal");
+    outcome("mark-met", first);
+    const readOutcomes = () => JSON.parse(call(env, "view", projectIdForOutcomes).stdout);
+    await expect
+      .poll(readOutcomes)
+      .toMatchObject({ progress: { completed: 1, total: 2, ratio: 0.5 } });
     let pending: z.infer<typeof queuedWrite> | undefined;
     let lifecycleWrites: Array<{ type: string; mutationId: string }> = [];
     await service.restart(async () => {
+      const third = outcome("add", "The third goal", "--no-wait");
+      outcome("delete", first, "--no-wait");
+      outcome("edit", second, "The updated goal", "--no-wait");
+      expect(readOutcomes()).toMatchObject({
+        outcomes: [{ id: second, sentence: "The updated goal" }, { id: third }],
+        progress: { completed: 0, total: 2, ratio: 0 },
+      });
+      outcome("move", third, "--before", second, "--no-wait");
+      outcome("mark-met", third, "--no-wait");
+      expect(readOutcomes()).toMatchObject({
+        outcomes: [{ id: third, metBy: account.accountId }, { id: second }],
+        progress: { completed: 1, total: 2, ratio: 0.5 },
+      });
+      outcome("reopen", third, "--no-wait");
+      expect(readOutcomes()).toMatchObject({ progress: { completed: 0, total: 2, ratio: 0 } });
       const create = call(env, "create", "Offline Project", "--no-wait");
       expect(create.code, create.output).toBe(0);
       pending = queuedWrite.parse(JSON.parse(create.stdout));

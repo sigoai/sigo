@@ -4,6 +4,7 @@ use sigo_types::id::{AccountId, ProjectId, TaskId};
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
 use serde_json::Value;
 use sigo_service_client::Workspace;
 use sigo_store::StoreError;
@@ -13,20 +14,22 @@ use super::helpers::{
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use crate::model::{ProjectListSnapshot, ProjectViewSnapshot, ReadContentError};
-use crate::mutations::CacheInfo;
+use crate::mutations::{CacheInfo, OutboxEntry};
 use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
 use crate::project_validation::{
     can_restore_project, create_workspace_project_from_payload, update_fields_from_payload,
 };
 use crate::projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
-    UPDATE_PROJECT_MUTATION,
+    ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
+    DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, REOPEN_OUTCOME_MUTATION,
+    RESTORE_PROJECT_MUTATION, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION,
 };
 use crate::projects::{
     ProjectOutcome, ProjectOverlay, WorkspaceProject, apply_project_overlay,
     calculate_project_progress, matching_workspace_projects, project_outcomes,
     sort_workspace_projects,
 };
+use crate::sort_key::preview_sort_key_between;
 use crate::store::WorkspaceReplicaStore;
 use crate::store::invalid_data;
 use crate::types::{
@@ -130,7 +133,10 @@ impl WorkspaceReplicaStore {
                         .map_err(|err| invalid_data(format!("invalid outcome row: {err}")))?;
                     outcomes.push(outcome);
                 }
-                let outcomes = project_outcomes(&project.id, outcomes);
+                let mut outcomes = project_outcomes(&project.id, outcomes);
+                for entry in read_mutation_overlay(conn, &scope_id, &workspace, seq)? {
+                    apply_outcome_change(&mut outcomes, &project.id, &account_id, &entry);
+                }
                 let progress = calculate_project_progress(&outcomes);
 
                 Ok(Ok(ProjectViewSnapshot {
@@ -347,4 +353,114 @@ pub(super) fn read_projected_project_rows(
     }
 
     Ok(projected.into_values().collect())
+}
+
+fn apply_outcome_change(
+    rows: &mut Vec<ProjectOutcome>,
+    project_id: &ProjectId,
+    account_id: &AccountId,
+    entry: &OutboxEntry,
+) {
+    let payload = &entry.mutation.payload;
+    if payload["projectId"].as_str() != Some(project_id.as_str()) {
+        return;
+    }
+    let Some(id) = payload["id"].as_str() else {
+        return;
+    };
+    let current = rows.iter().position(|row| row.id == id);
+    // An acknowledged write can arrive before its delta. Its Service result wins.
+    if let Some(value) = entry
+        .result
+        .as_ref()
+        .and_then(|result| result.get("outcome"))
+    {
+        if let Ok(outcome) = ProjectOutcome::deserialize(value)
+            && outcome.valid()
+            && outcome.id == id
+            && outcome.project_id == *project_id
+        {
+            if let Some(index) = current {
+                rows.remove(index);
+            }
+            if outcome.deleted_at.is_none() {
+                let index = rows.partition_point(|row| row.order_key < outcome.order_key);
+                rows.insert(index, outcome);
+            }
+        }
+        return;
+    }
+    let kind = entry.mutation.mutation_type.as_str();
+    if kind == ADD_OUTCOME_MUTATION && current.is_none() {
+        let Some(sentence) = payload["sentence"].as_str() else {
+            return;
+        };
+        let Some((index, order_key)) = outcome_position(rows, payload) else {
+            return;
+        };
+        let outcome = ProjectOutcome {
+            id: id.to_owned(),
+            project_id: project_id.clone(),
+            sentence: sentence.trim().to_owned(),
+            order_key,
+            met_by: None,
+            met_at: None,
+            deleted_at: None,
+        };
+        rows.insert(index, outcome);
+        return;
+    }
+    let Some(index) = current else { return };
+    let row = &mut rows[index];
+    match kind {
+        UPDATE_OUTCOME_MUTATION => {
+            if let Some(sentence) = payload["sentence"].as_str() {
+                row.sentence = sentence.trim().to_owned();
+            }
+        }
+        MARK_MET_MUTATION if row.met_at.is_none() => {
+            row.met_at = Some(entry.queued_at);
+            row.met_by = Some(account_id.clone());
+        }
+        REOPEN_OUTCOME_MUTATION => {
+            row.met_at = None;
+            row.met_by = None;
+        }
+        DELETE_OUTCOME_MUTATION => {
+            rows.remove(index);
+        }
+        MOVE_OUTCOME_MUTATION => {
+            let mut outcome = rows.remove(index);
+            if let Some((position, order_key)) = outcome_position(rows, payload) {
+                outcome.order_key = order_key;
+                rows.insert(position, outcome);
+            } else {
+                rows.insert(index, outcome);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn outcome_position(rows: &[ProjectOutcome], payload: &Value) -> Option<(usize, String)> {
+    let before = payload["beforeId"].as_str();
+    let after = payload["afterId"].as_str();
+    let index = if let Some(id) = before {
+        rows.iter().position(|row| row.id == id)
+    } else if let Some(id) = after {
+        rows.iter()
+            .position(|row| row.id == id)
+            .map(|index| index + 1)
+    } else {
+        Some(rows.len())
+    };
+    let index = index?;
+    let previous = index.checked_sub(1).and_then(|i| rows.get(i));
+    if after.is_some() && previous.map(|row| row.id.as_str()) != after {
+        return None;
+    }
+    let low = previous.map(|row| row.order_key.as_str());
+    let high = rows.get(index).map(|row| row.order_key.as_str());
+    let key = preview_sort_key_between(low, high).ok()?;
+    Some((index, key))
 }
