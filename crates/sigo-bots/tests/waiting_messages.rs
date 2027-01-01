@@ -589,7 +589,7 @@ async fn stopping_half_done_work_keeps_it_and_the_message_after_it() {
     assert_eq!(wait.messages.len(), 1);
 
     talk.is_ready().await;
-    talk.reads_at_last(&["> First", "> Second", "[stopped]", "Done."])
+    talk.reads_at_last(&["> First", "[stopped]", "> Second", "Done."])
         .await;
 }
 
@@ -773,7 +773,7 @@ async fn an_old_message_asks_first_when_it_could_go_on() {
     assert!(talk.change(&[&old], wanted).await.applied);
     let prompt = talk.prompted(2).await;
     assert!(prompt.contains("Is the build green?"), "{prompt}");
-    talk.reads_at_last(&["> Is the build green?", "> Good morning", "Done.", "Done."])
+    talk.reads_at_last(&["> Good morning", "Done.", "> Is the build green?", "Done."])
         .await;
 }
 
