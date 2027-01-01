@@ -125,16 +125,22 @@ test("Settings lists them under Development, where an offline one can be removed
   stubReleaseBuild();
   show(<ComputersSettings service={SERVICE} />);
   const computers = await screen.findByRole("region", { name: "Computers" });
+  expect(within(computers).getByText("3 of 3")).toBeTruthy();
   expect(within(computers).getAllByRole("listitem")).toHaveLength(1);
   const group = screen.getByRole("region", { name: "Development" });
   expect(within(group).getByText("Offline for 2 days")).toBeTruthy();
   expect(within(group).queryByRole("button", { name: "More for MacBook Pro (main)" })).toBeNull();
 
-  fireEvent.keyDown(
-    within(group).getByRole("button", { name: "More for MacBook Pro (feat-sigo-13)" }),
-    { key: "Enter" },
-  );
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove…" }));
+  fireEvent.click(within(group).getByRole("button", { name: "MacBook Pro (main)" }));
+  expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Devices" }));
+  fireEvent.click(screen.getByRole("button", { name: "MacBook Pro (feat-sigo-13)" }));
+  expect(
+    screen.getByText(
+      "MacBook Pro (feat-sigo-13) is offline. Its phones and browsers show here when it is back.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
   const dialog = await screen.findByRole("alertdialog", {
     name: "Remove MacBook Pro (feat-sigo-13)?",
   });
@@ -143,6 +149,7 @@ test("Settings lists them under Development, where an offline one can be removed
   await waitFor(() => expect(requests).toEqual(["DELETE /v1/account/environments/old"]));
   await waitFor(() => expect(screen.queryByText("MacBook Pro (feat-sigo-13)")).toBeNull());
   expect(screen.getByText("MacBook Pro (main)")).toBeTruthy();
+  expect(screen.getByText("2 of 3")).toBeTruthy();
 });
 
 test("Settings has no Development group without a development instance", async () => {

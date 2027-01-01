@@ -31,7 +31,7 @@ import {
 } from "../../ui/index.ts";
 import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
+import { useAccountSignIn } from "../account/account-transport.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
@@ -141,7 +141,7 @@ function BrowserCommandPaletteBody({
   const memory = usePaletteMemory(paletteAccount);
   const now = useNow(true);
   const desktopHost = useDesktopHost();
-  const tokens = useAccessTokensAvailable();
+  const signedIn = useAccountSignIn().kind !== "signed_out";
   const memberships = useCachedWorkspaceMembershipList();
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
   const { hidden: botsHidden, show: showBots } = useBotsSidebarHidden();
@@ -193,7 +193,7 @@ function BrowserCommandPaletteBody({
       ...baseWorkspaceItems,
       ...documentSearch.items,
       ...explainers,
-      ...(desktopHost ? [] : settingsPaletteItems(settingsSections({ local: false, tokens }))),
+      ...(desktopHost ? [] : settingsPaletteItems(settingsSections({ local: false, signedIn }))),
     ],
     taskSearch.items,
   );

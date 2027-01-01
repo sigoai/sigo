@@ -13,7 +13,6 @@ import {
 import { accountSessionQuery, signedOutState } from "../account/account-session.ts";
 import { isOfficial, serviceHome } from "../account/service-choice.ts";
 import { useSignOut } from "../account/sign-out.ts";
-import { ComputersSettings } from "../computers/computers-settings.tsx";
 import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-views.tsx";
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices, NOTICES_BLEED_CLASS } from "../devices/device-views.tsx";
@@ -234,7 +233,6 @@ export function WebSettingsAccount({ service }: { service: URL }) {
         <AccountBody service={service} />
         <SignInMethodsLink service={service} />
       </SettingsSection>
-      <ComputersSettings service={service} />
       {environment?.client.target.via === "local" && <DesktopDevices />}
       {environment?.client.target.via === "relay" && <RelayDevices />}
     </>
