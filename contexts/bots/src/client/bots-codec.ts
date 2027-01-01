@@ -6,6 +6,7 @@ import {
   type BotConversationItem as ProtoBotConversationItem,
   type BotConversationSummary as ProtoBotConversationSummary,
   type BotDocument as ProtoBotDocument,
+  type BotMessageWait as ProtoBotMessageWait,
   type BotSummary as ProtoBotSummary,
   type AnswerDecisionCardResponse as ProtoAnswerDecisionCardResponse,
   type CreateBotResponse as ProtoCreateBotResponse,
@@ -37,6 +38,7 @@ import {
   createBotResponseSchema,
   sendBotMessageResponseSchema,
   stopBotTurnResponseSchema,
+  botMessageWaitSchema,
   type AnswerDecisionCardResponse,
   type BotAttachment,
   type BotConversationItem,
@@ -55,6 +57,7 @@ import {
   type SendBotMessageResponse,
   type StopBotTurnResponse,
   type UpdateBotResponse,
+  type BotMessageWait,
 } from "../contract.ts";
 import {
   BotConversationError,
@@ -204,6 +207,7 @@ export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotC
     createdAt: proto.createdAt,
     kind: proto.kind,
     ...(proto.waits && { waits: true }),
+    ...(proto.joining && { joining: true }),
     ...(proto.attachments.length > 0 && {
       attachments: proto.attachments.map(decodeBotAttachment),
     }),
@@ -371,4 +375,24 @@ export function decodeStreamBotsEvent({ eventJson }: StreamBotsResponse): BotStr
   if (typeof event === "object" && event !== null && "kind" in event && event.kind === "snapshot")
     requireBotConversationVersion(event, "protocolVersion");
   return botStreamEventSchema.parse(event);
+}
+
+/** The fields that a reason has no use for are empty. The schema keeps those of its kind. */
+export function decodeBotMessageWait(proto: ProtoBotMessageWait): BotMessageWait {
+  return botMessageWaitSchema.parse({
+    turnId: proto.turnId,
+    reason: {
+      kind: proto.reason,
+      codingPlan: proto.codingPlan || undefined,
+      providerName: proto.providerName,
+      resetsAt: proto.resetsAt,
+    },
+    asks: proto.asks,
+    since: proto.since,
+    messages: proto.messages.map(({ itemId, canEdit, canCancel }) => ({
+      id: itemId,
+      canEdit,
+      canCancel,
+    })),
+  });
 }

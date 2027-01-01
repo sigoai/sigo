@@ -105,7 +105,7 @@ impl ConnectorsPort for FakeConnectors {
         Box::pin(async move {
             Some(sigo_connectors::CalledService {
                 name: "Linear".to_owned(),
-                reads: Some(tool.starts_with("List")),
+                reads: Some(tool == READ_TOOL),
             })
         })
     }
@@ -374,6 +374,7 @@ esac
         self.state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: self.bot_id.to_string(),
                 bot_id: self.bot_id.to_string(),
                 text: text.to_owned(),

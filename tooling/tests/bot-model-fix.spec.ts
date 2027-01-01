@@ -8,9 +8,8 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
-// A fix card stands above the message field with Send disabled for every readiness, `No model` included (Host daemon
-// tests cover the server refusing a send that adds nothing), and New Bot shows the coding plan Host daemon picks
-// automatically.
+// A fix card stands above the message field for every readiness, `No model` included, a message waits until there is a
+// model (SIGO-1582, decision 0272), and New Bot shows the coding plan Host daemon picks automatically.
 
 const chatShot = (page: Page, state: string) =>
   recordDesignShot(page.locator('main[aria-label$=" session"]'), {
@@ -71,16 +70,30 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
 
-      // 2. The new Bot shows its fix card.
+      // 2. The new Bot shows its fix card, and a message waits for the model. The owner can change it and take it back.
       const fixCard = page.locator('[data-slot="bot-model-fix-card"]');
       await expect(fixCard).toContainText("Nova needs a model");
       const novaComposer = page.getByLabel("Message Nova");
       await novaComposer.fill("Hello");
-      await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-      await novaComposer.press("Enter");
-      await expect(novaComposer).toHaveValue("Hello");
-      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
       await chatShot(page, "noModel");
+      await novaComposer.press("Enter");
+      await expect(novaComposer).toHaveValue("");
+      const said = page.locator('[data-slot="bot-user-message"]');
+      const line = page.locator('[data-slot="bot-message-line"]');
+      await expect(said).toHaveText("Hello");
+      await expect(line).toContainText("Waits until Nova has a model");
+      await line.getByRole("button", { name: "Edit" }).click();
+      await expect(novaComposer).toHaveValue("Hello");
+      await novaComposer.fill("Hello again");
+      await novaComposer.press("Enter");
+      await expect(said).toHaveText("Hello again");
+      await line.getByRole("button", { name: "Cancel" }).click();
+      await expect(line).toContainText("Canceled");
+      await line.getByRole("button", { name: "Undo" }).click();
+      await expect(line).toContainText("Waits until Nova has a model");
+      await page.reload();
+      await expect(said).toHaveText("Hello again");
+      await expect(line).toContainText("Waits until Nova has a model");
       await fixCard.getByRole("button", { name: "Choose a model" }).click();
       const home = page.locator('[data-slot="bot-home-panel"]');
       await expect(home.locator('[data-slot="bot-model-settings"]')).toBeVisible();
@@ -133,19 +146,18 @@ test.describe("Bot model fix card and auto-picked model (SIGO-638)", () => {
           readiness: { state: "ready" },
         });
 
-      // 4. Codex is uninstalled outside Sigo and discovery runs again: the fix card leads to the install steps. The draft
-      // stays and Send stays disabled, so no doomed turn is created.
+      // 4. Codex is uninstalled outside Sigo and discovery runs again: the fix card leads to the install steps, and a
+      // message waits for them.
       const irisComposer = page.getByLabel("Message Iris");
       await irisComposer.fill("Draft the release notes");
       unlinkSync(codexShim);
       expect((await owner("/api/models/cli/detect", {})).status).toBe(200);
       await expect(fixCard).toContainText("Codex is not on this computer yet", { timeout: 20_000 });
       await expect(fixCard.getByRole("button", { name: "Install guide" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-      await irisComposer.press("Enter");
-      await expect(irisComposer).toHaveValue("Draft the release notes");
-      await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(0);
       await chatShot(page, "notInstalled");
+      await irisComposer.press("Enter");
+      await expect(said).toHaveText("Draft the release notes");
+      await expect(line).toContainText("Waits until Iris has a model");
     } finally {
       await localEnv?.dispose();
       await core.stop();

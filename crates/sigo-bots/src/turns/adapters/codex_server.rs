@@ -134,6 +134,39 @@ enum Waiting {
     },
 }
 
+/// The ID of the limit that holds for the plan. A model can have one of its own.
+const PLAN_LIMIT: &str = "codex";
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct MetLimit {
+    pub(super) resets_at: Option<i64>,
+    /// The plan goes on with other models.
+    pub(super) is_of_model: bool,
+}
+
+/// Without a limit that is used up, it is the one of the plan, and nobody knows when it ends.
+fn met_limit(limits: &HashMap<String, Value>) -> MetLimit {
+    let end = |limit: &Value| {
+        let windows = [&limit["primary"], &limit["secondary"]].into_iter();
+        let used_up = windows.filter(|window| window["usedPercent"].as_f64() >= Some(100.0));
+        let ends: Vec<_> = used_up.map(parse_resets_at).collect();
+        let is_met = !ends.is_empty() || !limit["rateLimitReachedType"].is_null();
+        // Each of them has to end.
+        is_met.then(|| ends.into_iter().flatten().max())
+    };
+    if let Some(resets_at) = limits.get(PLAN_LIMIT).and_then(end) {
+        return MetLimit {
+            resets_at,
+            is_of_model: false,
+        };
+    }
+    let of_model = limits.values().find_map(end);
+    MetLimit {
+        resets_at: of_model.flatten(),
+        is_of_model: of_model.is_some(),
+    }
+}
+
 #[derive(Default)]
 struct Wires {
     waiting: HashMap<u64, Waiting>,
@@ -141,7 +174,8 @@ struct Wires {
     threads: HashMap<String, mpsc::UnboundedSender<Value>>,
     /// Tool servers that are not of Sigo and that Codex started for a thread before its answer came.
     foreign: HashMap<String, String>,
-    limits: Value,
+    /// What is used of each limit of the account, by its ID.
+    limits: HashMap<String, Value>,
 }
 
 /// What the reader of the output and the callers share.
@@ -213,7 +247,9 @@ impl Connection {
         }
         let params = &event["params"];
         if method == "account/rateLimits/updated" {
-            wires.limits = params["rateLimits"].clone();
+            let limit = &params["rateLimits"];
+            let id = limit["limitId"].as_str().unwrap_or(PLAN_LIMIT);
+            wires.limits.insert(id.to_owned(), limit.clone());
         }
         let Some(thread) = params["threadId"].as_str() else {
             return;
@@ -567,16 +603,13 @@ impl CodexThread {
         }
     }
 
-    /// When the limit ends that the account has used up, as Codex said last.
-    pub(super) fn limit_resets_at(&self) -> Option<i64> {
+    /// What is known of the limit that a turn of this thread has met.
+    pub(super) fn met_limit(&self) -> MetLimit {
         let wires = self.server.connection.wires.lock_unpoisoned();
-        let limits = &wires.as_ref()?.limits;
-        let windows = [&limits["primary"], &limits["secondary"]];
-        let used = |window: &&Value| window["usedPercent"].as_f64().unwrap_or_default();
-        let fullest = windows
-            .into_iter()
-            .max_by(|one, other| used(one).total_cmp(&used(other)))?;
-        parse_resets_at(fullest)
+        wires
+            .as_ref()
+            .map(|wires| met_limit(&wires.limits))
+            .unwrap_or_default()
     }
 
     /// The owner has to sign in again or uses another account, which a server that runs does not see.
@@ -733,6 +766,39 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
         assert!(servers.any_runs());
         servers.let_go(Duration::ZERO);
         assert!(!servers.any_runs());
+    }
+
+    #[test]
+    fn a_limit_is_of_the_plan_unless_only_a_model_has_used_up_its_own() {
+        let limit = |id: Value, primary: i64, secondary: i64| {
+            json!({ "limitId": id, "rateLimitReachedType": null,
+                "primary": { "usedPercent": primary, "resetsAt": 1_800_000_000 },
+                "secondary": { "usedPercent": secondary, "resetsAt": 1_900_000_000 } })
+        };
+        let met = |limits: &[(&str, Value)]| {
+            let limits = limits
+                .iter()
+                .map(|(id, limit)| ((*id).to_owned(), limit.clone()));
+            let MetLimit {
+                resets_at,
+                is_of_model,
+            } = met_limit(&limits.collect());
+            (resets_at, is_of_model)
+        };
+        let plan = |primary, secondary| ("codex", limit(Value::Null, primary, secondary));
+        let model = ("codex_fast", limit(json!("codex_fast"), 100, 3));
+        assert_eq!(met(&[plan(100, 40)]), (Some(1_800_000_000_000), false));
+        assert_eq!(met(&[plan(100, 100)]), (Some(1_900_000_000_000), false));
+        assert_eq!(
+            met(&[plan(80, 40), model.clone()]),
+            (Some(1_800_000_000_000), true)
+        );
+        assert_eq!(
+            met(&[plan(40, 100), model]),
+            (Some(1_900_000_000_000), false)
+        );
+        assert_eq!(met(&[plan(80, 40)]), (None, false));
+        assert_eq!(met(&[]), (None, false));
     }
 
     #[tokio::test]

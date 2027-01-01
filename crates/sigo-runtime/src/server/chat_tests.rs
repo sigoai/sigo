@@ -652,6 +652,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,
@@ -665,6 +666,20 @@ impl ModelAccessPort for HttpModelAccess {
         _status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
+    }
+
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
@@ -1167,6 +1182,7 @@ async fn a_restart_keeps_the_telegram_message_that_waited_for_a_turn() {
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "First message".into(),
@@ -1230,6 +1246,7 @@ async fn a_telegram_message_during_a_turn_replayed_before_its_receipt_routes_one
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "Hello from Sigo".into(),

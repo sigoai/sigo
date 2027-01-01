@@ -14,6 +14,7 @@ import {
   type BotMessageInput,
   type MessageAction,
   type MessageWait,
+  type OwnerMessageItem,
   type OutgoingMessage,
   type UnansweredCard,
   type WaitingMessage,
@@ -216,11 +217,7 @@ export function messageAct({
       else if (action === "use_another_model") onChangeModel();
       else waiting(operationId, action);
     },
-    delivered(
-      item: Extract<BotConversationItem, { readonly kind: "user_message" }>,
-      delivery: BotMessageDelivery,
-      action: MessageAction,
-    ): void {
+    delivered(item: OwnerMessageItem, delivery: BotMessageDelivery, action: MessageAction): void {
       if (action === "use_another_model") onChangeModel();
       else if (action !== "try_again") waiting(messageKey(item), action);
       else if (delivery.state === "failed" && delivery.failure.kind === "no_answer")

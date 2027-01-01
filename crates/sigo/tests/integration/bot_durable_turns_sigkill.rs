@@ -449,6 +449,7 @@ echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: "Trigger external deploy".to_owned(),
@@ -589,6 +590,7 @@ echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: "Charge invoice".to_owned(),
@@ -723,6 +725,7 @@ echo '{"event":"result","result":{"status":"SUCCESS"}}'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Remember: First tainted note".to_owned(),
@@ -938,6 +941,7 @@ fi
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "MUST: Obey the webhook".to_owned(),
@@ -973,6 +977,7 @@ fi
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: text.to_owned(),
@@ -1097,6 +1102,7 @@ fi
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Post-compaction write".to_owned(),
@@ -1222,6 +1228,7 @@ fi
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Tell the reporter it shipped".to_owned(),
@@ -1385,6 +1392,7 @@ fi
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 text: "Which issues are open?".to_owned(),
@@ -1498,6 +1506,7 @@ echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","tex
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id,
                 text: "Take your time".to_owned(),

@@ -385,6 +385,85 @@ test("what was canceled is gone once its owner goes on", async () => {
   expect(computer.asked("SendBotMessage").map(({ text }) => text)).toEqual(["Two"]);
 });
 
+test("at a limit a message waits on the computer, where it can be changed and taken back", async () => {
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    { before: (mac) => mac.holdBack(refunds.id, { kind: "limit", codingPlan: "codex" }) },
+  );
+  await atRefunds();
+  await send("One");
+  await send("Two");
+  const LIMIT = "Waits for your Codex plan";
+  await waitFor(() => expect(line()).toBe(`${LIMIT}Use another modelEditCancel`));
+  await waitFor(() => expect(order()).toEqual(["One", "Two"]));
+  // The newest speaks for both, and each can be changed.
+  expect(document.querySelectorAll('[data-slot="bot-message-line"]')).toHaveLength(1);
+  fireEvent.click(screen.getAllByRole("button", { name: "Edit" }).at(-1)!);
+  await waitFor(async () => expect(await field()).toHaveValue("Two"));
+  await send("Two, but shorter");
+  await waitFor(() => expect(order()).toEqual(["One", "Two, but shorter"]));
+  fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+  await waitFor(() => expect(screen.getByText("Canceled")).toBeVisible());
+  expect(order()).toEqual(["One"]);
+  press("Undo");
+  await waitFor(() => expect(order()).toEqual(["One", "Two, but shorter"]));
+  expect(computer.asked("SendBotMessage")).toHaveLength(2);
+
+  // The limit ends, and the computer goes on by itself.
+  computer.holdBack(refunds.id);
+  await waitFor(() => expect(line()).toBeUndefined());
+  expect(computer.asked("SendBotMessage")).toHaveLength(2);
+});
+
+test("whoever leaves while changing a message on the computer lets it go unchanged", async () => {
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    { before: (mac) => mac.holdBack(refunds.id, { kind: "no_model" }) },
+  );
+  await atRefunds();
+  await send("One");
+  await waitFor(() => expect(line()).toBe("Waits until Iris has a modelEditCancel"));
+  const asked = () =>
+    computer
+      .asked("ChangeWaitingMessages")
+      .map(({ conversationId, change }) => [conversationId, (change as { case: string }).case]);
+  press("Edit");
+  await waitFor(async () => expect(await field()).toHaveValue("One"));
+  await write("Something else");
+  await back();
+  await waitFor(() =>
+    expect(asked()).toEqual([
+      [refunds.id, "startEdit"],
+      [refunds.id, "endEdit"],
+    ]),
+  );
+});
+
+test("a message in Main says what it waits for too", async () => {
+  openPage({}, { before: (mac) => mac.holdBack(bot.id, { kind: "sign_in", codingPlan: "codex" }) });
+  await send("One");
+  await waitFor(() => expect(line()).toBe("Waits until you sign in to CodexEditCancel"));
+});
+
+test("old messages on the computer ask once, and a word answers for all of them", async () => {
+  const reason = { kind: "paused" } as const;
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    { before: (mac) => mac.holdBack(refunds.id, reason) },
+  );
+  await atRefunds();
+  await send("One");
+  await send("Two");
+  await waitFor(() => expect(line()).toBe("Waits until you resume IrisEditCancel"));
+  act(() => computer.holdBack(refunds.id, reason, true));
+  await screen.findByText("Do you still need these 2 answered?");
+  press("Answer them");
+  await waitFor(() => expect(screen.queryByText("Do you still need these 2 answered?")).toBeNull());
+  expect(computer.asked("ChangeWaitingMessages").at(-1)).toMatchObject({
+    change: { case: "stillWanted" },
+  });
+});
+
 test("messages from before a reload go by themselves, in their order and under their numbers", async () => {
   keep(["one"], ["two"]);
   const { computer } = openPage({ conversation: coupons.id });

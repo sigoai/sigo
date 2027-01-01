@@ -122,12 +122,14 @@ impl ModelAccessPort for ModelAccessAdapter {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         cli_kind: &'a str,
+        model: Option<&'a ModelId>,
         summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(self.state.report_cli_quota_exhausted(
             cli_kind,
+            model,
             summary,
             resets_at,
             affected_bot_ids,
@@ -143,6 +145,25 @@ impl ModelAccessPort for ModelAccessAdapter {
             self.state
                 .report_credential_runtime_failure(credential_id, status),
         )
+    }
+
+    fn report_credential_limit<'a>(
+        &'a self,
+        credential_id: &'a CredentialId,
+        summary: &'a str,
+        resets_at: Option<UnixMs>,
+        affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.report_credential_limit(
+            credential_id,
+            summary,
+            resets_at,
+            affected_bot_ids,
+        ))
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(self.state.report_cli_signed_out(cli_kind))
     }
 
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()> {

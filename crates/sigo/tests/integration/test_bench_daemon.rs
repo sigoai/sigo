@@ -172,6 +172,7 @@ fn the_runtime_finds_the_fake_brain() {
         let local = local.await.unwrap();
         let bot_id = setup_bot_with_codex(&local).await;
         let message = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Are you there?".to_owned(),

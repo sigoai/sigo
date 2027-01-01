@@ -20,7 +20,8 @@ use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
     coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
     is_listed_provider, is_valid_protocol, listed_model_sees_images, pick_recommended_coding_cli,
-    release_in, subscription_key_for_cli, undiscovered_host_runtimes,
+    release_in, subscription_key_for_cli, subscription_key_for_credential,
+    subscription_key_for_model, undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;
@@ -41,6 +42,10 @@ use crate::error::{ModelAccessError, ModelAccessHttpError, ModelTargetError};
 
 const BASE_PROBE_INTERVAL_MS: i64 = 60_000;
 const MAX_PROBE_INTERVAL_MS: i64 = 60 * 60_000;
+/// A limit that is met this soon after a guess ran out is the same one.
+const PROBE_FOLLOWS_MS: i64 = 10 * 60_000;
+/// A timer stands still while the computer sleeps, so the clock is read again at least this often.
+const LONGEST_SLEEP_MS: i64 = 30_000;
 
 struct QuotaTimerState {
     scheduled_wake_at: Option<i64>,
@@ -163,6 +168,7 @@ impl ModelAccessServiceState {
             &discovery,
             &credentials,
             &quota_windows,
+            self.clock.now().0,
         )
     }
 
@@ -172,7 +178,7 @@ impl ModelAccessServiceState {
         tx: &rusqlite::Transaction<'_>,
         requested: &ModelId,
     ) -> Result<bool, sigo_store::StoreError> {
-        Ok(ready_proposal_model(tx, Some(requested))?.is_some())
+        Ok(ready_proposal_model(tx, Some(requested), self.clock.now().0)?.is_some())
     }
 
     /// Pick only the requested plan, or the first ready one when there was no choice.
@@ -183,7 +189,7 @@ impl ModelAccessServiceState {
         requested: Option<&ModelId>,
         now_ms: i64,
     ) -> Result<Option<ModelId>, sigo_store::StoreError> {
-        let Some(plan) = ready_proposal_model(tx, requested)? else {
+        let Some(plan) = ready_proposal_model(tx, requested, now_ms)? else {
             return Ok(None);
         };
         let brain = StoredSlotTarget {
@@ -220,8 +226,13 @@ impl ModelAccessServiceState {
                 cli_kind: Some(cli_kind.to_owned()),
                 effort: None,
             };
-            let readiness =
-                bot_model_readiness(Some(&brain), &discovery, &credentials, &quota_windows);
+            let readiness = bot_model_readiness(
+                Some(&brain),
+                &discovery,
+                &credentials,
+                &quota_windows,
+                self.clock.now().0,
+            );
             if readiness.state == "ready" {
                 let _ = self
                     .store
@@ -444,15 +455,34 @@ impl ModelAccessServiceState {
         if tokio::runtime::Handle::try_current().is_err() {
             return;
         }
-        let delay_ms = u64::try_from(target_ms.saturating_sub(self.clock.now().0)).unwrap_or(0);
         let state = self.clone();
         guard.handle = Some(self.tasks.spawn(async move {
-            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
-            let store = &state.store;
-            let now = state.clock.now().0;
-            let _ = store.flush_due_quota_windows(now).await;
+            loop {
+                let left = target_ms.saturating_sub(state.clock.now().0);
+                let Ok(left @ 1..) = u64::try_from(left.min(LONGEST_SLEEP_MS)) else {
+                    break;
+                };
+                tokio::time::sleep(Duration::from_millis(left)).await;
+            }
+            let _ = state
+                .store
+                .flush_due_quota_windows(state.clock.now().0)
+                .await;
+            // Another reader can have ended the window first, so this is told in any case.
+            state.notify_readiness_changed();
             state.sync_quota_wake_timer().await;
         }));
+    }
+
+    async fn end_due_windows(&self, now_ms: i64) {
+        if self
+            .store
+            .flush_due_quota_windows(now_ms)
+            .await
+            .is_ok_and(|ended| ended > 0)
+        {
+            self.notify_readiness_changed();
+        }
     }
 
     async fn check_bot_exists(&self, bot_id: &BotId) -> Result<(), RequestError> {
@@ -494,10 +524,11 @@ pub use rpc::ModelAccessRpc;
 fn ready_proposal_model(
     tx: &rusqlite::Transaction<'_>,
     requested: Option<&ModelId>,
+    now_ms: i64,
 ) -> Result<Option<super::readiness::CodingPlanReadiness>, sigo_store::StoreError> {
     let discovery = ModelAccessStore::cli_detections(tx)?;
     let quotas = ModelAccessStore::quota_windows(tx)?;
-    Ok(coding_plan_readiness(&discovery, &[], &quotas)
+    Ok(coding_plan_readiness(&discovery, &[], &quotas, now_ms)
         .into_iter()
         .find(|plan| {
             plan.readiness.state == "ready"

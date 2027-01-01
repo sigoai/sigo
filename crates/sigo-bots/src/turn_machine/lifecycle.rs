@@ -468,11 +468,7 @@ pub(crate) fn decide_model_error(
         now,
     )];
     seq = seq.saturating_add(1);
-    let opens_card = turn.origin.kind != JUDGE_TURN_KIND
-        && !matches!(
-            failure_code,
-            "limit_reached" | "invalid_key" | "out_of_credit"
-        );
+    let opens_card = turn.origin.kind != JUDGE_TURN_KIND;
     let mut error_card = None;
     let mut card_created = false;
     if opens_card {

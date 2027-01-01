@@ -16,6 +16,7 @@ import {
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
   formatBotCreatedNotice,
+  isAnswered,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
   memoryLines,
@@ -247,6 +248,21 @@ test("the line about now says the words of the computer and never the name of a 
   expect(now({ status: "tool", toolName: "bot_read_tasks" })?.words).toBe("Thinking");
   // The answer itself stands there.
   expect(now({ status: "writing" })).toBeUndefined();
+});
+
+test("half an answer from before a limit does not hide what the turn does when it goes on", () => {
+  const half = botConversationItemSchema.parse({
+    id: "half",
+    botId: "iris",
+    conversationId: "iris",
+    seq: 2,
+    createdAt: 8,
+    kind: "assistant_message",
+    turnId: "turn_1",
+    parts: [{ kind: "text", id: "reply", text: "Half an" }],
+  });
+  expect(isAnswered([half], { turnId: "turn_1", startedAt: 5 })).toBe(true);
+  expect(isAnswered([half], { turnId: "turn_1", startedAt: 9 })).toBe(false);
 });
 
 test("the time of a step is there from the fifth second", () => {

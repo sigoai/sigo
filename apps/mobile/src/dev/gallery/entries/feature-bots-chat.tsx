@@ -87,7 +87,7 @@ const STATES: Readonly<Record<string, BottomState>> = {
   stillWanted: {
     field: {
       question: {
-        ...stillWantedWords(1, 7 * 3_600_000, "Mac mini"),
+        ...stillWantedWords(1, 7 * 3_600_000, "Mac mini, which is back now"),
         onCancel: noop,
         onAnswer: noop,
       },
@@ -139,7 +139,8 @@ function Bottom({ asks = NO_ASKS, draft: first = "", onStop, after, field, offli
         onDraftChange: setDraft,
         editing: false,
         stopEditing: noop,
-        has: () => false,
+        find: () => undefined,
+        isCanceled: () => false,
         shows: () => "line",
         act: noop,
         question: undefined,
@@ -198,7 +199,7 @@ function Mine({
         waits
           ? {
               state: "waiting",
-              for: { kind: "room", newest: true },
+              for: { kind: "room" },
               kept: "computer",
               changeable: false,
             }

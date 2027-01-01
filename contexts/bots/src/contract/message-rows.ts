@@ -1,5 +1,5 @@
 // Where the messages of the owner stand in a conversation.
-import type { BotConversationItem } from "./conversation-schemas.ts";
+import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
 import type { OutgoingMessage, TurnProgress } from "./message-delivery.ts";
 
 export interface OutgoingRow {
@@ -43,9 +43,26 @@ export function aroundAnswer<
   return writes ? { above, below } : { above: [...above, ...below], below: [] };
 }
 
+/**
+ * Whether the answer of the turn that runs is among the items already. A turn that stopped at a limit left what it had
+ * written there, and starts again later: that is no answer of what runs now.
+ */
+export function isAnswered(
+  items: readonly BotConversationItem[],
+  turn: Pick<ActiveBotTurn, "turnId" | "startedAt">,
+): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "assistant_message" &&
+      item.turnId === turn.turnId &&
+      item.createdAt >= turn.startedAt,
+  );
+}
+
 /** The same for what this device wrote and for what the computer has of it. */
 export function messageKey(item: BotConversationItem): string {
-  return (item.kind === "user_message" ? item.operationId : undefined) ?? item.id;
+  const said = item.kind === "user_message" || item.kind === "canceled_message";
+  return (said ? item.operationId : undefined) ?? item.id;
 }
 
 /** Puts each message where it was written: above everything that came later. */

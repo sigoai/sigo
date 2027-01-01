@@ -62,8 +62,12 @@ export function useBotConversationContent<Read extends BotConversationContent>(
   const { current, ...streamed } = useStore(
     conversation.store,
     useShallow(({ live, online }) => {
-      const { items, activeTurn } = botConversationContent(live, conversationId);
-      return { items, activeTurn: selectTurn(activeTurn), current: online || live.deleted };
+      const { activeTurn, ...content } = botConversationContent(live, conversationId);
+      return {
+        ...content,
+        activeTurn: selectTurn(activeTurn),
+        current: online || live.deleted,
+      };
     }),
   );
   return read && { ...read, ...projectBotConversation(streamed, read, current) };
@@ -112,7 +116,7 @@ export function useBotConversationSubscription(
     turn && !includeLiveReplyParts ? { ...turn, parts: EMPTY_PARTS } : turn,
   );
   // Only the Main conversation is selected: a reply that streams in another one renders nothing here.
-  const { online, pages, loadingPage, items, activeTurn, ...bot } = useStore(
+  const { online, pages, loadingPage, items, activeTurn, waits, ...bot } = useStore(
     conversation.store,
     useShallow(({ live, online, pages, loadingPage }) => {
       const { conversations: _conversations, ...bot } = live;
@@ -121,6 +125,7 @@ export function useBotConversationSubscription(
         ...bot,
         items: main.items,
         activeTurn: selectTurn(main.activeTurn),
+        waits: main.waits,
         online,
         pages,
         loadingPage,
@@ -128,7 +133,7 @@ export function useBotConversationSubscription(
     }),
   );
   const mainId = bot.bot?.ownerConversationId;
-  const live = { ...bot, conversations: mainId ? { [mainId]: { items, activeTurn } } : {} };
+  const live = { ...bot, conversations: mainId ? { [mainId]: { items, activeTurn, waits } } : {} };
   const query = useQuery({
     ...botDetailQueryOptions(
       client,

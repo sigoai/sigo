@@ -26,6 +26,7 @@ import {
 import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 import { useBotConversationContent } from "./use-bot-conversation.ts";
+import { joinWaiting, useHeldMessages } from "./use-held-messages.ts";
 import { useOutgoingMessages, type OutgoingConversation } from "./use-outgoing-messages.ts";
 
 /** Where the messages of a conversation with the owner come from. */
@@ -122,7 +123,8 @@ export function useOwnerConversation(
   const refresh = () => {
     if (source === "own") void cache.invalidateQueries({ queryKey: key });
   };
-  const outgoing = useOutgoingMessages(target, botId, {
+  const held = useHeldMessages(target, botId, conversation, { id, content });
+  const kept = useOutgoingMessages(target, botId, {
     id,
     opens: source === "new",
     online,
@@ -131,6 +133,7 @@ export function useOwnerConversation(
     newOperationId,
     onOpened,
   });
+  const outgoing = { ...kept, waiting: joinWaiting(held, kept.waiting) };
   const stop = useMutation({
     ...policy,
     async mutationFn(turnId: string) {

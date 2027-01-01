@@ -115,7 +115,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed / tasksProjects, state=projectAsked, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=sent / seen / next / messageNotSent, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=thinking / progress, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=writing / stopped / withdrawn / limitBefore / turnWaits, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=writing / stopped / withdrawn / turnWaits, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=limitBefore, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=waitSeveral / waitEdit / waitCanceled / offlineBefore / stillWanted, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=summaryFailed, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=full, width=wide, fresh=none | desktop | partial | 1 |
@@ -126,7 +127,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, state=corrected, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=web, panel=closed, state=sent / seen / next / messageNotSent, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=thinking / progress, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=closed, state=writing / stopped / withdrawn / limitBefore / turnWaits, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=writing / stopped / withdrawn / turnWaits, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=limitBefore, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=waitSeveral / waitEdit / waitCanceled / offlineBefore / stillWanted, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=summaryFailed, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=full, width=wide, fresh=none | web | partial | 1 |
@@ -602,10 +604,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=stopped, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-stopped__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=withdrawn, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-withdrawn__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=withdrawn, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-withdrawn__panel-closed__width-wide__fresh-none.light.png` |
-| platform=desktop, state=limitBefore, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-limitBefore__panel-closed__width-wide__fresh-none.dark.png` |
-| platform=desktop, state=limitBefore, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-limitBefore__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=turnWaits, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-turnWaits__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=turnWaits, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-turnWaits__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=limitBefore, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-limitBefore__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=limitBefore, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-limitBefore__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=waitSeveral, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-waitSeveral__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=waitSeveral, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-waitSeveral__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=waitEdit, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-waitEdit__panel-closed__width-wide__fresh-none.dark.png` |
@@ -654,10 +656,10 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=web, state=stopped, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-stopped__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=withdrawn, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-withdrawn__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=withdrawn, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-withdrawn__panel-closed__width-wide__fresh-none.light.png` |
-| platform=web, state=limitBefore, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-limitBefore__panel-closed__width-wide__fresh-none.dark.png` |
-| platform=web, state=limitBefore, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-limitBefore__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=turnWaits, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-turnWaits__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=turnWaits, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-turnWaits__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=limitBefore, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-limitBefore__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=limitBefore, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-limitBefore__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=waitSeveral, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-waitSeveral__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=waitSeveral, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-waitSeveral__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=waitEdit, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-waitEdit__panel-closed__width-wide__fresh-none.dark.png` |

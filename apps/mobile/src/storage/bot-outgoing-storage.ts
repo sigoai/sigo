@@ -22,9 +22,7 @@ export const BOT_OUTGOING_PREFIX = "sigo.bot-outgoing.v1.";
 export interface BotOutgoingStorage {
   readonly of: (scope: RemoteAccessScope, botId: string) => OutgoingStorage;
   /** What is stored for the Bots of a Service, by computer and Bot. Empty when the phone cannot be read. */
-  readonly kept: (
-    origin: string,
-  ) => readonly {
+  readonly kept: (origin: string) => readonly {
     readonly environmentId: string;
     readonly botId: string;
     readonly count: number;

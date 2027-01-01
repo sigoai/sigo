@@ -878,33 +878,25 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, done) = match snapshot {
-            Some(s) => (s.activities, Some(s.done)),
-            None => (Vec::new(), None),
+        let (activities, shown_text, done) = match snapshot {
+            Some(s) => (s.activities, s.reply_text.unwrap_or_default(), Some(s.done)),
+            None => (Vec::new(), String::new(), None),
         };
 
         let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
+        if let Some(turn) = &turn
+            && self.wait_after(turn, &failure, &shown_text).await
+        {
+            if let Some(done) = done {
+                done.cancel();
+            }
+            return;
+        }
         let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
         let is_wake = is_kind(WAKE_TURN_KIND);
         let full = failure.failure_code == CONTEXT_FULL;
-        // A turn that waited in the line starts without its message, which has to go again here.
-        let waited = match &turn {
-            Some(turn) if full && retry_item_id.is_none() => {
-                let store = &self.core.turn_store;
-                let item = store.find_user_item_for_turn(&turn.conversation_id, turn_id);
-                item.await.ok().flatten().map(|item| item.id)
-            }
-            _ => None,
-        };
-        let retry_item_id = retry_item_id.or(waited.as_ref());
-        // The model notice covers these for a message that the owner sent. Nothing else would tell
-        // them that a Task waits.
-        let opens_card = is_wake
-            || !(is_kind(JUDGE_TURN_KIND)
-                || matches!(
-                    failure.failure_code.as_str(),
-                    "limit_reached" | "invalid_key" | "out_of_credit"
-                ));
+        // A judgement that failed goes to the owner as a Request.
+        let opens_card = !is_kind(JUDGE_TURN_KIND);
         let notice = if is_kind("routine") {
             // Provider summaries may contain arbitrary HTTP response bodies. Keep push text local.
             let (reason, next_step) = match failure.failure_code.as_str() {

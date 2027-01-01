@@ -515,6 +515,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_1", case.trace_prefix),
@@ -586,6 +587,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_2", case.trace_prefix),
@@ -791,6 +793,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_1".to_owned(),
@@ -815,6 +818,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_2".to_owned(),
@@ -859,6 +863,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_3".to_owned(),
@@ -901,6 +906,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_4".to_owned(),
@@ -929,6 +935,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_5".to_owned(),
@@ -1268,6 +1275,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_1".to_owned(),
@@ -1397,6 +1405,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_2".to_owned(),
@@ -1430,6 +1439,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_3".to_owned(),
@@ -1561,6 +1571,7 @@ echo '{{"method":"turn/completed","params":{{"turn":{{"status":"failed","error":
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_1".to_owned(),
@@ -1601,6 +1612,7 @@ echo '{{"method":"turn/completed","params":{{"turn":{{"status":"failed","error":
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_2".to_owned(),

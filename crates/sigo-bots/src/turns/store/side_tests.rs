@@ -63,6 +63,8 @@ impl Bench {
         now_ms: i64,
     ) -> InsertUserTurnInput {
         InsertUserTurnInput {
+            unanswerable: Unanswerable::Refuse,
+            wanted_at: None,
             opens: opens.then_some(OpenedConversation::Side),
             conversation_id: conversation.parse().unwrap(),
             speaker: None,
@@ -103,7 +105,7 @@ impl Bench {
         self.finish(turn, now_ms + 10).await;
     }
 
-    async fn finish(&self, turn: &str, now_ms: i64) {
+    pub(super) async fn finish(&self, turn: &str, now_ms: i64) {
         self.store
             .settle_turn_done(&self.bot, &turn.parse().unwrap(), "Done.", &[], 10, now_ms)
             .await

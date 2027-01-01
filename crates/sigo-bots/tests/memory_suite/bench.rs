@@ -181,6 +181,7 @@ impl Bench {
     pub(crate) async fn send(&self, text: &str) -> String {
         let mut finished = self.state.turns.owner_messages().subscribe();
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot_id.clone(),
             bot_id: self.bot_id.clone(),
             text: text.to_owned(),

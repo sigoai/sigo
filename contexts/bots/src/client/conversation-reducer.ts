@@ -7,6 +7,7 @@ import type {
   BotStreamEvent,
   BotSummary,
   GetBotResponse,
+  BotMessageWait,
 } from "../contract.ts";
 import {
   upsertBotConversation,
@@ -17,7 +18,17 @@ import {
 export interface BotConversationContent {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
+  /** What waits for a model or for the owner. Absent while this client does not know. */
+  readonly waits?: readonly BotMessageWait[] | undefined;
 }
+
+/** Whether `next` is a later copy of an item: its owner changed it, or took it back, in between. */
+export function isNewerItem(next: BotConversationItem, known: BotConversationItem): boolean {
+  return changedAt(next) > changedAt(known);
+}
+
+const changedAt = (item: BotConversationItem) =>
+  ("changedAt" in item ? item.changedAt : undefined) ?? 0;
 
 interface BotState {
   readonly bot: BotSummary | undefined;
@@ -101,12 +112,15 @@ function putItem(
   );
 }
 
-const waits = (item: BotConversationItem | undefined): boolean =>
-  item?.kind === "user_message" && item.waits === true;
+const waits = (item: BotConversationItem): boolean =>
+  item.kind === "user_message" && item.waits === true;
+const joins = (item: BotConversationItem): boolean =>
+  item.kind === "user_message" && item.joining === true;
 
 /**
- * Adds items that were read to their own conversation. An item that the conversation already has stays as it is, except
- * a message that waited here and no longer does: its turn and its place are other ones now.
+ * Adds items that were read to their own conversation. An item that the conversation already has gives way only to a
+ * later copy: one that its owner changed, one that the turn that runs was given, or a message that no longer waits,
+ * whose turn and place are other ones now.
  */
 export function addBotConversationItems(
   state: BotConversationsState,
@@ -118,11 +132,28 @@ export function addBotConversationItems(
   for (const item of items) {
     if (item.conversationId !== conversationId) continue;
     const existing = next.find(({ id, seq }) => id === item.id || seq === item.seq);
-    if (!existing || (waits(existing) && !waits(item))) next = putItem(next, item);
+    const isLater =
+      !existing ||
+      isNewerItem(item, existing) ||
+      (waits(existing) && !waits(item) && !isNewerItem(existing, item)) ||
+      (joins(item) && !joins(existing) && waits(existing));
+    if (isLater) next = putItem(next, item);
   }
   return next === current.items
     ? state
     : withContent(state, conversationId, { ...current, items: next });
+}
+
+/** Says what waits in one conversation now. */
+export function withMessageWaits(
+  state: BotConversationsState,
+  conversationId: string,
+  messageWaits: readonly BotMessageWait[],
+): BotConversationsState {
+  return withContent(state, conversationId, {
+    ...botConversationContent(state, conversationId),
+    waits: messageWaits,
+  });
 }
 
 /** A deleted Bot keeps what its conversations hold, and no turn runs in any of them. */
@@ -181,7 +212,7 @@ export function applyBotConversationEvent(
       const snapshot = event.conversation;
       if (snapshot && snapshot.bot.id === botId) {
         // Items are never removed, so those already here stay. A read brings the ones that this client
-        // missed, and the new place of a message that waited. The turns that run are exactly the ones the snapshot names.
+        // missed, the later copies, and what waits. The turns that run are exactly the ones the snapshot names.
         // A conversation that left the list was deleted while this client was away.
         const listed = new Set(snapshot.conversations.map(({ id }) => id));
         const deleted = new Set(
@@ -228,6 +259,10 @@ export function applyBotConversationEvent(
         ...state,
         conversationList: upsertBotConversation(state.conversationList, event.conversation),
       };
+    }
+    case "message_waits_updated": {
+      if (event.botId !== botId) return state;
+      return withMessageWaits(state, event.conversationId, event.waits);
     }
     case "conversation_deleted": {
       if (event.botId !== botId) return state;

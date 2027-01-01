@@ -70,6 +70,11 @@ service BotsService {
   rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // Changes messages that no model has yet, all of them or none (ADR-0133).
+  rpc ChangeWaitingMessages(ChangeWaitingMessagesRequest) returns (ChangeWaitingMessagesResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc MarkBotRead(MarkBotReadRequest) returns (MarkBotReadResponse);
   rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
@@ -192,6 +197,9 @@ message BotConversationItem {
   repeated SkippedBotAttachment skipped_attachments = 13;
   // A message of the owner whose turn has not started.
   bool waits = 14;
+  // It was sent to the model of the turn that runs, which has not confirmed it. It can neither change nor be
+  // canceled.
+  bool joining = 15;
 }
 
 // An image or a file that came with one message. Only the state of its bytes changes.
@@ -404,6 +412,38 @@ message GetBotConversationResponse {
   // The turn that runs in this conversation, empty when none does.
   string active_turn_json = 2;
   uint32 compacted_through_seq = 3;
+  // The turns of this conversation that wait for a model or for the owner, in their order.
+  // `message_waits_updated` follows them.
+  repeated BotMessageWait waits = 4;
+}
+
+// A turn that no model can answer now, with the messages that wait in it.
+message BotMessageWait {
+  string turn_id = 1;
+  // `limit`, `sign_in`, `not_installed`, `no_model`, `key_rejected`, `no_credit` or `paused`.
+  string reason = 2;
+  // For `limit` of a coding plan, `sign_in` and `not_installed`.
+  string coding_plan = 3;
+  // For `no_credit`.
+  string provider_name = 4;
+  // For `limit`, when the provider said when it ends.
+  optional int64 resets_at = 5 [jstype = JS_NUMBER];
+  // The reason is over, and the messages are so old that the owner says first whether they are still
+  // wanted.
+  bool asks = 6;
+  // Since when the oldest of the messages waits.
+  int64 since = 7 [jstype = JS_NUMBER];
+  // Oldest first.
+  repeated WaitingBotMessage messages = 8;
+}
+
+message WaitingBotMessage {
+  string item_id = 1;
+  // Nothing was done for it yet, so its words can still change.
+  bool can_edit = 2;
+  // `false` when it came while its turn worked and the model has read it. Canceling an earlier message of
+  // the turn stops all of it.
+  bool can_cancel = 3;
 }
 
 message ListBotConversationsRequest {
@@ -551,6 +591,9 @@ message SendBotMessageRequest {
   // conversation. Sent again with the same `operation_id`, it is the same message in the same
   // conversation, whatever ID it names.
   bool opens_conversation = 7;
+  // When the owner last said that they want this message, for one that waited on their device. An old one
+  // asks first, and the wait goes on from then. A time in the future counts as now.
+  optional int64 wanted_at = 8 [jstype = JS_NUMBER];
 }
 
 message SendBotMessageResponse {
@@ -570,6 +613,43 @@ message StopBotTurnRequest {
 message StopBotTurnResponse {
   string status = 1;
   string reason = 2;
+}
+
+message ChangeWaitingMessagesRequest {
+  // Holds the message back while its words are changed, also when its wait ends. Good for two minutes,
+  // so the device says it again while the owner writes.
+  message StartEdit {}
+  message EndEdit {}
+  message Edit {
+    // Can be empty when the message has an Attachment.
+    string text = 1;
+  }
+  message Cancel {}
+  message UndoCancel {}
+  // Answers the question of a wait that `asks`.
+  message StillWanted {}
+
+  string bot_id = 1;
+  string conversation_id = 2;
+  // One message for `edit` and `undo_cancel`.
+  repeated string item_ids = 3;
+  oneof change {
+    StartEdit start_edit = 4;
+    EndEdit end_edit = 5;
+    Edit edit = 6;
+    Cancel cancel = 7;
+    UndoCancel undo_cancel = 8;
+    StillWanted still_wanted = 9;
+  }
+}
+
+message ChangeWaitingMessagesResponse {
+  // `false` when the Bot has one of them by now. Nothing was changed then.
+  bool applied = 1;
+  // The items that changed.
+  repeated BotConversationItem items = 2;
+  // What waits in the conversation now.
+  repeated BotMessageWait waits = 3;
 }
 
 message MarkBotReadRequest {

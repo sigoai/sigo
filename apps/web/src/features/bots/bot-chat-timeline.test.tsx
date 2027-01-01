@@ -178,6 +178,12 @@ test("messages without room are outlined, and only the newest says what it waits
       items: [said("answered", 1), said("older", 2), said("newer", 3)],
       cardsById: new Map(cards.map((each) => [each.id, each])),
       failedSummary: { trying: false, onTryAgain: vi.fn() },
+      waiting: {
+        find: (id) => (id === "answered" ? undefined : { id, text: id, for: { kind: "room" } }),
+        isCanceled: () => false,
+        shows: (id) => (id === "newer" ? "line" : "beside"),
+        act: vi.fn(),
+      },
     },
   );
   const bubbles = [...document.querySelectorAll("[data-slot=bot-user-message]")];
