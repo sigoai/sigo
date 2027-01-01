@@ -129,6 +129,9 @@ export async function handleWorkspaceSyncApi(
     return cors.apply(request, rpcErrorResponse("UNAUTHORIZED", 401, "session_required"));
   }
 
+  const contractVersion = readServedSyncContractVersion(
+    request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER),
+  );
   const snapshot = await readWorkspaceRosterSnapshot(db, route.workspaceId);
   if (
     !snapshot ||
@@ -137,8 +140,8 @@ export async function handleWorkspaceSyncApi(
   ) {
     if (
       snapshot?.paused?.some((m) => m.accountId === accountId) &&
-      request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER) ===
-        String(WORKSPACE_SYNC_CONTRACT_VERSION)
+      contractVersion !== undefined &&
+      contractVersion >= 7
     )
       return cors.apply(
         request,
@@ -146,9 +149,6 @@ export async function handleWorkspaceSyncApi(
       );
     return cors.apply(request, rpcErrorResponse("NOT_FOUND", 404, "Workspace not found."));
   }
-  const contractVersion = readServedSyncContractVersion(
-    request.headers.get(WORKSPACE_SYNC_CONTRACT_HEADER),
-  );
   if (contractVersion === undefined) {
     return cors.apply(
       request,

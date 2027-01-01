@@ -605,9 +605,11 @@ describe("WorkspaceStore sync protocol (Seam 1)", () => {
           },
           body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 1 } }),
         });
-      expect(await (await pull(7)).json()).toMatchObject({
-        json: { code: "MEMBER_PAUSED", status: 404 },
-      });
+      for (const version of [7, 8]) {
+        expect(await (await pull(version)).json()).toMatchObject({
+          json: { code: "MEMBER_PAUSED", status: 404 },
+        });
+      }
       expect(await (await pull(6)).json()).toMatchObject({
         json: { code: "NOT_FOUND", status: 404 },
       });
