@@ -15,7 +15,7 @@ import {
   type MemoryReceipt,
   type UnansweredCard,
 } from "@sigo/bots/contract";
-import { messageAct, type WaitingMessagesView } from "@sigo/bots/headless";
+import { messageAct, type WaitingMessagesView, useTurnProgress } from "@sigo/bots/headless";
 import { type ReactElement, type ReactNode, type RefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
@@ -102,6 +102,7 @@ export function BotChatTimeline({
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
   const { waits, failedSummary } = conversation;
+  const progress = useTurnProgress(conversation.liveConversation, state.activeTurn?.turnId);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   const act = messageAct({
@@ -156,6 +157,7 @@ export function BotChatTimeline({
         state.items,
         cardsById.values(),
         waiting.has(messageKey(item)),
+        progress,
       );
       return (
         <View className="gap-[6px]">

@@ -41,7 +41,7 @@ pub(crate) struct UnansweredMessage {
     pub now_ms: i64,
 }
 
-fn message_id(
+pub(super) fn message_id(
     conversation: &ConversationId,
     op: &OperationId,
 ) -> Result<ConversationItemId, StoreError> {
@@ -331,7 +331,7 @@ impl TurnStore {
                 conn.query_row(
                     "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                         started_at, finished_at, steering_count, parked_card_id,
-                        parked_call_id, prompt_text, updated_at, conversation_id, reply
+                        parked_call_id, prompt_text, updated_at, conversation_id, reply, during_turn_id
                  FROM bot_turns
                  WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
@@ -519,11 +519,25 @@ impl TurnStore {
                 let reset = if outside {
                     super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
                 } else { None };
-                let active: Option<TurnId> = tx.query_row(
-                    "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued')
-                     ORDER BY status = 'queued', rowid LIMIT 1",
+                let running: Option<TurnId> = tx.query_row(
+                    "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting')
+                     ORDER BY rowid LIMIT 1",
                     [conversation.as_str()], |row| row_id(row, 0),
                 ).optional()?;
+                // Other people read nothing before the answer is complete, and get one for all that they
+                // said. What the owner says while a turn runs waits for the moment when it can go in.
+                let active: Option<TurnId> = if outside && running.is_some() {
+                    running.clone()
+                } else {
+                    tx.query_row(
+                        "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status = 'queued'
+                           AND (?2 IS NULL OR (during_turn_id IS NOT NULL AND joined IS NULL))
+                         ORDER BY rowid LIMIT 1",
+                        params![conversation.as_str(), running.as_ref().map(TurnId::as_str)],
+                        |row| row_id(row, 0),
+                    ).optional()?
+                };
+                let during = running.filter(|_| active.is_none());
                 let steered = active.is_some();
                 let turn_id = active.unwrap_or(input.turn_id);
                 if let Some(main) = &input.staged_in && !outside {
@@ -555,7 +569,7 @@ impl TurnStore {
                 } else {
                     // A Routine hit is refused while any turn waits, and asks again.
                     let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
-                    let queued = match SlotGroup::of(kind) {
+                    let queued = during.is_some() || match SlotGroup::of(kind) {
                         Some(group) => must_wait(&tx, &input.bot_id, group, by)?,
                         None => false,
                     };
@@ -569,8 +583,8 @@ impl TurnStore {
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-                    prompt_text, updated_at, reply
-                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
+                    prompt_text, updated_at, reply, during_turn_id
+                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10, ?12)",
                     params![
                         turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -583,6 +597,7 @@ impl TurnStore {
                         if queued { "queued" } else { "running" },
                         input.reply,
                         if routine.is_some() { "routine" } else { "user" },
+                        during.as_ref().map(TurnId::as_str),
                     ],
                 )?;
 

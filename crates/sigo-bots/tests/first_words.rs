@@ -2,7 +2,7 @@
 //! (SIGO-1581). It asks the model on the owner's subscription, about 20 times each, so it runs by hand only:
 //!
 //! ```sh
-//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words while_a_conversation -- --ignored --nocapture
+//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words claude -- --ignored --nocapture
 //! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test first_words codex -- --ignored --nocapture
 //! ```
 //!
@@ -154,8 +154,10 @@ fn median(mut all: Vec<f64>) -> f64 {
     f64::midpoint(all[middle], all[all.len() - 1 - middle])
 }
 
+const SHORT: &str = "Answers in one short sentence and uses no tool.";
+
 /// A Bot with the real program that the variable `named` has the path of.
-async fn talk(named: &str, name: &str, agent_driver: &str) -> Talk {
+async fn talk(named: &str, name: &str, agent_driver: &str, responsibility: &str) -> Talk {
     let real = std::env::var(named).unwrap_or_else(|_| panic!("{named} names the program"));
     let folder = std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
     sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
@@ -182,7 +184,7 @@ async fn talk(named: &str, name: &str, agent_driver: &str) -> Talk {
         name: "Juniper".to_owned(),
         preset: "blank".to_owned(),
         avatar: Some(BotAvatar { seed: 1, tone: 1 }),
-        responsibility: "Answers in one short sentence and uses no tool.".to_owned(),
+        responsibility: responsibility.to_owned(),
         runtime: "local".to_owned(),
         agent_driver: agent_driver.to_owned(),
         imports: None,
@@ -215,7 +217,7 @@ fn question(n: usize) -> String {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Codex on the owner's subscription"]
 async fn codex_says_its_first_words_soon_and_follows_the_bot() {
-    let mut talk = talk("SIGO_TEST_CODEX", "codex", "codex").await;
+    let mut talk = talk("SIGO_TEST_CODEX", "codex", "codex", SHORT).await;
     // To open the conversation gets its thread ready.
     let at = now();
     talk.reads().await;
@@ -265,7 +267,7 @@ async fn codex_says_its_first_words_soon_and_follows_the_bot() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Claude Code on the owner's subscription"]
 async fn claude_says_its_first_words_soon_while_a_conversation_goes_on() {
-    let mut talk = talk("SIGO_TEST_CLAUDE", "claude", "claude-code").await;
+    let mut talk = talk("SIGO_TEST_CLAUDE", "claude", "claude-code", SHORT).await;
     let (first, _, mut group) = talk.ask(&question(0)).await;
     println!("new session: {first:.2} s");
     let mut warm = Vec::new();
@@ -332,11 +334,82 @@ async fn claude_says_its_first_words_soon_while_a_conversation_goes_on() {
     assert!(median(warm) <= 1.5);
 }
 
+/// What the owner says while the CLI works (SIGO-1580). About 6 requests.
+async fn messages_during_turns(mut talk: Talk) {
+    let mut finished = talk.state.turns.owner_messages().subscribe();
+    let mut events = talk.state.subscribe_events();
+    let mut answer = async || {
+        let turn = tokio::time::timeout(Duration::from_secs(90), finished.recv()).await;
+        turn.unwrap().unwrap()
+    };
+    let first = talk
+        .send("Save with bot_update_memory that I like green tea. Then confirm in one sentence.")
+        .await;
+    talk.send("End your confirmation with the word PINEAPPLE.")
+        .await;
+    let told = answer().await;
+    println!("joined: {}", told.reply);
+    assert_eq!(told.turn_id.as_str(), first);
+    assert!(told.reply.contains("PINEAPPLE"));
+    let mut seen = 0;
+    while let Ok(event) = events.try_recv() {
+        seen += usize::from(event.event_json.contains(r#""kind":"seen""#));
+    }
+    assert_eq!(seen, 1);
+
+    let at = now();
+    talk.send("Write 12 short sentences about rivers, numbered.")
+        .await;
+    let group = talk.first_text(at).await["group"].clone();
+    talk.send("Also add the word MANGO at the end of your answer.")
+        .await;
+    let rivers = answer().await.reply;
+    println!("written: {rivers}");
+    assert!(rivers.contains("12.") && !rivers.contains("MANGO"));
+    let at = now();
+    let next = answer().await.reply;
+    println!("next: {next}");
+    assert!(next.contains("MANGO") && !next.contains("12."));
+    assert!(talk.events(at).iter().all(|event| event["group"] == group));
+    let request = DeleteBotRequest {
+        bot_id: talk.bot.clone(),
+    };
+    talk.state.delete_bot(request).await.unwrap();
+    talk.state.shutdown();
+    talk.state.close().await;
+    let _ = std::fs::remove_dir_all(&talk.folder);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn messages_reach_claude_while_it_works() {
+    let talk = talk(
+        "SIGO_TEST_CLAUDE",
+        "claude",
+        "claude-code",
+        "Answers briefly.",
+    );
+    messages_during_turns(talk.await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Codex on the owner's subscription"]
+async fn messages_reach_codex_while_it_works() {
+    let talk = talk("SIGO_TEST_CODEX", "codex", "codex", "Answers briefly.");
+    messages_during_turns(talk.await).await;
+}
+
 /// The program says that it refused a tool, and the answer that the owner reads goes on.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Claude Code on the owner's subscription"]
 async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
-    let mut talk = talk("SIGO_TEST_CLAUDE", "claude", "claude-code").await;
+    let mut talk = talk(
+        "SIGO_TEST_CLAUDE",
+        "claude",
+        "claude-code",
+        "Answers briefly.",
+    )
+    .await;
     let mut events = talk.state.subscribe_events();
     let at = now();
     let turn = talk

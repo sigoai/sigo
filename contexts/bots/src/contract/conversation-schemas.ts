@@ -38,6 +38,8 @@ export type BotConversationItem =
       readonly attachments?: readonly BotAttachment[] | undefined;
       readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
       readonly steered?: boolean | undefined;
+      /** Its turn has not started. When it does, or when the turn that runs takes it in, it gets another `seq`. */
+      readonly waits?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
       readonly createdAt: number;
@@ -118,6 +120,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       attachments: z.array(botAttachmentSchema).optional(),
       skippedAttachments: z.array(skippedAttachmentSchema).optional(),
       steered: z.boolean().optional(),
+      waits: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),
       createdAt: z.number().int(),

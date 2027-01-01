@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import type { BotConversationItem } from "./conversation-schemas.ts";
+import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 import {
   asksWhetherWanted,
@@ -9,11 +9,12 @@ import {
   messageLook,
   outgoingDelivery,
   stillWantedWords,
-  withOutgoing,
+  turnProgress,
   type MessageWait,
   type NotSentReason,
   type OutgoingMessage,
 } from "./message-delivery.ts";
+import { aroundAnswer, withOutgoing, withTimed } from "./message-rows.ts";
 
 const at = { botId: "iris", conversationId: "main", createdAt: 1, turnId: "t1" } as const;
 const asked = (seq: number, turnId = "t1") =>
@@ -238,4 +239,68 @@ test("a message that has no room is not with the Bot, and only the newest says w
   expect(look(2, true).line?.actions).toEqual(["edit", "cancel"]);
   // The card at the bottom has what can be done about it.
   expect(isToldByMessage(full(1))).toBe(false);
+});
+
+const waiting = (seq: number) => ({ ...asked(seq, "t2"), waits: true });
+const turn = (...parts: ActiveBotTurn["parts"]): ActiveBotTurn => ({
+  conversationId: "main",
+  turnId: "t1",
+  startedAt: 1,
+  parts,
+});
+const text = { kind: "text", id: "reply", text: "Once upon" } as const;
+const tool = { kind: "status", id: "status", status: "tool" } as const;
+
+test("a message sent while an answer is written is next, and the newest of several says so", () => {
+  const items = [asked(1), waiting(2), waiting(3)];
+  const look = (seq: number, active: ActiveBotTurn | null) =>
+    messageLook(messageDelivery(waiting(seq), items, [], false, turnProgress(active)), PLACE);
+  expect(look(2, turn(text))).toEqual({ filled: false, change: [] });
+  expect(look(3, turn(text))).toEqual({
+    filled: false,
+    change: [],
+    line: { text: "Iris answers this next", actions: [] },
+  });
+  // While a tool runs, it can still go into the work, also when the answer has begun above it.
+  expect(look(3, turn(tool, text))).toEqual({ filled: true });
+  expect(aroundAnswer(items, turnProgress(turn(tool, text))).below).toHaveLength(2);
+  expect(look(3, turn(tool))).toEqual({ filled: true });
+  expect(look(3, null)).toEqual({ filled: true });
+});
+
+test("a message that the model took in says Seen, under the newest one", () => {
+  const items = [asked(1), asked(2), asked(3)];
+  const active = turn(tool, { kind: "seen", id: "seen", messageIds: ["ask-2", "ask-3"] });
+  expect(messageDelivery(asked(2), items, [], false, turnProgress(active)).state).toBe("delivered");
+  expect(
+    messageLook(messageDelivery(asked(3), items, [], false, turnProgress(active)), PLACE),
+  ).toEqual({
+    filled: true,
+    line: { text: "Seen", actions: [] },
+  });
+});
+
+test("what is answered next stands below the answer that is being written", () => {
+  const rows = withOutgoing([asked(1), waiting(2)], [message({ state: "sending", since: 1 }, 2)]);
+  const ids = (list: readonly { readonly id: string }[]) => list.map(({ id }) => id);
+  const split = aroundAnswer(rows, turnProgress(turn(text)));
+  expect([ids(split.above), ids(split.below)]).toEqual([["ask-1"], ["ask-2", "op"]]);
+  expect(aroundAnswer(rows, turnProgress(turn(tool))).below).toEqual([]);
+  // Before its turn starts, the answer above it can be there already.
+  const answered = aroundAnswer([asked(1), waiting(2), reply(3)], turnProgress(null));
+  expect(ids(answered.above)).toEqual(["ask-1", "reply-3", "ask-2"]);
+});
+
+test("a message that waited stays below the answer, and a report stands at its time", () => {
+  const said = [
+    { id: "ask", createdAt: 1 },
+    { id: "answer", createdAt: 5 },
+    { id: "waited", createdAt: 3 },
+    { id: "late", createdAt: 9 },
+  ];
+  const placed = withTimed(said, [
+    { id: "last", createdAt: 10 },
+    { id: "report", createdAt: 7 },
+  ]);
+  expect(placed.map(({ id }) => id)).toEqual(["ask", "answer", "waited", "report", "late", "last"]);
 });

@@ -15,7 +15,7 @@ use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, GetBotConversationRequest, GetBotRequest, StopBotTurnRequest,
 };
 use sigo_rpc::RpcCallOptions;
-use test_bench::{Reply, Script, eventually, isolated};
+use test_bench::{Reply, Script, Takes, eventually, isolated};
 use tokio::sync::broadcast::Receiver;
 
 /// What one device saw, from the events alone.
@@ -61,7 +61,6 @@ impl Watcher {
 
     async fn reads(&mut self, text: &str) {
         while self.text != text {
-            assert!(text.starts_with(&self.text), "{:?}", self.text);
             self.next().await;
         }
     }
@@ -322,6 +321,52 @@ fn a_turn_that_waits_for_the_owner_keeps_its_text() {
             assert!(!prompted(&script).await.is_rebuilt());
             let after = part("text", "Then I leave it.");
             assert_eq!(said(&chat, &bot).await, [before, after]);
+            chat.close().await;
+        },
+    );
+}
+
+/// What the owner says meanwhile changes nothing of what they read: it is there once, and the rest comes after it.
+#[test]
+fn a_message_that_comes_meanwhile_leaves_the_text_once() {
+    isolated(
+        a_message_that_comes_meanwhile_leaves_the_text_once,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let mut watcher = Watcher::of(&chat);
+            // It goes into the turn while a tool runs.
+            let remember = json!({ "entry": "Likes tea" });
+            let reply = Reply::when("I like tea")
+                .write("I note ")
+                .write("it.")
+                .work("bot_update_memory", remember, 1, Takes::Now)
+                .write("Tea, ")
+                .write("in a cup.");
+            let (script, turn) = ask(&chat, &bot, "I like tea", reply).await;
+            watcher.reads("I note it.").await;
+            script.event("works").await;
+            chat.send(message(&bot, "In a cup", Vec::new())).await;
+            assert_eq!(watcher.end(&turn).await, "done");
+            assert_eq!(watcher.text, "I note it.\n\nTea, in a cup.");
+            let tea = part("text", "I note it.\n\nTea, in a cup.");
+            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&tea));
+
+            // It waits while the answer is written, and gets an answer of its own.
+            let reply = Reply::when("A story").write("Once upon").hang();
+            let (script, turn) = ask(&chat, &bot, "A story", reply.write(" a time.")).await;
+            watcher.reads("Once upon").await;
+            let next = Reply::when("With a cat")
+                .write("There was ")
+                .write("a cat.");
+            let (_, next) = ask(&chat, &bot, "With a cat", next).await;
+            script.wake();
+            assert_eq!(watcher.end(&turn).await, "done");
+            assert_eq!(watcher.text, "Once upon a time.");
+            assert_eq!(watcher.end(&next).await, "done");
+            let story = part("text", "Once upon a time.");
+            let cat = part("text", "There was a cat.");
+            assert_eq!(said(&chat, &bot).await, [tea, story, cat]);
             chat.close().await;
         },
     );

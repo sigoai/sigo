@@ -579,6 +579,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 47,
+        name: "messages_during_turns",
+        sql: include_str!("messages_during_turns.sql"),
+    },
+    Migration {
+        version: 48,
         name: "shown_text",
         sql: "ALTER TABLE bot_turns ADD COLUMN shown_text TEXT NOT NULL DEFAULT '';",
     },

@@ -315,11 +315,7 @@ exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
     fs::write(&executable, program).unwrap();
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
     let access = Arc::new(CliModelAccess { executable });
-    let mut bench = Bench::create(
-        &root.0,
-        Arc::<crate::common::CliModelAccess>::clone(&access),
-    )
-    .await;
+    let mut bench = Bench::create(&root.0, Arc::<CliModelAccess>::clone(&access)).await;
     let main = bench.bot_id.clone();
     let named = format!(
         "Use $canary, [$canary]({0}) and [@canary]({0})",
@@ -337,12 +333,8 @@ exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
             // Another Runtime has another server, which resumes both.
             bench.state.shutdown();
             bench.state.close().await;
-            let (state, clock, connectors) = Bench::open(
-                &root.0,
-                Arc::<crate::common::CliModelAccess>::clone(&access),
-                None,
-            )
-            .await;
+            let (state, clock, connectors) =
+                Bench::open(&root.0, Arc::<CliModelAccess>::clone(&access), None).await;
             bench = Bench {
                 state,
                 clock,

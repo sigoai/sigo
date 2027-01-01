@@ -1,5 +1,6 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  aroundAnswer,
   botReplyText,
   isStoppedReply,
   isToldByMessage,
@@ -12,6 +13,7 @@ import {
   toldActivity,
   waitingMessageId,
   withOutgoing,
+  withTimed,
   type ActiveBotTurn,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -23,6 +25,7 @@ import {
   useLiveReplyKept,
   type OutgoingConversation,
   type WaitingMessagesView,
+  useTurnProgress,
 } from "@sigo/bots/headless";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
@@ -84,14 +87,10 @@ interface BotChatTimelineProps {
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
 
-/** The item of the conversation in a row, when it is one. */
-function itemAt(
-  rows: readonly ({ readonly kind: string } | BotConversationItem)[],
-  index: number,
-): BotConversationItem | undefined {
-  const row = rows[index];
-  return row && "seq" in row ? row : undefined;
-}
+const itemBefore = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
+  items.findLast((item) => item.seq < seq);
+const itemAfter = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
+  items.find((item) => item.seq > seq);
 
 /** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
@@ -123,9 +122,9 @@ export function BotChatTimeline({
   const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
   const replyIsKept = useLiveReplyKept(conversation, activeTurn?.turnId);
-  const said = [
-    ...items,
-    ...(routines?.conversations ?? []).flatMap((selection) =>
+  const said = withTimed(
+    items,
+    (routines?.conversations ?? []).flatMap((selection) =>
       selection.hit.state.kind === "reported"
         ? [
             {
@@ -136,9 +135,124 @@ export function BotChatTimeline({
           ]
         : [],
     ),
-  ].sort((a, b) => a.createdAt - b.createdAt);
+  );
   const act = messageAct({ outgoing, waiting: waiting.act, onRetryCard, onChangeModel });
-  const timeline = withOutgoing(said, outgoing.messages);
+  const progress = useTurnProgress(conversation, activeTurn?.turnId);
+  const { above, below } = aroundAnswer(withOutgoing(said, outgoing.messages), progress);
+  const row = (item: (typeof above)[number]) => {
+    if (item.kind === "outgoing")
+      return (
+        <BotUserMessage
+          key={item.id}
+          item={item.message}
+          delivery={outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
+          onAction={(action) => act.outgoing(item.message, action)}
+          botId={bot.id}
+          botName={bot.name}
+          reach={reach}
+        />
+      );
+    if (item.kind === "report")
+      return (
+        routines && (
+          <RoutineReportRow
+            key={item.selection.hit.id}
+            selection={item.selection}
+            reports={routines}
+          />
+        )
+      );
+    if (item.kind === "system_notice") {
+      if (item.code === "stopped") {
+        if (isStoppedReply(itemBefore(items, item), item)) return null;
+        return (
+          <BotReplyNote key={item.id} slot="bot-turn-stopped">
+            {item.text}
+          </BotReplyNote>
+        );
+      }
+      return (
+        <div
+          key={item.id}
+          role="separator"
+          aria-label={item.code === "created" ? "New" : "Notice"}
+          className="flex items-center gap-2.5 text-label text-fg-subtle"
+        >
+          <span className="h-px flex-1 bg-line-hair" />
+          <span>{item.text}</span>
+          <span className="h-px flex-1 bg-line-hair" />
+        </div>
+      );
+    }
+    if (item.kind === "decision_card") {
+      const card = cardsById.get(item.cardId);
+      // What waits stands in the card at the bottom; in the text it only leaves its line.
+      if (!card || (card.status === "pending" && card.kind !== "delivery")) return null;
+      if (isToldByMessage(card)) return null;
+      return (
+        <BotAskCard
+          key={item.id}
+          environmentId={environmentId}
+          bot={bot}
+          card={card}
+          onAnswer={NO_ANSWER}
+          onOpenOutside={onOpenOutside}
+        />
+      );
+    }
+    if (item.kind === "user_message") {
+      const key = messageKey(item);
+      const isWaiting = waiting.has(key);
+      const delivery = messageDelivery(item, items, cardsById.values(), isWaiting, progress);
+      const message = (
+        <BotUserMessage
+          key={key}
+          item={item}
+          delivery={delivery}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          shows={isWaiting ? waiting.shows(key) : undefined}
+          answering={activeTurn !== null}
+          botId={bot.id}
+          botName={bot.name}
+          reach={reach}
+          sight={
+            item.id === withPicture && (
+              <MessageSight reach={reach} bot={bot} onChangeModel={onChangeModel} />
+            )
+          }
+        />
+      );
+      if (!waits || item.id !== waitsUnder) return message;
+      return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
+    }
+    if (item.kind === "activity_summary") {
+      const { steps, remembered } = toldActivity(item.entries);
+      return (
+        <Fragment key={item.id}>
+          {steps.length > 0 && <ActivitySummaryRow label={item.label} entries={steps} />}
+          <BotMemoryLines receipts={remembered} memory={memory} />
+        </Fragment>
+      );
+    }
+    if (item.kind === "task_result")
+      return <TaskResultMessage key={item.id} item={item} onOpenTask={onOpenTask} />;
+    const words = botReplyText(item.parts);
+    const again = reach.online ? withdrawnCard(item, cardsById.values()) : undefined;
+    return (
+      <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
+        <BotReplyBody
+          item={item}
+          botName={bot.name}
+          reach={reach}
+          stopped={isStoppedReply(item, itemAfter(items, item))}
+          onTryAgain={again && (() => onRetryCard(again))}
+        />
+        {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
+        {words && <MessageActions onCopy={() => copyText(words, "Could not copy the message.")} />}
+      </div>
+    );
+  };
   return (
     <BotTimeline ref={timelineRef} linked={linked}>
       {hasEarlierMessages && (
@@ -162,125 +276,7 @@ export function BotChatTimeline({
           </Button>
         </div>
       )}
-      {timeline.map((item, index) => {
-        if (item.kind === "outgoing")
-          return (
-            <BotUserMessage
-              key={item.id}
-              item={item.message}
-              delivery={outgoing.deliveryOf(item.message)}
-              shows={waiting.shows(item.id)}
-              onAction={(action) => act.outgoing(item.message, action)}
-              botId={bot.id}
-              botName={bot.name}
-              reach={reach}
-            />
-          );
-        if (item.kind === "report")
-          return (
-            routines && (
-              <RoutineReportRow
-                key={item.selection.hit.id}
-                selection={item.selection}
-                reports={routines}
-              />
-            )
-          );
-        if (item.kind === "system_notice") {
-          if (item.code === "stopped") {
-            if (isStoppedReply(itemAt(timeline, index - 1), item)) return null;
-            return (
-              <BotReplyNote key={item.id} slot="bot-turn-stopped">
-                {item.text}
-              </BotReplyNote>
-            );
-          }
-          return (
-            <div
-              key={item.id}
-              role="separator"
-              aria-label={item.code === "created" ? "New" : "Notice"}
-              className="flex items-center gap-2.5 text-label text-fg-subtle"
-            >
-              <span className="h-px flex-1 bg-line-hair" />
-              <span>{item.text}</span>
-              <span className="h-px flex-1 bg-line-hair" />
-            </div>
-          );
-        }
-        if (item.kind === "decision_card") {
-          const card = cardsById.get(item.cardId);
-          // What waits stands in the card at the bottom; in the text it only leaves its line.
-          if (!card || (card.status === "pending" && card.kind !== "delivery")) return null;
-          if (isToldByMessage(card)) return null;
-          return (
-            <BotAskCard
-              key={item.id}
-              environmentId={environmentId}
-              bot={bot}
-              card={card}
-              onAnswer={NO_ANSWER}
-              onOpenOutside={onOpenOutside}
-            />
-          );
-        }
-        if (item.kind === "user_message") {
-          const delivery = messageDelivery(
-            item,
-            items,
-            cardsById.values(),
-            waiting.has(messageKey(item)),
-          );
-          const message = (
-            <BotUserMessage
-              key={messageKey(item)}
-              item={item}
-              delivery={delivery}
-              onAction={(action) => act.delivered(item, delivery, action)}
-              shows={waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
-              answering={activeTurn !== null}
-              botId={bot.id}
-              botName={bot.name}
-              reach={reach}
-              sight={
-                item.id === withPicture && (
-                  <MessageSight reach={reach} bot={bot} onChangeModel={onChangeModel} />
-                )
-              }
-            />
-          );
-          if (!waits || item.id !== waitsUnder) return message;
-          return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
-        }
-        if (item.kind === "activity_summary") {
-          const { steps, remembered } = toldActivity(item.entries);
-          return (
-            <Fragment key={item.id}>
-              {steps.length > 0 && <ActivitySummaryRow label={item.label} entries={steps} />}
-              <BotMemoryLines receipts={remembered} memory={memory} />
-            </Fragment>
-          );
-        }
-        if (item.kind === "task_result")
-          return <TaskResultMessage key={item.id} item={item} onOpenTask={onOpenTask} />;
-        const said = botReplyText(item.parts);
-        const again = reach.online ? withdrawnCard(item, cardsById.values()) : undefined;
-        return (
-          <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
-            <BotReplyBody
-              item={item}
-              botName={bot.name}
-              reach={reach}
-              stopped={isStoppedReply(item, itemAt(timeline, index + 1))}
-              onTryAgain={again && (() => onRetryCard(again))}
-            />
-            {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
-            {said && (
-              <MessageActions onCopy={() => copyText(said, "Could not copy the message.")} />
-            )}
-          </div>
-        );
-      })}
+      {above.map(row)}
 
       {taskCards}
 
@@ -306,6 +302,7 @@ export function BotChatTimeline({
           <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
         </div>
       )}
+      {below.map(row)}
     </BotTimeline>
   );
 }

@@ -465,7 +465,15 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     .concat();
     let mut before: Vec<_> = tables
         .iter()
-        .map(|(name, order)| rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")))
+        .map(|(name, order)| {
+            // Messages that come during a turn add two columns later.
+            let later = if *name == "bot_turns" {
+                ", NULL, NULL"
+            } else {
+                ""
+            };
+            rows(db, &format!("SELECT *{later} FROM {name} ORDER BY {order}"))
+        })
         .collect();
     // No turn from before has text that it showed and did not keep.
     let turns = tables.iter().position(|(name, _)| *name == "bot_turns");

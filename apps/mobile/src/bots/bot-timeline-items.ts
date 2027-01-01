@@ -1,10 +1,13 @@
 // The rows of a Bot's conversation on the phone.
 import {
+  aroundAnswer,
   isStoppedReply,
   isToldByMessage,
   messageKey,
   toldActivity,
   withOutgoing,
+  withTimed,
+  type TurnProgress,
   type BotConversationItem,
   type BotDecisionCardView,
   type OutgoingMessage,
@@ -30,12 +33,13 @@ export function timelineKey(item: BotTimelineItem): string {
   return item.kind === "user_message" ? messageKey(item) : item.id;
 }
 
-/** The rows of the conversation, with the answer that is being written after the last. */
+/** The rows of the conversation, with the answer that is being written above what is answered after it. */
 export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
   /** The turn whose answer is being written and is not in `items` yet. */
   liveTurnId: string | undefined,
+  progress: TurnProgress,
   reports: readonly RoutineSelection[] = [],
   outgoing: readonly OutgoingMessage[] = [],
 ): readonly BotTimelineItem[] {
@@ -55,9 +59,9 @@ export function botTimelineItems(
       !isToldByMessage(card)
     );
   });
-  const said = [
-    ...visible,
-    ...reports.flatMap((selection) =>
+  const said = withTimed(
+    visible,
+    reports.flatMap((selection) =>
       selection.hit.state.kind === "reported"
         ? [
             {
@@ -70,9 +74,9 @@ export function botTimelineItems(
           ]
         : [],
     ),
-  ].sort((a, b) => a.createdAt - b.createdAt);
-  const shown: readonly BotTimelineItem[] = withOutgoing(said, outgoing);
-  return liveTurnId
-    ? [...shown, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
-    : shown;
+  );
+  const { above, below } = aroundAnswer(withOutgoing(said, outgoing), progress);
+  return liveTurnId === undefined
+    ? [...above, ...below]
+    : [...above, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }, ...below];
 }

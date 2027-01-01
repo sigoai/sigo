@@ -10,7 +10,6 @@ use super::{
     bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
     tool_effect_for_name, tools,
 };
-use crate::attachments::Sight;
 use crate::foreman;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
@@ -513,7 +512,7 @@ impl TurnEngine {
             .list_conversation_items(conversation)
             .await?;
         for item in items {
-            if item.seq <= after_seq || item.seq > through_seq {
+            if item.seq <= after_seq || item.seq > through_seq || item.waits {
                 continue;
             }
             match item.kind.as_str() {
@@ -809,7 +808,7 @@ impl TurnEngine {
             .list_conversation_items(conversation)
             .await?;
         for item in items {
-            if item.seq <= after_seq {
+            if item.seq <= after_seq || item.waits {
                 continue;
             }
             if item.turn_id.as_ref() == Some(turn_id) && item.kind == "user_message" {
@@ -840,22 +839,18 @@ impl TurnEngine {
         }
 
         messages.extend(self.overheard.message(turn_id));
+        let turn = self.core.turn_store.get_turn(turn_id).await?;
+        let came_meanwhile = turn.is_some_and(|turn| turn.during_turn_id.is_some());
         let turn_msgs = self
             .core
             .turn_store
             .list_turn_messages(conversation, turn_id)
             .await?;
         for tm in turn_msgs {
-            messages.push(BrainMessage {
-                role: tm.role,
-                text: tm.content,
-                tool_name: tm.tool_name,
-                tool_call_id: tm.tool_call_id,
-                attachments: tm.attachments,
-                skipped_attachments: tm.skipped_attachments,
-                outside: kind.is_outside(),
-                sight: Sight::Blind,
-            });
+            messages.push(tm.for_model(kind.is_outside()));
+        }
+        if came_meanwhile {
+            super::joining::say_it_came_meanwhile(&mut messages);
         }
 
         Ok((system_prompt, messages, epoch))

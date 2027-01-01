@@ -162,5 +162,7 @@ pub struct BotConversationItem {
     pub attachments: Vec<Attachment>,
     pub skipped_attachments: Vec<SkippedAttachment>,
     pub created_at: i64,
+    /// A message whose turn has not started.
+    pub waits: bool,
     pub payload_json: String,
 }

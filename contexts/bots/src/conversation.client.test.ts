@@ -95,6 +95,55 @@ test("merges repeated conversation sequence numbers and projects the active turn
   ]);
 });
 
+test("a message that waited moves below the answer, also when only a read tells of it", () => {
+  const answer = {
+    ...main,
+    id: "answer",
+    seq: 3,
+    turnId: "turn_1",
+    kind: "assistant_message" as const,
+    parts: [],
+    createdAt: 9,
+  };
+  const waited = { ...item(2), turnId: "turn_2", waits: true };
+  const { waits: _waits, ...started } = { ...waited, seq: 4 };
+  const ids = (conversation: ReturnType<typeof withSnapshot>) =>
+    conversation.getState().view.items.map(({ id }) => id);
+  const told = withSnapshot();
+  for (const [revision, each] of [item(1), waited, answer, started].entries())
+    told.apply({ kind: "conversation_item", ...main, revision, item: each });
+  expect(ids(told)).toEqual(["item_1", "answer", "item_2"]);
+
+  const away = withSnapshot();
+  for (const [revision, each] of [item(1), waited].entries())
+    away.apply({ kind: "conversation_item", ...main, revision, item: each });
+  away.load(mainId, [item(1), answer, started]);
+  expect(ids(away)).toEqual(["item_1", "answer", "item_2"]);
+  // An older read does not take it back.
+  away.load(mainId, [item(1), waited]);
+  expect(ids(away)).toEqual(["item_1", "answer", "item_2"]);
+});
+
+test("Seen goes with the next word", () => {
+  const conversation = withSnapshot();
+  const reply = { ...main, turnId: "turn_1" };
+  startReply(conversation, "I look.");
+  const seen = { kind: "seen" as const, id: "seen", messageIds: ["item_2"] };
+  conversation.apply({ kind: "part_completed", ...reply, revision: 2, part: seen });
+  expect(conversation.getState().view.activeTurn?.parts).toContainEqual(seen);
+  conversation.apply({
+    kind: "part_delta",
+    ...reply,
+    revision: 3,
+    partId: "reply",
+    offset: 7,
+    delta: " Done.",
+  });
+  expect(conversation.getState().view.activeTurn?.parts).toEqual([
+    { kind: "text", id: "reply", text: "I look. Done." },
+  ]);
+});
+
 test("keeps the events of two conversations apart, each under its own ID", () => {
   const conversation = withSnapshot();
   const routine = { botId, conversationId: "routine_abc" };
