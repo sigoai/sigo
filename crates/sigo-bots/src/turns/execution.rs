@@ -1,7 +1,7 @@
 use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
-use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, read_tool};
+use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, RECALL, read_tool};
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -654,6 +654,9 @@ impl TurnEngine {
                 "<conversation>\nThis conversation is about Task {task} and nothing else. Only the owner reads it. You \
                  have other conversations with the owner, and nothing said there is here.\n</conversation>"
             ));
+        }
+        if kind.owner_talks() {
+            sys_sections.push(RECALL.to_owned());
         }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));

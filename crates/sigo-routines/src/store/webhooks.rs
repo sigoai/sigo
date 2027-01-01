@@ -622,7 +622,7 @@ impl RoutineStore {
         self.sqlite
             .read_async(move |conn| {
                 let mut stmt = conn.prepare(
-                    "SELECT conversation_id, name, created_at FROM routine_hits
+                    "SELECT conversation_id, name, created_at, routine_id, turn_id FROM routine_hits
                      WHERE bot_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2",
                 )?;
                 let rows = stmt.query_map(params![bot.as_str(), limit], |row| {
@@ -630,6 +630,8 @@ impl RoutineStore {
                         conversation_id: sigo_store::row_id(row, 0)?,
                         name: row.get(1)?,
                         created_at: row.get(2)?,
+                        routine_id: sigo_store::row_id(row, 3)?,
+                        turn_id: sigo_store::row_id(row, 4)?,
                     })
                 })?;
                 Ok(rows.collect::<Result<_, _>>()?)
