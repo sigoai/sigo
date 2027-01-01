@@ -35,6 +35,7 @@ use crate::lending::{NotLendable, PermissionMode, examine};
 use crate::ports::AttemptPort;
 use crate::record::{AttemptCommand, AttemptRecord, CommandOutcome, NoRecord};
 use crate::session::Typist;
+use crate::updates::Snapshot;
 
 /// The live terminal of an Attempt.
 struct Found {
@@ -294,8 +295,14 @@ where
             let Some(status) = status else {
                 return Ok(());
             };
+            let (status, conversation) = status;
             let status = Some(of_live(status)?);
-            responses.send(&WatchAttemptResponse { status }).await?;
+            responses
+                .send(&WatchAttemptResponse {
+                    status,
+                    conversation,
+                })
+                .await?;
         }
     }
 
@@ -484,24 +491,35 @@ impl Chats {
 struct StatusWatch {
     view: View,
     only: Option<CliSessionId>,
-    last: Option<ChatStatus>,
+    last: Option<(ChatStatus, Option<wire::PastConversation>)>,
 }
 
 impl StatusWatch {
-    /// The next status that differs from the last one. `None` when Chat has ended.
-    async fn next(&mut self) -> Option<wire::ChatStatus> {
+    /// The next status that differs from the last one, or the same in another conversation. `None` when Chat has ended.
+    async fn next(&mut self) -> Option<(wire::ChatStatus, Option<wire::PastConversation>)> {
         loop {
             let now = self.view.shown.borrow_and_update().clone();
-            let now = now.map(|now| now.status_in(self.only.as_ref()));
+            let only = self.only.as_ref();
+            let now = now.map(|now| (now.status_in(only), conversation_in(&now, only)));
             if let Some(now) = now
                 && self.last.as_ref() != Some(&now)
             {
                 self.last = Some(now.clone());
-                return Some(now.into());
+                return Some((now.0.into(), now.1));
             }
             self.view.shown.changed().await.ok()?;
         }
     }
+}
+
+/// The open conversation. With `only`, no other one is told.
+fn conversation_in(now: &Snapshot, only: Option<&CliSessionId>) -> Option<wire::PastConversation> {
+    let id = now.conversation.as_ref()?;
+    only.is_none_or(|only| only == id)
+        .then(|| wire::PastConversation {
+            agent: now.agent.clone(),
+            id: id.to_string(),
+        })
 }
 
 impl From<AttemptRecord> for runtime::AttemptRecord {

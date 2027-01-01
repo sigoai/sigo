@@ -251,7 +251,7 @@ The folder the Files rail shows: the Git top level of a terminal's working direc
 _Avoid_: Workspace folder, project root
 
 **Peek**:
-The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid, or what an agent did on a Task over the page of its Bot ([Design Decision 0264](./docs/design/decisions/0264-what-an-agent-did-can-be-seen-after-its-terminal.md)). Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 _Avoid_: Preview tab, quick look, popup
 
 **Changes sheet**:

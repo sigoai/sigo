@@ -65,6 +65,7 @@ export function HomePanel({
             onOpenTask={(taskId) => setView({ page: "task", taskId })}
             onShowTask={nothing}
             onOpenTerminal={nothing}
+            onOpenWork={nothing}
             onOpenMigration={nothing}
             onTogglePause={nothing}
             onStartFresh={nothing}

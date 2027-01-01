@@ -91,6 +91,9 @@ export const SENT_ROWS = 30;
 /** How long a message whose reply was lost may take to show up in the conversation once updates arrive again. */
 const ARRIVES_MS = 10_000;
 
+/** What reads the details of rows, of an open conversation or a past one. */
+export type ChatDetails = Pick<ChatTerminal, "readDetail">;
+
 /** One terminal's Chat view on this device. All who show it share one stream, open while anybody watches. */
 export class ChatTerminal {
   readonly store: StoreApi<ChatSnapshot> = createStore<ChatSnapshot>(() => ({

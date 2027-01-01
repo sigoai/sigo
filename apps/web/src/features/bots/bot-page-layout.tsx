@@ -49,6 +49,7 @@ export function BotPageLayout({
   home,
   homeLabel,
   panelHost,
+  over,
   children,
 }: BotPageFrame & {
   readonly label: string;
@@ -57,6 +58,8 @@ export function BotPageLayout({
   /** Bot home; `undefined` while there is no Bot to show it for. */
   readonly home: ReactNode | undefined;
   readonly homeLabel: string;
+  /** What lies over both cards to be looked at. They take no input meanwhile. */
+  readonly over?: ReactNode;
   /** The conversation below the title row. */
   readonly children: ReactNode;
 }) {
@@ -87,7 +90,9 @@ export function BotPageLayout({
   };
   usePanelCommand(state, toggle, panelHost);
   usePanelFocus({ body: bodyRef, home: homeRef, toggle: toggleRef }, shown, covered);
-  useCloseOnEscape(pageRef, covered, close);
+  const looking = Boolean(over);
+  // `Esc` closes what lies on top first.
+  useCloseOnEscape(pageRef, covered && !looking, close);
 
   return (
     <div
@@ -100,6 +105,7 @@ export function BotPageLayout({
     >
       <main
         ref={conversationRef}
+        inert={looking}
         aria-label={label}
         data-slot="bot-session-card"
         className="bot-page-card bot-page-conversation"
@@ -140,7 +146,7 @@ export function BotPageLayout({
           aria-label={homeLabel}
           data-slot="bot-home"
           tabIndex={-1}
-          inert={!shown}
+          inert={!shown || looking}
           className="bot-page-card bot-page-home"
           style={{ width: geometry.width }}
         >
@@ -163,6 +169,7 @@ export function BotPageLayout({
           </CloseBotHomeContext>
         </aside>
       )}
+      {over}
     </div>
   );
 }

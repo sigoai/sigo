@@ -64,6 +64,8 @@ message WatchAttemptRequest {
 
 message WatchAttemptResponse {
   sigo.chat.v1.ChatStatus status = 1;
+  // The conversation that is open in the terminal. Unset before the agent has one, and for another one than the lent.
+  sigo.chat.v1.PastConversation conversation = 2;
 }
 
 message LookAtAttemptRequest {

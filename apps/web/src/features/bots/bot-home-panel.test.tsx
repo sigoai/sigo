@@ -261,20 +261,52 @@ describe("Tasks of a Bot", () => {
     expect(screen.queryByRole("button", { name: "More for Faster checkout" })).toBeNull();
   });
 
-  test("a terminal that is gone is not offered", () => {
+  test("a terminal Sigo let go of makes room for what its agent did", () => {
     const [attempt] = working.attempts;
-    const lentTerminal = { coreId: "core", terminalId: "term" };
-    const inTerminal = localTask("Faster checkout", {
-      state: "working",
-      attempts: [{ ...attempt!, state: "running", lentTerminal }],
-    });
+    const botTerminal = { coreId: "core", terminalId: "term", inUse: true };
+    const conversation = { agent: "claude-code", id: "c1" };
+    const show = (more: Partial<TaskAttempt>, state: LocalTask["state"] = "working") =>
+      render(
+        <HomePanel
+          first={{ page: "task", taskId: "Faster checkout" }}
+          tasks={homeTasks([
+            localTask("Faster checkout", {
+              state,
+              attempts: [{ ...attempt!, state: "running", conversation, ...more }],
+            }),
+          ])}
+          onOpenTerminal={onOpenTerminal}
+          onOpenWork={onOpenWork}
+        />,
+      );
+    const onOpenTerminal = vi.fn();
+    const onOpenWork = vi.fn();
+
+    const first = show({ botTerminal });
+    expect(screen.queryByRole("button", { name: "See what it did" })).toBeNull();
+    press("Open terminal");
+    expect(onOpenTerminal).toHaveBeenCalledExactlyOnceWith({ coreId: "core", terminalId: "term" });
+    first.unmount();
+
+    const over = show(
+      { state: "delivered", endedAt: 5000, botTerminal: { ...botTerminal, inUse: false } },
+      "done",
+    );
+    expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
+    press("See what it did");
+    expect(onOpenWork).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ conversation, endedAt: 5000, title: "Faster checkout" }),
+    );
+    over.unmount();
+
+    const { conversation: _, ...unseen } = { ...attempt!, conversation };
     render(
       <HomePanel
         first={{ page: "task", taskId: "Faster checkout" }}
-        tasks={{ ...homeTasks([inTerminal]), hasTerminal: () => false }}
+        tasks={homeTasks([localTask("Faster checkout", { state: "done", attempts: [unseen] })])}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "See what it did" })).toBeNull();
   });
 
   test("says that the Tasks are on a computer that cannot be reached, or could not be read", () => {

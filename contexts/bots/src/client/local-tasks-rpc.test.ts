@@ -313,6 +313,7 @@ describe("Local Tasks client", () => {
           failure: TaskAttemptFailure.TERMINAL_GONE,
           lentTerminal: undefined,
           botTerminal: { coreId: "core", terminalId: "bot-term", inUse: false },
+          conversation: { agent: "claude-code", id: "c1" },
           messageWaits: MessageWaitReason.UNSENT_TEXT,
         },
       ],
@@ -358,7 +359,8 @@ describe("Local Tasks client", () => {
     expect(read?.attempts[1]).toMatchObject({
       origin: "restarted",
       failure: "terminal_gone",
-      botTerminal: { coreId: "core", terminalId: "bot-term" },
+      botTerminal: { coreId: "core", terminalId: "bot-term", inUse: false },
+      conversation: { agent: "claude-code", id: "c1" },
       messageWaits: "unsent_text",
     });
     expect(read?.revisions).toMatchObject([

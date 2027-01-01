@@ -5,7 +5,7 @@ import { usePeek } from "./peek-slot.tsx";
 
 export interface PeekSheetProps {
   /** Names the surface for shortcuts and tests. */
-  readonly slot: "file-peek" | "terminal-peek";
+  readonly slot: "file-peek" | "terminal-peek" | "task-work-peek";
   /** The name of the dialog. */
   readonly label: string;
   /** `page` leaves the panes dimmed around it (rule M19). `fill` covers them exactly. */
@@ -20,15 +20,20 @@ export interface PeekSheetProps {
  * The sheet of a peek, over the panes of the Space in front. It takes the keyboard when it opens,
  * unless something in it has it, and never changes the size of what lies under it.
  */
-export function PeekSheet({
+export function PeekSheet(props: PeekSheetProps) {
+  return <PeekFrame {...props} onClose={usePeek().close} />;
+}
+
+/** The same sheet over a page that opens and closes it by itself. */
+export function PeekFrame({
   slot,
   label,
   width,
   escapeCloses = true,
   header,
   children,
-}: PeekSheetProps) {
-  const { close } = usePeek();
+  onClose: close,
+}: PeekSheetProps & { readonly onClose: () => void }) {
   const sheet = useRef<HTMLElement>(null);
   useEffect(() => {
     const { current } = sheet;

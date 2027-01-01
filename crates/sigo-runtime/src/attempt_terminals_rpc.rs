@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_bots::{
-    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
-    AnsweredRequest, AttemptTerminalsPort, BotsTerminal, CommandOutcome, LendObstacle, LimitWindow,
-    PermissionMode, RanCommand, RefusalCode, RequestAnswer, RequestFile, RequestOption,
-    RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
+    AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
+    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, BotsTerminal, CommandOutcome,
+    LendObstacle, LimitWindow, PermissionMode, RanCommand, RefusalCode, RequestAnswer, RequestFile,
+    RequestOption, RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError,
+    TerminalFacts,
 };
 use sigo_daemon_client::LocalDaemonClient;
 use sigo_protocol::bots::v1::{AgentPermissionMode, CannotLendReason, LentTerminalRef};
@@ -121,7 +122,11 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
                         let Some(status) = next.status else {
                             continue;
                         };
-                        if seen.send(agent_status(status)).await.is_err() {
+                        let status = AgentStatus {
+                            conversation: next.conversation.and_then(agent_conversation),
+                            ..agent_status(status)
+                        };
+                        if seen.send(status).await.is_err() {
                             break;
                         }
                     }
@@ -304,6 +309,7 @@ fn agent_status(mut status: chat::ChatStatus) -> AgentStatus {
     let everything_else = status.encode_to_vec();
     AgentStatus {
         limits,
+        conversation: None,
         everything_else,
         answered: status.answered.and_then(|answered| {
             Some(AnsweredRequest {
@@ -317,6 +323,13 @@ fn agent_status(mut status: chat::ChatStatus) -> AgentStatus {
             .and_then(|phase| agent_phase(phase).ok())
             .unwrap_or_default(),
     }
+}
+
+fn agent_conversation(open: chat::PastConversation) -> Option<AgentConversation> {
+    Some(AgentConversation {
+        id: open.id.parse().ok()?,
+        agent: open.agent,
+    })
 }
 
 fn agent_phase(phase: Phase) -> Result<AgentPhase, IdError> {

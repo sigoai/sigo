@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package sigo.bots.v1;
 
+import "sigo/chat/v1/chat.proto";
 import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/assignee.proto";
 
@@ -863,6 +864,9 @@ message TaskAttempt {
   // Set while a message of Sigo to the agent waits for something that only a person can change in the
   // terminal: `lent_terminal`, or else `bot_terminal`. Sigo types it by itself once that is done.
   optional MessageWaitReason message_waits = 15;
+  // The agent's own conversation, to read what it did once the terminal is gone (`ChatService.ReadPast`). Unset until
+  // Sigo saw it, and on a computer that the Bot moved to.
+  sigo.chat.v1.PastConversation conversation = 16;
 }
 
 enum MessageWaitReason {

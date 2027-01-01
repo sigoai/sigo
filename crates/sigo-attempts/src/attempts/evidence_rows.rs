@@ -12,6 +12,7 @@ use sigo_store::row_id;
 
 use super::rows::json;
 use super::{Attempts, AttemptsError};
+use crate::agent_status::AgentConversation;
 use crate::attempt_machine::{Attempt, AttemptId};
 use crate::evidence::{Baseline, CapturedChanges, Changes};
 
@@ -102,6 +103,40 @@ impl Attempts {
             params![attempt.as_str(), text(baseline)?],
         )?;
         Ok(())
+    }
+
+    /// The agent's own conversation of `attempt`. `None` until Sigo saw it.
+    pub fn conversation_in(
+        conn: &Connection,
+        attempt: &AttemptId,
+    ) -> Result<Option<(String, String)>, AttemptsError> {
+        Ok(conn
+            .query_row(
+                "SELECT agent, conversation_id FROM attempt_conversations WHERE attempt_id = ?1",
+                [attempt.as_str()],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    /// Keeps the conversation the agent of `attempt` is in. After `/clear` that is the newer one.
+    pub async fn note_conversation(
+        &self,
+        attempt: &AttemptId,
+        AgentConversation { agent, id }: AgentConversation,
+    ) -> Result<(), AttemptsError> {
+        let attempt = attempt.clone();
+        self.transaction(move |_, tx, _| {
+            tx.execute(
+                "INSERT INTO attempt_conversations (attempt_id, agent, conversation_id)
+                 SELECT id, ?2, ?3 FROM attempt_history WHERE id = ?1
+                 ON CONFLICT (attempt_id) DO UPDATE
+                 SET agent = excluded.agent, conversation_id = excluded.conversation_id",
+                (attempt.as_str(), &agent, id.as_str()),
+            )?;
+            Ok(())
+        })
+        .await
     }
 
     /// What the agent was asked to change when `attempt` began. `None` for a first Attempt.

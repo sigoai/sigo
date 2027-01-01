@@ -45,6 +45,7 @@ export {
   type AgentRequestQuestion,
   type AgentRequestState,
   type AnswerAgentRequestRequest,
+  type AgentConversationRef,
   type CancelLocalTaskRequest,
   type CoreTerminalRef,
   type CorrectAgentAnswerRequest,
@@ -104,6 +105,7 @@ export {
   type LocalTaskPage,
   type TaskMoment,
   type TaskMomentBy,
+  type TaskWorkRef,
 } from "./contract/local-task-page.ts";
 export {
   BOT_IDEAS,

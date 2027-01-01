@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 
 use self::transcript::{claude_permission_entry, claude_permission_mode, parse_claude_line};
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
-    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, Past, PermissionReport, Setting,
+    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange, names_a_file,
 };
 use crate::constants::truncate_chars;
 use crate::hooks::{
@@ -51,6 +51,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Nothing,
     },
     find,
+    past,
     commands: commands::list,
     places: commands::places,
     settings: |terminal, paths| {
@@ -103,13 +104,7 @@ fn find(
     Found::Open(Box::new(Conversation {
         id: session_id,
         started_at: session.started_at,
-        source: Source {
-            path,
-            parser: Box::new(|| Box::new(|line| parse_claude_line(line, None))),
-            first_line_counts: false,
-            before: None,
-            table: None,
-        },
+        source: source(path),
         permission: permission.map(|path| PermissionReport {
             path,
             read: |path, session, _| read_permission_report(path, session, claude_permission_entry),
@@ -118,6 +113,24 @@ fn find(
         subagents: Some(list_subagents),
         watch,
     }))
+}
+
+fn source(path: PathBuf) -> Source {
+    Source {
+        path,
+        parser: Box::new(|| Box::new(|line| parse_claude_line(line, None))),
+        first_line_counts: false,
+        before: None,
+        table: None,
+    }
+}
+
+fn past(paths: &AdapterPaths, id: &CliSessionId) -> Option<Past> {
+    names_a_file(id).then_some(())?;
+    Some(Past {
+        source: source(find_transcript(&paths.claude_home, id)?),
+        subagents: Some(list_subagents),
+    })
 }
 
 /// A subagent's transcript, in the conversation of the call that started it.

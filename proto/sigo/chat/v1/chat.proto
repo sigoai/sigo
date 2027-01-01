@@ -22,6 +22,15 @@ service ChatService {
   rpc ReadDetail(ChatServiceReadDetailRequest) returns (ChatServiceReadDetailResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // The newest rows of a conversation by its ID, from what the agent wrote down on the computer. No terminal is needed
+  // and nothing starts. NOT_FOUND when the agent has removed it, or `before` is not in it.
+  rpc ReadPast(ChatServiceReadPastRequest) returns (ChatServiceReadPastResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // What a row or a step of ReadPast opens to.
+  rpc ReadPastDetail(ChatServiceReadPastDetailRequest) returns (ChatServiceReadPastDetailResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // The commands and skills the `/` list offers.
   rpc ReadCommands(ChatServiceReadCommandsRequest) returns (ChatServiceReadCommandsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -516,6 +525,34 @@ message ChatServiceReadDetailRequest {
 }
 
 message ChatServiceReadDetailResponse {
+  ChatDetail detail = 1;
+}
+
+// A conversation of an agent on this computer, also after its terminal has ended.
+message PastConversation {
+  // The agent's app id, such as `claude-code`.
+  string agent = 1;
+  string id = 2;
+}
+
+message ChatServiceReadPastRequest {
+  PastConversation conversation = 1;
+  // Rows before this one; empty for the newest.
+  string before = 2;
+  uint32 rows = 3;
+}
+
+message ChatServiceReadPastResponse {
+  repeated ChatRow rows = 1;
+  bool older = 2;
+}
+
+message ChatServiceReadPastDetailRequest {
+  PastConversation conversation = 1;
+  string id = 2;
+}
+
+message ChatServiceReadPastDetailResponse {
   ChatDetail detail = 1;
 }
 

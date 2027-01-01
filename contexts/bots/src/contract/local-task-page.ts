@@ -12,7 +12,12 @@ import {
   type LocalTaskResultRow,
   type LocalTaskRowContext,
 } from "./local-task-home.ts";
-import type { CoreTerminalRef, LocalTask, TaskAttempt } from "./local-tasks.ts";
+import type {
+  AgentConversationRef,
+  CoreTerminalRef,
+  LocalTask,
+  TaskAttempt,
+} from "./local-tasks.ts";
 import { checklistItems } from "./review-checklist.ts";
 
 /** Who had a part in it: the owner, the Bot, or an agent. */
@@ -41,9 +46,18 @@ export interface LocalTaskPage {
   readonly checked?: string;
   /** From now back to the start. */
   readonly moments: readonly TaskMoment[];
-  /** Where its agent works. It may be gone; the terminal list of its core says so. */
+  /** Where its agent works, for as long as Sigo has the terminal. */
   readonly terminal?: CoreTerminalRef;
+  /** What its last agent did, once there is no terminal to look at. */
+  readonly work?: TaskWorkRef;
   readonly result?: LocalTaskResultRow;
+}
+
+/** The conversation of an agent whose terminal is gone, to be read. */
+export interface TaskWorkRef {
+  readonly conversation: AgentConversationRef;
+  readonly agentName: string;
+  readonly endedAt?: number;
 }
 
 export function localTaskPage(
@@ -60,7 +74,8 @@ export function localTaskPage(
     ? items.map(({ text, verdict }) => ({ text, met: verdict === "met" }))
     : task.checklist.map((text) => ({ text, met: false }));
   const over = task.state === "done" || task.state === "canceled";
-  const terminal = over ? undefined : (last?.lentTerminal ?? last?.botTerminal);
+  const terminal = over ? undefined : last && heldTerminal(last);
+  const work = terminal ? undefined : lastWork(task, context.agent);
   const result = localTaskResult(task);
   const past = [
     ...task.attempts.flatMap((attempt, place) => attemptMoments(task, attempt, place, context)),
@@ -83,7 +98,24 @@ export function localTaskPage(
       ...past,
     ],
     ...(terminal && { terminal }),
+    ...(work && { work }),
     ...(result && { result }),
+  };
+}
+
+function heldTerminal({ lentTerminal, botTerminal }: TaskAttempt): CoreTerminalRef | undefined {
+  if (lentTerminal) return lentTerminal;
+  if (!botTerminal?.inUse) return undefined;
+  return { coreId: botTerminal.coreId, terminalId: botTerminal.terminalId };
+}
+
+function lastWork({ attempts }: LocalTask, driver: BotAgentDriver): TaskWorkRef | undefined {
+  const attempt = attempts.findLast(({ conversation }) => conversation);
+  if (!attempt?.conversation) return undefined;
+  return {
+    conversation: attempt.conversation,
+    agentName: agentLabel(agentOf(attempt, driver)),
+    ...(attempt.endedAt !== undefined && { endedAt: attempt.endedAt }),
   };
 }
 

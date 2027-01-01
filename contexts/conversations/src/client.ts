@@ -20,12 +20,20 @@ export {
   type ChatAnswer,
   type ChatCommandList,
   type ChatConnection,
+  type ChatDetails,
   type ChatMessage,
   type ChatSent,
   type ChatSnapshot,
   type ChatTerminalOptions,
   type ChatTerminalRef,
 } from "./client/chat-terminal.ts";
+
+export {
+  readPastDetail,
+  readPastRows,
+  type PastConversationRef,
+  type PastRows,
+} from "./client/past-conversation.ts";
 
 /** The Chat views of one computer connection. */
 export interface ChatClient {

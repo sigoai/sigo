@@ -64,10 +64,10 @@ pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use error::BotsOpenError;
 pub use evidence::{CommandOutcome, RanCommand};
 pub use foreman::{
-    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
-    AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow, Patience,
-    RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest,
-    ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
+    AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
+    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow,
+    Patience, RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion,
+    ShownRequest, ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
 };
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;

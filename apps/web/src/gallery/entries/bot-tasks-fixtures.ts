@@ -117,7 +117,7 @@ export const COUPONS = task("t11", "Let two coupons work together", {
       state: "delivered",
       endedAt: NOW - 6 * MIN,
       evidence: EVIDENCE,
-      botTerminal: { coreId: "core", terminalId: "term_11" },
+      botTerminal: { coreId: "core", terminalId: "term_11", inUse: true },
     }),
   ],
   revisions: [
@@ -162,7 +162,9 @@ export const FASTER = task("t13", "Make the checkout page open faster", {
   checklist: [],
   state: "working",
   attempts: [
-    attempt("a13", NOW - 9 * MIN, { botTerminal: { coreId: "core", terminalId: "term_13" } }),
+    attempt("a13", NOW - 9 * MIN, {
+      botTerminal: { coreId: "core", terminalId: "term_13", inUse: true },
+    }),
   ],
   conversationId: "said",
   agentRequests: [

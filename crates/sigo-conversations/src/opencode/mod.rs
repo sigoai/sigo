@@ -50,6 +50,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Files,
     },
     find,
+    past: |_, _| None,
     commands: commands::list,
     places: commands::places,
     settings: |_, _| Box::new(OpenCodeSettings::default()),

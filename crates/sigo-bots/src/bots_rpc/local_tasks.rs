@@ -14,6 +14,7 @@ use sigo_protocol::bots::v1::{
     TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
     delivery_evidence::Changes as ShownChanges, local_task::Branch, open_task_decision::Decision,
 };
+use sigo_protocol::chat::v1::PastConversation;
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
 use sigo_types::error::DomainError;
@@ -499,8 +500,10 @@ fn show_attempt(
                 in_use: work.holds(&attempt.terminal),
             }),
     };
+    let conversation = Attempts::conversation_in(conn, &attempt.id)?;
     Ok(TaskAttempt {
         message_waits: None,
+        conversation: conversation.map(|(agent, id)| PastConversation { agent, id }),
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),

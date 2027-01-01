@@ -21,11 +21,21 @@ pub enum PermissionMode {
 pub struct AgentStatus {
     pub phase: AgentPhase,
     pub limits: Option<AgentLimits>,
+    /// The conversation that is open in the terminal.
+    pub conversation: Option<AgentConversation>,
     /// The last request that was answered.
     pub answered: Option<AnsweredRequest>,
     /// Everything the Host daemon said except the limits, encoded. Two statuses that differ in it
     /// show that something went on, also where this context has no name for it.
     pub everything_else: Vec<u8>,
+}
+
+/// A conversation that an agent keeps under its own ID.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentConversation {
+    /// The app of the agent, as `herdr-core` reports it.
+    pub agent: String,
+    pub id: CliSessionId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

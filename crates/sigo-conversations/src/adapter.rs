@@ -30,6 +30,9 @@ pub(crate) struct Adapter {
     pub keys: KeyFacts,
     /// The conversation of a terminal. It reads files and asks the system, so it blocks.
     pub find: fn(&TerminalFacts, &AdapterPaths, &CancellationToken) -> Found,
+    /// Where a conversation is written down, without a terminal. `None` when the agent has removed it, or Sigo cannot read
+    /// this agent's conversations without its terminal. It blocks.
+    pub past: fn(&AdapterPaths, &CliSessionId) -> Option<Past>,
     /// What its `/` lists in the terminal's folder; blocks. Call it through `Host::read_commands`.
     pub commands: fn(&TerminalFacts, &AdapterPaths, &Queries) -> Listed,
     /// Files and folders that the list comes from: when one changes, it is read again. A list kept for a while finds
@@ -107,6 +110,21 @@ pub(crate) struct Conversation {
     pub subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
     /// Changes at or below these paths may change the conversation.
     pub watch: Vec<PathBuf>,
+}
+
+/// A conversation that is only read.
+pub(crate) struct Past {
+    pub source: Source,
+    pub subagents: Option<fn(&Path) -> Vec<SubagentFile>>,
+}
+
+/// An ID that names a file and nothing else. It comes from a client.
+pub(crate) fn names_a_file(id: &CliSessionId) -> bool {
+    (8..=64).contains(&id.as_str().len())
+        && id
+            .as_str()
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// Where permission requests are recorded, and what reads the last one of a conversation. It may be about a dialog that

@@ -1,4 +1,4 @@
-import { elapsed, timeOfDay, type ChatTerminal } from "@sigo/conversations/client";
+import { elapsed, timeOfDay, type ChatDetails } from "@sigo/conversations/client";
 import {
   ChatNoticeTone,
   ChatWorkState,
@@ -23,7 +23,7 @@ import { useCopied } from "./use-copied.ts";
 
 /** What a row can do beside opening in place; each part is left out where nothing can show it. */
 export interface ChatRowActions {
-  readonly chat: ChatTerminal;
+  readonly chat: ChatDetails;
   readonly onOpenFile?: OpenChatFile | undefined;
   readonly onViewChanges?: (() => void) | undefined;
   /** Draws an image a message was sent with, over an icon that shows until it loads. */
