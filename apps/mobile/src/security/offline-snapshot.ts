@@ -10,14 +10,16 @@ export function mobileOfflineSnapshot(
   lease: MobileAccessLease | undefined,
   topic: string,
   maxBytes: number,
+  /** Whose record it is. It is left alone once this changes. */
+  accountOf: (origin: string) => string | undefined = mobileSnapshotAccount,
 ) {
   if (!lease) return undefined;
   const access = lease;
   const { origin, environmentId } = access.scope;
-  const accountId = mobileSnapshotAccount(origin);
+  const accountId = accountOf(origin);
   if (!accountId || lease.signal.aborted) return undefined;
   const scope = { origin, environmentId, accountId };
-  const current = () => !lease.signal.aborted && mobileSnapshotAccount(origin) === accountId;
+  const current = () => !lease.signal.aborted && accountOf(origin) === accountId;
 
   function run<T>(work: () => Promise<T>): Promise<T | undefined> {
     return mobileAccess

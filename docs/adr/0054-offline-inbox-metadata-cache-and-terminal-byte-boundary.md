@@ -47,7 +47,17 @@ Persisting terminal screen bytes on a phone or uploading them to the cloud would
   - Account sign-out, account deletion, account switch, or session 401 (`clearMobileService`) removes all `sigo.inbox-snapshot.v1.*` entries for that `Service`.
   - Single-Computer revocation (`AccessRefused` -> `clearMobileEnvironment`) removes **only** that `(serviceOrigin, environmentId)` entry without affecting other trusted Computers under the same account or other Services.
   - If SQLite deletion throws, the error propagates so `mobileAccess` keeps the scope fence closed and retries erasure on re-authorization or next launch before reopening access.
-- Offline Inbox rows render strictly as dimmed, non-interactive `last known state` metadata (hiding prompt bodies, status tags, attention rings, unread bold, and live status dots) above `Open the terminal and take action once reconnected.`.
+- Offline Inbox rows render strictly as dimmed `last known state` metadata (hiding prompt bodies, status tags, attention rings, unread bold, and live status dots).
+- Changed on 2026-12-31: such a row opens its terminal. The page says that the computer is offline, or that the phone has no connection, and keeps what is typed. It shows no terminal bytes and no conversation from an earlier start (section 1), and nothing is sent from it. Marks and quick replies stay closed until the computer answers.
+
+### 4. The account and its computers, for a start without the Service
+
+Added on 2026-12-31. The rows of section 2 could not be shown when the Service did not answer at a cold start, because the phone did not know who was signed in and which computers there are.
+
+- Mobile keeps one record with the last Account session answer (`user` and `expiresAt`, never the bearer) and the last list of computers without their channel key certificates. It is in the encrypted `sigo-offline-snapshots.db`, topic `account`, at most 256 KiB, written at most once a minute after the Service sent the list.
+- The record is keyed by the SHA-256 receipt of the stored bearer. A session that takes its place never reads it. It ends after seven days, or with the session itself.
+- It is shown until the Service answers. The answer replaces it, also when the answer is that nobody is signed in. The list of computers is asked for every 10 seconds, so an ended session is found as soon as the Service can be reached.
+- `clearMobileService` erases it with everything else of that Service.
 
 ## Considered Options
 

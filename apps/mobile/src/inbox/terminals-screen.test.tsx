@@ -277,24 +277,33 @@ describe("TerminalsScreen", () => {
     expect(drawn("SpaceMark")).toEqual([]);
   });
 
-  it("keeps an agent of an offline computer in its group, gray and without a dot", async () => {
+  it("keeps an agent of an offline computer in its group, gray and without a dot, and opens it", async () => {
     const failure = { disconnectedAt: NOW - 60_000 };
-    await open([
-      computer([asks], { connected: false, failure }),
-      { ...computer([]), computer: { id: "b", name: "b", online: true, lastSeenAt: null } },
-    ]);
+    const openTerminal = vi.fn();
+    const feed = { connectionToken: () => undefined } as never;
+    await open(
+      [
+        computer([asks], { connected: false, failure }),
+        { ...computer([]), computer: { id: "b", name: "b", online: true, lastSeenAt: null } },
+      ],
+      { openTerminal, feed },
+    );
     expect(shows(renderer, "terminals-group-attention")).toBe(true);
     expect(row("asks").props.accessibilityLabel).toBe("asks, offline");
-    expect(row("asks").props.disabled).toBe(true);
     expect(shows(renderer, "row-needs-you")).toBe(false);
     expect(shows(renderer, "terminals-note")).toBe(false);
+    await press(renderer, "asks, offline");
+    expect(openTerminal).toHaveBeenCalledWith(asks.reference, "asks", undefined);
   });
 
-  it("says how old the page is while the phone has no connection, and nothing moves", async () => {
+  it("says how old the page is while the phone has no connection, and nothing moves, but its rows open", async () => {
+    const openTerminal = vi.fn();
     await open(
       [computer([asks, entry("works")], { connected: false, failure: { disconnectedAt: 1 } })],
       {
         computersState: { loaded: true, failed: true, onRetry: vi.fn() },
+        openTerminal,
+        feed: { connectionToken: () => undefined } as never,
       },
     );
     expect(textOf(byTestID(renderer, "terminals-note"))).toBe(
@@ -303,6 +312,8 @@ describe("TerminalsScreen", () => {
     expect(drawn("StateMark")).toEqual([]);
     expect(textOf(renderer.container)).not.toContain("Offline");
     expect(fake.computer?.watching()).toEqual([]);
+    await press(renderer, "works, working");
+    expect(openTerminal).toHaveBeenCalledWith(entry("works").reference, "works", undefined);
   });
 
   it("says that the rows are from the last time until their computer answers, and still opens them", async () => {

@@ -4,13 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
+import { keepAccount } from "./kept-account.ts";
 
 export type Computer = AccountEnvironments["environments"][number];
 
 const directoryQuery = (service: URL) =>
-  accountEnvironmentsQueryOptions(service.origin, (signal) =>
-    accountApi(service).readEnvironments(signal),
-  );
+  accountEnvironmentsQueryOptions(service.origin, async (signal) => {
+    const directory = await accountApi(service).readEnvironments(signal);
+    keepAccount(service.origin, directory);
+    return directory;
+  });
 
 /** A release build leaves out development Environments (ADR-0100). */
 function offered(directory: AccountEnvironments): AccountEnvironments {
@@ -41,7 +44,8 @@ export function useComputers(service: URL, onExpired: () => void) {
   return {
     computers: query.data,
     readAt: query.dataUpdatedAt,
-    failed: query.isError && !expired,
+    // Without a connection Query does not even ask.
+    failed: (query.isError && !expired) || query.fetchStatus === "paused",
     /** The list is being read, including again after a failure. */
     checking: query.isFetching,
     retry: () => void query.refetch(),

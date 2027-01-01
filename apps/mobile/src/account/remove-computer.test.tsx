@@ -7,6 +7,7 @@ import { createRoot } from "test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("react-native", () => ({ Alert: { alert: vi.fn() } }));
+vi.mock("./kept-account.ts", () => ({ keepAccount: vi.fn() }));
 vi.mock("./account-api.ts", async () => {
   const client = await import("@sigo/accounts/client");
   return {

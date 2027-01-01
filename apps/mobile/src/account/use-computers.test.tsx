@@ -1,18 +1,21 @@
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { act, useEffect } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { useAccountComputerCount, useComputers } from "./use-computers.ts";
 
+const read = vi.hoisted(() => vi.fn((): Promise<unknown> => new Promise(() => undefined)));
+const keep = vi.hoisted(() => vi.fn());
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
 vi.mock("./account-api.ts", () => ({
   AccountSessionExpired: class extends Error {},
-  accountApi: () => ({ readEnvironments: () => new Promise(() => undefined) }),
+  accountApi: () => ({ readEnvironments: read }),
 }));
+vi.mock("./kept-account.ts", () => ({ keepAccount: keep }));
 
 const service = new URL("https://computers.example.test");
 const hostKey = "h".repeat(43);
@@ -76,4 +79,44 @@ it("leaves development Environments out of a release build, but counts them for 
 it("shows every computer in a development build", () => {
   render();
   expect(shown).toEqual(["installed", "worktree"]);
+});
+
+function follow() {
+  const seen: { list?: ReturnType<typeof useComputers> } = {};
+  function List() {
+    const list = useComputers(service, () => undefined);
+    useEffect(() => {
+      seen.list = list;
+    });
+    return null;
+  }
+  const root = createRoot();
+  const client = createTestQueryClient();
+  const node = (
+    <QueryClientProvider client={client}>
+      <List />
+    </QueryClientProvider>
+  );
+  return { seen, root, node };
+}
+
+it("says that the list could not be read while the phone has no connection", async () => {
+  onlineManager.setOnline(false);
+  const { seen, root, node } = follow();
+  try {
+    await act(async () => root.render(node));
+    expect(seen.list?.failed).toBe(true);
+  } finally {
+    onlineManager.setOnline(true);
+    act(() => root.unmount());
+  }
+});
+
+it("keeps each list that the Service sends for a start without it", async () => {
+  const sent = { quota: 10, environments: [computer("installed", { kind: "installed", hostKey })] };
+  read.mockResolvedValueOnce(sent);
+  const { root, node } = follow();
+  await act(async () => root.render(node));
+  await vi.waitFor(() => expect(keep).toHaveBeenCalledWith(service.origin, sent));
+  act(() => root.unmount());
 });
