@@ -37,7 +37,7 @@ import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerSearch } from "../explainers/explainer-discovery.tsx";
-import { explainerMatchLink } from "../explainers/explainer-links.ts";
+import { explainerLink, explainerMatchLink } from "../explainers/explainer-links.ts";
 import { executeShortcut } from "../keyboard/shortcut-registry.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { usePaletteAccount } from "../preferences/palette-account.ts";
@@ -187,6 +187,17 @@ function BrowserCommandPaletteBody({
       ...places,
       ...shortcutItems,
       ...commandItems,
+      ...(explainerAccount
+        ? [
+            {
+              ref: { kind: "command" as const, commandId: "open-explainers" },
+              title: "Explainers",
+              searchTerms: ["Explainers"],
+              primaryCommand: "open-explainers",
+              enterable: false,
+            },
+          ]
+        : []),
       ...botPaletteItems(bots),
       ...tasks.items,
       ...labelSearch.items,
@@ -243,6 +254,7 @@ function BrowserCommandPaletteBody({
   }
 
   function commandRun(commandId: string): (() => void) | undefined {
+    if (commandId === "open-explainers") return () => void navigate(explainerLink());
     if (commandId === "new-bot") return onNewBot;
     if (commandId === "show-bots") return showBots;
     if (isTaskParentCommand(commandId)) return taskParentCommands?.[commandId];

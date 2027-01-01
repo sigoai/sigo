@@ -259,7 +259,7 @@ test("NewBotDialog hands the created Bot to its caller and leaves closing and na
   const session = {
     client: {
       target: { via: "local", environmentId: "env-local" },
-      rpc: await serveCreateBot(),
+      rpc: serveCreateBot(),
     } as unknown as EnvironmentClient,
     host: true,
     environmentId: "env-local",

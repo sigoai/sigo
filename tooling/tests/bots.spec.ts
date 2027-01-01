@@ -225,7 +225,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(emptyNewBot).toContainText("New Bot");
       await capturePair(pageA, "DeskShell__bots-empty");
 
-      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Cancel + Esc), then reopen via sidebar `+`.
+      // 2. Open DeskBotNew via command palette -> New Bot, verify simplified dialog & dismissal (Cancel + Esc), then reopen via the empty Bot row.
       let palette = await openPalette(pageA);
       await palette.getByRole("combobox").fill("New Bot");
       await palette.getByRole("option", { name: /New Bot/ }).click();
@@ -244,16 +244,16 @@ test.describe("Bots (SIGO-370)", () => {
         /Cloud environment|Free trial|this month|free forever/i,
       );
 
-      // Dismiss with Cancel, reopen via sidebar `+`, dismiss with Escape, reopen once more.
+      // Dismiss with Cancel, reopen via the empty Bot row, dismiss with Escape, reopen once more.
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
 
-      await sidebarA.locator('[data-slot="bots-add-button"]').click();
+      await emptyNewBot.click();
       await expect(dialog).toBeVisible();
       await pageA.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
 
-      await sidebarA.locator('[data-slot="bots-add-button"]').click();
+      await emptyNewBot.click();
       await expect(dialog).toBeVisible();
       await expect(dialog.getByLabel("Name")).toBeFocused();
       await capturePair(pageA, "DeskBotNew__dialog");
@@ -424,7 +424,7 @@ test.describe("Bots (SIGO-370)", () => {
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
       // Open Workspaces on pageA so PR Shipper is not currently open there.
-      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
+      await sidebarA.getByRole("link", { name: "Tasks" }).click();
       await expect(pageA.getByRole("main", { name: "PR Shipper session" })).toHaveCount(0);
       await capturePair(pageA, "DeskShell__bots-populated");
 
@@ -463,7 +463,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
       // Navigate away -> paused Bot with nothing pending folds into "Paused 1".
-      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
+      await sidebarA.getByRole("link", { name: "Tasks" }).click();
       const pausedToggle = sidebarA.locator('[data-slot="bots-paused-toggle"]');
       await expect(pausedToggle).toBeVisible({ timeout: 10_000 });
       await expect(pausedToggle).toContainText("Paused 1");

@@ -259,7 +259,10 @@ export function BotsSidebarContent({
 
   if (bots.length === 0) {
     if (notices.length > 0) return notices;
-    if (!onNewBot) return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No Bots yet</p>;
+    if (!onNewBot)
+      return (
+        <p className="m-0 px-2 py-1 text-label text-fg-subtle">Agents that work on their own.</p>
+      );
     return (
       <button
         type="button"
@@ -376,14 +379,14 @@ export function buildBotsSidebarSection({
             </ContextMenu>
           ),
         }),
-    action: onNewBot && (
+    action: bots.length > 0 && onNewBot && (
       <button
         type="button"
         data-slot="bots-add-button"
         aria-label="New Bot"
         title="New Bot"
         onClick={onNewBot}
-        className="grid size-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <Plus aria-hidden="true" className="size-3.5" />
       </button>

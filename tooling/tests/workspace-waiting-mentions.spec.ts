@@ -8,10 +8,10 @@ import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { startProjectAcceptance, type ProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
-// Somebody mentions the person: the red dot on Workspaces and the card on its page (decision 0215, ADR-0112).
+// Somebody mentions the person: the red dot on Tasks and the card on its page (decision 0215, ADR-0112).
 
-const icon = (page: Page) => page.getByRole("link", { name: /^Workspaces/ });
-const isLit = "Workspaces, someone waits for you";
+const icon = (page: Page) => page.getByRole("link", { name: /^Tasks/ });
+const isLit = "Tasks, someone waits for you";
 const card = (page: Page) => page.locator('[data-slot="waiting-mention"]');
 const rows = (page: Page) => page.locator('[data-slot="task-row"]');
 
@@ -49,7 +49,7 @@ async function comeBack(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 }
 
-test("an assignment lights Workspaces and waits in one card until opened or withdrawn", async ({
+test("an assignment lights Tasks and waits in one card until opened or withdrawn", async ({
   browser,
 }) => {
   test.setTimeout(120_000);
@@ -63,7 +63,7 @@ test("an assignment lights Workspaces and waits in one card until opened or with
     const page = await fixture.openOwner();
     await openTasks(page);
     await leen.assign("refund", owner.accountId);
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(card(page)).toHaveCount(0);
     await mei.assign("apple", owner.accountId);
     await expect(icon(page)).toHaveAccessibleName(isLit);
@@ -77,14 +77,14 @@ test("an assignment lights Workspaces and waits in one card until opened or with
     await expect(page.getByRole("heading", { name: "Apple Pay on web checkout" })).toBeVisible();
     await expect(card(page)).toContainText("Mei gave you PAY-2");
     await mei.assign("refund", null);
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(card(page)).toHaveCount(0);
   } finally {
     await fixture.dispose();
   }
 });
 
-test("a mention lights Workspaces and waits in a card, until its Task is opened or answered", async ({
+test("a mention lights Tasks and waits in a card, until its Task is opened or answered", async ({
   browser,
 }) => {
   test.setTimeout(150_000);
@@ -105,7 +105,7 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     // What is only new has no dot and no card.
     await mei.say("plain", "apple", "It works in Safari 17.");
     await expect(page.getByRole("button", { name: "Updates, 1 new" })).toBeVisible();
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(card(page)).toHaveCount(0);
 
     // Three wait, one of them the own agent. Each has its turn, the longest wait first.
@@ -152,7 +152,7 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     // The card waits while somebody writes, and an answer settles the mention too.
     await leen.say("answer", "apple", "Next week", { subject: undefined, threadId: "soon" });
     for (const each of [page, other]) {
-      await expect(icon(each)).toHaveAccessibleName("Workspaces");
+      await expect(icon(each)).toHaveAccessibleName("Tasks");
       await expect(card(each)).toHaveCount(0);
     }
     const field = other.getByRole("textbox", { name: "Add a comment" });
@@ -171,7 +171,7 @@ test("a mention lights Workspaces and waits in a card, until its Task is opened 
     expect((end?.y ?? Number.NaN) + (end?.height ?? 0)).toBeLessThanOrEqual(start?.y ?? 0);
 
     // Mei wrote it all and hears nothing of it.
-    await expect(icon(peer)).toHaveAccessibleName("Workspaces");
+    await expect(icon(peer)).toHaveAccessibleName("Tasks");
     await expect(card(peer)).toHaveCount(0);
   } finally {
     await fixture.dispose();
@@ -200,7 +200,7 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     await mei.task("color", "Pick a color");
     const page = await fixture.openOwner();
     await openTasks(page);
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
 
     const you = `[@Leen](sigo://member/${owner.accountId})`;
     await mei.say("which", "color", `${you} red or blue?`);
@@ -212,14 +212,14 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     await expect(card(page)).toContainText("Mei mentioned you in CRIT-1 · Design Crit");
     await card(page).getByRole("button", { name: "Open" }).click();
     await expect(page.getByRole("heading", { name: "Pick a color" })).toBeVisible();
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(card(page)).toHaveCount(0);
 
     // It stays gone outside Workspaces, where only the account Inbox says who waits.
     await page.getByRole("link", { name: "My computers" }).click();
     await expect(page.locator('[data-slot="workspaces-view"]')).toHaveCount(0);
     await comeBack(page);
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
 
     await mei.say("more", "color", `${you} or green?`);
     await expect(async () => {
@@ -237,7 +237,7 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
     expect(removed.status).toBe(200);
     await expect(async () => {
       await comeBack(page);
-      await expect(icon(page)).toHaveAccessibleName("Workspaces", { timeout: 1_000 });
+      await expect(icon(page)).toHaveAccessibleName("Tasks", { timeout: 1_000 });
     }).toPass({ timeout: 20_000 });
   } finally {
     await fixture.dispose();
@@ -277,7 +277,7 @@ test("a mention stays in sight in a Workspace that cannot say yet who waits", as
     await expect(
       page.getByRole("heading", { name: "Fix Safari pay click", level: 1 }),
     ).toBeVisible();
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(card(page)).toHaveCount(0);
     await context.close();
   } finally {

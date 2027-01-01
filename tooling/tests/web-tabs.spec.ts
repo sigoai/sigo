@@ -198,7 +198,7 @@ test("the last tab closes its Space, and undo opens both again", async ({ browse
 test("a computer without Spaces starts one", async ({ browser }) => {
   await writeSpaces(core.socketPath, []);
   const page = await openComputer(browser);
-  await page.getByRole("button", { name: "New Space" }).click({ timeout: 20_000 });
+  await page.getByRole("button", { name: "New Space", exact: true }).click({ timeout: 20_000 });
   await expect(tabs(page)).toHaveCount(1, { timeout: 20_000 });
   await expect(input(page)).toBeFocused();
   await expect(sidebarOf(page).locator('[data-slot="space-row"]')).toHaveCount(1);

@@ -1,28 +1,41 @@
-import { Link } from "@tanstack/react-router";
-import { MonitorSmartphone, ShieldQuestion } from "lucide-react";
-import { useState, type ReactNode } from "react";
-
-import { BotAvatar, cn, type SplitSidebarSection } from "../../../ui/index.ts";
-import { useAccountInbox } from "../../inbox/account-inbox.ts";
-import { AgentRows, AwayComputerRows, InboxGroup, rowKey } from "../../inbox/inbox-rows.tsx";
-import type { InboxListGroup } from "../../inbox/inbox-view.ts";
 import {
-  useAccountWorkspaceInbox,
-  WorkspaceInboxDoneRows,
-  WorkspaceInboxNeedsYouRows,
-} from "../../workspaces/workspace-inbox-items.tsx";
-import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
-import { spaceRowClass } from "./sidebar-row.ts";
+  AGENTS_LABEL,
+  AGENT_STATE_WORDS,
+  GROUP_BY,
+  GROUP_BY_LABELS,
+  NO_AGENTS_LABEL,
+  agentSection,
+  buildAgentGroups,
+  groupRows,
+  isGroupOpen,
+  setAgentFold,
+  type AgentFolds,
+  type AgentSort,
+} from "@sigo/commands/agent-groups";
+import type { OperationApproval } from "@sigo/terminals/contract";
+import { CircleDot, Grip, ShieldQuestion } from "lucide-react";
+import { useState } from "react";
 
-/** A request that is answered on the first page. */
-function RequestRow({ icon, title }: { icon: ReactNode; title: string }) {
-  return (
-    <Link to="/" search={{}} data-slot="inbox-request" title={title} className={spaceRowClass}>
-      <span className="flex flex-none text-status-attention">{icon}</span>
-      <span className="min-w-0 flex-1 truncate font-medium text-fg">{title}</span>
-    </Link>
-  );
-}
+import {
+  BotAvatar,
+  cn,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+  type SplitSidebarSection,
+} from "../../../ui/index.ts";
+import { OperationApprovalCard } from "../../../ui/operation-approval-card.tsx";
+import { useAccountInbox } from "../../inbox/account-inbox.ts";
+import { AgentRows, AwayComputerRows, InboxGroup } from "../../inbox/inbox-rows.tsx";
+import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
+import type { SidebarAgent } from "./agents.ts";
+import { iconButtonClass, spaceRowClass } from "./sidebar-row.ts";
 
 /** A Local Task that waits. Its card opens over the page. */
 function LocalTaskRow({
@@ -51,118 +64,183 @@ function LocalTaskRow({
   );
 }
 
-/**
- * The lower list of the sidebar: agents of every computer that trusts this browser, what operations
- * and devices ask, and what Workspaces ask.
- */
-export function useInboxSection(
-  /** Terminal of the page in front. */
+function OperationRow({ approval }: { approval: OperationApproval }) {
+  const { decide, view } = useAccountInbox();
+  const [open, setOpen] = useState(false);
+  const { agent, action } = approval;
+  const title = `${agent}: ${action}`;
+  const computer = view.computerNames.get(approval.terminal.environmentId);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <button
+        type="button"
+        data-slot="inbox-request"
+        aria-haspopup="dialog"
+        title={title}
+        onClick={() => setOpen(true)}
+        className={cn(spaceRowClass, "w-full cursor-pointer border-0 bg-transparent text-left")}
+      >
+        <ShieldQuestion aria-hidden="true" className="size-4 flex-none text-status-attention" />
+        <span className="min-w-0 flex-1 truncate font-medium text-fg">{title}</span>
+      </button>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Operation approval{computer && ` on ${computer}`}</DialogTitle>
+        <OperationApprovalCard
+          approval={approval}
+          onDecision={(decision) => decide(approval, decision)}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function GroupBy({
+  sort,
+  label,
+  onSort,
+}: {
+  sort: AgentSort;
+  label: string;
+  onSort: (sort: AgentSort) => void;
+}) {
+  const Icon = sort === "space" ? Grip : CircleDot;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          title={label}
+          className={cn(iconButtonClass, "size-6")}
+        >
+          <Icon aria-hidden="true" className="size-3.5" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>{GROUP_BY}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={sort}>
+          <DropdownMenuRadioItem value="need" onSelect={() => onSort("need")}>
+            <CircleDot aria-hidden="true" />
+            {GROUP_BY_LABELS.need}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="space" onSelect={() => onSort("space")}>
+            <Grip aria-hidden="true" />
+            {GROUP_BY_LABELS.space}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/** Agents of connected computers, with requests that need an answer above the first agent. */
+export function useAgentsSection(
+  allAgents: readonly SidebarAgent[],
   current: string | undefined,
   localTasks: ShellLocalTasks,
+  shownId: string | undefined,
 ): SplitSidebarSection {
-  const { view, devices, needsYou, now } = useAccountInbox();
-  const { api, items, notifications } = useAccountWorkspaceInbox(true);
-  const [closed, setClosed] = useState<ReadonlySet<InboxListGroup>>(
-    () => new Set<InboxListGroup>(["snoozed", "idle"]),
+  const { view, now, inboxes } = useAccountInbox();
+  const [folds, setFolds] = useState<AgentFolds>(() => ({
+    folded: new Set(),
+    unfolded: new Set(),
+  }));
+  const [sort, setSort] = useState<AgentSort>("need");
+  const listed = (id: string) => !shownId || shownId === id;
+  const agents = allAgents.filter(({ entry }) => listed(entry.reference.environmentId));
+  const tasks = localTasks.tasks.filter(({ environmentId }) => listed(environmentId));
+  const operations = view.approvals.filter(
+    ({ state, terminal }) => state === "pending" && listed(terminal.environmentId),
   );
-  const count = needsYou + items.length + localTasks.tasks.length;
-  const operations = view.approvals.filter(({ state }) => state === "pending");
-  const requests = devices.flatMap(({ environmentId, computer, requests: list }) =>
-    list.map(({ deviceId, name }) => ({
-      key: `${environmentId}:${deviceId}`,
-      title: `${name ?? "New device"} asks to open ${computer}`,
-    })),
-  );
-  const leading: Partial<Record<InboxListGroup, { count: number; rows: ReactNode }>> = {
-    attention: {
-      count: requests.length + operations.length + items.length + localTasks.tasks.length,
-      rows: (
-        <>
-          {localTasks.tasks.map((task) => (
-            <LocalTaskRow
-              key={`${task.environmentId}:${task.taskId}`}
-              task={task}
-              onOpen={localTasks.onOpen}
-            />
-          ))}
-          {requests.map(({ key, title }) => (
-            <RequestRow key={key} icon={<MonitorSmartphone className="size-4" />} title={title} />
-          ))}
-          {operations.map(({ id, agent, action }) => (
-            <RequestRow
-              key={id}
-              icon={<ShieldQuestion className="size-4" />}
-              title={`${agent}: ${action}`}
-            />
-          ))}
-          {api && items.length > 0 && (
-            <WorkspaceInboxNeedsYouRows api={api} items={items} now={now} />
-          )}
-        </>
-      ),
-    },
-    done: {
-      count: notifications.length,
-      rows: api && notifications.length > 0 && (
-        <WorkspaceInboxDoneRows api={api} notifications={notifications} now={now} />
-      ),
-    },
-  };
-  const groups = view.groups.flatMap(({ group, rows }) => {
-    const first = leading[group];
-    const total = rows.length + (first?.count ?? 0);
-    return total > 0 ? [{ group, rows, total, first: first?.rows }] : [];
-  });
+  const requests = tasks.length + operations.length;
+  const groups = buildAgentGroups(agents, { sort, nowMs: now });
+  const section = agentSection(groups, sort);
+  const away = view.away.filter(({ id, rows }) => listed(id) && rows.length > 0);
+  const allOffline = inboxes.length > 0 && inboxes.every(({ computer }) => !computer.online);
+  const needs = groups.some(({ state }) => state === "needs");
+  const extra =
+    !needs && requests > 0
+      ? [
+          {
+            key: "group:needs",
+            label: AGENT_STATE_WORDS.needs,
+            state: "needs" as const,
+            count: 0,
+            families: [],
+            members: [],
+            tail: null,
+            withPlace: true,
+          },
+        ]
+      : [];
+  const sections = [...extra, ...groups];
 
-  function toggle(group: InboxListGroup) {
-    setClosed((previous) => {
-      const next = new Set(previous);
-      if (!next.delete(group)) next.add(group);
-      return next;
-    });
+  function toggle(key: string, open: boolean) {
+    setFolds((previous) => setAgentFold(previous, key, open));
   }
 
   return {
     slot: "sidebar-inbox",
-    title: "Inbox",
-    adornment:
-      count > 0 ? (
-        <span
-          aria-label={count === 1 ? "1 item needs you" : `${count} items need you`}
-          className="grid h-4.5 min-w-4.5 flex-none place-items-center rounded-capsule bg-status-attention px-1.25 text-caption font-semibold text-fg-on-accent"
-        >
-          {count}
-        </span>
-      ) : undefined,
+    title: AGENTS_LABEL,
+    adornment: section.count + requests > 0 && (
+      <span className="font-normal text-fg-subtle tabular-nums">
+        {section.count + requests} {section.note}
+      </span>
+    ),
+    action: agents.length > 0 && (
+      <GroupBy sort={sort} label={section.groupByLabel} onSort={setSort} />
+    ),
     content:
-      groups.length > 0 || view.away.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {groups.map(({ group, rows, total, first }) => (
-            <InboxGroup
-              key={group}
-              group={group}
-              count={total}
-              open={!closed.has(group)}
-              onToggle={() => toggle(group)}
-            >
-              {first}
-              {rows.map((row) => (
+      sections.length > 0 || away.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          {sections.map((group) => {
+            const open = isGroupOpen(group, folds);
+            const first = group.state === "needs";
+            return (
+              <InboxGroup
+                key={group.key}
+                label={group.label}
+                group={group.key}
+                count={group.count + (first ? requests : 0)}
+                tail={group.tail}
+                open={open}
+                onToggle={() => toggle(group.key, !open)}
+              >
+                {first &&
+                  tasks.map((task) => (
+                    <LocalTaskRow
+                      key={`${task.environmentId}:${task.taskId}`}
+                      task={task}
+                      onOpen={localTasks.onOpen}
+                    />
+                  ))}
+                {first &&
+                  operations.map((approval) => (
+                    <OperationRow
+                      key={`${approval.terminal.environmentId}:${approval.id}`}
+                      approval={approval}
+                    />
+                  ))}
                 <AgentRows
-                  key={rowKey(row.entry.reference)}
-                  row={row}
-                  computer={view.computerNames.get(row.entry.reference.environmentId)}
+                  rows={groupRows(group, folds)}
                   current={current}
+                  withPlace={group.withPlace}
+                  onToggle={toggle}
                 />
-              ))}
-            </InboxGroup>
-          ))}
-          {view.away.map((away) => (
-            <AwayComputerRows key={away.id} away={away} />
+              </InboxGroup>
+            );
+          })}
+          {away.map((computer) => (
+            <AwayComputerRows key={computer.id} away={computer} />
           ))}
         </div>
       ) : (
-        <p role="status" className="m-0 px-2 py-1 text-label text-fg-subtle">
-          {view.loading ? "Checking your computers…" : "All caught up"}
+        <p role="status" className="m-0 px-2.25 pt-0.5 pb-1 text-label text-fg-subtle">
+          {view.loading
+            ? "Checking your computers..."
+            : allOffline
+              ? "They show again when a computer is online."
+              : NO_AGENTS_LABEL}
         </p>
       ),
   };
