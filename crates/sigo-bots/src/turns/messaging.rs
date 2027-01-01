@@ -311,6 +311,7 @@ impl TurnEngine {
 
         if !outcome.steered {
             if outcome.turn.status == "queued" {
+                self.message_waits(&outcome.turn.conversation_id);
                 self.start_waiting(&bot_id).await;
             } else {
                 self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
@@ -331,6 +332,9 @@ impl TurnEngine {
         bot_id: BotId,
         turn_id: TurnId,
     ) -> Result<StopOutcome, TurnCommandError> {
+        // Its messages may be in another turn by now.
+        let store = &self.core.turn_store;
+        let turn_id = store.turn_that_answers(&bot_id, &turn_id).await?;
         let Some(turn) = self
             .core
             .turn_store

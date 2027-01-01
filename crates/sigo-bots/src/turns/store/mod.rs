@@ -5,6 +5,7 @@
 mod cards;
 mod connections;
 mod helpers;
+mod joining;
 mod machine;
 mod outside;
 mod reading;

@@ -156,6 +156,7 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+            waits: value.waits,
         }
     }
 }

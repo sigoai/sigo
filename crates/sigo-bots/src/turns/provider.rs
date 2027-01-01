@@ -4,7 +4,7 @@
 //!   tool bridge.
 //! - Direct HTTP SSE / JSON streaming for BYOK API keys and custom HTTPS endpoints (OpenAI-compatible
 //!   and Anthropic Messages) with redirects disabled.
-use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
+use sigo_types::id::{BotId, CliSessionId, ConversationItemId, CredentialId, ModelId, ToolCallId};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -86,6 +86,8 @@ pub(crate) enum ProviderStreamEvent {
     TextDelta(String),
     ToolStarted,
     ToolFinished,
+    /// The model took these messages of the owner into the turn.
+    Seen(Vec<ConversationItemId>),
 }
 
 /// Tool invocation requested by the model.

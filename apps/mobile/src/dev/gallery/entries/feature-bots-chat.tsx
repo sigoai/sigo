@@ -320,3 +320,20 @@ export const botConversationGalleryEntry: GalleryEntry = {
     },
   ],
 };
+
+/** What a Bot does now (BotReply board). The seconds since it began, at the moment the state is shown. */
+const STEPS = { thinking: ["Thinking", 1], step: ["Reading what was merged", 8] } as const;
+
+export const botNowGalleryEntry: GalleryEntry = {
+  component: "BotNowLine",
+  states: [...Object.entries(STEPS), ["stepLong", ["Waiting for Linear", 80]] as const].map(
+    ([state, [words, seconds]]) => ({
+      label: `state=${state}`,
+      render: () => (
+        <View className="py-4">
+          <BotNowLine words={words} since={Date.now() - seconds * 1000} />
+        </View>
+      ),
+    }),
+  ),
+};

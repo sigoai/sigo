@@ -219,6 +219,11 @@ export const botReplyPartSchema: z.ZodReadonly<
         step: z.ZodOptional<z.ZodString>;
         since: z.ZodOptional<z.ZodNumber>;
       }>,
+      z.ZodObject<{
+        kind: z.ZodLiteral<"seen">;
+        id: z.ZodString;
+        messageIds: z.ZodReadonly<z.ZodArray<z.ZodString>>;
+      }>,
     ],
     "kind"
   >
@@ -242,6 +247,12 @@ export const botReplyPartSchema: z.ZodReadonly<
       step: z.string().min(1).max(200).optional(),
       /** Since when it does this, on the clock of the computer. */
       since: z.number().int().optional(),
+    }),
+    /** The messages that the model took into the turn since it wrote last. */
+    z.object({
+      kind: z.literal("seen"),
+      id: botReplyPartIdSchema,
+      messageIds: z.array(z.string().min(1).max(128)).readonly(),
     }),
   ])
   .readonly();

@@ -1,6 +1,6 @@
 //! Single-owner `TurnSupervisor` Actor owning the active-turn session table and the
 //! active-turn [`TaskTracker`] (ADR-0082 section 4).
-use sigo_types::id::{BotId, ConversationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,9 +33,15 @@ struct ActiveTurnView {
     reply_text: String,
     reply_part_started: bool,
     activities: Vec<Value>,
+    /// The messages that the model took in since it wrote last.
+    seen: Vec<ConversationItemId>,
 }
 
 impl ActiveTurnView {
+    fn seen_part(&self) -> Value {
+        serde_json::json!({ "kind": "seen", "id": "seen", "messageIds": self.seen })
+    }
+
     fn status_part(&self) -> Value {
         let (status, step) = match &self.step {
             Some(step) => ("tool", Some(step)),
@@ -47,8 +53,10 @@ impl ActiveTurnView {
             "status": status,
             "since": self.since,
         });
-        if let Some(step) = step {
-            part["step"] = Value::String(step.clone());
+        if let Some(step) = step
+            && let Some(fields) = part.as_object_mut()
+        {
+            fields.insert("step".to_owned(), Value::String(step.clone()));
         }
         part
     }
@@ -62,6 +70,9 @@ impl ActiveTurnView {
                 "id": "activity_live",
                 "entries": self.activities,
             }));
+        }
+        if !self.seen.is_empty() {
+            parts.push(self.seen_part());
         }
         if self.reply_part_started {
             parts.push(serde_json::json!({
@@ -569,6 +580,7 @@ impl TurnSupervisorActor {
                             reply_text: String::new(),
                             reply_part_started: false,
                             activities: Vec::new(),
+                            seen: Vec::new(),
                         },
                         cancel_tx: cancel_tx.clone(),
                         done: CancellationToken::new(),
@@ -737,6 +749,28 @@ impl TurnSupervisorActor {
             return;
         };
         match evt {
+            ProviderStreamEvent::Seen(messages) => {
+                let Some(state) = self.run_mut(bot_id, turn_id) else {
+                    return;
+                };
+                state.view.seen.extend(messages);
+                let part = state.view.seen_part();
+                self.publish_view();
+                let rev = self.core.next_revision();
+                self.core.emit_event(
+                    "part_completed",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "part_completed",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "conversationId": conversation_id,
+                        "turnId": turn_id,
+                        "part": part,
+                    }),
+                );
+            }
             // Sigo says itself what a tool does, when it runs the call.
             ProviderStreamEvent::ToolStarted | ProviderStreamEvent::ToolFinished => {}
             ProviderStreamEvent::Thinking => {
@@ -753,6 +787,7 @@ impl TurnSupervisorActor {
                     };
                     let started_now = !state.view.reply_part_started;
                     state.view.reply_part_started = true;
+                    state.view.seen.clear();
                     let offset = state.view.reply_text.encode_utf16().count();
                     state.view.reply_text.push_str(&delta);
                     (started_now, offset, state.view.started_at)

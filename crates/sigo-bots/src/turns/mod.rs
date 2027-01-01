@@ -366,6 +366,9 @@ pub struct TurnEngine {
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
+    /// Wakes the turn that runs in a conversation when a message of the owner waits for it.
+    arrivals:
+        Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<tokio::sync::Notify>>>>,
     overheard: Arc<reply::OverheardLines>,
 }
 
@@ -398,6 +401,7 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),
+            arrivals: Arc::default(),
             overheard: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
@@ -547,6 +551,9 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
             && !map.contains_key("turnId")
         {
             map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
+        }
+        if item.waits {
+            map.insert("waits".to_owned(), Value::Bool(true));
         }
         if !item.attachments.is_empty() {
             map.insert(

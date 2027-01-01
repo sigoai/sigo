@@ -91,23 +91,38 @@ export function withoutBotConversation(
   };
 }
 
-/** Adds items to their own conversation. An item that the conversation already has stays as it is. */
+/** Puts an item in its place. One that is there already under its ID is replaced, and can move. */
+function putItem(
+  items: readonly BotConversationItem[],
+  next: BotConversationItem,
+): readonly BotConversationItem[] {
+  return [...items.filter(({ id, seq }) => id !== next.id && seq !== next.seq), next].sort(
+    (a, b) => a.seq - b.seq,
+  );
+}
+
+const waits = (item: BotConversationItem | undefined): boolean =>
+  item?.kind === "user_message" && item.waits === true;
+
+/**
+ * Adds items that were read to their own conversation. An item that the conversation already has stays as it is, except
+ * a message that waited here and no longer does: its turn and its place are other ones now.
+ */
 export function addBotConversationItems(
   state: BotConversationsState,
   conversationId: string,
   items: readonly BotConversationItem[],
 ): BotConversationsState {
   const current = botConversationContent(state, conversationId);
-  const added = items.filter(
-    (item) =>
-      item.conversationId === conversationId &&
-      !current.items.some((existing) => existing.seq === item.seq || existing.id === item.id),
-  );
-  if (!added.length) return state;
-  return withContent(state, conversationId, {
-    ...current,
-    items: [...current.items, ...added].sort((a, b) => a.seq - b.seq),
-  });
+  let next = current.items;
+  for (const item of items) {
+    if (item.conversationId !== conversationId) continue;
+    const existing = next.find(({ id, seq }) => id === item.id || seq === item.seq);
+    if (!existing || (waits(existing) && !waits(item))) next = putItem(next, item);
+  }
+  return next === current.items
+    ? state
+    : withContent(state, conversationId, { ...current, items: next });
 }
 
 /** A deleted Bot keeps what its conversations hold, and no turn runs in any of them. */
@@ -165,8 +180,8 @@ export function applyBotConversationEvent(
     case "snapshot": {
       const snapshot = event.conversation;
       if (snapshot && snapshot.bot.id === botId) {
-        // Items are never changed or removed, so those already here stay. A read brings the ones
-        // that this client missed. The turns that run are exactly the ones the snapshot names.
+        // Items are never removed, so those already here stay. A read brings the ones that this client
+        // missed, and the new place of a message that waited. The turns that run are exactly the ones the snapshot names.
         // A conversation that left the list was deleted while this client was away.
         const listed = new Set(snapshot.conversations.map(({ id }) => id));
         const deleted = new Set(
@@ -200,21 +215,11 @@ export function applyBotConversationEvent(
     case "conversation_item": {
       if (event.botId !== botId) return state;
       const current = botConversationContent(state, event.conversationId);
-      const existingIndex = current.items.findIndex(
-        (existing) => existing.seq === event.item.seq || existing.id === event.item.id,
-      );
-      if (existingIndex >= 0) {
-        if (JSON.stringify(current.items[existingIndex]) === JSON.stringify(event.item)) {
-          return state;
-        }
-        return withContent(state, event.conversationId, {
-          ...current,
-          items: current.items.map((item, idx) => (idx === existingIndex ? event.item : item)),
-        });
-      }
+      const existing = current.items.find(({ id }) => id === event.item.id);
+      if (existing && JSON.stringify(existing) === JSON.stringify(event.item)) return state;
       return withContent(state, event.conversationId, {
         ...current,
-        items: [...current.items, event.item].sort((a, b) => a.seq - b.seq),
+        items: putItem(current.items, event.item),
       });
     }
     case "conversation_updated": {
@@ -262,9 +267,11 @@ export function applyBotConversationEvent(
           (event.kind === "part_reset" || event.offset === part.text.length)
         ) {
           const text = event.kind === "part_reset" ? "" : part.text + event.delta;
+          // `Seen` goes with the next word.
+          const parts = turn.parts.filter(({ kind }) => kind !== "seen");
           return withContent(state, event.conversationId, {
             ...current,
-            activeTurn: { ...turn, parts: upsertById(turn.parts, { ...part, text }) },
+            activeTurn: { ...turn, parts: upsertById(parts, { ...part, text }) },
           });
         }
       }
