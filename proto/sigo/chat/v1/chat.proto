@@ -26,6 +26,10 @@ service ChatService {
   rpc ReadCommands(ChatServiceReadCommandsRequest) returns (ChatServiceReadCommandsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
+  // What each of these agents works on and where, read from their transcripts or screens for this answer and not kept.
+  rpc ReadAgentWork(ChatServiceReadAgentWorkRequest) returns (ChatServiceReadAgentWorkResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   // The choices of one setting. The agent may have to open its own list for a moment.
   rpc ReadChoices(ChatServiceReadChoicesRequest) returns (ChatServiceReadChoicesResponse);
 
@@ -524,6 +528,24 @@ message PastConversation {
   // The agent's app id, such as `claude-code`.
   string agent = 1;
   string id = 2;
+}
+
+message ChatServiceReadAgentWorkRequest {
+  // At most 64.
+  repeated sigo.terminals.v1.TerminalRef terminals = 1;
+}
+
+message ChatServiceReadAgentWorkResponse {
+  // One for each terminal, in the order of the request. Empty without an agent and for an agent on a remote machine.
+  repeated ChatAgentWork agents = 1;
+}
+
+message ChatAgentWork {
+  // What the person last asked, on one line, cut to a length that a card can show. Empty before the first message.
+  string asked = 1;
+  // The branch checked out where the agent works now, which need not be where its terminal is: an agent can go to a
+  // worktree. The name of the checkout when it is on no branch; empty when the agent does not tell where it works.
+  string branch = 2;
 }
 
 message ChatServiceReadCommandsRequest {

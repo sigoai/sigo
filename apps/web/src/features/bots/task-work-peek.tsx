@@ -48,7 +48,7 @@ export function useTaskWorkPeek(
 }
 
 /**
- * What an agent did on a Task (TaskWorkPeek board, decision 0266). It is read from what the agent wrote down on the
+ * What an agent did on a Task (TaskWorkPeek board, decision 0267). It is read from what the agent wrote down on the
  * computer: nothing starts, and nothing stays when it closes.
  */
 export function TaskWorkPeek({

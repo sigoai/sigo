@@ -7,7 +7,6 @@ mod navigation;
 mod platform;
 pub(crate) use navigation::dispatch_desktop_layout_intent;
 
-use crate::command_hold::CommandHold;
 use crate::live_preview::{controller::LivePreviewController, port::DesktopPreviewPort};
 use crate::{
     AccountController, ChatController, ComputerController, ComputersManager,
@@ -19,6 +18,7 @@ use crate::{
 };
 use nsh_core::prelude::{next_url_scheme_open, spawn};
 use sigo_desktop_updater::Attendance;
+use sigo_shell_client::command_hold::CommandHold;
 
 #[cfg(feature = "automation")]
 use crate::automation;

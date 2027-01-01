@@ -181,6 +181,7 @@ A new `sigo.chat.v1.ChatService`. Each request is one call with one answer; only
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `Watch`                                   | Streams the updates                                                                                                              |
 | `ReadOlder`, `ReadDetail`, `ReadCommands` | Older rows before an `id`, as many as asked; what a row opens to; the `/` list                                                   |
+| `ReadAgentWork`                           | What up to 64 agents were last asked and the branch each works on, for a list of them. Read for the call and not kept            |
 | `ReadChoices`                             | The models an agent offers and the thinking levels of each. The agent says them, so it can take a second the first time          |
 | `Send`, `PutImage`                        | `Send` fails with the terminal's unsent text, unless told to replace it                                                          |
 | `Answer`                                  | The request's `id` with the chosen option ids or text. The Host daemon works out the keys.                                       |

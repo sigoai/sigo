@@ -93,6 +93,7 @@ const desktopCommandBase = [
   "toggle-sidebar",
   "toggle-right-panel",
   "toggle-files",
+  "show-all-panes",
   "toggle-scratch",
   "new-space",
   "new-tab",

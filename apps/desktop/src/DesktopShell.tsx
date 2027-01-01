@@ -19,7 +19,6 @@ import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
   CARD_GAP,
   SIDEBAR_OPEN_WIDTH,
-  type CoreLostPhase,
   DEFAULT_SIDEBAR_CHROME,
   DeskMainStage,
   DeskRightRailHost,
@@ -34,6 +33,7 @@ import {
   resolveTabInset,
   resolveWorkArea,
   resolveBarLine,
+  resolveCoreLostPhase,
   TAB_STRIP_HEIGHT,
   TITLE_ROW_HEIGHT,
   openSearch,
@@ -106,15 +106,7 @@ export function DesktopShell(props: DesktopShellProps) {
     }),
   );
 
-  const corePhase = computed<CoreLostPhase>(() => {
-    const snap = props.computerSnapshot?.();
-    if (!snap || snap.transport === "plannedRestart") return "connected";
-    if (snap.transport === "reconnecting" || snap.corePhase === "reconnecting")
-      return "reconnecting";
-    if (snap.corePhase === "warning") return "warning";
-    if (snap.corePhase === "grace") return "grace";
-    return "connected";
-  });
+  const corePhase = computed(() => resolveCoreLostPhase(props.computerSnapshot?.()));
 
   /** Why there are no panes to show, or null when there are. */
   const emptyWork = computed<EmptyWorkKind | null>(() => {
@@ -419,6 +411,8 @@ export function DesktopShell(props: DesktopShellProps) {
         overlays={props.slots?.overlays}
         snapshot={props.snapshot}
         layout={props.layout}
+        paneOverview={props.paneOverview}
+        commandTwice={props.commandTwice}
         scratch={props.scratch}
         webSurface={props.webSurface}
         sidebarSpaces={props.sidebarSpaces}

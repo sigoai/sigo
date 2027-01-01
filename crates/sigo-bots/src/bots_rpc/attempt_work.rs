@@ -1,4 +1,4 @@
-//! What the agent of an Attempt did, also after its terminal has ended (Design Decision 0266).
+//! What the agent of an Attempt did, also after its terminal has ended (Design Decision 0267).
 
 use sigo_attempts::agent_status::AgentConversation;
 use sigo_attempts::terminals::TerminalCallError;

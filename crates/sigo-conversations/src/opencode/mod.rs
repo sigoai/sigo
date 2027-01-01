@@ -56,6 +56,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     settings: |_, _| Box::new(OpenCodeSettings::default()),
     limits: |_, _, _, _| None,
     limits_every: None,
+    folder: None,
     permission_mode: |_| None,
     asks_silently: false,
 };

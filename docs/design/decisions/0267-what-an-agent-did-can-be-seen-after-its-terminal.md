@@ -1,11 +1,11 @@
 ---
-id: 0266
+id: 0267
 title: What an agent did on a Task can be seen after its terminal is gone
 group: Bots (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0266 What an agent did on a Task can be seen after its terminal is gone
+# 0267 What an agent did on a Task can be seen after its terminal is gone
 
 > 2026-12-31, asked for by the owner: look at what Claude Code did on a finished Task for a moment, close it, and leave nothing running.
 

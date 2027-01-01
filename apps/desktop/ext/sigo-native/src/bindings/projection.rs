@@ -6,13 +6,14 @@ use super::signals::slice_signal;
 use crate::binding_id::JsId;
 use crate::composition::root;
 use crate::{
-    FilePeekSliceVm, FilesRailSliceVm, PaletteIndexSliceVm, PaneChromeSliceVm, ShellError,
-    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpacesSliceVm, TabBarSliceVm,
+    FilePeekSliceVm, FilesRailSliceVm, PaletteIndexSliceVm, PaneChromeSliceVm, PaneOverviewSliceVm,
+    ShellError, SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpacesSliceVm, TabBarSliceVm,
     WindowChromeSliceVm,
 };
 use nsh_core::prelude::{ModuleCx, Signal, module};
-use sigo_shell_client::WorkbenchProjection;
+use sigo_shell_client::{WorkbenchProjection, read_pane_words};
 use sigo_types::id::PaneId;
+use snapshot::PaneWordsVm;
 
 /// Fine-grained, equality-checked workbench projection slices exposed to TSX via
 /// `import { SigoProjection } from "sigo-native"` (ADR-0087, SIGO-1116).
@@ -79,6 +80,37 @@ impl SigoProjection {
                 .as_ref()
                 .map(WorkbenchProjection::subscribe_tab_bar),
         )
+    }
+
+    /// Returns a read-only equality-checked accessor for every pane of the active Space.
+    pub fn pane_overview(_cx: &mut ModuleCx) -> Signal<PaneOverviewSliceVm> {
+        slice_signal(
+            projection()
+                .as_ref()
+                .map(WorkbenchProjection::subscribe_pane_overview),
+        )
+    }
+
+    /// Reads what was said last in the panes of the active Space, for the Pane overview. Only panes that have words are
+    /// in it, and none while the Computer is offline.
+    pub async fn read_pane_words() -> Result<Vec<PaneWordsVm>, ShellError> {
+        let active = root()?;
+        let Some(overview) = projection().map(|shown| shown.pane_overview()) else {
+            return Ok(Vec::new());
+        };
+        let front = active.workbench.connected_core();
+        let Some(core) =
+            front.filter(|core| Some(&core.environment_id) == overview.environment_id.as_ref())
+        else {
+            return Ok(Vec::new());
+        };
+        let words = active
+            .runtime
+            .run_tracked(async move {
+                read_pane_words(&core.env, &core.environment_id, &overview).await
+            })
+            .await?;
+        Ok(words.into_iter().map(Into::into).collect())
     }
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.

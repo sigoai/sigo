@@ -1,7 +1,6 @@
 import type { AgentAvailabilityVm, TabItemSliceVm } from "sigo-native";
 
 import {
-  AGENT_STATE_WORDS,
   type AgentMarkState,
   agentMarkState,
   type BrandMarkId,
@@ -106,23 +105,7 @@ export function layoutTabStrip(
   };
 }
 
-/** Filters Space tabs by title, program key, or visible state word for the tab list popover. */
-export function filterTabs(
-  tabs: readonly TabItemSliceVm[],
-  query: string,
-): readonly TabItemSliceVm[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return tabs;
-  return tabs.filter((tab) => {
-    if (tab.title.toLowerCase().includes(needle)) return true;
-    const programKey = tab.program.programKey?.toLowerCase() ?? "";
-    if (programKey.includes(needle)) return true;
-    const mark = tabMark(tab);
-    return mark !== null && AGENT_STATE_WORDS[mark].toLowerCase().includes(needle);
-  });
-}
-
-/** Summary of background tab attention states for the overflow tab-list trigger. */
+/** Summary of background tab attention states for the button that shows all panes. */
 export function tabListSummary(tabs: readonly TabItemSliceVm[]) {
   const marks = tabs.map(tabMark);
   const needs = marks.filter((mark) => mark === "needs").length;

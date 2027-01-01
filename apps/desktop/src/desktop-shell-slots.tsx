@@ -8,6 +8,7 @@ import {
   type FilesRailSliceVm,
   type LayoutShellSnapshot,
   type PaletteIndexSliceVm,
+  type PaneOverviewSliceVm,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   type SidebarBotsSliceVm,
@@ -22,6 +23,7 @@ import {
 import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
 import { botRoute, LendDialogHost } from "./lending/index.ts";
+import { PaneOverviewHost } from "./overview/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import { openSettings } from "./settings/index.ts";
 import {
@@ -194,6 +196,8 @@ export interface DeskOverlayRootProps {
   readonly overlays?: DeskShellOverlaySlots | undefined;
   readonly snapshot: ShellSignals;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
+  readonly paneOverview?: Accessor<PaneOverviewSliceVm> | undefined;
+  readonly commandTwice?: Accessor<number> | undefined;
   readonly scratch?: Accessor<ScratchSnapshot> | undefined;
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
@@ -246,6 +250,17 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         {...(props.overlays ? { slots: props.overlays } : {})}
         {...(props.stageBounds ? { stageBounds: props.stageBounds } : {})}
         {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+        overview={() =>
+          props.paneOverview && props.layout && props.shortcuts ? (
+            <PaneOverviewHost
+              overview={props.paneOverview}
+              layout={props.layout}
+              shortcuts={props.shortcuts}
+              {...(props.webSurface ? { webSurface: props.webSurface } : {})}
+              {...(props.commandTwice ? { commandTwice: props.commandTwice } : {})}
+            />
+          ) : null
+        }
       />
 
       {() =>

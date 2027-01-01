@@ -1,6 +1,7 @@
 //! What is different between the agents (ADR-0102): a table of facts and a few functions. How a
 //! Chat state is made from them is the same code for all.
 
+use serde_json::Value;
 use sigo_types::id::{CliSessionId, ProviderToolId};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,8 @@ pub(crate) struct Adapter {
     pub limits: fn(&TerminalFacts, &AdapterPaths, &Path, &CancellationToken) -> Option<Reading>,
     /// Asking for the limits starts a program, so it is done at most this often.
     pub limits_every: Option<Duration>,
+    /// The folder the agent works in, when a line of its transcript says it. It can leave the one it was started in.
+    pub folder: Option<fn(&Value) -> Option<&str>>,
     /// How much the agent does without asking, when this line of its transcript states it.
     pub permission_mode: fn(&str) -> Option<PermissionMode>,
     /// It reports that it waits, but not for what, so the Inbox reads that from the screen.

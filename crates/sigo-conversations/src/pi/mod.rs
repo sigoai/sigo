@@ -59,6 +59,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     settings: |terminal, paths| Box::new(PiSettings(report_path(terminal, paths))),
     limits: |_, _, _, _| None,
     limits_every: None,
+    folder: None,
     permission_mode: |_| None,
     asks_silently: false,
 };

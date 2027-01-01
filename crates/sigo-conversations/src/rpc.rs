@@ -2,8 +2,9 @@
 
 use crate::ChatTerminal;
 use sigo_protocol::chat::v1::{
-    ChatService, ChatServiceAnswerRequest, ChatServiceAnswerResponse, ChatServicePressRequest,
-    ChatServicePressResponse, ChatServicePutImageRequest, ChatServicePutImageResponse,
+    ChatAgentWork, ChatService, ChatServiceAnswerRequest, ChatServiceAnswerResponse,
+    ChatServicePressRequest, ChatServicePressResponse, ChatServicePutImageRequest,
+    ChatServicePutImageResponse, ChatServiceReadAgentWorkRequest, ChatServiceReadAgentWorkResponse,
     ChatServiceReadChoicesRequest, ChatServiceReadChoicesResponse, ChatServiceReadCommandsRequest,
     ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
     ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
@@ -27,6 +28,8 @@ use crate::session::Typist;
 use crate::updates::Follower;
 use crate::words::now_ms;
 
+/// A window shows no more agents than this.
+const MOST_AGENTS: usize = 64;
 /// Older rows come in pages of at most this many.
 const MOST_ROWS: u32 = 500;
 
@@ -139,6 +142,35 @@ where
                 commands: Vec::new(),
                 problem: Some(problem.into()),
             },
+        })
+    }
+
+    async fn read_agent_work(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ChatServiceReadAgentWorkRequest,
+    ) -> Result<ChatServiceReadAgentWorkResponse, Trailer> {
+        if request.terminals.len() > MOST_AGENTS {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_ARGUMENT,
+                format!("At most {MOST_AGENTS} terminals can be asked about at once."),
+            ));
+        }
+        let terminals = request
+            .terminals
+            .into_iter()
+            .map(|one| terminal(Some(one)))
+            .collect::<Result<_, _>>()?;
+        let agents = self.host.agent_work(terminals).await;
+        Ok(ChatServiceReadAgentWorkResponse {
+            agents: agents
+                .into_iter()
+                .map(|work| ChatAgentWork {
+                    asked: work.asked.unwrap_or_default(),
+                    branch: work.branch.unwrap_or_default(),
+                })
+                .collect(),
         })
     }
 

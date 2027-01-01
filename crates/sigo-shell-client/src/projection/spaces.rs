@@ -140,7 +140,7 @@ pub(super) fn chosen_name<'a>(
 }
 
 /// The name a person gave a terminal: that of its pane, else that of its tab when it is alone there.
-fn given_name<'a>(
+pub(super) fn given_name<'a>(
     tab: &'a TabModel,
     panes: &[&PaneNode],
     pane: &'a PaneNode,
