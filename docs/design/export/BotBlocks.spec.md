@@ -3,7 +3,7 @@
 # Component · BotBlocks what only a Bot's conversation has (BotBlocks)
 
 - Source: [BotBlocks.dc.html](../BotBlocks.dc.html)
-- Source hash: `sha256:9e524b325f72ad0f`
+- Source hash: `sha256:3ac0bc2402e61f1b`
 - Page title: Component · Bot blocks
 - Group: Shared components
 - Preview size: 680 × 240
