@@ -6,18 +6,49 @@ Maintainers plan and track Sigo in Sigo itself, as Tasks of the Workspace `SIGO`
 
 Select the Workspace once with `sigo workspace use SIGO`.
 
-## What a Status Says
+## Status and Role Label
 
-| Status              | Meaning here                                                                                                                   | Role in `/triage`               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------- |
-| `Backlog`           | Not ready: nobody has checked it, or the Sub-tasks of a spec are not written                                                   | `needs-triage`                  |
-| `Todo`              | An agent can do it alone: it has an Acceptance checklist, its decisions are made, and its blockers are relations               | `ready-for-agent`               |
-| `Blocked`           | It needs a decision, a device, a credential or an answer. A comment says what, and from whom. Waiting for a Task is a relation | `needs-info`, `ready-for-human` |
-| `Canceled`          | It will not be done. A comment says why                                                                                        | `wontfix`                       |
-| `Duplicate`         | Set by `--duplicate-of SIGO-<n>`                                                                                               |                                 |
-| The ones in between | Sigo moves them when an agent starts, delivers or is asked for changes                                                         |                                 |
+A Task has a status and, from the Matt Pocock skills, one label for its triage role. The status says where the Task stands, and Sigo orders and starts work by it. The label shows on the board what triage decided ([ADR-0132](../adr/0132-sigo-is-built-with-sigo-tasks.md#amended-2027-01-01-the-role-labels-stay)).
 
-Labels describe a Task (`feat`) and never say where it stands. Use the ones that exist.
+| Role label        | Status              | Meaning here                                                                                                                    |
+| ----------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `needs-triage`    | `Backlog`           | Nobody has checked it, or the Sub-tasks of a spec are not written                                                               |
+| `needs-info`      | `Backlog`           | Triage waits for an answer, a decision or a credential. A comment says what, and from whom. The answer brings it back to triage |
+| `ready-for-human` | `Backlog`           | Checked and ready, but a person has to do it. A comment says who does what                                                      |
+| `ready-for-agent` | `Todo`              | An agent can do it alone: it has an Acceptance checklist, its decisions are made, and its blockers are relations                |
+| `ready-for-agent` | The ones in between | Sigo moves them when an agent starts, delivers or is asked for changes. The label stays, also when it is `Done`                 |
+| `ready-for-agent` | `Blocked`           | Work had started, and something outside of the Task stopped it. A comment says what, and from whom                              |
+| `wontfix`         | `Canceled`          | It will not be done. A comment says why                                                                                         |
+| The one it had    | `Duplicate`         | Set by `--duplicate-of SIGO-<n>`                                                                                                |
+
+- **Only `Todo` is offered to agents.** So work for a person stays in `Backlog`, where the label sets it apart: `sigo task list --label ready-for-human`.
+- **Change both in one command**, and take the old role away, so that they never disagree:
+
+  ```sh
+  sigo task edit SIGO-<n> --status Todo --add-label ready-for-agent --remove-label needs-triage --reason '<why>'
+  ```
+
+- **Exactly one role label.** When the label and the status disagree, do not start the Task: ask the maintainer. `sigo task list --ready` reads the status only.
+- **One category label as well:** `feat` for an `enhancement`, `bug` for a bug.
+- **Waiting for another Task is a relation**, never a status or a label.
+
+## How the Matt Pocock Skills Map to This
+
+- **"Apply the `ready-for-agent` label"** means the label and its status from the table. The same holds for each role.
+- **Do not run `/setup-matt-pocock-skills` again.** This file and [domain.md](./domain.md) are its result for this repository. Its `triage-labels.md` is the table above.
+- **`Todo` says that an agent can do it alone, not that it can start now.** `sigo task list --ready` and `sigo task next` also leave out what waits on a blocker or has somebody at work.
+- **"Unlabeled, never triaged"** is a Task without a role label. A `Backlog` parent whose Sub-tasks are not written is not in that queue.
+- **Issues and pull requests of external contributors are on GitHub** and are no Tasks. `/triage` of Tasks leaves them alone.
+- **"Resolve the ticket"** is the report that `sigo task start` prints. It moves the Task to `In review`, and only a person accepts it. `/implement-spec` is replaced by `/ticket-pipeline`.
+
+### Wayfinder
+
+A map and its tickets are questions and no work for `/ship-ticket`, so they stay in `Backlog`, where `--ready` never offers them.
+
+- The labels `wayfinder:map`, `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling` and `wayfinder:task` say what kind a ticket is. They take the place of a role label.
+- **Order** is `blockedBy`. **What can be taken**: the open Sub-tasks of the map in `sigo task list --parent SIGO-<map> --json` with no `assignee` and an empty `waitingOn`.
+- **Claim**: `sigo task edit SIGO-<n> --assignee me`, before any work.
+- **Resolve**: the answer as a comment, then `sigo task done SIGO-<n>`, then a line under the decisions of the map.
 
 ## Writing a Task
 
@@ -32,7 +63,7 @@ Labels describe a Task (`feat`) and never say where it stands. Use the ones that
 - **`/to-spec`**: write `.scratch/<feature>/spec.md`, then create the parent. It stays in `Backlog` until it has its Sub-tasks:
 
   ```sh
-  sigo task create "<title>" --description-file .scratch/<feature>/spec.md --status Backlog --add-label feat --json
+  sigo task create "<title>" --description-file .scratch/<feature>/spec.md --status Backlog --add-label feat --add-label needs-triage --json
   ```
 
 - **`/to-tickets`**: write all Sub-tasks with their order to `.scratch/<feature>/sub-tasks.json` ([format](../cli.md#relations-and-order)), then create them at once:
@@ -40,10 +71,10 @@ Labels describe a Task (`feat`) and never say where it stands. Use the ones that
   ```sh
   sigo task create --from .scratch/<feature>/sub-tasks.json --parent SIGO-<p> --json
   sigo task next SIGO-<p>
-  sigo task edit SIGO-<p> --status Todo
+  sigo task edit SIGO-<p> --status Todo --add-label ready-for-agent --remove-label needs-triage
   ```
 
-  New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
+  Give each Sub-task `"labels": ["ready-for-agent", "feat"]`, or `bug` in place of `feat`. New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
 
 - **`/triage`** of one Task, and `triage-batch` for many: the table above.
 

@@ -52,7 +52,7 @@ Then go back to step 3. `sigo task next` lists under `Not ready` what it will ne
 
 - `In review` or closed: done for this pipeline.
 - `Changes requested`: dispatch it again.
-- `Blocked`, or given up: once the question is answered, set it to `Todo` with `sigo task edit` and dispatch it again.
+- `Blocked`, or given up: once the question is answered, set it to `Todo` with `sigo task edit` and dispatch it again. Its label stays `ready-for-agent`.
 
 Go on to step 5 when every Sub-task is in review or closed. When nothing is ready or working and some are left, stop and tell the maintainer what is missing and which Sub-tasks wait for it. Leave them out of this round only when the maintainer says so.
 

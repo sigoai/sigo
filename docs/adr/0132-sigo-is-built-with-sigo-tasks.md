@@ -119,6 +119,17 @@ Decided while it was done:
 - **Blockers come from the `## Blocked by` text.** A Task of a later stage that names no blocker from an earlier one gets the Tasks of the stage before it. The rehearsal gave 1,790 named blockers, 97 added for the stage before, one `Duplicate of`, and no cycle. One reference to the Task's own ancestor is dropped and listed. An earlier dry run counted 1,771 references and dropped 56 as unknown: 55 of them name a Task by `HERD`, the former key of the same Workspace with the same numbers, and one names an ADR. Reading `HERD-4` as `SIGO-4` finds them, so 59 guesses from the stage are not needed. The import had also written 21 blockers into the text that Multica kept only as relations. The text stays as it was written, and nothing reads it again.
 - **Tasks in review stay in review without a revision.** Sigo does not invent evidence. They let go what they block inside their top-level Task and hold the rest, and nobody is asked to review them. A person can close them together.
 
+## Amended 2027-01-01: the role labels stay
+
+The owner decided that the triage roles of the Matt Pocock skills stay visible as labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` and `wontfix`. The decision above to delete them is withdrawn. On the board a status alone did not show what triage had decided.
+
+The owner also narrowed `Blocked`: it is for work that had started and was stopped from outside. `needs-info` and `ready-for-human` have not started, so they are in `Backlog`. They are not in `Todo`, because an agent may take whatever is there.
+
+- **The status still decides.** Order, `--ready` and every start read the status and never a label. The label shows the role.
+- **Both are written in one command,** and a Task has one role label. The cost is a second place that can disagree (P2), accepted for what a person sees at a glance (P1). An agent that finds them in disagreement asks before it starts.
+- **The cutover deletes only the `Stage` group.** It still settles each status from the labels, with `Backlog` for `needs-info` and `ready-for-human`.
+- `docs/agents/triage-labels.md` does not come back. The table is in [issue-tracker.md](../agents/issue-tracker.md).
+
 ## Order
 
 1. `Blocked by` with `Duplicate of`, the rule above, and the CLI for reading and writing it.

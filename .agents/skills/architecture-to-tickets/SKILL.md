@@ -55,11 +55,11 @@ Write the descriptions under `.scratch/architecture-to-tickets/<timestamp>/` as 
 - **Acceptance Criteria**: `- [ ]` items that a command proves, with the expected result.
 - **Out of Scope**: adjacent findings explicitly excluded.
 
-File one Task with the label `feat` per approved candidate in Fix First or Worth Investing. Work of several slices becomes a parent with Sub-tasks in one `sigo task create --from` file, where `blockedBy` holds the order. Leave all of them unassigned. Create them with `"status": "Backlog"` in the file, or `--status Backlog`, because a new Task is in `Todo` otherwise and an agent can take it.
+File one Task with the labels `feat` and `needs-triage` per approved candidate in Fix First or Worth Investing. Work of several slices becomes a parent with Sub-tasks in one `sigo task create --from` file, where `blockedBy` holds the order. Leave all of them unassigned. Create them with `"status": "Backlog"` in the file, or `--status Backlog`, because a new Task is in `Todo` otherwise and an agent can take it.
 
 ## 4. Self-Check & Release
 
-Read each one back with `sigo task view`, and check `git ls-files <referenced-paths>`. Move it to `Todo` only when all four hold:
+Read each one back with `sigo task view`, and check `git ls-files <referenced-paths>`. Move it to `Todo`, with `ready-for-agent` in place of `needs-triage`, only when all four hold:
 
 - At least one Acceptance criterion that can be verified.
 - Every referenced file is committed on the current branch.
