@@ -481,6 +481,17 @@ impl Step {
     }
 }
 
+/// When Claude Code takes up the messages that came while a tool ran.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Takes {
+    /// With the result of the tool.
+    Now,
+    /// After the answer, because the model was asked already.
+    Later,
+    /// It ends after the answer.
+    Never,
+}
+
 /// What one call of the fake Bot brain does: the tools it calls, then what it says.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Reply {
@@ -525,6 +536,29 @@ impl Reply {
     /// Ends the program without a word, as a crash.
     pub(crate) fn die(mut self) -> Self {
         self.steps.push(json!({ "do": "die" }));
+        self
+    }
+
+    /// Calls a tool that runs until this many messages came for the turn. Only for Claude Code.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers write the arguments with json!"
+    )]
+    pub(crate) fn work(
+        mut self,
+        tool: &str,
+        arguments: Value,
+        messages: u32,
+        takes: Takes,
+    ) -> Self {
+        let takes = match takes {
+            Takes::Now => "now",
+            Takes::Later => "later",
+            Takes::Never => "never",
+        };
+        self.steps.push(json!({
+            "do": "work", "tool": tool, "arguments": arguments, "messages": messages, "takes": takes,
+        }));
         self
     }
 

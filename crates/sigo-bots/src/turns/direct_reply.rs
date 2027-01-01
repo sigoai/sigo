@@ -131,10 +131,21 @@ impl OwnerMessages {
         bot: &BotId,
         turn: &TurnId,
     ) -> Result<Option<DirectReply>, DomainError> {
-        let (bot, turn) = (bot.clone(), turn.clone());
-        let row = self
-            .0
-            .turn_store()
+        let store = self.0.turn_store();
+        let answers = store
+            .turn_that_answers(bot, turn)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        // One reply answers all that they said in the same chat app.
+        let told = answers != *turn
+            && store
+                .reply_goes_to_earlier_message(turn)
+                .await
+                .map_err(TurnCommandError::from)
+                .map_err(IntoDomainError::into_domain_error)?;
+        let (bot, turn) = (bot.clone(), answers);
+        let row = store
             .sqlite()
             .read_async(move |db| {
                 Ok(db
@@ -173,7 +184,11 @@ impl OwnerMessages {
             .await
             .map_err(TurnCommandError::from)
             .map_err(IntoDomainError::into_domain_error)?;
-        Ok(row.map(DirectReply::from))
+        Ok(row.map(DirectReply::from).map(|reply| match reply {
+            DirectReply::Working { .. } => reply,
+            _ if told => DirectReply::Replied(String::new()),
+            _ => reply,
+        }))
     }
 
     /// The conversation with the owner that a turn is in. `None` for a turn that this computer

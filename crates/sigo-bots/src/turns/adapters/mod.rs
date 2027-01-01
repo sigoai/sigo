@@ -698,7 +698,8 @@ pub(crate) async fn invoke_coding_plan_cli(
         match event {
             SessionEvent::Taken(from) => {
                 if let Some(joining) = &req.joining {
-                    joining.taken(&from).await;
+                    let seen = joining.taken(&from).await;
+                    let _ = event_tx.send(ProviderStreamEvent::Seen(seen)).await;
                 }
             }
             SessionEvent::Session(id) => sessions.note(Some(&id)).await,

@@ -58,6 +58,57 @@ fn now() -> f64 {
 }
 
 impl Talk {
+    async fn open(responsibility: &str) -> Self {
+        let real = std::env::var("SIGO_TEST_CLAUDE").expect("SIGO_TEST_CLAUDE names the program");
+        let folder =
+            std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
+        std::fs::write(folder.join("real"), real).unwrap();
+        let program = folder.join("claude");
+        std::fs::write(&program, PROGRAM).unwrap();
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
+        std::fs::write(program.with_extension("model"), "default").unwrap();
+        let state = open_state_keeping(
+            &folder.join("state"),
+            &FakeActivity::new(),
+            program,
+            KeepCliProcesses {
+                memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
+                ..KeepCliProcesses::default()
+            },
+        )
+        .await;
+        let created = state.create_bot(CreateBotRequest {
+            name: "Juniper".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+            responsibility: responsibility.to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            imports: None,
+        });
+        let bot = created.await.unwrap().bot.unwrap().id;
+        Talk {
+            folder,
+            state,
+            bot,
+            sent: 0,
+        }
+    }
+
+    /// With the Bot, Sigo deletes the files of its sessions.
+    async fn close(self) {
+        let request = DeleteBotRequest { bot_id: self.bot };
+        self.state.delete_bot(request).await.unwrap();
+        self.state.shutdown();
+        self.state.close().await;
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+
     fn events(&self, after: f64) -> Vec<Value> {
         let log = std::fs::read_to_string(self.folder.join("events")).unwrap_or_default();
         let events = log
@@ -143,44 +194,7 @@ fn median(mut all: Vec<f64>) -> f64 {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Claude Code on the owner's subscription"]
 async fn first_words_come_soon_while_a_conversation_goes_on() {
-    let real = std::env::var("SIGO_TEST_CLAUDE").expect("SIGO_TEST_CLAUDE names the program");
-    let folder = std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
-    sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
-    std::fs::write(folder.join("real"), real).unwrap();
-    let program = folder.join("claude");
-    std::fs::write(&program, PROGRAM).unwrap();
-    std::fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o700),
-    )
-    .unwrap();
-    std::fs::write(program.with_extension("model"), "default").unwrap();
-    let state = open_state_keeping(
-        &folder.join("state"),
-        &FakeActivity::new(),
-        program,
-        KeepCliProcesses {
-            memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
-            ..KeepCliProcesses::default()
-        },
-    )
-    .await;
-    let created = state.create_bot(CreateBotRequest {
-        name: "Juniper".to_owned(),
-        preset: "blank".to_owned(),
-        avatar: Some(BotAvatar { seed: 1, tone: 1 }),
-        responsibility: "Answers in one short sentence and uses no tool.".to_owned(),
-        runtime: "local".to_owned(),
-        agent_driver: "claude-code".to_owned(),
-        imports: None,
-    });
-    let bot = created.await.unwrap().bot.unwrap().id;
-    let mut talk = Talk {
-        folder: folder.clone(),
-        state,
-        bot,
-        sent: 0,
-    };
+    let mut talk = Talk::open("Answers in one short sentence and uses no tool.").await;
 
     let question = |n: usize| {
         let of = [
@@ -252,13 +266,50 @@ async fn first_words_come_soon_while_a_conversation_goes_on() {
         .collect();
     assert_eq!(sessions.len(), 1, "{sessions:?}");
 
-    // With the Bot, Sigo deletes the files of its sessions.
-    let request = DeleteBotRequest {
-        bot_id: talk.bot.clone(),
-    };
-    talk.state.delete_bot(request).await.unwrap();
-    talk.state.shutdown();
-    talk.state.close().await;
-    let _ = std::fs::remove_dir_all(&folder);
+    talk.close().await;
     assert!(median(warm) <= 1.5);
+}
+
+/// What the owner says while Claude Code works (SIGO-1580). About 6 requests.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn messages_reach_a_turn_that_runs_and_no_answer_is_written_twice() {
+    let mut talk = Talk::open("Answers briefly.").await;
+    let mut finished = talk.state.turns.owner_messages().subscribe();
+    let mut events = talk.state.subscribe_events();
+    let mut answer = async || {
+        let turn = tokio::time::timeout(Duration::from_secs(90), finished.recv()).await;
+        turn.unwrap().unwrap()
+    };
+    let first = talk
+        .send("Save with bot_update_memory that I like green tea. Then confirm in one sentence.")
+        .await;
+    talk.send("End your confirmation with the word PINEAPPLE.")
+        .await;
+    let told = answer().await;
+    println!("joined: {}", told.reply);
+    assert_eq!(told.turn_id.as_str(), first);
+    assert!(told.reply.contains("PINEAPPLE"));
+    let mut seen = 0;
+    while let Ok(event) = events.try_recv() {
+        seen += usize::from(event.event_json.contains(r#""kind":"seen""#));
+    }
+    assert_eq!(seen, 1);
+
+    let at = now();
+    talk.send("Write 12 short sentences about rivers, numbered.")
+        .await;
+    let group = talk.first_text(at).await["group"].clone();
+    talk.send("Also add the word MANGO at the end of your answer.")
+        .await;
+    let rivers = answer().await.reply;
+    println!("written: {rivers}");
+    assert!(rivers.contains("12.") && !rivers.contains("MANGO"));
+    let at = now();
+    let next = answer().await.reply;
+    println!("next: {next}");
+    assert!(next.contains("MANGO") && !next.contains("12."));
+    assert!(talk.events(at).iter().all(|event| event["group"] == group));
+    println!("{}", talk.reads().await);
+    talk.close().await;
 }

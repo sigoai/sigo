@@ -1,0 +1,242 @@
+//! What the owner says while Claude Code works (SIGO-1580, decision 0272).
+
+use super::*;
+use sigo_bots::FinishedTurn;
+use test_bench::Takes;
+use tokio::sync::broadcast::Receiver;
+
+impl Chat {
+    async fn items(&self, bot: &str) -> Vec<Value> {
+        let request = GetBotConversationRequest {
+            bot_id: bot.to_owned(),
+            conversation_id: bot.to_owned(),
+        };
+        let read = self
+            .bots
+            .get_bot_conversation(&request, RpcCallOptions::default());
+        let items = read.await.unwrap().items.into_iter();
+        items
+            .filter(|item| item.kind.ends_with("_message"))
+            .map(|item| {
+                let mut read: Value = serde_json::from_str(&item.payload_json).unwrap();
+                read["id"] = json!(item.id);
+                read["waits"] = json!(item.waits);
+                assert_eq!(read["turnId"], item.turn_id);
+                read
+            })
+            .collect()
+    }
+
+    /// Every message and every answer, in the order of the conversation.
+    async fn said(&self, bot: &str) -> Vec<String> {
+        let words = |item: &Value| {
+            let text = item.get("text").unwrap_or(&item["parts"][0]["text"]);
+            text.as_str().unwrap().to_owned()
+        };
+        // The Bot said the first thing.
+        self.items(bot).await.iter().skip(1).map(words).collect()
+    }
+}
+
+async fn answer(finished: &mut Receiver<FinishedTurn>) -> FinishedTurn {
+    let turn = tokio::time::timeout(Duration::from_secs(30), finished.recv()).await;
+    turn.expect("an answer").unwrap()
+}
+
+fn remember() -> Value {
+    json!({ "entry": "Likes tea" })
+}
+
+#[test]
+fn messages_reach_the_model_while_a_tool_runs() {
+    isolated(messages_reach_the_model_while_a_tool_runs, async |bench| {
+        let chat = Chat::open(bench).await;
+        let bot = chat.bot().await;
+        let first = chat.say(&bot, "First").await;
+        let works = Reply::when("I like tea")
+            .write("I look at it.")
+            .work("bot_update_memory", remember(), 2, Takes::Now)
+            .say("Tea it is, in a green cup.");
+        let script = chat.bench.brain_replies(&works);
+        let mut finished = chat.state.turns.owner_messages().subscribe();
+        let mut events = chat.state.subscribe_events();
+        let (_, turn) = chat.send(message(&bot, "I like tea", Vec::new())).await;
+        script.event("works").await;
+        for text in ["In a cup", "A green one"] {
+            chat.send(message(&bot, text, Vec::new())).await;
+        }
+        let answered = answer(&mut finished).await;
+        assert_eq!(answered.turn_id.as_str(), turn);
+        assert_eq!(
+            answered.reply,
+            "I look at it.\n\nTea it is, in a green cup."
+        );
+        let joined = [
+            script.nth_event("joined", 1).await,
+            script.nth_event("joined", 2).await,
+        ];
+        for (joined, text) in joined.iter().zip(["In a cup", "A green one"]) {
+            let words = joined["text"].as_str().unwrap();
+            assert!(words.starts_with(&format!("[User]: {text}")), "{words}");
+        }
+
+        // The owner reads that the model has them, and both are in the turn that answered.
+        let items = chat.items(&bot).await;
+        let mine: Vec<_> = items.iter().filter(|item| item["turnId"] == turn).collect();
+        assert_eq!(mine.len(), 4, "{items:?}");
+        assert!(mine.iter().all(|item| item["waits"] == false));
+        let mut seen = Value::Null;
+        while let Ok(event) = events.try_recv() {
+            let event: Value = serde_json::from_str(&event.event_json).unwrap();
+            if event["part"]["kind"] == "seen" {
+                seen = event["part"]["messageIds"].clone();
+            }
+        }
+        assert_eq!(seen, json!([mine[1]["id"], mine[2]["id"]]));
+
+        // The session knows them, so the next turn goes on in it.
+        let next = chat.say(&bot, "Go on").await;
+        assert_eq!((next.pid(), next.number()), (first.pid(), 3));
+        assert!(!next.prompt().contains("In a cup"), "{}", next.prompt());
+        assert_eq!(
+            chat.said(&bot).await[2..],
+            [
+                "I like tea",
+                "In a cup",
+                "A green one",
+                "I look at it.\n\nTea it is, in a green cup.",
+                "Go on",
+                "Re: Go on",
+            ]
+        );
+        chat.close().await;
+    });
+}
+
+#[test]
+fn an_answer_that_is_being_written_stays_and_the_next_one_follows() {
+    isolated(
+        an_answer_that_is_being_written_stays_and_the_next_one_follows,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let story = Reply::when("Tell me a story").write("Once upon").hang();
+            let script = chat.bench.brain_replies(&story.say(" a time."));
+            let shorter = chat
+                .bench
+                .brain_replies(&Reply::when("Shorter").say("Once."));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(message(&bot, "Tell me a story", Vec::new()))
+                .await;
+            let first = prompted(&script).await;
+            for text in ["Shorter", "And funny"] {
+                chat.send(message(&bot, text, Vec::new())).await;
+            }
+            let waits: Vec<_> = chat.items(&bot).await;
+            let waits: Vec<_> = waits.iter().map(|item| item["waits"] == true).collect();
+            assert_eq!(waits[1..], [false, true, true]);
+
+            script.wake();
+            assert_eq!(answer(&mut finished).await.reply, "Once upon a time.");
+            assert_eq!(answer(&mut finished).await.reply, "Once.");
+            let next = prompted(&shorter).await;
+            assert_eq!((next.pid(), next.number()), (first.pid(), 2));
+            let prompt = next.prompt();
+            assert!(prompt.starts_with("[User]: Shorter\n\n[User]: And funny"));
+            assert!(prompt.contains("do not write it again") && !prompt.contains("story"));
+            assert_eq!(
+                chat.said(&bot).await,
+                [
+                    "Tell me a story",
+                    "Once upon a time.",
+                    "Shorter",
+                    "And funny",
+                    "Once."
+                ]
+            );
+
+            // Stop ends the answer that is being written, and not the message after it.
+            let story = Reply::when("Another story").write("Long ago").hang();
+            let script = chat.bench.brain_replies(&story);
+            let instead = chat
+                .bench
+                .brain_replies(&Reply::when("A song").say("La la."));
+            let (conversation_id, turn_id) =
+                chat.send(message(&bot, "Another story", Vec::new())).await;
+            prompted(&script).await;
+            chat.send(message(&bot, "A song", Vec::new())).await;
+            let request = StopBotTurnRequest {
+                bot_id: bot.clone(),
+                turn_id,
+                conversation_id,
+            };
+            let stop = chat.bots.stop_bot_turn(&request, RpcCallOptions::default());
+            stop.await.unwrap();
+            assert_eq!(answer(&mut finished).await.reply, "La la.");
+            assert_eq!(prompted(&instead).await.pid(), first.pid());
+            let said = chat.said(&bot).await;
+            assert_eq!(said[5..], ["Another story", "Long ago", "A song", "La la."]);
+            chat.close().await;
+        },
+    );
+}
+
+/// The tool ends while the message is on its way, so the model is asked without it.
+#[test]
+fn a_message_that_comes_too_late_for_the_tool_is_taken_right_after_the_answer() {
+    isolated(
+        a_message_that_comes_too_late_for_the_tool_is_taken_right_after_the_answer,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let works = Reply::when("I like tea")
+                .work("bot_update_memory", remember(), 1, Takes::Later)
+                .say("Tea it is.");
+            let script = chat.bench.brain_replies(&works);
+            let later = chat
+                .bench
+                .brain_replies(&Reply::when("In a cup").say("In a cup, then."));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(message(&bot, "I like tea", Vec::new())).await;
+            script.event("works").await;
+            chat.send(message(&bot, "In a cup", Vec::new())).await;
+            let reply = answer(&mut finished).await.reply;
+            assert_eq!(reply, "Tea it is.\n\nIn a cup, then.");
+            let pid = prompted(&later).await.pid();
+            let next = chat.say(&bot, "Go on").await;
+            assert_eq!((next.pid(), next.number()), (pid, 3));
+            assert!(!next.prompt().contains("cup"), "{}", next.prompt());
+            chat.close().await;
+        },
+    );
+}
+
+#[test]
+fn a_message_that_claude_code_never_took_goes_to_a_new_session_once() {
+    isolated(
+        a_message_that_claude_code_never_took_goes_to_a_new_session_once,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let works = Reply::when("I like tea")
+                .work("bot_update_memory", remember(), 1, Takes::Never)
+                .say("Tea it is.");
+            let script = chat.bench.brain_replies(&works);
+            let again = chat
+                .bench
+                .brain_replies(&Reply::when("In a cup").say("In a cup, then."));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(message(&bot, "I like tea", Vec::new())).await;
+            script.event("works").await;
+            chat.send(message(&bot, "In a cup", Vec::new())).await;
+            assert_eq!(answer(&mut finished).await.reply, "Tea it is.");
+            assert_eq!(answer(&mut finished).await.reply, "In a cup, then.");
+            let next = prompted(&again).await;
+            assert!(next.is_rebuilt());
+            let prompt = next.prompt();
+            assert!(prompt.contains("[Assistant]: Tea it is.\n\n[User]: In a cup"));
+            assert_eq!(prompt.matches("In a cup").count(), 1, "{prompt}");
+            chat.close().await;
+        },
+    );
+}

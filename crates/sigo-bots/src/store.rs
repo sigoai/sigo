@@ -816,7 +816,9 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
 /// The columns of `bot_conversation_items` that [`map_item_row`] reads.
 pub(crate) fn item_columns() -> String {
     format!(
-        "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {}",
+        "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {},
+         kind = 'user_message' AND EXISTS (
+             SELECT 1 FROM bot_turns w WHERE w.id = turn_id AND w.status = 'queued')",
         crate::attachments::item_attachments_column()
     )
 }
@@ -865,6 +867,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         },
         skipped_attachments,
         created_at,
+        waits: row.get(9)?,
         payload_json,
     })
 }
