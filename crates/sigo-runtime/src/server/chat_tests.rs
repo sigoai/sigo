@@ -18,6 +18,7 @@ mod log;
 mod moved_pictures;
 mod moving;
 mod notices;
+mod recall;
 mod routines;
 mod slots;
 mod telegram_pictures;

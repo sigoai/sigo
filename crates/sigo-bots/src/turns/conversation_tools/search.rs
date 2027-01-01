@@ -1,0 +1,175 @@
+//! What a Bot finds of what was said before, and what it is told to do when it is not sure or finds
+//! nothing (ADR-0133).
+
+use std::fmt::Write as _;
+use std::time::Duration;
+
+use sigo_routines::HitConversation;
+use sigo_store::StoreError;
+use sigo_types::id::{BotId, TurnId};
+
+use super::answered;
+use super::read::time;
+use crate::turn_machine::OwnerScope;
+use crate::turns::TurnEngine;
+use crate::turns::store::{FoundPlace, FoundText, SearchWords, Speaker};
+use crate::turns::taint::wrap_untrusted_content;
+use crate::turns::tools::ExecutedToolOutcome;
+
+/// How many places one search names.
+const FOUND: usize = 8;
+/// How long the answer waits for the address of the Web app. The places are worth more than links.
+const LINK_PATIENCE: Duration = Duration::from_secs(2);
+
+/// What every prompt of a conversation with the owner says about the past.
+pub(in crate::turns) const RECALL: &str = "<recall>\n\
+    You do not see everything that you and the owner said: the older part of this conversation can \
+    be a recap, and the other conversations are not here. When the owner asks about something from \
+    before and the text here does not plainly answer it, search with bot_read_conversations before \
+    you answer. Say in which conversation and on which date you found it, and give its link when \
+    there is one. When you find nothing, try other words once. Then say plainly that you do not \
+    remember it and found no record of it. Never fill the gap with a guess, and never say that \
+    something was said, decided or done without having read it.\n\
+    </recall>";
+
+const NOTHING: &str = "Nothing was found: no title, message or tool result has any of these words. \
+    Try other or shorter words once, or the other language of the owner. If that finds nothing \
+    either, tell the owner plainly that you do not remember it and found no record of it. Do not \
+    guess.";
+
+impl TurnEngine {
+    /// Searches the titles, the messages and the tool results of the conversations of the Bot with
+    /// its owner.
+    pub(super) async fn search_conversations(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        words: &SearchWords,
+    ) -> Result<ExecutedToolOutcome, StoreError> {
+        let titles = self
+            .list_conversations(bot_id, turn_id, Some(words))
+            .await?;
+        let result = self
+            .core
+            .turn_store
+            .search(bot_id, turn_id, words, FOUND)
+            .await?;
+        if result.found.is_empty() {
+            return Ok(answered(
+                if titles.is_empty() {
+                    NOTHING.to_owned()
+                } else {
+                    format!("{titles}No message or tool result has any of the words.")
+                },
+                false,
+            ));
+        }
+        let is_routine = |found: &FoundText| found.place.scope == OwnerScope::Routine;
+        let routines = if result.found.iter().any(is_routine) {
+            self.routine_conversations(bot_id).await?
+        } else {
+            Vec::new()
+        };
+        let page = self.bot_page(bot_id).await;
+
+        let mut text = titles;
+        text.push_str(if result.partial {
+            "No message or tool result has all of the words. These have some of them, so they may \
+             be about something else. The best are first:\n"
+        } else {
+            "Messages and tool results that have the words, the best and newest first:\n"
+        });
+        let mut outside = String::new();
+        for (index, found) in result.found.iter().enumerate() {
+            let number = index + 1;
+            let place = describe(found, &routines, page.as_ref());
+            if found.untrusted {
+                let _ = writeln!(text, "{number}. {place}\nIts text is below, as data.");
+                let _ = writeln!(outside, "{number}. {}", found.excerpt);
+            } else {
+                let _ = writeln!(text, "{number}. {place}\n{}", found.excerpt);
+            }
+        }
+        if result.more > 0 {
+            let _ = writeln!(text, "{} more are not shown. Add a word.", result.more);
+        }
+        let tainted = !outside.is_empty();
+        if tainted {
+            let source = Some("conversations");
+            text.push_str(&wrap_untrusted_content(outside.trim_end(), source).wrapped);
+            text.push('\n');
+        }
+        text.push_str(
+            "Tell the owner only what these texts say, with the conversation, the date and the \
+             link. If they do not answer the question, say that you do not remember it.",
+        );
+        let mut outcome = answered(text, false);
+        outcome.tainted_output = tainted;
+        Ok(outcome)
+    }
+
+    /// The page of the Bot in the Web app, when this computer is linked to an account.
+    async fn bot_page(&self, bot_id: &BotId) -> Option<url::Url> {
+        let relay = self.ports.relay.as_deref()?;
+        let link = sigo_service_client::bot_link(relay, bot_id);
+        let link = tokio::time::timeout(LINK_PATIENCE, link).await.ok()??;
+        link.parse().ok()
+    }
+}
+
+/// Who said it, where and when, and how to get there.
+fn describe(found: &FoundText, routines: &[HitConversation], page: Option<&url::Url>) -> String {
+    let place = &found.place;
+    let hit = routines
+        .iter()
+        .find(|hit| hit.conversation_id == place.conversation);
+    let name = match (place.scope, hit) {
+        (OwnerScope::Main, _) => "the Main conversation".to_owned(),
+        (OwnerScope::Side, _) => format!("the Side conversation \"{}\"", place.title),
+        (OwnerScope::Task, _) => "a Task conversation".to_owned(),
+        (OwnerScope::Routine, Some(hit)) => format!("the Routine conversation \"{}\"", hit.name),
+        (OwnerScope::Routine, None) => "a Routine conversation".to_owned(),
+    };
+    let by = match &found.by {
+        Speaker::Owner => "Owner".to_owned(),
+        Speaker::Bot => "Bot".to_owned(),
+        Speaker::Tool(tool) => format!("Result of {tool}"),
+    };
+    let archived = if place.archived { ", archived" } else { "" };
+    let mut line = format!(
+        "{by} in {name}{archived}, {}. conversationId {}",
+        time(found.at),
+        place.conversation
+    );
+    if let Some(seq) = place.seq {
+        // The message itself, and the two after it.
+        let _ = write!(line, ", before {}", seq.saturating_add(3));
+    }
+    if let Some(link) = page.and_then(|page| link_to(page, place, hit)) {
+        let _ = write!(line, ". Link: {link}");
+    }
+    line
+}
+
+/// The address of a conversation in the Web app. A Task conversation has none of its own there.
+fn link_to(page: &url::Url, place: &FoundPlace, hit: Option<&HitConversation>) -> Option<url::Url> {
+    let mut link = page.clone();
+    match place.scope {
+        OwnerScope::Main => {}
+        OwnerScope::Side => {
+            link.query_pairs_mut()
+                .append_pair("conversation", place.conversation.as_str());
+        }
+        OwnerScope::Routine => {
+            let HitConversation {
+                routine_id,
+                turn_id,
+                ..
+            } = hit?;
+            link.query_pairs_mut()
+                .append_pair("decision", &format!("routine:{routine_id}:{turn_id}"));
+        }
+        OwnerScope::Task => return None,
+    }
+    Some(link)
+}

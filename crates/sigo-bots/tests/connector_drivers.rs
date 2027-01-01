@@ -3,6 +3,8 @@
 
 #![cfg(unix)]
 
+#[path = "connector_drivers/codex_tools.rs"]
+mod codex_tools;
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
