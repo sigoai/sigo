@@ -155,7 +155,6 @@ export function TerminalsScreen({
     service,
     now,
     reachOf,
-    still,
     spaceOf: terminals.spaceOf,
     inSpace: chosen !== undefined,
     selected,

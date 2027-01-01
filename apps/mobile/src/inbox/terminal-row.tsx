@@ -30,8 +30,6 @@ export interface TerminalRowContext {
   readonly service: URL;
   readonly now: number;
   readonly reachOf: (environmentId: string) => Reach;
-  /** The phone itself has no connection. */
-  readonly still: boolean;
   readonly spaceOf: SpaceOf;
   /** One Space is chosen, so its rows leave its name out. */
   readonly inSpace: boolean;
@@ -67,7 +65,6 @@ interface RowShapeProps extends Pick<
   readonly away?: boolean;
   /** It is open beside the list. */
   readonly open?: boolean;
-  readonly disabled?: boolean;
   readonly space?: TerminalSpace | undefined;
   /** A short time or one word at the right. */
   readonly right?: ReactNode;
@@ -81,7 +78,6 @@ export function RowShape({
   rest = false,
   needs = false,
   away = false,
-  disabled = false,
   open = false,
   space,
   right,
@@ -102,8 +98,7 @@ export function RowShape({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ disabled, selected: open }}
-      disabled={disabled}
+      accessibilityState={{ selected: open }}
       className={`flex-row items-center gap-[14px] py-[11px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "bg-surface-canvas px-[20px] active:bg-fill-regular"}`}
       {...pressable}
     >
@@ -137,11 +132,6 @@ export function RowShape({
 
 function isOpen({ selected }: TerminalRowContext, reference: TerminalReference): boolean {
   return selected !== undefined && sameTerminalReference(selected, reference);
-}
-
-/** Also while its computer has not answered yet: its page says that it connects. */
-function opens({ still }: TerminalRowContext, reach: Reach): boolean {
-  return !still && reach !== "away";
 }
 
 /** Harmless actions only: a swipe never answers (rule A9). */
@@ -205,7 +195,6 @@ export function AgentRow({
         rest={entry.group === "idle"}
         needs={waits && !away}
         away={away}
-        disabled={!opens(context, reach)}
         open={isOpen(context, entry.reference)}
         space={space}
         right={away ? "Offline" : works ? reach === "live" && <StateMark state="working" /> : time}
@@ -253,7 +242,6 @@ export function ShellRow({
       line={line}
       rest
       away={away}
-      disabled={!opens(context, reach)}
       open={isOpen(context, reference)}
       right={away ? "Offline" : undefined}
       accessibilityLabel={[name, away && "offline", line].filter(Boolean).join(", ")}

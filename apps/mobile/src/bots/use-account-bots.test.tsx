@@ -29,6 +29,7 @@ vi.mock("@sigo/bots/headless", async (load) => ({
 vi.mock("@sigo/model-access/client", () => ({ updateModelSlots }));
 vi.mock("./alert-model-not-switched.ts", () => ({ alertModelNotSwitched }));
 vi.mock("../account/account-api.ts", () => ({}));
+vi.mock("../account/kept-account.ts", () => ({ keepAccount: vi.fn() }));
 vi.mock("./cloud-snapshots.ts", () => ({
   mobileCloudOptions: async () => ({
     serviceOrigin: "https://bots.example.test",

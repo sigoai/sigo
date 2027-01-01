@@ -39,13 +39,18 @@ import { terminalPictures } from "../terminal-pictures.ts";
 
 let snapshotQueries: QueryClient | undefined;
 
-export function mobileSnapshotAccount(origin: string): string | undefined {
+/** The session in use, while it lasts. */
+export function mobileSession(origin: string) {
   const session = accountSessionSchema.safeParse(
     snapshotQueries?.getQueryData(accountQueryKeys.session(origin)),
   );
   if (session.success && session.data && session.data.session.expiresAt.getTime() > Date.now())
-    return session.data.user.id;
+    return session.data;
   return undefined;
+}
+
+export function mobileSnapshotAccount(origin: string): string | undefined {
+  return mobileSession(origin)?.user.id;
 }
 
 const snapshotKeys = z.record(z.string(), z.string().regex(/^[A-Za-z0-9_-]{43}$/));

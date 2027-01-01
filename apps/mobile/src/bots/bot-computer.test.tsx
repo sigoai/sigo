@@ -7,6 +7,7 @@ import { createRoot } from "test-renderer";
 import { expect, it, vi } from "vitest";
 
 const pending = () => new Promise<never>(() => undefined);
+vi.mock("../account/kept-account.ts", () => ({ keepAccount: vi.fn() }));
 vi.mock("../account/account-api.ts", () => ({
   AccountSessionExpired: class extends Error {},
   accountApi: () => ({ readEnvironments: pending }),

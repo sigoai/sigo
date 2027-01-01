@@ -1,5 +1,6 @@
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "test-renderer";
 import { beforeEach, expect, test, vi } from "vitest";
@@ -9,6 +10,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 const SERVICE = new URL("https://api.sigo.sh");
 const keys = vi.hoisted(() => new Set<string>());
+const kept = vi.hoisted(() => vi.fn(async (_queries: QueryClient, _origin: string) => null));
 const deleteAccount = vi.hoisted(() => vi.fn(async () => undefined));
 const api = vi.hoisted(() => ({
   readSession: vi.fn(async (): Promise<unknown> => null),
@@ -38,6 +40,7 @@ vi.mock("./switch-account.ts", () => ({
   useSwitchAccount: () => ({ switchTo: vi.fn(), switching: false }),
 }));
 vi.mock("./account-client.ts", () => ({ deleteAccount }));
+vi.mock("./kept-account.ts", () => ({ restoreAccount: kept }));
 vi.mock("./service-choice.ts", () => ({ isOfficial: () => true }));
 vi.mock("./account-api.ts", () => ({
   accountApi: () => api,
@@ -106,4 +109,39 @@ test("without the server one can still sign in, and nobody who is signed in look
   const signedIn = await mountAccount();
   await vi.waitFor(() => expect(signedIn.mounted.account?.state).toEqual({ kind: "unreachable" }));
   await act(async () => signedIn.root.unmount());
+});
+
+test.each([
+  ["the Service does not answer", true],
+  ["the phone has no connection", false],
+])("starts with the account it knows while %s, and asks nobody to sign in", async (_, online) => {
+  const known = {
+    user: { id: "u1", name: "Mei", email: "mei@example.com" },
+    session: { expiresAt: new Date(Date.now() + 60_000) },
+  };
+  const read = Promise.withResolvers<void>();
+  kept.mockImplementationOnce(async (queries, origin) => {
+    await read.promise;
+    queries.setQueryData(accountQueryKeys.session(origin), known);
+    return null;
+  });
+  api.readSession.mockRejectedValueOnce(new Error("Network request failed"));
+  onlineManager.setOnline(online);
+  try {
+    const { mounted, root } = await mountAccount();
+    // What the phone keeps is read first, so the page that nothing can be reached does not flash.
+    expect(mounted.account?.state).toEqual({ kind: "loading" });
+    await act(async () => read.resolve());
+    await vi.waitFor(() =>
+      expect(mounted.account?.state).toEqual({
+        kind: "signed_in",
+        name: "Mei",
+        email: "mei@example.com",
+      }),
+    );
+    await act(async () => root.unmount());
+  } finally {
+    onlineManager.setOnline(true);
+    api.readSession.mockReset().mockResolvedValue(null);
+  }
 });

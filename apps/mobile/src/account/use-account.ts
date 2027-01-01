@@ -8,6 +8,7 @@ import {
   useRefreshAccountSession,
   type MobileAccountState,
 } from "@sigo/accounts/headless";
+import { queryKeys } from "@sigo/state/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -17,6 +18,7 @@ import { unregisterAccountPush } from "../push-notifications.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, type ServiceProbe } from "./account-api.ts";
 import { deleteAccount, readBearer, signIn, signOut } from "./account-client.ts";
+import { restoreAccount } from "./kept-account.ts";
 import { parkedAccounts, type ParkedAccount } from "./parked-accounts.ts";
 import { isOfficial } from "./service-choice.ts";
 import { notSignedIn } from "./sign-in-problem.ts";
@@ -58,6 +60,15 @@ export function useAccount(service: URL) {
   const probe = useQuery(
     accountProbeQueryOptions(service.origin, (signal) => api.probe(signal), session.data === null),
   );
+  const kept = useQuery({
+    // A host key: closing the Service must not take it, or what was kept would come back.
+    queryKey: queryKeys.host("accounts", "kept", service.origin),
+    queryFn: () => restoreAccount(queryClient, service.origin),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+    networkMode: "always",
+  });
   const user = session.data?.user;
   const others = useParkedAccounts(service, user?.id);
   const { switchTo, switching } = useSwitchAccount();
@@ -162,7 +173,8 @@ export function useAccount(service: URL) {
   function currentState(): AccountState {
     if (user) return { kind: "signed_in", name: user.name, email: user.email };
     if (moving) return { kind: "loading" };
-    if (session.data !== null) return { kind: unanswered(session) ? "unreachable" : "loading" };
+    if (session.data !== null)
+      return { kind: unanswered(session) && !kept.isPending ? "unreachable" : "loading" };
     if (probe.data?.kind === "signed_out") return probe.data;
     const problem = probe.data?.problem;
     // Something else can answer in the place of Sigo's own server, such as the sign-in page of a Wi-Fi network.
