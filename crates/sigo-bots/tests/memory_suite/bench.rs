@@ -74,6 +74,14 @@ pub(crate) struct Compacted {
     pub(crate) took: Duration,
 }
 
+/// What the Bot finds when it searches the messages that the summary took the place of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum History {
+    Searchable,
+    /// Nothing, so an answer shows what the summary kept.
+    Gone,
+}
+
 struct Folder(PathBuf);
 
 impl Folder {
@@ -138,9 +146,17 @@ impl Bench {
     }
 
     /// Asks a copy of the Bot. What it is asked and answers never reaches this conversation.
-    pub(crate) async fn ask_a_copy(&self, brain: &Brain, question: &str) -> Asked {
+    pub(crate) async fn ask_a_copy(
+        &self,
+        brain: &Brain,
+        history: History,
+        question: &str,
+    ) -> Asked {
         let folder = Folder::new();
         copy(&self.folder.0, &folder.0);
+        if history == History::Gone {
+            forget_what_was_summed_up(&folder.0);
+        }
         let _ = fs::remove_file(folder.0.join("calls"));
         let copied = Self {
             state: open(&folder.0).await,
@@ -233,6 +249,10 @@ impl Bench {
             through,
             took,
         }
+    }
+
+    pub(crate) fn has_summary(&self) -> bool {
+        self.checkpoint.0 > 0
     }
 
     /// Where the last planted message of a window is in the conversation.
@@ -346,6 +366,18 @@ async fn open(root: &Path) -> Arc<BotsServiceState> {
     }))
     .with_pictures(Arc::new(PicturesHere));
     Arc::new(BotsServiceState::open(config).await.unwrap())
+}
+
+/// The prompt of the Bot stays as it was, because it never holds these messages.
+fn forget_what_was_summed_up(root: &Path) {
+    let store = rusqlite::Connection::open(root.join("state/bots.sqlite")).unwrap();
+    let gone = store.execute(
+        "DELETE FROM bot_conversation_items WHERE seq <= (
+             SELECT compacted_through_seq FROM bot_compaction_mirror AS mirror
+             WHERE mirror.conversation_id = bot_conversation_items.conversation_id)",
+        [],
+    );
+    assert!(gone.unwrap() > 0, "nothing was summed up");
 }
 
 fn copy(from: &Path, to: &Path) {
