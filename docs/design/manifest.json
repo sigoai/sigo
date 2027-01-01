@@ -13826,6 +13826,28 @@
       ]
     },
     {
+      "board": "TaskWorkPeek",
+      "state": {
+        "peek": "done|opened|loading|gone|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "taskDone"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "not-started"
+    },
+    {
       "board": "TerminalPeek",
       "state": {
         "peek": "fitted"
