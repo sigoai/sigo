@@ -103,6 +103,8 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
     string,
     { users: number; end?: () => void; readonly mine: Promise<boolean> }
   >();
+  /** What is over, for a device that refuses to delete it: it must not be sent once more. */
+  const over = new Set<string>();
   const listeners = new Set<(conversationId: string) => void>();
   let closed = false;
   const store = createStore<OutgoingState>(() => ({ messages: kept() ?? [], unsaved: NOTHING }));
@@ -114,7 +116,7 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
   function kept(): readonly OutgoingMessage[] | undefined {
     if (!storage) return undefined;
     try {
-      return parse(storage.read());
+      return parse(storage.read()).filter(({ operationId }) => !over.has(operationId));
     } catch {
       return undefined;
     }
@@ -248,14 +250,17 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
             : message;
         });
       });
+      over.add(operationId);
       if (message?.opensConversation) for (const listener of listeners) listener(opened);
     },
     onOpened(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    remove: (operationId) =>
-      change((messages) => messages.filter((message) => message.operationId !== operationId)),
+    remove(operationId) {
+      over.add(operationId);
+      change((messages) => messages.filter((message) => message.operationId !== operationId));
+    },
     want: (operationId, now, text) =>
       update(operationId, isHere, (message) => ({
         ...message,
@@ -273,9 +278,9 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
         (message) => ({ ...message, progress: { state: "waiting" } }),
       ),
     settle(conversationId) {
-      const over = (message: OutgoingMessage) =>
+      const isOver = (message: OutgoingMessage) =>
         message.conversationId === conversationId && isCanceled(message);
-      if (all().some(over)) change((messages) => messages.filter((message) => !over(message)));
+      if (all().some(isOver)) change((messages) => messages.filter((message) => !isOver(message)));
     },
     next(conversationId) {
       const message = all().find(
