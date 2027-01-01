@@ -7760,29 +7760,6 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "seen"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "android",
-        "state": "seen"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "ios",
         "state": "guardrail|answered|answeredElsewhere|tasks|taskDetails"
       },
       "platform": "ios",
@@ -21512,7 +21489,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "desktop",
       "target": {
@@ -21526,7 +21503,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled"
+        "state": "limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled"
       },
       "platform": "desktop",
       "target": {},
@@ -21537,7 +21514,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "web",
       "target": {
@@ -21551,7 +21528,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled"
+        "state": "limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled"
       },
       "platform": "web",
       "target": {},
@@ -21562,7 +21539,7 @@
       "state": {
         "platform": "ios",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "ios",
       "target": {
@@ -21576,7 +21553,7 @@
       "state": {
         "platform": "ios",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled"
+        "state": "limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled"
       },
       "platform": "ios",
       "target": {},
@@ -21587,7 +21564,7 @@
       "state": {
         "platform": "android",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "android",
       "target": {
@@ -21601,7 +21578,7 @@
       "state": {
         "platform": "android",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled"
+        "state": "limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled"
       },
       "platform": "android",
       "target": {},
@@ -21896,7 +21873,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "sent|messageNotSent",
+        "state": "sent|seen|next|messageNotSent",
         "width": "wide",
         "fresh": "none"
       },
@@ -21912,7 +21889,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted",
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted",
         "width": "wide",
         "fresh": "none"
       },
@@ -22036,7 +22013,7 @@
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "sent|messageNotSent",
+        "state": "sent|seen|next|messageNotSent",
         "width": "wide",
         "fresh": "none"
       },
@@ -22052,7 +22029,7 @@
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted",
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted",
         "width": "wide",
         "fresh": "none"
       },
@@ -22175,7 +22152,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "sent|messageNotSent"
+        "state": "sent|seen|next|messageNotSent"
       },
       "platform": "ios",
       "target": {
@@ -22188,7 +22165,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "thinking|progress|writing|next|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted"
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted"
       },
       "platform": "ios",
       "target": {},
@@ -22246,7 +22223,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "sent|messageNotSent"
+        "state": "sent|seen|next|messageNotSent"
       },
       "platform": "android",
       "target": {
@@ -22259,7 +22236,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "thinking|progress|writing|next|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted"
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted"
       },
       "platform": "android",
       "target": {},

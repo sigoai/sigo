@@ -192,7 +192,7 @@ export function BotRoutineConversation({
                 />
               );
             if (item.kind === "user_message") {
-              const delivery = messageDelivery(item, items, thread);
+              const delivery = messageDelivery(item, items, thread, active);
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
                 <BotOwnerMessage
                   key={messageKey(item)}

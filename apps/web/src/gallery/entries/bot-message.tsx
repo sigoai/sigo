@@ -43,6 +43,12 @@ interface State {
 
 const STATES: readonly State[] = [
   { title: "With the Bot", code: "state=sent", delivery: { state: "delivered" } },
+  { title: "Taken into the work it is at", code: "state=seen", delivery: { state: "seen" } },
+  {
+    title: "Sent while an answer is written",
+    code: "state=next",
+    delivery: { state: "waiting", for: { kind: "answer", newest: true } },
+  },
   {
     title: "The computer has not answered for three seconds",
     code: "state=offline",

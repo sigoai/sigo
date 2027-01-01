@@ -5,7 +5,7 @@ import { z } from "zod";
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { messagesWithoutRoom } from "./conversation-cards.ts";
 import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
-import type { BotConversationItem } from "./conversation-schemas.ts";
+import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 
@@ -65,7 +65,9 @@ export type MessageWait =
   /** The computer has not answered since then. */
   | { readonly kind: "computer"; readonly since: number }
   /** The conversation is full. Only the newest of several says so. */
-  | { readonly kind: "room"; readonly newest: boolean };
+  | { readonly kind: "room"; readonly newest: boolean }
+  /** The answer that is being written. Only the newest of several says so. */
+  | { readonly kind: "answer"; readonly newest: boolean };
 
 export type MessageFailure =
   | { readonly kind: "not_sent"; readonly why: NotSentReason }
@@ -76,6 +78,8 @@ export type BotMessageDelivery =
   | { readonly state: "waiting"; readonly for: MessageWait }
   /** The computer has it. */
   | { readonly state: "delivered" }
+  /** The model took it into the work it is at, and has written nothing since. */
+  | { readonly state: "seen" }
   | { readonly state: "answered" }
   | { readonly state: "failed"; readonly failure: MessageFailure };
 
@@ -100,12 +104,28 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
+/** Whether an answer is being written in the turn. What comes now is answered after it. */
+function isWriting(turn: ActiveBotTurn | null | undefined): boolean {
+  return turn?.parts.some((part) => part.kind === "text" && part.text !== "") === true;
+}
+
 /** What became of a message that the computer has. `items` are those of its conversation. */
 export function messageDelivery(
   message: Extract<BotConversationItem, { readonly kind: "user_message" }>,
   items: readonly BotConversationItem[],
   cards: Iterable<BotDecisionCardView>,
+  activeTurn?: ActiveBotTurn | null,
 ): BotMessageDelivery {
+  if (message.waits === true && isWriting(activeTurn)) {
+    const waiting = items.filter((item) => item.kind === "user_message" && item.waits === true);
+    return {
+      state: "waiting",
+      for: { kind: "answer", newest: waiting.at(-1)?.id === message.id },
+    };
+  }
+  // Under the newest one only, like the line of those that wait.
+  const seen = activeTurn?.parts.find((part) => part.kind === "seen")?.messageIds;
+  if (seen?.at(-1) === message.id) return { state: "seen" };
   const known = [...cards];
   const noRoom = messagesWithoutRoom(items, known);
   if (noRoom.includes(message.id))
@@ -202,7 +222,14 @@ export function messageLook(
     case "delivered":
     case "answered":
       return { filled: true };
+    case "seen":
+      return { filled: true, line: { text: "Seen", actions: [] } };
     case "waiting":
+      // It cannot be changed or canceled yet, so the line does not offer it (SIGO-1582).
+      if (delivery.for.kind === "answer")
+        return delivery.for.newest
+          ? { filled: false, line: { text: `${botName} answers this next`, actions: [] } }
+          : { filled: false };
       // The card at the bottom has the ways on. `Edit` and `Cancel` come with SIGO-1582.
       if (delivery.for.kind === "room")
         return {
@@ -243,6 +270,40 @@ export interface OutgoingRow {
   /** The key of the message before and after it arrived, so that its bubble stays. */
   readonly id: string;
   readonly message: OutgoingMessage;
+}
+
+/**
+ * Puts what has only a time, such as the report of a Routine, among the items of a conversation. Those keep the order
+ * of the computer: a message that waited for an answer stands below it, although it was sent before.
+ */
+export function withTimed<
+  Item extends { readonly createdAt: number },
+  Row extends { readonly createdAt: number },
+>(items: readonly Item[], timed: readonly Row[]): readonly (Item | Row)[] {
+  const placed: (Item | Row)[] = [...items];
+  for (const row of [...timed].sort((a, b) => a.createdAt - b.createdAt)) {
+    const before = placed.map(({ createdAt }) => createdAt <= row.createdAt).lastIndexOf(true);
+    placed.splice(before + 1, 0, row);
+  }
+  return placed;
+}
+
+/**
+ * Splits the rows where the answer that is being written stands: what is answered after it comes below. A message that
+ * waits stands last in any case, because it gets its place only when its turn starts.
+ */
+export function aroundAnswer<
+  Row extends BotConversationItem | OutgoingRow | { readonly kind: "report" },
+>(
+  rows: readonly Row[],
+  activeTurn: ActiveBotTurn | null,
+): { readonly above: readonly Row[]; readonly below: readonly Row[] } {
+  const waits = (row: Row) => row.kind === "user_message" && row.waits === true;
+  const last = rows.findLastIndex((row) => row.kind !== "outgoing" && !waits(row));
+  const isNext = (row: Row, at: number) => waits(row) || at > last;
+  const above = rows.filter((row, at) => !isNext(row, at));
+  const below = rows.filter(isNext);
+  return isWriting(activeTurn) ? { above, below } : { above: [...above, ...below], below: [] };
 }
 
 /** The same for what this device wrote and for what the computer has of it. */

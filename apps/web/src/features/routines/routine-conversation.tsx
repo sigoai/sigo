@@ -192,10 +192,10 @@ export function RoutineConversation({
                   <BotUserMessage
                     key={messageKey(item)}
                     item={item}
-                    delivery={messageDelivery(item, items, thread)}
+                    delivery={messageDelivery(item, items, thread, active)}
                     botName={bot.name}
                     onAction={(action) =>
-                      act.delivered(messageDelivery(item, items, thread), action)
+                      act.delivered(messageDelivery(item, items, thread, active), action)
                     }
                     answering={Boolean(active)}
                     botId={bot.id}

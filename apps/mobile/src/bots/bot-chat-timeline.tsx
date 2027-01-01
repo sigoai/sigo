@@ -153,7 +153,7 @@ export function BotChatTimeline({
         />
       );
     if (item.kind === "user_message") {
-      const delivery = messageDelivery(item, state.items, cardsById.values());
+      const delivery = messageDelivery(item, state.items, cardsById.values(), state.activeTurn);
       return (
         <View className="gap-[6px]">
           <BotOwnerMessage

@@ -34,6 +34,8 @@ const notSent = (why: NotSentReason): BotMessageDelivery => ({
 
 const STATES: readonly (readonly [label: string, delivery: BotMessageDelivery])[] = [
   ["state=sent", { state: "delivered" }],
+  ["state=seen", { state: "seen" }],
+  ["state=next", { state: "waiting", for: { kind: "answer", newest: true } }],
   ["state=offline", { state: "waiting", for: { kind: "computer", since: 0 } }],
   ["state=notSent", notSent("refused")],
   ["state=notSent, it may have arrived", notSent("no_reply")],
