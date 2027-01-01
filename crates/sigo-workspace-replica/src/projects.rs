@@ -524,7 +524,7 @@ pub struct ProjectDecision {
     pub taken_back_at: Option<i64>,
 }
 
-pub(crate) fn valid_decision_text(text: &str) -> bool {
+fn valid_decision_text(text: &str) -> bool {
     !text.trim().is_empty()
         && text.trim().encode_utf16().count() <= 300
         && crate::project_validation::is_valid_project_summary(text)
@@ -552,4 +552,33 @@ pub fn project_decisions(
             .then_with(|| b.id.cmp(&a.id))
     });
     rows
+}
+
+pub(crate) fn validate_decision_mutation(
+    mutation_type: &str,
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), crate::mutations::ReplicaValidationError> {
+    use crate::mutations::{ReplicaValidationError, validate_uuid_field};
+    validate_uuid_field(obj, "projectId", true)?;
+    validate_uuid_field(obj, "id", true)?;
+    let with_text = matches!(
+        mutation_type,
+        ADD_DECISION_MUTATION | UPDATE_DECISION_MUTATION
+    );
+    if with_text
+        && !obj
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(valid_decision_text)
+    {
+        return Err(ReplicaValidationError::Invalid("text"));
+    }
+    for key in obj.keys() {
+        match key.as_str() {
+            "id" | "projectId" => (),
+            "text" if with_text => (),
+            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
+        }
+    }
+    Ok(())
 }

@@ -17,6 +17,7 @@ import { WorkspaceTaskCapture } from "../../tasks/workspace-task-bar-controls.ts
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { projectLink, projectsLink, workspacesLink } from "../workspaces-links.ts";
 import { ProjectActivity } from "./project-activity.tsx";
+import { ProjectDecisions } from "./project-decisions.tsx";
 import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import { ProjectDetailActions, ProjectProperties } from "./project-detail-parts.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
@@ -247,7 +248,7 @@ function ProjectPage(
           className={cn(
             "ring-hairline flex min-h-0 max-w-full flex-none flex-col overflow-hidden rounded-panel bg-surface-pane ring-line-hair outline-none",
             active === "Task" ? "w-140" : "w-94",
-            overlay && "shadow-overlay absolute inset-y-0 top-11 right-0 z-(--z-overlay)",
+            overlay && "absolute inset-y-0 top-11 right-0 z-(--z-overlay) shadow-overlay",
           )}
         >
           <header className="flex h-11 shrink-0 items-center justify-between pr-2 pl-4">
@@ -280,6 +281,7 @@ function ProjectPage(
               ) : (
                 <>
                   <ProjectProperties {...props} />
+                  <ProjectDecisions key={project.id} {...props} />
                   <ProjectDocumentsSlot {...props} items={documents} documents={projectDocuments} />
                 </>
               )}

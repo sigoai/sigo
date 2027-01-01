@@ -26,13 +26,14 @@ use sigo_service_client::{
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
-    CacheInfo, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, ProjectOutcome, ProjectProgress,
-    ReplicaMutation, TASK_DELIVERIES_COLLECTION, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskDelivery, TaskFilters,
-    TaskGraph, TaskLabel, TaskListRow, TaskProjectContext, TaskRelationEntry, TaskRelations,
-    TaskRow, TaskStatusRow, TaskTable, WorkspaceDocument, WorkspaceDocumentListItem,
-    WorkspaceProject, calculate_project_progress, matching_workspace_projects, project_outcomes,
-    resolve_task_status, sort_workspace_projects,
+    CacheInfo, PROJECT_DECISIONS_COLLECTION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION,
+    ProjectDecision, ProjectOutcome, ProjectProgress, ReplicaMutation, TASK_DELIVERIES_COLLECTION,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskDelivery, TaskFilters, TaskGraph, TaskLabel, TaskListRow,
+    TaskProjectContext, TaskRelationEntry, TaskRelations, TaskRow, TaskStatusRow, TaskTable,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject, calculate_project_progress,
+    matching_workspace_projects, project_decisions, project_outcomes, resolve_task_status,
+    sort_workspace_projects,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -134,6 +135,7 @@ pub struct ProjectViewData {
     pub project: WorkspaceProject,
     pub outcomes: Vec<ProjectOutcome>,
     pub evidence: Vec<Value>,
+    pub decisions: Vec<ProjectDecision>,
     pub progress: Option<ProjectProgress>,
     pub cache: Option<CacheInfo>,
 }

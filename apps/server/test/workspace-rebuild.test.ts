@@ -15,7 +15,10 @@ import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
 } from "@sigo/workspaces/contract";
-import { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "@sigo/workspaces/server";
+import {
+  createProjectsWorkspaceModule,
+  WORKSPACE_STORE_KERNEL_MIGRATIONS,
+} from "@sigo/workspaces/server";
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
@@ -70,8 +73,10 @@ async function setup() {
 }
 
 /** What the migrations after these versions added, so that a new one does not change this test. */
-function addedSince(versions: Readonly<Record<string, number>>) {
-  const sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS];
+function addedSince(
+  versions: Readonly<Record<string, number>>,
+  sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS],
+) {
   const isLater = (namespace: string, version: number) => version > (versions[namespace] ?? 0);
   const columnsOf = (migrations: typeof sets) => {
     const store = openNodeSqliteStore(":memory:");
@@ -372,10 +377,20 @@ test("recovers the pinned Project body and seeds its root Document on first open
   const { id, owner, svc, recover, items } = await prepare(true, false, ({ mutate }) =>
     mutate("project", "projects.create", { id: projectId, name: "Launch" }),
   );
+  // The fixture restores brief_markdown itself. Compare the remaining Project migrations
+  // on empty stores so future tables and columns are also removed from the old point.
+  const projects = [createProjectsWorkspaceModule().migrations].flatMap((sets) => sets ?? []);
+  const sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS];
+  for (const set of projects) {
+    sets.push({
+      ...set,
+      migrations: set.migrations.filter(({ version }) => version !== 10),
+    });
+  }
+  const older = addedSince({ projects: 9, "workspace-store": Infinity }, sets);
   await recover({
-    migrations: ["projects/10"],
-    tables: [],
-    columns: {},
+    ...older,
+    migrations: ["projects/10", ...older.migrations],
     retiredProject: projectId,
   });
   const documents = z

@@ -85,6 +85,11 @@ fn valid_row(collection: &str) -> Value {
             "outcomeId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
             "kind": "link", "url": "https://example.org", "createdBy": "acct-1", "createdAt": 1
         }),
+        "project_decisions" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "text": "Pay daily", "authorAccountId": "acct-1", "createdAt": 1, "takenBackAt": null
+        }),
         "project_outcomes" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
             "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",

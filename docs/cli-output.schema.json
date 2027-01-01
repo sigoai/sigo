@@ -3569,6 +3569,10 @@
             "additionalProperties": false
           }
         },
+        "decisions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/projectDecision" }
+        },
         "evidence": {
           "$ref": "#/$defs/projectEvidence"
         }
@@ -3580,8 +3584,34 @@
         "project",
         "cache",
         "outcomes",
-        "evidence"
+        "evidence",
+        "decisions"
       ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "number", "const": 1 },
+        "type": { "type": "string", "const": "project_decision_list" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "decisions": { "type": "array", "items": { "$ref": "#/$defs/projectDecision" } }
+      },
+      "required": ["schemaVersion", "type", "projectId", "decisions"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "number", "const": 1 },
+        "type": { "type": "string", "const": "project_decision_write" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "id": { "type": "string", "format": "uuid" },
+        "mutationId": { "type": "string", "format": "uuid" },
+        "queued": { "type": "boolean" },
+        "decision": { "anyOf": [{ "$ref": "#/$defs/projectDecision" }, { "type": "null" }] }
+      },
+      "required": ["schemaVersion", "type", "projectId", "id", "mutationId", "queued", "decision"],
       "additionalProperties": false
     },
     {
@@ -6040,6 +6070,19 @@
           "additionalProperties": false
         }
       ]
+    },
+    "projectDecision": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "authorAccountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "integer", "minimum": 0 },
+        "takenBackAt": { "type": ["integer", "null"], "minimum": 0 }
+      },
+      "required": ["id", "projectId", "text", "authorAccountId", "createdAt", "takenBackAt"],
+      "additionalProperties": false
     },
     "projectEvidence": {
       "type": "array",

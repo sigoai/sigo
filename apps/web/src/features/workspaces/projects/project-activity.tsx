@@ -5,6 +5,7 @@ import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   PROJECT_STATUS_LABELS,
   projectEvidenceSchema,
+  projectDecisionSchema,
   projectOutcomeSchema,
   projectStatusSchema,
   type ProjectEvent,
@@ -40,6 +41,15 @@ function outcomeSentence(value: string | null): string {
   }
 }
 
+function decisionText(value: string | null): string {
+  if (!value) return "";
+  try {
+    return projectDecisionSchema.parse(JSON.parse(value)).text;
+  } catch {
+    return "";
+  }
+}
+
 function formatProjectEvent(
   event: ProjectEvent,
   memberNames: ReadonlyMap<string, string>,
@@ -62,6 +72,14 @@ function formatProjectEvent(
         return `${actor} ${verb} evidence`;
       }
     }
+    case "decision_added":
+      return `${actor} added the decision ${decisionText(toValue)}`;
+    case "decision_updated":
+      return `${actor} changed the decision ${decisionText(fromValue)} to ${decisionText(toValue)}`;
+    case "decision_taken_back":
+      return `${actor} took back the decision ${decisionText(fromValue)}`;
+    case "decision_restored":
+      return `${actor} restored the decision ${decisionText(toValue)}`;
     case "outcome_added":
       return `${actor} added ${outcomeSentence(toValue)}`;
     case "outcome_updated":

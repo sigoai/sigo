@@ -27,6 +27,7 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("document_comment_anchors", &["anchor", "documentId", "id"]),
     ("documents", &["createdAt", "id", "parentId", "shortId", "sortKey", "title", "updatedAt"]),
     ("explainerShares", &["id", "projectId", "version"]),
+    ("project_decisions", &["authorAccountId", "createdAt", "id", "projectId", "takenBackAt", "text"]),
     ("project_events", &["actorAccountId", "actorName", "createdAt", "fromValue", "id", "kind", "projectId", "toValue"]),
     ("project_evidence", &[]),
     ("project_outcomes", &["deletedAt", "id", "metAt", "metBy", "orderKey", "projectId", "sentence"]),

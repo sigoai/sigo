@@ -331,3 +331,106 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
     await fixture.dispose();
   }
 });
+
+test("Members write and take back decisions in About and Guests read the finished Project", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const projectId = crypto.randomUUID();
+    const result = await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.create",
+      payload: {
+        id: projectId,
+        name: "Instant payouts",
+        summary: "Merchants get their money the same day.",
+        leadAccountId: fixture.member.accountId,
+      },
+    });
+    const project = projectMutationResultSchema.parse(result.result).project;
+    const remaining = "Payouts in euros first";
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.addDecision",
+      payload: { id: crypto.randomUUID(), projectId, text: remaining },
+    });
+    const page = await fixture.openMember();
+    const url = fixture.workspaceUrl(page.url(), projectLinkReference(project));
+    await page.goto(url);
+    const decisions = page.getByRole("region", { name: "Decisions" });
+    const add = button(page, "Add a decision");
+    const field = page.getByRole("textbox", { name: "What was decided?" });
+    await expect(decisions).toContainText("Leen");
+    await expect(button(page, `Decision actions: ${remaining}`)).toBeVisible();
+    await add.click();
+    await expect(field).toBeFocused();
+    await field.fill("One payout a day, at 18:00");
+    await homeShot(page, "decisionNew");
+    await field.press("Escape");
+    await expect(add).toBeFocused();
+    await expect(field).toHaveCount(0);
+    await expect(decisions).not.toContainText("One payout a day");
+    await add.click();
+    const original = "Write to the ledger only through its client";
+    await field.fill(original);
+    await field.press("Enter");
+    await expect(decisions).toContainText(original);
+    await expect(decisions).toContainText("Mei");
+    await expect(decisions.locator("time").first()).toHaveAttribute(
+      "datetime",
+      /^\d{4}-\d{2}-\d{2}/,
+    );
+    await button(page, `Decision actions: ${original}`).focus();
+    await page.keyboard.press("Enter");
+    await homeShot(page, "decisionMenu");
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await expect(field).toHaveValue(original);
+    const changed = "退款以银行到账时间为准";
+    await field.fill(changed);
+    await field.press("Enter");
+    await button(page, `Decision actions: ${changed}`).click();
+    await page.getByRole("menuitem", { name: "Take back" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(decisions).not.toContainText(changed);
+    await expect(button(page, "Undo")).toBeVisible();
+    await homeShot(page, "decisionTaken");
+    await button(page, "Undo").click();
+    await expect(decisions).toContainText(changed);
+    await button(page, `Decision actions: ${changed}`).click();
+    await page.getByRole("menuitem", { name: "Take back" }).click();
+    await openProjectActivity(page);
+    await expect(page.getByRole("complementary", { name: "Activity" })).toContainText(
+      `Mei took back the decision ${changed}`,
+    );
+    await page.keyboard.press("Escape");
+    const latest = "Daily payouts at 18:00";
+    await add.click();
+    await field.fill(latest);
+    await field.press("Enter");
+    await expect(decisions).toContainText(latest);
+    await expect
+      .poll(async () => {
+        const current = await fixture.client.pull({ sinceSeq: 0 });
+        return JSON.stringify(current);
+      })
+      .toContain(latest);
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.update",
+      payload: { id: projectId, status: "completed" },
+    });
+    const guest = await fixture.openGuest();
+    await guest.goto(url);
+    const guestDecisions = guest.getByRole("region", { name: "Decisions" });
+    await expect(guestDecisions).toContainText(remaining);
+    await expect(guestDecisions).toContainText(latest);
+    await expect(guestDecisions).not.toContainText(changed);
+    await expect(guestDecisions.getByRole("button")).toHaveCount(0);
+    await openProjectActivity(guest);
+    await expect(guest.getByRole("complementary", { name: "Activity" })).toContainText(changed);
+  } finally {
+    await fixture.dispose();
+  }
+});

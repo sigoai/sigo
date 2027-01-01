@@ -24,22 +24,23 @@ use crate::project_validation::{
     update_fields_from_payload,
 };
 use crate::projects::{
-    ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
+    ADD_DECISION_MUTATION, ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
     DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, REOPEN_OUTCOME_MUTATION,
-    RESTORE_PROJECT_MUTATION, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION,
+    RESTORE_DECISION_MUTATION, RESTORE_PROJECT_MUTATION, TAKE_BACK_DECISION_MUTATION,
+    UPDATE_DECISION_MUTATION, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION,
 };
 use crate::projects::{
-    ProjectOutcome, ProjectOverlay, ProjectStatus, WorkspaceProject, apply_project_overlay,
-    calculate_project_progress, matching_workspace_projects, project_outcomes,
-    sort_workspace_projects,
+    ProjectDecision, ProjectOutcome, ProjectOverlay, ProjectStatus, WorkspaceProject,
+    apply_project_overlay, calculate_project_progress, matching_workspace_projects,
+    project_decisions, project_outcomes, sort_workspace_projects,
 };
 use crate::sort_key::preview_sort_key_between;
 use crate::store::WorkspaceReplicaStore;
 use crate::store::invalid_data;
 use crate::types::{
-    CREATE_TASK_MUTATION, PROJECT_EVIDENCE_COLLECTION, PROJECT_OUTCOMES_COLLECTION,
-    PROJECTS_COLLECTION, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
-    WorkspaceReplicaScope,
+    CREATE_TASK_MUTATION, PROJECT_DECISIONS_COLLECTION, PROJECT_EVIDENCE_COLLECTION,
+    PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, TaskRow, TaskStatusCategory, TaskStatusRow,
+    UPDATE_TASK_MUTATION, WorkspaceReplicaScope,
 };
 
 impl WorkspaceReplicaStore {
@@ -138,6 +139,16 @@ impl WorkspaceReplicaStore {
                         .map_err(|err| invalid_data(format!("invalid outcome row: {err}")))?;
                     outcomes.push(outcome);
                 }
+                let rows = statement.query_map(
+                    params![scope_id, workspace.id.as_str(), PROJECT_DECISIONS_COLLECTION],
+                    |row| row.get::<_, String>(0),
+                )?;
+                let mut decisions = Vec::new();
+                for row in rows {
+                    let decision = serde_json::from_str::<ProjectDecision>(&row?)
+                        .map_err(|err| invalid_data(format!("invalid decision row: {err}")))?;
+                    decisions.push(decision);
+                }
                 let mut outcomes = project_outcomes(&project.id, outcomes);
                 let rows = statement.query_map(
                     params![scope_id, workspace.id.as_str(), PROJECT_EVIDENCE_COLLECTION],
@@ -155,6 +166,7 @@ impl WorkspaceReplicaStore {
                 let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
                 for entry in &overlay {
                     apply_outcome_change(&mut outcomes, &project.id, &account_id, entry);
+                    apply_decision_change(&mut decisions, &project, &account_id, entry);
                     apply_evidence_change(&mut evidence, &project.id, &account_id, entry);
                 }
                 let tasks = read_all_tasks(conn, &scope_id, &workspace)?;
@@ -162,12 +174,14 @@ impl WorkspaceReplicaStore {
                 let tasks = optimistic_task_rows(tasks, &statuses, &overlay, &account_id);
                 let evidence = project_evidence(&project.id, &outcomes, evidence, tasks);
                 let progress = calculate_project_progress(&outcomes);
+                let decisions = project_decisions(&project.id, decisions);
 
                 Ok(Ok(ProjectViewSnapshot {
                     workspace,
                     project,
                     outcomes,
                     evidence,
+                    decisions,
                     progress,
                     cache,
                 }))
@@ -440,6 +454,63 @@ fn apply_evidence_change(
             rows.push(row);
         }
         _ => {}
+    }
+}
+
+fn apply_decision_change(
+    rows: &mut Vec<ProjectDecision>,
+    project: &WorkspaceProject,
+    account_id: &AccountId,
+    entry: &OutboxEntry,
+) {
+    let payload = &entry.mutation.payload;
+    if payload["projectId"].as_str() != Some(project.id.as_str()) {
+        return;
+    }
+    let Some(id) = payload["id"].as_str() else {
+        return;
+    };
+    if let Some(result) = &entry.result {
+        if let Some(value) = result.get("decision")
+            && let Ok(row) = ProjectDecision::deserialize(value)
+            && row.valid()
+            && row.id == id
+            && row.project_id == project.id
+        {
+            rows.retain(|current| current.id != id);
+            rows.push(row);
+        }
+        return;
+    }
+    let kind = entry.mutation.mutation_type.as_str();
+    let current = rows.iter_mut().find(|row| row.id == id);
+    if let Some(row) = current {
+        if &row.author_account_id != account_id
+            && project.lead_account_id.as_ref() != Some(account_id)
+        {
+            return;
+        }
+        match kind {
+            UPDATE_DECISION_MUTATION if row.taken_back_at.is_none() => {
+                if let Some(text) = payload["text"].as_str() {
+                    text.trim().clone_into(&mut row.text);
+                }
+            }
+            TAKE_BACK_DECISION_MUTATION => row.taken_back_at = Some(entry.queued_at),
+            RESTORE_DECISION_MUTATION => row.taken_back_at = None,
+            _ => (),
+        }
+    } else if kind == ADD_DECISION_MUTATION
+        && let Some(text) = payload["text"].as_str()
+    {
+        rows.push(ProjectDecision {
+            id: id.to_owned(),
+            project_id: project.id.clone(),
+            text: text.trim().to_owned(),
+            author_account_id: account_id.clone(),
+            created_at: entry.queued_at,
+            taken_back_at: None,
+        });
     }
 }
 

@@ -532,4 +532,5 @@ message GetProjectResponse {
   repeated ProjectOutcomeEntry outcomes = 5;
   // The same evidence rows as in the Workspace contract, plus derived accepted deliveries.
   repeated string evidence_json = 6;
+  repeated string decisions_json = 7;
 }

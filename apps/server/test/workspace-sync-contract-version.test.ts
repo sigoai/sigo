@@ -247,11 +247,18 @@ describe("Workspace sync contract version", () => {
     expect((await attach(document)).status).toBe(404);
     expect((await attach({ ...evidence, url: "javascript:alert(1)" })).status).toBe(400);
     await mutate(CURRENT, "projects.addEvidence", evidence);
+    const decisionId = crypto.randomUUID();
+    const decision = await mutate(CURRENT, "projects.addDecision", {
+      projectId,
+      id: decisionId,
+      text: "Pay daily",
+    });
     const snapshot = await pull(target, workspaceId, token, "8");
     const olderSnapshot = await snapshot.json();
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_added");
     // v8 ignores collections it does not subscribe to. Its Activity must contain only v8 kinds.
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_removed");
+    expect(JSON.stringify(olderSnapshot)).not.toContain("decision_added");
     expect(olderSnapshot).toMatchObject({
       json: {
         collections: expect.arrayContaining([
@@ -276,6 +283,8 @@ describe("Workspace sync contract version", () => {
           { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 2 },
           { collection: "project_evidence", op: "upsert", seq: updated.seq + 3 },
           { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 4 },
+          { collection: "project_decisions", seq: decision.seq - 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: decision.seq },
         ],
       },
     });

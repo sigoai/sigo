@@ -146,6 +146,19 @@ export {
   type ProjectEvidence,
 } from "./project-evidence-contract.ts";
 
+export {
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+  TAKE_BACK_DECISION_MUTATION,
+  RESTORE_DECISION_MUTATION,
+  PROJECT_DECISIONS_COLLECTION,
+  decisionIdentitySchema,
+  decisionInputSchema,
+  decisionResultSchema,
+  projectDecisionSchema,
+  type ProjectDecision,
+} from "./project-decision-contract.ts";
+
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
 
 export {

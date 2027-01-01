@@ -242,6 +242,12 @@ pub(super) async fn call_daemon_replica(
                     .map(|raw| serde_json::from_str(raw))
                     .collect::<Result<_, _>>()
                     .map_err(|_| LocalClientError::Rpc("invalid evidence".to_owned()))?,
+                decisions: resp
+                    .decisions_json
+                    .into_iter()
+                    .map(|row| serde_json::from_str::<super::ProjectDecision>(&row))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| LocalClientError::Rpc("invalid decision".to_owned()))?,
                 progress: resp.progress.map(project_progress_from_proto),
                 cache: resp.cache.map(cache_from_proto),
             })))

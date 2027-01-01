@@ -19498,7 +19498,31 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "decisionNew|decisionMenu|decisionTaken|activity",
+        "state": "decisionNew|decisionMenu|decisionTaken",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Members write and take back decisions in About and Guests read the finished Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "decisionNew|decisionMenu|decisionTaken"
+          },
+          "what": "The page uses the Workspace sidebar, hand-written Project controls, status picker and Document actions. The bottom card offers New Bot.",
+          "reason": "The hand-written flow keeps the existing Web shell and Project controls. Bot planning and the conversation come later."
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "activity",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19579,16 +19603,8 @@
             "state": "evidence"
           },
           "what": "The hand-written page uses the Workspace bar, the New Bot action, the current About controls and a remove button on hover. Evidence rows show the link destination and check result.",
-          "reason": "The review uses the current Workspace shell. Project pins, decisions and lifecycle controls arrive in their own Tasks. A member can remove each manual item directly.",
+          "reason": "The review uses the current Workspace shell. Project pins and lifecycle controls arrive in their own Tasks. A member can remove each manual item directly.",
           "ticket": "SIGO-1617"
-        },
-        {
-          "state": {
-            "state": "byHand|outcomeMenu|reopened|taskMenu|unsorted"
-          },
-          "what": "About has no Decisions section.",
-          "reason": "Decision history and edits require the shared record.",
-          "ticket": "SIGO-1618"
         },
         {
           "state": {
@@ -19646,14 +19662,6 @@
           "what": "About retains the status picker and the existing Document actions.",
           "reason": "The Project lead needs status controls until the lifecycle menu ships. A Workspace member can still create and move Documents here.",
           "ticket": "SIGO-1620"
-        },
-        {
-          "state": {
-            "state": "made"
-          },
-          "what": "About has no Decisions section.",
-          "reason": "Decision history and edits require the shared record.",
-          "ticket": "SIGO-1618"
         },
         {
           "state": {

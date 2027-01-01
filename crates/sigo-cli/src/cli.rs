@@ -587,6 +587,8 @@ enum ExplainerCommand {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// List, add, edit or take back a decision.
+    Decision(crate::project::DecisionArgs),
     /// Add, edit, move, mark, reopen or delete an outcome.
     Outcome(crate::project::OutcomeArgs),
     /// List, add or remove evidence on an outcome.
@@ -596,7 +598,7 @@ enum ProjectCommand {
         #[arg(long)]
         workspace: Option<String>,
     },
-    /// Show a Project, its outcomes and progress.
+    /// Show a Project, its outcomes, progress and decisions.
     View {
         project: Option<String>,
         #[arg(long)]

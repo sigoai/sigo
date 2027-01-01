@@ -7,6 +7,13 @@ import {
   UPDATE_PROJECT_MUTATION,
 } from "../project-contract.ts";
 import {
+  PROJECT_DECISIONS_COLLECTION,
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+  TAKE_BACK_DECISION_MUTATION,
+  RESTORE_DECISION_MUTATION,
+} from "../project-decision-contract.ts";
+import {
   ADD_EVIDENCE_MUTATION,
   REMOVE_EVIDENCE_MUTATION,
   PROJECT_EVIDENCE_COLLECTION,
@@ -26,6 +33,11 @@ import {
   PROJECT_OUTCOMES_COLLECTION,
 } from "../project-outcome-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
+import {
+  addDecision,
+  changeDecision,
+  readProjectDecisions,
+} from "./workspace-project-decisions.ts";
 import { changeEvidence, readProjectEvidence } from "./workspace-project-evidence.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
 import {
@@ -230,11 +242,30 @@ export function createProjectsWorkspaceModule(
             CREATE INDEX project_evidence_outcome_idx ON project_evidence (outcome_id);
           `,
         },
+        {
+          version: 12,
+          name: "add_project_decisions",
+          sql: `
+            CREATE TABLE project_decisions (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              text TEXT NOT NULL,
+              author_account_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              taken_back_at INTEGER
+            );
+            CREATE INDEX project_decision_time_idx ON project_decisions (project_id, created_at DESC, id DESC);
+          `,
+        },
       ],
     },
     mutations: {
       [ADD_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, true),
       [REMOVE_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, false),
+      [ADD_DECISION_MUTATION]: addDecision,
+      [UPDATE_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_updated"),
+      [TAKE_BACK_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_taken_back"),
+      [RESTORE_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_restored"),
       [DELETE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_deleted"),
       [MOVE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_moved"),
       [UPDATE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_updated"),
@@ -261,6 +292,7 @@ export function createProjectsWorkspaceModule(
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
       { collection: PROJECT_EVIDENCE_COLLECTION, items: readProjectEvidence(tx) },
       { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },
+      { collection: PROJECT_DECISIONS_COLLECTION, items: readProjectDecisions(tx) },
       { collection: PROJECT_EVENTS_COLLECTION, items: readProjectEvents(tx) },
     ],
     onAlarm: purgeExpiredProjects,

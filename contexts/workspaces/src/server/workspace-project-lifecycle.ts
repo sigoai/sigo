@@ -5,6 +5,7 @@ import {
   PROJECT_RESTORE_WINDOW_MS,
   PROJECTS_COLLECTION,
 } from "../project-contract.ts";
+import { PROJECT_DECISIONS_COLLECTION } from "../project-decision-contract.ts";
 import { PROJECT_EVIDENCE_COLLECTION } from "../project-evidence-contract.ts";
 import { PROJECT_OUTCOMES_COLLECTION } from "../project-outcome-contract.ts";
 import { projectPurgeAlarmOwner } from "./workspace-project-mutations.ts";
@@ -50,6 +51,18 @@ export async function purgeExpiredProjects(ctx: WorkspaceHookContext): Promise<v
         });
       }
       system.tx.run("DELETE FROM project_outcomes WHERE project_id = ?", id);
+      for (const row of system.tx.all(
+        "SELECT id FROM project_decisions WHERE project_id = ?",
+        id,
+      )) {
+        system.emitChange({
+          collection: PROJECT_DECISIONS_COLLECTION,
+          op: "delete",
+          entityId: entityIdRow.parse(row).id,
+          payload: null,
+        });
+      }
+      system.tx.run("DELETE FROM project_decisions WHERE project_id = ?", id);
       for (const row of system.tx.all("SELECT id FROM project_events WHERE project_id = ?", id)) {
         system.emitChange({
           collection: PROJECT_EVENTS_COLLECTION,
