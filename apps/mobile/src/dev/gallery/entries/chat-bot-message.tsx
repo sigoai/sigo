@@ -49,6 +49,8 @@ const STATES: readonly (readonly [
   shows?: WaitingPlace,
 ])[] = [
   ["state=sent", { state: "delivered" }],
+  ["state=seen", { state: "seen" }],
+  ["state=next", waits({ kind: "answer", newest: true }, { kept: "computer", changeable: false })],
   ["state=offline", waits(COMPUTER)],
   ["state=noConnection", waits({ kind: "connection" })],
   ["state=time", waits({ kind: "cloud_time" })],

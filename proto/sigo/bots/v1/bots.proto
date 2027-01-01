@@ -195,6 +195,11 @@ message BotConversationItem {
   repeated BotAttachment attachments = 12;
   // What came with the message and was not taken.
   repeated SkippedBotAttachment skipped_attachments = 13;
+  // A message of the owner whose turn has not started.
+  bool waits = 14;
+  // It was sent to the model of the turn that runs, which has not confirmed it. It can neither change nor be
+  // canceled.
+  bool joining = 15;
 }
 
 // An image or a file that came with one message. Only the state of its bytes changes.
@@ -436,6 +441,9 @@ message WaitingBotMessage {
   string item_id = 1;
   // Nothing was done for it yet, so its words can still change.
   bool can_edit = 2;
+  // `false` when it came while its turn worked and the model has read it. Canceling an earlier message of
+  // the turn stops all of it.
+  bool can_cancel = 3;
 }
 
 message ListBotConversationsRequest {

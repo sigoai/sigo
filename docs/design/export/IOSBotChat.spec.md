@@ -28,8 +28,6 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=seen | ios | partial | 0 |
-| platform=android, state=seen | android | not-started | 0 |
 | platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
@@ -89,15 +87,15 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=madeRoutine | ios | not-started | 0 |
 | platform=android, state=about / skills / remembered | android | partial | 0 |
 | platform=android, state=madeRoutine | android | not-started | 0 |
-| platform=ios, state=sent / messageNotSent | ios | partial | 0 |
-| platform=ios, state=thinking / progress / writing / next / stopped / withdrawn / turnWaits | ios | not-started | 0 |
+| platform=ios, state=sent / seen / next / messageNotSent | ios | partial | 0 |
+| platform=ios, state=thinking / progress / writing / stopped / withdrawn / turnWaits | ios | not-started | 0 |
 | platform=ios, state=limitBefore | ios | partial | 0 |
 | platform=ios, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | ios | partial | 0 |
 | platform=ios, state=summaryFailed | ios | partial | 0 |
 | platform=ios, state=full | ios | partial | 1 |
 | platform=ios, state=corrected / forgot | ios | partial | 0 |
-| platform=android, state=sent / messageNotSent | android | partial | 0 |
-| platform=android, state=thinking / progress / writing / next / stopped / withdrawn / turnWaits | android | not-started | 0 |
+| platform=android, state=sent / seen / next / messageNotSent | android | partial | 0 |
+| platform=android, state=thinking / progress / writing / stopped / withdrawn / turnWaits | android | not-started | 0 |
 | platform=android, state=limitBefore | android | partial | 0 |
 | platform=android, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | android | partial | 0 |
 | platform=android, state=summaryFailed | android | partial | 0 |
@@ -108,10 +106,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=ios, state=seen | dark | `IOSBotChat/platform-ios__state-seen.dark.png` |
-| platform=ios, state=seen | light | `IOSBotChat/platform-ios__state-seen.light.png` |
-| platform=android, state=seen | dark | `IOSBotChat/platform-android__state-seen.dark.png` |
-| platform=android, state=seen | light | `IOSBotChat/platform-android__state-seen.light.png` |
 | platform=ios, state=guardrail | dark | `IOSBotChat/platform-ios__state-guardrail.dark.png` |
 | platform=ios, state=guardrail | light | `IOSBotChat/platform-ios__state-guardrail.light.png` |
 | platform=ios, state=answered | dark | `IOSBotChat/platform-ios__state-answered.dark.png` |
@@ -646,6 +640,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=madeRoutine | light | `IOSBotChat/platform-android__state-madeRoutine.light.png` |
 | platform=ios, state=sent | dark | `IOSBotChat/platform-ios__state-sent.dark.png` |
 | platform=ios, state=sent | light | `IOSBotChat/platform-ios__state-sent.light.png` |
+| platform=ios, state=seen | dark | `IOSBotChat/platform-ios__state-seen.dark.png` |
+| platform=ios, state=seen | light | `IOSBotChat/platform-ios__state-seen.light.png` |
+| platform=ios, state=next | dark | `IOSBotChat/platform-ios__state-next.dark.png` |
+| platform=ios, state=next | light | `IOSBotChat/platform-ios__state-next.light.png` |
 | platform=ios, state=messageNotSent | dark | `IOSBotChat/platform-ios__state-messageNotSent.dark.png` |
 | platform=ios, state=messageNotSent | light | `IOSBotChat/platform-ios__state-messageNotSent.light.png` |
 | platform=ios, state=thinking | dark | `IOSBotChat/platform-ios__state-thinking.dark.png` |
@@ -654,8 +652,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=progress | light | `IOSBotChat/platform-ios__state-progress.light.png` |
 | platform=ios, state=writing | dark | `IOSBotChat/platform-ios__state-writing.dark.png` |
 | platform=ios, state=writing | light | `IOSBotChat/platform-ios__state-writing.light.png` |
-| platform=ios, state=next | dark | `IOSBotChat/platform-ios__state-next.dark.png` |
-| platform=ios, state=next | light | `IOSBotChat/platform-ios__state-next.light.png` |
 | platform=ios, state=stopped | dark | `IOSBotChat/platform-ios__state-stopped.dark.png` |
 | platform=ios, state=stopped | light | `IOSBotChat/platform-ios__state-stopped.light.png` |
 | platform=ios, state=withdrawn | dark | `IOSBotChat/platform-ios__state-withdrawn.dark.png` |
@@ -686,6 +682,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=forgot | light | `IOSBotChat/platform-ios__state-forgot.light.png` |
 | platform=android, state=sent | dark | `IOSBotChat/platform-android__state-sent.dark.png` |
 | platform=android, state=sent | light | `IOSBotChat/platform-android__state-sent.light.png` |
+| platform=android, state=seen | dark | `IOSBotChat/platform-android__state-seen.dark.png` |
+| platform=android, state=seen | light | `IOSBotChat/platform-android__state-seen.light.png` |
+| platform=android, state=next | dark | `IOSBotChat/platform-android__state-next.dark.png` |
+| platform=android, state=next | light | `IOSBotChat/platform-android__state-next.light.png` |
 | platform=android, state=messageNotSent | dark | `IOSBotChat/platform-android__state-messageNotSent.dark.png` |
 | platform=android, state=messageNotSent | light | `IOSBotChat/platform-android__state-messageNotSent.light.png` |
 | platform=android, state=thinking | dark | `IOSBotChat/platform-android__state-thinking.dark.png` |
@@ -694,8 +694,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=progress | light | `IOSBotChat/platform-android__state-progress.light.png` |
 | platform=android, state=writing | dark | `IOSBotChat/platform-android__state-writing.dark.png` |
 | platform=android, state=writing | light | `IOSBotChat/platform-android__state-writing.light.png` |
-| platform=android, state=next | dark | `IOSBotChat/platform-android__state-next.dark.png` |
-| platform=android, state=next | light | `IOSBotChat/platform-android__state-next.light.png` |
 | platform=android, state=stopped | dark | `IOSBotChat/platform-android__state-stopped.dark.png` |
 | platform=android, state=stopped | light | `IOSBotChat/platform-android__state-stopped.light.png` |
 | platform=android, state=withdrawn | dark | `IOSBotChat/platform-android__state-withdrawn.dark.png` |

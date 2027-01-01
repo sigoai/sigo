@@ -11,7 +11,12 @@ import {
   type BotMessageInput,
   type MessageWait,
 } from "@sigo/bots/contract";
-import { messageAct, useOwnerConversation, useWaitingMessages } from "@sigo/bots/headless";
+import {
+  messageAct,
+  useOwnerConversation,
+  useWaitingMessages,
+  useTurnProgress,
+} from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
@@ -92,6 +97,7 @@ export function RoutineConversation({
   const { device } = useKeepingDevice(bot.name);
   const now = useNow();
   const active = content?.activeTurn;
+  const progress = useTurnProgress(conversation, active?.turnId);
   const reason = hit.manual
     ? "Started by you"
     : hit.createdAt - hit.scheduledFor >= 60000
@@ -200,7 +206,7 @@ export function RoutineConversation({
                 !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
               ) {
                 const key = messageKey(item);
-                const delivery = messageDelivery(item, items, thread, waiting.find(key));
+                const delivery = messageDelivery(item, items, thread, waiting.find(key), progress);
                 return (
                   <BotUserMessage
                     key={key}

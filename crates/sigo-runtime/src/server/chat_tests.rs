@@ -1172,7 +1172,7 @@ async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
 }
 
 #[tokio::test]
-async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
+async fn a_restart_keeps_the_telegram_message_that_waited_for_a_turn() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -1213,10 +1213,14 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
         .filter(|i| i.kind == "user_message")
         .collect::<Vec<_>>();
     assert_eq!(users.len(), 2);
-    assert!(users.iter().all(|i| i.turn_id == started.turn_id));
-    assert!(items.iter().any(
-        |i| i.turn_id == started.turn_id && i.parts.iter().any(|p| p.text == "Hello from Ada.")
-    ));
+    assert_eq!(users[0].turn_id, started.turn_id);
+    let waited = &users[1].turn_id;
+    assert_ne!(*waited, started.turn_id);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.turn_id == *waited && i.parts.iter().any(|p| p.text == "Hello from Ada."))
+    );
     runtime.stop().await;
     assert_eq!(
         telegram.sent().await,
@@ -1227,7 +1231,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
 }
 
 #[tokio::test]
-async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
+async fn a_telegram_message_during_a_turn_replayed_before_its_receipt_routes_one_reply() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -1286,7 +1290,8 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
         .collect();
     assert_eq!(users.len(), 2);
     assert_eq!(users[1].text, "Please add a greeting");
-    assert!(users.iter().all(|item| item.turn_id == started.turn_id));
+    assert_eq!(users[0].turn_id, started.turn_id);
+    assert_ne!(users[1].turn_id, started.turn_id);
     runtime.stop().await;
     assert_eq!(
         telegram.sent().await,

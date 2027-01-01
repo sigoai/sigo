@@ -159,7 +159,7 @@ export function useWaitingMessages(
       const ids = asked.map(({ id }) => id);
       const last = ids.pop();
       if (last === undefined) return false;
-      if (withFiles || !text) {
+      if (withFiles || !text || asked.at(-1)?.begun) {
         // Files go with a message of their own, which then takes the place of all of them.
         report(waiting.cancel([...ids, last]).finally(waiting.settle));
         return false;

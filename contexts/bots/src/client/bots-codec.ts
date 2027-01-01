@@ -206,6 +206,8 @@ export function decodeBotConversationItem(proto: ProtoBotConversationItem): BotC
     seq: proto.seq,
     createdAt: proto.createdAt,
     kind: proto.kind,
+    ...(proto.waits && { waits: true }),
+    ...(proto.joining && { joining: true }),
     ...(proto.attachments.length > 0 && {
       attachments: proto.attachments.map(decodeBotAttachment),
     }),
@@ -387,6 +389,10 @@ export function decodeBotMessageWait(proto: ProtoBotMessageWait): BotMessageWait
     },
     asks: proto.asks,
     since: proto.since,
-    messages: proto.messages.map(({ itemId, canEdit }) => ({ id: itemId, canEdit })),
+    messages: proto.messages.map(({ itemId, canEdit, canCancel }) => ({
+      id: itemId,
+      canEdit,
+      canCancel,
+    })),
   });
 }

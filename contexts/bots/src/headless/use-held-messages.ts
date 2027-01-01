@@ -153,21 +153,29 @@ export function heldMessages(
   const noRoom = new Set(messagesWithoutRoom(content.items, cards));
   const waits = new Map(
     content.waits?.flatMap((wait) =>
-      wait.messages.map(({ id, canEdit }) => [id, { wait, canEdit }] as const),
+      wait.messages.map(
+        ({ id, canEdit, canCancel }) => [id, { wait, canEdit, canCancel }] as const,
+      ),
     ),
   );
   return content.items.flatMap((item): WaitingMessage[] => {
     if (item.kind !== "user_message") return [];
     const message = { id: messageKey(item), text: item.text };
     const held = waits.get(item.id);
-    if (!held) return noRoom.has(item.id) ? [{ ...message, for: { kind: "room" } }] : [];
-    const { wait, canEdit } = held;
+    if (!held) {
+      if (noRoom.has(item.id)) return [{ ...message, for: { kind: "room" } }];
+      // It came while a turn ran and is not in it yet. What a chat app brought is changed there.
+      const isNext = item.waits && !item.joining && item.source.kind === "trusted_device";
+      return isNext ? [{ ...message, for: { kind: "answer", newest: true } }] : [];
+    }
+    const { wait, canEdit, canCancel } = held;
     return [
       {
         ...message,
         for: wait.reason,
         ...(wait.asks && { asks: { waited: now > wait.since ? now - wait.since : undefined } }),
         ...(!canEdit && { begun: true }),
+        ...(!canCancel && { isRead: true }),
       },
     ];
   });

@@ -963,6 +963,51 @@ async fn a_message_without_room_can_change_and_be_taken_back() {
     assert!(talk.prompted(2).await.contains("Less"));
 }
 
+/// While an answer is written, the message that comes next is the owner's to change. When the answer meets a
+/// limit, both wait as one and go on once.
+#[tokio::test]
+async fn a_message_behind_an_answer_can_change_and_waits_with_it() {
+    let talk = Talk::new().await;
+    let limited = json!([{ "say": "Half" }, { "wait": "go" }, { "fail": "usage limit" }]);
+    talk.next_run(&limited);
+    talk.say("First").await;
+    talk.prompted(1).await;
+    let second = talk.say("Second").await;
+    let third = talk.say("Third").await;
+    assert!(second.waits && third.waits);
+    assert!(
+        talk.waits().await.is_empty(),
+        "they wait for the answer only"
+    );
+    assert!(
+        talk.change(&[&second], edit("Second, but shorter"))
+            .await
+            .applied
+    );
+    assert!(
+        talk.change(&[&third], Change::Cancel(Cancel {}))
+            .await
+            .applied
+    );
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1, "nothing of it went anywhere");
+
+    fs::write(talk.root.join("go"), "").unwrap();
+    let wait = talk
+        .wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert_eq!(wait.messages.len(), 2);
+    assert!(wait.messages[1].can_edit && wait.messages[1].can_cancel);
+    talk.is_ready().await;
+    talk.reads_at_last(&["> First", "> Second, but shorter", "x Third", "Done."])
+        .await;
+    let prompt = talk.prompted(2).await;
+    assert_eq!(prompt.matches("Second, but shorter").count(), 1, "{prompt}");
+    assert!(!prompt.contains("Third"));
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 2);
+}
+
 const SIDE: &str = "side_codex_waits";
 
 impl Talk {

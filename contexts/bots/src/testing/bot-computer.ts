@@ -169,7 +169,7 @@ export function createBotComputer(
   function waits(id: string): readonly BotMessageWait[] {
     const now = back.get(id);
     if (!now?.ids.length) return [];
-    const messages = now.ids.map((each) => ({ id: each, canEdit: true }));
+    const messages = now.ids.map((each) => ({ id: each, canEdit: true, canCancel: true }));
     return [{ turnId: "turn-waits", reason: now.reason, asks: now.asks, since: clock, messages }];
   }
   const tellWaits = (id: string) =>
@@ -189,7 +189,11 @@ export function createBotComputer(
     waits(id).map(({ reason, messages, ...wait }) =>
       Object.assign({}, wait, reason, {
         reason: reason.kind,
-        messages: messages.map((message) => ({ itemId: message.id, canEdit: message.canEdit })),
+        messages: messages.map((message) => ({
+          itemId: message.id,
+          canEdit: message.canEdit,
+          canCancel: message.canCancel,
+        })),
       }),
     );
   /** Does what the computer does with messages that wait. */

@@ -579,6 +579,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 47,
+        name: "messages_during_turns",
+        sql: include_str!("messages_during_turns.sql"),
+    },
+    Migration {
+        version: 48,
         name: "turn_waits",
         sql: include_str!("turn_waits.sql"),
     },

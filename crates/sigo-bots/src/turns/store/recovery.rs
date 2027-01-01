@@ -139,6 +139,7 @@ impl TurnStore {
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
                 super::waits::take_back_unasked_tx(&tx, now_ms)?;
+                super::joining::keep_sent_in_cut_off_turns_tx(&tx, now_ms)?;
 
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(

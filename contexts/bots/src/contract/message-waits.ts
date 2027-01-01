@@ -28,6 +28,8 @@ export interface HeldMessage {
   readonly id: string;
   /** Nothing was done for it yet, so its words can still change. Canceling stops work that began. */
   readonly canEdit: boolean;
+  /** `false` when it came while its turn worked and the model has read it. */
+  readonly canCancel: boolean;
 }
 
 /** The messages that one turn will answer. A conversation has more than one only while one `asks`. */
@@ -66,7 +68,9 @@ export const botMessageWaitSchema: z.ZodType<BotMessageWait> = z.object({
   reason: waitReasonSchema,
   asks: z.boolean(),
   since: z.number().int(),
-  messages: z.array(z.object({ id: z.string().min(1).max(128), canEdit: z.boolean() })),
+  messages: z.array(
+    z.object({ id: z.string().min(1).max(128), canEdit: z.boolean(), canCancel: z.boolean() }),
+  ),
 });
 
 /** What the owner does with messages that wait. Words change in one message at a time. */

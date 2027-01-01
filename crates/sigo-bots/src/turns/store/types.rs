@@ -4,6 +4,7 @@
 
 use crate::attachments::{Attachment, MessageAttachments, SkippedAttachment};
 use crate::records::{BotConversationItem, BotSummary};
+use crate::turns::provider::BrainMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::StoreError;
@@ -45,6 +46,8 @@ pub struct TurnRecord {
     pub prompt_text: Option<String>,
     pub updated_at: i64,
     pub reply: TurnReply,
+    /// The turn that ran when its message came.
+    pub during_turn_id: Option<TurnId>,
 }
 
 /// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
@@ -285,6 +288,19 @@ pub struct TurnMessageRecord {
     pub skipped_attachments: Vec<SkippedAttachment>,
     pub tainted: bool,
     pub created_at: i64,
+}
+
+impl TurnMessageRecord {
+    pub(crate) fn for_model(self, outside: bool) -> BrainMessage {
+        BrainMessage {
+            tool_name: self.tool_name,
+            tool_call_id: self.tool_call_id,
+            attachments: self.attachments,
+            skipped_attachments: self.skipped_attachments,
+            outside,
+            ..BrainMessage::new(&self.role, self.content)
+        }
+    }
 }
 
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.

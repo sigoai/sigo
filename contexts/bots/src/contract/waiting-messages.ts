@@ -13,6 +13,8 @@ export interface WaitingMessage {
   readonly asks?: { readonly waited: number | undefined };
   /** The Bot worked on it before it had to wait, so it can only be canceled. */
   readonly begun?: true;
+  /** It came while the Bot worked on an earlier one and was read with it, so it is that one that can be canceled. */
+  readonly isRead?: true;
 }
 
 /**

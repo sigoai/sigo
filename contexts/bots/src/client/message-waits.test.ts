@@ -37,7 +37,7 @@ const proto = {
   resetsAt: 1_760_000_000_000,
   asks: false,
   since: 5,
-  messages: [{ itemId: "item_1", canEdit: true }],
+  messages: [{ itemId: "item_1", canEdit: true, canCancel: true }],
 };
 
 const waits = [
@@ -46,7 +46,7 @@ const waits = [
     reason: { kind: "limit", codingPlan: "codex", resetsAt: 1_760_000_000_000 },
     asks: false,
     since: 5,
-    messages: [{ id: "item_1", canEdit: true }],
+    messages: [{ id: "item_1", canEdit: true, canCancel: true }],
   },
 ] as const;
 

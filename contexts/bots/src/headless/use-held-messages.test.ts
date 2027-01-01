@@ -28,8 +28,8 @@ test("the messages that wait on the computer keep the order of the conversation 
           ...wait,
           asks: true,
           messages: [
-            { id: "item_2", canEdit: true },
-            { id: "item_1", canEdit: false },
+            { id: "item_2", canEdit: true, canCancel: true },
+            { id: "item_1", canEdit: false, canCancel: true },
           ],
         },
       ],
@@ -42,6 +42,21 @@ test("the messages that wait on the computer keep the order of the conversation 
     { id: "item_2", text: "Message 2", for: limit, asks: { waited: 4_000 } },
   ]);
   expect(heldMessages(undefined, [], 5_000)).toEqual([]);
+});
+
+test("a message that comes next can change only while no model has it", () => {
+  const next = (seq: number, more: object): BotConversationItem =>
+    Object.assign(said(seq), { waits: true, ...more });
+  const items = [
+    next(1, {}),
+    next(2, { joining: true }),
+    next(3, { source: { kind: "chat_account", app: "telegram", name: "Ada" } }),
+    next(4, { waits: undefined, steered: true }),
+  ];
+  const held = heldMessages({ items, activeTurn: null }, [], 5_000);
+  expect(held).toEqual([
+    { id: "item_1", text: "Message 1", for: { kind: "answer", newest: true } },
+  ]);
 });
 
 function place(ids: readonly string[], inTime = true) {

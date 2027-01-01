@@ -42,7 +42,7 @@ pub(super) use held;
 /// turn of a Routine hit is of another kind, and what the owner says about it is one of these.
 const OF_OWNER: &str = "bot_turns t JOIN bot_conversations c ON c.id = t.conversation_id \
      WHERE t.status = 'queued' AND t.kind = 'user' AND c.kind = 'owner' \
-       AND c.ended = 0";
+       AND c.ended = 0 AND t.joined IS NOT 'sent'";
 
 /// A message of the owner that is no longer wanted. It is no `user_message`, so nothing reads it as
 /// something that was said.
@@ -93,11 +93,12 @@ pub(in crate::turns) struct NextLook {
     pub at_programs: bool,
 }
 
-/// What a message waited for when it was canceled.
+/// What a message waited for when it was canceled: a model, or the end of another turn.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct CanceledWait {
-    reason: Value,
+    reason: Option<Value>,
+    during: Option<TurnId>,
     since: i64,
     wanted_at: i64,
 }
@@ -196,7 +197,8 @@ pub(super) fn waits_conn(
             "SELECT m.item_id, m.wanted_at,
                  json_extract(i.payload_json, '$.source.kind') IS 'trusted_device'
                  AND NOT EXISTS (SELECT 1 FROM bot_turn_messages later
-                     WHERE later.turn_id = m.turn_id AND later.seq > m.seq AND later.role <> 'user')
+                     WHERE later.turn_id = m.turn_id AND later.seq > m.seq AND later.role <> 'user'),
+                 m.is_read
              FROM bot_turn_messages m
              JOIN bot_conversation_items i ON i.conversation_id = m.conversation_id AND i.id = m.item_id
              WHERE m.turn_id = ?1 ORDER BY i.seq",
@@ -204,7 +206,8 @@ pub(super) fn waits_conn(
         let messages = stmt.query_map([turn_id.as_str()], |row| {
             let message = WaitingMessage {
                 id: row_id(row, 0)?,
-                can_edit: row.get(2)?,
+                can_edit: row.get::<_, bool>(2)? && !row.get::<_, bool>(3)?,
+                can_cancel: !row.get::<_, bool>(3)?,
             };
             Ok((message, row.get::<_, Option<i64>>(1)?))
         })?;
@@ -228,6 +231,8 @@ struct Waiting {
     message: TurnMessageId,
     turn: TurnId,
     taken: bool,
+    /// It came while the turn worked, and its model has it.
+    is_read: bool,
 }
 
 fn find_waiting(
@@ -239,16 +244,18 @@ fn find_waiting(
     Ok(conn
         .query_row(
             "SELECT m.id, m.turn_id, EXISTS (SELECT 1 FROM bot_turn_messages later
-                 WHERE later.turn_id = m.turn_id AND later.seq > m.seq AND later.role <> 'user')
+                 WHERE later.turn_id = m.turn_id AND later.seq > m.seq AND later.role <> 'user'),
+                 m.is_read
              FROM bot_turn_messages m JOIN bot_turns t ON t.id = m.turn_id
              WHERE m.item_id = ?1 AND t.conversation_id = ?2 AND t.bot_id = ?3
-               AND t.status = 'queued' AND t.kind = 'user'",
+               AND t.status = 'queued' AND t.kind = 'user' AND t.joined IS NOT 'sent'",
             [item.as_str(), conversation.as_str(), bot.as_str()],
             |row| {
                 Ok(Waiting {
                     message: row_id(row, 0)?,
                     turn: row_id(row, 1)?,
                     taken: row.get(2)?,
+                    is_read: row.get(3)?,
                 })
             },
         )
@@ -314,8 +321,9 @@ fn turn_to_join(
 ) -> Result<TurnId, StoreError> {
     let waiting = conn
         .query_row(
-            "SELECT t.id FROM bot_turns t JOIN bot_turn_waits w ON w.turn_id = t.id
-             WHERE t.conversation_id = ?1 AND t.status = 'queued' AND w.state IN ('blocked', 'asks')
+            "SELECT t.id FROM bot_turns t LEFT JOIN bot_turn_waits w ON w.turn_id = t.id
+             WHERE t.conversation_id = ?1 AND t.status = 'queued' AND t.joined IS NOT 'sent'
+               AND (w.state IN ('blocked', 'asks') OR t.during_turn_id IS NOT NULL)
              ORDER BY t.rowid LIMIT 1",
             [item.conversation_id.as_str()],
             |row| row_id(row, 0),
@@ -337,8 +345,10 @@ fn turn_to_join(
     let turn = super::new_turn_id()?;
     conn.execute(
         "INSERT INTO bot_turns (id, bot_id, conversation_id, operation_id, kind, status, tainted,
-             taint_source, started_at, steering_count, prompt_text, updated_at, reply)
-         VALUES (?1, ?2, ?3, ?4, 'user', 'queued', ?5, ?6, ?7, 0, ?8, ?7, ?9)",
+             taint_source, started_at, steering_count, prompt_text, updated_at, reply, during_turn_id)
+         VALUES (?1, ?2, ?3, ?4, 'user', 'queued', ?5, ?6, ?7, 0, ?8, ?7, ?9, COALESCE(
+             (SELECT id FROM bot_turns WHERE conversation_id = ?3
+                AND status IN ('running', 'compacting') ORDER BY rowid LIMIT 1), ?10))",
         params![
             turn.as_str(),
             item.bot_id.as_str(),
@@ -349,12 +359,14 @@ fn turn_to_join(
             now,
             prompt.content,
             TurnReply::Always,
+            wait.and_then(|wait| wait.during.as_ref())
+                .map(TurnId::as_str),
         ],
     )?;
-    if let Some(wait) = wait {
+    if let Some((wait, reason)) = wait.and_then(|wait| Some((wait, wait.reason.as_ref()?))) {
         conn.execute(
             "INSERT INTO bot_turn_waits (turn_id, state, reason, since) VALUES (?1, 'blocked', ?2, ?3)",
-            params![turn.as_str(), wait.reason.to_string(), wait.since],
+            params![turn.as_str(), reason.to_string(), wait.since],
         )?;
     }
     Ok(turn)
@@ -367,16 +379,27 @@ fn wait_of(
 ) -> Result<Option<CanceledWait>, StoreError> {
     let row = conn
         .query_row(
-            "SELECT w.reason, w.since, COALESCE(m.wanted_at, w.since)
-             FROM bot_turn_waits w JOIN bot_turn_messages m ON m.turn_id = w.turn_id
-             WHERE w.turn_id = ?1 AND m.id = ?2",
+            "SELECT w.reason, COALESCE(w.since, m.created_at),
+                 COALESCE(m.wanted_at, w.since, m.created_at), t.during_turn_id
+             FROM bot_turn_messages m JOIN bot_turns t ON t.id = m.turn_id
+             LEFT JOIN bot_turn_waits w ON w.turn_id = t.id
+             WHERE t.id = ?1 AND m.id = ?2",
             [turn.as_str(), message.as_str()],
-            |row| Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    sigo_store::row_optional_id(row, 3)?,
+                ))
+            },
         )
         .optional()?;
-    row.map(|(reason, since, wanted_at)| {
+    row.map(|(reason, since, wanted_at, during)| {
+        let reason = reason.map(|reason| serde_json::from_str(&reason));
         Ok(CanceledWait {
-            reason: serde_json::from_str(&reason).map_err(std::io::Error::other)?,
+            reason: reason.transpose().map_err(std::io::Error::other)?,
+            during,
             since,
             wanted_at,
         })
@@ -619,7 +642,8 @@ fn change_one_tx(
         change,
         WaitingChange::StartEdit { .. } | WaitingChange::Edit { .. }
     );
-    if edits && waiting.taken {
+    let is_cancel = matches!(change, WaitingChange::Cancel);
+    if edits && (waiting.taken || waiting.is_read) || is_cancel && waiting.is_read {
         return Ok(None);
     }
     match change {
@@ -665,6 +689,16 @@ fn change_one_tx(
     Ok(Some((Vec::new(), Vec::new())))
 }
 
+/// The messages that `turn` did some work for.
+fn worked_on(conn: &Connection, turn: &TurnId) -> Result<Vec<ConversationItemId>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT item_id FROM bot_turn_messages WHERE turn_id = ?1 AND item_id IS NOT NULL AND seq < (
+             SELECT MAX(seq) FROM bot_turn_messages WHERE turn_id = ?1 AND role <> 'user')",
+    )?;
+    let items = stmt.query_map([turn.as_str()], |row| row_id(row, 0))?;
+    Ok(items.collect::<rusqlite::Result<_>>()?)
+}
+
 impl TurnStore {
     pub(crate) async fn message_waits(
         &self,
@@ -693,11 +727,14 @@ impl TurnStore {
                          SELECT id FROM bot_turns WHERE bot_id = ?1 AND finished_at IS NOT NULL)",
                     [bot.as_str()],
                 )?;
-                tx.execute(
-                    "UPDATE bot_turn_messages SET editing_until = NULL
-                     WHERE bot_id = ?1 AND editing_until <= ?2",
-                    params![bot.as_str(), now],
-                )?;
+                let mut changed: Vec<ConversationId> = {
+                    let mut stmt = tx.prepare(
+                        "UPDATE bot_turn_messages SET editing_until = NULL
+                         WHERE bot_id = ?1 AND editing_until <= ?2 RETURNING conversation_id",
+                    )?;
+                    let ended = stmt.query_map(params![bot.as_str(), now], |row| row_id(row, 0))?;
+                    ended.collect::<rusqlite::Result<_>>()?
+                };
                 let active: Option<bool> = tx
                     .query_row(
                         "SELECT status = 'active' FROM bot_bots WHERE id = ?1",
@@ -739,7 +776,6 @@ impl TurnStore {
                     })?;
                     rows.collect::<rusqlite::Result<_>>()?
                 };
-                let mut changed = Vec::new();
                 for Unstarted {
                     turn,
                     conversation,
@@ -806,7 +842,14 @@ impl TurnStore {
                     return Ok(None);
                 }
                 super::tools::give_up_calls_tx(&tx, &record, now)?;
-                let mut items = Vec::new();
+                // The time that a model worked on it is not time that it waited.
+                tx.execute(
+                    "UPDATE bot_turn_messages SET wanted_at = MIN(?2, wanted_at + MAX(0, ?2 - ?3))
+                     WHERE turn_id = ?1 AND wanted_at IS NOT NULL",
+                    params![turn.as_str(), now, record.started_at],
+                )?;
+                // One wait holds all that is said in the conversation, and it ends once.
+                let mut items = super::joining::take_along_waiting_tx(&tx, &turn, true, now)?;
                 let text = shown_text.trim();
                 if !text.is_empty() {
                     let payload = serde_json::json!({
@@ -849,12 +892,9 @@ impl TurnStore {
                     "UPDATE bot_turns SET status = 'queued', updated_at = ?2 WHERE id = ?1",
                     params![turn.as_str(), now],
                 )?;
-                // The time that a model worked on it is not time that it waited.
-                tx.execute(
-                    "UPDATE bot_turn_messages SET wanted_at = MIN(?2, wanted_at + MAX(0, ?2 - ?3))
-                     WHERE turn_id = ?1 AND wanted_at IS NOT NULL",
-                    params![turn.as_str(), now, record.started_at],
-                )?;
+                items.extend(super::joining::take_along_waiting_tx(
+                    &tx, &turn, false, now,
+                )?);
                 wait_tx(&tx, &turn, &reason, now)?;
                 let summary = query_bot_by_id(&tx, bot)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
@@ -879,7 +919,19 @@ impl TurnStore {
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
                 let (mut changed, mut cards) = (Vec::new(), Vec::new());
+                let is_cancel = matches!(change, WaitingChange::Cancel);
+                let mut ended = std::collections::HashSet::new();
                 for item in &items {
+                    // Canceling begun work ends its turn, and with it every message that it worked on.
+                    if is_cancel
+                        && let Some(waiting) = find_waiting(&tx, &bot, &conversation, item)?
+                    {
+                        if waiting.taken && !waiting.is_read {
+                            ended.extend(worked_on(&tx, &waiting.turn)?);
+                        }
+                    } else if ended.contains(item) {
+                        continue;
+                    }
                     match change_one_tx(&tx, &bot, &conversation, item, &change, now)? {
                         Some((items, over)) => {
                             changed.extend(items);
@@ -921,26 +973,6 @@ impl TurnStore {
                         item.bot_id == bot
                             && matches!(item.kind.as_str(), "user_message" | CANCELED_MESSAGE)
                     }))
-            })
-            .await
-    }
-
-    /// The first message that `turn` answers.
-    pub(in crate::turns) async fn message_of_turn(
-        &self,
-        turn: &TurnId,
-    ) -> Result<Option<ConversationItemId>, StoreError> {
-        let turn = turn.clone();
-        self.sqlite
-            .read_async(move |conn| {
-                Ok(conn
-                    .query_row(
-                        "SELECT item_id FROM bot_turn_messages
-                         WHERE turn_id = ?1 AND item_id IS NOT NULL ORDER BY seq LIMIT 1",
-                        [turn.as_str()],
-                        |row| row_id(row, 0),
-                    )
-                    .optional()?)
             })
             .await
     }

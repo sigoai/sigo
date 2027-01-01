@@ -20,7 +20,9 @@
 //!     order: the turns of the owner first, then the others, each as they arrived. The oracle is
 //!     the machine of one conversation and knows no slots, so the random traces have no line;
 //!     the waiting boundaries check this on a fixed one;
-//! 12. a turn that waits for a model is given to one at most once for each wait, whatever crashes and
+//! 12. a message that came while a turn ran is in the conversation once, and a turn that was cut off
+//!     after it was sent to the program keeps it. The joining boundaries check this.
+//! 13. a turn that waits for a model is given to one at most once for each wait, whatever crashes and
 //!     however many times its end is told (`model_waits.rs`).
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
@@ -2313,6 +2315,8 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
     }
 }
 
+#[path = "sim_turn_crash/joining.rs"]
+mod joining;
 #[path = "sim_turn_crash/routine.rs"]
 mod routine;
 /// Runs `future` for `polls` polls and drops it there, as a crash cuts it off.

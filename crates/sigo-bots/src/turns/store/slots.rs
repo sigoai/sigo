@@ -212,8 +212,17 @@ impl TurnStore {
             }
             let mut turns = Vec::new();
             for id in ids {
-                tx.execute("UPDATE bot_turns SET status = 'running', started_at = ?1, updated_at = ?1 WHERE id = ?2", params![now, id.as_str()])?;
-                turns.extend(query_turn_by_id(&tx, &id)?);
+                tx.execute("UPDATE bot_turns SET status = 'running', joined = NULL, started_at = ?1, updated_at = ?1 WHERE id = ?2", params![now, id.as_str()])?;
+                let turn = query_turn_by_id(&tx, &id)?;
+                // What the owner said after them was answered before them.
+                let waited: bool = tx.query_row(
+                    "SELECT during_turn_id IS NOT NULL
+                         OR EXISTS (SELECT 1 FROM bot_turn_waits WHERE turn_id = id)
+                     FROM bot_turns WHERE id = ?1", [id.as_str()], |row| row.get(0))?;
+                if waited {
+                    super::joining::place_last_tx(&tx, &id)?;
+                }
+                turns.extend(turn);
             }
             tx.commit()?;
             Ok(turns)

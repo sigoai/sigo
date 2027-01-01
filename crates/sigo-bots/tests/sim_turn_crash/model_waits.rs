@@ -1,4 +1,4 @@
-//! Invariant 12: turns that wait for a model (SIGO-1582).
+//! Invariant 13: turns that wait for a model (SIGO-1582).
 
 use super::*;
 use sigo_bots::WaitReason;

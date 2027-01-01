@@ -66,6 +66,8 @@ impl TurnEngine {
                 Ok(changed) => {
                     for conversation in changed {
                         self.emit_waits(bot_id, &conversation).await;
+                        // A turn that runs there may take them in now.
+                        self.message_waits(&conversation);
                     }
                 }
                 Err(error) => {
@@ -79,8 +81,13 @@ impl TurnEngine {
                     let mut started = Vec::new();
                     for turn in turns {
                         started.push(turn.conversation_id.clone());
+                        let items = store.messages_of(&turn.id).await.unwrap_or_else(|error| {
+                            tracing::warn!(%error, "Messages that started could not be read");
+                            Vec::new()
+                        });
+                        self.core.emit_changed_items(&items).await;
                         // Its error card offers to try the message again.
-                        let item = store.message_of_turn(&turn.id).await.ok().flatten();
+                        let item = items.first().map(|item| item.id.clone());
                         self.spawn_turn(turn, item).await;
                     }
                     self.tell_who_waits(bot_id, started).await;
@@ -247,6 +254,7 @@ impl TurnEngine {
         self.emit_conversation_updated(bot_id, conversation).await;
         // A wait can have ended meanwhile, and only the words or the answer of the owner were missing.
         self.start_waiting(bot_id).await;
+        self.message_waits(conversation);
         self.look.notify_one();
         Ok(ChangedMessages {
             applied: true,

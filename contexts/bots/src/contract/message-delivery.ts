@@ -5,7 +5,11 @@ import { z } from "zod";
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { messagesWithoutRoom } from "./conversation-cards.ts";
 import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
-import type { BotConversationItem, OwnerMessageItem } from "./conversation-schemas.ts";
+import type {
+  ActiveBotTurn,
+  BotConversationItem,
+  OwnerMessageItem,
+} from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 import {
@@ -89,6 +93,8 @@ export type MessageWait =
   | { readonly kind: "cloud_time" }
   /** The conversation is full. */
   | { readonly kind: "room" }
+  /** The answer that is being written. Only the newest of several says so. */
+  | { readonly kind: "answer"; readonly newest: boolean }
   /** The computer has it, and no model can answer it now. */
   | WaitReason;
 
@@ -124,6 +130,8 @@ export type BotMessageDelivery =
   | { readonly state: "canceled" }
   /** The computer has it. */
   | { readonly state: "delivered" }
+  /** The model took it into the work it is at, and has written nothing since. */
+  | { readonly state: "seen" }
   | { readonly state: "answered" }
   | { readonly state: "failed"; readonly failure: MessageFailure };
 
@@ -162,6 +170,24 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
+/** What the turn that runs says about the messages that came during it. */
+export interface TurnProgress {
+  /** Its answer is being written. What comes now is answered after it. */
+  readonly writes: boolean;
+  /** The messages that the model took in since it wrote last. */
+  readonly seen: readonly string[];
+}
+
+const NONE: readonly string[] = [];
+
+export function turnProgress(turn: ActiveBotTurn | null | undefined): TurnProgress {
+  const parts = turn?.parts ?? [];
+  return {
+    writes: parts.some((part) => part.kind === "text" && part.text !== ""),
+    seen: parts.find((part) => part.kind === "seen")?.messageIds ?? NONE,
+  };
+}
+
 /** What became of a message that the computer has. `items` are those of its conversation. */
 export function messageDelivery(
   message: OwnerMessageItem,
@@ -169,17 +195,30 @@ export function messageDelivery(
   cards: Iterable<BotDecisionCardView>,
   /** What is known of it among the `WaitingMessages`. */
   waiting?: WaitingMessage,
+  { writes, seen }: TurnProgress = turnProgress(undefined),
 ): BotMessageDelivery {
   if (message.kind === "canceled_message") return { state: "canceled" };
-  const known = [...cards];
-  if (waiting?.for)
+  const reason = waiting?.for?.kind === "answer" ? undefined : waiting?.for;
+  if (reason)
     return {
       state: "waiting",
-      for: waiting.for,
+      for: reason,
       kept: "computer",
-      changeable: true,
-      begun: waiting.begun,
+      changeable: !waiting?.isRead,
+      begun: waiting?.begun,
     };
+  if (message.waits === true && writes) {
+    const next = items.filter((item) => item.kind === "user_message" && item.waits === true);
+    return {
+      state: "waiting",
+      for: { kind: "answer", newest: next.at(-1)?.id === message.id },
+      kept: "computer",
+      changeable: waiting !== undefined,
+    };
+  }
+  // Under the newest one only, like the line of those that wait.
+  if (seen.at(-1) === message.id) return { state: "seen" };
+  const known = [...cards];
   if (messagesWithoutRoom(items, known).includes(message.id))
     return { state: "waiting", for: { kind: "room" }, kept: "computer", changeable: false };
   for (const card of known)
@@ -254,6 +293,8 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
       return "you to resume the Bot";
     case "room":
       return "room in this conversation";
+    case "answer":
+      return "the answer before it";
     case "computer":
     case "connection":
     case "cloud_time":
@@ -366,6 +407,8 @@ function waitWords(
       return `Waits for ${keptFor(wait, computerName)}.${keptWords(kept, place)}`;
     case "room":
       return WAITS_FOR_ROOM_LINE;
+    case "answer":
+      return `${botName} answers this next`;
     default:
       return waitReasonWords(wait, botName, Date.now());
   }
@@ -401,7 +444,10 @@ export function messageLook(
   switch (delivery.state) {
     case "delivered":
     case "answered":
-      return { filled: true };
+      // While it is changed it does not go into the work of the Bot.
+      return shows === "editing" ? { filled: false, editing: true } : { filled: true };
+    case "seen":
+      return { filled: true, line: { text: "Seen", actions: [] } };
     case "canceled":
       return { filled: false, canceled: true, line: { text: "Canceled", actions: ["undo"] } };
     case "waiting": {
@@ -413,7 +459,8 @@ export function messageLook(
       const can = delivery.changeable && (online || kept !== "computer");
       const change = can ? (begun ? (["cancel"] as const) : CHANGE) : [];
       // What the Bot worked on is with it, and only goes on later.
-      if (shows === "beside") return { filled: begun, change };
+      if (shows === "beside" || (wait.kind === "answer" && !wait.newest))
+        return { filled: begun, change };
       // Another model answers at once. What else a message waits for has a card with the ways on.
       const actions = wait.kind === "limit" ? (["use_another_model", ...change] as const) : change;
       const line = {
@@ -446,33 +493,4 @@ export function messageLook(
       };
     }
   }
-}
-
-export interface OutgoingRow {
-  readonly kind: "outgoing";
-  /** The key of the message before and after it arrived, so that its bubble stays. */
-  readonly id: string;
-  readonly message: OutgoingMessage;
-}
-
-/** The same for what this device wrote and for what the computer has of it. */
-export function messageKey(item: BotConversationItem): string {
-  const said = item.kind === "user_message" || item.kind === "canceled_message";
-  return (said ? item.operationId : undefined) ?? item.id;
-}
-
-/** Puts each message where it was written: above everything that came later. */
-export function withOutgoing<Row extends object>(
-  rows: readonly Row[],
-  outgoing: readonly OutgoingMessage[],
-): readonly (Row | OutgoingRow)[] {
-  const placed: (Row | OutgoingRow)[] = [...rows];
-  for (const message of outgoing) {
-    const row: OutgoingRow = { kind: "outgoing", id: message.operationId, message };
-    const later = placed.findIndex(
-      (each) => "seq" in each && typeof each.seq === "number" && each.seq > message.afterSeq,
-    );
-    placed.splice(later < 0 ? placed.length : later, 0, row);
-  }
-  return placed;
 }

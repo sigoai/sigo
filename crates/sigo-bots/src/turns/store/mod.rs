@@ -6,6 +6,7 @@ mod cards;
 mod cli_cursors;
 mod connections;
 mod helpers;
+mod joining;
 mod machine;
 mod outside;
 mod reading;
@@ -135,3 +136,5 @@ mod side_tests;
 mod slots_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod waits_tests;

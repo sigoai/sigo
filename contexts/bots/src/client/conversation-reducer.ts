@@ -102,40 +102,57 @@ export function withoutBotConversation(
   };
 }
 
-/** Adds items to their own conversation. One that is there already gives way only to a later copy. */
+/** Puts an item in its place. One that is there already under its ID is replaced, and can move. */
+function putItem(
+  items: readonly BotConversationItem[],
+  next: BotConversationItem,
+): readonly BotConversationItem[] {
+  return [...items.filter(({ id, seq }) => id !== next.id && seq !== next.seq), next].sort(
+    (a, b) => a.seq - b.seq,
+  );
+}
+
+const waits = (item: BotConversationItem): boolean =>
+  item.kind === "user_message" && item.waits === true;
+const joins = (item: BotConversationItem): boolean =>
+  item.kind === "user_message" && item.joining === true;
+
+/**
+ * Adds items that were read to their own conversation. An item that the conversation already has gives way only to a
+ * later copy: one that its owner changed, one that the turn that runs was given, or a message that no longer waits,
+ * whose turn and place are other ones now.
+ */
 export function addBotConversationItems(
   state: BotConversationsState,
   conversationId: string,
   items: readonly BotConversationItem[],
 ): BotConversationsState {
   const current = botConversationContent(state, conversationId);
-  const added = items.filter(
-    (item) =>
-      item.conversationId === conversationId &&
-      !current.items.some(
-        (existing) =>
-          (existing.seq === item.seq || existing.id === item.id) && !isNewerItem(item, existing),
-      ),
-  );
-  if (!added.length) return state;
-  return withContent(state, conversationId, {
-    ...current,
-    items: [
-      ...current.items.filter(({ id }) => !added.some((item) => item.id === id)),
-      ...added,
-    ].sort((a, b) => a.seq - b.seq),
-  });
+  let next = current.items;
+  for (const item of items) {
+    if (item.conversationId !== conversationId) continue;
+    const existing = next.find(({ id, seq }) => id === item.id || seq === item.seq);
+    const isLater =
+      !existing ||
+      isNewerItem(item, existing) ||
+      (waits(existing) && !waits(item) && !isNewerItem(existing, item)) ||
+      (joins(item) && !joins(existing) && waits(existing));
+    if (isLater) next = putItem(next, item);
+  }
+  return next === current.items
+    ? state
+    : withContent(state, conversationId, { ...current, items: next });
 }
 
 /** Says what waits in one conversation now. */
 export function withMessageWaits(
   state: BotConversationsState,
   conversationId: string,
-  waits: readonly BotMessageWait[],
+  messageWaits: readonly BotMessageWait[],
 ): BotConversationsState {
   return withContent(state, conversationId, {
     ...botConversationContent(state, conversationId),
-    waits,
+    waits: messageWaits,
   });
 }
 
@@ -229,21 +246,11 @@ export function applyBotConversationEvent(
     case "conversation_item": {
       if (event.botId !== botId) return state;
       const current = botConversationContent(state, event.conversationId);
-      const existingIndex = current.items.findIndex(
-        (existing) => existing.seq === event.item.seq || existing.id === event.item.id,
-      );
-      if (existingIndex >= 0) {
-        if (JSON.stringify(current.items[existingIndex]) === JSON.stringify(event.item)) {
-          return state;
-        }
-        return withContent(state, event.conversationId, {
-          ...current,
-          items: current.items.map((item, idx) => (idx === existingIndex ? event.item : item)),
-        });
-      }
+      const existing = current.items.find(({ id }) => id === event.item.id);
+      if (existing && JSON.stringify(existing) === JSON.stringify(event.item)) return state;
       return withContent(state, event.conversationId, {
         ...current,
-        items: [...current.items, event.item].sort((a, b) => a.seq - b.seq),
+        items: putItem(current.items, event.item),
       });
     }
     case "conversation_updated": {
@@ -295,9 +302,11 @@ export function applyBotConversationEvent(
           (event.kind === "part_reset" || event.offset === part.text.length)
         ) {
           const text = event.kind === "part_reset" ? "" : part.text + event.delta;
+          // `Seen` goes with the next word.
+          const parts = turn.parts.filter(({ kind }) => kind !== "seen");
           return withContent(state, event.conversationId, {
             ...current,
-            activeTurn: { ...turn, parts: upsertById(turn.parts, { ...part, text }) },
+            activeTurn: { ...turn, parts: upsertById(parts, { ...part, text }) },
           });
         }
       }

@@ -122,6 +122,7 @@ impl From<domain::MessageWait> for wire::BotMessageWait {
                 .map(|message| wire::WaitingBotMessage {
                     item_id: message.id.into_inner(),
                     can_edit: message.can_edit,
+                    can_cancel: message.can_cancel,
                 })
                 .collect(),
             ..Self::default()
@@ -205,6 +206,8 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+            waits: value.waits,
+            joining: value.joining,
         }
     }
 }

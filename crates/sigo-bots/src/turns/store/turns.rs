@@ -38,7 +38,7 @@ pub(crate) struct UnansweredMessage {
     pub now_ms: i64,
 }
 
-fn message_id(
+pub(super) fn message_id(
     conversation: &ConversationId,
     op: &OperationId,
 ) -> Result<ConversationItemId, StoreError> {
@@ -331,7 +331,7 @@ impl TurnStore {
                 conn.query_row(
                     "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                         started_at, finished_at, steering_count, parked_card_id,
-                        parked_call_id, prompt_text, updated_at, conversation_id, reply
+                        parked_call_id, prompt_text, updated_at, conversation_id, reply, during_turn_id
                  FROM bot_turns
                  WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND scope = 'main') AND status IN ('running', 'compacting', 'parked_decision')
                  ORDER BY started_at DESC
@@ -526,18 +526,32 @@ impl TurnStore {
                 let reset = if outside {
                     super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
                 } else { None };
-                // A turn that asks the owner about old messages takes no new one, which would wait with them.
-                let active: Option<(TurnId, bool)> = tx.query_row(
-                    concat!("SELECT t.id, t.status = 'queued' AND ", held!("t"), " FROM bot_turns t
-                     WHERE t.conversation_id = ?1 AND t.status IN ('running', 'compacting', 'queued')
-                       AND NOT EXISTS (SELECT 1 FROM bot_turn_waits a
-                           WHERE a.turn_id = t.id AND a.state = 'asks' AND t.status = 'queued')
-                     ORDER BY t.status = 'queued', t.rowid LIMIT 1"),
-                    [conversation.as_str()], |row| Ok((row_id(row, 0)?, row.get(1)?)),
+                let running: Option<TurnId> = tx.query_row(
+                    "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting')
+                     ORDER BY rowid LIMIT 1",
+                    [conversation.as_str()], |row| row_id(row, 0),
                 ).optional()?;
+                // Other people read nothing before the answer is complete, and get one for all that they
+                // said. What the owner says while a turn runs waits for the moment when it can go in. A turn
+                // that asks the owner about old messages takes no new one, which would wait with them.
+                let active: Option<(TurnId, bool)> = if let Some(running) = running.as_ref().filter(|_| outside) {
+                    Some((running.clone(), false))
+                } else {
+                    tx.query_row(
+                        concat!("SELECT t.id, ", held!("t"), " FROM bot_turns t
+                         WHERE t.conversation_id = ?1 AND t.status = 'queued'
+                           AND (?2 IS NULL OR (t.during_turn_id IS NOT NULL AND t.joined IS NULL))
+                           AND NOT EXISTS (SELECT 1 FROM bot_turn_waits a
+                               WHERE a.turn_id = t.id AND a.state = 'asks')
+                         ORDER BY t.rowid LIMIT 1"),
+                        params![conversation.as_str(), running.as_ref().map(TurnId::as_str)],
+                        |row| Ok((row_id(row, 0)?, row.get(1)?)),
+                    ).optional()?
+                };
                 let joined = active.is_some();
                 let joins_wait = active.as_ref().is_some_and(|(_, held)| *held);
                 let steered = joined && !joins_wait;
+                let during = running.filter(|_| !joined);
                 let turn_id = active.map_or(input.turn_id, |(id, _)| id);
                 if let Some(main) = &input.staged_in && !outside {
                     take_along_tx(&tx, main, &conversation, &input.attachments.ids)?;
@@ -568,7 +582,7 @@ impl TurnStore {
                 } else {
                     // A Routine hit is refused while any turn waits, and asks again.
                     let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
-                    let queued = blocked.is_some() || match SlotGroup::of(kind) {
+                    let queued = blocked.is_some() || during.is_some() || match SlotGroup::of(kind) {
                         Some(group) => must_wait(&tx, &input.bot_id, group, by)?,
                         None => false,
                     };
@@ -582,8 +596,8 @@ impl TurnStore {
                     "INSERT INTO bot_turns (
                     id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
                     started_at, finished_at, steering_count, parked_card_id, parked_call_id,
-                    prompt_text, updated_at, reply
-                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10)",
+                    prompt_text, updated_at, reply, during_turn_id
+                 ) VALUES (?1, ?2, ?8, ?3, ?11, ?9, ?4, ?5, ?6, NULL, 0, NULL, NULL, ?7, ?6, ?10, ?12)",
                     params![
                         turn_id.as_str(),
                         input.bot_id.as_str(),
@@ -596,6 +610,7 @@ impl TurnStore {
                         if queued { "queued" } else { "running" },
                         input.reply,
                         if routine.is_some() { "routine" } else { "user" },
+                        during.as_ref().map(TurnId::as_str),
                     ],
                 )?;
                     if let Some(reason) = &blocked {

@@ -201,6 +201,8 @@ pub struct WaitingMessage {
     pub id: ConversationItemId,
     /// Nothing was done for it yet, so its words can still change.
     pub can_edit: bool,
+    /// `false` for one that came while the turn worked and that its model has read.
+    pub can_cancel: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -239,5 +241,9 @@ pub struct BotConversationItem {
     pub attachments: Vec<Attachment>,
     pub skipped_attachments: Vec<SkippedAttachment>,
     pub created_at: i64,
+    /// A message whose turn has not started.
+    pub waits: bool,
+    /// It was sent to the model of the turn that runs, so its words are fixed.
+    pub joining: bool,
     pub payload_json: String,
 }

@@ -14,3 +14,5 @@ CREATE TABLE bot_turn_waits (
 ALTER TABLE bot_turn_messages ADD COLUMN item_id TEXT;
 ALTER TABLE bot_turn_messages ADD COLUMN wanted_at INTEGER;
 ALTER TABLE bot_turn_messages ADD COLUMN editing_until INTEGER;
+-- A turn that ran has given these words to its model after its first ones, so they cannot be taken back.
+ALTER TABLE bot_turn_messages ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0;
