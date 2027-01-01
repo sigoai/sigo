@@ -6,7 +6,9 @@ import {
   cardsOfConversation,
   conversationOfCard,
   conversationOfTask,
+  messagesWithoutRoom,
 } from "./conversation-cards.ts";
+import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 
 const places = {
   bot: { ownerConversationId: "main" },
