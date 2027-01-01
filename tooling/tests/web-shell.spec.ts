@@ -123,7 +123,7 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   const wasm = wasmRequests(page);
   await signIn(page);
   await expect(homeHeading(page)).toBeVisible();
-  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
+  await expect(sidebarOf(page).getByText("Agents", { exact: true })).toBeVisible();
   await page.evaluate(() => Reflect.set(window, "__samePage", true));
 
   expect(wasm, "the first-use page does not load the terminal engine").toEqual([]);
@@ -138,7 +138,7 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
   expect(wasm.length).toBeGreaterThan(0);
 
-  await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
+  await sidebarOf(page).getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(page).toHaveURL(/workspaces=/);
   await expect(spaceRow(page, "beta")).not.toHaveAttribute("aria-current", "page");
 
@@ -162,8 +162,10 @@ test("a computer that asks first gets a request only when it is opened, and its 
   );
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   // A computer that answered can be given a Bot from any page.
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.locator('[data-slot="bots-add-button"]')).toBeVisible();
+  await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible();
+  await expect(page.locator('[data-slot="bots-empty-new"]')).toBeVisible({ timeout: 20_000 });
+  await sidebarOf(page).getByRole("link", { name: "Tasks" }).click();
+  await expect(page.locator('[data-slot="bots-empty-new"]')).toBeVisible();
   expect(pendingRequests()).toEqual([]);
 
   await computerRow(page, other).click();
@@ -189,7 +191,7 @@ test("a request that expires is asked again only while its computer is in front"
   await expect.poll(asked, { timeout: 20_000 }).toHaveLength(1);
   const first = asked();
 
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await page.goto(site.entry);
   await expect(homeHeading(page)).toBeVisible();
   expireRequests();
   // Longer than the polling interval and the reconnect after it.
@@ -233,9 +235,8 @@ test("a Cloud computer with a key is left asleep until opened", async ({ page })
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible();
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(homeHeading(page)).toBeVisible();
-  await expect(branch(page, home).getByRole("button", { name: /^Spaces on / })).toBeVisible();
+  await sidebarOf(page).getByRole("link", { name: "Tasks" }).click();
+  await expect(branch(page, home).getByRole("button", { name: /^Spaces on / })).toBeVisible({ timeout: 20_000 });
   // The display copy is written after the computer first answers.
   await page.waitForTimeout(2_000);
 

@@ -1,13 +1,10 @@
-import type {
-  InboxEntry,
-  InboxHelper,
-  InboxRow,
-  TerminalReference,
-} from "@sigo/terminals/contract";
+import { formatRelativeTime, helperFoldLabel, type AgentTail } from "@sigo/commands/agent-groups";
+import type { InboxEntry, InboxHelper, TerminalReference } from "@sigo/terminals/contract";
 import { Link } from "@tanstack/react-router";
-import { BellOff, ChevronDown, ChevronRight } from "lucide-react";
+import { BellOff, ChevronDown, ChevronRight, Clock } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { FoldTail } from "../../ui/fold-tail.tsx";
 import {
   AgentMark,
   cn,
@@ -15,19 +12,16 @@ import {
   SplitSidebarNestGuide,
   StatusDot,
   statusLabel,
-  statusTone,
   UnreadTitle,
 } from "../../ui/index.ts";
 import { terminalRouteLink } from "../environment/computer-links.ts";
 import { LoanMark } from "../lending/loan-mark.tsx";
+import type { SidebarAgent } from "../shell/sidebar/agents.ts";
 import { useAccountInbox } from "./account-inbox.ts";
 import { EntryContextMenu, EntryMenuButton, type MarkEntry } from "./inbox-entry-menu.tsx";
-import { entryFolder, type AccountInboxView, type InboxListGroup } from "./inbox-view.ts";
+import { entryFolder, type AccountInboxView } from "./inbox-view.ts";
 
-// Agent rows of the sidebar (DeskShell board, `agentSort=need`): 26px group heads in the color of
-// their state, 30px rows, 26px rows for helpers. A row only opens its terminal; answers are given on
-// the first page.
-
+// Agent rows of the sidebar (DeskShell board). A helper stays below its agent until folded.
 const META = "text-label text-fg-subtle";
 const HIDDEN_BY_MENU =
   "transition-opacity group-focus-within:opacity-0 group-hover:opacity-0 group-has-[[data-state=open]]:opacity-0";
@@ -36,35 +30,19 @@ export function rowKey({ environmentId, coreId, terminalId }: TerminalReference)
   return `${environmentId}:${coreId}:${terminalId}`;
 }
 
-export function inboxGroupLabel(group: InboxListGroup): string {
-  if (group === "pinned") return "Pinned";
-  return group === "snoozed" ? "Snoozed" : statusLabel(group);
-}
-
-function groupTone(group: InboxListGroup): string {
-  return group === "pinned" || group === "snoozed" || group === "idle"
-    ? "text-fg-muted"
-    : statusTone(group);
-}
-
-function elapsed(since: number | null, now: number) {
-  if (since === null) return "";
-  const minutes = Math.floor(Math.max(0, now - since) / 60_000);
-  if (minutes < 1) return "now";
-  if (minutes < 60) return `${minutes}m`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)}h`;
-  return `${Math.floor(minutes / (24 * 60))}d`;
-}
-
 export function InboxGroup({
+  label,
   group,
   count,
+  tail,
   open,
   onToggle,
   children,
 }: {
-  group: InboxListGroup;
+  label: string;
+  group: string;
   count: number;
+  tail: AgentTail | null;
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
@@ -72,7 +50,7 @@ export function InboxGroup({
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <section
-      aria-label={inboxGroupLabel(group)}
+      aria-label={label}
       data-slot="inbox-group"
       data-group={group}
       className="flex flex-col gap-px"
@@ -81,48 +59,47 @@ export function InboxGroup({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className={cn(
-          "flex h-6.5 w-full cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2.25 text-label font-medium outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-          groupTone(group),
-        )}
+        className="flex h-6.5 w-full cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2.25 text-label text-fg-subtle outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        <span>{inboxGroupLabel(group)}</span>
-        <span className="flex-1 text-left font-normal text-fg-subtle">{count}</span>
-        <Chevron aria-hidden="true" className="size-3 flex-none text-fg-subtle" />
+        <span className="min-w-0 truncate">{label}</span>
+        <span className="flex-1 text-left tabular-nums">{count}</span>
+        {!open && tail && <FoldTail tail={tail} />}
+        <Chevron aria-hidden="true" className="size-3 flex-none" />
       </button>
       {open && children}
     </section>
   );
 }
 
-/** One agent and its helpers. */
 export function AgentRows({
-  row: { entry, helpers },
-  computer,
+  rows,
   current,
+  withPlace,
+  onToggle,
 }: {
-  row: InboxRow;
-  computer: string | undefined;
-  /** Terminal of the page in front. */
+  rows: readonly (SidebarAgent & { expanded: boolean | null })[];
   current: string | undefined;
+  withPlace: boolean;
+  onToggle: (key: string, open: boolean) => void;
 }) {
-  const depths = helpers.map(({ depth }) => depth);
-  return (
-    <>
-      <EntryRow entry={entry} computer={computer} current={current} />
-      {helpers.length > 0 && (
-        <div role="group" aria-label={`Helpers of ${entry.title}`} className="flex flex-col gap-px">
-          {helpers.map((helper, index) => (
-            <HelperRow
-              key={rowKey(helper.reference)}
-              entry={helper}
-              guide={nestGuideLevels(depths, index)}
-              current={current}
-            />
-          ))}
-        </div>
-      )}
-    </>
+  const depths = rows.map(({ helper }) => helper?.depth ?? 0);
+  return rows.map((row, index) =>
+    row.helper ? (
+      <HelperRow
+        key={row.key}
+        entry={row.helper}
+        guide={nestGuideLevels(depths, index)}
+        current={current}
+      />
+    ) : (
+      <EntryRow
+        key={row.key}
+        row={row}
+        current={current}
+        withPlace={withPlace}
+        onToggle={onToggle}
+      />
+    ),
   );
 }
 
@@ -133,20 +110,25 @@ function question({ group, permission, message }: InboxEntry): string | undefine
 }
 
 function EntryRow({
-  entry,
-  computer,
+  row,
   current,
+  withPlace,
+  onToggle,
 }: {
-  entry: InboxEntry;
-  computer: string | undefined;
+  row: SidebarAgent & { expanded: boolean | null };
   current: string | undefined;
+  withPlace: boolean;
+  onToggle: (key: string, open: boolean) => void;
 }) {
-  const { mark: onMarkEntry, now } = useAccountInbox();
+  const { entry, key, expanded, state } = row;
+  const { mark: onMarkEntry, now, view } = useAccountInbox();
   const onMark: MarkEntry = (action) => onMarkEntry(entry, action);
-  const key = rowKey(entry.reference);
   const unread = !entry.mark.read;
-  const place = entryFolder(entry);
+  const place = withPlace ? row.place.name : undefined;
+  const computer = view.computerNames.get(entry.reference.environmentId);
   const asks = question(entry);
+  const status = state === "needs" ? "attention" : state === "working" ? "active" : state;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
     <EntryContextMenu entry={entry} onMark={onMark}>
       <div className="group relative flex items-center">
@@ -156,19 +138,27 @@ function EntryRow({
           data-terminal-id={entry.reference.terminalId}
           aria-current={current === key ? "page" : undefined}
           title={[entry.title, place, computer, asks].filter(Boolean).join("\n")}
+          onKeyDown={(event) => {
+            if (expanded === null || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+            event.preventDefault();
+            onToggle(key, event.key === "ArrowRight");
+          }}
           onClick={() => {
             if (unread) onMark("read");
           }}
-          className="flex h-7.5 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
+          className={cn(
+            "flex h-7.5 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected",
+            expanded !== null && "pr-8",
+          )}
         >
           <AgentMark agent={entry.agent} fallback="agent" />
           <span className="flex min-w-0 flex-1 items-baseline gap-1">
-            {(place || computer) && (
+            {place && (
               <span data-slot="inbox-place" className="max-w-1/2 flex-none truncate">
-                {place || computer}
+                {place}
               </span>
             )}
-            {(place || computer) && (
+            {place && (
               <span aria-hidden="true" className="flex-none text-fg-subtle">
                 ·
               </span>
@@ -188,10 +178,36 @@ function EntryRow({
             )}
           </span>
           {entry.loan && <LoanMark loan={entry.loan} />}
-          <span className={cn("flex-none", META, HIDDEN_BY_MENU)}>{elapsed(entry.since, now)}</span>
-          <StatusDot status={entry.group} pingKey={key} spin className={HIDDEN_BY_MENU} />
+          <span className={cn("flex-none", META, HIDDEN_BY_MENU)}>
+            {formatRelativeTime(row.since, now)}
+          </span>
+          {status === "snoozed" ? (
+            <Clock
+              aria-label="Reminder set"
+              className={cn("size-3.5 flex-none text-fg-subtle", HIDDEN_BY_MENU)}
+            />
+          ) : (
+            <StatusDot status={status} pingKey={key} spin className={HIDDEN_BY_MENU} />
+          )}
         </Link>
-        <div className="pointer-events-none absolute right-1 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
+        {expanded !== null && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={helperFoldLabel(expanded)}
+            title={helperFoldLabel(expanded)}
+            onClick={() => onToggle(key, !expanded)}
+            className="absolute right-1 grid size-6 cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+          >
+            <Chevron aria-hidden="true" className="size-3" />
+          </button>
+        )}
+        <div
+          className={cn(
+            "pointer-events-none absolute right-1 group-focus-within:pointer-events-auto group-hover:pointer-events-auto",
+            expanded !== null && "right-7",
+          )}
+        >
           <EntryMenuButton entry={entry} onMark={onMark} />
         </div>
       </div>
@@ -233,7 +249,7 @@ function HelperRow({
       <UnreadTitle data-slot="inbox-title" unread={unread} className="min-w-0 flex-1">
         {entry.title}
       </UnreadTitle>
-      <span className={cn("flex-none", META)}>{elapsed(entry.since, now)}</span>
+      <span className={cn("flex-none", META)}>{formatRelativeTime(entry.since ?? 0, now)}</span>
       <StatusDot status={entry.group} pingKey={key} spin />
     </Link>
   );

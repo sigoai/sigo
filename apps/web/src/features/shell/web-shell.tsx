@@ -43,6 +43,7 @@ import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
+import { useComputerFilter } from "./sidebar/computer-filter.tsx";
 import { SearchButton, Sidebar, type PageInFront } from "./sidebar/sidebar.tsx";
 import { useSidebarBots } from "./sidebar/use-sidebar-bots.ts";
 import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
@@ -176,7 +177,13 @@ function ShellFrame({
     const offered = new Set(shownComputers(listed));
     return listed.filter((item) => offered.has(item) || visited.includes(item.id));
   }, [listed, visited]);
-  const keys = useComputerKeys(service, accountId, environmentId);
+  const filter = useComputerFilter(
+    { origin: service.origin, accountId },
+    computers,
+    inFront.kind === "computer" ? inFront.environmentId : undefined,
+  );
+  const { shown } = filter;
+  const keys = useComputerKeys(service, accountId, opened);
   const known =
     useEnvironmentTopology(session?.client, false, opened !== undefined).projection !== undefined;
   useRecordedLocation(service, accountId, known);
@@ -187,6 +194,10 @@ function ShellFrame({
     answering: known || restored ? opened : undefined,
   });
   const { trusted } = inbox;
+  const hasKey =
+    opened &&
+    inbox.keyed.includes(opened) &&
+    !inbox.inboxes.find(({ computer }) => computer.id === opened)?.refused;
 
   const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
     inFront.kind === "computer" && inFront.space !== undefined,
@@ -202,15 +213,16 @@ function ShellFrame({
     session,
     opened,
     { computers, failed: list.isError, retry: () => void list.refetch() },
-    trusted,
+    hasKey ? [...trusted, opened] : trusted,
     inFront.kind === "computer" ? params.botId : undefined,
+    shown?.id,
   );
   const onSearch = () => paletteController.open();
   const { items: workspaceItems, waiting = [] } = useAccountWorkspaceInbox(true);
   const localTasks = useShellLocalTasks(
     service,
     bots.localTasks,
-    (id) => listed?.find((item) => item.id === id)?.name,
+    (id) => computers?.find((item) => item.id === id)?.name,
   );
   const needsYou =
     workspaceItems.length + waiting.length + inbox.needsYou + bots.localTasks.length > 0;
@@ -249,6 +261,7 @@ function ShellFrame({
                   service={service}
                   computers={computers}
                   onRetryComputers={list.isError ? () => void list.refetch() : undefined}
+                  filter={filter}
                   visited={visited}
                   trusted={trusted}
                   inFront={inFront}
@@ -294,7 +307,7 @@ function ShellFrame({
               <SettingsDialog />
               <BrowserCommandPalette
                 service={service}
-                computers={computers}
+                computers={shown ? [shown] : computers}
                 readable={opened ? [opened, ...trusted] : trusted}
                 current={places}
                 returnFocus={palette.focus}
@@ -344,6 +357,7 @@ function useBotsOfAccount(
   directory: Parameters<typeof useSidebarBots>[2],
   trusted: readonly string[],
   selectedBotId: string | undefined,
+  shownId: string | undefined,
 ) {
   const navigate = useNavigate();
   const context = useRouteContext({ from: "__root__" });
@@ -354,11 +368,11 @@ function useBotsOfAccount(
   const { computers } = directory;
   const maker =
     computers?.find(({ id }) => id === creating?.on) ??
-    computers?.find(({ id }) => id === opened) ??
+    computers?.find(({ id }) => id === (shownId ?? opened)) ??
     computers?.find(
       ({ id, online, origin }) => online && origin?.kind !== "cloud" && trusted.includes(id),
     );
-  const makerId = creating?.on ?? opened ?? maker?.id;
+  const makerId = creating?.on ?? maker?.id;
   const anyId = makerId ?? computers?.[0]?.id;
   const reach = useWebAccessState(() =>
     anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
@@ -368,7 +382,8 @@ function useBotsOfAccount(
     opened,
     directory,
   );
-  const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
+  const canCreate = makerId && trusted.includes(makerId);
+  const onNewBot = canCreate ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
     localTasks,
@@ -377,11 +392,13 @@ function useBotsOfAccount(
     section: hidden
       ? undefined
       : buildBotsSidebarSection({
-          bots,
+          bots: bots.filter(({ environmentId }) => !shownId || environmentId === shownId),
           status,
           onRetry: retry,
           presenceByEnv,
-          unavailable,
+          unavailable: unavailable.filter(
+            ({ environmentId }) => !shownId || environmentId === shownId,
+          ),
           selectedBotId,
           open,
           onOpenChange: setOpen,

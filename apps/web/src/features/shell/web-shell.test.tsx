@@ -52,7 +52,7 @@ function renderAt(
     initialEntries: [`${path}${separator}service=${encodeURIComponent(SERVICE)}`],
   });
   const router = createAppRouter({ queryClient }, history);
-  render(<RouterProvider router={router} />);
+  render(<RouterProvider router={router} />, { container: document });
   return router;
 }
 
@@ -91,7 +91,7 @@ test("one shell stays in place while the page changes", async () => {
   const spaces = within(aside).getAllByRole("group");
   expect(spaces.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic", "Studio"]);
 
-  fireEvent.click(within(aside).getByRole("link", { name: "Workspaces" }));
+  fireEvent.click(within(aside).getByRole("link", { name: "Tasks" }));
   await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "open" }));
   expect(await sidebar()).toBe(aside);
 
@@ -180,19 +180,31 @@ test("a development build returns to a development instance", async () => {
   await waitFor(() => expect(router.state.location.pathname).toBe(`/computers/${MAC}`));
 });
 
-test("going home stays home", async () => {
-  const router = renderAt("/?workspaces=open");
+test("the account menu offers Account and Sign out, with Settings beside Tasks", async () => {
+  renderAt("/?workspaces=open");
   const aside = await sidebar();
-  await waitFor(() => expect(localStorage.length).toBeGreaterThan(0));
-  fireEvent.click(within(aside).getByRole("link", { name: "My computers" }));
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
-  expect(router.state.location.search).not.toHaveProperty("workspaces");
+  expect(within(aside).getByRole("link", { name: "Tasks" })).toBeVisible();
+  expect(within(aside).getByRole("link", { name: "Settings" })).toBeVisible();
+  fireEvent.keyDown(within(aside).getByRole("button", { name: "Account: Ada" }), { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  expect(
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent),
+  ).toEqual(["Account", "Sign out"]);
+  expect(within(menu).getByRole("menuitem", { name: "Account" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("settings=account"),
+  );
 });
 
 test("creating a Bot from the sidebar closes New Bot and opens the Bot's page", async () => {
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue([MAC]);
+  localStorage.setItem(`sigo-account:${SERVICE}`, "token");
+  vi.mocked(fetch).mockImplementation(() => new Promise(() => undefined));
   const session = resolveEnvironmentSession({ service: new URL(SERVICE), environmentId: MAC })!;
-  vi.spyOn(session.client, "rpc", "get").mockReturnValue(await serveCreateBot());
-  const router = renderAt(`/computers/${MAC}`);
+  vi.spyOn(session.client, "rpc", "get").mockReturnValue(serveCreateBot(MAC));
+  const router = renderAt(`/computers/${MAC}`, [computer(MAC, "Studio")]);
 
   fireEvent.click((await screen.findAllByRole("button", { name: "New Bot" }))[0]!);
   fireEvent.change(await screen.findByRole("textbox", { name: "Name" }), {

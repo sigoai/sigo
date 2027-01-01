@@ -39,7 +39,7 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
     });
 
     const sidebar = page.getByRole("complementary", { name: "Sidebar" });
-    await sidebar.getByRole("link", { name: "Workspaces", exact: true }).click();
+    await sidebar.getByRole("link", { name: "Tasks", exact: true }).click();
     const switcher = page.getByRole("button", { name: "Payments, switch Workspace" });
     await expect(switcher).toBeVisible();
     await expect(page.getByText("Only you", { exact: true })).toBeVisible();

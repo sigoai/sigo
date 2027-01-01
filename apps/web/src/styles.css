@@ -735,8 +735,8 @@
   height: 2.75rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 40px 0 10px;
+  justify-content: flex-end;
+  padding: 0 42px 0 10px;
 }
 /* Below 820px the sidebar lies over the page, and the page under it is veiled (rule M15). */
 .workbench-shell[data-sidebar="over"] .workbench-sidebar {
@@ -765,8 +765,12 @@
   left: 226px;
   translate: 0 -50%;
 }
+.workbench-shell[data-sidebar="over"] .workbench-sidebar-head {
+  height: 2.25rem;
+  padding-bottom: 0.5rem;
+}
 .workbench-shell[data-sidebar="over"] .workbench-sidebar-toggle {
-  top: calc(8px + 1.375rem);
+  top: 1.375rem;
   left: 232px;
 }
 .workbench-shell[data-sidebar="folded"] .workbench-sidebar-toggle {

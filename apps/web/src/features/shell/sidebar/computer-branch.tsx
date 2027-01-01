@@ -1,8 +1,10 @@
+import type { AgentTail } from "@sigo/commands/agent-groups";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { Link } from "@tanstack/react-router";
 import { ChevronDown, ChevronRight, Cloud, GitBranch, Laptop, Server } from "lucide-react";
 import { Fragment } from "react";
 
+import { FoldTail } from "../../../ui/fold-tail.tsx";
 import { cn } from "../../../ui/index.ts";
 import { computerLink } from "../../environment/computer-links.ts";
 import {
@@ -29,6 +31,7 @@ import {
   spaceRowClass,
   ownPageOnly,
 } from "./sidebar-row.ts";
+import { NewSpaceAction } from "./space-actions.tsx";
 import { SpaceMark } from "./space-mark.tsx";
 
 /** What the page shows of this computer; undefined while another computer or page is in front. */
@@ -60,12 +63,22 @@ interface BranchProps {
   readonly cloud: boolean;
   readonly followed: boolean;
   readonly open: boolean;
+  readonly tail: AgentTail | undefined;
   readonly inFront: PlaceInFront | undefined;
   /** Undefined while this browser may not read the computer yet, so there is nothing to unfold. */
   readonly onToggle: (() => void) | undefined;
 }
 
-function Branch({ computer, session, cloud, followed, open, inFront, onToggle }: BranchProps) {
+function Branch({
+  computer,
+  session,
+  cloud,
+  followed,
+  open,
+  tail,
+  inFront,
+  onToggle,
+}: BranchProps) {
   const { client } = session;
   const { keyed, keyRead, inboxes, trusted } = useAccountInbox();
   const inbox = inboxes.find((item) => item.computer.id === computer.id);
@@ -92,6 +105,9 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
   const machines = (directory ? places.cores : (saved?.cores ?? [])).filter(
     ({ machine }) => machine,
   );
+  const ownCore = places.cores.find(({ machine }) => !machine);
+  const ownLayout =
+    !offline && isComputerLive(state) && ownCore && places.layouts?.[ownCore.coreId];
   const ComputerIcon = cloud ? Cloud : Laptop;
   const Chevron = open ? ChevronDown : ChevronRight;
 
@@ -109,16 +125,29 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
           activeOptions={ownPageOnly}
           aria-current={page(Boolean(inFront?.computer))}
           title={[computer.name, note].filter(Boolean).join(", ")}
-          className={cn(computerRowClass, offline ? "text-fg-subtle!" : "text-fg-muted!")}
+          className={cn(
+            computerRowClass,
+            "aria-[current=page]:bg-transparent",
+            offline ? "text-fg-subtle!" : "text-fg-muted!",
+          )}
         >
           <ComputerIcon aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
           <span className="min-w-0 flex-1 truncate">{computer.name}</span>
+          {!open && !offline && tail && <FoldTail tail={tail} />}
           {note && (
             <span data-slot="computer-note" className="flex-none text-label text-fg-subtle">
               {note}
             </span>
           )}
         </Link>
+        {ownCore && ownLayout && (
+          <NewSpaceAction
+            client={client}
+            name={computer.name}
+            coreId={ownCore.coreId}
+            layout={ownLayout}
+          />
+        )}
         {onToggle && (
           <button
             type="button"
@@ -165,7 +194,9 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
         </p>
       )}
       {open && !offline && places.layouts && spaces.length === 0 && machines.length === 0 && (
-        <p className="m-0 flex h-7 items-center pl-8.5 text-body text-fg-subtle">No Spaces</p>
+        <p className="m-0 px-2.25 pt-0.5 pb-1 text-label text-fg-subtle">
+          The folders you work in.
+        </p>
       )}
     </div>
   );

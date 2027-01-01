@@ -137,7 +137,13 @@ async function openComputer(page: Page, computer: LinkedEnvironment) {
 }
 
 async function openHome(page: Page) {
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  // SIGO-1601 moves these approval tests to the dialog. Until then, start without a saved address.
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
+    }
+  });
+  await page.goto(site.entry);
   await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
 }
 
@@ -152,11 +158,47 @@ async function openBrowser(browser: Browser) {
       { timeout: 20_000 },
     );
   }
-  await openHome(page);
+  await page.goto(site.entry);
   await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(row(page, "delta")).toBeVisible({ timeout: 20_000 });
   return page;
 }
+
+test("filtering the sidebar hides an agent but keeps its notice after a reload", async ({
+  browser,
+}) => {
+  const page = await openBrowser(browser);
+  const sidebar = sidebarOf(page);
+  const filter = sidebar.getByRole("button", { name: /^Filter by computer/ });
+  await expect(filter).toHaveAccessibleName("Filter by computer: All computers");
+  await expect(sidebar).not.toContainText("Inbox");
+  const sort = sidebar.getByRole("button", { name: "Group by: State" });
+  await sort.click();
+  await page.getByRole("menuitemradio", { name: "Space", exact: true }).click();
+  await expect(group(page, "studio")).toContainText("alpha");
+  await expect(group(page, "attic")).toContainText("delta");
+  await sidebar.getByRole("button", { name: "Group by: Space" }).click();
+  await page.getByRole("menuitemradio", { name: "State", exact: true }).click();
+  const name = await sidebar
+    .locator('[data-environment-id="' + studio.target.environmentId + '"]')
+    .getAttribute("aria-label");
+  await filter.click();
+  await page.getByRole("menuitemradio", { name: name! }).click();
+  await expect(row(page, "delta")).toHaveCount(0);
+  tell("delta", "ask");
+  await expect(filter.getByRole("img", { name: "1 needs you on other computers" })).toBeVisible();
+  await page.reload();
+  await expect(filter).toHaveAccessibleName("Filter by computer: " + name);
+  await expect(row(page, "delta")).toHaveCount(0);
+  await expect(filter.getByRole("img", { name: "1 needs you on other computers" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await filter.click();
+  await page.getByRole("menuitemradio", { name: "All computers" }).click();
+  await expect(group(page, "Needs you")).toContainText("delta");
+  tell("delta", "working");
+  await page.context().close();
+});
 
 test("a browser away for eight days follows the computers that still trust its keys", async ({
   browser,
@@ -215,7 +257,7 @@ test("agents of every trusted computer appear live, and one is answered on the f
   await expect(card(page, "delta")).toContainText("Run this command?");
   await expect(card(page, "delta")).toContainText("touch probe.txt");
   await expect(group(page, "Needs you").locator('[data-slot="inbox-row"]')).toContainText("delta");
-  await expect(inboxOf(page).getByLabel("1 item needs you")).toBeVisible();
+  await expect(group(page, "Needs you")).toContainText("1");
 
   const yes = card(page, "delta").getByRole("button", { name: "Yes, run command" });
   await yes.click();
@@ -227,7 +269,7 @@ test("agents of every trusted computer appear live, and one is answered on the f
 
   await yes.click();
   // The answer is not lost when another page comes in front while it can still be taken back.
-  await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
+  await sidebarOf(page).getByRole("link", { name: "Tasks", exact: true }).click();
   await expect(page.getByText('Answered "Yes, run command"')).toBeVisible();
   await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("\r");
   await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(3);
@@ -348,7 +390,12 @@ test("a new browser is approved from the first page after comparing its code", a
     .getByRole("status")
     .filter({ hasText: "requests access" });
   await expect(request).toContainText(shown, { timeout: 20_000 });
-  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(1);
+  await expect(sidebarOf(page).locator('[data-slot="settings-needs-you"]')).toBeVisible();
+  await expect(sidebarOf(page).getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "href",
+    /settings=devices/,
+  );
+  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
   await request.getByRole("button", { name: "Approve" }).click();
   await expect(
     newcomer.locator('[data-slot="computer-surface"][data-connected="true"]'),
@@ -357,7 +404,7 @@ test("a new browser is approved from the first page after comparing its code", a
   const decided = page.getByRole("listitem", { name: /^New device on / });
   await expect(decided).toContainText("Approved");
   await expect(request).toHaveCount(0);
-  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
+  await expect(sidebarOf(page).locator('[data-slot="settings-needs-you"]')).toHaveCount(0);
   await newcomer.context().close();
   await page.context().close();
 });
