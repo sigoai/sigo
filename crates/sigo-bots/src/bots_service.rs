@@ -128,6 +128,7 @@ impl BotsServiceState {
                 routines: config.routines.clone(),
                 local_tasks: local_tasks.clone(),
                 attempt_terminals: config.attempt_terminals.clone(),
+                relay: config.relay.clone(),
             },
             supervisor,
             config.active_turns_token.clone(),

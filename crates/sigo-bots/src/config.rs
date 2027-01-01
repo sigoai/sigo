@@ -313,6 +313,8 @@ pub struct Config {
     /// Reads what an agent wrote down, once it has no terminal.
     pub attempt_work: Option<Arc<dyn AttemptWorkPort>>,
     pub workspace_work: Option<Arc<dyn sigo_attempts::WorkspaceWorkObserver>>,
+    /// Tells where the Web app is. Without it a Bot names a conversation and has no link to it.
+    pub relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
     pub patience: Patience,
     pub active_turns_token: CancellationToken,
     pub attempts_token: CancellationToken,
@@ -357,6 +359,7 @@ impl Config {
             attempt_terminals: None,
             attempt_work: None,
             workspace_work: None,
+            relay: None,
             patience: Patience::default(),
             active_turns_token,
             attempts_token,
