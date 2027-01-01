@@ -10,13 +10,28 @@ import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-conte
 
 type Command = Parameters<typeof mutateOutcomeOptimistically>[1];
 
-export function useProjectOutcomes(outcomes: readonly ProjectOutcome[]) {
+export function useProjectOutcomes(
+  outcomes: readonly ProjectOutcome[],
+  focusOutcome?: (id: string) => void,
+) {
   const { canMutate, session, showInfoToast, currentAccountId, recordWorkspaceUndo } =
     useWorkspaceTasksSession();
-  const [noteId, setNoteId] = useState<string | null>(null);
-  const note = canMutate
-    ? outcomes.find((row) => row.id === noteId && row.metAt === null)
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, string>>(new Map());
+  const noteId = canMutate
+    ? Array.from(drafts.keys()).findLast((id) =>
+        outcomes.some((row) => row.id === id && row.metAt === null),
+      )
     : undefined;
+  const note = outcomes.find((row) => row.id === noteId);
+
+  function removeDraft(id: string) {
+    setDrafts((current) => {
+      if (!current.has(id)) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }
 
   function send(command: Command) {
     if (!canMutate) return;
@@ -36,14 +51,30 @@ export function useProjectOutcomes(outcomes: readonly ProjectOutcome[]) {
     if (!currentAccountId) return;
     const markMet = () => {
       send({ type: MARK_MET_MUTATION, input, accountId: currentAccountId });
-      setNoteId((current) => (current === input.id ? null : current));
+      removeDraft(input.id);
     };
     if (type === MARK_MET_MUTATION) return markMet();
     const handle = send({ type, input });
     if (!handle) return;
-    setNoteId(input.id);
-    recordWorkspaceUndo(handle.mutationId, "Outcome opened again", markMet);
+    setDrafts((current) => new Map(current).set(input.id, ""));
+    recordWorkspaceUndo(handle.mutationId, "Outcome opened again", () => {
+      markMet();
+      focusOutcome?.(input.id);
+    });
   }
 
-  return { send, mark, note, dismissNote: () => setNoteId(null) };
+  return {
+    send,
+    mark,
+    note,
+    noteDraft: {
+      value: (noteId && drafts.get(noteId)) ?? "",
+      change: (value: string) => {
+        if (noteId) setDrafts((current) => new Map(current).set(noteId, value));
+      },
+    },
+    dismissNote: () => {
+      if (noteId) removeDraft(noteId);
+    },
+  };
 }

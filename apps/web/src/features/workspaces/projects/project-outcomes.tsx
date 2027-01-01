@@ -91,7 +91,6 @@ export function ProjectOutcomes({
   const { canMutate, session, createTask, showInfoToast } = useWorkspaceTasksSession();
   const { items: statuses } = useWorkspaceTaskStatuses(session);
   const { outcomes, tasks } = metrics;
-  const groups = projectGroups(outcomes, tasks, statuses);
   const [active, setActive] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [showWaiting, setShowWaiting] = useState<ReadonlySet<string>>(new Set());
@@ -99,14 +98,20 @@ export function ProjectOutcomes({
   const rows = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const focusReturn = useRef<string | null>(null);
-  const activeId = groups.some(
-    (group) =>
-      (group.outcome?.id ?? unsorted) === active ||
-      (!collapsed.has(group.outcome?.id ?? unsorted) &&
-        group.open.some((row) => row.task.id === active)),
-  )
+  const groups = projectGroups(outcomes, tasks, statuses).map((group) => {
+    const id = group.outcome?.id ?? unsorted;
+    const folded = collapsed.has(id);
+    const waiting = group.open.length > 5 && group.outcome ? group.open.filter(isWaiting) : [];
+    const hideWaiting = waiting.length > 0 && !showWaiting.has(id);
+    const visible = folded ? [] : group.open.filter((row) => !hideWaiting || !isWaiting(row));
+    return { group, id, folded, waiting, hideWaiting, visible };
+  });
+  const activeGroup = groups.find(
+    (item) => item.id === active || item.group.open.some((row) => row.task.id === active),
+  );
+  const activeId = activeGroup?.visible.some((row) => row.task.id === active)
     ? active
-    : (groups[0]?.outcome?.id ?? unsorted);
+    : (activeGroup?.id ?? groups[0]?.id);
   const tabIndex = (id: string) => (id === activeId ? 0 : -1);
 
   function focusRow(id: string) {
@@ -159,6 +164,14 @@ export function ProjectOutcomes({
     setCollapsed(next);
   }
 
+  function setWaiting(id: string, visible: boolean) {
+    const next = new Set(showWaiting);
+    if (visible) next.add(id);
+    else next.delete(id);
+    setShowWaiting(next);
+    focusRow(id);
+  }
+
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (isTaskComposingKey(event) || !(event.target instanceof HTMLButtonElement)) return;
     const current = event.target;
@@ -170,10 +183,16 @@ export function ProjectOutcomes({
       );
       buttons[buttons.indexOf(current) + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
     } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-      const group = current.closest<HTMLElement>("[data-project-group]")?.dataset.projectGroup;
+      const groupId = current.closest<HTMLElement>("[data-project-group]")?.dataset.projectGroup;
+      const group = groups.find((item) => item.id === groupId);
       if (!group) return;
-      setFold(group, event.key === "ArrowLeft");
-      focusRow(group);
+      const expand = event.key === "ArrowRight";
+      if (!group.folded && group.waiting.length && group.hideWaiting === expand) {
+        setWaiting(group.id, expand);
+      } else {
+        setFold(group.id, !expand);
+        focusRow(group.id);
+      }
     } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       const menu = current
         .closest(".group")
@@ -196,12 +215,9 @@ export function ProjectOutcomes({
           setActive(event.target.dataset.projectRow);
       }}
     >
-      {groups.map(({ outcome, open, finished }) => {
-        const id = outcome?.id ?? unsorted;
-        const folded = collapsed.has(id);
+      {groups.map(({ group, id, folded, waiting, hideWaiting, visible }) => {
+        const { outcome, finished } = group;
         const met = outcome?.metAt != null;
-        const waiting = open.length > 5 && outcome ? open.filter(isWaiting) : [];
-        const hideWaiting = waiting.length > 0 && !showWaiting.has(id);
         const editing = canMutate && draft?.kind === "edit" && draft.id === id;
         const addingTask = canMutate && draft?.kind === "task" && draft.id === id;
         const addTask = () => {
@@ -267,34 +283,28 @@ export function ProjectOutcomes({
                 {outcome?.note && (
                   <p className="m-0 text-body-lg wrap-anywhere text-fg-muted">{outcome.note}</p>
                 )}
-                {open
-                  .filter((row) => !hideWaiting || !isWaiting(row))
-                  .map((row) => (
-                    <TaskLine
-                      key={row.task.id}
-                      row={row}
-                      outcomes={outcomes}
-                      quiet={quiet}
-                      tabIndex={tabIndex(row.task.id)}
-                      open={() => {
-                        const trigger = rows.current?.querySelector<HTMLElement>(
-                          `[data-project-row="${row.task.id}"]`,
-                        );
-                        if (trigger) openTask(row.task, trigger);
-                      }}
-                    />
-                  ))}
+                {visible.map((row) => (
+                  <TaskLine
+                    key={row.task.id}
+                    row={row}
+                    outcomes={outcomes}
+                    quiet={quiet}
+                    tabIndex={tabIndex(row.task.id)}
+                    open={() => {
+                      const trigger = rows.current?.querySelector<HTMLElement>(
+                        `[data-project-row="${row.task.id}"]`,
+                      );
+                      if (trigger) openTask(row.task, trigger);
+                    }}
+                  />
+                ))}
                 {waiting.length > 0 && (
                   <Button
                     variant="ghost"
                     size="small"
+                    tabIndex={-1}
                     aria-expanded={!hideWaiting}
-                    onClick={() => {
-                      const next = new Set(showWaiting);
-                      if (hideWaiting) next.add(id);
-                      else next.delete(id);
-                      setShowWaiting(next);
-                    }}
+                    onClick={() => setWaiting(id, hideWaiting)}
                   >
                     {hideWaiting ? `${String(waiting.length)} more wait` : "Hide waiting Tasks"}
                   </Button>
