@@ -1,11 +1,11 @@
 ---
-id: 0264
+id: 0265
 title: A long request scrolls inside its card
 group: Answers (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0264 A long request scrolls inside its card
+# 0265 A long request scrolls inside its card
 
 > 2026-12-31, asked for by the owner: a long command filled the conversation, could not be scrolled, and `Approve` and `Decline` were below the window. It changes rule A8 and [0206](./0206-approve-waits-for-the-whole-text.md).
 

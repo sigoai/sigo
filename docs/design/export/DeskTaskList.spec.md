@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:e51b73de030eda5e`
+- Source hash: `sha256:4987baef1a5fecdd`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / long-numbers / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -42,9 +42,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
 | state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 1 |
 | state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 1 |
-| state=nested / progress-tip, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=nested / progress-tip, width=wide / narrow, platform=web | web | partial | 1 |
+| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=filter-any, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=label-group / label-board / label-board-drag, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -198,6 +198,10 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, state=nested, width=wide | light | `DeskTaskList/platform-desktop__state-nested__width-wide.light.png` |
 | platform=desktop, state=nested, width=narrow | dark | `DeskTaskList/platform-desktop__state-nested__width-narrow.dark.png` |
 | platform=desktop, state=nested, width=narrow | light | `DeskTaskList/platform-desktop__state-nested__width-narrow.light.png` |
+| platform=desktop, state=long-numbers, width=wide | dark | `DeskTaskList/platform-desktop__state-long-numbers__width-wide.dark.png` |
+| platform=desktop, state=long-numbers, width=wide | light | `DeskTaskList/platform-desktop__state-long-numbers__width-wide.light.png` |
+| platform=desktop, state=long-numbers, width=narrow | dark | `DeskTaskList/platform-desktop__state-long-numbers__width-narrow.dark.png` |
+| platform=desktop, state=long-numbers, width=narrow | light | `DeskTaskList/platform-desktop__state-long-numbers__width-narrow.light.png` |
 | platform=desktop, state=progress-tip, width=wide | dark | `DeskTaskList/platform-desktop__state-progress-tip__width-wide.dark.png` |
 | platform=desktop, state=progress-tip, width=wide | light | `DeskTaskList/platform-desktop__state-progress-tip__width-wide.light.png` |
 | platform=desktop, state=progress-tip, width=narrow | dark | `DeskTaskList/platform-desktop__state-progress-tip__width-narrow.dark.png` |
@@ -210,6 +214,10 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=nested, width=wide | light | `DeskTaskList/platform-web__state-nested__width-wide.light.png` |
 | platform=web, state=nested, width=narrow | dark | `DeskTaskList/platform-web__state-nested__width-narrow.dark.png` |
 | platform=web, state=nested, width=narrow | light | `DeskTaskList/platform-web__state-nested__width-narrow.light.png` |
+| platform=web, state=long-numbers, width=wide | dark | `DeskTaskList/platform-web__state-long-numbers__width-wide.dark.png` |
+| platform=web, state=long-numbers, width=wide | light | `DeskTaskList/platform-web__state-long-numbers__width-wide.light.png` |
+| platform=web, state=long-numbers, width=narrow | dark | `DeskTaskList/platform-web__state-long-numbers__width-narrow.dark.png` |
+| platform=web, state=long-numbers, width=narrow | light | `DeskTaskList/platform-web__state-long-numbers__width-narrow.light.png` |
 | platform=web, state=progress-tip, width=wide | dark | `DeskTaskList/platform-web__state-progress-tip__width-wide.dark.png` |
 | platform=web, state=progress-tip, width=wide | light | `DeskTaskList/platform-web__state-progress-tip__width-wide.light.png` |
 | platform=web, state=progress-tip, width=narrow | dark | `DeskTaskList/platform-web__state-progress-tip__width-narrow.dark.png` |
@@ -658,6 +666,10 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - if `{{r.picker}}`
                     - component **LabelPicker**
                   - “{{r.due}}”
+                - if `{{r.tagPlace}}`
+                  - if `{{r.tag}}`
+                    - button aria-label=“Change labels” type=“button”
+                      - svg
                 - if `{{r.active}}`
                   - button type=“button” “Assign…”
                   - button aria-label=“More” type=“button”
@@ -876,6 +888,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “›”
 - “Blocked”
 - “Sub-tasks: {{r.subs}}”
+- “Change labels”
 - “Assign…”
 - “Unassigned”
 - “Needs you”
@@ -954,6 +967,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Safari checkout fixes”
 - “Move invoices to the new PDF renderer”
 - “Refund one line of an order”
+- “SIGO-”
+- “PAY-”
 - “Checkout”
 - “Leen”
 - “Overdue”
@@ -963,7 +978,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unassigned”
 - “Claude Code on”
 - “, started”
-- “PAY-”
 - “Gets its number when you are online”
 - “Waits for”
 - “, needs you”

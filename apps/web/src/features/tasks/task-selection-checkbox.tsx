@@ -19,7 +19,7 @@ export function TaskSelectionCheckbox({
       onClick={(event) => selection.toggle(event.shiftKey)}
       onFocus={onFocus}
       className={cn(
-        "absolute start-2.5 z-1 m-0 p-0 focus-visible:opacity-100",
+        "absolute start-2 z-1 m-0 p-0 focus-visible:opacity-100",
         !visible && "opacity-0 group-hover:opacity-100",
       )}
     />

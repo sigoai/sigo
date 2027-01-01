@@ -123,7 +123,7 @@ body{margin:0}
     </sc-if>
     </sc-if>
 
-    <!-- List: one group per status, the most advanced work on top, empty groups left out, finished ones behind one line. A group is a heading and space, not a bar; a row does not repeat the circle its heading shows -->
+    <!-- List: one group per status, the most advanced work on top, empty groups left out, finished ones behind one line. A group is a heading and space, not a bar. A row always shows its status, because its circle is also the button that changes it (decision 0264) -->
     <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
       <section aria-label="Tasks" style="flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; display: flex; flex-direction: column">
         <sc-if value="{{onlyFinished}}" hint-placeholder-val="{{ false }}"><p style="margin: 4px 0 0; padding: 0 32px; color: var(--fg-muted)">{{onlyFinished}}</p></sc-if>
@@ -150,7 +150,7 @@ body{margin:0}
                     <sc-if value="{{r.task}}" hint-placeholder-val="{{ true }}"><span role="img" aria-label="{{r.p.label}}" title="{{r.p.label}}" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="3" style="{{r.p.box}}"></rect><path d="M8 4.5v4.5M8 11.4v.1" fill="none" stroke-width="2" stroke-linecap="round" style="{{r.p.bang}}"></path><rect x="2" y="9" width="3" height="4.5" rx=".8" style="{{r.p.b1}}"></rect><rect x="6.5" y="6" width="3" height="7.5" rx=".8" style="{{r.p.b2}}"></rect><rect x="11" y="3" width="3" height="10.5" rx=".8" style="{{r.p.b3}}"></rect></svg></span>
                     <span aria-label="{{r.keyLabel}}" style="{{r.keyStyle}}">{{r.key}}</span></sc-if>
                     <!-- A Document has no priority, number or status. Its icon stands where the status does, so the titles stay in line -->
-                    <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 82px; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
+                    <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 80px; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
                     <sc-if value="{{r.status}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}" style="{{r.s.ring}}"></circle><path d="{{r.s.pie}}" style="{{r.s.fill}}"></path><path d="{{r.s.mark}}" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="stroke: var(--surface-pane)"></path></svg></sc-if>
                     <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden">
                       <!-- Without room the parent's title is cut first, before the Task's own -->
@@ -167,6 +167,8 @@ body{margin:0}
                     </span>
                     <span style="{{r.dueStyle}}">{{r.due}}</span>
                     </sc-if>
+                    <!-- Its place is always kept, so nothing moves when it comes -->
+                    <sc-if value="{{r.tagPlace}}" hint-placeholder-val="{{ true }}"><span style="position: relative; width: 20px; height: 20px; flex: none"><sc-if value="{{r.tag}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Change labels" aria-keyshortcuts="L" style="width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.420 0l6.580-6.580a2.426 2.426 0 0 0 0-3.420z"></path><path d="M7.500 7.500h.01"></path></svg></button></sc-if></span></sc-if>
                     <!-- The row under the pointer or the keyboard cursor: the next step, and everything else behind the dots. A right-click opens the same menu -->
                     <sc-if value="{{r.active}}" hint-placeholder-val="{{ false }}">
                     <span style="position: relative; flex: none; display: flex; align-items: center; gap: 4px; margin: 0 6px 0 12px">
@@ -325,14 +327,14 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","mine","updates","updates-empty","empty","first-load","loading","loadError","update-required","update-downloading","update-ready","server-behind","offline","offline-pending","unavailable","noWorkspaces","guest","pending-number","undo-toast","members","switcher","switcherDeleted","row","filter-menu","status-filter","assignee-filter","filter-any","filter-closed","filter-empty","project-filter","project-group","label-group","nested","progress-tip","parent-deleted","scrolled-end","label-picker","assignee-picker","labels-more","label-not-added","labels-undo-refused","bulk","bulk-labels","bulk-assign","bulk-confirm","display","sub-tasks-display","list-drag","board","board-scrolled","display-board","swimlanes","label-board","label-board-drag","drag-manual","drag-sorted","drag-multi","drag-denied","keyboard-lift","keyboard-moved","move-menu","view","view-changed","view-menu","view-more","view-new","view-label-gone","view-gone"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","mine","updates","updates-empty","empty","first-load","loading","loadError","update-required","update-downloading","update-ready","server-behind","offline","offline-pending","unavailable","noWorkspaces","guest","pending-number","undo-toast","members","switcher","switcherDeleted","row","filter-menu","status-filter","assignee-filter","filter-any","filter-closed","filter-empty","project-filter","project-group","label-group","nested","long-numbers","progress-tip","parent-deleted","scrolled-end","label-picker","assignee-picker","labels-more","label-not-added","labels-undo-refused","bulk","bulk-labels","bulk-assign","bulk-confirm","display","sub-tasks-display","list-drag","board","board-scrolled","display-board","swimlanes","label-board","label-board-drag","drag-manual","drag-sorted","drag-multi","drag-denied","keyboard-lift","keyboard-moved","move-menu","view","view-changed","view-menu","view-more","view-new","view-label-gone","view-gone"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow","small"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'all';
     const narrow = this.props.width === 'narrow', small = this.props.width === 'small';
     // small: a 720px window (rule M15). The sidebar is folded. A row gives up its labels and its count of sub-tasks first; below that, its due date. The title, who has it, and the mark always stay
     // Updates (decision 0215): updates = Tasks and Documents you follow with something new, who waits for you first; updates-empty.
-    // The list: all, mine, guest, pending-number (made offline, no number yet), undo-toast, row = the pointer or the keyboard cursor on a row, nested and progress-tip = sub-tasks under their parent, parent-deleted, scrolled-end.
+    // The list: all, mine, guest, pending-number (made offline, no number yet), undo-toast, row = the pointer or the keyboard cursor on a row, nested and progress-tip = sub-tasks under their parent, long-numbers = the same with numbers of two to four digits, parent-deleted, scrolled-end.
     // Filters: filter-menu, status-filter, filter-any, project-filter, filter-closed = only finished Tasks match, filter-empty = none does. Groups: project-group, label-group.
     // Labels: label-picker, labels-more, label-not-added, labels-undo-refused. assignee-picker = who has PAY-39. bulk = eight selected, bulk-labels = their labels, bulk-assign = who gets them, bulk-confirm = the question before it, because an agent works on one of them. display, sub-tasks-display, display-board = the arrangement.
     // Kanban: board, board-scrolled, swimlanes, label-board, move-menu, and dragging: list-drag, label-board-drag, drag-manual, drag-sorted = no place to choose, drag-multi, drag-denied, keyboard-lift, keyboard-moved.
@@ -355,7 +357,7 @@ class Component extends DCLogic {
     const message = MESSAGES[state], isEmpty = state === 'empty', loading = state === 'loading' || state === 'first-load';
     const guest = state === 'guest', mine = state === 'mine';
     const isBoard = ['board', 'board-scrolled', 'display-board', 'label-board', 'label-board-drag', 'drag-manual', 'drag-sorted', 'drag-multi', 'drag-denied', 'keyboard-lift', 'keyboard-moved', 'move-menu', 'swimlanes'].includes(state);
-    const nested = ['nested', 'progress-tip', 'parent-deleted'].includes(state), bulk = state.startsWith('bulk');
+    const nested = ['nested', 'progress-tip', 'parent-deleted', 'long-numbers'].includes(state), bulk = state.startsWith('bulk');
     const forUpdates = state === 'updates' || state === 'updates-empty';
     const byLabel = state === 'label-group', byProject = state === 'project-group';
     // Status circle (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the Workspace sets the color
@@ -391,10 +393,12 @@ class Component extends DCLogic {
     // One order everywhere: the type of work first, then by name
     const inOrder = (names) => [...names].sort((a, b) => Number(TYPES.includes(b)) - Number(TYPES.includes(a)) || a.localeCompare(b));
     const showLabels = (names, max) => { const rest = names.slice(max); return { labels: names.slice(0, max).map((n) => lab(n)), rest: rest.map((n) => lab(n)), more: rest.length ? '+' + rest.length : '', moreLabel: rest.length + ' more: ' + rest.join(', ') }; };
-    const checkBox = (on) => 'position: absolute; top: 9px; left: 8px; width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control); color: transparent;');
+    const checkBox = (on) => 'position: absolute; top: 10px; left: 8px; width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control); color: transparent;');
 
     const PARENTS = { 39: 'Refund flow for partial captures', 40: 'Safari checkout fixes', 43: 'Move invoices to the new PDF renderer', 60: 'Refund one line of an order' };
     const SELECTED = [41, 40, 39, 46, 45, 44, 42, 48];
+    // A number is never broken: the column is as wide as the longest number of the Workspace, so the titles stay in line (decision 0264)
+    const long = state === 'long-numbers', keyOf = (n) => long ? 'SIGO-' + (n === '…' || n < 45 ? n : n + 1490) : 'PAY-' + n;
     // key, status, title, Assignee, then what else is known. DeskTaskDetail and DeskProjectDetail show the same Tasks
     const task = (n, st, title, who, o) => { o = o || {};
       const names = inOrder([...(o.labels ?? []), ...(state === 'bulk-labels' && SELECTED.includes(n) ? ['Tech debt'] : []), ...(state === 'label-picker' && n === 41 ? ['Checkout'] : [])]);
@@ -402,19 +406,19 @@ class Component extends DCLogic {
       const active = state === 'row' && n === 46, picker = state === 'label-picker' && n === 41, people = state === 'assignee-picker' && n === 39, moreOpen = state === 'labels-more' && n === 39, selected = bulk && SELECTED.includes(n);
       const p = prio(o.prio ?? 'none'), late = o.late, inDue = small && !isBoard && o.blocked && !o.due, due = o.due ? (late ? 'Overdue ' : '') + o.due : inDue ? 'Blocked' : '';
       const subs = o.subs && (!small || isBoard) ? o.subs[0] + ' of ' + o.subs[1] + ' done' : '';
-      return { n, st, s: S[st], p, title, task: true, icon: '', status: byLabel || byProject || forUpdates, assignee: who ? face(who) : null, nobody: !who && !['completed', 'canceled'].includes(S[st].cat), assigneeName: who ?? '', whoLabel: who ? 'Assigned to ' + (who === 'You' ? 'you' : BOTS[who] ? who + ', your Bot' : who) : 'Unassigned',
-        idle: !active, asks: !!o.asks && !guest, live: !!o.asks && !guest,
+      return { n, st, s: S[st], p, title, task: true, icon: '', status: true, assignee: who ? face(who) : null, nobody: !who && !['completed', 'canceled'].includes(S[st].cat), assigneeName: who ?? '', whoLabel: who ? 'Assigned to ' + (who === 'You' ? 'you' : BOTS[who] ? who + ', your Bot' : who) : 'Unassigned',
+        idle: !active, tagPlace: !forUpdates, tag: active || picker, asks: !!o.asks && !guest, live: !!o.asks && !guest,
         // Who works on it: the agent, its computer and since when. Nothing says that it runs now. With little room the labels go first, then the empty place of the due date
         work: o.work ? { text: 'Claude Code on ' + o.work[0] + ', ' + o.work[1], title: 'Claude Code on ' + o.work[0] + ', started ' + o.work[2] } : null, ranked: p.key !== 'none', names, ...showLabels(small && !isBoard ? [] : names, isBoard ? 3 : narrow ? (o.work ? 0 : 1) : 2), moreOpen, picker, people, active, selected,
-        key: 'PAY-' + (o.pending ? '…' : n), keyLabel: o.pending ? 'Gets its number when you are online' : 'PAY-' + n, keyStyle: 'width: 48px; flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;', cardKeyStyle: 'flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
+        key: keyOf(o.pending ? '…' : n), keyLabel: o.pending ? 'Gets its number when you are online' : keyOf(n), keyStyle: 'width: ' + (long ? 66 : 46) + 'px; flex: none; white-space: nowrap; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;', cardKeyStyle: 'flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
         parent: o.parent ?? 0, parentTitle: o.parent ? PARENTS[o.parent] : '', project: o.project ?? '', blocked: o.blocked && !inDue ? 'Waits for ' + o.blocked : '', subs, due, late,
         tip: state === 'progress-tip' && n === 40 ? [['accepted', 'Done', 2], ['review', 'In review', 1], ['next', 'Next up', 1]].map(([k, name, count]) => ({ s: S[k], name, count })) : null,
         weight: [41, 46, 39, 38].includes(n) ? '600' : '400', news: '', hasFacts: !!(names.length || due || subs || o.blocked || o.work), stack: '', menu: null, gap: '', level: '1', toggle: '', expanded: 'false',
         moreStyle: 'height: 20px; padding: 0 4px; margin: 0 -4px; border: 0; border-radius: var(--radius-inner); background: ' + (moreOpen ? 'var(--fill-regular)' : 'transparent') + '; color: inherit; font: inherit;',
         dueStyle: (small && o.work && !due ? 'display: none; ' : '') + 'width: 100px; flex: none; white-space: nowrap; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (late ? 'var(--fg); font-weight: 500;' : 'var(--fg-muted);'), dueCard: late ? 'color: var(--fg); font-weight: 500;' : '',
         check: bulk || active || picker || people ? checkBox(selected) : '',
-        aria: 'PAY-' + n + ' ' + title + ', ' + S[st].name + ', ' + p.label + (names.length ? ', ' + names.join(', ') : '') + (o.asks ? ', needs you' : ''),
-        rowStyle: 'position: relative; height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 32px; border-radius: var(--radius-row); background: ' + (selected ? 'var(--fill-selected)' : active || picker || people || moreOpen ? 'var(--fill-hover)' : 'transparent') + ';',
+        aria: keyOf(n) + ' ' + title + ', ' + S[st].name + ', ' + p.label + (names.length ? ', ' + names.join(', ') : '') + (o.asks ? ', needs you' : ''),
+        rowStyle: 'position: relative; height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 32px; border-radius: var(--radius-row); background: ' + (selected ? 'var(--fill-selected)' : active || picker || people || moreOpen ? 'var(--fill-hover)' : 'transparent') + ';',
         cardStyle: 'position: relative; display: flex; flex-direction: column; gap: 6px; padding: 9px 10px 10px; border-radius: var(--radius-inner); background: var(--surface-float); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest);' }; };
 
     // 15 open Tasks, as counted in StatusPicker. PAY-41 waits for your review, PAY-39 is Leen's, whose agent works on it
@@ -472,7 +476,7 @@ class Component extends DCLogic {
     const tree = (all) => { const inGroup = (n) => all.some((t) => t.n === n);
       const walk = (t, depth) => { const kids = all.filter((k) => k.parent === t.n), openKids = !COLLAPSED.includes(t.n), indent = depth * 24;
         return [{ ...t, parentTitle: depth ? '' : t.parentTitle, level: String(depth + 1), expanded: String(openKids), rowStyle: t.rowStyle.replace('0 12px 0 32px', '0 12px 0 ' + (32 + indent) + 'px'),
-          toggle: kids.length ? 'position: absolute; top: 7px; left: ' + (indent + 13) + 'px; width: 18px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle);' + (openKids ? '' : ' transform: rotate(-90deg);') : '' }, ...(openKids ? kids.flatMap((k) => walk(k, depth + 1)) : [])]; };
+          toggle: kids.length ? 'position: absolute; top: 8px; left: ' + (indent + 13) + 'px; width: 18px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle);' + (openKids ? '' : ' transform: rotate(-90deg);') : '' }, ...(openKids ? kids.flatMap((k) => walk(k, depth + 1)) : [])]; };
       return all.filter((t) => !inGroup(t.parent)).sort(byPriority).flatMap((t) => walk(t, 0)); };
     const PROJECT_ICONS = { 'Payments v2': 'M2.5 4.5h11v7h-11zM2.5 7h11', 'Instant payouts': 'M9 1.75L4 9h4l-1 5.25L12 7H8z', 'Webhook queue': 'M3 4h10M3 8h10M3 12h10' };
     const without = (t, name) => ({ ...t, ...showLabels(t.names.filter((n) => n !== name), 2) });
@@ -488,11 +492,11 @@ class Component extends DCLogic {
     const raw = NEW ?? (byLabel ? labelGroups() : byProject ? ['Payments v2', 'Instant payouts', ''].map((name) => ({ name: name || 'No Project', icon: PROJECT_ICONS[name], rows: tasks.filter((t) => t.project === name) }))
       : (onlyFinished ? ['accepted', 'duplicate'] : ORDER).map((st) => { const rows = (onlyFinished ? over : open).filter((t) => t.st === st); return { name: S[st].name, s: S[st], count: rows.length, rows: nested ? tree(rows) : [...rows].sort(byPriority) }; }));
     const groups = raw.filter((g) => g.rows.length).map((g) => { const n = g.rows.filter((r) => r.selected).length, all = n === g.rows.length;
-      return { dot: '', s: null, icon: '', note: '', count: g.rows.length, ...g, checked: n && !all ? 'mixed' : String(all), check: bulk ? checkBox(n > 0).replace('top: 9px', 'top: 8px') : '', checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', style: 'margin-top: 10px; border-radius: var(--radius-card);' }; });
+      return { dot: '', s: null, icon: '', note: '', count: g.rows.length, ...g, checked: n && !all ? 'mixed' : String(all), check: bulk ? checkBox(n > 0).replace('top: 10px', 'top: 8px') : '', checkIcon: all ? 'M3.5 8.5 6.5 11.5 12.5 4.5' : 'M4 8h8', style: 'margin-top: 10px; border-radius: var(--radius-card);' }; });
     if (state === 'list-drag') {
       const row = tasks.find((t) => t.n === 44), planned = groups.find((g) => g.name === 'Todo'), next = groups.find((g) => g.name === 'Next up');
       planned.rows = planned.rows.map((r) => r.n === 44 ? { ...r, rowStyle: r.rowStyle + ' opacity: .3;' } : r);
-      next.rows = [next.rows[0], { ...row, gap: 'height: 34px; box-sizing: border-box; border: 1.5px dashed var(--line-control); border-radius: var(--radius-row);', rowStyle: row.rowStyle.replace('position: relative;', 'position: absolute; z-index: 5; top: 8px; left: 12px; right: -12px;').replace('transparent', 'var(--surface-float)') + ' box-shadow: var(--elevation-lift); cursor: grabbing;' }, next.rows[1]];
+      next.rows = [next.rows[0], { ...row, gap: 'height: 36px; box-sizing: border-box; border: 1.5px dashed var(--line-control); border-radius: var(--radius-row);', rowStyle: row.rowStyle.replace('position: relative;', 'position: absolute; z-index: 5; top: 8px; left: 12px; right: -12px;').replace('transparent', 'var(--surface-float)') + ' box-shadow: var(--elevation-lift); cursor: grabbing;' }, next.rows[1]];
       next.style += ' background: var(--fill-selected);'; next.note = 'Moves to Next up';
     }
 

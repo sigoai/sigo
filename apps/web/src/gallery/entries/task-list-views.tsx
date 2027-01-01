@@ -208,6 +208,7 @@ function TaskListExample({
               }}
               now={NOW}
               workspaceKey="PAY"
+              widestNumber="PAY-00"
               status={resolveTaskStatus(item.task.statusId, STATUS_BY_ID)}
               statuses={STATUSES}
               members={[MEI]}
