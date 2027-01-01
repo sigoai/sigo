@@ -208,6 +208,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         due_date: task.due_date.clone().unwrap_or_default(),
         description_markdown: task.description_markdown.clone(),
         description_source: task.description_source.clone(),
+        outcome_id: task.outcome_id.clone(),
         has_project_id: task.project_id.is_some(),
         project_id: task
             .project_id
@@ -281,6 +282,7 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
         due_date: entry.has_due_date.then_some(entry.due_date),
         description_markdown: entry.description_markdown,
         description_source: entry.description_source,
+        outcome_id: entry.outcome_id,
         project_id: entry
             .has_project_id
             .then_some(entry.project_id)

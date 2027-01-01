@@ -99,6 +99,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionMarkdown,
     descriptionSource,
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,
@@ -130,6 +131,8 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     typeof descriptionMarkdown !== "string" ||
     !isValidDescriptionSource(descriptionSource) ||
     !isNullableString(projectId) ||
+    !isNullableString(outcomeId) ||
+    (outcomeId !== null && !taskRowSchema.shape.outcomeId.safeParse(outcomeId).success) ||
     !isNullableString(parentTaskId) ||
     !isNullableString(subTaskOrderKey) ||
     typeof manualOrderKey !== "string" ||
@@ -160,6 +163,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionMarkdown,
     descriptionSource,
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,

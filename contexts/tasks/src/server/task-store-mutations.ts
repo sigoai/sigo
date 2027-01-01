@@ -29,13 +29,14 @@ import {
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
 import {
   assertActiveProject,
+  assertActiveOutcome,
   assertValidAssignee,
   buildDeletedTaskConflictError,
   cancelTaskWork,
   emitTask,
   emitTaskCompletion,
   emitTaskDescendants,
-  projectForTask,
+  placementForTask,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
@@ -109,6 +110,7 @@ function writeTask(
     input.assignee !== undefined ||
     input.dueDate !== undefined ||
     input.projectId !== undefined ||
+    input.outcomeId !== undefined ||
     input.addLabelIds !== undefined ||
     input.removeLabelIds !== undefined;
   if (!hasField) {
@@ -178,7 +180,8 @@ function writeTask(
     input.assignee !== undefined ? storeAssignee(input.assignee) : existing.assignee;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
   const parentTaskId = existing.parent_task_id;
-  const previousProjectId = projectForTask(ctx.tx, existing);
+  const previous = placementForTask(ctx.tx, existing);
+  const previousProjectId = previous.projectId;
   let nextProjectId = previousProjectId;
   if (parentTaskId === null) {
     assertActiveProject(ctx.tx, input.projectId);
@@ -186,6 +189,18 @@ function writeTask(
   } else if (input.projectId !== undefined) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
   }
+
+  if (parentTaskId !== null && input.outcomeId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A Sub-task follows its parent's outcome.");
+  }
+  const outcomeId =
+    input.outcomeId !== undefined
+      ? input.outcomeId
+      : nextProjectId === previousProjectId
+        ? previous.outcomeId
+        : null;
+  if (input.outcomeId !== undefined) assertActiveOutcome(ctx.tx, nextProjectId, outcomeId);
+  const placement = { projectId: nextProjectId, outcomeId };
 
   const events: Array<{
     readonly kind: TaskEventKind;
@@ -250,7 +265,7 @@ function writeTask(
         nextProjectId !== null ? (readActiveProject(ctx.tx, nextProjectId)?.name ?? null) : null,
     });
   }
-  const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
+  const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previous);
   if (resolvedStatusWrite?.move && options?.statusMoves) {
     options.statusMoves.push(taskStatusMoveNotice(ctx, taskBeforeUpdate, resolvedStatusWrite.move));
   }
@@ -263,6 +278,7 @@ function writeTask(
   );
   if (
     events.length === 0 &&
+    outcomeId === previous.outcomeId &&
     changedLabelIds === null &&
     options?.work === undefined &&
     !options?.isReview &&
@@ -281,7 +297,7 @@ function writeTask(
   ctx.tx.run(
     `UPDATE tasks
      SET title = ?, status_id = ?, priority = ?, assignee = ?, due_date = ?,
-         project_id = ?, work_json = ?, description_markdown = ?, updated_at = ?
+         project_id = ?, outcome_id = ?, work_json = ?, description_markdown = ?, updated_at = ?
      WHERE id = ?`,
     nextTitle,
     nextStatusId,
@@ -289,6 +305,7 @@ function writeTask(
     nextAssignee,
     nextDueDate,
     parentTaskId === null ? nextProjectId : null,
+    parentTaskId === null ? outcomeId : null,
     workJson,
     descriptionMarkdown,
     ctx.now,
@@ -341,10 +358,11 @@ function writeTask(
     description_markdown: descriptionMarkdown,
     due_date: nextDueDate,
     project_id: parentTaskId === null ? nextProjectId : null,
+    outcome_id: parentTaskId === null ? outcomeId : null,
     updated_at: ctx.now,
     label_ids: changedLabelIds === null ? existing.label_ids : JSON.stringify(changedLabelIds),
   };
-  const task = toTaskRow(updated, ctx.workspaceKey, nextProjectId);
+  const task = toTaskRow(updated, ctx.workspaceKey, placement);
 
   emitTask(ctx, task);
   const previousAccountId = assigneeAccountId(parseAssignee(existing.assignee));
@@ -364,8 +382,8 @@ function writeTask(
   );
   // The review follows the Task: to its new Assignee, and away from it while it is closed.
   if (ownerChanged || nextStatusId !== existing.status_id) askForReview(ctx, updated);
-  if (nextProjectId !== previousProjectId) {
-    emitTaskDescendants(ctx, task.id, nextProjectId);
+  if (nextProjectId !== previousProjectId || outcomeId !== previous.outcomeId) {
+    emitTaskDescendants(ctx, task.id, placement);
   }
 
   if (

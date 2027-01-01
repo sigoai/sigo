@@ -1,5 +1,9 @@
+import { taskRowSchema } from "@sigo/tasks/contract";
 import { PROJECT_EVENTS_COLLECTION, projectEventSchema } from "@sigo/workspaces/contract";
 import type { SyncContractStep } from "@sigo/workspaces/server";
+import { z } from "zod";
+
+import { taskExample } from "./workspace-sync-step-v7.ts";
 
 const event = {
   id: "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
@@ -10,10 +14,66 @@ const event = {
   fromValue: null,
 };
 
+const task = { ...taskExample, projectId: event.projectId, outcomeId: event.id };
+const operationId = "move";
+const moved = { operationId, tasks: [task] };
+const report = {
+  summary: "Sent",
+  findings: [],
+  checks: [],
+  files: [],
+  pullRequest: null,
+  source: { kind: "no_repository" },
+};
+const delivery = {
+  ...report,
+  id: "work",
+  taskId: task.id,
+  revision: 1,
+  environmentName: "Mac",
+  agentName: "Codex",
+  deliveredBy: "ada",
+  deliveredByName: "Ada",
+  deliveredAt: 1,
+  decision: null,
+};
+
+function olderTask(raw: unknown) {
+  const { outcomeId: _outcomeId, ...older } = taskRowSchema.parse(raw);
+  return older;
+}
+
+const oneTask = z.looseObject({ task: taskRowSchema });
+const manyTasks = z.looseObject({ tasks: z.array(z.union([taskRowSchema, oneTask])) });
+
+function olderBatchItem(item: z.infer<typeof taskRowSchema> | z.infer<typeof oneTask>) {
+  return "task" in item ? { ...item, task: olderTask(item.task) } : olderTask(item);
+}
+
+function olderResult(raw: unknown): unknown {
+  const single = oneTask.safeParse(raw);
+  if (single.success) return { ...single.data, task: olderTask(single.data.task) };
+  const batch = manyTasks.safeParse(raw);
+  if (!batch.success) return raw;
+  return {
+    ...batch.data,
+    tasks: batch.data.tasks.map(olderBatchItem),
+  };
+}
+
+function mutation(payload: unknown, result: unknown) {
+  return {
+    toNewer: (input: unknown) => input,
+    resultToOlder: olderResult,
+    examples: [{ payload, result }] as const,
+  };
+}
+
 /** v8 ignores the new collection. Its Project Activity only understands the earlier event kinds. */
 export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
   from: 8,
   collections: {
+    tasks: { toOlder: olderTask, examples: [task] },
     [PROJECT_EVENTS_COLLECTION]: {
       toOlder: (raw) => {
         const row = projectEventSchema.parse(raw);
@@ -27,5 +87,58 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
       ],
     },
   },
-  mutations: {},
+  queries: {
+    "tasks.getContext": {
+      resultToOlder: olderResult,
+      examples: [
+        {
+          task,
+          status: null,
+          commentThreads: [],
+          project: null,
+          contentTrust: "untrusted",
+          unread: null,
+        },
+      ],
+    },
+  },
+  mutations: {
+    "tasks.create": mutation({ id: task.id, title: task.title }, { task }),
+    "tasks.createMany": mutation(
+      { tasks: [{ id: task.id, title: task.title }] },
+      { operationId, tasks: [{ task }] },
+    ),
+    "tasks.update": mutation({ id: task.id, title: task.title }, { task }),
+    "tasks.restore": mutation({ id: task.id }, { task }),
+    "tasks.startWork": mutation(
+      { taskId: task.id, environmentId: "mac", agentName: "Codex", startedAt: 1 },
+      { task },
+    ),
+    "tasks.endWork": mutation(
+      { taskId: task.id, environmentId: "mac", workId: "work", outcome: "completed" },
+      { task },
+    ),
+    "tasks.deliver": mutation(
+      { taskId: task.id, environmentId: "mac", workId: "work", ...report },
+      { task, delivery },
+    ),
+    "tasks.decideDelivery": mutation(
+      { taskId: task.id, revision: 1, decision: "accepted" },
+      { task, delivery },
+    ),
+    "tasks.move": mutation({ ids: [task.id], parentTaskId: null }, moved),
+    "tasks.manualOrder": mutation({ positions: [{ id: task.id, manualOrderKey: "a1" }] }, moved),
+    "tasks.boardMove": mutation({ positions: [{ id: task.id, priority: "high" }] }, moved),
+    "tasks.changeRelations": mutation(
+      { undoOperationId: operationId },
+      { ...moved, added: [], removed: [] },
+    ),
+    "tasks.updateMany": mutation(
+      { ids: [task.id], patch: { priority: "high" } },
+      { tasks: [task] },
+    ),
+    "tasks.undoDisposition": mutation({ parent: { id: task.id, operationId } }, { tasks: [task] }),
+    "tasks.undoBulk": mutation({ operationId }, { tasks: [task] }),
+    "tasks.undoLabels": mutation({ operationId }, { tasks: [task] }),
+  },
 };

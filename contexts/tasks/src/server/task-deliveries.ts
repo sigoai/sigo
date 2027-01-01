@@ -20,7 +20,7 @@ import {
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
   buildDeletedTaskConflictError,
-  projectForTask,
+  placementForTask,
   recordTaskEvent,
   recordWorkEnd,
 } from "./task-store-records.ts";
@@ -47,7 +47,7 @@ function readLiveTask(ctx: WorkspaceMutationContext, taskId: string): StoredTask
 function resultOf(ctx: WorkspaceMutationContext, delivery: TaskDeliveryRow): TaskDeliveryResult {
   const task = readLiveTask(ctx, delivery.taskId);
   return {
-    task: toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task)),
+    task: toTaskRow(task, ctx.workspaceKey, placementForTask(ctx.tx, task)),
     delivery,
   };
 }

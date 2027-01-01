@@ -24,6 +24,7 @@ fn sample_task(
         description_markdown: String::new(),
         description_source: "client".to_owned(),
         project_id: project.map(|id| id.parse().unwrap()),
+        outcome_id: None,
         parent_task_id: parent.map(|id| id.parse().unwrap()),
         sub_task_order_key: sub_task_order_key.map(|id| id.parse().unwrap()),
         manual_order_key: "aV".to_owned(),

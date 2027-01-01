@@ -18,8 +18,8 @@ use crate::comments::optimistic_task_comment_threads;
 use crate::deliveries::{TaskDeliveryState, optimistic_deliveries};
 use crate::model::{ReadContentError, TaskListSnapshot, TaskViewSnapshot};
 use crate::mutations::{CacheInfo, MutationOutcome, OutboxEntry, ReplicaMutation, TaskFilters};
-use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
-use crate::projects::WorkspaceProject;
+use crate::optimistic::{effective_task_placement, optimistic_task_rows};
+use crate::projects::{DELETE_OUTCOME_MUTATION, WorkspaceProject};
 use crate::relations::{TaskRelationEntry, TaskRelationRow, optimistic_relations};
 use crate::store::WorkspaceReplicaStore;
 use crate::task_graph::TaskGraph;
@@ -262,7 +262,8 @@ impl WorkspaceReplicaStore {
                     entry.mutation.payload.get("parentTaskId").is_some()
                         || matches!(
                             entry.mutation.mutation_type.as_str(),
-                            MOVE_TASK_MUTATION
+                            DELETE_OUTCOME_MUTATION
+                                | MOVE_TASK_MUTATION
                                 | CREATE_TASK_MUTATION
                                 | CREATE_MANY_TASKS_MUTATION
                                 | CHANGE_TASK_RELATIONS_MUTATION
@@ -343,7 +344,8 @@ impl WorkspaceReplicaStore {
                     let stored = raw.and_then(|raw| parse_replica_task(&workspace, &raw).ok());
                     project_one(id, stored)
                 };
-                let project_id = effective_task_project_id(&task, find_task);
+                let (project_id, outcome_id) = effective_task_placement(&task, find_task);
+                task.outcome_id = outcome_id;
                 task.project_id.clone_from(&project_id);
 
                 let project = match project_id {

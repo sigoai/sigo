@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::mutations::{OutboxEntry, TaskFilters};
+use crate::projects::DELETE_OUTCOME_MUTATION;
 use crate::relations::{TaskRelation, TaskRelationKind};
 use crate::sort_key::{
     MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
@@ -38,6 +39,16 @@ pub fn optimistic_task_rows(
 
     for entry in entries {
         let mutation = &entry.mutation;
+        if mutation.mutation_type == DELETE_OUTCOME_MUTATION {
+            if let Some(id) = mutation.payload.get("id").and_then(Value::as_str) {
+                for task in rows.values_mut() {
+                    if task.outcome_id.as_deref() == Some(id) {
+                        task.outcome_id = None;
+                    }
+                }
+            }
+            continue;
+        }
         if matches!(
             mutation.mutation_type.as_str(),
             "tasks.manualOrder" | "tasks.boardMove"
@@ -80,25 +91,30 @@ pub fn optimistic_task_rows(
                             task.updated_at = entry.queued_at;
                         }
                         if let Some(project) = position.get("projectId") {
-                            task.project_id = project.as_str().and_then(|id| id.parse().ok());
+                            let next = project.as_str().and_then(|id| id.parse().ok());
+                            if task.project_id != next {
+                                task.outcome_id = None;
+                            }
+                            task.project_id = next;
                             task.updated_at = entry.queued_at;
                         }
                         apply_label_edits(task, position, entry.queued_at);
                     }
                 }
-                let project_moves: Vec<(TaskId, Option<ProjectId>)> = rows
+                let project_moves: Vec<_> = rows
                     .values()
                     .filter(|task| task.parent_task_id.is_some())
                     .map(|task| {
                         (
                             task.id.clone(),
-                            effective_task_project_id(task, |id| rows.get(id).cloned()),
+                            effective_task_placement(task, |id| rows.get(id).cloned()),
                         )
                     })
                     .collect();
-                for (id, project_id) in project_moves {
+                for (id, (project_id, outcome_id)) in project_moves {
                     if let Some(task) = rows.get_mut(&id) {
                         task.project_id = project_id;
+                        task.outcome_id = outcome_id;
                     }
                 }
             }
@@ -271,6 +287,13 @@ fn create_task(
         return;
     };
     let (parent_task_id, sub_task_order_key, project_id) = new_task_position(obj, rows);
+    let outcome_id = match &parent_task_id {
+        None => obj
+            .get("outcomeId")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        Some(id) => rows.get(id).and_then(|parent| parent.outcome_id.clone()),
+    };
     let priority = obj
         .get("priority")
         .and_then(Value::as_str)
@@ -325,6 +348,7 @@ fn create_task(
             description_markdown,
             description_source,
             project_id,
+            outcome_id,
             parent_task_id,
             sub_task_order_key,
             manual_order_key,
@@ -359,6 +383,9 @@ fn apply_move(rows: &mut HashMap<TaskId, TaskRow>, mv: &MoveTaskPositionInput, q
             }
             if let Some(project_id) = patch.project_id {
                 task.project_id = project_id;
+            }
+            if let Some(outcome_id) = patch.outcome_id {
+                task.outcome_id = outcome_id;
             }
             if let Some(updated_at) = patch.updated_at {
                 task.updated_at = updated_at;
@@ -472,13 +499,30 @@ fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>
         current.due_date = due_val.as_str().map(ToOwned::to_owned);
     }
     if let Some(proj_val) = obj.get("projectId") {
-        current.project_id = proj_val.as_str().and_then(|id| id.parse().ok());
+        let next = proj_val.as_str().and_then(|id| id.parse().ok());
+        if current.project_id != next {
+            current.outcome_id = None;
+        }
+        current.project_id = next;
+    }
+    if let Some(outcome) = obj.get("outcomeId") {
+        current.outcome_id = outcome.as_str().map(str::to_owned);
     }
     current.updated_at = queued_at;
 }
 
 /// Resolves effective project ID walking parent tasks while guarding cycles (`effectiveTaskProjectId`).
-pub fn effective_task_project_id<F>(task: &TaskRow, mut find_parent: F) -> Option<ProjectId>
+pub fn effective_task_project_id<F>(task: &TaskRow, find_parent: F) -> Option<ProjectId>
+where
+    F: FnMut(&TaskId) -> Option<TaskRow>,
+{
+    effective_task_placement(task, find_parent).0
+}
+
+pub(crate) fn effective_task_placement<F>(
+    task: &TaskRow,
+    mut find_parent: F,
+) -> (Option<ProjectId>, Option<String>)
 where
     F: FnMut(&TaskId) -> Option<TaskRow>,
 {
@@ -486,14 +530,14 @@ where
     let mut current = task.clone();
     loop {
         if !visited.insert(current.id.clone()) {
-            return None;
+            return (None, None);
         }
         let Some(ref parent_id) = current.parent_task_id else {
-            return current.project_id;
+            return (current.project_id, current.outcome_id);
         };
         match find_parent(parent_id) {
             Some(parent) => current = parent,
-            None => return current.project_id,
+            None => return (current.project_id, current.outcome_id),
         }
     }
 }

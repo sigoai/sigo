@@ -17,6 +17,21 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "./workspace-
 const columns = `id, project_id AS projectId, sentence, order_key AS orderKey,
   met_by AS metBy, met_at AS metAt, deleted_at AS deletedAt`;
 
+export function hasActiveOutcome(
+  tx: SqliteExecutor,
+  projectId: string | null,
+  id: string,
+): boolean {
+  return (
+    projectId !== null &&
+    !!tx.get(
+      "SELECT 1 FROM project_outcomes WHERE project_id = ? AND id = ? AND deleted_at IS NULL",
+      projectId,
+      id,
+    )
+  );
+}
+
 export function readProjectOutcomes(tx: SqliteExecutor): ProjectOutcome[] {
   return tx
     .all(`SELECT ${columns} FROM project_outcomes ORDER BY project_id, order_key`)
@@ -134,6 +149,7 @@ export function changeOutcome(
   }
   if (kind === "outcome_deleted") {
     ctx.tx.run("UPDATE project_outcomes SET deleted_at = ? WHERE id = ?", ctx.now, id);
+    ctx.clearOutcomeReferences(id);
     return publish(ctx, kind, previous, { ...previous, deletedAt: ctx.now });
   }
   const met = kind === "outcome_met";

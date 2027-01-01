@@ -104,6 +104,7 @@ export interface WorkspaceMutationContext {
   readonly internal: boolean;
   readonly now: number;
   readonly tx: SqliteExecutor;
+  clearOutcomeReferences(outcomeId: string): void;
   /** Checks whether the identifier still has post-commit purge work pending. */
   hasPendingEntityPurge(entityType: string, entityId: string): boolean;
   /** Reads an active Workspace member from the mirrored roster inside the current transaction. */
@@ -312,6 +313,7 @@ export interface WorkspaceContentModule {
       ) => void)
     | undefined;
   readonly hooks?: WorkspaceLifecycleHooks | undefined;
+  readonly onClearOutcomeReferences?: (ctx: WorkspaceMutationContext, outcomeId: string) => void;
   readonly onClearProjectReferences?:
     | ((ctx: WorkspaceSystemTxContext, projectId: string) => void)
     | undefined;

@@ -47,7 +47,7 @@ fn valid_row(collection: &str) -> Value {
         "tasks" => json!({
             "id": "task-1", "number": 1, "identifier": "PAY-1", "title": "Refund export",
             "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
-            "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null,
+            "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null, "outcomeId": null,
             "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV", "labelIds": [],
             "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
             "deletedBy": null

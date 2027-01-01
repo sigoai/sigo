@@ -2,7 +2,7 @@ import type { CommentSubjects } from "@sigo/comments/server";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/workspaces/server";
 
 import { formatTaskIdentifier } from "../contract.ts";
-import { emitTask, projectForTask, buildDeletedTaskConflictError } from "./task-store-records.ts";
+import { emitTask, placementForTask, buildDeletedTaskConflictError } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
 export function requireLiveTask(
   ctx: WorkspaceMutationContext,
@@ -18,7 +18,7 @@ export function requireLiveTask(
 function announceTask(ctx: WorkspaceMutationContext, taskId: string): void {
   const task = readStoredTask(ctx.tx, taskId);
   if (!task || task.deleted_at !== null) return;
-  emitTask(ctx, toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task)));
+  emitTask(ctx, toTaskRow(task, ctx.workspaceKey, placementForTask(ctx.tx, task)));
 }
 
 export const taskCommentSubjects: CommentSubjects = {

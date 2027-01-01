@@ -21,7 +21,7 @@ import {
   buildDeletedTaskConflictError,
   cancelTaskWork,
   emitTask,
-  projectForTask,
+  placementForTask,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
@@ -106,7 +106,7 @@ export function handleDeleteTask(
     root.id,
     ctx.mutationId,
     parent?.number ?? null,
-    projectForTask(ctx.tx, root),
+    placementForTask(ctx.tx, root).projectId,
   );
 
   for (const { id, work_json } of subtree) {
@@ -207,7 +207,9 @@ export function handleRestoreTask(
       root.id,
     );
   }
-  const projectId = recovery ? recovery.projectId : projectForTask(ctx.tx, root);
+  const placement = recovery
+    ? { projectId: recovery.projectId, outcomeId: null }
+    : placementForTask(ctx.tx, root);
   const restoredRows = ctx.tx.all(
     `UPDATE tasks SET deleted_at = NULL, delete_root_id = NULL, deleted_by = NULL,
         deleted_by_name = NULL, updated_at = ? WHERE delete_root_id = ? AND deleted_at IS NOT NULL
@@ -227,7 +229,7 @@ export function handleRestoreTask(
       ...(recovery && { parent_task_id: null, sub_task_order_key: null }),
     },
     ctx.workspaceKey,
-    projectId,
+    placement,
   );
   emitTask(ctx, restoredRoot);
   setUpdatesHidden(ctx, { kind: "task", id: root.id }, false);
@@ -245,7 +247,7 @@ export function handleRestoreTask(
   for (const raw of restoredRows) {
     const row = parseStoredTaskRowFast(raw);
     if (row.id === root.id) continue;
-    emitTask(ctx, toTaskRow(row, ctx.workspaceKey, projectId));
+    emitTask(ctx, toTaskRow(row, ctx.workspaceKey, placement));
     setUpdatesHidden(ctx, { kind: "task", id: row.id }, false);
     recordDeletionLifecycle(ctx, row.id, "restored");
   }

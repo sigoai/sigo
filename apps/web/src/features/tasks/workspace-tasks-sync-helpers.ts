@@ -186,6 +186,9 @@ export function buildRevertPatch(
     ...(patch.assignee !== undefined && { assignee: task.assignee }),
     ...(patch.dueDate !== undefined && { dueDate: task.dueDate }),
     ...(patch.projectId !== undefined && { projectId: task.projectId }),
+    ...((patch.projectId !== undefined || patch.outcomeId !== undefined) && {
+      outcomeId: task.outcomeId,
+    }),
   };
 }
 

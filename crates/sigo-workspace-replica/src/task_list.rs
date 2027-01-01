@@ -69,7 +69,7 @@ impl TaskTable {
         (selected, relations)
     }
 
-    /// A Sub-task is in the Project of its top-level Task.
+    /// A Sub-task follows the Project and outcome of its top-level Task.
     fn inherit_projects(&mut self) {
         let by_id: HashMap<&TaskId, &TaskRow> =
             self.tasks.iter().map(|task| (&task.id, task)).collect();
@@ -80,10 +80,10 @@ impl TaskTable {
                 let parent = current.parent_task_id.as_ref();
                 match parent.and_then(|id| by_id.get(id)) {
                     Some(parent) => current = parent,
-                    None => return current.project_id.clone(),
+                    None => return (current.project_id.clone(), current.outcome_id.clone()),
                 }
             }
-            None
+            (None, None)
         };
         let inherited: Vec<_> = self
             .tasks
@@ -91,8 +91,9 @@ impl TaskTable {
             .map(|task| task.parent_task_id.as_ref().map(|_| project_of(task)))
             .collect();
         for (task, project) in self.tasks.iter_mut().zip(inherited) {
-            if let Some(project) = project {
+            if let Some((project, outcome)) = project {
                 task.project_id = project;
+                task.outcome_id = outcome;
             }
         }
     }

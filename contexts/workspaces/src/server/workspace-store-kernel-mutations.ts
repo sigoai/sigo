@@ -11,6 +11,7 @@ import {
 import {
   WorkspaceStoreError,
   type WorkspaceEntityLifecycleEvent,
+  type WorkspaceMutationContext,
   type WorkspaceStoreKernelRuntime,
 } from "./workspace-store-kernel-types.ts";
 
@@ -59,46 +60,47 @@ export async function executeWorkspaceMutation(
       if (!mutation) {
         throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown mutation type: ${input.type}`);
       }
-      return mutation.handler(
-        {
-          ...context,
-          workspaceId: access.workspaceId,
-          workspaceKey: access.workspaceKey,
-          actorAccountId: input.accountId,
-          actorRole: access.role,
-          actorName: access.actorName,
-          internal: input.internal === true,
-          mutationId: input.mutationId,
-          hasPendingEntityPurge: (entityType, entityId) =>
-            runtime.sync.hasAlarm(entityPurgeAlarmOwner({ entityType, entityId }), tx),
-          getMember: (targetAccountId) => {
-            const row = tx.get(
-              "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
-              targetAccountId,
-            );
-            if (!row) return null;
-            const parsed = rosterRowSchema.parse(row);
-            return {
-              accountId: parsed.account_id,
-              role: parsed.role,
-              name: parsed.display_name ?? null,
-            };
-          },
-          nextCounter: (name) => nextCounterTx(tx, name),
-          syncTextReferences: (text) => {
-            const { workspaceId } = access;
-            for (const mod of runtime.modules)
-              mod.onSyncTextReferences?.({ tx, workspaceId, now }, text);
-          },
-          emitLifecycleEvent: (event) => {
-            lifecycleEvents.push(event);
-            if (event.kind === "entity_purged") {
-              context.scheduleAlarm(entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
-            }
-          },
+      const ctx: WorkspaceMutationContext = {
+        ...context,
+        workspaceId: access.workspaceId,
+        workspaceKey: access.workspaceKey,
+        actorAccountId: input.accountId,
+        actorRole: access.role,
+        actorName: access.actorName,
+        internal: input.internal === true,
+        mutationId: input.mutationId,
+        hasPendingEntityPurge: (entityType, entityId) =>
+          runtime.sync.hasAlarm(entityPurgeAlarmOwner({ entityType, entityId }), tx),
+        getMember: (targetAccountId) => {
+          const row = tx.get(
+            "SELECT account_id, role, display_name FROM ws_roster WHERE account_id = ?",
+            targetAccountId,
+          );
+          if (!row) return null;
+          const parsed = rosterRowSchema.parse(row);
+          return {
+            accountId: parsed.account_id,
+            role: parsed.role,
+            name: parsed.display_name ?? null,
+          };
         },
-        payload,
-      );
+        nextCounter: (name) => nextCounterTx(tx, name),
+        clearOutcomeReferences: (id) => {
+          for (const mod of runtime.modules) mod.onClearOutcomeReferences?.(ctx, id);
+        },
+        syncTextReferences: (text) => {
+          const { workspaceId } = access;
+          for (const mod of runtime.modules)
+            mod.onSyncTextReferences?.({ tx, workspaceId, now }, text);
+        },
+        emitLifecycleEvent: (event) => {
+          lifecycleEvents.push(event);
+          if (event.kind === "entity_purged") {
+            context.scheduleAlarm(entityPurgeAlarmOwner(event), now + ENTITY_PURGE_RETRY_MS);
+          }
+        },
+      };
+      return mutation.handler(ctx, payload);
     },
     afterCommit: (now) => runtime.dispatchEntityLifecycleEvents(lifecycleEvents, now),
   });

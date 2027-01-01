@@ -80,6 +80,7 @@ function task(number: number, title: string, fields: Partial<TaskRow> = {}): Tas
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "aV",

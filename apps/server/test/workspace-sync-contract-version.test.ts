@@ -164,9 +164,10 @@ describe("Workspace sync contract version", () => {
         .seq;
     };
     const sinceSeq = await mutate(8, "projects.create", { id: projectId, name: "Payments" });
+    const outcomeId = crypto.randomUUID();
     await mutate(CURRENT, "projects.addOutcome", {
       projectId,
-      id: crypto.randomUUID(),
+      id: outcomeId,
       sentence: "Receipt sent",
     });
     const snapshot = await pull(target, workspaceId, token, "8");
@@ -189,6 +190,26 @@ describe("Workspace sync contract version", () => {
         ],
       },
     });
+    const id = crypto.randomUUID();
+    const before = await mutate(CURRENT, "tasks.create", {
+      id,
+      title: "Check",
+      projectId,
+      outcomeId,
+    });
+    await mutate(8, "tasks.update", { id, title: "Verify" });
+    const older = await pull(target, workspaceId, token, "8", before);
+    const current = await pull(target, workspaceId, token, String(CURRENT), before);
+    const data = z.object({
+      json: z.object({
+        changes: z.array(z.object({ collection: z.string(), payload: z.unknown() })),
+      }),
+    });
+    const task = async (response: Response) =>
+      data.parse(await response.json()).json.changes.find((change) => change.collection === "tasks")
+        ?.payload;
+    expect(await task(older)).toEqual(expect.not.objectContaining({ outcomeId }));
+    expect(await task(current)).toMatchObject({ id, title: "Verify", projectId, outcomeId });
   });
 
   it("lets browsers send the version header across origins", async () => {

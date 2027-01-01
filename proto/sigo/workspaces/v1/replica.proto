@@ -150,6 +150,7 @@ message TaskEntry {
   TaskWorkEntry work = 31;
   // Absent when no agent delivered a result.
   TaskDeliverySummaryEntry delivery = 32;
+  optional string outcome_id = 33;
 }
 
 // The newest Delivery revision of a Task.

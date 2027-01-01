@@ -90,7 +90,12 @@ export function moveTaskBoardOptimistically(
       collection: TASKS_COLLECTION,
       op: "patch",
       id,
-      patch: { ...position, ...(changedProperty && { updatedAt: now }) },
+      patch: {
+        ...position,
+        ...(position.projectId !== undefined &&
+          position.projectId !== current.projectId && { outcomeId: null }),
+        ...(changedProperty && { updatedAt: now }),
+      },
     });
     if ("undoOperationId" in input) {
       if (addLabelIds?.length || removeLabelIds?.length)
@@ -107,7 +112,7 @@ export function moveTaskBoardOptimistically(
         ...optimisticTaskLabelDiff(session, current, { addLabelIds, removeLabelIds }),
       );
     if (position.projectId !== undefined && position.projectId !== current.projectId)
-      optimistic.push(...optimisticProjectMoves(tasks.list(), id, position.projectId));
+      optimistic.push(...optimisticProjectMoves(tasks.list(), id, position.projectId, null));
     if (startsTask)
       optimistic.push(
         ...optimisticProjectAutoStart(

@@ -344,6 +344,7 @@ pub struct TaskMovePatch {
     pub parent_task_id: Option<Option<TaskId>>,
     pub sub_task_order_key: Option<Option<String>>,
     pub project_id: Option<Option<ProjectId>>,
+    pub outcome_id: Option<Option<String>>,
     pub updated_at: Option<i64>,
 }
 
@@ -430,6 +431,7 @@ pub fn preview_task_move(
         if task.deleted_at.is_some() {
             return HashMap::new();
         }
+        let outcome_id = parent.unwrap_or(task).outcome_id.clone();
         let project_id = match parent {
             None => task.project_id.clone(),
             Some(p) => p.project_id.clone(),
@@ -440,6 +442,7 @@ pub fn preview_task_move(
                 parent_task_id: Some(mv.parent_task_id.clone()),
                 sub_task_order_key: Some(keys.as_ref().and_then(|k| k.get(index)).cloned()),
                 project_id: Some(project_id.clone()),
+                outcome_id: Some(outcome_id.clone()),
                 updated_at: Some(now),
             },
         );
@@ -454,6 +457,7 @@ pub fn preview_task_move(
                     parent_task_id: None,
                     sub_task_order_key: None,
                     project_id: Some(project_id.clone()),
+                    outcome_id: Some(outcome_id.clone()),
                     updated_at: None,
                 },
             );

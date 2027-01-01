@@ -27,7 +27,7 @@ import {
 } from "./task-manual-order-records.ts";
 import { readTaskFieldWrite, restoreTaskFieldWrite } from "./task-status-writes.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
-import { emitTask, projectForTask } from "./task-store-records.ts";
+import { emitTask, placementForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow, parseAssignee, storeAssignee } from "./task-store-schema.ts";
 
 const fields = ["statusId", "priority", "assignee", "projectId"] as const;
@@ -52,7 +52,7 @@ export function emitRebalancedTaskManualOrder(ctx: WorkspaceMutationContext): st
   for (const id of ids) {
     const row = readStoredTask(ctx.tx, id);
     if (row && row.deleted_at === null)
-      emitTask(ctx, toTaskRow(row, ctx.workspaceKey, projectForTask(ctx.tx, row)));
+      emitTask(ctx, toTaskRow(row, ctx.workspaceKey, placementForTask(ctx.tx, row)));
   }
   return ids;
 }
@@ -132,7 +132,7 @@ function applyBoardMovePositions(
     if (manualOrderKey === undefined && !hasProperties)
       throw new WorkspaceStoreError("INVALID_MUTATION", "Choose a Task property or position.");
     const previous = readLiveTask(ctx, id);
-    const previousProjectId = projectForTask(ctx.tx, previous);
+    const previousProjectId = placementForTask(ctx.tx, previous).projectId;
     if (properties.projectId != null && properties.projectId !== previousProjectId) {
       const target = readActiveProject(ctx.tx, properties.projectId);
       if (target?.status === "completed" || target?.status === "canceled")
@@ -263,7 +263,7 @@ function applyBoardMoveUndo(
       (nextStatusId !== undefined && current.status_id !== nextStatusId) ||
       (nextPriority !== undefined && current.priority !== nextPriority) ||
       (nextAssignee !== undefined && current.assignee !== storeAssignee(nextAssignee)) ||
-      (nextProjectId !== undefined && projectForTask(ctx.tx, current) !== nextProjectId)
+      (nextProjectId !== undefined && placementForTask(ctx.tx, current).projectId !== nextProjectId)
     )
       throw new WorkspaceStoreError("CONFLICT", "A Task has moved since this operation.");
   }
@@ -344,7 +344,7 @@ export function handleTaskBoardMove(
   for (const id of ids) {
     const row = readStoredTask(ctx.tx, id);
     if (!row || row.deleted_at !== null) continue;
-    const task = toTaskRow(row, ctx.workspaceKey, projectForTask(ctx.tx, row));
+    const task = toTaskRow(row, ctx.workspaceKey, placementForTask(ctx.tx, row));
     emitTask(ctx, task);
     if (changed.includes(id)) tasks.push(task);
   }

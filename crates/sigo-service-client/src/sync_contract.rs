@@ -37,5 +37,5 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("task_relations", &["createdAt", "createdBy", "id", "kind", "relatedTaskId", "taskId"]),
     ("task_statuses", &["category", "color", "deletedAt", "description", "id", "mergedIntoId", "name", "nameKey", "position", "roles"]),
     ("task_views", &["createdAt", "createdBy", "definition", "id", "name", "sortKey", "updatedAt", "updatedBy", "visibility"]),
-    ("tasks", &["assignee", "createdAt", "createdBy", "deletedAt", "deletedBy", "descriptionMarkdown", "descriptionSource", "dueDate", "id", "identifier", "manualOrderKey", "number", "parentTaskId", "priority", "projectId", "statusId", "subTaskOrderKey", "title", "updatedAt"]),
+    ("tasks", &["assignee", "createdAt", "createdBy", "deletedAt", "deletedBy", "descriptionMarkdown", "descriptionSource", "dueDate", "id", "identifier", "manualOrderKey", "number", "outcomeId", "parentTaskId", "priority", "projectId", "statusId", "subTaskOrderKey", "title", "updatedAt"]),
 ];

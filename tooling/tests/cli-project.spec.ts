@@ -31,7 +31,7 @@ import { startLocalService } from "./account-fixture.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
-test.setTimeout(60_000);
+test.setTimeout(120_000);
 
 async function issueToken(service: TestService, sessionToken: string) {
   const response = await service.fetch("/api/auth/personal-access-token/create", {
@@ -57,7 +57,9 @@ function cliEnvironment(root: string, origin: string, token: string) {
   };
 }
 
-test("compiled CLI creates, lists, views and edits Project metadata through the Service", async () => {
+async function withProjectCli(
+  run: (env: ReturnType<typeof cliEnvironment>, accountId: string) => void,
+) {
   const root = mkdtempSync("/tmp/sigo-project-cli-");
   const { service } = await startLocalService({ webOrigin: "https://web.example.test" });
   try {
@@ -77,6 +79,70 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
       await issueToken(service, account.sessionToken),
     );
 
+    run(env, account.accountId);
+  } finally {
+    await service.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test("compiled CLI assigns a Task to an outcome, changes it and clears it", async () => {
+  await withProjectCli((env, accountId) => {
+    const createdProject = runSigoCapture(env, ["project", "create", "Receipts", "--json"]);
+    expect(createdProject.code, createdProject.output).toBe(0);
+    const shortId = z
+      .object({ project: z.object({ shortId: z.string() }) })
+      .parse(JSON.parse(createdProject.stdout)).project.shortId;
+    const outcome = (...args: string[]) => {
+      const result = runSigoCapture(env, ["project", "outcome", ...args, "--json"]);
+      expect(result.code, result.output).toBe(0);
+      return z.object({ id: z.uuid(), queued: z.literal(false) }).parse(JSON.parse(result.stdout))
+        .id;
+    };
+    const first = outcome("add", shortId, "First");
+    const second = outcome("add", shortId, "Second");
+    const task = (...args: string[]) => {
+      const result = runSigoCapture(env, ["task", ...args, "--json"]);
+      expect(result.code, result.output).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    const created = task(
+      "create",
+      "Check receipts",
+      "--project",
+      shortId,
+      "--outcome",
+      first,
+      "--assignee",
+      accountId,
+    );
+    expect(created.task).toMatchObject({
+      outcomeId: first,
+      assignee: { accountId: accountId },
+    });
+    const identifier = z.string().parse(created.task.identifier);
+    for (const [value, outcomeId] of [
+      [second, second],
+      ["none", null],
+      [first, first],
+    ] as const) {
+      expect(task("edit", identifier, "--outcome", value).task).toMatchObject({
+        outcomeId,
+        statusId: created.task.statusId,
+        assignee: created.task.assignee,
+      });
+    }
+    expect(task("view", identifier).task).toMatchObject({ outcomeId: first });
+    outcome("delete", shortId, first);
+    expect(task("view", identifier).task).toMatchObject({
+      projectId: created.task.projectId,
+      outcomeId: null,
+    });
+  });
+});
+
+test("compiled CLI creates, lists, views and edits Project metadata through the Service", async () => {
+  await withProjectCli((env, accountId) => {
     const create = runSigoCapture(env, [
       "project",
       "create",
@@ -99,7 +165,7 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
         summary: "Reconcile payments",
         status: "backlog",
         color: "tile-3",
-        leadAccountId: account.accountId,
+        leadAccountId: accountId,
         repositories: ["github.com/acme/pay"],
       },
     });
@@ -177,10 +243,7 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
       cache: null,
       project: { summary: "Reconcile payments", status: "in_progress", targetDate: "2027-01-14" },
     });
-  } finally {
-    await service.dispose();
-    rmSync(root, { recursive: true, force: true });
-  }
+  });
 });
 
 test("compiled CLI replays offline writes, rebuilds an older replica, and keeps Guests read only", async () => {
@@ -258,7 +321,33 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     let lifecycleWrites: Array<{ type: string; mutationId: string }> = [];
     await service.restart(async () => {
       const third = outcome("add", "The third goal", "--no-wait");
+      const task = (...args: string[]) => {
+        const result = runSigoCapture(env, ["task", ...args, "--json"]);
+        expect(result.code, result.output).toBe(0);
+        return JSON.parse(result.stdout);
+      };
+      const rootTask = queuedWrite.parse(
+        task(
+          "create",
+          "Check receipts",
+          "--project",
+          projectIdForOutcomes,
+          "--outcome",
+          third,
+          "--no-wait",
+        ),
+      );
+      const child = queuedWrite.parse(
+        task("create", "Check totals", "--parent", rootTask.id, "--no-wait"),
+      );
+      expect(task("view", child.id).task).toMatchObject({ outcomeId: third });
+      task("edit", rootTask.id, "--outcome", first, "--no-wait");
+      expect(task("view", child.id).task).toMatchObject({ outcomeId: first });
       outcome("delete", first, "--no-wait");
+      expect(task("view", child.id).task).toMatchObject({
+        projectId: projectIdForOutcomes,
+        outcomeId: null,
+      });
       outcome("edit", second, "The updated goal", "--no-wait");
       expect(readOutcomes()).toMatchObject({
         outcomes: [{ id: second, sentence: "The updated goal" }, { id: third }],

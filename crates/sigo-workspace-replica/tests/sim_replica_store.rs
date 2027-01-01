@@ -467,6 +467,7 @@ impl Model {
                                 .get("projectId")
                                 .and_then(Value::as_str)
                                 .map(|id| id.parse().unwrap()),
+                            outcome_id: None,
                             parent_task_id: obj
                                 .get("parentTaskId")
                                 .and_then(Value::as_str)

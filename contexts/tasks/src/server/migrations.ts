@@ -403,5 +403,14 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     { version: 42, name: "rename_default_task_statuses", sql: renameDefaultTaskStatuses },
     { version: 43, name: "task_relations", sql: taskRelationsSql },
     { version: 44, name: "task_deliveries", sql: taskDeliveriesSql },
+    {
+      version: 45,
+      name: "task_outcomes",
+      sql: `
+        ALTER TABLE tasks ADD COLUMN outcome_id TEXT
+          CHECK (outcome_id IS NULL OR (parent_task_id IS NULL AND project_id IS NOT NULL));
+        CREATE INDEX task_by_outcome ON tasks(outcome_id) WHERE outcome_id IS NOT NULL;
+      `,
+    },
   ],
 };

@@ -46,6 +46,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly assignee?: TaskAssignee | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
+  readonly outcomeId?: string | null | undefined;
   readonly parentTaskId?: string | null | undefined;
   readonly beforeTaskId?: string | undefined;
   readonly labelIds?: readonly string[] | undefined;
@@ -90,6 +91,7 @@ export function createTaskOptimistically(
   const priority = input.priority ?? parent?.priority ?? "none";
   const assignee = input.assignee === undefined ? (parent?.assignee ?? null) : input.assignee;
   const projectId = parentTaskId === null ? (input.projectId ?? null) : (parent?.projectId ?? null);
+  const outcomeId = parentTaskId === null ? (input.outcomeId ?? null) : (parent?.outcomeId ?? null);
 
   const subTaskOrderKey =
     parentTaskId === null
@@ -114,6 +116,7 @@ export function createTaskOptimistically(
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey: leadingManualTaskKey(
@@ -135,6 +138,7 @@ export function createTaskOptimistically(
     ...(input.assignee !== undefined && { assignee: input.assignee }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
+    ...(input.outcomeId !== undefined && { outcomeId: input.outcomeId }),
     ...(input.parentTaskId !== undefined && { parentTaskId: input.parentTaskId }),
     ...(parent && parent.deletedAt === null && { parentRecovery: { projectId: parent.projectId } }),
     ...(input.beforeTaskId !== undefined && { beforeTaskId: input.beforeTaskId }),
@@ -196,6 +200,7 @@ export interface UpdateTaskOptimisticallyInput {
   readonly assignee?: TaskAssignee | undefined;
   readonly dueDate?: string | null | undefined;
   readonly projectId?: string | null | undefined;
+  readonly outcomeId?: string | null | undefined;
   readonly labelOperationId?: string | undefined;
   readonly onLabelChanges?: ((changes: TaskLabelChanges | undefined) => void) | undefined;
   readonly addLabelIds?: readonly string[] | undefined;
@@ -213,6 +218,7 @@ export function optimisticProjectMoves(
   tasks: readonly TaskRow[],
   rootId: string,
   projectId: string | null,
+  outcomeId: string | null,
 ): WorkspaceOptimisticOp[] {
   const childrenByParent = new Map<string, TaskRow[]>();
   for (const task of tasks) {
@@ -232,12 +238,12 @@ export function optimisticProjectMoves(
     for (const child of childrenByParent.get(id) ?? []) {
       if (visited.has(child.id)) continue;
       pending.push(child.id);
-      if (child.projectId !== projectId) {
+      if (child.projectId !== projectId || child.outcomeId !== outcomeId) {
         moved.push({
           collection: TASKS_COLLECTION,
           op: "patch" as const,
           id: child.id,
-          patch: { projectId },
+          patch: { projectId, outcomeId },
         });
       }
     }
@@ -266,6 +272,7 @@ export function updateTaskOptimistically(
     ...(input.assignee !== undefined && { assignee: input.assignee }),
     ...(input.dueDate !== undefined && { dueDate: input.dueDate }),
     ...(input.projectId !== undefined && { projectId: input.projectId }),
+    ...(input.outcomeId !== undefined && { outcomeId: input.outcomeId }),
   };
   const payload = {
     id: input.id,
@@ -277,6 +284,13 @@ export function updateTaskOptimistically(
 
   let projectId = current?.projectId ?? null;
   if (current?.parentTaskId === null && input.projectId !== undefined) projectId = input.projectId;
+  const outcomeId =
+    current?.parentTaskId === null && input.outcomeId !== undefined
+      ? input.outcomeId
+      : current && current.projectId === projectId
+        ? current.outcomeId
+        : null;
+  const placementChanged = current?.projectId !== projectId || current?.outcomeId !== outcomeId;
   const statuses = session.getCollection(taskStatusesCollectionDescriptor);
   const statusById = new Map(statuses.list().map((status) => [status.id, status]));
   const startsTask =
@@ -290,11 +304,11 @@ export function updateTaskOptimistically(
           collection: TASKS_COLLECTION,
           op: "patch",
           id: current.id,
-          patch: { ...fields, ...(input.projectId !== undefined && { projectId }), updatedAt: now },
+          patch: { ...fields, ...(placementChanged && { projectId, outcomeId }), updatedAt: now },
         },
         ...optimisticTaskLabelDiff(session, current, input),
-        ...(current.projectId !== projectId
-          ? optimisticProjectMoves(collection.list(), input.id, projectId)
+        ...(placementChanged
+          ? optimisticProjectMoves(collection.list(), input.id, projectId, outcomeId)
           : []),
         ...(startsTask && current.deletedAt === null
           ? optimisticProjectAutoStart(session, projectId, now)

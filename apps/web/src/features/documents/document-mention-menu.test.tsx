@@ -46,6 +46,7 @@ const sampleTasks: readonly TaskRow[] = [
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: "proj-1",
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "aV",

@@ -2454,6 +2454,18 @@
             }
           ]
         },
+        "outcomeId": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "parentTaskId": {
           "anyOf": [
             {
@@ -2562,6 +2574,7 @@
         "descriptionMarkdown",
         "descriptionSource",
         "projectId",
+        "outcomeId",
         "parentTaskId",
         "subTaskOrderKey",
         "manualOrderKey",
@@ -11607,6 +11620,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -11715,6 +11740,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -12097,6 +12123,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -12205,6 +12243,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -12332,6 +12371,18 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "outcomeId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parentRecovery": {
             "properties": {
@@ -12705,6 +12756,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -12813,6 +12876,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -13082,6 +13146,18 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "outcomeId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "parentRecovery": {
                       "properties": {
@@ -13534,6 +13610,18 @@
                             }
                           ]
                         },
+                        "outcomeId": {
+                          "anyOf": [
+                            {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "parentTaskId": {
                           "anyOf": [
                             {
@@ -13642,6 +13730,7 @@
                         "descriptionMarkdown",
                         "descriptionSource",
                         "projectId",
+                        "outcomeId",
                         "parentTaskId",
                         "subTaskOrderKey",
                         "manualOrderKey",
@@ -14309,6 +14398,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -14417,6 +14518,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -15370,6 +15472,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -15478,6 +15592,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -15696,6 +15811,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -15804,6 +15931,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -16319,6 +16447,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -16427,6 +16567,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -16684,6 +16825,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -16792,6 +16945,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -17044,6 +17198,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -17152,6 +17318,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -17365,6 +17532,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -17473,6 +17652,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -17803,6 +17983,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -17911,6 +18103,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -18283,6 +18476,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -18391,6 +18596,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -18601,6 +18807,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -18709,6 +18927,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",
@@ -18830,6 +19049,18 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
+          },
+          "outcomeId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parentTaskId": {
             "anyOf": [
@@ -19164,6 +19395,18 @@
                   }
                 ]
               },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "parentTaskId": {
                 "anyOf": [
                   {
@@ -19272,6 +19515,7 @@
               "descriptionMarkdown",
               "descriptionSource",
               "projectId",
+              "outcomeId",
               "parentTaskId",
               "subTaskOrderKey",
               "manualOrderKey",
@@ -19474,6 +19718,18 @@
                 "maxLength": 64,
                 "minLength": 1,
                 "type": "string"
+              },
+              "outcomeId": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "priority": {
                 "enum": [
@@ -19836,6 +20092,18 @@
                         }
                       ]
                     },
+                    "outcomeId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parentTaskId": {
                       "anyOf": [
                         {
@@ -19944,6 +20212,7 @@
                     "descriptionMarkdown",
                     "descriptionSource",
                     "projectId",
+                    "outcomeId",
                     "parentTaskId",
                     "subTaskOrderKey",
                     "manualOrderKey",
@@ -20249,6 +20518,18 @@
                         }
                       ]
                     },
+                    "outcomeId": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "parentTaskId": {
                       "anyOf": [
                         {
@@ -20357,6 +20638,7 @@
                     "descriptionMarkdown",
                     "descriptionSource",
                     "projectId",
+                    "outcomeId",
                     "parentTaskId",
                     "subTaskOrderKey",
                     "manualOrderKey",
@@ -21281,6 +21563,18 @@
                     }
                   ]
                 },
+                "outcomeId": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "parentTaskId": {
                   "anyOf": [
                     {
@@ -21389,6 +21683,7 @@
                 "descriptionMarkdown",
                 "descriptionSource",
                 "projectId",
+                "outcomeId",
                 "parentTaskId",
                 "subTaskOrderKey",
                 "manualOrderKey",

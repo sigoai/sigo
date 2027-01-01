@@ -3,6 +3,7 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 import {
   WorkspaceStoreError,
   readActiveProject,
+  hasActiveOutcome,
   type WorkspaceMutationContext,
   type WorkspaceQueryContext,
   type WorkspaceSystemTxContext,
@@ -35,6 +36,7 @@ import {
   readStoredTask,
   toTaskRow,
   type StoredTaskRow,
+  type TaskPlacement,
 } from "./task-store-schema.ts";
 import type { TaskEventContext } from "./task-write-attribution.ts";
 
@@ -150,8 +152,22 @@ export function readTaskRoot(
   return null;
 }
 
-export function projectForTask(tx: SqliteExecutor, task: StoredTaskRow): string | null {
-  return readTaskRoot(tx, task)?.project_id ?? null;
+export function placementForTask(tx: SqliteExecutor, task: StoredTaskRow): TaskPlacement {
+  const root = readTaskRoot(tx, task);
+  return { projectId: root?.project_id ?? null, outcomeId: root?.outcome_id ?? null };
+}
+
+export function assertActiveOutcome(
+  tx: SqliteExecutor,
+  projectId: string | null,
+  outcomeId: string | null,
+): void {
+  if (outcomeId !== null && !hasActiveOutcome(tx, projectId, outcomeId)) {
+    throw new WorkspaceStoreError(
+      "INVALID_MUTATION",
+      "Choose an active outcome in this Task's Project.",
+    );
+  }
 }
 
 export function assertActiveProject(
@@ -166,12 +182,12 @@ export function assertActiveProject(
   }
 }
 
-export function projectFromParent(
+export function placementFromParent(
   tx: SqliteExecutor,
   taskId: string,
   parentId: string,
   assignedProjectId: string | null | undefined,
-): string | null {
+): TaskPlacement {
   if (assignedProjectId !== undefined) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "A sub-task follows its parent's Project.");
   }
@@ -184,7 +200,7 @@ export function projectFromParent(
   }
   const root = readTaskRoot(tx, parent, taskId);
   if (!root) throw new WorkspaceStoreError("INVALID_MUTATION", "Parent Task has no root.");
-  return root.project_id;
+  return { projectId: root.project_id, outcomeId: root.outcome_id };
 }
 
 export function emitTask(ctx: Pick<WorkspaceSystemTxContext, "emitChange">, task: TaskRow): void {
@@ -194,7 +210,7 @@ export function emitTask(ctx: Pick<WorkspaceSystemTxContext, "emitChange">, task
 export function emitTaskDescendants(
   ctx: Pick<WorkspaceSystemTxContext, "tx" | "emitChange" | "workspaceKey">,
   parentId: string,
-  projectId: string | null,
+  placement: TaskPlacement,
 ): void {
   const descendants = ctx.tx.all(
     `WITH RECURSIVE descendants(id) AS (
@@ -209,7 +225,7 @@ export function emitTaskDescendants(
     parentId,
   );
   for (const row of descendants) {
-    emitTask(ctx, toTaskRow(parseStoredTaskRowFast(row), ctx.workspaceKey, projectId));
+    emitTask(ctx, toTaskRow(parseStoredTaskRowFast(row), ctx.workspaceKey, placement));
   }
 }
 
@@ -360,7 +376,7 @@ export function clearAssignments(
     });
     const released = { ...row, assignee: null, work_json: null, updated_at: txCtx.now };
     askForReview(txCtx, released);
-    const updatedTask = toTaskRow(released, txCtx.workspaceKey, projectForTask(txCtx.tx, row));
+    const updatedTask = toTaskRow(released, txCtx.workspaceKey, placementForTask(txCtx.tx, row));
     emitTask(txCtx, updatedTask);
   }
 }

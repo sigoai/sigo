@@ -103,6 +103,9 @@ pub struct TaskWriteOptions {
     /// Project name, ID, short reference, or none to clear.
     #[arg(long)]
     pub project: Option<String>,
+    /// Outcome ID in the Task's Project, or none to clear.
+    #[arg(long)]
+    pub outcome: Option<String>,
     /// Parent Task number or ID, or none to make this a top-level Task.
     #[arg(long)]
     pub parent: Option<String>,
@@ -119,7 +122,7 @@ pub struct TaskCreateOptions {
     /// Create a parent and its Sub-tasks at once from a JSON file, or use - for stdin.
     #[arg(long, value_name = "FILE", conflicts_with_all = [
         "title", "status", "priority", "assignee", "due_date", "description", "description_file",
-        "add_label", "blocked_by", "related_to", "duplicate_of",
+        "add_label", "outcome", "blocked_by", "related_to", "duplicate_of",
     ])]
     pub from: Option<std::path::PathBuf>,
     #[command(flatten)]
@@ -603,6 +606,9 @@ pub async fn run_view(
             _ => sanitize_display(id.as_str()),
         };
         sections.push(format!("Project: {name}"));
+        if let Some(outcome_id) = &result.task.outcome_id {
+            sections.push(format!("Outcome: {}", sanitize_display(outcome_id)));
+        }
     }
     if let Some(id) = &result.task.parent_task_id {
         let reply = workspace_request(

@@ -1,7 +1,7 @@
 import type { WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 
 import type { TaskRow } from "../contract.ts";
-import { emitTask, projectForTask } from "./task-store-records.ts";
+import { emitTask, placementForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
 
 // Task description snapshot back-write from CollabRoom (SIGO-651).
@@ -17,7 +17,7 @@ export function updateTaskDescriptionSnapshot(
   const existing = readStoredTask(txCtx.tx, input.taskId);
   if (!existing || existing.deleted_at !== null) return null;
   if (existing.description_markdown === input.descriptionMarkdown) {
-    return toTaskRow(existing, txCtx.workspaceKey, projectForTask(txCtx.tx, existing));
+    return toTaskRow(existing, txCtx.workspaceKey, placementForTask(txCtx.tx, existing));
   }
   txCtx.tx.run(
     "UPDATE tasks SET description_markdown = ?, updated_at = ? WHERE id = ?",
@@ -32,7 +32,7 @@ export function updateTaskDescriptionSnapshot(
       updated_at: txCtx.now,
     },
     txCtx.workspaceKey,
-    projectForTask(txCtx.tx, existing),
+    placementForTask(txCtx.tx, existing),
   );
   emitTask(txCtx, task);
   return task;

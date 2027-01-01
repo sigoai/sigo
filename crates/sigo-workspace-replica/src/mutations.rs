@@ -868,6 +868,11 @@ fn validate_task_fields(
     for (key, value) in obj {
         match key.as_str() {
             "id" | "title" | "statusId" | "priority" | "assignee" | "dueDate" => {}
+            "outcomeId" => {
+                if !value.is_null() && !value.as_str().is_some_and(is_strict_uuid) {
+                    return Err(ReplicaValidationError::Invalid("outcomeId"));
+                }
+            }
             "parentTaskId" | "projectId" => {
                 if !value.is_null() {
                     let field = if key == "parentTaskId" {
@@ -931,10 +936,10 @@ fn validate_task_fields(
     if obj
         .get("parentTaskId")
         .is_some_and(|parent| !parent.is_null())
-        && obj.contains_key("projectId")
+        && (obj.contains_key("projectId") || obj.contains_key("outcomeId"))
     {
         return Err(ReplicaValidationError::Rule(
-            "projectId follows the parent Task",
+            "Project and outcome follow the parent Task",
         ));
     }
     if let Some(add) = obj.get("addLabelIds").and_then(Value::as_array)
