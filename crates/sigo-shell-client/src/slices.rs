@@ -708,7 +708,7 @@ pub struct SidebarBotItemSlice {
     pub avatar_tone: u32,
     pub unread: bool,
     pub needs_you_count: u32,
-    /// What the Bot answers or has given out now (Design Decision 0265).
+    /// What the Bot answers or has given out now (Design Decision 0269).
     pub in_progress_count: u32,
     pub paused: bool,
     pub offline_queue_count: u32,

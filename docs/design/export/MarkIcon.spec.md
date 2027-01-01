@@ -3,7 +3,7 @@
 # Component · MarkIcon who does the work (MarkIcon)
 
 - Source: [MarkIcon.dc.html](../MarkIcon.dc.html)
-- Source hash: `sha256:b1f4c13057aafe78`
+- Source hash: `sha256:24c65b3007fb775f`
 - Page title: Component · Mark icon
 - Group: Shared components
 - Preview size: 48 × 48
@@ -20,6 +20,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `who` | enum | claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person | "claude" |
 | `state` | enum | idle / working | "idle" |
 | `quiet` | boolean | true / false | false |
+| `row` | data | — | — |
 | `size` | data | — | — |
 | `letter` | data | — | — |
 

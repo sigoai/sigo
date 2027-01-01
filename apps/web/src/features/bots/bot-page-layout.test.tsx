@@ -84,15 +84,15 @@ test("the name of the Bot opens Bot home, and a second press closes it", () => {
 
 test("the mark beside the name moves while the Bot works, and not beside the name of a Routine", () => {
   pageWidth = 1000;
-  const wave = () => document.querySelector(".bot-page-capsule .bot-wave");
+  const beat = () => document.querySelector(".bot-page-capsule .bot-beat");
   const { rerender } = render(<Page title={{ working: true }} />);
   expect(toggle()).toHaveAccessibleName(/^Iris, working, /);
-  expect(wave()).not.toBeNull();
+  expect(beat()).not.toBeNull();
   rerender(<Page title={{ working: true, hindrance: "offline" }} />);
   expect(toggle()).toHaveAccessibleName(/^Iris, offline, /);
-  expect(wave()).toBeNull();
+  expect(beat()).toBeNull();
   rerender(<Page title={{ working: true, routine: "Morning digest" }} />);
-  expect(wave()).toBeNull();
+  expect(beat()).toBeNull();
 });
 
 test("over the conversation of a Routine, its name stands there with the way back", () => {

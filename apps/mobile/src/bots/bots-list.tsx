@@ -3,6 +3,7 @@
 import type { BotListStatus } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
 import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
 import { BotAvatar, EmptyArt, SkeletonList, Spinner, StateMark, unreadLabel } from "../ui/index.ts";
 import { ChatCapsule } from "../ui/patterns/chat-thread/ChatNote.tsx";
@@ -102,10 +103,11 @@ export function BotsList({
         </Text>
       )}
       <CloudTime entries={entries} onSeePlans={onSeePlans} />
-      {botRows(entries, now, deleting).map((row) => (
+      {botRows(entries, now, deleting).map((row, place) => (
         <Row
           key={row.key}
           row={row}
+          place={place}
           still={stale !== undefined}
           open={
             selected?.environmentId === row.entry.environmentId &&
@@ -122,11 +124,14 @@ export function BotsList({
 
 function Row({
   row: { deleting, entry, line, needs, off, runs, time },
+  place,
   still,
   open,
   onPress,
 }: {
   readonly row: BotRow;
+  /** Its place in the list. */
+  readonly place: number;
   readonly still: boolean;
   readonly open: boolean;
   readonly onPress: () => void;
@@ -135,6 +140,7 @@ function Row({
   // From the first accessibility size of iOS on, one line holds only a few words.
   const large = useWindowDimensions().fontScale > 1.5;
   const works = runs && !still;
+  const stillMarks = useReducedMotion();
   const { avatar, id, name, unread } = entry.bot;
   return (
     <Pressable
@@ -155,7 +161,7 @@ function Row({
       className={`min-h-[68px] flex-row items-center gap-[14px] py-[10px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "px-[20px] active:bg-fill-regular"}`}
     >
       <View>
-        <BotAvatar seed={avatar.seed} tone={avatar.tone} muted={off} working={works} />
+        <BotAvatar seed={avatar.seed} tone={avatar.tone} muted={off} working={works} row={place} />
         {needs && (
           <View
             accessible={false}
@@ -175,7 +181,8 @@ function Row({
             {name}
           </Text>
           {deleting && <Spinner tone="neutral" />}
-          {works && <StateMark state="working" />}
+          {/* One thing moves in a row: its own dots. When they stand still the solid mark says it (decision 0269). */}
+          {works && stillMarks && <StateMark state="working" />}
           {time !== "" && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>}
         </View>
         <Text

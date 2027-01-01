@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:317f79719d9763a7`
+- Source hash: `sha256:2cc76de918590397`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -84,8 +84,7 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, state={{r.mood}}, quiet={{r.off}}, size=44)
-- **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, state={{r.mood}}, row={{r.place}}, quiet={{r.off}}, size=44)
 - **EmptyArt** (theme={{theme}}, shape=mark)
 - **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, terminals={{terminals}}, bots={{waiting}})
 
@@ -113,8 +112,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{r.time}}` “{{r.time}}”
       - if `{{r.busy}}`
         - svg
-      - if `{{r.runs}}`
-        - component **StateMark**
       - “{{r.line}}”
   - if `{{loading}}`
     - each `{{shapes}}` as `b`

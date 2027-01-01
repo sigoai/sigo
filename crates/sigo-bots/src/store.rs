@@ -26,7 +26,7 @@ use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_g
 
 /// Counts what waits for the owner and what is being worked on, inside an existing transaction.
 /// `in_progress_count` holds the agents and Bots at work for a Bot; reading adds the turns it runs itself, so an
-/// answer counts as working too (Design Decision 0265).
+/// answer counts as working too (Design Decision 0269).
 pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE bot_bots SET

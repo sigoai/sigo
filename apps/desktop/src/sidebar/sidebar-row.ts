@@ -79,7 +79,7 @@ export interface SidebarRow {
   /** Icon of the row, or `null` when `bot`, `space` or `program` picks the mark. */
   readonly icon: IconName | null;
   /** A Bot, or an agent that works for one. */
-  readonly bot: SidebarBotMark | null;
+  readonly bot: (SidebarBotMark & { readonly row?: number }) | null;
   /** The Bot that looks after a Lent terminal, before the time. */
   readonly lender: (SidebarBotMark & { readonly label: string }) | null;
   /** The dots of a Space, and whether they move. */

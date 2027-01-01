@@ -74,7 +74,7 @@ export const primitiveDisplayEntries: readonly GalleryEntry[] = [
         render: () => (
           <View className="flex-row items-center gap-3">
             <BotAvatar seed={1} tone={1} size="bar" working />
-            <BotAvatar seed={3} tone={3} size="md" working />
+            <BotAvatar seed={3} tone={3} size="md" working row={1} />
             <BotAvatar seed={5} tone={5} size="md" muted working />
           </View>
         ),

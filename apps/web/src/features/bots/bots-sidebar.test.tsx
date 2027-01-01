@@ -82,7 +82,7 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
   });
 });
 
-test("only the mark of a Bot that works moves, and its row says so (decision 0265)", async () => {
+test("only the mark of a Bot that works moves, and its row says so (decision 0269)", async () => {
   const bot = { ...iris, needsYouCount: 0, inProgressCount: 1, unread: false };
   renderInEnvironment(
     <BotsSidebarContent
@@ -90,6 +90,7 @@ test("only the mark of a Bot that works moves, and its row says so (decision 026
         bot,
         { ...bot, id: "nova", name: "Nova", inProgressCount: 0 },
         { ...bot, id: "sentry", name: "Sentry", needsYouCount: 1 },
+        { ...bot, id: "docs", name: "Docs" },
       ]}
       status="ready"
       onRetry={() => undefined}
@@ -98,8 +99,12 @@ test("only the mark of a Bot that works moves, and its row says so (decision 026
     />,
   );
   const row = await screen.findByRole("link", { name: "Iris, working" });
-  expect(row.querySelector(".bot-wave")).not.toBeNull();
-  expect(document.querySelectorAll(".bot-wave")).toHaveLength(1);
+  expect(row.querySelector(".bot-beat")).not.toBeNull();
+  // One beat for all, and each row starts a little after the one above.
+  const delays = [...document.querySelectorAll<SVGElement>(".bot-beat")].map(
+    (strip) => strip.style.animationDelay,
+  );
+  expect(delays).toEqual(["0ms", "210ms"]);
 });
 
 describe("Bots of a computer that is online but cannot serve them (DeskShell bots=unavailable, needsFix)", () => {

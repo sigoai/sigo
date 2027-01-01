@@ -9,8 +9,8 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
 }
 
 /**
- * The Bots group: every Bot in use on the computers that are listed. A row ends with the same mark as an agent, and with
- * none at rest (decision 0265).
+ * The Bots group: every Bot in use on the computers that are listed. A row has the state of an agent, and none at rest
+ * (decision 0269).
  */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
@@ -27,7 +27,7 @@ function botState(bot: SidebarBotItemSliceVm): SidebarRow["state"] {
   return bot.unread ? "done" : null;
 }
 
-function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
+function botRow(bot: SidebarBotItemSliceVm, row: number): SidebarRow {
   const offline = bot.offlineComputerName !== null;
   const off = isBotQuiet(bot);
   return {
@@ -35,7 +35,7 @@ function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
     key: `bot:${bot.botId}`,
     target: { kind: "bot", bot },
     name: bot.name,
-    bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone },
+    bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone, row },
     unread: bot.unread && !off,
     off,
     state: botState(bot),

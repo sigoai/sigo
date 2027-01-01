@@ -24,8 +24,11 @@ function clock(duration: number, frameRate: number, easing: Easing = "linear"): 
 
 const lightClock = clock(1_600, 30);
 const waveClock = clock(1_800, 30);
-/** The wave of a Bot is slow, so 12 pictures a second are enough (decision 0265). A 120 Hz screen still gives about 48. */
-const botClock = clock(2_000, 12);
+/** The beat all Bots at work share (decision 0269), as `BOT_BEAT_MS` and `botBeatDelay` of `@sigo/bots`. */
+const BEAT_MS = 3_000;
+const beatClock = clock(BEAT_MS, 30);
+/** Closing takes this long, and opening as long again. Then the mark rests. */
+const CLOSE_MS = 840;
 
 /** The ten braille frames from decision 0008. Bits 0-2 run down the left, 3-5 down the right. */
 const FRAMES = [0x0b, 0x19, 0x39, 0x38, 0x3c, 0x34, 0x26, 0x27, 0x07, 0x0f] as const;
@@ -94,7 +97,7 @@ export function useLight(
 }
 
 /** Points where a wave is sampled. The straight lines between them are not seen at this size. */
-export const WAVE_POINTS = Array.from({ length: 13 }, (_, i) => i / 12);
+const WAVE_POINTS = Array.from({ length: 13 }, (_, i) => i / 12);
 
 /** A size under a wave that runs to the right. `phase` is where in the wave it starts. */
 export function useWave(moving: () => boolean): (phase: number, size: number) => AnimatedNode {
@@ -108,9 +111,26 @@ export function useWave(moving: () => boolean): (phase: number, size: number) =>
     });
 }
 
-/** The size of a dot of a Bot. `sizes` are taken at even steps through one round of its wave. */
-export function useBotWave(moving: () => boolean): (sizes: readonly number[]) => AnimatedNode {
-  useClock(botClock, moving);
+/** How many sizes of a dot are taken while a Bot closes. The straight lines between them are not seen. */
+export const CLOSE_POINTS = Array.from({ length: 11 }, (_, i) => i / 10);
+
+/** When in the beat the mark in `row` of a list has each size: closing, then the same ones back. */
+export function beatTimes(row: number): number[] {
+  const start = Math.min(row, 7) * 70;
+  const closing = CLOSE_POINTS.map((at) => start + at * CLOSE_MS);
+  const opening = CLOSE_POINTS.slice(1).map((at) => start + (1 + at) * CLOSE_MS);
+  return [...closing, ...opening].map((ms) => ms / BEAT_MS);
+}
+
+/** The size of a dot of a Bot in `row` of a list. `sizes` are taken at `CLOSE_POINTS`. */
+export function useBotBeat(
+  moving: () => boolean,
+  row: () => number,
+): (sizes: readonly number[]) => AnimatedNode {
+  useClock(beatClock, moving);
   return (sizes) =>
-    botClock.value.interpolate({ inputRange: [...WAVE_POINTS], outputRange: [...sizes] });
+    beatClock.value.interpolate({
+      inputRange: beatTimes(row()),
+      outputRange: [...sizes, ...sizes.slice(0, -1).toReversed()],
+    });
 }

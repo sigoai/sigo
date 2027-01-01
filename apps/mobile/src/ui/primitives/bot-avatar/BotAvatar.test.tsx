@@ -53,25 +53,30 @@ describe("BotAvatar (mobile)", () => {
     act(() => root.unmount());
   });
 
-  it("moves a strip of 24 pictures while the Bot works, and never when it is off or motion is reduced", () => {
+  it("moves a strip of pictures while the Bot works, and never when it is off or motion is reduced", () => {
     const root = createRoot();
     const show = (muted = false) => {
-      act(() => root.render(<BotAvatar seed={1} tone={1} size="md" muted={muted} working />));
+      act(() =>
+        root.render(<BotAvatar seed={1} tone={1} size="md" row={2} muted={muted} working />),
+      );
       const svg = root.container.queryAll((node) => node.type === "Svg")[0];
-      const wave = root.container.queryAll((node) => node.props.testID === "bot-avatar-wave")[0];
-      return { width: svg?.props.width as number, wave };
+      const beat = root.container.queryAll((node) => node.props.testID === "bot-avatar-beat")[0];
+      return { width: svg?.props.width as number, beat };
     };
-    const { width, wave } = show();
-    expect(width).toBe(24 * 44);
-    expect(wave?.props.style).toMatchObject({
-      animationDuration: 2000,
-      animationTimingFunction: "steps(24)",
-      animationName: { to: { transform: [{ translateX: -24 * 44 }] } },
+    vi.spyOn(Date, "now").mockReturnValue(7000);
+    const { width, beat } = show();
+    expect(width).toBe(26 * 44);
+    // At 7 s the third beat is 1 s old, and the third row starts 140 ms after the first.
+    expect(beat?.props.style).toMatchObject({
+      animationDuration: 3000,
+      animationDelay: 140 - 1000 - 3000,
+      animationName: { "28%": { transform: [{ translateX: -25 * 44 }] } },
     });
-    expect(show(true)).toEqual({ width: 44, wave: undefined });
+    expect(show(true)).toEqual({ width: 44, beat: undefined });
     motion.reduced = true;
-    expect(show()).toEqual({ width: 44, wave: undefined });
+    expect(show()).toEqual({ width: 44, beat: undefined });
     motion.reduced = false;
+    vi.restoreAllMocks();
     act(() => root.unmount());
   });
 });

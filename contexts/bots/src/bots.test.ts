@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   BOT_PRESETS,
-  BOT_WAVE_PICTURES,
+  BOT_BEAT_PICTURES,
   botHalftonePath,
   formatWorkedDuration,
   isBotUnread,
@@ -43,7 +43,7 @@ describe("@sigo/bots contract helpers", () => {
     expect(isBotWorking({ ...bot, runtime: "cloud" }, { ...here, online: false })).toBe(true);
   });
 
-  test("gives every Bot faint and strong dots, and starts its wave at the still mark", () => {
+  test("gives every Bot faint and strong dots, and closes from the still mark to half of it", () => {
     const radii = (path: string) =>
       [...path.matchAll(/a([\d.]+) /g)].map((match) => Number(match[1]));
     for (let seed = 1; seed <= 30; seed += 1) {
@@ -52,12 +52,17 @@ describe("@sigo/bots contract helpers", () => {
       expect(Math.max(...dots)).toBeGreaterThan(1.3);
     }
     const still = botHalftonePath(1, 9);
-    const wave = botHalftonePath(1, 9, BOT_WAVE_PICTURES);
-    expect(wave.startsWith(still)).toBe(true);
-    expect(radii(wave)).toHaveLength(BOT_WAVE_PICTURES * radii(still).length);
-    // Half a round later the same dots have other sizes.
-    const later = radii(wave).slice(12 * radii(still).length, 13 * radii(still).length);
-    expect(later).not.toEqual(radii(still));
+    const strip = botHalftonePath(1, 9, BOT_BEAT_PICTURES);
+    expect(strip.startsWith(still)).toBe(true);
+    const sizes = radii(strip);
+    const dots = radii(still).length;
+    expect(sizes).toHaveLength(BOT_BEAT_PICTURES * dots);
+    const picture = (at: number) => sizes.slice(at * dots, (at + 1) * dots);
+    // Drawn first is the brightest spot, which is still whole when the edge, drawn last, has nearly shrunk.
+    expect(picture(11)[0]).toBe(picture(0)[0]);
+    expect(picture(13).at(-1)).toBe(picture(25).at(-1));
+    expect(picture(13).at(-1)).toBeLessThan(picture(0).at(-1)!);
+    expect(Math.max(...picture(25))).toBeLessThan(Math.max(...picture(0)) * 0.7);
   });
 
   test("formats worked durations and partitions paused sidebar Bots accurately", () => {

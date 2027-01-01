@@ -1,12 +1,18 @@
-// Deterministic halftone circle avatar for Bots on mobile (Decisions 0051, 0052, 0053, 0265; boards MarkIcon, IOSBotsList,
+// Deterministic halftone circle avatar for Bots on mobile (Decisions 0051, 0052, 0053, 0269; boards MarkIcon, IOSBotsList,
 // IOSBotChat). Shares `botHalftonePath` with Web so the same Bot renders the exact same dot pattern everywhere.
-import { BOT_WAVE_PICTURES, botHalftonePath, type BotAvatarTone } from "@sigo/bots/contract";
+import {
+  BOT_BEAT_MS,
+  BOT_BEAT_PICTURES,
+  botBeatDelay,
+  botHalftonePath,
+  type BotAvatarTone,
+} from "@sigo/bots/contract";
+import { type ReactNode, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { steps, useReducedMotion } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
-import { motionDurations } from "../../foundation/motionTokens.ts";
 
 const SIZES = {
   xs: { px: 16, grid: 7 },
@@ -28,8 +34,10 @@ export interface BotAvatarProps {
   readonly size?: BotAvatarSize | undefined;
   /** Desaturated state for offline or paused Bots (`IOSBotsList` `localOffline` / `quotaExhausted`). */
   readonly muted?: boolean | undefined;
-  /** Its wave runs. Only where the mark stands for the Bot itself: its row in a list and the bar of its page. */
+  /** Its dots close and open. Only where the mark stands for the Bot itself: its row in a list and the bar of its page. */
   readonly working?: boolean | undefined;
+  /** Its place in a list, so that the beat goes down the rows. */
+  readonly row?: number | undefined;
   readonly testID?: string | undefined;
 }
 
@@ -39,6 +47,7 @@ export function BotAvatar({
   size = "md",
   muted = false,
   working = false,
+  row = 0,
   testID,
 }: BotAvatarProps) {
   const colors = useThemeColors();
@@ -53,8 +62,8 @@ export function BotAvatar({
   };
   const fill = muted ? colors.fgSubtle : toneColors[tone];
   const moves = working && !muted && !still;
-  // All pictures of one round lie side by side and are drawn once; only the strip moves.
-  const pictures = moves ? BOT_WAVE_PICTURES : 1;
+  // All pictures lie side by side and are drawn once; only the strip moves.
+  const pictures = moves ? BOT_BEAT_PICTURES : 1;
   const width = spec.px * pictures;
   const dots = (
     <Svg width={width} height={spec.px} viewBox={`0 0 ${24 * pictures} 24`}>
@@ -68,25 +77,52 @@ export function BotAvatar({
       style={[{ width: spec.px, height: spec.px }, styles.root, muted && styles.muted]}
     >
       {moves ? (
-        <Animated.View
-          testID="bot-avatar-wave"
-          style={{
-            width,
-            animationName: {
-              from: { transform: [{ translateX: 0 }] },
-              to: { transform: [{ translateX: -width }] },
-            },
-            animationDuration: motionDurations.botWave,
-            animationTimingFunction: steps(BOT_WAVE_PICTURES),
-            animationIterationCount: "infinite",
-          }}
-        >
+        <Strip picture={spec.px} row={row}>
           {dots}
-        </Animated.View>
+        </Strip>
       ) : (
         dots
       )}
     </View>
+  );
+}
+
+/** Shows one picture after the other, forward and back, then rests (decision 0269). */
+function Strip({
+  picture,
+  row,
+  children,
+}: {
+  /** The width of one picture. */
+  readonly picture: number;
+  readonly row: number;
+  readonly children: ReactNode;
+}) {
+  // Every mark counts from the same moment, so a Bot that starts to work later keeps the beat of the others.
+  const [since] = useState(() => Date.now() % BOT_BEAT_MS);
+  const last = BOT_BEAT_PICTURES - 1;
+  const open = { transform: [{ translateX: 0 }] };
+  return (
+    <Animated.View
+      testID="bot-avatar-beat"
+      style={{
+        width: picture * BOT_BEAT_PICTURES,
+        animationName: {
+          "0%": { ...open, animationTimingFunction: steps(last) },
+          "28%": {
+            transform: [{ translateX: -picture * last }],
+            animationTimingFunction: steps(last),
+          },
+          "56%": open,
+          "100%": open,
+        },
+        animationDuration: BOT_BEAT_MS,
+        animationDelay: botBeatDelay(row) - since - BOT_BEAT_MS,
+        animationIterationCount: "infinite",
+      }}
+    >
+      {children}
+    </Animated.View>
   );
 }
 

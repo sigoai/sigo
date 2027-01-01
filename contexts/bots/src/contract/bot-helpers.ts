@@ -13,7 +13,7 @@ export function isBotUnread(bot: Pick<BotSummary, "lastMessageSeq" | "readSeq">)
 }
 
 /**
- * Whether its mark moves (Decision 0265): it answers in a conversation, or something it gave out is worked on. A Bot
+ * Whether its mark moves (Decision 0269): it answers in a conversation, or something it gave out is worked on. A Bot
  * that needs its owner, that rests or whose computer is away stands still.
  */
 export function isBotWorking(

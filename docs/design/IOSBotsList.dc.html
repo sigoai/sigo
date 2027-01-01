@@ -30,12 +30,11 @@ body{margin:0}
     </sc-if>
     <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
       <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{s.row}}{{r.style}}">
-        <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" state="{{r.mood}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
+        <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" state="{{r.mood}}" row="{{r.place}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
         <span style="flex: 1; min-width: 0">
           <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
             <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><span style="{{s.time}}">{{r.time}}</span></sc-if>
             <sc-if value="{{r.busy}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>
-            <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span style="flex: none; width: 9.14px; height: 16px"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" size="16" state="working" hint-size="9px,16px"></dc-import></span></sc-if>
           </span>
           <span style="{{r.lineStyle}}">{{r.line}}</span>
         </span>
@@ -85,8 +84,9 @@ class Component extends DCLogic {
     const w = Number(this.props.w ?? 390), h = Number(this.props.h ?? 844), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const text = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
+    // One thing moves in a row: the dots of a Bot that works, so it has no spinner at the right end. All Bots share one beat, and each row starts a little after the one above
     // Names are all alike: what is new is told by the dot, the time and the line, not by a weight
-    const row = (r) => ({ time: '', needs: false, runs: false, off: false, busy: false, ...r, mood: r.runs ? 'working' : 'idle', current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
+    const row = (r, place) => ({ place, time: '', needs: false, runs: false, off: false, busy: false, ...r, mood: r.runs ? 'working' : 'idle', current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
       label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.busy ? '' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
       nameStyle: 'flex: 1; ' + one + ' ' + strong + (r.off ? ' color: var(--fg-muted);' : ''),
       // The words of a Bot that works or asks are in the full color. No light goes through them: many rows can work at once, and a light in text is drawn again on every frame

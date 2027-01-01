@@ -4,6 +4,7 @@ import {
   effect,
   type Modifiers,
   type Point,
+  reduceMotion,
   type Signal,
   signal,
   Text,
@@ -75,6 +76,8 @@ function nameClass(row: SidebarRow, front: boolean): string {
 /** Never drawn: a row without an icon has no dots. */
 const NO_ICON: SpaceIcon = { color: "label-gray", shape: "center" };
 
+const isBotAtWork = ({ target, state }: SidebarRow) => target.kind === "bot" && state === "working";
+
 function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
   const spaceIcon = computed<SpaceIcon | null>(() => props.row().space?.icon ?? null);
   const hasDots = computed(() => spaceIcon() !== null);
@@ -95,13 +98,14 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
             />
           );
         }
-        // So does the disc of a Bot. Only its own row moves, not an agent that works for it (decision 0265).
+        // So does the disc of a Bot. Only its own row moves, not an agent that works for it (decision 0269).
         if (hasBot()) {
           return (
             <BotMark
               seed={bot()?.seed ?? 1}
               tone={bot()?.tone ?? null}
-              working={props.row().target.kind === "bot" && props.row().state === "working"}
+              working={isBotAtWork(props.row())}
+              row={bot()?.row ?? 0}
             />
           );
         }
@@ -151,7 +155,8 @@ function RenameField(props: {
 /** What a row says at its right end: words, then what it hides or what the agent does. */
 function RowEnd(props: { readonly row: Accessor<SidebarRow>; readonly front: Accessor<boolean> }) {
   const row = props.row;
-  const state = computed(() => row().state);
+  // One thing moves in a row: the dots of a Bot that works. When they stand still its mark is here (decision 0269).
+  const state = computed(() => (isBotAtWork(row()) && !reduceMotion() ? null : row().state));
   return (
     <>
       <If when={row().lender}>

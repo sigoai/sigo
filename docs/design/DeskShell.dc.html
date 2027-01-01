@@ -82,7 +82,7 @@ body{margin:0}
             <div style="{{r.wrapStyle}}">
               <a href="{{r.href}}" class="tree-row" title="{{r.tip}}" aria-label="{{r.name}}" aria-current="{{r.current}}" aria-expanded="{{r.expanded}}" aria-description="{{r.ask}}" style="{{r.rowStyle}}">
                 <span aria-hidden="true" style="{{r.iconStyle}}">
-                  <sc-if value="{{r.bot}}" hint-placeholder-val="{{ false }}"><span style="width: 18px; height: 18px; margin: 0 -1px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.bot}}" state="{{r.mood}}" quiet="{{r.away}}" size="18" hint-size="18px,18px"></dc-import></span></sc-if>
+                  <sc-if value="{{r.bot}}" hint-placeholder-val="{{ false }}"><span style="width: 18px; height: 18px; margin: 0 -1px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.bot}}" state="{{r.mood}}" row="{{r.place}}" quiet="{{r.away}}" size="18" hint-size="18px,18px"></dc-import></span></sc-if>
                   <sc-if value="{{r.img}}" hint-placeholder-val="{{ true }}"><img src="{{r.img}}" alt="" width="16" height="16" style="width: 16px; height: 16px; display: block"></sc-if>
                   <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="{{r.iconSize}}" height="{{r.iconSize}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.icon}}"></path></svg></sc-if>
                   <sc-if value="{{r.mark}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24"><path d="{{r.mark}}" style="{{r.markFill}}"></path></svg></sc-if>
@@ -485,7 +485,7 @@ class Component extends DCLogic {
       const tone = o.off || o.computer ? (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') : !quiet && !o.lead ? 'var(--fg)' : sel && !o.lead ? 'var(--fg)' : 'var(--fg-muted)';
             return {
         name, href: o.href ?? '#', tip: o.tip ?? name, ask: o.ask ?? null, current: sel ? 'page' : 'false', expanded: o.computer ? String(!o.shut) : null,
-        bot: o.bot ?? '', mood: o.mood ?? 'idle', away: String(!!o.off), img: o.bot || o.icon ? '' : (agentIcons[o.agent]?.img ?? ''), icon: o.bot || o.mark ? '' : o.icon ?? (o.agent === 'shell' ? icons.shell : ''), iconSize: o.computer ? 14 : 16,
+        bot: o.bot ?? '', mood: o.mood ?? 'idle', place: o.place ?? 0, away: String(!!o.off), img: o.bot || o.icon ? '' : (agentIcons[o.agent]?.img ?? ''), icon: o.bot || o.mark ? '' : o.icon ?? (o.agent === 'shell' ? icons.shell : ''), iconSize: o.computer ? 14 : 16,
         mark: o.mark ? spaceDots(o.mark[1], o.moving) : '', markFill: o.mark ? 'fill: ' + o.mark[0] + ';' : '',
         ...(o.tail?.tail ? o.tail : { tail: '' }), lead: o.lead ?? '',
         // On the fill of the selected row small text needs the stronger gray
@@ -620,13 +620,13 @@ class Component extends DCLogic {
         })), ...(shut || !own ? [] : machineRows)];
     });
 
-    // Bots: one row each. Its face and the mark at the end of its row say how it is: it needs you, it works, or it has something new. At rest there is no mark. What it works on is an agent like any other, in the list below; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
+    // Bots: one row each. Its dots move while it works, all Bots on one beat, and the end of its row says that it needs you or has something new. At rest there is no mark. What it works on is an agent like any other, in the list below; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
     const botDefs = [['Iris', 'iris', 'cloud'], ['Sentry on-call', 'sentry', 'Mac mini'], ['PR acceptance', 'acceptance', 'MacBook Pro']];
     const botAdd = this.props.botAdd;
     const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, bot, on]) => ({ name, bot, off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
     if (botAdd) bots.unshift({ name: botAdd, bot: 'nova' });
     const botKind = (name) => ['needs', 'work', 'done'].find((kind) => tasks.some(([title, o]) => o.at === name && o.kind === kind && !snoozed.has(title)));
-    const botRows = bots.map((b) => row(b.name, { bot: b.bot, mood: botKind(b.name) === 'work' ? 'working' : 'idle', kind: botKind(b.name), state: !!botKind(b.name) && !b.off && !b.paused, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
+    const botRows = bots.map((b, place) => row(b.name, { bot: b.bot, place, mood: botKind(b.name) === 'work' ? 'working' : 'idle', kind: botKind(b.name), state: ['needs', 'done'].includes(botKind(b.name)) && !b.off && !b.paused, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     // Without a Bot its first row makes one, in the place and the shape of a Bot, and the + of the group comes with the first Bot. Signed out it leads to signing in (decision 0254)
     const noBots = !botsProblem && !botRows.filter(() => lists('')).length;
     if (noBots) botRows.splice(0, botRows.length, { ...row('New Bot', { icon: icons.plus, quiet: true, tip: hasAccount ? 'New Bot' : 'New Bot, sign in first', href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html' }), iconSize: 12, iconStyle: 'width: 18px; height: 18px; margin: 0 -1px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); color: var(--fg-subtle);' });

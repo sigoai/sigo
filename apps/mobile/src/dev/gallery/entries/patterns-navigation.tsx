@@ -283,7 +283,7 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
           <PageTitle
             mark={<BotAvatar seed={1} tone={1} size="bar" working />}
             title="Iris"
-            working
+            subtitle="Working"
           />
         ),
       },

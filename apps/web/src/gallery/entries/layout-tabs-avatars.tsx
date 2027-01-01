@@ -61,10 +61,10 @@ function BotAvatarGallery() {
           <BotAvatar seed={5} tone={5} size="md" muted />
         </div>
       </GalleryState>
-      <GalleryState title="Working: the wave of the Bot runs through its dots">
+      <GalleryState title="Working: the dots close and open, then rest">
         <div className="flex items-center gap-3">
           <BotAvatar seed={1} tone={1} size="sm" working />
-          <BotAvatar seed={3} tone={3} size="md" working />
+          <BotAvatar seed={3} tone={3} size="md" working row={1} />
         </div>
       </GalleryState>
       <GalleryState title="Five halftone accent tones">

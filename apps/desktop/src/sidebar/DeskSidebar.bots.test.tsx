@@ -23,3 +23,15 @@ test("a Bot row and New Bot open the routes that Rust built, and a Bot that need
     ["bot:new", "/?bot=new&env=env-local", "New Bot"],
   ]);
 });
+
+test("one thing moves in the row of a Bot that works: its dots, and a still mark at the end only with reduced motion", async () => {
+  for (const reducedMotion of [false, true]) {
+    const app = await open("./DeskSidebar.bots.fixture.tsx", {
+      width: 264,
+      height: 900,
+      reducedMotion,
+    });
+    await app.waitFor("id:sidebar-mark-bot:bot-iris");
+    expect(app.count("id:sidebar-mark-bot:bot-sentry")).toBe(reducedMotion ? 1 : 0);
+  }
+});

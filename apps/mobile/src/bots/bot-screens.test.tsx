@@ -311,8 +311,8 @@ describe("BotsListScreen (IOSBotsList)", () => {
       online,
       bot: sampleBot(id, { needsYouCount: 0, inProgressCount: 1, runtime: "local", ...change }),
     });
-    const waves = (id: string) =>
-      byTestId(root, `bot-row-${id}`).queryAll((node) => node.props.testID === "bot-avatar-wave");
+    const beats = (id: string) =>
+      byTestId(root, `bot-row-${id}`).queryAll((node) => node.props.testID === "bot-avatar-beat");
     act(() =>
       root.render(
         <BotsListScreen
@@ -330,7 +330,7 @@ describe("BotsListScreen (IOSBotsList)", () => {
         />,
       ),
     );
-    expect(["works", "asks", "rests", "away"].map((id) => waves(id).length)).toEqual([1, 0, 0, 0]);
+    expect(["works", "asks", "rests", "away"].map((id) => beats(id).length)).toEqual([1, 0, 0, 0]);
     expect(byTestId(root, "bot-row-works").props.accessibilityLabel).toContain("working");
     act(() => root.unmount());
   });

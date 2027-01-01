@@ -21,7 +21,7 @@ In a conversation, what runs now has no mark: it is the step in words with a lig
 
 A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
 
-Only what works moves. With reduced motion the spinner is one solid dot. A Bot that works also has its own wave running through its dots, in its row and beside the name of its page; everywhere else its mark is still ([0265](../decisions/0265-a-bot-that-works-has-a-wave-in-its-dots.md)). It works while it answers in any conversation, or while an agent or another Bot is at something it gave out. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
+Only what works moves. With reduced motion the spinner is one solid dot. One thing moves in a row, so a Bot that works has no spinner: its own dots close and open, in its row and beside the name of its page, and all Bots share one beat of 3 seconds with a rest. With reduced motion it has the solid dot too. Everywhere else its mark is still ([0269](../decisions/0269-bots-that-work-move-on-one-beat.md)). It works while it answers in any conversation, or while an agent or another Bot is at something it gave out. A phone row has room for one thing at its right end, so done and idle show the time there and no mark (rule [T6](./phone.md)).
 
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent, and `In progress` is one of its words, never an agent's.
 

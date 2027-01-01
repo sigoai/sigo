@@ -25,8 +25,6 @@ export const motionDurations = {
   skeletonPulse: D.pulse,
   /** One turn of the working mark: ten frames of a third of a second, as on the desktop (decision 0008). */
   stateMark: 3330,
-  /** One round of the wave through the dots of a Bot that works, in `BOT_WAVE_PICTURES` pictures (decision 0265). */
-  botWave: D.pulse,
   /** The light that goes once through the words of what an agent does now. */
   workingText: D.pulse,
   /** Sigo halftone loading wave. */

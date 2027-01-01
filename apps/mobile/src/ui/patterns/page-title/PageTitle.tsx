@@ -5,7 +5,6 @@ import { Pressable, Text, View } from "react-native";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useColumnWidth } from "../../foundation/columnWidth.ts";
-import { StateMark } from "../../primitives/state-mark/StateMark.tsx";
 
 /**
  * Room for the back button, one more button, and the edges of the bar. A name that is wider than what is left does not
@@ -18,7 +17,6 @@ export function PageTitle({
   mark,
   title,
   subtitle,
-  working = false,
   onPress,
   buttons = 1,
   testID,
@@ -27,8 +25,6 @@ export function PageTitle({
   readonly mark: ReactNode;
   readonly title: string;
   readonly subtitle?: string | undefined;
-  /** The Bot works: the line under its name says `Working` instead of its place, after the spinner (decision 0265). */
-  readonly working?: boolean;
   /** What a tap on the name opens, such as the other terminals beside this one. */
   readonly onPress?: (() => void) | undefined;
   /** How many buttons stand at the right end of the bar. */
@@ -37,8 +33,7 @@ export function PageTitle({
 }) {
   const android = useMobilePlatform() === "android";
   const width = useColumnWidth();
-  const line = working ? "Working" : subtitle;
-  const label = [title, line].filter(Boolean).join(", ");
+  const label = [title, subtitle].filter(Boolean).join(", ");
   return (
     <Pressable
       accessibilityRole={onPress ? "button" : "header"}
@@ -63,17 +58,14 @@ export function PageTitle({
         >
           {title}
         </Text>
-        {line !== undefined && line !== "" && (
-          <View className="flex-row items-center gap-[6px]">
-            {working && <StateMark state="working" height={13} />}
-            <Text
-              allowFontScaling={false}
-              numberOfLines={1}
-              className="shrink text-[13px] leading-[17px] text-fg-muted"
-            >
-              {line}
-            </Text>
-          </View>
+        {subtitle !== undefined && subtitle !== "" && (
+          <Text
+            allowFontScaling={false}
+            numberOfLines={1}
+            className="text-[13px] leading-[17px] text-fg-muted"
+          >
+            {subtitle}
+          </Text>
         )}
       </View>
     </Pressable>

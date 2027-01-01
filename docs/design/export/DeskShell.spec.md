@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:5683dc48fb54d37f`
+- Source hash: `sha256:abbb6b1e088b05f1`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -223,7 +223,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 ## Shared components
 
 - **Scrollbar** (theme={{theme}}, height={{region.thumb}})
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot}}, state={{r.mood}}, quiet={{r.away}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot}}, state={{r.mood}}, row={{r.place}}, quiet={{r.away}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lent}}, size=14)
 - **StateMark** (theme={{theme}}, state={{r.state}})
 - **TabLight** (theme={{theme}}, count={{t.lightDots}})

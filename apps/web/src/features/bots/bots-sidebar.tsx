@@ -19,6 +19,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
   Skeleton,
+  StatusDot,
   UnreadTitle,
   type SplitSidebarSection,
 } from "../../ui/index.ts";
@@ -31,11 +32,14 @@ function BotRow({
   bot,
   selected,
   now,
+  row = 0,
   presence,
 }: {
   bot: BotSummary;
   selected: boolean;
   now: number;
+  /** Its place in the list. */
+  row?: number;
   presence?: EnvironmentBotPresenceMeta | undefined;
 }) {
   const isQuotaExhausted =
@@ -91,6 +95,7 @@ function BotRow({
         size="sm"
         muted={isMuted}
         working={working}
+        row={row}
         className="-mx-px size-5"
       />
       {/* Decision 0163: one weight per row state, 500 when the Bot needs you or is unread; selection is the fill. */}
@@ -100,6 +105,10 @@ function BotRow({
       >
         {bot.name}
       </UnreadTitle>
+      {/* With reduced motion the mark is still, so a solid dot says it (decision 0269). */}
+      {working && (
+        <StatusDot status="active" variant="dot" className="hidden motion-reduce:block" />
+      )}
       {isLocalOffline && (
         <span
           aria-hidden="true"
@@ -269,10 +278,11 @@ export function BotsSidebarContent({
   return (
     <div className="flex flex-col gap-0.5">
       {notices}
-      {visible.map((bot) => (
+      {visible.map((bot, row) => (
         <BotRow
           key={bot.id}
           bot={bot}
+          row={row}
           selected={bot.id === selectedBotId}
           now={now}
           presence={presenceByEnv?.get(bot.environmentId)}

@@ -22,7 +22,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 - `state`: idle / working
 - `quiet`: true / false
 
-`state` is only for a Bot, and only where the Bot itself stands: its row in a list and the name of its page. `working` runs the Bot's own wave through its dots once in 2 s, 12 pictures a second. Draw the pictures once and move on to the next one, or let one native clock drive all marks, as the tail of a folded row does. Never let JavaScript draw a frame. It runs only while a mark that works is on screen, and never with reduced motion.
+`state` is only for a Bot, and only where the Bot itself stands: its row in a list and the name of its page. `working` closes its dots from the edge to its brightest spot and opens them again in 1.7 s, then rests, every 3 s. All Bots share that beat, and `row`, the place in a list, starts a mark 0.07 s after the one above, at most 0.5 s. Draw the 26 pictures once and shift them, forward and back, or let one native clock drive all marks. Never let JavaScript draw a picture. Never with reduced motion: then a solid amber dot stands at the end of the row.
 
 `quiet` is an agent that is not chosen, or a Bot that is offline or paused: no color, half as strong.
 
@@ -33,6 +33,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 | `platform` | -    | Follows the shell                                            |
 | `who`      | -    | Pending: the agent's kind, the Bot, the member or a terminal |
 | `state`    | -    | Pending: whether the Bot works                               |
+| `row`      | -    | Pending: the place of a working Bot in its list              |
 | `quiet`    | -    | Pending                                                      |
 | `size`     | -    | Pending: 16, 18, 24 or 26                                    |
 | `letter`   | -    | Pending: the first letter of the person's name               |

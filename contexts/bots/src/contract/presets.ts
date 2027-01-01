@@ -84,21 +84,31 @@ export function nextBotAvatar(current: BotAvatar): BotAvatar {
   return { seed: nextSeed, tone: nextTone };
 }
 
-/** Pictures in one round of the wave through the dots of a Bot that works: 12 in a second (Decision 0265). */
-export const BOT_WAVE_PICTURES = 24;
+/**
+ * The beat all Bots at work share (Decision 0269). Their dots close and open in the first 56% of it, then rest:
+ * `BOT_BEAT_PICTURES` pictures forward and the same ones back, about 30 in a second.
+ */
+export const BOT_BEAT_MS = 3000;
+export const BOT_BEAT_PICTURES = 26;
+
+/** How long after the first row of a list the mark in `row` starts, in milliseconds. */
+export function botBeatDelay(row: number): number {
+  return Math.min(row, 7) * 70;
+}
 
 /**
- * The dots of a Bot as an SVG path (MarkIcon board, Decision 0265), in a box of 24 by 24 for each picture. The size of
+ * The dots of a Bot as an SVG path (MarkIcon board, Decision 0269), in a box of 24 by 24 for each picture. The size of
  * a dot follows a wave and a soft spot that are the Bot's own, and every Bot goes the whole way from faint to strong.
  * `gridSize` keeps the dots apart: 7 up to 24px, 9 below 48px, 11 from there.
  *
- * With more `pictures` they lie side by side, one round of the running wave. The first one is the still mark.
+ * With more `pictures` they lie side by side, from the still mark to the one where every dot has half its strength. The
+ * edge shrinks first and the brightest spot last.
  */
 export function botHalftonePath(seed: number, gridSize: 7 | 9 | 11 = 7, pictures = 1): string {
   const step = 20 / (gridSize - 1);
   const angle = seed * 2.39996;
   const freq = 0.5 + 0.12 * (seed % 3);
-  const dots: { x: number; y: number; away: number; across: number; soft: number }[] = [];
+  const dots: { x: number; y: number; away: number; soft: number; level: number }[] = [];
   for (let i = 0; i < gridSize; i += 1) {
     for (let j = 0; j < gridSize; j += 1) {
       const x = i * step - 10;
@@ -107,19 +117,22 @@ export function botHalftonePath(seed: number, gridSize: 7 | 9 | 11 = 7, pictures
       if (away > 10.6) continue;
       const across = (x * Math.cos(angle) + y * Math.sin(angle)) * freq + seed;
       const spot = Math.hypot(x - 4 * Math.cos(seed * 1.9), y - 4 * Math.sin(seed * 1.3));
-      dots.push({ x, y, away, across, soft: Math.max(0, 1 - spot / 10) });
+      const soft = Math.max(0, 1 - spot / 10);
+      dots.push({ x, y, away, soft, level: 0.25 + 0.25 * Math.sin(across) + 0.5 * soft });
     }
   }
-  const level = (dot: (typeof dots)[number], turn: number) =>
-    0.25 + 0.25 * Math.sin(dot.across - 2 * Math.PI * turn) + 0.5 * dot.soft;
-  const still = dots.map((dot) => level(dot, 0));
-  const low = Math.min(...still);
-  const range = Math.max(...still) - low;
+  const levels = dots.map((dot) => dot.level);
+  const low = Math.min(...levels);
+  const range = Math.max(...levels) - low;
+  dots.sort((a, b) => b.soft - a.soft || a.away - b.away);
 
   let path = "";
   for (let picture = 0; picture < pictures; picture += 1) {
-    for (const dot of dots) {
-      const v = Math.min(1, Math.max(0, (level(dot, picture / pictures) - low) / range));
+    const turn = pictures > 1 ? picture / (pictures - 1) : 0;
+    for (const [place, dot] of dots.entries()) {
+      const starts = 0.45 * (1 - place / (dots.length - 1));
+      const t = Math.min(1, Math.max(0, (turn - starts) / 0.5));
+      const v = ((dot.level - low) / range) * (1 - 0.5 * t * t * (3 - 2 * t));
       const size = step * (0.13 + 0.16 * v + 0.72 * v ** 2 - 0.48 * v ** 3);
       const radius = Math.min(size, 11.4 - dot.away);
       const r = fmtCoord(radius);

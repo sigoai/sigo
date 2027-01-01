@@ -96,6 +96,9 @@ export function useBotChatHeader({
   }
   // A Side conversation and the list of them are named after themselves, so nothing there stands for the Bot.
   const working = !side && listed !== undefined && isBotWorking(listed, place);
+  const at =
+    listed && (side ? conversationPlace(listed, place) : botPlace({ bot: listed, ...place }));
+  const subtitle = working ? "Working" : at;
   const who = listed && (
     <PageTitle
       testID="bot-chat-title"
@@ -108,8 +111,7 @@ export function useBotChatHeader({
         />
       }
       title={title ?? listed.name}
-      subtitle={side ? conversationPlace(listed, place) : botPlace({ bot: listed, ...place })}
-      working={working}
+      subtitle={subtitle}
       buttons={side ? 1 : 2}
     />
   );

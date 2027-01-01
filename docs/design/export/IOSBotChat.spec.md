@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:b33dd1feac9e6487`
+- Source hash: `sha256:9ff66368a8fe3dc0`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -644,7 +644,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{tray}}, computer={{attComputer}})
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state={{r.mark}})
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, state={{mood}}, quiet={{resting}}, size=32)
-- **StateMark** (theme={{theme}}, platform={{platform}}, state=working, size=13)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=64)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
@@ -788,10 +787,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{listWaits}}`
     - component **MarkIcon**
     - h1 “{{heading}}”
-    - span role=“status”
-      - if `{{busy}}`
-        - component **StateMark**
-      - “{{place}}”
+    - span role=“status” “{{place}}”
     - if `{{talks}}`
       - button aria-label=“{{talks}}” type=“button”
         - svg

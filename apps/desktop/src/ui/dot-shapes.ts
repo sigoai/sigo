@@ -38,9 +38,10 @@ const BOT_COLUMNS = 7;
 const BOT_STEP = 20 / (BOT_COLUMNS - 1);
 
 /**
- * The mark of a Bot: a disc of dots in a box of 24 (`MarkIcon.dc.html`, decision 0265). Their size follows a wave and
- * a soft spot of its own, and goes the whole way from faint to strong. `turn` is how far the wave has run, from 0,
- * the still mark, to 1. Drawn like `botHalftonePath` of `@sigo/bots`, which this app cannot import.
+ * The mark of a Bot: a disc of dots in a box of 24 (`MarkIcon.dc.html`, decision 0269). Their size follows a wave and
+ * a soft spot of its own, and goes the whole way from faint to strong. `turn` is how far a Bot that works has closed,
+ * from 0, the still mark, to 1: the edge shrinks first and the brightest spot last, to half their strength. Drawn like
+ * `botHalftonePath` of `@sigo/bots`, which this app cannot import.
  */
 export function botMarkDots(seed: number, turn = 0): readonly Dot[] {
   const angle = seed * 2.39996;
@@ -48,20 +49,23 @@ export function botMarkDots(seed: number, turn = 0): readonly Dot[] {
   const spot = { x: 4 * Math.cos(seed * 1.9), y: 4 * Math.sin(seed * 1.3) };
   const columns = Array.from({ length: BOT_COLUMNS }, (_, i) => i * BOT_STEP - 10);
   const dots = columns
-    .flatMap((x) => columns.map((y) => ({ x, y })))
-    .filter(({ x, y }) => Math.hypot(x, y) <= 10.6)
-    .map(({ x, y }) => {
+    .flatMap((x) => columns.map((y) => ({ x, y, away: Math.hypot(x, y) })))
+    .filter(({ away }) => away <= 10.6)
+    .map(({ x, y, away }) => {
       const across = (x * Math.cos(angle) + y * Math.sin(angle)) * frequency + seed;
       const soft = Math.max(0, 1 - Math.hypot(x - spot.x, y - spot.y) / 10);
-      const level = (at: number) => 0.25 + 0.25 * Math.sin(across - 2 * Math.PI * at) + 0.5 * soft;
-      return { x, y, still: level(0), now: level(turn) };
-    });
-  const low = Math.min(...dots.map((dot) => dot.still));
-  const high = Math.max(...dots.map((dot) => dot.still));
-  return dots.map(({ x, y, now }) => {
-    const v = Math.min(1, Math.max(0, (now - low) / (high - low)));
+      return { x, y, away, soft, level: 0.25 + 0.25 * Math.sin(across) + 0.5 * soft };
+    })
+    .toSorted((a, b) => b.soft - a.soft || a.away - b.away);
+  const levels = dots.map((dot) => dot.level);
+  const low = Math.min(...levels);
+  const range = Math.max(...levels) - low;
+  return dots.map(({ x, y, away, level }, place) => {
+    const starts = 0.45 * (1 - place / (dots.length - 1));
+    const t = Math.min(1, Math.max(0, (turn - starts) / 0.5));
+    const v = ((level - low) / range) * (1 - 0.5 * t * t * (3 - 2 * t));
     const size = BOT_STEP * (0.13 + 0.16 * v + 0.72 * v ** 2 - 0.48 * v ** 3);
-    return { x: 12 + x, y: 12 + y, r: Math.min(size, 11.4 - Math.hypot(x, y)) };
+    return { x: 12 + x, y: 12 + y, r: Math.min(size, 11.4 - away) };
   });
 }
 

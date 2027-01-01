@@ -1,4 +1,9 @@
-import { BOT_WAVE_PICTURES, botHalftonePath, type BotAvatarTone } from "@sigo/bots/contract";
+import {
+  BOT_BEAT_PICTURES,
+  botBeatDelay,
+  botHalftonePath,
+  type BotAvatarTone,
+} from "@sigo/bots/contract";
 
 import { cn } from "./lib/utils.ts";
 
@@ -28,13 +33,20 @@ interface BotAvatarProps {
   size?: BotAvatarSize;
   /** Desaturated state for paused or offline Bots. */
   muted?: boolean;
-  /** Its wave runs. Only where the mark stands for the Bot itself: its row in the sidebar and the name of its page. */
+  /** Its dots close and open. Only where the mark stands for the Bot itself: its row in the sidebar and the name of its page. */
   working?: boolean;
+  /** Its place in a list, so that the beat goes down the rows. */
+  row?: number;
   className?: string;
 }
 
+/** Every mark counts from the start of the page, so a Bot that starts to work later keeps the beat of the others. */
+function joinBeat(strip: SVGSVGElement | null) {
+  for (const animation of strip?.getAnimations?.() ?? []) animation.startTime = 0;
+}
+
 /**
- * Deterministic halftone circle avatar for Bots (Decisions 0051, 0052, 0265).
+ * Deterministic halftone circle avatar for Bots (Decisions 0051, 0052, 0269).
  * Purely geometric dots colored with one semantic `--fg-bot-*` accent token; never cartoon or emoji icons.
  */
 function BotAvatar({
@@ -43,6 +55,7 @@ function BotAvatar({
   size = "sm",
   muted = false,
   working = false,
+  row = 0,
   className,
 }: BotAvatarProps) {
   const { className: sized, gridSize } = SIZE[size];
@@ -59,15 +72,19 @@ function BotAvatar({
         <path d={botHalftonePath(seed, gridSize)} className="fill-current" />
       </svg>
     );
-  // All pictures of one round of the wave lie side by side and are drawn once; only the strip moves (`.bot-wave`).
+  // All pictures lie side by side and are drawn once; only the strip moves (`.bot-beat`).
   return (
     <span {...root} data-working="true" className={cn("block overflow-hidden", root.className)}>
       <svg
-        viewBox={`0 0 ${24 * BOT_WAVE_PICTURES} 24`}
-        className="bot-wave block h-full max-w-none"
-        style={{ width: `${BOT_WAVE_PICTURES * 100}%` }}
+        ref={joinBeat}
+        viewBox={`0 0 ${24 * BOT_BEAT_PICTURES} 24`}
+        className="bot-beat block h-full max-w-none"
+        style={{
+          width: `${BOT_BEAT_PICTURES * 100}%`,
+          animationDelay: `${botBeatDelay(row)}ms`,
+        }}
       >
-        <path d={botHalftonePath(seed, gridSize, BOT_WAVE_PICTURES)} className="fill-current" />
+        <path d={botHalftonePath(seed, gridSize, BOT_BEAT_PICTURES)} className="fill-current" />
       </svg>
     </span>
   );

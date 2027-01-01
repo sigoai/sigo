@@ -218,21 +218,28 @@
   }
 }
 
-/* A Bot that works (decision 0265): its own wave runs through its dots, once in two seconds and 12 pictures a second. The
-   24 pictures of one round lie side by side (`BotAvatar`), and the first is the still mark. */
-@keyframes sigo-bot-wave {
-  to {
-    transform: translateX(-100%);
+/* A Bot that works (decision 0269): its dots close and open, then rest, on one beat of 3 seconds for all Bots. The 26
+   pictures lie side by side (`BotAvatar`), the first is the still mark, and they play forward and back, 30 in a second.
+   It never pauses while the window is unfocused: a paused mark would lose the beat of the others. */
+@keyframes sigo-bot-beat {
+  0% {
+    transform: translateX(0);
+    animation-timing-function: steps(25);
+  }
+  28% {
+    transform: translateX(calc(-100% * 25 / 26));
+    animation-timing-function: steps(25);
+  }
+  56%,
+  100% {
+    transform: translateX(0);
   }
 }
-.bot-wave {
-  animation: sigo-bot-wave var(--duration-pulse) steps(24) infinite;
-}
-:root[data-motion-paused] .bot-wave {
-  animation-play-state: paused;
+.bot-beat {
+  animation: sigo-bot-beat 3s infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .bot-wave {
+  .bot-beat {
     animation: none;
   }
 }
