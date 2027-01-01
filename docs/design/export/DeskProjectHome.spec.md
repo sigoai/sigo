@@ -3,7 +3,7 @@
 # Desktop · Project home (draft) (DeskProjectHome)
 
 - Source: [DeskProjectHome.dc.html](../DeskProjectHome.dc.html)
-- Source hash: `sha256:14b3b4a4c44dd61f`
+- Source hash: `sha256:5cab72744475dfec`
 - Page title: Desktop · Project home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -223,7 +223,7 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who}}, letter={{f.letter}}, size=18)
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who={{botName}}, state={{composer}}, off={{off}}, placeholder={{say}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{f.letter}}, size=18)
-- **EarlierVersions** (theme={{theme}}, platform=desktop, state={{versions}}, of=project, placed=true)
+- **EarlierVersions** (wide=true, theme={{theme}}, platform=desktop, state={{versions}}, of=project, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who=codex, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who=iris, size=16)
 - **ReviewCard** (theme={{theme}}, platform=desk, state=open, checks=unverified, pictures=true, focused=true)
@@ -444,53 +444,59 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{hasField}}`
       - if `{{hasField}}`
         - component **ChatComposer**
-    - if `{{rail}}`
-      - aside aria-label=“About this Project”
-        - each `{{rail.facts}}` as `f`
-          - “{{f.name}}”
-          - button aria-label=“{{f.name}}: {{f.value}}” type=“button”
-            - if `{{f.letter}}`
-              - component **MarkIcon**
-            - “{{f.value}}”
-        - each `{{rail.parts}}` as `g`
-          - section aria-label=“{{g.title}}”
-            - h2
-              - “{{g.title}}”
-              - if `{{g.add}}`
-                - button aria-label=“{{g.add}}” type=“button” title=“{{g.add}}”
-                  - svg
-            - each `{{g.rows}}` as `d`
-              - if `{{d.text}}`
-                - p “{{d.text}}”
-              - if `{{d.by}}`
-                - p “{{d.by}}”
-              - if `{{d.write}}`
-                - div role=“textbox” aria-label=“What was decided?” “{{d.write}}”
-                - button type=“button” “Cancel”
-                - button type=“button” “Add”
-              - if `{{d.menu}}`
-                - button aria-label=“More” aria-expanded=“true” type=“button” title=“More”
-                  - svg
-                - div role=“menu” aria-label=“{{d.text}}”
-                  - each `{{d.menu}}` as `m`
-                    - button role=“menuitem” type=“button”
-                      - svg
-                      - “{{m.name}}”
-            - if `{{g.none}}`
-              - p “{{g.none}}”
-    - if `{{versions}}`
-      - component **EarlierVersions**
-    - if `{{activity}}`
-      - aside aria-label=“Activity”
+- if `{{rail}}`
+  - aside aria-label=“About this Project”
+    - header
+      - h2 “About”
+      - button aria-label=“Close” type=“button” title=“Close”
+        - svg
+    - each `{{rail.facts}}` as `f`
+      - “{{f.name}}”
+      - button aria-label=“{{f.name}}: {{f.value}}” type=“button”
+        - if `{{f.letter}}`
+          - component **MarkIcon**
+        - “{{f.value}}”
+    - each `{{rail.parts}}` as `g`
+      - section aria-label=“{{g.title}}”
         - h2
-          - “Activity”
-          - button aria-label=“Close” type=“button” title=“Close”
-            - svg
-        - ol
-          - each `{{activity}}` as `e`
-            - li
-              - p “{{e.text}}”
-              - p “{{e.by}}”
+          - “{{g.title}}”
+          - if `{{g.add}}`
+            - button aria-label=“{{g.add}}” type=“button” title=“{{g.add}}”
+              - svg
+        - each `{{g.rows}}` as `d`
+          - if `{{d.text}}`
+            - p “{{d.text}}”
+          - if `{{d.by}}`
+            - p “{{d.by}}”
+          - if `{{d.write}}`
+            - div role=“textbox” aria-label=“What was decided?” “{{d.write}}”
+            - button type=“button” “Cancel”
+            - button type=“button” “Add”
+          - if `{{d.menu}}`
+            - button aria-label=“More” aria-expanded=“true” type=“button” title=“More”
+              - svg
+            - div role=“menu” aria-label=“{{d.text}}”
+              - each `{{d.menu}}` as `m`
+                - button role=“menuitem” type=“button”
+                  - svg
+                  - “{{m.name}}”
+        - if `{{g.none}}`
+          - p “{{g.none}}”
+- if `{{versions}}`
+  - component **EarlierVersions**
+- if `{{activity}}`
+  - aside aria-label=“Activity”
+    - header
+      - h2 “Activity”
+      - button aria-label=“Close” type=“button” title=“Close”
+        - svg
+    - ol
+      - each `{{activity}}` as `e`
+        - li
+          - p “{{e.text}}”
+          - p “{{e.by}}”
+- if `{{boneCard}}`
+  - each `{{boneCard}}` as `k`
 - if `{{veil}}`
 - if `{{watch}}`
   - aside aria-label=“{{watchTitle}}”
@@ -618,10 +624,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Options”
 - “⌘⏎”
 - “About this Project”
+- “About”
+- “Close”
 - “{{f.name}}: {{f.value}}”
 - “What was decided?”
 - “Activity”
-- “Close”
 - “MacBook Pro”
 - “Take control”
 - “Iris answers this agent. You are observing.”

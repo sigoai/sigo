@@ -19,7 +19,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="{{stageStyle}}">
   <!-- Earlier versions (decision 0077): the one list behind the text of a Document, the description of a Task and the brief of a Project. The page beside it shows the chosen version, and the card at its bottom restores it. Two lines a row: the name, or what changed; then who and when. No numbers -->
   <aside aria-label="Earlier versions" aria-busy="{{busy}}" style="{{panelStyle}}">
-    <h2 style="margin: 0 0 4px; padding: 0 2px 0 10px; height: 30px; flex: none; display: flex; align-items: center; font-size: 13px; line-height: 20px; font-weight: 600"><span style="flex: 1">Earlier versions</span><button type="button" class="ws-quiet" aria-label="Close" aria-keyshortcuts="Escape" title="Close (Esc)" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></h2>
+    <h2 style="{{headStyle}}"><span style="flex: 1">Earlier versions</span><button type="button" class="ws-quiet" aria-label="Close" aria-keyshortcuts="Escape" title="Close (Esc)" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></h2>
     <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
     <ul aria-label="Versions, newest first" style="margin: 0; padding: 0; list-style: none">
       <sc-for list="{{rows}}" as="v" hint-placeholder-count="7"><li style="position: relative">
@@ -36,7 +36,7 @@ body{margin:0}
   </aside>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["chosen","open","name","rename","name-now","name-failed","first","loading","slow","more","more-failed","failed","offline","update","guest","restored"],"default":"chosen"},"of":{"editor":null},"placed":{"editor":null},"over":{"editor":null},"$preview":{"width":336,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["chosen","open","name","rename","name-now","name-failed","first","loading","slow","more","more-failed","failed","offline","update","guest","restored"],"default":"chosen"},"of":{"editor":null},"placed":{"editor":null},"over":{"editor":null},"wide":{"editor":null},"$preview":{"width":336,"height":620}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light', state = this.props.state ?? 'chosen', of = this.props.of ?? 'document', is = (...names) => names.includes(state);
@@ -70,14 +70,16 @@ class Component extends DCLogic {
       offline: { role: 'status', title: 'Earlier versions need a connection', text: 'They appear by themselves when you are online again.' },
       update: { role: 'status', title: 'Update Sigo to see earlier versions', text: 'This version of Sigo can no longer open them. Your text is safe.', button: this.props.platform === 'web' ? 'Reload' : 'Update' } }[state];
     const bar = (w, h) => 'width: ' + w + '%; height: ' + h + 'px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-faint);';
-    const placed = !!this.props.placed, over = !!this.props.over;
+    const placed = !!this.props.placed, over = !!this.props.over, wide = !!this.props.wide;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', rows, busy: String(is('loading', 'slow', 'more')),
       bars: is('loading', 'slow') ? [[62, 40], [74, 52], [48, 34], [80, 44], [56, 38]].map(([a, b]) => ({ a: bar(a, 12), b: bar(b, 8) })) : is('more') ? [{ a: bar(62, 12), b: bar(40, 8) }] : null, barsLabel: is('more') ? 'Loading older versions' : 'Loading earlier versions',
       note: note ? { role: null, title: '', button: '', ...note } : null,
       stageStyle: (placed ? '' : 'min-height: 620px; box-sizing: border-box; padding: 40px; background: var(--surface-pane); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased',
       // 256px beside the page. Over it the same column gets a surface and 8px on both sides
-      panelStyle: 'width: 256px; box-sizing: border-box; ' + (over ? 'padding: 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'padding: 8px 12px 0 0;')
+      // wide: it fills a card of 376px beside the page of a Project, and its heading is the title row of that card
+      headStyle: 'margin: 0 0 4px; padding: 0 2px 0 10px; height: ' + (wide ? 36 : 30) + 'px; flex: none; display: flex; align-items: center; font-size: 13px; line-height: 20px; font-weight: 600',
+      panelStyle: 'width: ' + (wide ? '100%' : '256px') + '; box-sizing: border-box; ' + (wide ? 'padding: 4px 6px 8px;' : over ? 'padding: 8px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'padding: 8px 12px 0 0;')
     };
   }
 }
