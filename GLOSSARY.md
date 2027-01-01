@@ -649,6 +649,7 @@ _Avoid_: Dependency, reference, outdated (as a state of an Explainer)
 
 **Bot**:
 A persistent digital teammate owned by one account, with a name, avatar, soul (`SOUL.md`), and bot memory (`MEMORY.md`), running on one of its owner's environments (local or cloud), added to a Workspace when a Task there is first assigned to it. It supervises the work on the Tasks assigned to it: it dispatches them to agents, answers for its owner, checks results, and asks for decisions on the Task. With its owner it has a **Main conversation**, any number of **Side conversations**, and a **Routine conversation** for each started hit. Each Task assigned to it has a **Task conversation**. Sigo makes a person's first Bot on a computer the first time one is needed ([Design Decision 0049](./docs/design/decisions/0049-bot-model.md); [ADR-0116](./docs/adr/0116-work-on-a-task-is-answered-on-the-task.md) and [ADR-0118](./docs/adr/0118-a-bot-from-the-first-use-and-trust-in-steps.md), not implemented yet).
+By [ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md), not implemented yet, a Bot is its owner's personal agent and the first place they turn to in Sigo. It answers questions and does small work itself, in its **Bot folder** and wherever its owner lets it. A change to a repository, or work whose result its owner has to accept, becomes a **Task** that it gives to a coding agent.
 _Avoid_: Local bot, cloud bot (as distinct bot types), robot, owner bot
 
 **Bot conversation**:
@@ -678,6 +679,10 @@ _Avoid_: Side thread, group chat, guest conversation, external conversation
 **Bot home**:
 The panel beside or over a **Bot conversation**, on the same page ([Design Decision 0203](./docs/design/decisions/0203-bot-page-owns-its-two-cards.md)), with four tabs, `Conversations`, `Tasks`, `About` and `Settings` ([Design Decision 0255](./docs/design/decisions/0255-a-bot-says-who-it-is.md) and [Design Decision 0238](./docs/design/decisions/0238-a-bot-has-more-conversations-with-its-owner.md) amend [Design Decision 0225](./docs/design/decisions/0225-a-calm-bot-chat-and-two-pages.md), which amends [0051](./docs/design/decisions/0051-bot-home-and-sidebar.md) and [0133](./docs/design/decisions/0133-unified-flat-right-rail-and-bot-home.md)).
 _Avoid_: Bot home card, bot side drawer, bot info panel
+
+**Bot folder**:
+The folder on a Bot's computer that belongs to that Bot, where it keeps its notes, downloads and results and where its commands start. It lasts as long as the Bot, moves with it, and its owner can open it. It says where the Bot works, not what the Bot may reach ([ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md), not implemented yet).
+_Avoid_: Workspace (the shared container of a team), Bot home (the panel), home folder, sandbox, cwd
 
 **Bot turn**:
 One wake-to-idle reasoning cycle in which a bot processes a user message, trigger, Attempt event, or card resolution. It ends done, stopped by its owner (`Stopped`), or failed with a `Question` decision card that names the failure.

@@ -4,6 +4,8 @@ status: accepted
 
 # Bot Turns Stream Append-Only Deltas Derived from the Durable Live Generation
 
+> Amended 2027-01-01 by [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md): the text of a subscription CLI is shown as it is written. Not implemented yet.
+
 Date: 2026-12-11. Decided by the owner.
 
 Bot replies appeared only when a Bot turn settled, although most of a streaming path already existed. Four things broke it: the Claude and Codex coding plan CLIs were started without token deltas (`claude --print` without `--include-partial-messages`, `codex exec --json` parsed only at `item.completed`); every `turn_delta` resent the whole reply so far; `tool` events were dropped in `bot-service`; and clients rendered replies as plain text. Bot Chat also had no Stop. We make every Bot turn stream its **Live reply** to every device, with one source of truth and no new infrastructure.

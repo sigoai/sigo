@@ -4,6 +4,8 @@ status: accepted
 
 # The Bot Is a Foreman: Attempts on the Computer, Decisions with One Named Person
 
+> Amended 2027-01-01 by [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md): a Bot will run commands and write files within its reach. Not implemented yet.
+
 Date: 2026-12-26. Direction approved by the owner on 2026-12-26; the rules from "Lending" onward were decided by the agent on delegation from the owner under the brief "the best user experience, no legacy constraints, no technical debt, no over-design, large changes are fine, Rust and nsh best practice". Companion to [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md). Amends [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (`Run` lifecycles), [ADR-0102](./0102-one-chat-state-computed-by-the-host.md) (who counts as watching) and `docs/bot-durable-turn-state-machine.md` (wakes and effect classes). Supersedes the `Run` of [Design Decision 0049](../design/decisions/0049-bot-model.md), the four card variants of [0050](../design/decisions/0050-bot-chat-and-cards.md), and "a delegated answer presses the agent's first option" in [0141](../design/decisions/0141-every-agent-request-answered-in-chat-and-bot-chat.md).
 
 A Bot is meant to watch coding agents for its owner: hand out work, answer for the owner, check the result, and bring forward only what needs a person. Two numbers judge it: how often a finished Task interrupted its owner, and how many of the Bot's answers were corrected.
