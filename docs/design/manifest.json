@@ -16397,7 +16397,7 @@
     {
       "board": "WebHome",
       "state": {
-        "visitor": "mac|other"
+        "visitor": "mac|other|ios|android"
       },
       "platform": "web",
       "target": {
@@ -16421,7 +16421,7 @@
     {
       "board": "BrandField",
       "state": {
-        "shape": "galaxy|mark"
+        "moment": "field|needsYou|working|gathered"
       },
       "platform": "web",
       "target": {},

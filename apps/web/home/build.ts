@@ -3,6 +3,8 @@ import { join, resolve } from "node:path";
 
 import { build } from "vite";
 
+import { gatheredSvg } from "./sky.ts";
+
 export async function buildHome(out: string, shell: string) {
   const head = /<head>([\s\S]*?)<\/head>/.exec(shell)?.[1];
   const body = /<body>([\s\S]*?)<\/body>/.exec(shell)?.[1];
@@ -18,6 +20,7 @@ export async function buildHome(out: string, shell: string) {
     },
   });
   await cp("home/images", dir, { recursive: true });
+  await writeFile(join(dir, "sky.svg"), gatheredSvg(720, 800));
   const fonts = [
     "inter-latin-wght-normal.woff2",
     "jetbrains-mono-latin-wght-normal.woff2",
