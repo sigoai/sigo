@@ -13,8 +13,11 @@ date: 2026-12-31
 
 A Project was a form with a brief and a list of Tasks ([0123](./0123-projects.md)). Nothing on it moved unless a person moved it, and nobody could tell from it what was already true.
 
+What a Project is, whom it is for and what it is not is in [ADR-0131](../../adr/0131-a-bot-moves-a-project-forward.md#what-a-project-is). The page follows from its promise: **hand a goal to Sigo and it keeps moving; you are there to decide and to accept.**
+
 ## Decided by the owner
 
+- **A Project is a shared goal with an end,** built around outcomes and not around a chat or a board (2027-01-01).
 - **A Project stays in its Workspace.** The bar of the Workspace stays on its page. There is no list of all Projects in the sidebar and no `+` for one.
 - **A person pins a Project by hand** to have it in the sidebar.
 - **At the top are two sentences:** what it is, and what it is good for.

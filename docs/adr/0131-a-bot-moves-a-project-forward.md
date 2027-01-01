@@ -4,9 +4,50 @@ status: proposed
 
 # A Bot Moves a Project Forward, and the Project Is the Record
 
-Date: 2026-12-31. The owner set three points in conversation: a Project has no agent and no chat engine of its own and reuses the Bot, a Bot is used by its owner only while the Project is shared, and a Project stays in its Workspace and is in the sidebar only when a person pins it. The owner also decided that a member can write a decision without a Bot, and that everybody can read what was changed in a Project. The rest was proposed by the agent, and the owner asked for what is worth borrowing from Multica to be taken over; the details have not been reviewed. Builds on [ADR-0114](./0114-attempts-are-their-own-context.md), [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md) and [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md), which are proposed as well. Would amend [ADR-0058](./0058-projects-group-tasks-and-name-repositories-by-remote.md) (what a Project holds), ADR-0116 (a further scope of a Bot conversation) and [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md) (what a Bot may start in a Project). Drawn on the boards `DeskProjectHome` and `DeskBotChat` (state `projectAsked`), see [Design Decision 0258](../design/decisions/0258-a-project-is-a-page-that-moves-forward.md).
+Date: 2026-12-31. The owner set three points in conversation: a Project has no agent and no chat engine of its own and reuses the Bot, a Bot is used by its owner only while the Project is shared, and a Project stays in its Workspace and is in the sidebar only when a person pins it. The owner also decided that a member can write a decision without a Bot, and that everybody can read what was changed in a Project. On 2027-01-01 the owner approved what a Project is, what it is for and that it always has an end. The rest was proposed by the agent, and the owner asked for what is worth borrowing from Multica to be taken over; the details have not been reviewed. Builds on [ADR-0114](./0114-attempts-are-their-own-context.md), [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md) and [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md), which are proposed as well. Would amend [ADR-0058](./0058-projects-group-tasks-and-name-repositories-by-remote.md) (what a Project holds), ADR-0116 (a further scope of a Bot conversation) and [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md) (what a Bot may start in a Project). Drawn on the boards `DeskProjectHome` and `DeskBotChat` (state `projectAsked`), see [Design Decision 0258](../design/decisions/0258-a-project-is-a-page-that-moves-forward.md).
 
 A Project groups Tasks and holds a brief. Nothing moves it: a person writes the brief, makes the Tasks, assigns them and looks when the next one can start. A Bot supervises one Task at a time and knows nothing of the goal it serves.
+
+## What a Project is
+
+**A Project is a shared goal that people and their Bots move toward. It says what has to be true when it is done, keeps how far it is, what was decided and what proves it, until a person confirms that the goal is met.**
+
+It holds four things: the **goal**, with what it is good for; the **outcomes** that have to be true, each with its evidence; the **Tasks** that bring them about; and the **decisions** that hold for everybody.
+
+### What it is for
+
+**Hand a goal to Sigo and it keeps moving. You are there to decide and to accept.**
+
+- **For** people and small teams who use several coding agents at once, for work that takes days or weeks and many Tasks.
+- **The problem:** with every further agent the person becomes the dispatcher, who repeats the background, watches progress and remembers what waits for whom.
+- **What sets it apart:**
+  - It is built around outcomes, not around a chat or a board.
+  - It is tied to no vendor's agent: Claude Code, Codex and others work on the same goal.
+  - The work runs on the person's own computers, and any terminal can be opened and taken over.
+  - The Project is shared and the Bot is private, so working together exposes nobody's conversation.
+
+### Where it stands in Sigo
+
+| Term          | The question it answers            | How long it lasts                |
+| ------------- | ---------------------------------- | -------------------------------- |
+| **Workspace** | Who are we, and what do we share?  | Long                             |
+| **Project**   | What do we want to reach?          | Until the goal is met            |
+| **Task**      | How is this one piece delivered?   | Until its result is accepted     |
+| **Bot**       | Who moves it forward for me?       | Long, and it belongs to a person |
+| **Space**     | Where do I work with my own hands? | As long as it is needed          |
+
+### What it is not
+
+- **Not a folder.** Files and talk without a goal are no Project.
+- **Not a chat.** Conversations can be deleted and the Project is still whole.
+- **Not an area without an end.** "Payments" is none, "all card payments run on the new ledger" is one. Work that never ends, such as the bugs of one service, is a Routine of a Bot and its Tasks in the Workspace. Without an end, progress and `Finish Project` would mean nothing.
+- **Not a large Task.** What can be delivered in one go is a Task.
+
+### How we know that it works
+
+- How often a finished outcome interrupted its owner.
+- How long somebody who was away for a day needs to see where it stands.
+- Whether another person or another Bot can go on without asking anybody.
 
 ## Decision
 
