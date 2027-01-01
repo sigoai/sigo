@@ -60,6 +60,14 @@ date: 2027-01-01
 - **After the second failure one line says it and what it means**: `Iris could not sum up the older messages. Nothing is lost, but its answers are slower until it can.` with `Try again`. It goes when a later try works. While the summary is made in the background, nothing is said.
 - **When there is no room for the next message**, that message waits and the card says so, with `Try again` and `Start fresh…`. Nothing is dropped in silence.
 
+### Kept on the device (SIGO-1583, 2027-01-02)
+
+- **A kept message goes only while Sigo is open, and the line says so**: `Kept on this iPhone and sent while Sigo is open.` It has to wait for another computer to come back, and no system wakes an app or a page for that. iOS chooses [when a background task runs](https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate) and may not run it; Android runs [repeated work](https://developer.android.com/develop/background-work/background-tasks/persistent/getting-started/define-work) at most every 15 minutes and later to save power; [Background Sync](https://developer.mozilla.org/en-US/docs/Web/API/Background_Synchronization_API) is missing in some widely used browsers and waits for the network of the device, not for a computer. Desktop shows a Bot in a Web page, so there the page of the Bot has to be open.
+- **A browser and a phone send from every page**, to each computer that is online and that something waits for. They do not wake a Cloud computer that sleeps.
+- **A message whose try got no answer has no `Edit` and no `Cancel`** until its conversation was read, because it may have arrived. It goes again only when it is not there, under the same number.
+- **The age counts from when its owner last wrote, changed or confirmed it.** A clock that jumped back by more than five minutes says nothing about the age, so that asks too.
+- **Words go with a Bot that moved.** They are forgotten once every other computer said that it does not have the Bot.
+
 ## Rationale
 
 P1 decides most of it: what goes well needs no words, and what does not says what happens next, in the place where the eye already is. P2: whether a message is with the Bot is one fact with one look, and every other word is the reason. P3: no new card, no icon and no toast; the line, the card, the note above the field and `Undo` all existed. P4: an old message is not acted on without a press, and a withdrawn answer cannot be mistaken for a good one.
@@ -76,8 +84,7 @@ P1 decides most of it: what goes well needs no words, and what does not says wha
 
 ## Not covered
 
-- **Sent in the background.** iOS and a closed browser may not send a kept message until Sigo is opened again. The words promise only where it is kept. SIGO-1583 has to find out what each system allows; if nothing can be sent in the background, the line has to say so.
-- **Signing out while messages are kept on the device** deletes them. The question before signing out then has one more sentence: `2 messages that wait on this iPhone are deleted.` It is not drawn.
+- **Signing out while messages are kept on the device** deletes them. The question before signing out then has one more sentence: `2 messages that wait on this iPhone are deleted.` It is not drawn. A browser asks only then, and a phone asks the same before it switches to another account. The menu of Desktop does not ask yet.
 - **Pictures and files offline** are not kept; the message field keeps them until the computer is back (`awayPictures`).
 - **The notification of a long answer** has the form of every notification (rule T21) and no board of its own.
 - **`BotBlocks`, block `waitsTurn`**, is the line of 0238 that the app shows today. It goes when SIGO-1584 builds the line of `BotMessage`.

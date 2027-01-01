@@ -99,6 +99,20 @@ test("a device without room shows the message, says that it is not kept, and kee
   expect(ids(createOutgoingMessages(mac.window()))).toEqual(["a", "c", "b", "d"]);
 });
 
+test("a message that arrived is over, also on a device that refuses to delete it", () => {
+  const mac = device();
+  const outgoing = createOutgoingMessages({
+    ...mac.window(),
+    remove() {
+      throw new Error("Refused");
+    },
+  });
+  outgoing.add(message("a"));
+  outgoing.arrived("a", { seq: 1, conversationId: "main" });
+  expect(mac.raw()).not.toBeNull();
+  expect(outgoing.next("main")).toBeUndefined();
+});
+
 test("new words that there was no room for are not said to be kept", () => {
   const mac = device();
   const outgoing = createOutgoingMessages(mac.window());
@@ -203,7 +217,7 @@ test("what was written before the message that is changed goes meanwhile", async
 });
 
 test("the message that opened a conversation opens it for those after it", () => {
-  const outgoing = createOutgoingMessages();
+  const outgoing = createOutgoingMessages(device().window());
   const opened: string[] = [];
   const stop = outgoing.onOpened((id) => opened.push(id));
   for (const id of ["a", "b"])

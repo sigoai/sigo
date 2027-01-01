@@ -266,7 +266,9 @@ test("pictures are pasted, dropped and picked in the message field, and go when 
 
     // The computer goes away: words and pictures stay, also one that is added now.
     await environment.linked.hostDaemon.stop();
-    await expect(page.getByRole("status", { name: /is offline$/ })).toBeVisible({
+    await expect(
+      page.getByText(/is offline\. Images and files can be sent when it is back\.$/),
+    ).toBeVisible({
       timeout: 60_000,
     });
     await field.fill("Look at both");
