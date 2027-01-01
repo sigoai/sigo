@@ -20,6 +20,8 @@ Two things stand between a person and a Bot that supervises. The first Bot has t
 
 ### Trust is four steps for the person, and three separate facts in the model (P2)
 
+> Amended 2027-01-02 by [ADR-0131](./0131-a-bot-moves-a-project-forward.md#start-approves-a-range-p1-p4-p2-agent) (accepted; decided by the agent on delegation): in a Project, steps 2 and 3 are one act. `Start` approves a range once, in which the Bot plans, adds and starts Tasks without a further approval. Step 3 no longer waits for the two numbers of ADR-0104. Outside of a Project a plan is still a proposal that a person approves. The limit of five results and the Autonomy level stay.
+
 The steps are how the product explains itself:
 
 | Step | The person reads                      | What is stored                                                                     |
@@ -33,6 +35,7 @@ The steps are how the product explains itself:
 - **The Autonomy level keeps its two values,** `Ask me everything` and `Answer for me`.
 - **A plan needs no permission, because it changes nothing until approved.** A Bot may propose to split a Task into Sub-tasks with their `Blocked by` relations. The proposal is a `Question` that shows them. Approving creates them as ordinary Tasks, assigned to that Bot. How the parent is closed and what a plan may hold are decided when it is built.
 - **Taking work is chosen for one Project.** Its owner's choice names one of their own Bots. That Bot then takes the Tasks of the Project that are assigned to that person, have an Unstarted status, no open blocker and no work on them. It never takes an unassigned Task or one of someone else. In such a Project, assigning a Task to oneself therefore means "mine, and my Bot may start it": a person who wants to do one by hand starts it, which moves its status.
+- **Amended 2027-01-02 by the owner ([ADR-0131](./0131-a-bot-moves-a-project-forward.md#what-members-wrote-is-text-from-outside-p4-p3-owner)):** of these Tasks the Bot takes by itself only one that its owner or the Bot made, or that its owner took. One that somebody else wrote or assigned waits for `Take it`, because its description runs in a coding agent with the owner's access.
 - **Taking work stops when reviews pile up.** A Bot starts no Task it took by itself while five of its results wait for that person's review. Handing out work faster than it is reviewed only moves the queue. The number is a proposal until it is measured.
 - **At every step a person accepts, and a person answers a Guardrail.**
 
