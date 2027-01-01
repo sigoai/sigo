@@ -589,6 +589,16 @@ enum ExplainerCommand {
 enum ProjectCommand {
     /// Add, edit, move, mark, reopen or delete an outcome.
     Outcome(crate::project::OutcomeArgs),
+    /// Confirm that the Project is finished.
+    Finish(crate::project::LifecycleArgs),
+    /// Pause the Project.
+    Pause(crate::project::LifecycleArgs),
+    /// Cancel the Project.
+    Cancel(crate::project::LifecycleArgs),
+    /// Reopen a finished or canceled Project.
+    Reopen(crate::project::LifecycleArgs),
+    /// Continue a paused Project.
+    Continue(crate::project::LifecycleArgs),
     /// List Projects from the local replica.
     List {
         #[arg(long)]

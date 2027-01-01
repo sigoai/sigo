@@ -405,6 +405,21 @@ impl ProjectCommand {
     async fn run(self, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         match self {
             ProjectCommand::Outcome(args) => project::run_outcome(args, output).await,
+            ProjectCommand::Finish(args) => {
+                project::run_lifecycle(args, project::Lifecycle::Finish, output).await
+            }
+            ProjectCommand::Pause(args) => {
+                project::run_lifecycle(args, project::Lifecycle::Pause, output).await
+            }
+            ProjectCommand::Cancel(args) => {
+                project::run_lifecycle(args, project::Lifecycle::Cancel, output).await
+            }
+            ProjectCommand::Reopen(args) => {
+                project::run_lifecycle(args, project::Lifecycle::Reopen, output).await
+            }
+            ProjectCommand::Continue(args) => {
+                project::run_lifecycle(args, project::Lifecycle::Continue, output).await
+            }
             ProjectCommand::List { workspace } => {
                 project::run_list(workspace.as_deref(), output).await
             }

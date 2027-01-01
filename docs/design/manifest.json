@@ -19423,7 +19423,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "newRepository|readingLong|readingFailed|menu|memberMenu|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
+        "state": "newRepository|readingLong|readingFailed|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19433,6 +19433,56 @@
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "menu|finished|paused|canceled",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|finished|paused|canceled"
+          },
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page uses the actual Project, its lead and its record.",
+          "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
+          "ticket": "SIGO-1620"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "memberMenu",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-deletion.spec.ts#Deleted Project link, restore permissions, Undo, and associated content",
+      "exceptions": [
+        {
+          "state": {
+            "state": "memberMenu"
+          },
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page uses the actual Project, its lead and its record.",
+          "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
+          "ticket": "SIGO-1620"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
@@ -19554,7 +19604,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "byHand|evidence|taskMenu|outcomeMenu|reopened|finished|paused|canceled|unsorted",
+        "state": "byHand|evidence|taskMenu|outcomeMenu|reopened|unsorted",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19570,8 +19620,8 @@
           "state": {
             "state": "byHand|unsorted|reopened|taskMenu|outcomeMenu"
           },
-          "what": "About retains the status picker and the existing Document actions.",
-          "reason": "The Project lead needs status controls until the lifecycle menu ships. A Workspace member can still create and move Documents here.",
+          "what": "About shows a read-only status and the existing Document actions.",
+          "reason": "The status follows the first Task and lifecycle actions. A Workspace member can still create and move Documents here.",
           "ticket": "SIGO-1620"
         },
         {
@@ -19643,8 +19693,8 @@
           "state": {
             "state": "made"
           },
-          "what": "About retains the status picker and the existing Document actions.",
-          "reason": "The Project lead needs status controls until the lifecycle menu ships. A Workspace member can still create and move Documents here.",
+          "what": "About shows a read-only status and the existing Document actions.",
+          "reason": "The status follows the first Task and lifecycle actions. A Workspace member can still create and move Documents here.",
           "ticket": "SIGO-1620"
         },
         {

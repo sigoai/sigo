@@ -161,9 +161,7 @@ async function verifyCompletion(
 ) {
   for (const page of [member, owner]) await projectRow(page, renamed).getByRole("link").click();
   const status = (label: string) =>
-    member
-      .getByRole("group", { name: "Project properties" })
-      .getByRole("button", { name: `Status: ${label}`, exact: true });
+    member.getByRole("group", { name: "Project properties" }).getByText(label, { exact: true });
   await expect(status("Planned")).toBeVisible();
   const project = (await readProjects(fixture)).find(({ name }) => name === renamed);
   if (!project) throw new Error("Expected the Project.");
@@ -182,7 +180,7 @@ async function verifyCompletion(
   await expect(member.locator(offlineStatus)).toContainText("Offline");
   await changeTaskStatus(member, "Todo", "In progress");
   await expect(status("In progress")).toBeVisible();
-  await expect(owner.getByRole("button", { name: "Status: Planned" })).toBeVisible();
+  await expect(owner.getByRole("group", { name: "Project properties" })).toContainText("Planned");
   await member.context().setOffline(false);
   await openProjectActivity(member);
   await openProjectActivity(owner);
@@ -199,9 +197,9 @@ async function verifyCompletion(
     mutationId: crypto.randomUUID(),
     payload: outcome,
   });
-  const banner = (page: Page) => page.getByText("All outcomes are met.", { exact: true });
+  const banner = (page: Page) => page.getByText("Is this what you wanted?", { exact: true });
   const complete = (page: Page) =>
-    page.getByRole("button", { name: "Complete project", exact: true });
+    page.getByRole("button", { name: "Finish Project", exact: true });
   await expect(complete(member)).toBeVisible();
   await expect(status("In progress")).toBeVisible();
   await expect(banner(owner)).toBeVisible();
@@ -215,6 +213,45 @@ async function verifyCompletion(
   await member.getByRole("button", { name: "Close Activity" }).click();
   await scanProject(member.locator(projectDetails), "met", info);
 
+  const url = member.url();
+  const shot = (state: string) =>
+    captureProjectDesign(member, "web", "DeskProjectHome", {
+      state,
+      pinned: "false",
+      text: "100",
+      width: "wide",
+    });
+  for (const [action, state, back, board] of [
+    ["Pause Project", "Paused", "Continue", "paused"],
+    ["Cancel Project", "Canceled", "Reopen", "canceled"],
+    ["Finish Project", "Completed", "Reopen", "finished"],
+  ] as const) {
+    if (action === "Finish Project") await complete(member).click();
+    else {
+      await member.getByRole("button", { name: "Project actions" }).click();
+      if (action === "Pause Project") await shot("menu");
+      await member.getByRole("menuitem", { name: action, exact: true }).click();
+    }
+    await expect(status(state)).toBeVisible();
+    await expect(complete(member)).toHaveCount(0);
+    await expect(
+      member.getByRole("heading", { name: `Project ${board}`, exact: true }),
+    ).toBeVisible();
+    await expect(member.getByRole("textbox", { name: "What is missing?" })).toHaveCount(0);
+    await expect(member.getByRole("button", { name: /New Bot/ })).toHaveCount(0);
+    await expect(member.getByRole("button", { name: /Reopen|Continue/ })).toHaveCount(1);
+    await shot(board);
+    await expect(
+      member.getByText("The ledger handles card payments", { exact: true }),
+    ).toBeVisible();
+    await expect(member.getByText("1 finished", { exact: true })).toBeVisible();
+    await expect(owner.getByRole("button", { name: back, exact: true })).toBeVisible();
+    expect(member.url()).toBe(url);
+    await member.getByRole("button", { name: back, exact: true }).click();
+    await expect(status("In progress")).toBeVisible();
+    await expect(complete(member)).toBeVisible();
+    expect(member.url()).toBe(url);
+  }
   await complete(member).click();
   await expect(status("Completed")).toBeVisible();
   await expect(banner(owner)).toHaveCount(0);
@@ -239,10 +276,9 @@ async function verifyDeletion(
 
   const exactLink = member.url();
   await member.getByRole("button", { name: "Project actions" }).click();
-  await member.getByRole("menuitem", { name: "Delete Project..." }).click();
-  const confirmation = member.getByRole("alertdialog", { name: `Delete ${renamed}?` });
-  await expect(confirmation.getByText(/^This Project has 1 Task\./)).toBeVisible();
-  await confirmation.getByRole("button", { name: "Delete Project", exact: true }).click();
+  await member.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(member.getByRole("alertdialog")).toHaveCount(0);
+  await expect(member.getByRole("button", { name: /^Undo/ })).toBeVisible();
   const deleted = (page: Page) => page.getByRole("region", { name: "Deleted Project" });
   const restore = (page: Page) =>
     deleted(page).getByRole("button", { name: "Restore", exact: true });
@@ -279,7 +315,7 @@ async function verifyDeletion(
   ).toHaveCount(0);
   await member.getByRole("button", { name: "Project actions" }).click();
   await expect(member.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
-  await expect(member.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+  await expect(member.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
   await member.keyboard.press("Escape");
   await expect(member.getByRole("button", { name: /^Edit Goal/ })).toHaveCount(0);
   await expect(member.getByText("Each shop can download a receipt.")).toBeVisible();

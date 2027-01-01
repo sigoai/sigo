@@ -78,6 +78,7 @@ function ProjectPage(
   const trigger = useRef<HTMLElement | null>(null);
   const returnFocus = useRef(false);
   const about = useRef<HTMLButtonElement>(null);
+  const nameButton = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
   const shown = panel === undefined ? (wide ? "About" : null) : panel;
   const task =
@@ -171,7 +172,8 @@ function ProjectPage(
           </Button>
           <ProjectDetailActions
             project={project}
-            taskCount={metrics.taskCount}
+            updateProject={updateProject}
+            editName={() => nameButton.current?.click()}
             openActivity={() => openPanel("Activity", about.current)}
           />
         </header>
@@ -196,6 +198,9 @@ function ProjectPage(
                   <ProjectTextField
                     key={String(canMutate)}
                     label="Project name"
+                    editButton={(button) => {
+                      nameButton.current = button;
+                    }}
                     onInitialFocus={props.onNameFocused}
                     value={project.name}
                     canMutate={canMutate}
@@ -235,7 +240,7 @@ function ProjectPage(
             onDismiss={workspaceContext.dismissToast}
           />
         )}
-        {canMutate && <ProjectBottom {...props} actions={actions} />}
+        <ProjectBottom {...props} actions={actions} />
       </article>
       {active && (
         <aside
@@ -247,7 +252,7 @@ function ProjectPage(
           className={cn(
             "ring-hairline flex min-h-0 max-w-full flex-none flex-col overflow-hidden rounded-panel bg-surface-pane ring-line-hair outline-none",
             active === "Task" ? "w-140" : "w-94",
-            overlay && "shadow-overlay absolute inset-y-0 top-11 right-0 z-(--z-overlay)",
+            overlay && "absolute inset-y-0 top-11 right-0 z-(--z-overlay) shadow-overlay",
           )}
         >
           <header className="flex h-11 shrink-0 items-center justify-between pr-2 pl-4">
@@ -303,34 +308,38 @@ function ProjectBottom({
 }) {
   const newBot = use(NewBotContext);
   const { completed, total } = metrics.progress;
-  const complete =
-    total > 0 &&
-    completed === total &&
-    project.status !== "completed" &&
-    project.status !== "canceled";
+  const canManage = mayManageProject(project, workspaceContext);
+  const { status } = project;
+  const stopped = status === "paused" || status === "completed" || status === "canceled";
+  const complete = total > 0 && completed === total;
   const note = actions.note;
-  if (!note && !complete)
-    return (
-      <Card className="mx-auto mb-4 w-[calc(100%-3rem)] max-w-180 gap-1 rounded-card px-4 py-4 shadow-rest">
-        <h2 className="m-0 text-title font-semibold">A Bot can plan the rest</h2>
-        <p className="m-0 text-body-lg text-fg-muted">
-          It reads your code, suggests what has to be true and makes the Tasks. You can also write
-          all of it here by hand.
-        </p>
-        <Button
-          className="mt-2 self-end px-3"
-          onClick={() => {
-            if (newBot) newBot();
-            else workspaceContext.showInfoToast("Link a computer first to create a Bot.");
-          }}
-        >
-          New Bot...
-        </Button>
-      </Card>
-    );
+  if (!workspaceContext.canMutate && !stopped) return null;
   return (
     <Card className="mx-auto mb-4 w-[calc(100%-3rem)] max-w-180 gap-1 rounded-card px-4 py-4 shadow-rest">
-      {note ? (
+      {stopped ? (
+        <>
+          <h2 className="m-0 text-title font-semibold">
+            {status === "completed"
+              ? "Project finished"
+              : status === "paused"
+                ? "Project paused"
+                : "Project canceled"}
+          </h2>
+          <p className="m-0 text-body-lg text-fg-muted">
+            {status === "completed"
+              ? "The page, its decisions and its Tasks stay."
+              : "The outcomes, evidence and Tasks stay here."}
+          </p>
+          {canManage && (
+            <Button
+              className="mt-2 self-end px-3"
+              onClick={() => updateProject({ status: "in_progress" })}
+            >
+              {status === "paused" ? "Continue" : "Reopen"}
+            </Button>
+          )}
+        </>
+      ) : note ? (
         <>
           <h2 className="m-0 text-title font-semibold">What is missing?</h2>
           <p className="m-0 text-body-lg text-fg-muted">Add a note to this outcome.</p>
@@ -351,18 +360,42 @@ function ProjectBottom({
             }}
           />
         </>
-      ) : (
+      ) : complete ? (
         <>
-          <span role="status">All outcomes are met.</span>
-          {mayManageProject(project, workspaceContext) && (
+          <h2 className="m-0 text-title font-semibold">
+            {canManage ? "Is this what you wanted?" : "Everything is met"}
+          </h2>
+          <p className="m-0 text-body-lg text-fg-muted">
+            {canManage
+              ? "Everything you asked for is met. Finishing keeps the page and the decisions."
+              : "The Project lead or a Workspace Owner can finish it."}
+          </p>
+          {canManage && (
             <Button
-              size="small"
-              className="self-end"
+              variant="primary"
+              className="mt-2 self-end px-3"
               onClick={() => updateProject({ status: "completed" })}
             >
-              Complete project
+              Finish Project
             </Button>
           )}
+        </>
+      ) : (
+        <>
+          <h2 className="m-0 text-title font-semibold">A Bot can plan the rest</h2>
+          <p className="m-0 text-body-lg text-fg-muted">
+            It reads your code, suggests what has to be true and makes the Tasks. You can also write
+            all of it here by hand.
+          </p>
+          <Button
+            className="mt-2 self-end px-3"
+            onClick={() => {
+              if (newBot) newBot();
+              else workspaceContext.showInfoToast("Link a computer first to create a Bot.");
+            }}
+          >
+            New Bot...
+          </Button>
         </>
       )}
     </Card>

@@ -1,4 +1,4 @@
-//! CLI Project commands: `sigo project list|view|create|edit|delete|restore` (ADR-0063, SIGO-853).
+//! CLI Project commands (ADR-0063, ADR-0131).
 
 use sigo_types::id::ProjectId;
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
@@ -627,6 +627,73 @@ pub async fn run_create(
     .await
 }
 
+#[derive(Debug, clap::Args)]
+pub struct LifecycleArgs {
+    project: String,
+    #[arg(long)]
+    workspace: Option<String>,
+    #[arg(long)]
+    no_wait: bool,
+    /// Name the agent making this change.
+    #[arg(long)]
+    via: Option<String>,
+}
+
+pub enum Lifecycle {
+    Finish,
+    Pause,
+    Cancel,
+    Reopen,
+    Continue,
+}
+
+pub async fn run_lifecycle(
+    args: LifecycleArgs,
+    action: Lifecycle,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
+    use ProjectStatus::{Canceled, Completed, InProgress, Paused, Planned};
+
+    let state_dir = cli_state_dir();
+    let view = read_project(
+        &state_dir,
+        args.workspace.as_deref(),
+        Some(&args.project),
+        output.is_json(),
+    )
+    .await?;
+    assert_can_write(&view.workspace)?;
+    let status = match (action, view.project.status) {
+        (Lifecycle::Finish, Planned | InProgress) => Completed,
+        (Lifecycle::Pause, Planned | InProgress) => Paused,
+        (Lifecycle::Cancel, Planned | InProgress) => Canceled,
+        (Lifecycle::Continue, Paused) | (Lifecycle::Reopen, Completed | Canceled) => InProgress,
+        _ => {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                format!(
+                    "This action is unavailable for a Project that is {}.",
+                    view.project.status.label()
+                ),
+                "Check the current status with sigo project view <project>.",
+            ));
+        }
+    };
+    let fields = ProjectFieldOptions {
+        status: Some(status.as_str().to_owned()),
+        no_wait: args.no_wait,
+        via: args.via,
+        ..Default::default()
+    };
+    write_edit(
+        &state_dir,
+        &view,
+        ProjectEditOptions { fields, name: None },
+        output,
+    )
+    .await
+}
+
 pub async fn run_edit(
     selector: &str,
     opts: ProjectEditOptions,
@@ -643,6 +710,15 @@ pub async fn run_edit(
     .await?;
     assert_can_write(&view.workspace)?;
 
+    write_edit(&state_dir, &view, opts, output).await
+}
+
+async fn write_edit(
+    state_dir: &Path,
+    view: &ProjectViewData,
+    opts: ProjectEditOptions,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
     let mut raw_fields = build_metadata_fields(&opts.fields);
     if let Some(ref name) = opts.name {
         raw_fields.insert("name".to_owned(), Value::String(name.clone()));
@@ -670,7 +746,7 @@ pub async fn run_edit(
         payload,
     };
     write_project(
-        &state_dir,
+        state_dir,
         &view.workspace,
         &view.project.id,
         mutation,

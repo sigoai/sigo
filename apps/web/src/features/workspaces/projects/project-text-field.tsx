@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef, useState, type RefCallback } from "react";
 
 import { Button, Textarea, cn } from "../../../ui/index.ts";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
@@ -9,7 +9,9 @@ export function ProjectTextField({
   onCommit,
   canMutate,
   onInitialFocus,
+  editButton,
 }: {
+  editButton?: RefCallback<HTMLButtonElement>;
   value: string;
   label: "Project name" | "Goal";
   onCommit: (value: string) => boolean;
@@ -69,6 +71,7 @@ export function ProjectTextField({
     <button
       type="button"
       ref={(button) => {
+        editButton?.(button);
         if (!button || !restoreFocus.current) return;
         restoreFocus.current = false;
         button.focus();
