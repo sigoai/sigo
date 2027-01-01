@@ -49,7 +49,7 @@ fn answered(text: impl Into<String>, is_error: bool) -> ExecutedToolOutcome {
             is_error,
             details: None,
         },
-        memory_receipt: None,
+        activity: Vec::new(),
         documents_updated: false,
         tainted_output: false,
     }

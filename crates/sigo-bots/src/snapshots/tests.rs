@@ -827,15 +827,15 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     for (version, says) in [
         (
-            14,
+            15,
             "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
              from, then move it again.",
         ),
         (
-            16,
+            17,
             "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
              it again.",
         ),
@@ -1971,6 +1971,44 @@ async fn the_attachments_of_a_side_conversation_move_with_it_and_go_with_it() {
 }
 
 #[tokio::test]
+async fn a_move_keeps_where_notes_came_from_what_can_be_undone_and_what_was_forgotten() {
+    use crate::memory::{AtWork, Edit, MemoryError};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let at = AtWork {
+        conversation: sigo_types::id::ConversationId::owner(&bot),
+        turn: "turn_memory".parse().unwrap(),
+        approved: false,
+    };
+    let memory = &source.bots.core.memory;
+    let text = "# Memory\n\n- Release on Fridays\n- Ken is away\n";
+    memory.save(&bot, text, 1_000).await.unwrap();
+    let forget = Edit::of(Some("Ken is away"), None).unwrap();
+    let forgot = memory.edit(&bot, &forget, &at, 2_000).await.unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+
+    let moved = &target.bots.core.memory;
+    let text = "# Memory\n\n- Release on Fridays\n";
+    let state = moved.undo_state(&bot, text).await.unwrap();
+    assert_eq!(state.undoable, [forgot[0].id.clone()]);
+    let again = Edit::of(None, Some("Ken is away")).unwrap();
+    let refused = moved.edit(&bot, &again, &at, 3_000).await;
+    assert!(
+        matches!(refused, Err(MemoryError::Forgotten)),
+        "{refused:?}"
+    );
+    moved.undo(&bot, &forgot[0].id, 4_000).await.unwrap();
+    let files = &target.bots.core.files;
+    assert_eq!(
+        files.read_document(&bot, "memory").await.unwrap().unwrap(),
+        "# Memory\n\n- Release on Fridays\n- Ken is away\n"
+    );
+}
+
+#[tokio::test]
 async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -2007,7 +2045,7 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         .unwrap();
 
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     let sides = bundle["core"]["sideConversations"].as_array().unwrap();
     assert_eq!(sides.len(), 2);
     let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
@@ -2199,7 +2237,7 @@ async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversat
     // The bundle has the same shape as before: an archived conversation says when, and a deleted
     // one is in no part of it.
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
         .as_array()
         .unwrap()

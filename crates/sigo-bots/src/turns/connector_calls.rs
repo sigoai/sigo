@@ -244,7 +244,7 @@ impl TurnEngine {
                 is_error,
                 details: None,
             },
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output: false,
         };
@@ -498,7 +498,7 @@ impl TurnEngine {
                     is_error,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output,
             })

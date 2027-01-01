@@ -4,7 +4,7 @@ board: BotReply
 
 # BotReply
 
-What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are `Remembered:` (`RememberedLine`) and `summaryFailed`: `BotReplyNote` in `apps/web/src/ui/bot-reply.tsx` and `apps/mobile/src/ui/patterns/bot-reply/BotReplyNote.tsx`.
+What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are the lines about its memory: `BotReplyNote` in both libraries of components, and `BotMemoryLines` in the chat of Web and Mobile. `summaryFailed` is a `BotReplyNote` at the end of the conversation.
 
 ## Structure
 

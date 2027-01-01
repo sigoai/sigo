@@ -1,6 +1,6 @@
 // Bot chat activity blocks: collapsed work summaries (Decisions 0050, 0051).
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry } from "@sigo/bots/contract";
+import { memoryReceiptText, type BotActivityEntry } from "@sigo/bots/contract";
 import { useBotLiveActivity } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -13,7 +13,7 @@ function formatActivityEntryLabel(entry: BotActivityEntry): string {
   if (entry.kind === "delegated_answer") {
     return `Answered automatically: ${entry.answer}`;
   }
-  return entry.summary;
+  return entry.kind === "memory_receipt" ? memoryReceiptText(entry) : entry.summary;
 }
 
 function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined {
@@ -21,9 +21,6 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
     return entry.corrected
       ? `Corrected: ${entry.correctionText ?? ""}`
       : `Question: ${entry.question}`;
-  }
-  if (entry.kind === "memory_receipt") {
-    return entry.addedLine;
   }
   return undefined;
 }

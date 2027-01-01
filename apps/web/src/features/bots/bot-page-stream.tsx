@@ -9,8 +9,9 @@ import type {
 import type { ComponentProps, RefObject } from "react";
 
 import type { RoutineReports } from "../routines/routine-reports.tsx";
-import { BotChatTimeline, type FailedSummary, type TimelineMemory } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline, type FailedSummary } from "./bot-chat-timeline.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
+import type { TimelineMemory } from "./bot-memory-lines.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";

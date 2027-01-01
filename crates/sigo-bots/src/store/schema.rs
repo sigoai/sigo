@@ -569,6 +569,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 45,
+        name: "memory_changes",
+        sql: include_str!("memory_changes.sql"),
+    },
+    Migration {
+        version: 46,
         name: "summary_failures",
         sql: "ALTER TABLE bot_conversations ADD COLUMN summary_failed_at INTEGER;",
     },

@@ -221,6 +221,21 @@ export async function saveBotDocument(
   return decodeSaveBotDocumentResponse(reply);
 }
 
+/** Takes back one change of the Bot in its memory. Refused with `memory_changed_again` once the note changed since. */
+export async function undoBotMemoryChange(
+  rpc: DaemonRpcClient,
+  botId: string,
+  changeId: string,
+  signal?: AbortSignal,
+): Promise<SaveBotDocumentResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.undoBotMemoryChange,
+    { botId, changeId },
+    signal && { signal },
+  );
+  return decodeSaveBotDocumentResponse(reply);
+}
+
 export async function sendBotMessage(
   rpc: DaemonRpcClient,
   request: SendBotMessageRequest,

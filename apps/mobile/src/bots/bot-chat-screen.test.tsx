@@ -347,8 +347,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
             {
               kind: "memory_receipt",
               id: "receipt",
-              summary: "Updated MEMORY.md",
-              addedLine: "Review the source.",
+              after: "Review the source.",
               createdAt: 1,
             },
           ],
@@ -658,7 +657,7 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
     act(() => root.unmount());
   });
 
-  it("opens Memory from a remembered line and undoes only that line", async () => {
+  it("says what a turn changed in Memory, opens it and undoes one change", async () => {
     const { root, conversation: conv } = open({
       state: {
         items: [
@@ -676,10 +675,17 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
               {
                 kind: "memory_receipt",
                 id: "receipt",
-                summary: "Updated MEMORY.md",
-                addedLine: "- Use pnpm",
+                after: "Use pnpm",
                 createdAt: 1,
               },
+              {
+                kind: "memory_receipt",
+                id: "corrected",
+                before: "Release on Fridays",
+                after: "Release on Thursdays",
+                createdAt: 1,
+              },
+              { kind: "memory_receipt", id: "undone", before: "Ken is away", createdAt: 1 },
             ],
           },
         ],
@@ -690,6 +696,8 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
             content: "# Memory\n- Keep this\n- Use pnpm\n",
             updatedAt: 1,
             updatedBy: "bot",
+            undoableChanges: ["receipt"],
+            undoneChanges: ["undone"],
           },
         ],
       },
@@ -697,8 +705,16 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
     await press(root, "Remembered: Use pnpm");
     expect(shows(root, "bot-doc-memory")).toBe(true);
     await act(async () => nativeSheetFake.sheet("bot-home-sheet").userDismiss());
-    await press(root, "Undo: forget Use pnpm");
-    expect(conv.saveDocument).toHaveBeenCalledExactlyOnceWith("memory", "# Memory\n- Keep this\n");
+    const lines = root.container
+      .queryAll((node) => node.props.testID === "bot-memory-change")
+      .map(textOf);
+    expect(lines).toEqual([
+      "Remembered: Use pnpmUndo",
+      "Corrected: Release on Fridays Release on Thursdays",
+      "Undone: Ken is away",
+    ]);
+    await press(root, "Undo: Use pnpm");
+    expect(conv.undoMemory).toHaveBeenCalledExactlyOnceWith("receipt");
     act(() => root.unmount());
   });
 

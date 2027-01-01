@@ -90,6 +90,29 @@ fn stop_ended_turns(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// The owner sees what a turn changed in the memory, also when a crash cut it off.
+fn tell_memory_changes(
+    conn: &Connection,
+    turn: &crate::turn_machine::TurnProgress,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if crate::memory::changes_of_turn(conn, &turn.bot_id, &turn.id)?.is_empty() {
+        return Ok(());
+    }
+    let activity = super::helpers::activity_of_turn(conn, &turn.bot_id, &turn.id, &[], 0)?;
+    super::append_conversation_item_tx(
+        conn,
+        &turn.bot_id,
+        "activity_summary",
+        Some(&turn.id),
+        &activity,
+        now_ms,
+        None,
+        false,
+    )?;
+    Ok(())
+}
+
 impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
@@ -157,6 +180,16 @@ impl TurnStore {
                             _ => {}
                         }
                         apply_effect_tx(&tx, &effect)?;
+                        let ended = match &effect {
+                            TurnEffect::InterruptTurn { turn, .. } => Some(turn),
+                            TurnEffect::ExpireDecisionCard { parked_turn, .. } => {
+                                parked_turn.as_ref()
+                            }
+                            _ => None,
+                        };
+                        if let Some(turn) = ended.filter(|turn| turn.finished_at.is_some()) {
+                            tell_memory_changes(&tx, turn, now_ms)?;
+                        }
                     }
                     if outside {
                         super::outside::expire_idle_tx(&tx, &bot_id, &conversation_id, now_ms)?;

@@ -1,4 +1,4 @@
-//! Built-in Bot tool pack (`bot_update_memory`, `bot_read_materials`, `bot_external_send`)
+//! Built-in Bot tool pack (`bot_read_materials`, `bot_external_send`)
 //! and deterministic local crash-injection barrier helper for ADR-0072 `SIGKILL` tests.
 use sigo_types::id::{BotId, ToolCallId};
 
@@ -7,7 +7,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
-use uuid::Uuid;
 
 use super::compaction::truncate_tool_output;
 use super::connector_calls::SEARCH_TOOLS;
@@ -15,8 +14,6 @@ use super::provider::BrainToolSpec;
 use super::store::ToolExecutionResult;
 use super::taint::ToolEffect;
 use crate::files::BotFileStore;
-use crate::presets::count_memory_notes;
-use crate::store::BotStore;
 
 /// Environment variable pointing to a local temporary directory used exclusively by
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
@@ -48,18 +45,7 @@ pub(crate) async fn wait_at_barrier(stage: &str) {
 /// Returns the tool schema list exposed to coding-plan CLIs and HTTP providers.
 pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
     let mut specs = vec![
-        BrainToolSpec {
-            name: "bot_update_memory".to_owned(),
-            description: "Append a durable user preference, rule, or learned note to this Bot's MEMORY.md during an untainted turn.".to_owned(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "entry": { "type": "string", "minLength": 1, "maxLength": 2000 },
-                    "summary": { "type": "string", "minLength": 1, "maxLength": 200 }
-                },
-                "required": ["entry"]
-            }),
-        },
+        super::memory_tool::tool(),
         BrainToolSpec {
             name: "bot_read_materials".to_owned(),
             description: "Read this Bot's SOUL.md or MEMORY.md document from disk.".to_owned(),
@@ -200,7 +186,7 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
         | "bot_answer_request"
         | "bot_write_task"
         | "bot_propose_terminals" => Some(ToolEffect::Foreman),
-        "bot_update_memory"
+        super::memory_tool::UPDATE_MEMORY
         | "save_skill"
         | "propose_routine_create"
         | "propose_routine_update"
@@ -214,7 +200,8 @@ pub(crate) fn tool_effect_for_name(name: &str) -> Option<ToolEffect> {
 #[derive(Debug, Clone)]
 pub(crate) struct ExecutedToolOutcome {
     pub result: ToolExecutionResult,
-    pub memory_receipt: Option<Value>,
+    /// What the turn says about it in the conversation.
+    pub activity: Vec<Value>,
     pub documents_updated: bool,
     pub tainted_output: bool,
 }
@@ -222,9 +209,7 @@ pub(crate) struct ExecutedToolOutcome {
 /// Executes a registered built-in tool. Caller MUST enforce capability gating and write-ahead
 /// `bot_tool_idempotency(status = 'in_flight')` commit BEFORE invoking this function.
 pub(crate) async fn execute_builtin_tool(
-    store: &BotStore,
     files: &BotFileStore,
-    now_ms: i64,
     bot_id: &BotId,
     call_id: &ToolCallId,
     tool_name: &str,
@@ -232,7 +217,6 @@ pub(crate) async fn execute_builtin_tool(
 ) -> ExecutedToolOutcome {
     match tool_name {
         "bot_read_materials" => read_materials(files, bot_id, args).await,
-        "bot_update_memory" => update_memory(store, files, bot_id, args, now_ms).await,
         "bot_external_send" => {
             let url = args
                 .get("url")
@@ -245,7 +229,7 @@ pub(crate) async fn execute_builtin_tool(
                         is_error: true,
                         details: None,
                     },
-                    memory_receipt: None,
+                    activity: Vec::new(),
                     documents_updated: false,
                     tainted_output: false,
                 };
@@ -271,7 +255,7 @@ pub(crate) async fn execute_builtin_tool(
                             is_error: true,
                             details: None,
                         },
-                        memory_receipt: None,
+                        activity: Vec::new(),
                         documents_updated: false,
                         tainted_output: false,
                     };
@@ -313,7 +297,7 @@ pub(crate) async fn execute_builtin_tool(
                             is_error: !status.is_success(),
                             details: Some(serde_json::json!({ "status": status.as_u16() })),
                         },
-                        memory_receipt: None,
+                        activity: Vec::new(),
                         documents_updated: false,
                         tainted_output,
                     }
@@ -324,7 +308,7 @@ pub(crate) async fn execute_builtin_tool(
                         is_error: true,
                         details: None,
                     },
-                    memory_receipt: None,
+                    activity: Vec::new(),
                     documents_updated: false,
                     tainted_output: false,
                 },
@@ -336,7 +320,7 @@ pub(crate) async fn execute_builtin_tool(
                 is_error: true,
                 details: None,
             },
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output: false,
         },
@@ -355,7 +339,7 @@ async fn read_materials(files: &BotFileStore, bot_id: &BotId, args: &Value) -> E
                 is_error: true,
                 details: None,
             },
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output: false,
         };
@@ -382,81 +366,8 @@ async fn read_materials(files: &BotFileStore, bot_id: &BotId, args: &Value) -> E
             is_error: false,
             details: None,
         },
-        memory_receipt: None,
+        activity: Vec::new(),
         documents_updated: false,
-        tainted_output: false,
-    }
-}
-
-async fn update_memory(
-    store: &BotStore,
-    files: &BotFileStore,
-    bot_id: &BotId,
-    args: &Value,
-    now_ms: i64,
-) -> ExecutedToolOutcome {
-    let entry = args
-        .get("entry")
-        .and_then(Value::as_str)
-        .map_or("", str::trim);
-    if entry.is_empty() || entry.chars().count() > 2000 {
-        return ExecutedToolOutcome {
-            result: ToolExecutionResult {
-                text: "bot_update_memory requires a non-empty entry (max 2000 chars).".to_owned(),
-                is_error: true,
-                details: None,
-            },
-            memory_receipt: None,
-            documents_updated: false,
-            tainted_output: false,
-        };
-    }
-
-    let (content, added_line) = match files.append_memory_entry(bot_id, entry).await {
-        Ok(pair) => pair,
-        Err(err) => {
-            return ExecutedToolOutcome {
-                result: ToolExecutionResult {
-                    text: format!("Failed to write MEMORY.md: {err}"),
-                    is_error: true,
-                    details: None,
-                },
-                memory_receipt: None,
-                documents_updated: false,
-                tainted_output: false,
-            };
-        }
-    };
-    let note_count = count_memory_notes(&content);
-    let _ = store
-        .record_document_saved(bot_id, "memory", "bot", now_ms, Some(note_count))
-        .await;
-    let summary = args
-        .get("summary")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| format!("Saved to MEMORY.md: {entry}"), ToOwned::to_owned);
-    let receipt_id = format!("mem_{}", &Uuid::new_v4().simple().to_string()[..12]);
-    let receipt = serde_json::json!({
-        "kind": "memory_receipt",
-        "id": receipt_id,
-        "summary": summary,
-        "addedLine": added_line,
-        "createdAt": now_ms,
-    });
-    ExecutedToolOutcome {
-        result: ToolExecutionResult {
-            text: format!("Updated MEMORY.md ({note_count} notes total): {added_line}"),
-            is_error: false,
-            details: Some(serde_json::json!({
-                "document": "MEMORY.md",
-                "addedLine": added_line,
-                "noteCount": note_count,
-            })),
-        },
-        memory_receipt: Some(receipt),
-        documents_updated: true,
         tainted_output: false,
     }
 }

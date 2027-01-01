@@ -23,6 +23,7 @@ interface BotChatDialogsProps {
     | {
         readonly state: FreshStart;
         readonly place: FreshStartPlace;
+        readonly answers: boolean;
         readonly onClose: () => void;
       }
     | undefined;
@@ -83,7 +84,7 @@ export function BotChatDialogs({
           onClose={freshStart.onClose}
           onDone={() => {
             freshStart.onClose();
-            toast.success(freshStartCopy(bot.name, freshStart.place).done);
+            if (!freshStart.answers) toast.success(freshStartCopy(bot.name, freshStart.place).done);
           }}
         />
       )}

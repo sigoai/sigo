@@ -27,7 +27,8 @@ use sigo_protocol::bots::v1::{
     RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
     SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
-    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
+    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse,
+    UndoBotMemoryChangeRequest, UndoBotMemoryChangeResponse, UpdateBotPolicyRequest,
     UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
     read_delivery_change_response::Result as ShownChange,
 };
@@ -244,6 +245,15 @@ where
         let state = &self.state;
         let _lease = state.activity.acquire_lease();
         state.save_document(request).await
+    }
+
+    async fn undo_bot_memory_change(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: UndoBotMemoryChangeRequest,
+    ) -> Result<UndoBotMemoryChangeResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.undo_memory(request).await
     }
 
     async fn send_bot_message(

@@ -343,6 +343,7 @@ export function botConversation({
     updateBotAction: vi.fn(async () => undefined),
     updatePolicy: vi.fn(async () => undefined),
     saveDocument: vi.fn(async () => undefined),
+    undoMemory: vi.fn(async () => undefined),
     removeBot: vi.fn(async () => undefined),
     openPreview: vi.fn(),
     ...overrides,

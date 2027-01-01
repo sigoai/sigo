@@ -365,6 +365,8 @@ impl TurnEngine {
             .read_document(bot_id, "memory")
             .await?
             .unwrap_or_default();
+        let undo = self.core.memory.undo_state(bot_id, &memory).await;
+        let undo = undo.map_err(std::io::Error::other)?;
         Ok(vec![
             BotDocument {
                 kind: "soul".to_owned(),
@@ -372,6 +374,8 @@ impl TurnEngine {
                 content: soul,
                 updated_at: bot.soul_updated_at,
                 updated_by: bot.soul_updated_by.clone(),
+                undoable_changes: Vec::new(),
+                undone_changes: Vec::new(),
             },
             BotDocument {
                 kind: "memory".to_owned(),
@@ -379,6 +383,8 @@ impl TurnEngine {
                 content: memory,
                 updated_at: bot.memory_updated_at,
                 updated_by: bot.memory_updated_by.clone(),
+                undoable_changes: undo.undoable,
+                undone_changes: undo.undone,
             },
         ])
     }

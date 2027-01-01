@@ -5,6 +5,7 @@ import {
   deleteBot,
   saveBotDocument,
   startCleanBotContext,
+  undoBotMemoryChange,
   updateBot,
   updateBotPolicy,
   type BotConversationStore,
@@ -12,6 +13,7 @@ import {
 import { markBotDeleted, type BotConversationsState } from "../client/conversation-reducer.ts";
 import type {
   BotChange,
+  BotDocument,
   BotDocumentKind,
   BotSummary,
   UpdateBotPolicyRequest,
@@ -44,6 +46,8 @@ type ActionMutation<
 export interface BotMutations {
   readonly updateBot: ActionMutation<typeof updateBot, BotChange>;
   readonly saveDocument: ActionMutation<typeof saveBotDocument, SaveDocumentInput>;
+  /** Takes the id of a memory receipt. */
+  readonly undoMemory: ActionMutation<typeof undoBotMemoryChange, string>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
   readonly startFresh: ActionMutation<typeof startCleanBotContext, string | undefined>;
   /** Sums up the older messages of the conversation with this ID. The list says when it worked. */
@@ -95,6 +99,15 @@ export function useBotMutations(
     patchBotCatalog(client, environmentKey, bot);
   };
 
+  const writeDocument = (saved: { readonly bot: BotSummary; readonly document: BotDocument }) =>
+    write(saved.bot, (view) => ({
+      ...view,
+      documents: [
+        ...view.documents.filter((document) => document.kind !== saved.document.kind),
+        saved.document,
+      ],
+    }));
+
   return {
     updateBot: useMutation({
       ...policy,
@@ -110,14 +123,15 @@ export function useBotMutations(
         requireLive();
         return saveBotDocument(rpc, botId, kind, content, mutationSignal?.(20_000));
       },
-      onSuccess: (response) =>
-        write(response.bot, (view) => ({
-          ...view,
-          documents: [
-            ...view.documents.filter((document) => document.kind !== response.document.kind),
-            response.document,
-          ],
-        })),
+      onSuccess: writeDocument,
+    }),
+    undoMemory: useMutation({
+      ...policy,
+      mutationFn(changeId: string) {
+        requireLive();
+        return undoBotMemoryChange(rpc, botId, changeId, mutationSignal?.(20_000));
+      },
+      onSuccess: writeDocument,
     }),
     deleteBot: useMutation({
       ...policy,

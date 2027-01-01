@@ -336,14 +336,14 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               linked: linked?.key,
               items,
               activeTurn,
-              waits: standing.waits,
-              failedSummary: standing.failedSummary,
+              ...standing.hindered,
               conversation,
               cardsById,
               memory: {
                 documents,
                 onOpen: () => home.show({ page: "memory" }),
-                onForget: canReadLive ? handlers.handleForget : undefined,
+                onUndo: canReadLive ? handlers.handleUndoMemory : undefined,
+                undoing: handlers.undoing,
               },
               earlier: {
                 has: hasEarlierMessages,

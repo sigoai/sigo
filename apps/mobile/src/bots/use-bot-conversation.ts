@@ -93,6 +93,8 @@ export interface BotConversationActions {
   readonly updateBotAction: (action: "pause" | "resume") => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  /** Takes the id of a memory receipt. */
+  readonly undoMemory: (changeId: string) => Promise<void>;
   /** Of Main. */
   readonly freshStart: FreshStart;
   /** Of the conversation with this ID: a Side conversation, or the one of a Task, whose card Main asks. */
@@ -277,6 +279,9 @@ export function useBotConversation({
     },
     async saveDocument(kind, content) {
       await mutations.saveDocument.mutateAsync({ kind, content });
+    },
+    async undoMemory(changeId) {
+      await mutations.undoMemory.mutateAsync(changeId);
     },
     freshStart: freshStartOf(mutations.startFresh, conversation.view, readOnlySource === "live"),
     freshStartIn: (id) =>

@@ -117,6 +117,8 @@ impl From<domain::BotDocument> for wire::BotDocument {
             content: value.content,
             updated_at: value.updated_at,
             updated_by: value.updated_by,
+            undoable_changes: value.undoable_changes,
+            undone_changes: value.undone_changes,
         }
     }
 }

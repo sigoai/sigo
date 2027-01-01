@@ -1,90 +1,53 @@
-import { summaryFailedLine, WAITS_FOR_ROOM_LINE } from "@sigo/bots/contract";
+import type { BotDocument, MemoryReceipt } from "@sigo/bots/contract";
 
-import { BotUserMessage } from "../../features/bots/bot-user-message.tsx";
-import { BotDecisionCard, BotReplyNote } from "../../ui/index.ts";
+import { BotMemoryLines } from "../../features/bots/bot-memory-lines.tsx";
+import { BotReplyNote } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
 import { GalleryState } from "../gallery-frame.tsx";
-import { GALLERY_MESSAGE, GALLERY_REACH } from "./bot-attachments-fixtures.ts";
-import { BotDock } from "./bot-dock.tsx";
 
-const noopGalleryAction = () => undefined;
+const noop = () => undefined;
 
-function SummaryFailed({ pending = false }: { readonly pending?: boolean }) {
-  return (
-    <BotReplyNote
-      slot="bot-summary-failed"
-      action={{ label: "Try again", pending, run: noopGalleryAction }}
-    >
-      {summaryFailedLine("Iris")}
-    </BotReplyNote>
-  );
-}
+const receipt = (id: string, words: Pick<MemoryReceipt, "before" | "after">): MemoryReceipt => ({
+  kind: "memory_receipt",
+  id,
+  createdAt: 0,
+  ...words,
+});
 
-function BotReplyGallery() {
-  return (
-    <>
-      <GalleryState title="The older messages were not summed up" code="state=summaryFailed">
-        <div className="box-border w-full max-w-170 bg-surface-pane p-5">
-          <SummaryFailed />
-        </div>
-        <div className="box-border w-full max-w-90 bg-surface-pane p-5">
-          <SummaryFailed />
-        </div>
-      </GalleryState>
-      <GalleryState title="It is tried again" code="state=summaryFailed pending">
-        <div className="box-border w-full max-w-170 bg-surface-pane p-5">
-          <SummaryFailed pending />
-        </div>
-      </GalleryState>
-      <GalleryState title="No room for the next message" code="state=full">
-        <div className="flex w-180 flex-col bg-surface-pane p-3">
-          <BotUserMessage
-            botName="Iris"
-            reach={GALLERY_REACH}
-            waits={WAITS_FOR_ROOM_LINE}
-            item={{
-              ...GALLERY_MESSAGE,
-              kind: "user_message",
-              id: "ask",
-              seq: 1,
-              turnId: "ask",
-              createdAt: 0,
-              text: "Write the release notes for 0.2.0 from what was merged.",
-              source: { kind: "trusted_device" },
-            }}
-          />
-        </div>
-        <BotDock>
-          <BotDecisionCard
-            botName="Iris"
-            currentDeviceLabel="MacBook Pro"
-            when="2m"
-            onAnswer={noopGalleryAction}
-            onStartFresh={noopGalleryAction}
-            card={{
-              id: "card-full",
-              botId: "bot-iris",
-              conversationId: "bot-iris",
-              kind: "error",
-              status: "pending",
-              version: 1,
-              payload: {
-                title: "This conversation is full",
-                summary:
-                  "Iris could not sum up the older messages, so there is no room for a new one. Nothing was deleted.",
-                cause: "context_full",
-                retryItemId: "ask",
-              },
-              createdAt: 1_000,
-              updatedAt: 1_000,
-            }}
-          />
-        </BotDock>
-      </GalleryState>
-    </>
-  );
-}
+const STATES: Readonly<Record<string, readonly MemoryReceipt[]>> = {
+  remembered: [receipt("added", { after: "Use pnpm, never npm" })],
+  corrected: [
+    receipt("corrected", { before: "Release on Fridays", after: "Release on Thursdays" }),
+  ],
+  forgot: [receipt("forgot", { before: "Ken is away until January 12" })],
+  undone: [receipt("undone", { after: "Use pnpm, never npm" })],
+  rememberedMany: ["1", "2", "3", "4", "5"].map((id) => receipt(id, { after: id })),
+};
 
+const MEMORY: BotDocument = {
+  kind: "memory",
+  fileName: "MEMORY.md",
+  content: "",
+  updatedAt: 0,
+  updatedBy: "bot",
+  undoableChanges: ["added", "corrected", "forgot"],
+  undoneChanges: ["undone"],
+};
+
+/** What a Bot did with its memory (BotReply board, decision 0272). */
 export const botReplyEntries = {
-  "bot-reply": { covers: [BotReplyNote], render: BotReplyGallery },
+  "bot-reply": {
+    covers: [BotReplyNote],
+    render: () =>
+      Object.entries(STATES).map(([state, receipts]) => (
+        <GalleryState key={state} title={state} code={`state=${state}`}>
+          <div className="box-border w-full max-w-170 bg-surface-pane p-5">
+            <BotMemoryLines
+              receipts={receipts}
+              memory={{ documents: [MEMORY], onOpen: noop, onUndo: noop }}
+            />
+          </div>
+        </GalleryState>
+      )),
+  },
 } satisfies GalleryGroup;

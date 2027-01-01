@@ -108,10 +108,7 @@ export function createDefaultBotResponder(): (
         kind: "tool_call",
         id: `mem_call_${randomBytes(4).toString("hex")}`,
         name: "bot_update_memory",
-        args: {
-          entry,
-          summary: `Saved to MEMORY.md: ${entry}`,
-        },
+        args: { entry },
       };
     }
 

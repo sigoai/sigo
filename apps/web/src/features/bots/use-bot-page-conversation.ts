@@ -60,7 +60,10 @@ export function useBotPageConversation(
   );
   const [routine, setRoutine] = useState<OpenRoutine>();
   const [taken, setTaken] = useState<string>();
-  const [asking, setAsking] = useState<{ readonly conversationId: string | undefined }>();
+  const [asking, setAsking] = useState<{
+    readonly conversationId: string | undefined;
+    readonly answers: boolean;
+  }>();
   const card = decisionCards.find((entry) => entry.id === decision);
   const cardIn = card && conversationOfCard(card, view);
   // A card of a Side conversation is shown there, and the address says so.
@@ -175,29 +178,37 @@ export function useBotPageConversation(
         freshStartId === undefined || freshStartId === mainId
           ? ("main" as const)
           : ("side" as const),
+      /** A message waits for it, whose answer says more than a word that it worked. */
+      answers: asking.answers,
       onClose: () => setAsking(undefined),
     },
     /** Asks it of the conversation that `card` came from, or else of the one that is open. */
     askFreshStart: (card?: { readonly conversationId: string }) => {
       controller.startFresh.reset();
       // Over the conversation of a Routine, Settings is about the Main conversation.
-      setAsking({ conversationId: card?.conversationId ?? (routine ? undefined : side?.id) });
+      setAsking({
+        conversationId: card?.conversationId ?? (routine ? undefined : side?.id),
+        answers: card !== undefined,
+      });
     },
     /** What the owner can do with a Side conversation now; nothing while the computer is away. */
     changes: changes.actions,
     /** The open conversation is archived, and the next message in it brings it back. */
     archived: side?.summary !== undefined && side.summary.archivedAt !== null,
-    /** What the turn of the open Side conversation waits for, as long as the computer says so. */
-    waits: online ? side?.summary?.waitingTurn : undefined,
-    /** The older messages of the open conversation could not be summed up. */
-    failedSummary:
-      shown !== undefined && list.find(({ id }) => id === shown)?.summaryFailed
-        ? {
-            trying: controller.sumUp.isPending && controller.sumUp.variables === shown,
-            // When it fails once more, the line is still there and says so.
-            onTryAgain: online ? () => controller.sumUp.mutate(shown) : undefined,
-          }
-        : undefined,
+    /** What is in the way of an answer in the open conversation. */
+    hindered: {
+      /** What the turn of the open Side conversation waits for, as long as the computer says so. */
+      waits: online ? side?.summary?.waitingTurn : undefined,
+      /** The older messages of the open conversation could not be summed up. */
+      failedSummary:
+        shown !== undefined && list.find(({ id }) => id === shown)?.summaryFailed
+          ? {
+              trying: controller.sumUp.isPending && controller.sumUp.variables === shown,
+              // When it fails once more, the line is still there and says so.
+              onTryAgain: online ? () => controller.sumUp.mutate(shown) : undefined,
+            }
+          : undefined,
+    },
     /** Which draft the message field holds: none names the one of the Main conversation. */
     draftOf: side?.id ?? (open?.kind === "new" ? NEW_BOT_CONVERSATION : undefined),
     list: botConversationListView(list, {

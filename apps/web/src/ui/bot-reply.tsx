@@ -11,7 +11,13 @@ export function BotReplyNote({
 }: {
   readonly slot: string;
   readonly action?:
-    | { readonly label: string; readonly pending?: boolean; readonly run: () => void }
+    | {
+        readonly label: string;
+        /** Says what it acts on, for a line that has others beside it. */
+        readonly name?: string;
+        readonly pending?: boolean;
+        readonly run: () => void;
+      }
     | undefined;
   readonly children: ReactNode;
 }) {
@@ -23,6 +29,7 @@ export function BotReplyNote({
           {" "}
           <button
             type="button"
+            aria-label={action.name}
             disabled={action.pending}
             aria-busy={action.pending}
             onClick={action.run}

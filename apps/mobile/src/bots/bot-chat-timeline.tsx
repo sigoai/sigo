@@ -5,7 +5,6 @@ import {
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
-  memoryWithout,
   messagesWithoutRoom,
   summaryFailedLine,
   toldActivity,
@@ -29,9 +28,9 @@ import {
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotMemoryLines } from "./bot-memory-lines.tsx";
 import { BotOwnerMessage, WaitsForRoom } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
-import { RememberedLine } from "./bot-remembered-line.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
@@ -73,7 +72,7 @@ export function BotChatTimeline({
   onOpenBot,
   onOpenRoutine,
   onOpenMemory,
-  onForget,
+  onUndoMemory,
   onChangeModel,
 }: {
   readonly scroll: {
@@ -97,8 +96,8 @@ export function BotChatTimeline({
   /** Opens the page of a Task. */
   readonly onOpenTask: (taskId: string) => void;
   readonly onOpenMemory: () => void;
-  /** Takes a line that the Bot wrote out of Memory again. Undefined while its computer is away. */
-  readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
+  /** Undefined while its computer is away. */
+  readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
 }) {
   const colors = useThemeColors();
@@ -222,18 +221,12 @@ export function BotChatTimeline({
               entries={steps}
             />
           )}
-          {remembered.map((receipt) => (
-            <RememberedLine
-              key={receipt.id}
-              receipt={receipt}
-              onOpen={onOpenMemory}
-              onForget={
-                onForget && memoryWithout(state.documents, receipt) !== undefined
-                  ? () => onForget(receipt)
-                  : undefined
-              }
-            />
-          ))}
+          <BotMemoryLines
+            receipts={remembered}
+            documents={state.documents}
+            onOpen={onOpenMemory}
+            onUndo={onUndoMemory}
+          />
         </View>
       );
     }
