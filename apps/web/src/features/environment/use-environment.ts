@@ -278,6 +278,6 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
   return { authorize, logout };
 }
 
-export function useEnvironment(view: "terminals" | "devices") {
-  return { environment: useEnvironmentQuery(view), ...useEnvironmentActions(view) };
+export function useEnvironment(view: "terminals" | "devices", enabled = true) {
+  return { environment: useEnvironmentQuery(view, enabled), ...useEnvironmentActions(view) };
 }

@@ -154,7 +154,8 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
   // The only one that is listed is what the person asked to see, also while it is away.
   const alone = environmentId === shownEnvironmentId;
   const chosen = input.computerFolds.find((fold) => fold.environmentId === environmentId);
-  const open = holds && (chosen?.open ?? (alone || (inUse && !off)));
+  const open =
+    holds && (chosen?.open ?? (alone || (inUse && (!off || computer.status === "offline"))));
   const addUnavailable = newSpaceUnavailableReason(computer);
   const here = input.agents.filter(
     ({ target: { target } }) =>

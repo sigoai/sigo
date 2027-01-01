@@ -95,13 +95,12 @@ test("one shell stays in place while the page changes", async () => {
   await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "open" }));
   expect(await sidebar()).toBe(aside);
 
-  fireEvent.click(within(aside).getByRole("link", { name: "Studio" }));
+  const studio = await within(aside).findByRole("link", { name: /^Studio/ });
+  expect(studio).toHaveTextContent("Not approved");
+  fireEvent.click(studio);
   await waitFor(() => expect(router.state.location.pathname).toBe(`/computers/${MAC}`));
   expect(await sidebar()).toBe(aside);
-  expect(within(aside).getByRole("link", { name: "Studio" })).toHaveAttribute(
-    "aria-current",
-    "page",
-  );
+  expect(studio).toHaveAttribute("aria-current", "page");
 });
 
 test("the sidebar says when the computers could not be loaded, and loads them again", async () => {
@@ -117,7 +116,7 @@ test("the sidebar says when the computers could not be loaded, and loads them ag
     return Response.json({ quota: 3, environments: [studio] });
   });
   fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-  expect(await within(aside).findByRole("link", { name: "Studio" })).toBeVisible();
+  expect(await within(aside).findByRole("link", { name: /^Studio/ })).toBeVisible();
 });
 
 test("a new page returns to the last computer that trusts this browser", async () => {

@@ -44,7 +44,7 @@ function linkOf(location: LastLocation) {
 
 /**
  * A computer is opened again only while this build offers it and this browser holds its device key.
- * Without a key, opening it would send an approval request that nobody asked for.
+ * The route uses the existing key silently and returns here if the computer needs approval.
  */
 async function canReturn(
   queryClient: QueryClient,

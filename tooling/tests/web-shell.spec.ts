@@ -76,7 +76,9 @@ test.afterAll(async () => {
 });
 
 const branch = (page: Page, computer: LinkedEnvironment) =>
-  sidebarOf(page).locator(`[data-environment-id="${computer.target.environmentId}"]`);
+  sidebarOf(page).locator(
+    `[data-slot="computer-branch"][data-environment-id="${computer.target.environmentId}"]`,
+  );
 const computerRow = (page: Page, computer: LinkedEnvironment) =>
   branch(page, computer).getByRole("link").first();
 const spaceRow = (page: Page, name: string) =>
@@ -155,6 +157,9 @@ test("a computer that asks first gets a request only when it is opened, and its 
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(computerRow(page, other)).toBeVisible();
+  await expect(branch(page, other).locator('[data-slot="computer-note"]')).toHaveText(
+    "Not approved",
+  );
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
   // A computer that answered can be given a Bot from any page.
   await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
@@ -195,15 +200,77 @@ test("a request that expires is asked again only while its computer is in front"
   await page.reload();
   await expect(homeHeading(page)).toBeVisible();
   await expect(branch(page, other)).toBeVisible();
-  await page.waitForTimeout(3_000);
+  await expect(branch(page, other).locator('[data-slot="computer-note"]')).toHaveText(
+    "Not approved",
+    {
+      timeout: 20_000,
+    },
+  );
   await expect(page.locator('[data-slot="bots-add-button"]')).toHaveCount(0);
   await expect(branch(page, other).getByRole("button")).toHaveCount(0);
+  expect(asked().filter((code) => !first.includes(code))).toEqual([]);
+
+  // Even a remembered address cannot speak for the person when the stored key is unapproved.
+  await computerRow(page, home).click();
+  await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  await page.evaluate((environmentId) => {
+    const key = Object.keys(localStorage).find((item) => item.startsWith("sigo:last-location:"));
+    if (!key) throw new Error("Expected the last computer to be recorded.");
+    localStorage.setItem(key, JSON.stringify({ kind: "computer", environmentId }));
+  }, other.target.environmentId);
+  await page.goto(site.entry);
+  await expect(homeHeading(page)).toBeVisible({ timeout: 20_000 });
   expect(asked().filter((code) => !first.includes(code))).toEqual([]);
 
   await computerRow(page, other).click();
   await expect
     .poll(() => asked().filter((code) => !first.includes(code)), { timeout: 20_000 })
     .toHaveLength(1);
+});
+
+test("a Cloud computer with a key is left asleep until opened", async ({ page }) => {
+  await signIn(page);
+  await computerRow(page, home).click();
+  await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible();
+  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
+  await expect(homeHeading(page)).toBeVisible();
+  await expect(branch(page, home).getByRole("button", { name: /^Spaces on / })).toBeVisible();
+  // The display copy is written after the computer first answers.
+  await page.waitForTimeout(2_000);
+
+  // The Service identifies this computer as Cloud. Use the same real Relay and device key.
+  await page.route("**/v1/account/environments", async (route) => {
+    const response = await route.fetch();
+    const listed = z
+      .object({
+        environments: z.array(z.looseObject({ id: z.string() })),
+        quota: z.number(),
+      })
+      .parse(await response.json());
+    const environments = listed.environments.map((computer) =>
+      computer.id === home.target.environmentId
+        ? { ...computer, origin: { kind: "cloud" } }
+        : computer,
+    );
+    await route.fulfill({ response, json: { ...listed, environments } });
+  });
+  // The browser reads an account token to open a channel for a computer.
+  let connections = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/auth/token") connections++;
+  });
+  await page.reload();
+  const spaces = branch(page, home).getByRole("button", { name: /^Spaces on / });
+  await expect(spaces).toBeVisible({ timeout: 20_000 });
+  await spaces.click();
+  await expect(spaceRow(page, "alpha")).toBeVisible();
+  expect(connections).toBe(0);
+  await computerRow(page, home).click();
+  await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(2, {
+    timeout: 20_000,
+  });
+  expect(connections).toBeGreaterThan(0);
 });
 
 test("a last place that is gone leads to the first-use page", async ({ page }) => {

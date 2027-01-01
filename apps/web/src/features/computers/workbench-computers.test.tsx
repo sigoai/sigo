@@ -12,6 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { useComputerKeys } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ComputersSettings } from "./computers-settings.tsx";
 import { MyComputersPage } from "./my-computers-page.tsx";
@@ -77,14 +78,12 @@ function stubReleaseBuild() {
   vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
 }
 
-const NOBODY: readonly string[] = [];
-
 /** My computers starts with the Inbox of the account, which the shell owns. */
 function WithInbox({ children }: { children: ReactNode }) {
   const inbox = useCreateAccountInbox({
     service: SERVICE,
     computers: undefined,
-    trusted: NOBODY,
+    keys: useComputerKeys(SERVICE, "account", undefined),
     answering: undefined,
   });
   return <AccountInboxContext value={inbox}>{children}</AccountInboxContext>;
