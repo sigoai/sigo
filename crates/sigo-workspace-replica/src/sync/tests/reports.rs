@@ -237,9 +237,9 @@ async fn a_file_that_nothing_names_goes_when_it_is_old() {
     let old = std::time::SystemTime::now() - Duration::from_hours(100 * 24);
     let handle = std::fs::File::options().write(true).open(&file).unwrap();
     handle.set_modified(old).unwrap();
-    files.sweep(&store.reports().await.unwrap());
+    files.sweep(&store.reports().await.unwrap()).await;
     assert!(file.exists(), "its report still waits");
-    files.sweep(&[]);
+    files.sweep(&[]).await;
     assert!(!file.exists());
     std::fs::remove_dir_all(state).unwrap();
 }

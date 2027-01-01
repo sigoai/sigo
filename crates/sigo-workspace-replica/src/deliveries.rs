@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use sigo_types::delivery::{DELIVER_TASK_MUTATION, Report};
-use sigo_types::id::{AccountId, TaskId};
+use sigo_types::id::{AccountId, TaskId, WorkspaceMutationId};
 
 use crate::mutations::OutboxEntry;
 
@@ -63,7 +63,7 @@ pub enum TaskDeliveryDecision {
 #[serde(rename_all = "camelCase")]
 pub struct TaskDelivery {
     /// The work that made it.
-    pub id: String,
+    pub id: WorkspaceMutationId,
     pub task_id: TaskId,
     pub revision: u32,
     pub environment_name: String,
@@ -118,7 +118,7 @@ fn queued_delivery(
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
     struct Payload {
-        work_id: String,
+        work_id: WorkspaceMutationId,
         #[serde(flatten)]
         report: Report,
     }

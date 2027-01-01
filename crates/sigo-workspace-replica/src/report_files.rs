@@ -60,13 +60,11 @@ impl ReportFiles {
             }
             let timeout = Duration::from_secs(60 + file.size / SLOWEST_BYTES_PER_SECOND);
             let client = ServiceClient::with_timeout(origin.clone(), timeout).map_err(|_| None)?;
-            let waiting = path.clone();
-            let content = match path {
-                Some(path) => tokio::task::spawn_blocking(move || std::fs::read(path)).await,
-                None => Ok(Err(std::io::ErrorKind::InvalidInput.into())),
+            let content = match &path {
+                Some(path) => tokio::fs::read(path).await,
+                None => Err(std::io::ErrorKind::InvalidInput.into()),
             };
             let content = content
-                .map_err(|_| None)?
                 .map_err(|_| refused(format!("{} is not on this computer any more.", file.name)))?;
             let uploaded = client
                 .put_workspace_attachment(
@@ -81,7 +79,7 @@ impl ReportFiles {
             match uploaded {
                 Ok(()) => {
                     // Without the mark it is uploaded again, which changes nothing.
-                    if let Some((from, to)) = waiting.zip(uploaded_as) {
+                    if let Some((from, to)) = path.zip(uploaded_as) {
                         let _ = tokio::fs::rename(from, to).await;
                     }
                 }
@@ -100,42 +98,32 @@ impl ReportFiles {
     }
 
     pub(crate) async fn forget(&self, entry: &OutboxEntry) {
-        let paths: Vec<PathBuf> = files_of(entry)
-            .iter()
-            .filter_map(|file| self.path(file))
-            .flat_map(|path| [path.with_extension(UPLOADED), path])
-            .collect();
-        if paths.is_empty() {
-            return;
+        for path in files_of(entry).iter().filter_map(|file| self.path(file)) {
+            let _ = tokio::fs::remove_file(path.with_extension(UPLOADED)).await;
+            let _ = tokio::fs::remove_file(path).await;
         }
-        let _ = tokio::task::spawn_blocking(move || {
-            for path in paths {
-                let _ = std::fs::remove_file(path);
-            }
-        })
-        .await;
     }
 
     /// Removes old files that no write in `entries` names: their report was discarded, or the computer
     /// stopped between the file and the report.
-    pub(crate) fn sweep(&self, entries: &[OutboxEntry]) {
+    pub(crate) async fn sweep(&self, entries: &[OutboxEntry]) {
         let named: HashSet<PathBuf> = entries
             .iter()
             .flat_map(files_of)
             .filter_map(|file| self.path(&file))
             .collect();
-        let Ok(folder) = std::fs::read_dir(&self.0) else {
+        let Ok(mut folder) = tokio::fs::read_dir(&self.0).await else {
             return;
         };
-        for file in folder.flatten() {
-            let modified = file.metadata().and_then(|it| it.modified());
+        while let Ok(Some(file)) = folder.next_entry().await {
+            let modified = file.metadata().await.and_then(|it| it.modified());
             let is_old = modified.is_ok_and(|at| {
                 SystemTime::now()
                     .duration_since(at)
                     .is_ok_and(|age| age > KEPT)
             });
             if is_old && !named.contains(&file.path().with_extension("")) {
-                let _ = std::fs::remove_file(file.path());
+                let _ = tokio::fs::remove_file(file.path()).await;
             }
         }
     }

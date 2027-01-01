@@ -15,7 +15,7 @@ sigo-git.workspace = true
 sigo-host-state.workspace = true
 sigo-platform = { workspace = true, features = ["digest"] }
 sigo-store.workspace = true
-tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["fs", "io-util", "rt", "sync", "time"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }

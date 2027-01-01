@@ -395,7 +395,7 @@ pub fn parse_replica_entity(
             })?;
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: row.id,
+                id: row.id.to_string(),
                 number: None,
                 data_json: value.to_string(),
             }))
