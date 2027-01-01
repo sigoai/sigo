@@ -8,15 +8,28 @@ export function ProjectTextField({
   label,
   onCommit,
   canMutate,
+  onInitialFocus,
 }: {
   value: string;
   label: "Project name" | "Goal";
   onCommit: (value: string) => boolean;
   canMutate: boolean;
+  onInitialFocus?: (() => void) | undefined;
 }) {
-  const [draft, setDraft] = useState<{ original: string; value: string } | null>(null);
+  const [draft, setDraft] = useState<{ original: string; value: string } | null>(
+    onInitialFocus ? { original: value, value } : null,
+  );
+  const initialFocus = useRef(onInitialFocus);
   const restoreFocus = useRef(false);
-  const focusField = useCallback((node: HTMLTextAreaElement | null) => node?.focus(), []);
+  const focusField = useCallback((node: HTMLTextAreaElement | null) => {
+    if (!node) return;
+    node.focus();
+    if (initialFocus.current) {
+      node.select();
+      initialFocus.current();
+      initialFocus.current = undefined;
+    }
+  }, []);
   const isName = label === "Project name";
   const placeholder = isName ? "Project name" : "Add a goal";
   if (!canMutate) return value;

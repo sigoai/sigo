@@ -16,6 +16,7 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { createProject } from "./project-acceptance-fixture.ts";
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -210,13 +211,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await expect(page.getByRole("link", { name: "Settlement notes" })).toBeVisible();
 
       await page.getByRole("link", { name: "All Projects", exact: true }).click();
-      await page.getByRole("button", { name: "New Project", exact: true }).click();
-      const form = page.getByRole("dialog", { name: "New Project" });
-      await form.getByRole("textbox", { name: "Project name" }).fill("Undo this Project");
-      await form.getByRole("button", { name: "Create Project" }).click();
-      await expect(
-        page.getByRole("heading", { name: "Undo this Project", exact: true }),
-      ).toBeVisible();
+      await createProject(page, "Undo this Project");
       await page.getByRole("button", { name: /^Undo/ }).click();
       await expect(
         page.getByRole("heading", { name: "Undo this Project was deleted" }),

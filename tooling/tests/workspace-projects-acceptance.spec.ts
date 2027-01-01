@@ -309,9 +309,11 @@ async function verifyProjectAcceptance(
       owner.getByRole("heading", { name: "What are you working toward?" }),
     ).toBeVisible();
     await member.getByRole("button", { name: "New Project", exact: true }).click();
-    const dialog = member.getByRole("dialog", { name: "New Project" });
-    await scanProject(dialog, "new-project", info);
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    const creation = member.getByRole("region", { name: "New Project" });
+    await expect(creation.getByRole("textbox")).toBeFocused();
+    await scanProject(creation, "new-project", info);
+    await creation.getByRole("button", { name: "All Projects", exact: true }).click();
+    await expect(member.getByRole("button", { name: "New Project", exact: true })).toBeFocused();
     await createProject(member, initialName);
     const oldReference = new URL(member.url()).searchParams.get("project");
     expect(oldReference).toMatch(/^payments-v2-[a-f0-9]{12}$/);

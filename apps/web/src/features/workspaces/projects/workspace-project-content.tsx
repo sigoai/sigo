@@ -1,6 +1,6 @@
 import { findLinkedProject, projectLinkReference } from "@sigo/workspaces/contract";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
 import {
@@ -14,7 +14,7 @@ import {
 import { WorkspaceBarNewButton } from "../workspace-bar-new-button.tsx";
 import { projectLink } from "../workspaces-links.ts";
 import { WorkspacesLoading } from "../workspaces-status.tsx";
-import { NewProjectDialog } from "./new-project-dialog.tsx";
+import { NewProject } from "./new-project.tsx";
 import { ProjectDetail } from "./project-detail.tsx";
 import { ProjectList } from "./project-list.tsx";
 import {
@@ -34,7 +34,7 @@ function NewProjectBarAction({ onClick }: { onClick: () => void }) {
   const { session, isHydrating } = useWorkspaceTasksSession();
   const { items } = useWorkspaceProjects(session);
   return !isHydrating && items.some(isActiveProject) ? (
-    <WorkspaceBarNewButton noun="Project" onClick={onClick} />
+    <WorkspaceBarNewButton noun="Project" onClick={onClick} data-new-project />
   ) : null;
 }
 
@@ -65,6 +65,9 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
   } = context;
   const syncProblem = useWorkspaceSyncProblem();
   const navigate = useNavigate();
+  const returnFocus = useRef(false);
+  const [newProjectId, setNewProjectId] = useState<string>();
+  const nameFocused = useCallback(() => setNewProjectId(undefined), []);
   const { items } = useWorkspaceProjects(session);
   const active = items.filter(isActiveProject);
   const metrics = useProjectTaskMetrics(session);
@@ -79,11 +82,34 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
     }
   }, [canonical, navigate, reference, workspace.id]);
 
+  useLayoutEffect(() => {
+    if (newOpen || !returnFocus.current) return;
+    returnFocus.current = false;
+    document.querySelector<HTMLButtonElement>("[data-new-project]")?.focus();
+  }, [newOpen]);
+
+  if (newOpen && canMutate && !reference) {
+    return (
+      <NewProject
+        onClose={() => {
+          returnFocus.current = true;
+          closeNew();
+        }}
+        onCreate={(created) => {
+          setNewProjectId(created.id);
+          closeNew();
+          void navigate(projectLink(workspace.id, created));
+        }}
+      />
+    );
+  }
+
   return (
     <>
       {reference && project && (
         <ProjectDetail
           key={project.id}
+          onNameFocused={project.id === newProjectId ? nameFocused : undefined}
           project={project}
           projects={active}
           metrics={metrics.get(project.id) ?? emptyProjectMetrics}
@@ -116,16 +142,6 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
           members={context.members}
           metrics={metrics}
           onNew={canMutate ? openNew : undefined}
-        />
-      )}
-      {newOpen && canMutate && !reference && (
-        <NewProjectDialog
-          projects={active}
-          onClose={closeNew}
-          onCreate={(created) => {
-            closeNew();
-            void navigate(projectLink(workspace.id, created));
-          }}
         />
       )}
       {toastNotice && (!project || project.deletedAt !== null) && (

@@ -113,7 +113,7 @@ export function ProjectList({
         detail="A Project gathers the Tasks for one goal, with a brief Bots read first."
       >
         {onNew && (
-          <Button type="button" variant="primary" onClick={onNew}>
+          <Button type="button" variant="primary" onClick={onNew} data-new-project>
             New Project
           </Button>
         )}

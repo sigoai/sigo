@@ -1035,54 +1035,6 @@
       "status": "over-threshold"
     },
     {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-appearance-picker.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-appearance-picker.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-default.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-default.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-filled.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-filled.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-repository-suggestions.dark.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskNewProject",
-      "file": "platform-web__state-repository-suggestions.light.png",
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "over-threshold"
-    },
-    {
       "board": "DeskPalette",
       "file": "view-labels-empty.dark.png",
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",

@@ -19,6 +19,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { createProject, projectRow } from "./project-acceptance-fixture.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -60,7 +61,7 @@ async function projectBarShot(page: Page, primary: boolean, guest: boolean) {
   });
 }
 
-test("Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback", async ({
+test("Projects list, creation, detail, search, clipboard, live replica, and Guest rollback", async ({
   browser,
   page,
 }) => {
@@ -125,39 +126,39 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await shot(page, "DeskProjectList", { state: "empty" });
     await page.getByRole("button", { name: "New Project" }).click();
-    const dialog = page.getByRole("dialog", { name: "New Project", exact: true });
-    await expect(dialog.getByRole("textbox", { name: "Project name" })).toBeFocused();
-    await expect(dialog.getByRole("button", { name: "Status: Planned" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Lead: Leen" })).toBeVisible();
-    await shot(page, "DeskNewProject", { state: "default" });
-    await dialog.getByRole("button", { name: "Project icon and color" }).click();
-    await shot(page, "DeskNewProject", { state: "appearance-picker" });
-    await page.getByRole("button", { name: "Card", exact: true }).click();
-    await page.getByRole("radio", { name: "Color 3" }).click();
-    await page.keyboard.press("Escape");
-    await dialog.getByRole("button", { name: "Lead: Leen" }).click();
-    await expect(page.getByRole("menuitem", { name: "Mei", exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Sam Guest" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await dialog.getByRole("textbox", { name: "Project name" }).fill("Payments v2");
-    await dialog.getByRole("textbox", { name: "Summary" }).fill("Move checkout to the new ledger");
-    const remote = dialog.getByRole("textbox", { name: "Repository remote" });
-    await remote.fill("https://github.com/acme/pay.git");
-    await remote.press("Enter");
-    await remote.fill("git@github.com:acme/ledger.git");
-    await remote.press("Enter");
-    await dialog.getByRole("button", { name: "Move github.com/acme/ledger up" }).press("Enter");
-    await expect(dialog.getByText("Default")).toBeVisible();
-    await dialog.getByRole("button", { name: /^Write a brief/ }).click();
-    await dialog
-      .getByRole("textbox", { name: "Brief", exact: true })
-      .fill("Every card payment settles through the new ledger.");
-    await shot(page, "DeskNewProject", { state: "filled" });
-    await dialog.getByRole("button", { name: "Create Project" }).click();
+    const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
+    await expect(goal).toBeFocused();
+    await expect(page.getByRole("textbox")).toHaveCount(1);
+    await goal.fill("   ");
+    await goal.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Write what should be true");
+    await expect(page).toHaveURL(/tab=projects/);
+    await goal.fill("商户能用手机收款");
+    await goal.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(goal).toBeFocused();
+    await expect(goal).toHaveValue("商户能用手机收款");
+    await goal.fill("Move checkout to the new ledger");
+    await goal.press("Enter");
+    const name = page.getByRole("textbox", { name: "Project name", exact: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Move checkout to the new ledger");
+    await page.keyboard.insertText("Payments v2");
+    await name.press("Enter");
     await expect(projectName(page, "Payments v2")).toBeVisible();
     await expect(page.getByRole("button", { name: "New Project" })).toHaveCount(0);
     await expect(page.getByRole("complementary", { name: "About this Project" })).toBeVisible();
     await expect(page.getByText("No Documents in this Project yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Lead: Leen" })).toBeVisible();
+    await page.getByRole("button", { name: "Edit repositories" }).click();
+    const remote = page.getByRole("textbox", { name: "Repository remote" });
+    await remote.fill("git@github.com:acme/ledger.git");
+    await remote.press("Enter");
+    await remote.fill("https://github.com/acme/pay.git");
+    await remote.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Edit repositories" })).toContainText(
+      "acme/ledger",
+    );
     expect(new URL(page.url()).pathname).toBe(ownerWorkbench.pathname);
     expect(await page.evaluate(() => Reflect.get(window, "projectTestWorkbenchMarker"))).toBe(true);
     const projectUrl = new URL(page.url());
@@ -188,7 +189,8 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     const projectId = project.id;
     expect(project.repositories).toEqual(["github.com/acme/ledger", "github.com/acme/pay"]);
     expect(project.icon).toBe("card");
-    expect(project.color).toBe("tile-3");
+    expect(project.leadAccountId).toBe(owner.accountId);
+    expect(project.summary).toBe("Move checkout to the new ledger");
     expect(typeof projectId).toBe("string");
     for (const [name, statusId] of [
       ["Complete", "status_accepted"],
@@ -230,6 +232,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
 
     await memberPage.goto(page.url());
     await expect(projectName(memberPage, "Payments v2")).toBeVisible();
+    await expect(memberPage.getByRole("textbox", { name: "Project name" })).toHaveCount(0);
     await editProjectName(page, "Payments v2", "Payments refresh");
     await expect(projectName(page, "Payments refresh")).toBeVisible();
     await expect(projectName(memberPage, "Payments refresh")).toBeVisible();
@@ -308,28 +311,24 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       page.getByRole("region", { name: "Closed", exact: true }).getByRole("listitem").first(),
     ).toContainText("Earlier canceled");
     await shot(page, "DeskProjectList", { state: "closed" });
-    await page.getByRole("button", { name: "New Project" }).click();
+    await projectRow(page, "Instant payouts").getByRole("link").click();
+    await page.getByRole("button", { name: "Edit repositories" }).click();
     await page.getByRole("textbox", { name: "Repository remote" }).fill("acme");
     await expect(
       page
         .getByRole("group", { name: "Repository suggestions" })
         .getByRole("button", { name: "github.com/acme/pay" }),
     ).toBeVisible();
-    await shot(page, "DeskNewProject", { state: "repository-suggestions" });
     await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
 
     await memberContext.setOffline(true);
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
     await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
-    await memberPage.getByRole("button", { name: "New Project" }).click();
-    const offlineDialog = memberPage.getByRole("dialog", { name: "New Project", exact: true });
-    await offlineDialog
-      .getByRole("textbox", { name: "Project name", exact: true })
-      .fill("Offline launch");
-    await offlineDialog.getByRole("button", { name: "Create Project" }).click();
-    await expect(projectName(memberPage, "Offline launch")).toBeVisible();
+    await createProject(memberPage, "Offline launch");
+    await expect(memberPage.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
     await editProjectName(memberPage, "Offline launch", "Offline confirmed");
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "2 changes pending",

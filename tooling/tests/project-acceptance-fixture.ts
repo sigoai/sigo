@@ -164,18 +164,15 @@ export function projectNameField(page: Page) {
   return page.getByRole("textbox", { name: "Project name", exact: true });
 }
 
-export async function createProject(page: Page, name: string, brief?: string) {
+export async function createProject(page: Page, name: string) {
   await page.getByRole("button", { name: "New Project", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New Project" });
-  await dialog.getByRole("textbox", { name: "Project name", exact: true }).fill(name);
-  if (brief) {
-    await dialog
-      .getByRole("textbox", { name: "Summary", exact: true })
-      .fill("Move card checkout to the new ledger and 3DS2");
-    await dialog.getByRole("button", { name: /^Write a brief/ }).click();
-    await dialog.getByRole("textbox", { name: "Brief", exact: true }).fill(brief);
-  }
-  await dialog.getByRole("button", { name: "Create Project", exact: true }).click();
+  const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
+  await goal.fill(`${name}.`);
+  await page.getByRole("button", { name: "Create Project", exact: true }).click();
+  const field = projectNameField(page);
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(name);
+  await field.press("Enter");
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 

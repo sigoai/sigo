@@ -12969,11 +12969,8 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNewProject",
@@ -12982,11 +12979,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
-      },
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -19429,7 +19423,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "newRepository|newNoBot|readingLong|readingFailed|menu|memberMenu|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
+        "state": "newRepository|readingLong|readingFailed|menu|memberMenu|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19439,6 +19433,39 @@
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "newNoBot",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project.tsx#NewProject"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "newNoBot"
+          },
+          "what": "The goal field has one action, Create Project. The repository and New Bot chips are absent",
+          "reason": "The hand-written flow needs only the goal. Repositories can be added in About and Bot planning is a later step.",
+          "ticket": "SIGO-1616"
+        },
+        {
+          "state": {
+            "state": "newNoBot"
+          },
+          "what": "The Workspace bar and sidebar follow the Web shell",
+          "reason": "The Project opens inside the current Workspace in the browser.",
+          "ticket": "SIGO-1616"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
@@ -19527,7 +19554,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "made|byHand|evidence|taskMenu|outcomeMenu|reopened|finished|paused|canceled|unsorted",
+        "state": "byHand|evidence|taskMenu|outcomeMenu|reopened|finished|paused|canceled|unsorted",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19586,6 +19613,63 @@
           "what": "The page shows the latest assignment and reopening notice instead of the sample line on recent work.",
           "reason": "The hand-written flow uses the shared Workspace Undo notice. The recent changes summary depends on Project Activity.",
           "ticket": "SIGO-1619"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "made",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "The name editor selects the name derived from the goal. The page shows the creation Undo notice",
+          "reason": "The Project needs a valid name at creation. Selecting it lets the author type a replacement directly.",
+          "ticket": "SIGO-1616"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "About retains the status picker and the existing Document actions.",
+          "reason": "The Project lead needs status controls until the lifecycle menu ships. A Workspace member can still create and move Documents here.",
+          "ticket": "SIGO-1620"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "About has no Decisions section.",
+          "reason": "Decision history and edits require the shared record.",
+          "ticket": "SIGO-1618"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "The header has no pin button.",
+          "reason": "Pins need an account-private collection.",
+          "ticket": "SIGO-1622"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "The Workspace bar and sidebar follow the Web shell",
+          "reason": "The Project opens inside the current Workspace in the browser.",
+          "ticket": "SIGO-1616"
         }
       ]
     },

@@ -146,39 +146,40 @@ async function seedDesignProjects(fixture: ProjectAcceptance) {
   }
 }
 
-async function captureNewProject(page: Page, platform: ProjectPlatform) {
-  const shot = (state: string) => captureProjectDesign(page, platform, "DeskNewProject", { state });
-  await page.getByRole("button", { name: "New Project", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "New Project" });
-  const name = dialog.getByRole("textbox", { name: "Project name", exact: true });
-  await expect(name).toBeFocused();
-  await shot("default");
-  await name.fill("Payments v2");
-  await dialog
-    .getByRole("textbox", { name: "Summary", exact: true })
-    .fill("Move card checkout to the new ledger and 3DS2");
-  await dialog.getByRole("button", { name: /^Write a brief/ }).click();
-  await dialog
-    .getByRole("textbox", { name: "Brief", exact: true })
-    .fill(
-      "Move card checkout to the new ledger, support 3DS2 challenges, and retire the legacy payment gateway.",
+async function captureNewProject(page: Page) {
+  const shot = (state: string) =>
+    captureProjectDesign(
+      page,
+      "web",
+      "DeskProjectHome",
+      {
+        state,
+        width: "wide",
+        text: "100",
+        pinned: "false",
+      },
+      undefined,
+      { includeTaskToast: true },
     );
-  const repo = dialog.getByRole("textbox", { name: "Repository remote" });
-  await repo.fill("https://github.com/acme/pay.git");
-  await repo.press("Enter");
-  await repo.fill("acme/led");
-  await expect(
-    dialog.getByRole("button", { name: "github.com/acme/ledger", exact: true }),
-  ).toBeVisible();
-  await shot("repository-suggestions");
-  await repo.fill("git@github.com:acme/ledger.git");
-  await repo.press("Enter");
-  await shot("filled");
-  await dialog.getByRole("button", { name: "Project icon and color" }).click();
-  await expect(page.getByRole("button", { name: "Card", exact: true })).toBeVisible();
-  await shot("appearance-picker");
-  await page.keyboard.press("Escape");
-  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "New Project", exact: true }).click();
+  const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
+  await expect(goal).toBeFocused();
+  await goal.fill("Shops can take card payments on an iPhone, without a reader");
+  await shot("newNoBot");
+  await goal.press("Enter");
+  const name = page.getByRole("textbox", { name: "Project name", exact: true });
+  await expect(name).toBeFocused();
+  await shot("made");
+  await name.fill("Tap to Pay");
+  await name.press("Enter");
+  await expect(page.getByRole("heading", { name: "Tap to Pay", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
+  await page.getByRole("button", { name: "Add outcome", exact: true }).click();
+  const outcome = page.getByRole("textbox", { name: "Outcome", exact: true });
+  await outcome.fill("A shop can take a card payment by holding the card to the iPhone");
+  await outcome.press("Enter");
+  await expect(page.getByText("0 of 1 outcomes met")).toBeVisible();
+  await page.getByRole("link", { name: "All Projects", exact: true }).click();
 }
 
 async function captureProjectDesignStates(browser: Browser, platform: ProjectPlatform) {
@@ -213,11 +214,11 @@ async function captureProjectDesignStates(browser: Browser, platform: ProjectPla
     await expect(projectRow(page, "Apple Pay")).toBeVisible();
     await shot("closed");
     await closed.click();
-    await captureNewProject(page, platform);
     await projectRow(page, "Payments v2").getByRole("link").click();
     await expect(page.getByRole("heading", { name: "Payments v2", exact: true })).toBeVisible();
     await bar(false, false);
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
+    await captureNewProject(page);
     await fixture.demoteMember();
     await expect(page.getByRole("button", { name: "New Project", exact: true })).toHaveCount(0);
     await expect(projectRow(page, "Payments v2")).toBeVisible();

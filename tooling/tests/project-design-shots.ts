@@ -29,7 +29,8 @@ export async function captureProjectDesign(
         await expect(page.locator("html")).toHaveClass(
           theme === "dark" ? /(?:^| )dark(?: |$)/ : /^(?!.*\bdark\b)/,
         );
-        const shot = { board, state: { ...state, platform, ...(width && { width }) }, theme };
+        const axes = board === "DeskProjectHome" ? state : { ...state, platform };
+        const shot = { board, state: { ...axes, ...(width && { width }) }, theme };
         await recordDesignShot(target, shot);
       }
     }

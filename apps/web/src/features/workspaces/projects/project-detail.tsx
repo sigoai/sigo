@@ -38,10 +38,12 @@ export function ProjectDetail({
   project,
   projects,
   metrics,
+  onNameFocused,
 }: {
   project: WorkspaceProject;
   projects: readonly WorkspaceProject[];
   metrics: typeof emptyProjectMetrics;
+  onNameFocused: (() => void) | undefined;
 }) {
   const workspaceContext = useWorkspaceTasksSession();
   const update = useUpdateProject();
@@ -52,10 +54,15 @@ export function ProjectDetail({
     updateProject: (patch) => update(project.id, patch),
   };
   if (project.deletedAt !== null) return <ProjectDeletedSlot {...props} />;
-  return <ProjectPage {...props} projects={projects} />;
+  return <ProjectPage {...props} projects={projects} onNameFocused={onNameFocused} />;
 }
 
-function ProjectPage(props: ProjectDetailSlotProps & { projects: readonly WorkspaceProject[] }) {
+function ProjectPage(
+  props: ProjectDetailSlotProps & {
+    projects: readonly WorkspaceProject[];
+    onNameFocused: (() => void) | undefined;
+  },
+) {
   const { project, metrics, workspaceContext, updateProject } = props;
   const { workspace, canMutate, session, newTaskOpen } = workspaceContext;
   const navigate = useNavigate();
@@ -187,6 +194,7 @@ function ProjectPage(props: ProjectDetailSlotProps & { projects: readonly Worksp
                   <ProjectTextField
                     key={String(canMutate)}
                     label="Project name"
+                    onInitialFocus={props.onNameFocused}
                     value={project.name}
                     canMutate={canMutate}
                     onCommit={(name) => updateProject({ name })}
