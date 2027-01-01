@@ -31,7 +31,7 @@ impl TaskTable {
         filters: &TaskFilters,
         account: &AccountId,
     ) -> (Vec<TaskRow>, TaskRelations) {
-        self.inherit_projects();
+        inherit_projects(&mut self.tasks);
         let defaults;
         let statuses = if self.statuses.is_empty() {
             defaults = default_task_statuses();
@@ -68,33 +68,31 @@ impl TaskTable {
             .collect();
         (selected, relations)
     }
+}
 
-    /// A Sub-task follows the Project and outcome of its top-level Task.
-    fn inherit_projects(&mut self) {
-        let by_id: HashMap<&TaskId, &TaskRow> =
-            self.tasks.iter().map(|task| (&task.id, task)).collect();
-        let project_of = |task: &TaskRow| {
-            let mut seen = HashSet::new();
-            let mut current = task;
-            while seen.insert(&current.id) {
-                let parent = current.parent_task_id.as_ref();
-                match parent.and_then(|id| by_id.get(id)) {
-                    Some(parent) => current = parent,
-                    None => return (current.project_id.clone(), current.outcome_id.clone()),
-                }
+/// A Sub-task follows the Project and outcome of its top-level Task.
+pub(crate) fn inherit_projects(tasks: &mut [TaskRow]) {
+    let by_id: HashMap<&TaskId, &TaskRow> = tasks.iter().map(|task| (&task.id, task)).collect();
+    let project_of = |task: &TaskRow| {
+        let mut seen = HashSet::new();
+        let mut current = task;
+        while seen.insert(&current.id) {
+            let parent = current.parent_task_id.as_ref();
+            match parent.and_then(|id| by_id.get(id)) {
+                Some(parent) => current = parent,
+                None => return (current.project_id.clone(), current.outcome_id.clone()),
             }
-            (None, None)
-        };
-        let inherited: Vec<_> = self
-            .tasks
-            .iter()
-            .map(|task| task.parent_task_id.as_ref().map(|_| project_of(task)))
-            .collect();
-        for (task, project) in self.tasks.iter_mut().zip(inherited) {
-            if let Some((project, outcome)) = project {
-                task.project_id = project;
-                task.outcome_id = outcome;
-            }
+        }
+        (None, None)
+    };
+    let inherited: Vec<_> = tasks
+        .iter()
+        .map(|task| task.parent_task_id.as_ref().map(|_| project_of(task)))
+        .collect();
+    for (task, project) in tasks.iter_mut().zip(inherited) {
+        if let Some((project, outcome)) = project {
+            task.project_id = project;
+            task.outcome_id = outcome;
         }
     }
 }

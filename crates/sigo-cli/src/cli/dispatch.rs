@@ -405,6 +405,7 @@ impl ProjectCommand {
     async fn run(self, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         match self {
             ProjectCommand::Outcome(args) => project::run_outcome(args, output).await,
+            ProjectCommand::Evidence(args) => project::run_evidence(args, output).await,
             ProjectCommand::List { workspace } => {
                 project::run_list(workspace.as_deref(), output).await
             }

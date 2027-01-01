@@ -133,6 +133,7 @@ pub struct ProjectViewData {
     pub workspace: Workspace,
     pub project: WorkspaceProject,
     pub outcomes: Vec<ProjectOutcome>,
+    pub evidence: Vec<Value>,
     pub progress: Option<ProjectProgress>,
     pub cache: Option<CacheInfo>,
 }

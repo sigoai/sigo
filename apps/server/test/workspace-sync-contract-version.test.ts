@@ -146,8 +146,8 @@ describe("Workspace sync contract version", () => {
     const { service: target, owner, workspaceId } = await setup();
     const token = owner.sessionToken;
     const projectId = crypto.randomUUID();
-    const mutate = async (version: number, type: string, payload: object) => {
-      const response = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+    const send = (version: number, type: string, payload: object, workspace = workspaceId) =>
+      target.fetch(`${workspaceSyncRpcBasePath(workspace)}/mutate`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -159,6 +159,8 @@ describe("Workspace sync contract version", () => {
           json: { mutationId: crypto.randomUUID(), type, payload, recoveryGeneration: 1 },
         }),
       });
+    const mutate = async (version: number, type: string, payload: object) => {
+      const response = await send(version, type, payload);
       expect(response.status).toBe(200);
       const json = z
         .object({ json: z.object({ seq: z.number(), result: z.unknown() }) })
@@ -215,8 +217,42 @@ describe("Workspace sync contract version", () => {
       id: outcomeId,
       sentence: "Receipt sent",
     });
+    const evidence = {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId,
+      kind: "link",
+      url: "https://example.org/receipt",
+    };
+    const documentId = crypto.randomUUID();
+    const document = {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId,
+      kind: "document",
+      documentId,
+    };
+    const attach = (payload: object) => send(CURRENT, "projects.addEvidence", payload);
+    const foreign = await target.fetch("/v1/workspaces", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Reports", key: "REP", color: "tile-1" }),
+    });
+    expect(foreign.status).toBe(201);
+    const foreignId = z.object({ id: z.string() }).parse(await foreign.json()).id;
+    expect(
+      (await send(CURRENT, "documents.create", { id: documentId, title: "Private" }, foreignId))
+        .status,
+    ).toBe(200);
+    expect((await attach(document)).status).toBe(404);
+    expect((await attach({ ...evidence, url: "javascript:alert(1)" })).status).toBe(400);
+    await mutate(CURRENT, "projects.addEvidence", evidence);
     const snapshot = await pull(target, workspaceId, token, "8");
-    expect(await snapshot.json()).toMatchObject({
+    const olderSnapshot = await snapshot.json();
+    expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_added");
+    // v8 ignores collections it does not subscribe to. Its Activity must contain only v8 kinds.
+    expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_removed");
+    expect(olderSnapshot).toMatchObject({
       json: {
         collections: expect.arrayContaining([
           {
@@ -238,9 +274,18 @@ describe("Workspace sync contract version", () => {
         changes: [
           { collection: "project_outcomes", seq: updated.seq + 1 },
           { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 2 },
+          { collection: "project_evidence", op: "upsert", seq: updated.seq + 3 },
+          { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 4 },
         ],
       },
     });
+    const localId = crypto.randomUUID();
+    await mutate(CURRENT, "documents.create", { id: localId, title: "Runbook" });
+    expect((await attach({ ...document, documentId: localId })).status).toBe(200);
+    await mutate(CURRENT, "documents.delete", { id: localId });
+    expect(
+      (await attach({ ...document, documentId: localId, id: crypto.randomUUID() })).status,
+    ).toBe(404);
     const id = crypto.randomUUID();
     const before = await mutate(CURRENT, "tasks.create", {
       id,

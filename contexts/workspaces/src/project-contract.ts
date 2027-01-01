@@ -251,6 +251,8 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
   .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
 
 const projectEventKinds = [
+  "evidence_added",
+  "evidence_removed",
   "outcome_met",
   "outcome_reopened",
   "outcome_updated",

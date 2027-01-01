@@ -7,6 +7,11 @@ import {
   UPDATE_PROJECT_MUTATION,
 } from "../project-contract.ts";
 import {
+  ADD_EVIDENCE_MUTATION,
+  REMOVE_EVIDENCE_MUTATION,
+  PROJECT_EVIDENCE_COLLECTION,
+} from "../project-evidence-contract.ts";
+import {
   projectLinkLookupSchema,
   projectLinkReference,
   RESOLVE_PROJECT_LINK_QUERY,
@@ -21,6 +26,7 @@ import {
   PROJECT_OUTCOMES_COLLECTION,
 } from "../project-outcome-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
+import { changeEvidence, readProjectEvidence } from "./workspace-project-evidence.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
 import {
   publishPlannedProjects,
@@ -211,9 +217,24 @@ export function createProjectsWorkspaceModule(
           name: "move_project_bodies_to_documents",
           sql: (tx) => moveProjectBodies(tx, importDocument),
         },
+        {
+          version: 11,
+          name: "add_project_evidence",
+          sql: `
+            CREATE TABLE project_evidence (
+              id TEXT PRIMARY KEY,
+              outcome_id TEXT NOT NULL REFERENCES project_outcomes(id),
+              created_at INTEGER NOT NULL,
+              value TEXT NOT NULL
+            );
+            CREATE INDEX project_evidence_outcome_idx ON project_evidence (outcome_id);
+          `,
+        },
       ],
     },
     mutations: {
+      [ADD_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, true),
+      [REMOVE_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, false),
       [DELETE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_deleted"),
       [MOVE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_moved"),
       [UPDATE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_updated"),
@@ -238,6 +259,7 @@ export function createProjectsWorkspaceModule(
     },
     readSnapshot: (tx) => [
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
+      { collection: PROJECT_EVIDENCE_COLLECTION, items: readProjectEvidence(tx) },
       { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },
       { collection: PROJECT_EVENTS_COLLECTION, items: readProjectEvents(tx) },
     ],

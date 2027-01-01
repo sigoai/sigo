@@ -589,6 +589,8 @@ enum ExplainerCommand {
 enum ProjectCommand {
     /// Add, edit, move, mark, reopen or delete an outcome.
     Outcome(crate::project::OutcomeArgs),
+    /// List, add or remove evidence on an outcome.
+    Evidence(crate::project::EvidenceArgs),
     /// List Projects from the local replica.
     List {
         #[arg(long)]

@@ -10,12 +10,15 @@ use sigo_service_client::Workspace;
 use sigo_store::StoreError;
 
 use super::helpers::{
-    load_cached_task, read_task_checkpoint, read_task_statuses, read_workspace_tx,
+    load_cached_task, read_all_tasks, read_task_checkpoint, read_task_statuses, read_workspace_tx,
 };
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use crate::model::{ProjectListSnapshot, ProjectViewSnapshot, ReadContentError};
 use crate::mutations::{CacheInfo, OutboxEntry};
 use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
+use crate::project_evidence::{
+    ADD_EVIDENCE_MUTATION, REMOVE_EVIDENCE_MUTATION, project_evidence, valid_evidence,
+};
 use crate::project_validation::{
     can_manage_project, can_restore_project, create_workspace_project_from_payload,
     update_fields_from_payload,
@@ -34,8 +37,9 @@ use crate::sort_key::preview_sort_key_between;
 use crate::store::WorkspaceReplicaStore;
 use crate::store::invalid_data;
 use crate::types::{
-    CREATE_TASK_MUTATION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, TaskRow,
-    TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceReplicaScope,
+    CREATE_TASK_MUTATION, PROJECT_EVIDENCE_COLLECTION, PROJECT_OUTCOMES_COLLECTION,
+    PROJECTS_COLLECTION, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
+    WorkspaceReplicaScope,
 };
 
 impl WorkspaceReplicaStore {
@@ -135,15 +139,35 @@ impl WorkspaceReplicaStore {
                     outcomes.push(outcome);
                 }
                 let mut outcomes = project_outcomes(&project.id, outcomes);
-                for entry in read_mutation_overlay(conn, &scope_id, &workspace, seq)? {
-                    apply_outcome_change(&mut outcomes, &project.id, &account_id, &entry);
+                let rows = statement.query_map(
+                    params![scope_id, workspace.id.as_str(), PROJECT_EVIDENCE_COLLECTION],
+                    |row| row.get::<_, String>(0),
+                )?;
+                let mut evidence = Vec::new();
+                for row in rows {
+                    let item = serde_json::from_str::<Value>(&row?)
+                        .map_err(|err| invalid_data(format!("invalid evidence: {err}")))?;
+                    if !valid_evidence(&item, true) {
+                        return Err(invalid_data("Invalid Project evidence.".to_owned()));
+                    }
+                    evidence.push(item);
                 }
+                let overlay = read_mutation_overlay(conn, &scope_id, &workspace, seq)?;
+                for entry in &overlay {
+                    apply_outcome_change(&mut outcomes, &project.id, &account_id, entry);
+                    apply_evidence_change(&mut evidence, &project.id, &account_id, entry);
+                }
+                let tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+                let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+                let tasks = optimistic_task_rows(tasks, &statuses, &overlay, &account_id);
+                let evidence = project_evidence(&project.id, &outcomes, evidence, tasks);
                 let progress = calculate_project_progress(&outcomes);
 
                 Ok(Ok(ProjectViewSnapshot {
                     workspace,
                     project,
                     outcomes,
+                    evidence,
                     progress,
                     cache,
                 }))
@@ -379,6 +403,44 @@ pub(super) fn read_projected_project_rows(
     }
 
     Ok(projected.into_values().collect())
+}
+
+fn apply_evidence_change(
+    rows: &mut Vec<Value>,
+    project_id: &ProjectId,
+    account_id: &AccountId,
+    entry: &OutboxEntry,
+) {
+    let payload = &entry.mutation.payload;
+    if payload["projectId"] != project_id.as_str() {
+        return;
+    }
+    let matches = |row: &Value| {
+        row["id"] == payload["id"]
+            && row["projectId"] == payload["projectId"]
+            && row["outcomeId"] == payload["outcomeId"]
+    };
+    match entry.mutation.mutation_type.as_str() {
+        REMOVE_EVIDENCE_MUTATION => rows.retain(|row| !matches(row)),
+        ADD_EVIDENCE_MUTATION => {
+            let row = if let Some(result) = &entry.result {
+                result["evidence"].clone()
+            } else {
+                let Some(mut fields) = payload.as_object().cloned() else {
+                    return;
+                };
+                fields.insert("createdBy".to_owned(), account_id.as_str().into());
+                fields.insert("createdAt".to_owned(), entry.queued_at.into());
+                Value::Object(fields)
+            };
+            if !valid_evidence(&row, true) || !matches(&row) {
+                return;
+            }
+            rows.retain(|existing| !matches(existing));
+            rows.push(row);
+        }
+        _ => {}
+    }
 }
 
 fn apply_outcome_change(

@@ -134,6 +134,17 @@ export {
   type ProjectOutcome,
   type OutcomePosition,
 } from "./project-outcome-contract.ts";
+export {
+  ADD_EVIDENCE_MUTATION,
+  REMOVE_EVIDENCE_MUTATION,
+  PROJECT_EVIDENCE_COLLECTION,
+  addEvidenceInputSchema,
+  evidenceIdentitySchema,
+  evidenceResultSchema,
+  projectEvidenceSchema,
+  type AddEvidenceInput,
+  type ProjectEvidence,
+} from "./project-evidence-contract.ts";
 
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
 
