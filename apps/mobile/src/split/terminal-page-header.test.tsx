@@ -15,6 +15,9 @@ vi.mock("react-native", () => ({
   View: "View",
   useWindowDimensions: () => ({ width: 390, height: 844 }),
 }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("../platform/theme/themeState.ts", () => ({ useMobilePlatform: () => platform.OS }));
 vi.mock("../lending/lending-context.ts", () => ({ useTerminalEntry: () => undefined }));
 vi.mock("../ui/index.ts", async () => ({

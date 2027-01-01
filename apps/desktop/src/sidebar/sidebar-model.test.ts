@@ -635,6 +635,26 @@ test("sidebar Bots: a Bot's row is in front for any of its conversations, and fo
   expect(isInFront(row, front(""))).toBe(false);
 });
 
+test("sidebar Bots: a row ends with what the Bot does, and with nothing while it rests or cannot run", () => {
+  const { activeBots, ...slice } = makeFixtureBotsSlice("populated", "off", false, false, false);
+  const [bot] = activeBots;
+  if (!bot) throw new Error("The fixture has a Bot");
+  const stateOf = (change: Partial<typeof bot>) => {
+    const rest = { needsYouCount: 0, inProgressCount: 0, unread: false };
+    const [row] = buildBotRows(
+      { ...slice, activeBots: [{ ...bot, ...rest, ...change }], pausedBots: [] },
+      makeSpaces(),
+    );
+    return row?.state;
+  };
+  expect(stateOf({})).toBe(null);
+  expect(stateOf({ inProgressCount: 1, unread: true })).toBe("working");
+  expect(stateOf({ needsYouCount: 1, inProgressCount: 1 })).toBe("needs");
+  expect(stateOf({ unread: true })).toBe("done");
+  expect(stateOf({ inProgressCount: 1, paused: true })).toBe(null);
+  expect(stateOf({ inProgressCount: 1, offlineComputerName: "Mac mini" })).toBe(null);
+});
+
 test("sidebar agents: what cannot be reached is idle, and a Bot that rests is left out", () => {
   const spaces = makeSpaces({ "space-4": [terminal("t5")] }, { online: false });
   const inbox = inboxOf([

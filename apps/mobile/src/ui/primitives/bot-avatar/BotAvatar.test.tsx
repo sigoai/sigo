@@ -16,6 +16,11 @@ vi.mock("react-native-svg", async () => {
     Path: (props: Record<string, unknown>) => createElement("Path", props),
   };
 });
+const motion = { reduced: false };
+vi.mock("react-native-reanimated", async () => ({
+  ...(await import("../../../test/reanimated.ts")).createReanimatedMock(),
+  useReducedMotion: () => motion.reduced,
+}));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({
     fgBot1: "#B39DFF",
@@ -45,6 +50,28 @@ describe("BotAvatar (mobile)", () => {
     const mutedPath = root.container.queryAll((node) => node.type === "Path")[0];
     expect(mutedSvg?.props.width).toBe(22);
     expect(mutedPath?.props.fill).toBe("#777780");
+    act(() => root.unmount());
+  });
+
+  it("moves a strip of 24 pictures while the Bot works, and never when it is off or motion is reduced", () => {
+    const root = createRoot();
+    const show = (muted = false) => {
+      act(() => root.render(<BotAvatar seed={1} tone={1} size="md" muted={muted} working />));
+      const svg = root.container.queryAll((node) => node.type === "Svg")[0];
+      const wave = root.container.queryAll((node) => node.props.testID === "bot-avatar-wave")[0];
+      return { width: svg?.props.width as number, wave };
+    };
+    const { width, wave } = show();
+    expect(width).toBe(24 * 44);
+    expect(wave?.props.style).toMatchObject({
+      animationDuration: 2000,
+      animationTimingFunction: "steps(24)",
+      animationName: { to: { transform: [{ translateX: -24 * 44 }] } },
+    });
+    expect(show(true)).toEqual({ width: 44, wave: undefined });
+    motion.reduced = true;
+    expect(show()).toEqual({ width: 44, wave: undefined });
+    motion.reduced = false;
     act(() => root.unmount());
   });
 });

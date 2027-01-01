@@ -12,6 +12,18 @@ export function isBotUnread(bot: Pick<BotSummary, "lastMessageSeq" | "readSeq">)
   return bot.lastMessageSeq > bot.readSeq;
 }
 
+/**
+ * Whether its mark moves (Decision 0265): it answers in a conversation, or something it gave out is worked on. A Bot
+ * that needs its owner, that rests or whose computer is away stands still.
+ */
+export function isBotWorking(
+  bot: Pick<BotSummary, "inProgressCount" | "needsYouCount" | "runtime" | "status">,
+  { online, quotaExhausted }: { readonly online: boolean; readonly quotaExhausted: boolean },
+): boolean {
+  if (bot.inProgressCount === 0 || bot.needsYouCount > 0) return false;
+  return bot.status === "active" && !quotaExhausted && (online || bot.runtime === "cloud");
+}
+
 /** Format elapsed turn work duration into the collapsed activity pill copy (e.g., `"Worked for 4s"`, `"Worked for 6m"`). */
 export function formatWorkedDuration(durationMs: number): string {
   const safeMs = Math.max(0, Math.round(durationMs));

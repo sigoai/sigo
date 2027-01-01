@@ -12,6 +12,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
+import { iris } from "./testing/iris.ts";
 
 function renderInEnvironment(ui: React.ReactNode) {
   const queryClient = createTestQueryClient();
@@ -79,6 +80,26 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
     fireEvent.click(button);
     expect(onNewBot).toHaveBeenCalledTimes(1);
   });
+});
+
+test("only the mark of a Bot that works moves, and its row says so (decision 0265)", async () => {
+  const bot = { ...iris, needsYouCount: 0, inProgressCount: 1, unread: false };
+  renderInEnvironment(
+    <BotsSidebarContent
+      bots={[
+        bot,
+        { ...bot, id: "nova", name: "Nova", inProgressCount: 0 },
+        { ...bot, id: "sentry", name: "Sentry", needsYouCount: 1 },
+      ]}
+      status="ready"
+      onRetry={() => undefined}
+      selectedBotId={undefined}
+      onNewBot={() => undefined}
+    />,
+  );
+  const row = await screen.findByRole("link", { name: "Iris, working" });
+  expect(row.querySelector(".bot-wave")).not.toBeNull();
+  expect(document.querySelectorAll(".bot-wave")).toHaveLength(1);
 });
 
 describe("Bots of a computer that is online but cannot serve them (DeskShell bots=unavailable, needsFix)", () => {

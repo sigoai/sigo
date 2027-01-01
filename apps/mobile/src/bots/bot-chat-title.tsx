@@ -1,6 +1,6 @@
 // The bar of a Bot's chat (IOSBotChat board, decisions 0225 and 0234): who this is and where it works at the left, and
 // the ways to its other conversations and to everything else.
-import type { BotSummary } from "@sigo/bots/contract";
+import { isBotWorking, type BotSummary } from "@sigo/bots/contract";
 
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import type { PageHeaderItem } from "../page-header/page-header.ts";
@@ -94,12 +94,22 @@ export function useBotChatHeader({
       },
     ];
   }
+  // A Side conversation and the list of them are named after themselves, so nothing there stands for the Bot.
+  const working = !side && listed !== undefined && isBotWorking(listed, place);
   const who = listed && (
     <PageTitle
       testID="bot-chat-title"
-      mark={<BotAvatar seed={listed.avatar.seed} tone={listed.avatar.tone} size="bar" />}
+      mark={
+        <BotAvatar
+          seed={listed.avatar.seed}
+          tone={listed.avatar.tone}
+          size="bar"
+          working={working}
+        />
+      }
       title={title ?? listed.name}
       subtitle={side ? conversationPlace(listed, place) : botPlace({ bot: listed, ...place })}
+      working={working}
       buttons={side ? 1 : 2}
     />
   );

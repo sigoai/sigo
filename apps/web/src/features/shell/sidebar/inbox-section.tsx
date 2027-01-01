@@ -42,15 +42,7 @@ function LocalTaskRow({
       onClick={() => onOpen(task)}
       className={cn(spaceRowClass, "w-full cursor-pointer border-0 bg-transparent text-left")}
     >
-      {bot && (
-        <BotAvatar
-          seed={bot.avatar.seed}
-          tone={bot.avatar.tone}
-          size="xs"
-          aria-hidden="true"
-          className="flex-none"
-        />
-      )}
+      {bot && <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="xs" />}
       <span className="min-w-0 flex-1 truncate font-medium text-fg">{title}</span>
       <span className="max-w-20 flex-none truncate text-label text-fg-subtle">
         {bot?.name ?? "You"}

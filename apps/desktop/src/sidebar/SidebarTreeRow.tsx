@@ -80,6 +80,7 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
   const hasDots = computed(() => spaceIcon() !== null);
   // One by one, so that a row whose time or state changed keeps its mark.
   const bot = computed(() => props.row().bot);
+  const hasBot = computed(() => bot() !== null);
   const icon = computed(() => props.row().icon);
   const program = computed(() => props.row().program);
   return (
@@ -94,8 +95,16 @@ function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
             />
           );
         }
-        const disc = bot();
-        if (disc) return <BotMark seed={disc.seed} tone={disc.tone} />;
+        // So does the disc of a Bot. Only its own row moves, not an agent that works for it (decision 0265).
+        if (hasBot()) {
+          return (
+            <BotMark
+              seed={bot()?.seed ?? 1}
+              tone={bot()?.tone ?? null}
+              working={props.row().target.kind === "bot" && props.row().state === "working"}
+            />
+          );
+        }
         const name = icon();
         if (name) {
           return <Icon name={name} size={isComputer(props.row()) ? "sm" : "md"} tone="subtle" />;

@@ -3,6 +3,7 @@ import { Window } from "nsh/desktop";
 
 import {
   type AgentMarkState,
+  BotMark,
   Button,
   EmptyArt,
   FoldTail,
@@ -51,6 +52,9 @@ function DotMarksFixture() {
         ))}
         {SHAPES.map((shape) => (
           <SpaceMark icon={{ color: "label-blue", shape }} working={working()} />
+        ))}
+        {[1, 2, 3, 4, 5].map((seed) => (
+          <BotMark seed={seed} tone={seed} working={working()} />
         ))}
         <FoldTail testID="tail-needs" needs={2} working={0} />
         <FoldTail testID="tail-work" needs={0} working={working() ? 1 : 0} />

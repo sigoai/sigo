@@ -1,6 +1,7 @@
 import {
   WAITING_BOT_CONVERSATION,
   formatBotRelativeTime,
+  isBotWorking,
   partitionSidebarBots,
   type BotSummary,
 } from "@sigo/bots/contract";
@@ -43,6 +44,10 @@ function BotRow({
   const isLocalOffline = bot.runtime === "local" && Boolean(presence?.offline) && !isQuotaExhausted;
   const isPaused = bot.status === "paused" || isQuotaExhausted;
   const isMuted = isPaused || isLocalOffline;
+  const working = isBotWorking(bot, {
+    online: !presence?.offline,
+    quotaExhausted: isQuotaExhausted,
+  });
   const unread = bot.unread && !selected;
   const computerName = presence?.computerName || "Computer";
   const queuedCount = presence?.queuedCount ?? 0;
@@ -68,7 +73,7 @@ function BotRow({
       data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}
       data-unread={unread ? "true" : "false"}
       aria-current={selected ? "page" : undefined}
-      aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up today" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : ""}${unread ? ", unread" : ""}`}
+      aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up today" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : working ? ", working" : ""}${unread ? ", unread" : ""}`}
       aria-description={tooltip}
       title={tooltip}
       className={cn(
@@ -85,7 +90,8 @@ function BotRow({
         tone={bot.avatar.tone}
         size="sm"
         muted={isMuted}
-        className="size-4.5"
+        working={working}
+        className="-mx-px size-5"
       />
       {/* Decision 0163: one weight per row state, 500 when the Bot needs you or is unread; selection is the fill. */}
       <UnreadTitle

@@ -3,7 +3,7 @@
 # Component · MarkIcon who does the work (MarkIcon)
 
 - Source: [MarkIcon.dc.html](../MarkIcon.dc.html)
-- Source hash: `sha256:4bf1ce77e63a4175`
+- Source hash: `sha256:b1f4c13057aafe78`
 - Page title: Component · Mark icon
 - Group: Shared components
 - Preview size: 48 × 48
@@ -18,6 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "ios" |
 | `who` | enum | claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person | "claude" |
+| `state` | enum | idle / working | "idle" |
 | `quiet` | boolean | true / false | false |
 | `size` | data | — | — |
 | `letter` | data | — | — |
@@ -26,146 +27,278 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, quiet=true / false | desktop | not-started | 0 |
-| platform=ios, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, quiet=true / false | ios | not-started | 0 |
-| platform=android, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, quiet=true / false | android | not-started | 0 |
+| platform=desk, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, state=idle / working, quiet=true / false | desktop | not-started | 0 |
+| platform=ios, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, state=idle / working, quiet=true / false | ios | not-started | 0 |
+| platform=android, who=claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person, state=idle / working, quiet=true / false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render MarkIcon` into `docs/design/export/MarkIcon/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desk, who=claude, quiet=true | dark | `MarkIcon/platform-desk__who-claude__quiet-true.dark.png` |
-| platform=desk, who=claude, quiet=true | light | `MarkIcon/platform-desk__who-claude__quiet-true.light.png` |
-| platform=desk, who=claude, quiet=false | dark | `MarkIcon/platform-desk__who-claude__quiet-false.dark.png` |
-| platform=desk, who=claude, quiet=false | light | `MarkIcon/platform-desk__who-claude__quiet-false.light.png` |
-| platform=desk, who=codex, quiet=true | dark | `MarkIcon/platform-desk__who-codex__quiet-true.dark.png` |
-| platform=desk, who=codex, quiet=true | light | `MarkIcon/platform-desk__who-codex__quiet-true.light.png` |
-| platform=desk, who=codex, quiet=false | dark | `MarkIcon/platform-desk__who-codex__quiet-false.dark.png` |
-| platform=desk, who=codex, quiet=false | light | `MarkIcon/platform-desk__who-codex__quiet-false.light.png` |
-| platform=desk, who=opencode, quiet=true | dark | `MarkIcon/platform-desk__who-opencode__quiet-true.dark.png` |
-| platform=desk, who=opencode, quiet=true | light | `MarkIcon/platform-desk__who-opencode__quiet-true.light.png` |
-| platform=desk, who=opencode, quiet=false | dark | `MarkIcon/platform-desk__who-opencode__quiet-false.dark.png` |
-| platform=desk, who=opencode, quiet=false | light | `MarkIcon/platform-desk__who-opencode__quiet-false.light.png` |
-| platform=desk, who=agy, quiet=true | dark | `MarkIcon/platform-desk__who-agy__quiet-true.dark.png` |
-| platform=desk, who=agy, quiet=true | light | `MarkIcon/platform-desk__who-agy__quiet-true.light.png` |
-| platform=desk, who=agy, quiet=false | dark | `MarkIcon/platform-desk__who-agy__quiet-false.dark.png` |
-| platform=desk, who=agy, quiet=false | light | `MarkIcon/platform-desk__who-agy__quiet-false.light.png` |
-| platform=desk, who=pi, quiet=true | dark | `MarkIcon/platform-desk__who-pi__quiet-true.dark.png` |
-| platform=desk, who=pi, quiet=true | light | `MarkIcon/platform-desk__who-pi__quiet-true.light.png` |
-| platform=desk, who=pi, quiet=false | dark | `MarkIcon/platform-desk__who-pi__quiet-false.dark.png` |
-| platform=desk, who=pi, quiet=false | light | `MarkIcon/platform-desk__who-pi__quiet-false.light.png` |
-| platform=desk, who=shell, quiet=true | dark | `MarkIcon/platform-desk__who-shell__quiet-true.dark.png` |
-| platform=desk, who=shell, quiet=true | light | `MarkIcon/platform-desk__who-shell__quiet-true.light.png` |
-| platform=desk, who=shell, quiet=false | dark | `MarkIcon/platform-desk__who-shell__quiet-false.dark.png` |
-| platform=desk, who=shell, quiet=false | light | `MarkIcon/platform-desk__who-shell__quiet-false.light.png` |
-| platform=desk, who=iris, quiet=true | dark | `MarkIcon/platform-desk__who-iris__quiet-true.dark.png` |
-| platform=desk, who=iris, quiet=true | light | `MarkIcon/platform-desk__who-iris__quiet-true.light.png` |
-| platform=desk, who=iris, quiet=false | dark | `MarkIcon/platform-desk__who-iris__quiet-false.dark.png` |
-| platform=desk, who=iris, quiet=false | light | `MarkIcon/platform-desk__who-iris__quiet-false.light.png` |
-| platform=desk, who=sentry, quiet=true | dark | `MarkIcon/platform-desk__who-sentry__quiet-true.dark.png` |
-| platform=desk, who=sentry, quiet=true | light | `MarkIcon/platform-desk__who-sentry__quiet-true.light.png` |
-| platform=desk, who=sentry, quiet=false | dark | `MarkIcon/platform-desk__who-sentry__quiet-false.dark.png` |
-| platform=desk, who=sentry, quiet=false | light | `MarkIcon/platform-desk__who-sentry__quiet-false.light.png` |
-| platform=desk, who=acceptance, quiet=true | dark | `MarkIcon/platform-desk__who-acceptance__quiet-true.dark.png` |
-| platform=desk, who=acceptance, quiet=true | light | `MarkIcon/platform-desk__who-acceptance__quiet-true.light.png` |
-| platform=desk, who=acceptance, quiet=false | dark | `MarkIcon/platform-desk__who-acceptance__quiet-false.dark.png` |
-| platform=desk, who=acceptance, quiet=false | light | `MarkIcon/platform-desk__who-acceptance__quiet-false.light.png` |
-| platform=desk, who=nova, quiet=true | dark | `MarkIcon/platform-desk__who-nova__quiet-true.dark.png` |
-| platform=desk, who=nova, quiet=true | light | `MarkIcon/platform-desk__who-nova__quiet-true.light.png` |
-| platform=desk, who=nova, quiet=false | dark | `MarkIcon/platform-desk__who-nova__quiet-false.dark.png` |
-| platform=desk, who=nova, quiet=false | light | `MarkIcon/platform-desk__who-nova__quiet-false.light.png` |
-| platform=desk, who=person, quiet=true | dark | `MarkIcon/platform-desk__who-person__quiet-true.dark.png` |
-| platform=desk, who=person, quiet=true | light | `MarkIcon/platform-desk__who-person__quiet-true.light.png` |
-| platform=desk, who=person, quiet=false | dark | `MarkIcon/platform-desk__who-person__quiet-false.dark.png` |
-| platform=desk, who=person, quiet=false | light | `MarkIcon/platform-desk__who-person__quiet-false.light.png` |
-| platform=ios, who=claude, quiet=true | dark | `MarkIcon/platform-ios__who-claude__quiet-true.dark.png` |
-| platform=ios, who=claude, quiet=true | light | `MarkIcon/platform-ios__who-claude__quiet-true.light.png` |
-| platform=ios, who=claude, quiet=false | dark | `MarkIcon/platform-ios__who-claude__quiet-false.dark.png` |
-| platform=ios, who=claude, quiet=false | light | `MarkIcon/platform-ios__who-claude__quiet-false.light.png` |
-| platform=ios, who=codex, quiet=true | dark | `MarkIcon/platform-ios__who-codex__quiet-true.dark.png` |
-| platform=ios, who=codex, quiet=true | light | `MarkIcon/platform-ios__who-codex__quiet-true.light.png` |
-| platform=ios, who=codex, quiet=false | dark | `MarkIcon/platform-ios__who-codex__quiet-false.dark.png` |
-| platform=ios, who=codex, quiet=false | light | `MarkIcon/platform-ios__who-codex__quiet-false.light.png` |
-| platform=ios, who=opencode, quiet=true | dark | `MarkIcon/platform-ios__who-opencode__quiet-true.dark.png` |
-| platform=ios, who=opencode, quiet=true | light | `MarkIcon/platform-ios__who-opencode__quiet-true.light.png` |
-| platform=ios, who=opencode, quiet=false | dark | `MarkIcon/platform-ios__who-opencode__quiet-false.dark.png` |
-| platform=ios, who=opencode, quiet=false | light | `MarkIcon/platform-ios__who-opencode__quiet-false.light.png` |
-| platform=ios, who=agy, quiet=true | dark | `MarkIcon/platform-ios__who-agy__quiet-true.dark.png` |
-| platform=ios, who=agy, quiet=true | light | `MarkIcon/platform-ios__who-agy__quiet-true.light.png` |
-| platform=ios, who=agy, quiet=false | dark | `MarkIcon/platform-ios__who-agy__quiet-false.dark.png` |
-| platform=ios, who=agy, quiet=false | light | `MarkIcon/platform-ios__who-agy__quiet-false.light.png` |
-| platform=ios, who=pi, quiet=true | dark | `MarkIcon/platform-ios__who-pi__quiet-true.dark.png` |
-| platform=ios, who=pi, quiet=true | light | `MarkIcon/platform-ios__who-pi__quiet-true.light.png` |
-| platform=ios, who=pi, quiet=false | dark | `MarkIcon/platform-ios__who-pi__quiet-false.dark.png` |
-| platform=ios, who=pi, quiet=false | light | `MarkIcon/platform-ios__who-pi__quiet-false.light.png` |
-| platform=ios, who=shell, quiet=true | dark | `MarkIcon/platform-ios__who-shell__quiet-true.dark.png` |
-| platform=ios, who=shell, quiet=true | light | `MarkIcon/platform-ios__who-shell__quiet-true.light.png` |
-| platform=ios, who=shell, quiet=false | dark | `MarkIcon/platform-ios__who-shell__quiet-false.dark.png` |
-| platform=ios, who=shell, quiet=false | light | `MarkIcon/platform-ios__who-shell__quiet-false.light.png` |
-| platform=ios, who=iris, quiet=true | dark | `MarkIcon/platform-ios__who-iris__quiet-true.dark.png` |
-| platform=ios, who=iris, quiet=true | light | `MarkIcon/platform-ios__who-iris__quiet-true.light.png` |
-| platform=ios, who=iris, quiet=false | dark | `MarkIcon/platform-ios__who-iris__quiet-false.dark.png` |
-| platform=ios, who=iris, quiet=false | light | `MarkIcon/platform-ios__who-iris__quiet-false.light.png` |
-| platform=ios, who=sentry, quiet=true | dark | `MarkIcon/platform-ios__who-sentry__quiet-true.dark.png` |
-| platform=ios, who=sentry, quiet=true | light | `MarkIcon/platform-ios__who-sentry__quiet-true.light.png` |
-| platform=ios, who=sentry, quiet=false | dark | `MarkIcon/platform-ios__who-sentry__quiet-false.dark.png` |
-| platform=ios, who=sentry, quiet=false | light | `MarkIcon/platform-ios__who-sentry__quiet-false.light.png` |
-| platform=ios, who=acceptance, quiet=true | dark | `MarkIcon/platform-ios__who-acceptance__quiet-true.dark.png` |
-| platform=ios, who=acceptance, quiet=true | light | `MarkIcon/platform-ios__who-acceptance__quiet-true.light.png` |
-| platform=ios, who=acceptance, quiet=false | dark | `MarkIcon/platform-ios__who-acceptance__quiet-false.dark.png` |
-| platform=ios, who=acceptance, quiet=false | light | `MarkIcon/platform-ios__who-acceptance__quiet-false.light.png` |
-| platform=ios, who=nova, quiet=true | dark | `MarkIcon/platform-ios__who-nova__quiet-true.dark.png` |
-| platform=ios, who=nova, quiet=true | light | `MarkIcon/platform-ios__who-nova__quiet-true.light.png` |
-| platform=ios, who=nova, quiet=false | dark | `MarkIcon/platform-ios__who-nova__quiet-false.dark.png` |
-| platform=ios, who=nova, quiet=false | light | `MarkIcon/platform-ios__who-nova__quiet-false.light.png` |
-| platform=ios, who=person, quiet=true | dark | `MarkIcon/platform-ios__who-person__quiet-true.dark.png` |
-| platform=ios, who=person, quiet=true | light | `MarkIcon/platform-ios__who-person__quiet-true.light.png` |
-| platform=ios, who=person, quiet=false | dark | `MarkIcon/platform-ios__who-person__quiet-false.dark.png` |
-| platform=ios, who=person, quiet=false | light | `MarkIcon/platform-ios__who-person__quiet-false.light.png` |
-| platform=android, who=claude, quiet=true | dark | `MarkIcon/platform-android__who-claude__quiet-true.dark.png` |
-| platform=android, who=claude, quiet=true | light | `MarkIcon/platform-android__who-claude__quiet-true.light.png` |
-| platform=android, who=claude, quiet=false | dark | `MarkIcon/platform-android__who-claude__quiet-false.dark.png` |
-| platform=android, who=claude, quiet=false | light | `MarkIcon/platform-android__who-claude__quiet-false.light.png` |
-| platform=android, who=codex, quiet=true | dark | `MarkIcon/platform-android__who-codex__quiet-true.dark.png` |
-| platform=android, who=codex, quiet=true | light | `MarkIcon/platform-android__who-codex__quiet-true.light.png` |
-| platform=android, who=codex, quiet=false | dark | `MarkIcon/platform-android__who-codex__quiet-false.dark.png` |
-| platform=android, who=codex, quiet=false | light | `MarkIcon/platform-android__who-codex__quiet-false.light.png` |
-| platform=android, who=opencode, quiet=true | dark | `MarkIcon/platform-android__who-opencode__quiet-true.dark.png` |
-| platform=android, who=opencode, quiet=true | light | `MarkIcon/platform-android__who-opencode__quiet-true.light.png` |
-| platform=android, who=opencode, quiet=false | dark | `MarkIcon/platform-android__who-opencode__quiet-false.dark.png` |
-| platform=android, who=opencode, quiet=false | light | `MarkIcon/platform-android__who-opencode__quiet-false.light.png` |
-| platform=android, who=agy, quiet=true | dark | `MarkIcon/platform-android__who-agy__quiet-true.dark.png` |
-| platform=android, who=agy, quiet=true | light | `MarkIcon/platform-android__who-agy__quiet-true.light.png` |
-| platform=android, who=agy, quiet=false | dark | `MarkIcon/platform-android__who-agy__quiet-false.dark.png` |
-| platform=android, who=agy, quiet=false | light | `MarkIcon/platform-android__who-agy__quiet-false.light.png` |
-| platform=android, who=pi, quiet=true | dark | `MarkIcon/platform-android__who-pi__quiet-true.dark.png` |
-| platform=android, who=pi, quiet=true | light | `MarkIcon/platform-android__who-pi__quiet-true.light.png` |
-| platform=android, who=pi, quiet=false | dark | `MarkIcon/platform-android__who-pi__quiet-false.dark.png` |
-| platform=android, who=pi, quiet=false | light | `MarkIcon/platform-android__who-pi__quiet-false.light.png` |
-| platform=android, who=shell, quiet=true | dark | `MarkIcon/platform-android__who-shell__quiet-true.dark.png` |
-| platform=android, who=shell, quiet=true | light | `MarkIcon/platform-android__who-shell__quiet-true.light.png` |
-| platform=android, who=shell, quiet=false | dark | `MarkIcon/platform-android__who-shell__quiet-false.dark.png` |
-| platform=android, who=shell, quiet=false | light | `MarkIcon/platform-android__who-shell__quiet-false.light.png` |
-| platform=android, who=iris, quiet=true | dark | `MarkIcon/platform-android__who-iris__quiet-true.dark.png` |
-| platform=android, who=iris, quiet=true | light | `MarkIcon/platform-android__who-iris__quiet-true.light.png` |
-| platform=android, who=iris, quiet=false | dark | `MarkIcon/platform-android__who-iris__quiet-false.dark.png` |
-| platform=android, who=iris, quiet=false | light | `MarkIcon/platform-android__who-iris__quiet-false.light.png` |
-| platform=android, who=sentry, quiet=true | dark | `MarkIcon/platform-android__who-sentry__quiet-true.dark.png` |
-| platform=android, who=sentry, quiet=true | light | `MarkIcon/platform-android__who-sentry__quiet-true.light.png` |
-| platform=android, who=sentry, quiet=false | dark | `MarkIcon/platform-android__who-sentry__quiet-false.dark.png` |
-| platform=android, who=sentry, quiet=false | light | `MarkIcon/platform-android__who-sentry__quiet-false.light.png` |
-| platform=android, who=acceptance, quiet=true | dark | `MarkIcon/platform-android__who-acceptance__quiet-true.dark.png` |
-| platform=android, who=acceptance, quiet=true | light | `MarkIcon/platform-android__who-acceptance__quiet-true.light.png` |
-| platform=android, who=acceptance, quiet=false | dark | `MarkIcon/platform-android__who-acceptance__quiet-false.dark.png` |
-| platform=android, who=acceptance, quiet=false | light | `MarkIcon/platform-android__who-acceptance__quiet-false.light.png` |
-| platform=android, who=nova, quiet=true | dark | `MarkIcon/platform-android__who-nova__quiet-true.dark.png` |
-| platform=android, who=nova, quiet=true | light | `MarkIcon/platform-android__who-nova__quiet-true.light.png` |
-| platform=android, who=nova, quiet=false | dark | `MarkIcon/platform-android__who-nova__quiet-false.dark.png` |
-| platform=android, who=nova, quiet=false | light | `MarkIcon/platform-android__who-nova__quiet-false.light.png` |
-| platform=android, who=person, quiet=true | dark | `MarkIcon/platform-android__who-person__quiet-true.dark.png` |
-| platform=android, who=person, quiet=true | light | `MarkIcon/platform-android__who-person__quiet-true.light.png` |
-| platform=android, who=person, quiet=false | dark | `MarkIcon/platform-android__who-person__quiet-false.dark.png` |
-| platform=android, who=person, quiet=false | light | `MarkIcon/platform-android__who-person__quiet-false.light.png` |
+| platform=desk, who=claude, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-claude__state-idle__quiet-true.dark.png` |
+| platform=desk, who=claude, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-claude__state-idle__quiet-true.light.png` |
+| platform=desk, who=claude, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-claude__state-idle__quiet-false.dark.png` |
+| platform=desk, who=claude, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-claude__state-idle__quiet-false.light.png` |
+| platform=desk, who=claude, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-claude__state-working__quiet-true.dark.png` |
+| platform=desk, who=claude, state=working, quiet=true | light | `MarkIcon/platform-desk__who-claude__state-working__quiet-true.light.png` |
+| platform=desk, who=claude, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-claude__state-working__quiet-false.dark.png` |
+| platform=desk, who=claude, state=working, quiet=false | light | `MarkIcon/platform-desk__who-claude__state-working__quiet-false.light.png` |
+| platform=desk, who=codex, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-codex__state-idle__quiet-true.dark.png` |
+| platform=desk, who=codex, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-codex__state-idle__quiet-true.light.png` |
+| platform=desk, who=codex, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-codex__state-idle__quiet-false.dark.png` |
+| platform=desk, who=codex, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-codex__state-idle__quiet-false.light.png` |
+| platform=desk, who=codex, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-codex__state-working__quiet-true.dark.png` |
+| platform=desk, who=codex, state=working, quiet=true | light | `MarkIcon/platform-desk__who-codex__state-working__quiet-true.light.png` |
+| platform=desk, who=codex, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-codex__state-working__quiet-false.dark.png` |
+| platform=desk, who=codex, state=working, quiet=false | light | `MarkIcon/platform-desk__who-codex__state-working__quiet-false.light.png` |
+| platform=desk, who=opencode, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-opencode__state-idle__quiet-true.dark.png` |
+| platform=desk, who=opencode, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-opencode__state-idle__quiet-true.light.png` |
+| platform=desk, who=opencode, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-opencode__state-idle__quiet-false.dark.png` |
+| platform=desk, who=opencode, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-opencode__state-idle__quiet-false.light.png` |
+| platform=desk, who=opencode, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-opencode__state-working__quiet-true.dark.png` |
+| platform=desk, who=opencode, state=working, quiet=true | light | `MarkIcon/platform-desk__who-opencode__state-working__quiet-true.light.png` |
+| platform=desk, who=opencode, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-opencode__state-working__quiet-false.dark.png` |
+| platform=desk, who=opencode, state=working, quiet=false | light | `MarkIcon/platform-desk__who-opencode__state-working__quiet-false.light.png` |
+| platform=desk, who=agy, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-agy__state-idle__quiet-true.dark.png` |
+| platform=desk, who=agy, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-agy__state-idle__quiet-true.light.png` |
+| platform=desk, who=agy, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-agy__state-idle__quiet-false.dark.png` |
+| platform=desk, who=agy, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-agy__state-idle__quiet-false.light.png` |
+| platform=desk, who=agy, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-agy__state-working__quiet-true.dark.png` |
+| platform=desk, who=agy, state=working, quiet=true | light | `MarkIcon/platform-desk__who-agy__state-working__quiet-true.light.png` |
+| platform=desk, who=agy, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-agy__state-working__quiet-false.dark.png` |
+| platform=desk, who=agy, state=working, quiet=false | light | `MarkIcon/platform-desk__who-agy__state-working__quiet-false.light.png` |
+| platform=desk, who=pi, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-pi__state-idle__quiet-true.dark.png` |
+| platform=desk, who=pi, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-pi__state-idle__quiet-true.light.png` |
+| platform=desk, who=pi, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-pi__state-idle__quiet-false.dark.png` |
+| platform=desk, who=pi, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-pi__state-idle__quiet-false.light.png` |
+| platform=desk, who=pi, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-pi__state-working__quiet-true.dark.png` |
+| platform=desk, who=pi, state=working, quiet=true | light | `MarkIcon/platform-desk__who-pi__state-working__quiet-true.light.png` |
+| platform=desk, who=pi, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-pi__state-working__quiet-false.dark.png` |
+| platform=desk, who=pi, state=working, quiet=false | light | `MarkIcon/platform-desk__who-pi__state-working__quiet-false.light.png` |
+| platform=desk, who=shell, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-shell__state-idle__quiet-true.dark.png` |
+| platform=desk, who=shell, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-shell__state-idle__quiet-true.light.png` |
+| platform=desk, who=shell, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-shell__state-idle__quiet-false.dark.png` |
+| platform=desk, who=shell, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-shell__state-idle__quiet-false.light.png` |
+| platform=desk, who=shell, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-shell__state-working__quiet-true.dark.png` |
+| platform=desk, who=shell, state=working, quiet=true | light | `MarkIcon/platform-desk__who-shell__state-working__quiet-true.light.png` |
+| platform=desk, who=shell, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-shell__state-working__quiet-false.dark.png` |
+| platform=desk, who=shell, state=working, quiet=false | light | `MarkIcon/platform-desk__who-shell__state-working__quiet-false.light.png` |
+| platform=desk, who=iris, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-iris__state-idle__quiet-true.dark.png` |
+| platform=desk, who=iris, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-iris__state-idle__quiet-true.light.png` |
+| platform=desk, who=iris, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-iris__state-idle__quiet-false.dark.png` |
+| platform=desk, who=iris, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-iris__state-idle__quiet-false.light.png` |
+| platform=desk, who=iris, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-iris__state-working__quiet-true.dark.png` |
+| platform=desk, who=iris, state=working, quiet=true | light | `MarkIcon/platform-desk__who-iris__state-working__quiet-true.light.png` |
+| platform=desk, who=iris, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-iris__state-working__quiet-false.dark.png` |
+| platform=desk, who=iris, state=working, quiet=false | light | `MarkIcon/platform-desk__who-iris__state-working__quiet-false.light.png` |
+| platform=desk, who=sentry, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-sentry__state-idle__quiet-true.dark.png` |
+| platform=desk, who=sentry, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-sentry__state-idle__quiet-true.light.png` |
+| platform=desk, who=sentry, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-sentry__state-idle__quiet-false.dark.png` |
+| platform=desk, who=sentry, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-sentry__state-idle__quiet-false.light.png` |
+| platform=desk, who=sentry, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-sentry__state-working__quiet-true.dark.png` |
+| platform=desk, who=sentry, state=working, quiet=true | light | `MarkIcon/platform-desk__who-sentry__state-working__quiet-true.light.png` |
+| platform=desk, who=sentry, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-sentry__state-working__quiet-false.dark.png` |
+| platform=desk, who=sentry, state=working, quiet=false | light | `MarkIcon/platform-desk__who-sentry__state-working__quiet-false.light.png` |
+| platform=desk, who=acceptance, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-acceptance__state-idle__quiet-true.dark.png` |
+| platform=desk, who=acceptance, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-acceptance__state-idle__quiet-true.light.png` |
+| platform=desk, who=acceptance, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-acceptance__state-idle__quiet-false.dark.png` |
+| platform=desk, who=acceptance, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-acceptance__state-idle__quiet-false.light.png` |
+| platform=desk, who=acceptance, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-acceptance__state-working__quiet-true.dark.png` |
+| platform=desk, who=acceptance, state=working, quiet=true | light | `MarkIcon/platform-desk__who-acceptance__state-working__quiet-true.light.png` |
+| platform=desk, who=acceptance, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-acceptance__state-working__quiet-false.dark.png` |
+| platform=desk, who=acceptance, state=working, quiet=false | light | `MarkIcon/platform-desk__who-acceptance__state-working__quiet-false.light.png` |
+| platform=desk, who=nova, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-nova__state-idle__quiet-true.dark.png` |
+| platform=desk, who=nova, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-nova__state-idle__quiet-true.light.png` |
+| platform=desk, who=nova, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-nova__state-idle__quiet-false.dark.png` |
+| platform=desk, who=nova, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-nova__state-idle__quiet-false.light.png` |
+| platform=desk, who=nova, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-nova__state-working__quiet-true.dark.png` |
+| platform=desk, who=nova, state=working, quiet=true | light | `MarkIcon/platform-desk__who-nova__state-working__quiet-true.light.png` |
+| platform=desk, who=nova, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-nova__state-working__quiet-false.dark.png` |
+| platform=desk, who=nova, state=working, quiet=false | light | `MarkIcon/platform-desk__who-nova__state-working__quiet-false.light.png` |
+| platform=desk, who=person, state=idle, quiet=true | dark | `MarkIcon/platform-desk__who-person__state-idle__quiet-true.dark.png` |
+| platform=desk, who=person, state=idle, quiet=true | light | `MarkIcon/platform-desk__who-person__state-idle__quiet-true.light.png` |
+| platform=desk, who=person, state=idle, quiet=false | dark | `MarkIcon/platform-desk__who-person__state-idle__quiet-false.dark.png` |
+| platform=desk, who=person, state=idle, quiet=false | light | `MarkIcon/platform-desk__who-person__state-idle__quiet-false.light.png` |
+| platform=desk, who=person, state=working, quiet=true | dark | `MarkIcon/platform-desk__who-person__state-working__quiet-true.dark.png` |
+| platform=desk, who=person, state=working, quiet=true | light | `MarkIcon/platform-desk__who-person__state-working__quiet-true.light.png` |
+| platform=desk, who=person, state=working, quiet=false | dark | `MarkIcon/platform-desk__who-person__state-working__quiet-false.dark.png` |
+| platform=desk, who=person, state=working, quiet=false | light | `MarkIcon/platform-desk__who-person__state-working__quiet-false.light.png` |
+| platform=ios, who=claude, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-claude__state-idle__quiet-true.dark.png` |
+| platform=ios, who=claude, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-claude__state-idle__quiet-true.light.png` |
+| platform=ios, who=claude, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-claude__state-idle__quiet-false.dark.png` |
+| platform=ios, who=claude, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-claude__state-idle__quiet-false.light.png` |
+| platform=ios, who=claude, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-claude__state-working__quiet-true.dark.png` |
+| platform=ios, who=claude, state=working, quiet=true | light | `MarkIcon/platform-ios__who-claude__state-working__quiet-true.light.png` |
+| platform=ios, who=claude, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-claude__state-working__quiet-false.dark.png` |
+| platform=ios, who=claude, state=working, quiet=false | light | `MarkIcon/platform-ios__who-claude__state-working__quiet-false.light.png` |
+| platform=ios, who=codex, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-codex__state-idle__quiet-true.dark.png` |
+| platform=ios, who=codex, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-codex__state-idle__quiet-true.light.png` |
+| platform=ios, who=codex, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-codex__state-idle__quiet-false.dark.png` |
+| platform=ios, who=codex, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-codex__state-idle__quiet-false.light.png` |
+| platform=ios, who=codex, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-codex__state-working__quiet-true.dark.png` |
+| platform=ios, who=codex, state=working, quiet=true | light | `MarkIcon/platform-ios__who-codex__state-working__quiet-true.light.png` |
+| platform=ios, who=codex, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-codex__state-working__quiet-false.dark.png` |
+| platform=ios, who=codex, state=working, quiet=false | light | `MarkIcon/platform-ios__who-codex__state-working__quiet-false.light.png` |
+| platform=ios, who=opencode, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-opencode__state-idle__quiet-true.dark.png` |
+| platform=ios, who=opencode, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-opencode__state-idle__quiet-true.light.png` |
+| platform=ios, who=opencode, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-opencode__state-idle__quiet-false.dark.png` |
+| platform=ios, who=opencode, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-opencode__state-idle__quiet-false.light.png` |
+| platform=ios, who=opencode, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-opencode__state-working__quiet-true.dark.png` |
+| platform=ios, who=opencode, state=working, quiet=true | light | `MarkIcon/platform-ios__who-opencode__state-working__quiet-true.light.png` |
+| platform=ios, who=opencode, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-opencode__state-working__quiet-false.dark.png` |
+| platform=ios, who=opencode, state=working, quiet=false | light | `MarkIcon/platform-ios__who-opencode__state-working__quiet-false.light.png` |
+| platform=ios, who=agy, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-agy__state-idle__quiet-true.dark.png` |
+| platform=ios, who=agy, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-agy__state-idle__quiet-true.light.png` |
+| platform=ios, who=agy, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-agy__state-idle__quiet-false.dark.png` |
+| platform=ios, who=agy, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-agy__state-idle__quiet-false.light.png` |
+| platform=ios, who=agy, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-agy__state-working__quiet-true.dark.png` |
+| platform=ios, who=agy, state=working, quiet=true | light | `MarkIcon/platform-ios__who-agy__state-working__quiet-true.light.png` |
+| platform=ios, who=agy, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-agy__state-working__quiet-false.dark.png` |
+| platform=ios, who=agy, state=working, quiet=false | light | `MarkIcon/platform-ios__who-agy__state-working__quiet-false.light.png` |
+| platform=ios, who=pi, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-pi__state-idle__quiet-true.dark.png` |
+| platform=ios, who=pi, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-pi__state-idle__quiet-true.light.png` |
+| platform=ios, who=pi, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-pi__state-idle__quiet-false.dark.png` |
+| platform=ios, who=pi, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-pi__state-idle__quiet-false.light.png` |
+| platform=ios, who=pi, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-pi__state-working__quiet-true.dark.png` |
+| platform=ios, who=pi, state=working, quiet=true | light | `MarkIcon/platform-ios__who-pi__state-working__quiet-true.light.png` |
+| platform=ios, who=pi, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-pi__state-working__quiet-false.dark.png` |
+| platform=ios, who=pi, state=working, quiet=false | light | `MarkIcon/platform-ios__who-pi__state-working__quiet-false.light.png` |
+| platform=ios, who=shell, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-shell__state-idle__quiet-true.dark.png` |
+| platform=ios, who=shell, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-shell__state-idle__quiet-true.light.png` |
+| platform=ios, who=shell, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-shell__state-idle__quiet-false.dark.png` |
+| platform=ios, who=shell, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-shell__state-idle__quiet-false.light.png` |
+| platform=ios, who=shell, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-shell__state-working__quiet-true.dark.png` |
+| platform=ios, who=shell, state=working, quiet=true | light | `MarkIcon/platform-ios__who-shell__state-working__quiet-true.light.png` |
+| platform=ios, who=shell, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-shell__state-working__quiet-false.dark.png` |
+| platform=ios, who=shell, state=working, quiet=false | light | `MarkIcon/platform-ios__who-shell__state-working__quiet-false.light.png` |
+| platform=ios, who=iris, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-iris__state-idle__quiet-true.dark.png` |
+| platform=ios, who=iris, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-iris__state-idle__quiet-true.light.png` |
+| platform=ios, who=iris, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-iris__state-idle__quiet-false.dark.png` |
+| platform=ios, who=iris, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-iris__state-idle__quiet-false.light.png` |
+| platform=ios, who=iris, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-iris__state-working__quiet-true.dark.png` |
+| platform=ios, who=iris, state=working, quiet=true | light | `MarkIcon/platform-ios__who-iris__state-working__quiet-true.light.png` |
+| platform=ios, who=iris, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-iris__state-working__quiet-false.dark.png` |
+| platform=ios, who=iris, state=working, quiet=false | light | `MarkIcon/platform-ios__who-iris__state-working__quiet-false.light.png` |
+| platform=ios, who=sentry, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-sentry__state-idle__quiet-true.dark.png` |
+| platform=ios, who=sentry, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-sentry__state-idle__quiet-true.light.png` |
+| platform=ios, who=sentry, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-sentry__state-idle__quiet-false.dark.png` |
+| platform=ios, who=sentry, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-sentry__state-idle__quiet-false.light.png` |
+| platform=ios, who=sentry, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-sentry__state-working__quiet-true.dark.png` |
+| platform=ios, who=sentry, state=working, quiet=true | light | `MarkIcon/platform-ios__who-sentry__state-working__quiet-true.light.png` |
+| platform=ios, who=sentry, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-sentry__state-working__quiet-false.dark.png` |
+| platform=ios, who=sentry, state=working, quiet=false | light | `MarkIcon/platform-ios__who-sentry__state-working__quiet-false.light.png` |
+| platform=ios, who=acceptance, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-acceptance__state-idle__quiet-true.dark.png` |
+| platform=ios, who=acceptance, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-acceptance__state-idle__quiet-true.light.png` |
+| platform=ios, who=acceptance, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-acceptance__state-idle__quiet-false.dark.png` |
+| platform=ios, who=acceptance, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-acceptance__state-idle__quiet-false.light.png` |
+| platform=ios, who=acceptance, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-acceptance__state-working__quiet-true.dark.png` |
+| platform=ios, who=acceptance, state=working, quiet=true | light | `MarkIcon/platform-ios__who-acceptance__state-working__quiet-true.light.png` |
+| platform=ios, who=acceptance, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-acceptance__state-working__quiet-false.dark.png` |
+| platform=ios, who=acceptance, state=working, quiet=false | light | `MarkIcon/platform-ios__who-acceptance__state-working__quiet-false.light.png` |
+| platform=ios, who=nova, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-nova__state-idle__quiet-true.dark.png` |
+| platform=ios, who=nova, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-nova__state-idle__quiet-true.light.png` |
+| platform=ios, who=nova, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-nova__state-idle__quiet-false.dark.png` |
+| platform=ios, who=nova, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-nova__state-idle__quiet-false.light.png` |
+| platform=ios, who=nova, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-nova__state-working__quiet-true.dark.png` |
+| platform=ios, who=nova, state=working, quiet=true | light | `MarkIcon/platform-ios__who-nova__state-working__quiet-true.light.png` |
+| platform=ios, who=nova, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-nova__state-working__quiet-false.dark.png` |
+| platform=ios, who=nova, state=working, quiet=false | light | `MarkIcon/platform-ios__who-nova__state-working__quiet-false.light.png` |
+| platform=ios, who=person, state=idle, quiet=true | dark | `MarkIcon/platform-ios__who-person__state-idle__quiet-true.dark.png` |
+| platform=ios, who=person, state=idle, quiet=true | light | `MarkIcon/platform-ios__who-person__state-idle__quiet-true.light.png` |
+| platform=ios, who=person, state=idle, quiet=false | dark | `MarkIcon/platform-ios__who-person__state-idle__quiet-false.dark.png` |
+| platform=ios, who=person, state=idle, quiet=false | light | `MarkIcon/platform-ios__who-person__state-idle__quiet-false.light.png` |
+| platform=ios, who=person, state=working, quiet=true | dark | `MarkIcon/platform-ios__who-person__state-working__quiet-true.dark.png` |
+| platform=ios, who=person, state=working, quiet=true | light | `MarkIcon/platform-ios__who-person__state-working__quiet-true.light.png` |
+| platform=ios, who=person, state=working, quiet=false | dark | `MarkIcon/platform-ios__who-person__state-working__quiet-false.dark.png` |
+| platform=ios, who=person, state=working, quiet=false | light | `MarkIcon/platform-ios__who-person__state-working__quiet-false.light.png` |
+| platform=android, who=claude, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-claude__state-idle__quiet-true.dark.png` |
+| platform=android, who=claude, state=idle, quiet=true | light | `MarkIcon/platform-android__who-claude__state-idle__quiet-true.light.png` |
+| platform=android, who=claude, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-claude__state-idle__quiet-false.dark.png` |
+| platform=android, who=claude, state=idle, quiet=false | light | `MarkIcon/platform-android__who-claude__state-idle__quiet-false.light.png` |
+| platform=android, who=claude, state=working, quiet=true | dark | `MarkIcon/platform-android__who-claude__state-working__quiet-true.dark.png` |
+| platform=android, who=claude, state=working, quiet=true | light | `MarkIcon/platform-android__who-claude__state-working__quiet-true.light.png` |
+| platform=android, who=claude, state=working, quiet=false | dark | `MarkIcon/platform-android__who-claude__state-working__quiet-false.dark.png` |
+| platform=android, who=claude, state=working, quiet=false | light | `MarkIcon/platform-android__who-claude__state-working__quiet-false.light.png` |
+| platform=android, who=codex, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-codex__state-idle__quiet-true.dark.png` |
+| platform=android, who=codex, state=idle, quiet=true | light | `MarkIcon/platform-android__who-codex__state-idle__quiet-true.light.png` |
+| platform=android, who=codex, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-codex__state-idle__quiet-false.dark.png` |
+| platform=android, who=codex, state=idle, quiet=false | light | `MarkIcon/platform-android__who-codex__state-idle__quiet-false.light.png` |
+| platform=android, who=codex, state=working, quiet=true | dark | `MarkIcon/platform-android__who-codex__state-working__quiet-true.dark.png` |
+| platform=android, who=codex, state=working, quiet=true | light | `MarkIcon/platform-android__who-codex__state-working__quiet-true.light.png` |
+| platform=android, who=codex, state=working, quiet=false | dark | `MarkIcon/platform-android__who-codex__state-working__quiet-false.dark.png` |
+| platform=android, who=codex, state=working, quiet=false | light | `MarkIcon/platform-android__who-codex__state-working__quiet-false.light.png` |
+| platform=android, who=opencode, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-opencode__state-idle__quiet-true.dark.png` |
+| platform=android, who=opencode, state=idle, quiet=true | light | `MarkIcon/platform-android__who-opencode__state-idle__quiet-true.light.png` |
+| platform=android, who=opencode, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-opencode__state-idle__quiet-false.dark.png` |
+| platform=android, who=opencode, state=idle, quiet=false | light | `MarkIcon/platform-android__who-opencode__state-idle__quiet-false.light.png` |
+| platform=android, who=opencode, state=working, quiet=true | dark | `MarkIcon/platform-android__who-opencode__state-working__quiet-true.dark.png` |
+| platform=android, who=opencode, state=working, quiet=true | light | `MarkIcon/platform-android__who-opencode__state-working__quiet-true.light.png` |
+| platform=android, who=opencode, state=working, quiet=false | dark | `MarkIcon/platform-android__who-opencode__state-working__quiet-false.dark.png` |
+| platform=android, who=opencode, state=working, quiet=false | light | `MarkIcon/platform-android__who-opencode__state-working__quiet-false.light.png` |
+| platform=android, who=agy, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-agy__state-idle__quiet-true.dark.png` |
+| platform=android, who=agy, state=idle, quiet=true | light | `MarkIcon/platform-android__who-agy__state-idle__quiet-true.light.png` |
+| platform=android, who=agy, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-agy__state-idle__quiet-false.dark.png` |
+| platform=android, who=agy, state=idle, quiet=false | light | `MarkIcon/platform-android__who-agy__state-idle__quiet-false.light.png` |
+| platform=android, who=agy, state=working, quiet=true | dark | `MarkIcon/platform-android__who-agy__state-working__quiet-true.dark.png` |
+| platform=android, who=agy, state=working, quiet=true | light | `MarkIcon/platform-android__who-agy__state-working__quiet-true.light.png` |
+| platform=android, who=agy, state=working, quiet=false | dark | `MarkIcon/platform-android__who-agy__state-working__quiet-false.dark.png` |
+| platform=android, who=agy, state=working, quiet=false | light | `MarkIcon/platform-android__who-agy__state-working__quiet-false.light.png` |
+| platform=android, who=pi, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-pi__state-idle__quiet-true.dark.png` |
+| platform=android, who=pi, state=idle, quiet=true | light | `MarkIcon/platform-android__who-pi__state-idle__quiet-true.light.png` |
+| platform=android, who=pi, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-pi__state-idle__quiet-false.dark.png` |
+| platform=android, who=pi, state=idle, quiet=false | light | `MarkIcon/platform-android__who-pi__state-idle__quiet-false.light.png` |
+| platform=android, who=pi, state=working, quiet=true | dark | `MarkIcon/platform-android__who-pi__state-working__quiet-true.dark.png` |
+| platform=android, who=pi, state=working, quiet=true | light | `MarkIcon/platform-android__who-pi__state-working__quiet-true.light.png` |
+| platform=android, who=pi, state=working, quiet=false | dark | `MarkIcon/platform-android__who-pi__state-working__quiet-false.dark.png` |
+| platform=android, who=pi, state=working, quiet=false | light | `MarkIcon/platform-android__who-pi__state-working__quiet-false.light.png` |
+| platform=android, who=shell, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-shell__state-idle__quiet-true.dark.png` |
+| platform=android, who=shell, state=idle, quiet=true | light | `MarkIcon/platform-android__who-shell__state-idle__quiet-true.light.png` |
+| platform=android, who=shell, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-shell__state-idle__quiet-false.dark.png` |
+| platform=android, who=shell, state=idle, quiet=false | light | `MarkIcon/platform-android__who-shell__state-idle__quiet-false.light.png` |
+| platform=android, who=shell, state=working, quiet=true | dark | `MarkIcon/platform-android__who-shell__state-working__quiet-true.dark.png` |
+| platform=android, who=shell, state=working, quiet=true | light | `MarkIcon/platform-android__who-shell__state-working__quiet-true.light.png` |
+| platform=android, who=shell, state=working, quiet=false | dark | `MarkIcon/platform-android__who-shell__state-working__quiet-false.dark.png` |
+| platform=android, who=shell, state=working, quiet=false | light | `MarkIcon/platform-android__who-shell__state-working__quiet-false.light.png` |
+| platform=android, who=iris, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-iris__state-idle__quiet-true.dark.png` |
+| platform=android, who=iris, state=idle, quiet=true | light | `MarkIcon/platform-android__who-iris__state-idle__quiet-true.light.png` |
+| platform=android, who=iris, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-iris__state-idle__quiet-false.dark.png` |
+| platform=android, who=iris, state=idle, quiet=false | light | `MarkIcon/platform-android__who-iris__state-idle__quiet-false.light.png` |
+| platform=android, who=iris, state=working, quiet=true | dark | `MarkIcon/platform-android__who-iris__state-working__quiet-true.dark.png` |
+| platform=android, who=iris, state=working, quiet=true | light | `MarkIcon/platform-android__who-iris__state-working__quiet-true.light.png` |
+| platform=android, who=iris, state=working, quiet=false | dark | `MarkIcon/platform-android__who-iris__state-working__quiet-false.dark.png` |
+| platform=android, who=iris, state=working, quiet=false | light | `MarkIcon/platform-android__who-iris__state-working__quiet-false.light.png` |
+| platform=android, who=sentry, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-sentry__state-idle__quiet-true.dark.png` |
+| platform=android, who=sentry, state=idle, quiet=true | light | `MarkIcon/platform-android__who-sentry__state-idle__quiet-true.light.png` |
+| platform=android, who=sentry, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-sentry__state-idle__quiet-false.dark.png` |
+| platform=android, who=sentry, state=idle, quiet=false | light | `MarkIcon/platform-android__who-sentry__state-idle__quiet-false.light.png` |
+| platform=android, who=sentry, state=working, quiet=true | dark | `MarkIcon/platform-android__who-sentry__state-working__quiet-true.dark.png` |
+| platform=android, who=sentry, state=working, quiet=true | light | `MarkIcon/platform-android__who-sentry__state-working__quiet-true.light.png` |
+| platform=android, who=sentry, state=working, quiet=false | dark | `MarkIcon/platform-android__who-sentry__state-working__quiet-false.dark.png` |
+| platform=android, who=sentry, state=working, quiet=false | light | `MarkIcon/platform-android__who-sentry__state-working__quiet-false.light.png` |
+| platform=android, who=acceptance, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-acceptance__state-idle__quiet-true.dark.png` |
+| platform=android, who=acceptance, state=idle, quiet=true | light | `MarkIcon/platform-android__who-acceptance__state-idle__quiet-true.light.png` |
+| platform=android, who=acceptance, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-acceptance__state-idle__quiet-false.dark.png` |
+| platform=android, who=acceptance, state=idle, quiet=false | light | `MarkIcon/platform-android__who-acceptance__state-idle__quiet-false.light.png` |
+| platform=android, who=acceptance, state=working, quiet=true | dark | `MarkIcon/platform-android__who-acceptance__state-working__quiet-true.dark.png` |
+| platform=android, who=acceptance, state=working, quiet=true | light | `MarkIcon/platform-android__who-acceptance__state-working__quiet-true.light.png` |
+| platform=android, who=acceptance, state=working, quiet=false | dark | `MarkIcon/platform-android__who-acceptance__state-working__quiet-false.dark.png` |
+| platform=android, who=acceptance, state=working, quiet=false | light | `MarkIcon/platform-android__who-acceptance__state-working__quiet-false.light.png` |
+| platform=android, who=nova, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-nova__state-idle__quiet-true.dark.png` |
+| platform=android, who=nova, state=idle, quiet=true | light | `MarkIcon/platform-android__who-nova__state-idle__quiet-true.light.png` |
+| platform=android, who=nova, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-nova__state-idle__quiet-false.dark.png` |
+| platform=android, who=nova, state=idle, quiet=false | light | `MarkIcon/platform-android__who-nova__state-idle__quiet-false.light.png` |
+| platform=android, who=nova, state=working, quiet=true | dark | `MarkIcon/platform-android__who-nova__state-working__quiet-true.dark.png` |
+| platform=android, who=nova, state=working, quiet=true | light | `MarkIcon/platform-android__who-nova__state-working__quiet-true.light.png` |
+| platform=android, who=nova, state=working, quiet=false | dark | `MarkIcon/platform-android__who-nova__state-working__quiet-false.dark.png` |
+| platform=android, who=nova, state=working, quiet=false | light | `MarkIcon/platform-android__who-nova__state-working__quiet-false.light.png` |
+| platform=android, who=person, state=idle, quiet=true | dark | `MarkIcon/platform-android__who-person__state-idle__quiet-true.dark.png` |
+| platform=android, who=person, state=idle, quiet=true | light | `MarkIcon/platform-android__who-person__state-idle__quiet-true.light.png` |
+| platform=android, who=person, state=idle, quiet=false | dark | `MarkIcon/platform-android__who-person__state-idle__quiet-false.dark.png` |
+| platform=android, who=person, state=idle, quiet=false | light | `MarkIcon/platform-android__who-person__state-idle__quiet-false.light.png` |
+| platform=android, who=person, state=working, quiet=true | dark | `MarkIcon/platform-android__who-person__state-working__quiet-true.dark.png` |
+| platform=android, who=person, state=working, quiet=true | light | `MarkIcon/platform-android__who-person__state-working__quiet-true.light.png` |
+| platform=android, who=person, state=working, quiet=false | dark | `MarkIcon/platform-android__who-person__state-working__quiet-false.dark.png` |
+| platform=android, who=person, state=working, quiet=false | light | `MarkIcon/platform-android__who-person__state-working__quiet-false.light.png` |
 
 ## Shared components
 
@@ -199,6 +332,7 @@ The template has no copy.
 ### Script (default data and state-switched copy)
 
 - “M”
+- “0Z”
 - “Claude Code”
 - “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
 - “Codex”

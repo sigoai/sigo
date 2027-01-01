@@ -25,6 +25,8 @@ use self::schema::{MOVES_TASKS, PRE_RUST_BOTS_MIGRATION_NAMES, PRE_RUST_BOTS_REP
 use crate::presets::{AutonomyLevel, DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
 /// Counts what waits for the owner and what is being worked on, inside an existing transaction.
+/// `in_progress_count` holds the agents and Bots at work for a Bot; reading adds the turns it runs itself, so an
+/// answer counts as working too (Design Decision 0265).
 pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE bot_bots SET
@@ -261,7 +263,8 @@ impl BotStore {
                     "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                         responsibility, runtime, agent_driver, status,
                         created_at, updated_at, b.last_activity_at, last_message_preview,
-                        last_message_seq, read_seq, needs_you_count, in_progress_count,
+                        last_message_seq, read_seq, needs_you_count,
+                        in_progress_count + (SELECT COUNT(*) FROM bot_turns t WHERE t.bot_id = b.id AND t.status IN ('running', 'compacting')),
                         paused_at, soul_updated_at, soul_updated_by,
                         memory_updated_at, memory_updated_by, memory_note_count,
                         autonomy_level, guardrails_json, c.id,
@@ -727,7 +730,8 @@ pub(crate) fn query_bot_by_id(
         "SELECT b.id, environment_id, name, preset, avatar_seed, avatar_tone,
                 responsibility, runtime, agent_driver, status,
                 created_at, updated_at, b.last_activity_at, last_message_preview,
-                last_message_seq, read_seq, needs_you_count, in_progress_count,
+                last_message_seq, read_seq, needs_you_count,
+                in_progress_count + (SELECT COUNT(*) FROM bot_turns t WHERE t.bot_id = b.id AND t.status IN ('running', 'compacting')),
                 paused_at, soul_updated_at, soul_updated_by,
                 memory_updated_at, memory_updated_by, memory_note_count,
                 autonomy_level, guardrails_json, c.id,

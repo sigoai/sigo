@@ -31,12 +31,12 @@ function bot(
     avatarTone,
     unread: false,
     needsYouCount: 0,
+    inProgressCount: 0,
     paused: false,
     offlineQueueCount: 0,
     offlineComputerName: null,
     quotaExhausted: false,
     lastMessagePreview: "",
-    lastActivityLabel: "",
     route: `/?bot=${botId}&env=${environmentId}`,
   };
 }

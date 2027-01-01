@@ -1,7 +1,7 @@
 import { expect, open, test } from "nsh/test";
 
 import { brailleOpacity } from "./dot-motion.ts";
-import { spaceMarkDots, tabLightDots, tailColumns } from "./dot-shapes.ts";
+import { botMarkDots, spaceMarkDots, tabLightDots, tailColumns } from "./dot-shapes.ts";
 import { foldTailLabel } from "./FoldTail.tsx";
 import { agentMarkState } from "./StateMark.tsx";
 
@@ -36,6 +36,20 @@ test("the state of the core picks the mark", () => {
   expect(agentMarkState("")).toBe(null);
   expect(foldTailLabel(0, 0)).toBe("");
   expect(foldTailLabel(1, 3)).toBe("1 needs you, 3 working");
+});
+
+test("every Bot has faint and strong dots, and its wave ends where it starts", () => {
+  for (let seed = 1; seed <= 30; seed += 1) {
+    const sizes = botMarkDots(seed).map((dot) => dot.r);
+    expect(Math.min(...sizes).toFixed(2)).toBe("0.43");
+    expect(Math.max(...sizes) > 1.3).toBe(true);
+  }
+  const at = (turn: number) =>
+    botMarkDots(1, turn)
+      .map((dot) => dot.r.toFixed(3))
+      .join(" ");
+  expect(at(1)).toBe(at(0));
+  expect(at(0.5) === at(0)).toBe(false);
 });
 
 test("dots grow towards the corner, the thick end and the tab", () => {

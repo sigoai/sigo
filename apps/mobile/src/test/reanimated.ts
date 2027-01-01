@@ -35,6 +35,7 @@ export function createReanimatedMock(options: { sharedValue?: "writable" | "froz
     cubicBezier: () => "cubicBezier",
     Easing: { bezier: () => "bezier" },
     ReduceMotion: { System: "system" },
+    steps: (count: number) => `steps(${count})`,
     useAnimatedStyle: evaluate,
     // Read-through: each read recomputes from the shared values it derives from.
     useDerivedValue: <T>(derive: () => T) => ({

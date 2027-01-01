@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:551eb5967f1d7ae9`
+- Source hash: `sha256:c0a2724766257380`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal / remembered / newBot / newBotMade / newBotOpened / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / drop / unread / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete / projectAsked | "guardrail" |
+| `state` | enum | first / guardrail / longText / outsideText / review / reviewNote / reviewOffline / superseded / leftover / waits / question / agentAsks / agentGuardrail / agentTerminal / failure / reconnect / connect / turnOn / working / tasksMixed / tasksAway / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / mention / modelError / interrupted / paused / offline / outOfTime / noModel / notInstalled / signIn / limitReached / keyRejected / loading / loadingLong / notLoaded / updateNeeded / deleted / viaTelegram / proposal / remembered / madeRoutine / newBot / newBotMade / newBotOpened / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / drop / unread / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete / projectAsked | "guardrail" |
 | `panel` | enum | closed / tasks / task / about / settings / connectors / outside / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsidePictures / routine / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / conversationsRename / tasksProjects | "closed" |
 | `width` | enum | wide / narrow | "wide" |
 | `home` | data | — | — |
@@ -107,8 +107,10 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, panel=tasks, state=guardrail, width=narrow | web | partial | 0 |
 | platform=desktop, panel=about, state=guardrail / remembered, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=remembered, width=wide, fresh=none | desktop | partial | 0 |
+| platform=desktop, panel=closed, state=madeRoutine, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=web, panel=about, state=guardrail / remembered, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=remembered, width=wide, fresh=none | web | partial | 0 |
+| platform=web, panel=closed, state=madeRoutine, width=wide, fresh=none | web | not-started | 0 |
 | platform=desktop, panel=closed / tasksProjects, state=projectAsked, width=wide, fresh=none | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export/DeskBotChat/`, 2×, not committed):
@@ -545,12 +547,16 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 | platform=desktop, state=remembered, panel=about, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-remembered__panel-about__width-wide__fresh-none.light.png` |
 | platform=desktop, state=remembered, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-remembered__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=remembered, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-remembered__panel-closed__width-wide__fresh-none.light.png` |
+| platform=desktop, state=madeRoutine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-madeRoutine__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=desktop, state=madeRoutine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-madeRoutine__panel-closed__width-wide__fresh-none.light.png` |
 | platform=web, state=guardrail, panel=about, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-guardrail__panel-about__width-wide__fresh-none.dark.png` |
 | platform=web, state=guardrail, panel=about, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-guardrail__panel-about__width-wide__fresh-none.light.png` |
 | platform=web, state=remembered, panel=about, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-remembered__panel-about__width-wide__fresh-none.dark.png` |
 | platform=web, state=remembered, panel=about, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-remembered__panel-about__width-wide__fresh-none.light.png` |
 | platform=web, state=remembered, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-remembered__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=web, state=remembered, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-remembered__panel-closed__width-wide__fresh-none.light.png` |
+| platform=web, state=madeRoutine, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-web__state-madeRoutine__panel-closed__width-wide__fresh-none.dark.png` |
+| platform=web, state=madeRoutine, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-web__state-madeRoutine__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=projectAsked, panel=closed, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-projectAsked__panel-closed__width-wide__fresh-none.dark.png` |
 | platform=desktop, state=projectAsked, panel=closed, width=wide, fresh=none | light | `DeskBotChat/platform-desktop__state-projectAsked__panel-closed__width-wide__fresh-none.light.png` |
 | platform=desktop, state=projectAsked, panel=tasksProjects, width=wide, fresh=none | dark | `DeskBotChat/platform-desktop__state-projectAsked__panel-tasksProjects__width-wide__fresh-none.dark.png` |
@@ -559,9 +565,9 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 ## Shared components
 
 - **DeskShell** (width={{width}}, theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected={{bot.name}}, offline-machine={{offlineMachine}}, bot-add={{botAdd}}, inbox={{inbox}})
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=18, quiet={{bot.quiet}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, state={{mood}}, size=18, quiet={{bot.quiet}})
 - **StateMark** (theme={{theme}}, state=done)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, size=18, quiet={{bot.quiet}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{bot.who}}, state={{mood}}, size=18, quiet={{bot.quiet}})
 - **StateMark** (theme={{theme}}, state=done)
 - **BotBlocks** (theme={{theme}}, platform=desk, bare={{ true }}, block={{talk.begins}})
 - **BotAttachments** (theme={{theme}}, platform=desk, bare={{ true }}, state={{talk.att}}, computer={{attComputer}})
@@ -882,6 +888,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Use pnpm in acme-app, never npm.”
 - “Got it. I’ll tell every agent that works there.”
 - “Use pnpm, never npm”
+- “Check Sentry every weekday at 9 and fix what is new.”
+- “I’ll do that. The first time is tomorrow, and I only write when there is something new.”
 - “via Telegram”
 - “I started an agent on it in its own Worktree. I will write to you there and here when it is done.”
 - “Nova can do that. It reads GitHub and changes nothing.”
@@ -954,17 +962,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4”
 - “Delete…”
 - “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
+- “Make the checkout page open faster”
+- “Fix Safari pay click”
+- “Fix error 7C04”
+- “Check Sentry for new errors”
 - “Nothing happens when I press”
 - “Here is what Safari recorded”
 - “The console says this too”
 - “Mac mini”
 - “Add an index to the orders table”
-- “Fix Safari pay click”
 - “Save a line in MEMORY.md?”
 - “Fix only Safari, or both?”
 - “Make the payout export faster”
 - “Update Vite to 7.2”
-- “Check Sentry for new errors”
 - “New conversation”
 - “Back to the conversation with”
 - “Archived. Your next message brings it back.”

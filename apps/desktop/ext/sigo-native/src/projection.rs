@@ -459,12 +459,12 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             avatar_tone: b.avatar_tone,
             unread: b.unread,
             needs_you_count: b.needs_you_count,
+            in_progress_count: b.in_progress_count,
             paused: b.paused,
             offline_queue_count: b.offline_queue_count,
             offline_computer_name: b.offline_computer_name,
             quota_exhausted: b.quota_exhausted,
             last_message_preview: b.last_message_preview,
-            last_activity_label: b.last_activity_label,
             route: b.route,
         };
         Self {

@@ -708,12 +708,13 @@ pub struct SidebarBotItemSlice {
     pub avatar_tone: u32,
     pub unread: bool,
     pub needs_you_count: u32,
+    /// What the Bot answers or has given out now (Design Decision 0265).
+    pub in_progress_count: u32,
     pub paused: bool,
     pub offline_queue_count: u32,
     pub offline_computer_name: Option<String>,
     pub quota_exhausted: bool,
     pub last_message_preview: String,
-    pub last_activity_label: String,
     pub route: String,
 }
 

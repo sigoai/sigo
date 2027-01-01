@@ -104,12 +104,12 @@ pub(super) fn project_sidebar_bots(
                     avatar_tone: bot.avatar.tone.clamp(1, 5),
                     unread: bot.unread || bot.needs_you_count > 0,
                     needs_you_count: bot.needs_you_count,
+                    in_progress_count: bot.in_progress_count,
                     paused: is_manually_paused || is_quota_exhausted,
                     offline_queue_count,
                     offline_computer_name,
                     quota_exhausted: is_quota_exhausted,
                     last_message_preview: bot.last_message_preview.clone(),
-                    last_activity_label: String::new(),
                     route,
                 };
 
@@ -334,6 +334,7 @@ mod bots_projection_tests {
             Some("MacBook Pro")
         );
         assert_eq!(bots.active_bots[0].offline_queue_count, 2);
+        assert_eq!(bots.active_bots[0].in_progress_count, 2);
         // Cloud bot is unaffected by local computer offline.
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);

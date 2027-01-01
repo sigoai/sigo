@@ -1,5 +1,5 @@
 // What a row of the Bots list says (IOSBotsList board, decision 0234), and how many Bots wait for their owner.
-import type { BotSummary } from "@sigo/bots/contract";
+import { isBotWorking, type BotSummary } from "@sigo/bots/contract";
 
 import { compactElapsed } from "../account/pane-geometry.ts";
 
@@ -38,7 +38,7 @@ function botRow(entry: AccountBotEntry, now: number): BotRow {
   const needs = !away && !spent && bot.needsYouCount > 0;
   const paused = bot.status === "paused" && !needs;
   const off = away || spent || paused;
-  const runs = !off && !needs && bot.inProgressCount > 0;
+  const runs = isBotWorking(bot, { online: entry.online, quotaExhausted: spent });
   const said = bot.lastMessagePreview.trim();
   let line = said || bot.responsibility.trim() || "Nothing to do";
   if (spent) line = "Paused until tomorrow";

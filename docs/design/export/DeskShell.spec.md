@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:55dce1ec124ab1c7`
+- Source hash: `sha256:5683dc48fb54d37f`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -223,6 +223,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 ## Shared components
 
 - **Scrollbar** (theme={{theme}}, height={{region.thumb}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot}}, state={{r.mood}}, quiet={{r.away}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.lent}}, size=14)
 - **StateMark** (theme={{theme}}, state={{r.state}})
 - **TabLight** (theme={{theme}}, count={{t.lightDots}})
@@ -233,7 +234,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--accent`, `--elevation-composer-focus`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-teal`, `--label-violet`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -285,8 +286,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - p “{{g.says}}”
             - each `{{g.rows}}` as `r`
               - a aria-label=“{{r.name}}” aria-current=“{{r.current}}” aria-expanded=“{{r.expanded}}” title=“{{r.tip}}”
-                - if `{{r.dots}}`
-                  - svg
+                - if `{{r.bot}}`
+                  - component **MarkIcon**
                 - if `{{r.img}}`
                   - img
                 - if `{{r.icon}}`

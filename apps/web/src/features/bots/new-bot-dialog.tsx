@@ -142,7 +142,7 @@ export function NewBotDialogView(props: NewBotDialogViewProps) {
               onClick={draft.onSwapAvatar}
               className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
             >
-              <BotAvatarView seed={draft.avatar.seed} tone={draft.avatar.tone} size="xs" />
+              <BotAvatarView seed={draft.avatar.seed} tone={draft.avatar.tone} />
             </button>
             <input
               id={nameId}

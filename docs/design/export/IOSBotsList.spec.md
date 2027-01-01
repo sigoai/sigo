@@ -3,7 +3,7 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:a87832a871b39372`
+- Source hash: `sha256:317f79719d9763a7`
 - Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | populated / empty / localOffline / quotaExhausted / noConnection / loading / long / deleting / deleted | "populated" |
+| `state` | enum | populated / working / empty / localOffline / quotaExhausted / noConnection / loading / long / deleting / deleted | "populated" |
 | `w` | data | — | — |
 | `h` | data | — | — |
 | `top` | data | — | — |
@@ -30,8 +30,10 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | partial | 3 |
+| platform=ios, state=working | ios | partial | 0 |
 | platform=android, state=populated / empty | android | partial | 2 |
 | platform=android, state=localOffline / quotaExhausted / noConnection / loading / long | android | partial | 2 |
+| platform=android, state=working | android | partial | 0 |
 | platform=ios, state=deleting / deleted | ios | implemented | 0 |
 | platform=android, state=deleting / deleted | android | implemented | 0 |
 
@@ -53,6 +55,8 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 | platform=ios, state=loading | light | `IOSBotsList/platform-ios__state-loading.light.png` |
 | platform=ios, state=long | dark | `IOSBotsList/platform-ios__state-long.dark.png` |
 | platform=ios, state=long | light | `IOSBotsList/platform-ios__state-long.light.png` |
+| platform=ios, state=working | dark | `IOSBotsList/platform-ios__state-working.dark.png` |
+| platform=ios, state=working | light | `IOSBotsList/platform-ios__state-working.light.png` |
 | platform=android, state=populated | dark | `IOSBotsList/platform-android__state-populated.dark.png` |
 | platform=android, state=populated | light | `IOSBotsList/platform-android__state-populated.light.png` |
 | platform=android, state=empty | dark | `IOSBotsList/platform-android__state-empty.dark.png` |
@@ -67,6 +71,8 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 | platform=android, state=loading | light | `IOSBotsList/platform-android__state-loading.light.png` |
 | platform=android, state=long | dark | `IOSBotsList/platform-android__state-long.dark.png` |
 | platform=android, state=long | light | `IOSBotsList/platform-android__state-long.light.png` |
+| platform=android, state=working | dark | `IOSBotsList/platform-android__state-working.dark.png` |
+| platform=android, state=working | light | `IOSBotsList/platform-android__state-working.light.png` |
 | platform=ios, state=deleting | dark | `IOSBotsList/platform-ios__state-deleting.dark.png` |
 | platform=ios, state=deleting | light | `IOSBotsList/platform-ios__state-deleting.light.png` |
 | platform=ios, state=deleted | dark | `IOSBotsList/platform-ios__state-deleted.dark.png` |
@@ -78,7 +84,7 @@ State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, quiet={{r.off}}, size=44)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, state={{r.mood}}, quiet={{r.off}}, size=44)
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state=working)
 - **EmptyArt** (theme={{theme}}, shape=mark)
 - **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, terminals={{terminals}}, bots={{waiting}})
@@ -159,6 +165,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “needs you”
 - “Iris”
 - “Paused until tomorrow”
+- “Adding the index to the orders table”
 - “Add an index to the orders table?”
 - “Sentry on-call”
 - “Mac mini is offline · 2 errors wait”

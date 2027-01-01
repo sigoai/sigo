@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:1034fda70516aaed`
+- Source hash: `sha256:b33dd1feac9e6487`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | seen / guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / about / skills / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelSaving / modelLoading / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / remembered / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | "guardrail" |
+| `state` | enum | seen / guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / about / skills / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelSaving / modelLoading / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / remembered / madeRoutine / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete | "guardrail" |
 | `bot` | data | — | — |
 | `w` | data | — | — |
 | `h` | data | — | — |
@@ -84,7 +84,9 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / limits / rules | ios | partial | 0 |
 | platform=android, state=longText / outsideText / agentAsks / agentGuardrail / agentTerminal / paused / asleep / outOfTime / tasksEmpty / settings / settingsFix / limits / rules | android | partial | 0 |
 | platform=ios, state=about / skills / remembered | ios | partial | 0 |
+| platform=ios, state=madeRoutine | ios | not-started | 0 |
 | platform=android, state=about / skills / remembered | android | partial | 0 |
+| platform=android, state=madeRoutine | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
@@ -616,12 +618,16 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=skills | light | `IOSBotChat/platform-ios__state-skills.light.png` |
 | platform=ios, state=remembered | dark | `IOSBotChat/platform-ios__state-remembered.dark.png` |
 | platform=ios, state=remembered | light | `IOSBotChat/platform-ios__state-remembered.light.png` |
+| platform=ios, state=madeRoutine | dark | `IOSBotChat/platform-ios__state-madeRoutine.dark.png` |
+| platform=ios, state=madeRoutine | light | `IOSBotChat/platform-ios__state-madeRoutine.light.png` |
 | platform=android, state=about | dark | `IOSBotChat/platform-android__state-about.dark.png` |
 | platform=android, state=about | light | `IOSBotChat/platform-android__state-about.light.png` |
 | platform=android, state=skills | dark | `IOSBotChat/platform-android__state-skills.dark.png` |
 | platform=android, state=skills | light | `IOSBotChat/platform-android__state-skills.light.png` |
 | platform=android, state=remembered | dark | `IOSBotChat/platform-android__state-remembered.dark.png` |
 | platform=android, state=remembered | light | `IOSBotChat/platform-android__state-remembered.light.png` |
+| platform=android, state=madeRoutine | dark | `IOSBotChat/platform-android__state-madeRoutine.dark.png` |
+| platform=android, state=madeRoutine | light | `IOSBotChat/platform-android__state-madeRoutine.light.png` |
 
 ## Shared components
 
@@ -637,7 +643,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 - **BotProposalCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state=open)
 - **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{tray}}, computer={{attComputer}})
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state={{r.mark}})
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=28)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, state={{mood}}, quiet={{resting}}, size=32)
+- **StateMark** (theme={{theme}}, platform={{platform}}, state=working, size=13)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=64)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
@@ -781,7 +788,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{listWaits}}`
     - component **MarkIcon**
     - h1 “{{heading}}”
-    - span role=“status” “{{place}}”
+    - span role=“status”
+      - if `{{busy}}`
+        - component **StateMark**
+      - “{{place}}”
     - if `{{talks}}`
       - button aria-label=“{{talks}}” type=“button”
         - svg
@@ -990,6 +1000,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Use pnpm in acme-app, never npm.”
 - “Got it. I’ll tell every agent that works there.”
 - “Use pnpm, never npm”
+- “Check Sentry every weekday at 9 and fix what is new.”
+- “I’ll do that. The first time is tomorrow, and I only write when there is something new.”
 - “Now make the checkout page open faster.”
 - “On it. I’ll write to you there and here when it is done.”
 - “via Telegram”
@@ -1254,6 +1266,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Paused”
 - “Cloud computer · offline”
 - “No connection”
+- “Working”
 - “Photo library”
 - “M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zM21 16l-5-5-8 9M9 8.400a1.600 1.600 0 1 0 0 3.200 1.600 1.600 0 1 0 0-3.200z”
 - “Take a photo”

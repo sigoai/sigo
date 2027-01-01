@@ -8,7 +8,7 @@ Who and where, at the left of the bar of a detail screen: an agent or a Bot. Rul
 
 ## Structure
 
-- The mark, 28 px, then the name, 17/22 semibold (Android 18/24 medium), with its place under it, 13/17. 10 px between them, 12 on Android, in a line of 44 px.
+- The mark, 28 px for an agent and 32 px for a Bot, then the name, 17/22 semibold (Android 18/24 medium), with its place under it, 13/17. 10 px between them, 12 on Android, in a line of 44 px.
 - It stands beside the system's back button, without glass behind it.
 
 ## Variants
@@ -17,17 +17,19 @@ None.
 
 ## States
 
+- `working`: a Bot works, so the line under its name is `Working` after the spinner of `StateMark`, 13 px high ([decision 0265](../../../../../../docs/design/decisions/0265-a-bot-that-works-has-a-wave-in-its-dots.md)). Its mark moves by itself (`BotAvatar`).
 - A long name or place is cut at the end. The room is the column of the page (`COLUMN_WIDTH`), or the window where nothing stands beside it, less the buttons of the bar (`buttons`: 1, or 2 on the Main conversation of a Bot).
 - With `onPress` it is a button. Pressed: 60%.
 
 ## Props mapping
 
-| Board        | Code       | Notes                             |
-| ------------ | ---------- | --------------------------------- |
-| `who`        | `mark`     | `AgentMark` or `BotAvatar`, 28 px |
-| `name`       | `title`    |                                   |
-| `place`      | `subtitle` | The Space, or the computer        |
-| tap the name | `onPress`  | The other terminals beside this   |
+| Board        | Code       | Notes                                     |
+| ------------ | ---------- | ----------------------------------------- |
+| `who`        | `mark`     | `AgentMark`, 28 px, or `BotAvatar`, 32 px |
+| `busy`       | `working`  | The Bot works                             |
+| `name`       | `title`    |                                           |
+| `place`      | `subtitle` | The Space, or the computer                |
+| tap the name | `onPress`  | The other terminals beside this           |
 
 ## Tokens
 
@@ -36,7 +38,7 @@ None.
 
 ## Accessibility
 
-- One element: the name and the place, as a header, or as a button when it opens something.
+- One element: the name and the place, or `Working`, as a header, or as a button when it opens something.
 - The text does not grow with the system text size, like the title of the system bar.
 
 ## Do not

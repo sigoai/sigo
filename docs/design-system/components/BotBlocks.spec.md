@@ -16,6 +16,7 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 - More than five Tasks end with `Show all 8`.
 - Another Bot has the same row; under it, in line with the name, its own words, and at the right its recording (148 x 88; on the phone below the words, as wide as they are).
 - What a Routine reported, in the Main conversation: the time, the name of the Routine and how its report begins, on one line in the middle (two on the phone). The whole line opens its conversation.
+- A Routine the owner asked for in the conversation: a clock, its name, when it runs, and on the desk `Start now`. It opens the page of the Routine; the phone has `Start now` there.
 - What began a Routine conversation: the time, the name of the Routine, which opens its page, and what started it.
 - A message of the owner that the Bot cannot answer yet: one line under it, 14 / 20 (phone 15 / 20) in `fg-muted`, that says what it waits for. No card, no button and no motion; it is a `status`.
 
@@ -26,7 +27,7 @@ In code only the Tasks exist: `LocalTaskRows` in `apps/web/src/ui/bot-blocks.tsx
 ## States
 
 - `platform`: desk / ios / android
-- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn
+- `block`: tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / routineMade / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn
 
 A row that needs the owner has the red dot, and its sentence is in `fg`. The words are the same everywhere: `Needs your answer`, `Claude Code is …`, `Starts next`, or why it stands still.
 

@@ -7412,6 +7412,19 @@
     {
       "board": "IOSBotsList",
       "state": {
+        "platform": "ios",
+        "state": "working"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "fixture": "mobile-gallery:BotsList",
+      "status": "partial"
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
         "platform": "android",
         "state": "populated|empty"
       },
@@ -7468,6 +7481,19 @@
           "ticket": "SIGO-1474"
         }
       ]
+    },
+    {
+      "board": "IOSBotsList",
+      "state": {
+        "platform": "android",
+        "state": "working"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bots-list.tsx#BotsList"
+      },
+      "fixture": "mobile-gallery:BotsList",
+      "status": "partial"
     },
     {
       "board": "IOSBotsList",
@@ -15951,6 +15977,7 @@
       "state": {
         "platform": "desk",
         "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
+        "state": "idle|working",
         "quiet": "true|false"
       },
       "platform": "desktop",
@@ -15962,6 +15989,7 @@
       "state": {
         "platform": "ios",
         "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
+        "state": "idle|working",
         "quiet": "true|false"
       },
       "platform": "ios",
@@ -15973,6 +16001,7 @@
       "state": {
         "platform": "android",
         "who": "claude|codex|opencode|agy|pi|shell|iris|sentry|acceptance|nova|person",
+        "state": "idle|working",
         "quiet": "true|false"
       },
       "platform": "android",
@@ -18216,7 +18245,7 @@
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|routineMade"
       },
       "platform": "desktop",
       "target": {},
@@ -18326,7 +18355,7 @@
       "board": "BotBlocks",
       "state": {
         "platform": "desk",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|routineMade"
       },
       "platform": "web",
       "target": {},
@@ -18500,7 +18529,7 @@
       "board": "BotBlocks",
       "state": {
         "platform": "ios",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|routineMade"
       },
       "platform": "ios",
       "target": {},
@@ -18581,7 +18610,7 @@
       "board": "BotBlocks",
       "state": {
         "platform": "android",
-        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou"
+        "block": "tasksMixed|taskFromRoutine|botAsked|botAnswered|botOffline|fromBot|fromRoutine|fromRoutines|startedSchedule|startedLate|startedCondition|startedWebhook|startedUnsigned|startedByYou|routineMade"
       },
       "platform": "android",
       "target": {},
@@ -20157,6 +20186,19 @@
     {
       "board": "DeskBotChat",
       "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "madeRoutine",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
         "platform": "web",
         "panel": "about",
         "state": "guardrail|remembered",
@@ -20185,6 +20227,19 @@
       },
       "status": "partial",
       "fixture": "manual:verify-web"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "madeRoutine",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskBotChat",
@@ -20390,6 +20445,16 @@
     {
       "board": "IOSBotChat",
       "state": {
+        "platform": "ios",
+        "state": "madeRoutine"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
         "platform": "android",
         "state": "about|skills|remembered"
       },
@@ -20399,6 +20464,16 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "madeRoutine"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskLarkSetup",

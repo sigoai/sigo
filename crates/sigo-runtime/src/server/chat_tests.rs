@@ -1438,7 +1438,9 @@ async fn a_path_from_telegram_requires_a_trusted_device() {
     let response = tokio::time::timeout(PATIENCE, async {
         loop {
             let response = runtime.bot(&bot).await;
-            if !response.decision_cards_json.is_empty() {
+            // The turn that asks counts as work until it ends; an agent would go on.
+            let working = response.bot.as_ref().unwrap().in_progress_count > 0;
+            if !working && !response.decision_cards_json.is_empty() {
                 break response;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1446,7 +1448,6 @@ async fn a_path_from_telegram_requires_a_trusted_device() {
     })
     .await
     .unwrap();
-    assert_eq!(response.bot.unwrap().in_progress_count, 0);
     let card: Value = serde_json::from_str(&response.decision_cards_json[0]).unwrap();
     assert_eq!(card["kind"], "question");
     assert_eq!(card["payload"]["answerableOn"], "trusted_device");

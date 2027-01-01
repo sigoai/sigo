@@ -10,7 +10,9 @@ import { botDrafts } from "../terminal-drafts.ts";
 import type { AccountBotEntry } from "./bot-rows.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 
-vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("react-native", async () => {
   const { createElement } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) => createElement(name, props);
@@ -298,6 +300,38 @@ describe("BotsListScreen (IOSBotsList)", () => {
       await done;
     });
     expect(byTestId(root, "bots-notice").props.children).toBe("Iris deleted");
+    act(() => root.unmount());
+  });
+
+  it("moves the mark of a Bot that works, and of no other", () => {
+    const root = createRoot();
+    const entry = (id: string, change: Partial<BotSummary>, online = true): AccountBotEntry => ({
+      environmentId: "env-mac",
+      environmentName: "MacBook",
+      online,
+      bot: sampleBot(id, { needsYouCount: 0, inProgressCount: 1, runtime: "local", ...change }),
+    });
+    const waves = (id: string) =>
+      byTestId(root, `bot-row-${id}`).queryAll((node) => node.props.testID === "bot-avatar-wave");
+    act(() =>
+      root.render(
+        <BotsListScreen
+          entries={[
+            entry("works", {}),
+            entry("asks", { needsYouCount: 1 }),
+            entry("rests", { inProgressCount: 0 }),
+            entry("away", {}, false),
+          ]}
+          now={3000}
+          status="ready"
+          onRetry={vi.fn()}
+          onOpenBot={vi.fn()}
+          onNewBot={vi.fn()}
+        />,
+      ),
+    );
+    expect(["works", "asks", "rests", "away"].map((id) => waves(id).length)).toEqual([1, 0, 0, 0]);
+    expect(byTestId(root, "bot-row-works").props.accessibilityLabel).toContain("working");
     act(() => root.unmount());
   });
 

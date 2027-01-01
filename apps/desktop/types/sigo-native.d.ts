@@ -2424,12 +2424,12 @@ export interface SidebarBotItemSliceVm {
   avatarTone: number;
   unread: boolean;
   needsYouCount: number;
+  inProgressCount: number;
   paused: boolean;
   offlineQueueCount: number;
   offlineComputerName?: string | null;
   quotaExhausted: boolean;
   lastMessagePreview: string;
-  lastActivityLabel: string;
   route: string;
 }
 

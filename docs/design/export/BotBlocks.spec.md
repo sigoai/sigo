@@ -3,7 +3,7 @@
 # Component · BotBlocks what only a Bot's conversation has (BotBlocks)
 
 - Source: [BotBlocks.dc.html](../BotBlocks.dc.html)
-- Source hash: `sha256:d21a5d6b4f2281bf`
+- Source hash: `sha256:9e524b325f72ad0f`
 - Page title: Component · Bot blocks
 - Group: Shared components
 - Preview size: 680 × 240
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "desk" |
-| `block` | enum | tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | "tasksMixed" |
+| `block` | enum | tasks / tasksMixed / task / taskWaits / taskAgain / taskFromRoutine / tasksStuck / routineMade / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / waitsTurn | "tasksMixed" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -25,16 +25,16 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | desktop | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | desktop | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / routineMade | desktop | not-started | 0 |
 | platform=desk, block=waitsTurn | desktop | implemented | 0 |
 | platform=desk, block=tasks / task / taskWaits / taskAgain / tasksStuck | web | partial | 1 |
-| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | web | not-started | 0 |
+| platform=desk, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / routineMade | web | not-started | 0 |
 | platform=desk, block=waitsTurn | web | partial | 0 |
 | platform=ios, block=tasks / task / taskWaits / taskAgain / tasksStuck | ios | partial | 1 |
-| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | ios | not-started | 0 |
+| platform=ios, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / routineMade | ios | not-started | 0 |
 | platform=ios, block=waitsTurn | ios | partial | 0 |
 | platform=android, block=tasks / task / taskWaits / taskAgain / tasksStuck | android | partial | 1 |
-| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou | android | not-started | 0 |
+| platform=android, block=tasksMixed / taskFromRoutine / botAsked / botAnswered / botOffline / fromBot / fromRoutine / fromRoutines / startedSchedule / startedLate / startedCondition / startedWebhook / startedUnsigned / startedByYou / routineMade | android | not-started | 0 |
 | platform=android, block=waitsTurn | android | partial | 0 |
 
 State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/BotBlocks/`, 2×, not committed):
@@ -79,6 +79,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=desk, block=startedUnsigned | light | `BotBlocks/platform-desk__block-startedUnsigned.light.png` |
 | platform=desk, block=startedByYou | dark | `BotBlocks/platform-desk__block-startedByYou.dark.png` |
 | platform=desk, block=startedByYou | light | `BotBlocks/platform-desk__block-startedByYou.light.png` |
+| platform=desk, block=routineMade | dark | `BotBlocks/platform-desk__block-routineMade.dark.png` |
+| platform=desk, block=routineMade | light | `BotBlocks/platform-desk__block-routineMade.light.png` |
 | platform=desk, block=waitsTurn | dark | `BotBlocks/platform-desk__block-waitsTurn.dark.png` |
 | platform=desk, block=waitsTurn | light | `BotBlocks/platform-desk__block-waitsTurn.light.png` |
 | platform=ios, block=tasks | dark | `BotBlocks/platform-ios__block-tasks.dark.png` |
@@ -119,6 +121,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=ios, block=startedUnsigned | light | `BotBlocks/platform-ios__block-startedUnsigned.light.png` |
 | platform=ios, block=startedByYou | dark | `BotBlocks/platform-ios__block-startedByYou.dark.png` |
 | platform=ios, block=startedByYou | light | `BotBlocks/platform-ios__block-startedByYou.light.png` |
+| platform=ios, block=routineMade | dark | `BotBlocks/platform-ios__block-routineMade.dark.png` |
+| platform=ios, block=routineMade | light | `BotBlocks/platform-ios__block-routineMade.light.png` |
 | platform=ios, block=waitsTurn | dark | `BotBlocks/platform-ios__block-waitsTurn.dark.png` |
 | platform=ios, block=waitsTurn | light | `BotBlocks/platform-ios__block-waitsTurn.light.png` |
 | platform=android, block=tasks | dark | `BotBlocks/platform-android__block-tasks.dark.png` |
@@ -159,6 +163,8 @@ State screenshots (run `pnpm design:render BotBlocks` into `docs/design/export/B
 | platform=android, block=startedUnsigned | light | `BotBlocks/platform-android__block-startedUnsigned.light.png` |
 | platform=android, block=startedByYou | dark | `BotBlocks/platform-android__block-startedByYou.dark.png` |
 | platform=android, block=startedByYou | light | `BotBlocks/platform-android__block-startedByYou.light.png` |
+| platform=android, block=routineMade | dark | `BotBlocks/platform-android__block-routineMade.dark.png` |
+| platform=android, block=routineMade | light | `BotBlocks/platform-android__block-routineMade.light.png` |
 | platform=android, block=waitsTurn | dark | `BotBlocks/platform-android__block-waitsTurn.dark.png` |
 | platform=android, block=waitsTurn | light | `BotBlocks/platform-android__block-waitsTurn.light.png` |
 
@@ -196,6 +202,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{t.who}}`
           - component **MarkIcon**
         - if `{{t.next}}`
+        - if `{{t.clock}}`
+          - svg
         - “{{t.name}}”
         - “{{t.line}}”
         - if `{{t.sign}}`
@@ -235,6 +243,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update Vite to 7.2”
 - “Goes on when Mac mini is back”
 - “Starts next”
+- “Check Sentry for new errors”
+- “Weekdays at 9:00”
+- “Start now”
 - “PR acceptance”
 - “Trying it in Safari 16”
 - “Tried it in Safari 16”
@@ -245,12 +256,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris”
 - “Asks for help with Fix Safari pay click”
 - “Does the pay button work in Safari 16 too?”
-- “Check Sentry for new errors”
 - “Look into failed payouts”
 - “Today, 9:00”
 - “One new error since yesterday: the page fails when a cart has no address.”
 - “Today, 9:12”
-- “Weekdays at 9:00”
 - “Today, 9:38”
 - “Was due at 9:00”
 - “Today, 8:47”

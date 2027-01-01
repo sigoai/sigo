@@ -24,6 +24,8 @@ function clock(duration: number, frameRate: number, easing: Easing = "linear"): 
 
 const lightClock = clock(1_600, 30);
 const waveClock = clock(1_800, 30);
+/** The wave of a Bot is slow, so 12 pictures a second are enough (decision 0265). A 120 Hz screen still gives about 48. */
+const botClock = clock(2_000, 12);
 
 /** The ten braille frames from decision 0008. Bits 0-2 run down the left, 3-5 down the right. */
 const FRAMES = [0x0b, 0x19, 0x39, 0x38, 0x3c, 0x34, 0x26, 0x27, 0x07, 0x0f] as const;
@@ -92,7 +94,7 @@ export function useLight(
 }
 
 /** Points where a wave is sampled. The straight lines between them are not seen at this size. */
-const WAVE_POINTS = Array.from({ length: 13 }, (_, i) => i / 12);
+export const WAVE_POINTS = Array.from({ length: 13 }, (_, i) => i / 12);
 
 /** A size under a wave that runs to the right. `phase` is where in the wave it starts. */
 export function useWave(moving: () => boolean): (phase: number, size: number) => AnimatedNode {
@@ -104,4 +106,11 @@ export function useWave(moving: () => boolean): (phase: number, size: number) =>
         (at) => size * (0.72 + 0.33 * Math.cos(phase - at * 2 * Math.PI)),
       ),
     });
+}
+
+/** The size of a dot of a Bot. `sizes` are taken at even steps through one round of its wave. */
+export function useBotWave(moving: () => boolean): (sizes: readonly number[]) => AnimatedNode {
+  useClock(botClock, moving);
+  return (sizes) =>
+    botClock.value.interpolate({ inputRange: [...WAVE_POINTS], outputRange: [...sizes] });
 }

@@ -155,7 +155,7 @@ function Row({
       className={`min-h-[68px] flex-row items-center gap-[14px] py-[10px] ${open ? "mx-[8px] rounded-[16px] bg-fill-selected px-[12px]" : "px-[20px] active:bg-fill-regular"}`}
     >
       <View>
-        <BotAvatar seed={avatar.seed} tone={avatar.tone} muted={off} />
+        <BotAvatar seed={avatar.seed} tone={avatar.tone} muted={off} working={works} />
         {needs && (
           <View
             accessible={false}
@@ -180,7 +180,7 @@ function Row({
         </View>
         <Text
           numberOfLines={large ? 3 : 1}
-          className={`text-body ${needs ? "text-fg" : "text-fg-muted"}`}
+          className={`text-body ${needs || works ? "text-fg" : "text-fg-muted"}`}
         >
           {line}
         </Text>

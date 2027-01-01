@@ -432,6 +432,40 @@ async fn crowded(bench: &Bench) -> Vec<(String, u32)> {
 }
 
 #[tokio::test]
+async fn a_bot_is_working_while_it_answers_in_any_conversation() {
+    let bench = Bench::new().await;
+    let working = || async {
+        let [listed] = bench.bots.list_bots().await.unwrap().try_into().unwrap();
+        let read = bench.bots.get_bot(&bench.bot).await.unwrap().unwrap();
+        assert_eq!(listed.in_progress_count, read.in_progress_count);
+        read.in_progress_count
+    };
+    assert_eq!(working().await, 0);
+    bench
+        .send(bench.message("side_a", "turn_a", true, 2_000))
+        .await;
+    assert_eq!(working().await, 1);
+    // Its answer in the Side conversation goes on while another one ends.
+    bench.talk("side_b", "turn_b", true, 2_100).await;
+    assert_eq!(working().await, 1);
+    bench
+        .store
+        .settle_turn_done(
+            &bench.bot,
+            &"turn_a".parse().unwrap(),
+            "Done.",
+            &[],
+            10,
+            2_200,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(working().await, 0);
+    bench.close().await;
+}
+
+#[tokio::test]
 async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing() {
     let bench = Bench::new().await;
     let main = bench.main().to_string();

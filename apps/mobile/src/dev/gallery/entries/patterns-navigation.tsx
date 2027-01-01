@@ -5,6 +5,7 @@ import { Text, View } from "react-native";
 import {
   ActionMenu,
   AgentMark,
+  BotAvatar,
   BackButton,
   Button,
   ChoiceSheet,
@@ -276,17 +277,29 @@ export const patternNavigationEntries: readonly GalleryEntry[] = [
   {
     component: "PageTitle",
     states: [
-      { label: "At rest", title: "Fix the login test" },
       {
-        label: "Long name",
-        title: "Translate every checkout error and check that no language wraps",
+        label: "working",
+        render: () => (
+          <PageTitle
+            mark={<BotAvatar seed={1} tone={1} size="bar" working />}
+            title="Iris"
+            working
+          />
+        ),
       },
-    ].map(({ label, title }) => ({
-      label,
-      render: () => (
-        <PageTitle mark={<AgentMark agent="claude" size={28} />} title={title} subtitle="sigo" />
-      ),
-    })),
+      ...[
+        { label: "At rest", title: "Fix the login test" },
+        {
+          label: "Long name",
+          title: "Translate every checkout error and check that no language wraps",
+        },
+      ].map(({ label, title }) => ({
+        label,
+        render: () => (
+          <PageTitle mark={<AgentMark agent="claude" size={28} />} title={title} subtitle="sigo" />
+        ),
+      })),
+    ],
   },
   { component: "HomeTabBar", states: [{ label: "With badge", render: () => <HomeTabBarDemo /> }] },
   {

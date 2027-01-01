@@ -82,7 +82,7 @@ body{margin:0}
             <div style="{{r.wrapStyle}}">
               <a href="{{r.href}}" class="tree-row" title="{{r.tip}}" aria-label="{{r.name}}" aria-current="{{r.current}}" aria-expanded="{{r.expanded}}" aria-description="{{r.ask}}" style="{{r.rowStyle}}">
                 <span aria-hidden="true" style="{{r.iconStyle}}">
-                  <sc-if value="{{r.dots}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24"><path d="{{r.dots}}" style="{{r.dotsFill}}"></path></svg></sc-if>
+                  <sc-if value="{{r.bot}}" hint-placeholder-val="{{ false }}"><span style="width: 18px; height: 18px; margin: 0 -1px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.bot}}" state="{{r.mood}}" quiet="{{r.away}}" size="18" hint-size="18px,18px"></dc-import></span></sc-if>
                   <sc-if value="{{r.img}}" hint-placeholder-val="{{ true }}"><img src="{{r.img}}" alt="" width="16" height="16" style="width: 16px; height: 16px; display: block"></sc-if>
                   <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="{{r.iconSize}}" height="{{r.iconSize}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.icon}}"></path></svg></sc-if>
                   <sc-if value="{{r.mark}}" hint-placeholder-val="{{ false }}"><svg width="17" height="17" viewBox="0 0 24 24"><path d="{{r.mark}}" style="{{r.markFill}}"></path></svg></sc-if>
@@ -346,20 +346,6 @@ class Component extends DCLogic {
       download: 'M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5',
       gear: 'M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6', pin: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z', check: 'M20 6 9 17l-5-5', lend: 'M4 12h12M11 7l5 5-5 5M20 5v14', mute: 'M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05'
     };
-    const botDots = (seed, n) => {
-      const R = 10, N = n || 7, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
-      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
-      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
-        if (dc > 10.6) continue;
-        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
-        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
-      }
-      return out.join(' ');
-    };
     const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
     // Sigo's own two drawings, from the halftone of the mark (decision 0042): dots of one color, and size is what speaks.
     // spaceDots marks a Space: 3 by 3, growing towards one corner. The color and the corner are the Space's own. moving = an agent works in it: the light goes left and right through its columns in 1.6 s, where the one of an agent (StateMark) goes up and down, and the board shows one frame
@@ -377,8 +363,6 @@ class Component extends DCLogic {
       return !needs && !work ? { tail: '' } : { tail: tailDots(work > 0), tailColor: 'color: var(' + (needs ? '--status-attention' : '--status-active') + ')',
         tailLabel: [needs ? needs + (needs === 1 ? ' needs you' : ' need you') : '', work ? work + ' working' : ''].filter(Boolean).join(', ') };
     };
-    const botFills = ['', 'fill: var(--fg-bot-1);', 'fill: var(--fg-bot-2);', 'fill: var(--fg-bot-3);', 'fill: var(--fg-bot-4);', 'fill: var(--fg-bot-5);'];
-    const botFill = (tone) => botFills[tone];
     // Agent mark on the leading edge (decision 0062, aligned with herdr-app): bare 16px brand SVG (claude, codex, agy), shell stroke SVG for plain terminals, or the Bot dot-avatar for Bot task rows.
     const agentIcons = {
       claude: { name: 'Claude Code', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" },
@@ -501,12 +485,12 @@ class Component extends DCLogic {
       const tone = o.off || o.computer ? (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') : !quiet && !o.lead ? 'var(--fg)' : sel && !o.lead ? 'var(--fg)' : 'var(--fg-muted)';
             return {
         name, href: o.href ?? '#', tip: o.tip ?? name, ask: o.ask ?? null, current: sel ? 'page' : 'false', expanded: o.computer ? String(!o.shut) : null,
-        dots: o.bot ? botDots(o.bot[0], 9) : '', dotsFill: o.bot ? botFill(o.bot[1]) : '', img: o.bot || o.icon ? '' : (agentIcons[o.agent]?.img ?? ''), icon: o.bot || o.mark ? '' : o.icon ?? (o.agent === 'shell' ? icons.shell : ''), iconSize: o.computer ? 14 : 16,
+        bot: o.bot ?? '', mood: o.mood ?? 'idle', away: String(!!o.off), img: o.bot || o.icon ? '' : (agentIcons[o.agent]?.img ?? ''), icon: o.bot || o.mark ? '' : o.icon ?? (o.agent === 'shell' ? icons.shell : ''), iconSize: o.computer ? 14 : 16,
         mark: o.mark ? spaceDots(o.mark[1], o.moving) : '', markFill: o.mark ? 'fill: ' + o.mark[0] + ';' : '',
         ...(o.tail?.tail ? o.tail : { tail: '' }), lead: o.lead ?? '',
         // On the fill of the selected row small text needs the stronger gray
         extraStyle: 'font-size: 12px; color: ' + (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';' + (o.bare && !o.off ? ' margin-right: 20px;' : ''),
-        iconStyle: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle);' + (o.off && o.bot ? ' filter: saturate(0);' : ''),
+        iconStyle: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle);',
         nameStyle: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + tone + ';' + (o.computer ? ' font-size: 11px;' : ''),
         rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
@@ -636,12 +620,13 @@ class Component extends DCLogic {
         })), ...(shut || !own ? [] : machineRows)];
     });
 
-    // Bots: one row each. What a Bot works on is an agent like any other, in the list below, so its row has no mark; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
-    const botDefs = [['Iris', 1, 1, 'cloud'], ['Sentry on-call', 3, 3, 'Mac mini'], ['PR acceptance', 2, 2, 'MacBook Pro']];
+    // Bots: one row each. Its face and the mark at the end of its row say how it is: it needs you, it works, or it has something new. At rest there is no mark. What it works on is an agent like any other, in the list below; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
+    const botDefs = [['Iris', 'iris', 'cloud'], ['Sentry on-call', 'sentry', 'Mac mini'], ['PR acceptance', 'acceptance', 'MacBook Pro']];
     const botAdd = this.props.botAdd;
-    const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, seed, tone, on]) => ({ name, bot: [seed, tone], off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
-    if (botAdd) bots.unshift({ name: botAdd[2], bot: [botAdd[0], botAdd[1]] });
-    const botRows = bots.map((b) => row(b.name, { bot: b.bot, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
+    const bots = !hasAccount || botsMode === 'empty' || botsProblem ? [] : botDefs.map(([name, bot, on]) => ({ name, bot, off: on === offlineMachine, paused: botsMode === 'quotaExhausted' && on === 'cloud' }));
+    if (botAdd) bots.unshift({ name: botAdd, bot: 'nova' });
+    const botKind = (name) => ['needs', 'work', 'done'].find((kind) => tasks.some(([title, o]) => o.at === name && o.kind === kind && !snoozed.has(title)));
+    const botRows = bots.map((b) => row(b.name, { bot: b.bot, mood: botKind(b.name) === 'work' ? 'working' : 'idle', kind: botKind(b.name), state: !!botKind(b.name) && !b.off && !b.paused, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     // Without a Bot its first row makes one, in the place and the shape of a Bot, and the + of the group comes with the first Bot. Signed out it leads to signing in (decision 0254)
     const noBots = !botsProblem && !botRows.filter(() => lists('')).length;
     if (noBots) botRows.splice(0, botRows.length, { ...row('New Bot', { icon: icons.plus, quiet: true, tip: hasAccount ? 'New Bot' : 'New Bot, sign in first', href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html' }), iconSize: 12, iconStyle: 'width: 18px; height: 18px; margin: 0 -1px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); color: var(--fg-subtle);' });
@@ -654,7 +639,7 @@ class Component extends DCLogic {
       const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: [bot[1], bot[2]] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: bot[1] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';

@@ -269,6 +269,8 @@ impl TurnEngine {
             )
             .await;
         self.emit_turn_started(turn);
+        // A turn that waited in the queue starts here, and the list of Bots says that this one works.
+        self.emit_bots_updated().await;
         Some((kind, token, cancel_tx, cancel_rx))
     }
 

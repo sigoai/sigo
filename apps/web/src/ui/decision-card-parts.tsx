@@ -116,12 +116,7 @@ export function CardHeader({
     >
       {place.bot && (
         <>
-          <BotAvatar
-            seed={place.bot.avatar.seed}
-            tone={place.bot.avatar.tone}
-            aria-hidden="true"
-            className="flex-none"
-          />
+          <BotAvatar seed={place.bot.avatar.seed} tone={place.bot.avatar.tone} />
           <span className="-mr-0.5 flex-none font-semibold text-fg">{place.bot.name}</span>
         </>
       )}

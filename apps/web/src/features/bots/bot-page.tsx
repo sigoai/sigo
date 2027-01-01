@@ -179,7 +179,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     );
   }
 
-  const { isQuotaExhausted, isLocalOffline, block } = botStanding({
+  const { isQuotaExhausted, isLocalOffline, isWorking, block } = botStanding({
     bot,
     usage: cloudUsage.data,
     cloud: cloudEnv !== undefined,
@@ -232,6 +232,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         title={{
           bot,
           hindrance: block === "quota" ? "paused" : block,
+          working: isWorking,
           routine: routine?.name,
           side: open,
           changes: standing.changes,

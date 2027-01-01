@@ -32,6 +32,9 @@ vi.mock("expo-web-browser", () => ({
 }));
 vi.mock("../../app-signals.ts", () => ({ useNetworkReconnect: () => ({ online: phone.online }) }));
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("../../ui/primitives/button/Button.tsx", () => ({ Button: "Button" }));
 vi.mock("../../ui/primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../../ui/index.ts", () => ({

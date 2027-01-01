@@ -16,7 +16,7 @@
 body{margin:0}
 </style>
 </helmet>
-<!-- Bots (decision 0234): a list of chats, always in the order in which they were made, so each one is where it was. A Bot has its dots, its name and what it asks or does, and the same marks as a row of Terminals -->
+<!-- Bots (decision 0234): a list of chats, always in the order in which they were made, so each one is where it was. A Bot has its face, its name and what it asks or does now, and the same marks as a row of Terminals. The face moves while the Bot works, also while it only answers and has given out no Task -->
 <div class="{{themeClass}}" style="{{s.page}}">
   <main aria-label="Bots" style="{{content}}">
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.note}}">{{note}}</p></sc-if>
@@ -30,7 +30,7 @@ body{margin:0}
     </sc-if>
     <sc-for list="{{rows}}" as="r" hint-placeholder-count="3">
       <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{s.row}}{{r.style}}">
-        <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
+        <span style="position: relative; flex: none; height: 44px"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" state="{{r.mood}}" quiet="{{r.off}}" size="44" hint-size="44px,44px"></dc-import><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{s.dot}}"></span></sc-if></span>
         <span style="flex: 1; min-width: 0">
           <span style="display: flex; align-items: center; gap: 8px"><span style="{{r.nameStyle}}">{{r.name}}</span>
             <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><span style="{{s.time}}">{{r.time}}</span></sc-if>
@@ -69,12 +69,12 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","empty","localOffline","quotaExhausted","noConnection","loading","long","deleting","deleted"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["populated","working","empty","localOffline","quotaExhausted","noConnection","loading","long","deleting","deleted"],"default":"populated"},"w":{"editor":null},"h":{"editor":null},"top":{"editor":null},"open":{"editor":null},"tabs":{"editor":null},"plus":{"editor":null},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const platform = this.props.platform ?? 'ios';
-    // localOffline = the computer one Bot works on cannot be reached; quotaExhausted = no cloud time left today; noConnection = the phone itself has none; long = many Bots and long names; deleting = Delete was confirmed in a Bot, which leads here at once, and its computer has not said yet that it is gone; deleted = it is, and the notice goes by itself after some seconds
+    // working = two Bots work and nothing needs you, so the tab has no number; localOffline = the computer one Bot works on cannot be reached; quotaExhausted = no cloud time left today; noConnection = the phone itself has none; long = many Bots and long names; deleting = Delete was confirmed in a Bot, which leads here at once, and its computer has not said yet that it is gone; deleted = it is, and the notice goes by itself after some seconds
     const state = this.props.state ?? 'populated';
     const ios = platform === 'ios';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
@@ -86,12 +86,13 @@ class Component extends DCLogic {
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
     const text = 'font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px;', strong = 'font-size: ' + body + 'px; line-height: 22px; font-weight: ' + med + ';';
     // Names are all alike: what is new is told by the dot, the time and the line, not by a weight
-    const row = (r) => ({ time: '', needs: false, runs: false, off: false, busy: false, ...r, current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
+    const row = (r) => ({ time: '', needs: false, runs: false, off: false, busy: false, ...r, mood: r.runs ? 'working' : 'idle', current: r.name === at ? 'page' : 'false', style: r.name === at ? ' width: calc(100% - 16px); margin: 0 8px; padding: 10px 12px; border-radius: 16px; background: var(--fill-selected);' : '',
       label: [r.name, r.needs ? 'needs you' : r.runs ? 'working' : r.busy ? '' : r.off ? 'offline' : '', r.line, r.time].filter(Boolean).join(', '),
       nameStyle: 'flex: 1; ' + one + ' ' + strong + (r.off ? ' color: var(--fg-muted);' : ''),
-      lineStyle: 'display: block; ' + one + ' ' + text + ' color: var(' + (r.needs ? '--fg' : '--fg-muted') + ');' });
+      // The words of a Bot that works or asks are in the full color. No light goes through them: many rows can work at once, and a light in text is drawn again on every frame
+      lineStyle: 'display: block; ' + one + ' ' + text + ' color: var(' + (r.needs || r.runs ? '--fg' : '--fg-muted') + ');' });
     const still = state === 'noConnection', offline = state === 'localOffline', limit = state === 'quotaExhausted';
-    const iris = limit ? { who: 'iris', name: 'Iris', line: 'Paused until tomorrow', off: true } : { who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true, time: '9m' };
+    const iris = limit ? { who: 'iris', name: 'Iris', line: 'Paused until tomorrow', off: true } : state === 'working' ? { who: 'iris', name: 'Iris', line: 'Adding the index to the orders table', runs: true } : { who: 'iris', name: 'Iris', line: 'Add an index to the orders table?', needs: true, time: '9m' };
     const sentry = offline ? { who: 'sentry', name: 'Sentry on-call', line: 'Mac mini is offline · 2 errors wait', off: true } : { who: 'sentry', name: 'Sentry on-call', line: 'Tracing checkout error 8F21', runs: !still };
     const bots = [iris, sentry, { who: 'acceptance', name: 'PR acceptance', line: 'Nothing to do' }];
     if (state === 'deleting') bots.push({ who: 'nova', name: 'Nova', line: 'Deleting…', off: true, busy: true });
@@ -109,7 +110,7 @@ class Component extends DCLogic {
       shapes: [[96, 210], [132, 180], [118, 150]].map(([a, b]) => ({ a: bar(a, 14), b: bar(b, 12) })),
       note: still ? 'No connection. This is from 2 minutes ago.' : '',
       notice: state === 'deleted' ? 'Nova deleted' : '',
-      waiting: limit || !list ? '0' : '1', terminals: state === 'empty' || state === 'loading' ? '0' : '2',
+      waiting: limit || !list || state === 'working' ? '0' : '1', terminals: state === 'empty' || state === 'loading' ? '0' : '2',
       emptyBox: 'position: absolute; left: 20px; right: 20px; top: ' + (top + head) + 'px; bottom: 124px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;',
       content: 'position: absolute; left: 0; right: 0; top: ' + (top + head) + 'px;',
       s: {

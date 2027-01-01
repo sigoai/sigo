@@ -9,7 +9,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 ## Structure
 
 - A square of `size` (16 in a Desktop row, 18 on a Desktop card, 24 in a phone row, 26 on a phone card) without a background.
-- Inside it one of: the agent's logo in its own colors (OpenCode and Pi have one color, `fg-muted`), the Bot's dots in its `fg-bot-*` color, a letter on `fill-strong`, or the terminal glyph in `fg-subtle`.
+- Inside it one of: the agent's logo in its own colors (OpenCode and Pi have one color, `fg-muted`), the Bot's dots in its `fg-bot-*` color (7 columns up to 24, 9 below 48, 11 from there, and every Bot goes the whole way from faint to strong), a letter on `fill-strong`, or the terminal glyph in `fg-subtle`.
 
 ## Variants
 
@@ -19,7 +19,10 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 
 - `platform`: desk / ios / android
 - `who`: claude / codex / opencode / agy / pi / shell / iris / sentry / acceptance / nova / person
+- `state`: idle / working
 - `quiet`: true / false
+
+`state` is only for a Bot, and only where the Bot itself stands: its row in a list and the name of its page. `working` runs the Bot's own wave through its dots once in 2 s, 12 pictures a second. Draw the pictures once and move on to the next one, or let one native clock drive all marks, as the tail of a folded row does. Never let JavaScript draw a frame. It runs only while a mark that works is on screen, and never with reduced motion.
 
 `quiet` is an agent that is not chosen, or a Bot that is offline or paused: no color, half as strong.
 
@@ -29,6 +32,7 @@ Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots
 | ---------- | ---- | ------------------------------------------------------------ |
 | `platform` | -    | Follows the shell                                            |
 | `who`      | -    | Pending: the agent's kind, the Bot, the member or a terminal |
+| `state`    | -    | Pending: whether the Bot works                               |
 | `quiet`    | -    | Pending                                                      |
 | `size`     | -    | Pending: 16, 18, 24 or 26                                    |
 | `letter`   | -    | Pending: the first letter of the person's name               |

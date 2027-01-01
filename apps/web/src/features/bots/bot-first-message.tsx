@@ -24,7 +24,7 @@ function FirstPage({
       className="chat-scroll thin-scroll flex min-h-0 flex-1 flex-col items-center overflow-auto px-5 py-6 text-center"
     >
       <div className="my-auto flex w-full max-w-110 flex-col items-center">
-        <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} className="size-13" />
+        <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="lg" className="size-13" />
         <h2 className="m-0 mt-4.5 text-headline font-semibold text-balance text-fg">{title}</h2>
         {children}
       </div>

@@ -40,7 +40,7 @@ body{margin:0}
       <sc-for list="{{rows}}" as="t" hint-placeholder-count="2">
         <div style="{{t.box}}">
           <button type="button" class="bb-quiet" aria-label="{{t.label}}" style="{{s.row}}">
-            <span style="{{s.mark}}"><sc-if value="{{t.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{t.who}}" size="{{markSize}}" quiet="{{t.quiet}}" hint-size="22px,22px"></dc-import></sc-if><sc-if value="{{t.next}}" hint-placeholder-val="{{ false }}"><span style="{{s.ring}}"></span></sc-if></span>
+            <span style="{{s.mark}}"><sc-if value="{{t.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{t.who}}" size="{{markSize}}" quiet="{{t.quiet}}" hint-size="22px,22px"></dc-import></sc-if><sc-if value="{{t.next}}" hint-placeholder-val="{{ false }}"><span style="{{s.ring}}"></span></sc-if><sc-if value="{{t.clock}}" hint-placeholder-val="{{ false }}"><svg width="{{markSize}}" height="{{markSize}}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-muted)"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7.500V12l3 2"></path></svg></sc-if></span>
             <span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="{{s.name}}">{{t.name}}</span><span style="{{t.lineStyle}}">{{t.line}}</span></span>
             <sc-if value="{{t.sign}}" hint-placeholder-val="{{ true }}"><span style="{{s.sign}}"><dc-import name="StateMark" theme="{{theme}}" platform="{{platform}}" state="{{t.sign}}" size="{{signSize}}" hint-size="10px,16px"></dc-import></span></sc-if>
             <sc-if value="{{t.button}}" hint-placeholder-val="{{ false }}"><span style="{{s.button}}">{{t.button}}</span></sc-if>
@@ -61,7 +61,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","botAsked","botAnswered","botOffline","fromBot","fromRoutine","fromRoutines","startedSchedule","startedLate","startedCondition","startedWebhook","startedUnsigned","startedByYou","waitsTurn"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","routineMade","botAsked","botAnswered","botOffline","fromBot","fromRoutine","fromRoutines","startedSchedule","startedLate","startedCondition","startedWebhook","startedUnsigned","startedByYou","waitsTurn"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
@@ -71,10 +71,11 @@ class Component extends DCLogic {
     // botAsked: this Bot asked another one, which is at it. botAnswered: its answer. botOffline: its computer cannot be reached, and the owner may go on without it.
     // fromBot: in the conversation of the Bot that was asked. fromRoutine: in the Main conversation, a Routine reported something. fromRoutines: two of them, one after the other.
     // started*: the top of a Routine conversation: which Routine, when, and what started it. startedLate: the computer was off at the time it was due. startedUnsigned: a webhook without a signature. startedByYou: Start now
+    // routineMade: a Routine the owner asked for in the conversation. It stands there as what it is, with when it runs; a press opens its page (decision 0233)
     // waitsTurn: in a Side conversation, under a message of the owner that Iris cannot answer yet, because it answers in as many conversations as it can at once
     const block = this.props.block ?? 'tasksMixed';
     // sign: needs, working, or nothing. The words never repeat it as a label, they say what is going on
-    const row = (who, name, line, o = {}) => ({ who, next: !who, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
+    const row = (who, name, line, o = {}) => ({ who, next: !who && !o.clock, clock: !!o.clock, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
     const answer = 'Needs your answer';
     const lists = {
       tasks: [row('claude', 'Make the checkout page open faster', 'Claude Code is finding what is slow', { sign: 'working' }), row('codex', 'Let two coupons work together', 'Codex is writing the tests', { sign: 'working' })],
@@ -84,6 +85,7 @@ class Component extends DCLogic {
       taskFromRoutine: [row('codex', 'Fix error 7C04', 'Codex is writing a test for it', { sign: 'working' })],
       taskAgain: [row('claude', 'Fix Safari pay click', 'Claude Code is fixing Safari 16', { sign: 'working' })],
       tasksStuck: [row('claude', 'Fix Safari pay click', 'Finish what you typed in its terminal', { sign: 'needs' }), row('claude', 'Release notes for 0.2.0', 'Your plan is used up until 14:30'), row('codex', 'Update Vite to 7.2', 'Goes on when Mac mini is back'), row('', 'Let two coupons work together', 'Starts next')],
+      routineMade: [row('', 'Check Sentry for new errors', 'Weekdays at 9:00', { clock: true, button: phone ? '' : 'Start now' })],
       botAsked: [row('acceptance', 'PR acceptance', 'Trying it in Safari 16', { sign: 'working' })],
       botAnswered: [row('acceptance', 'PR acceptance', 'Tried it in Safari 16', { says: 'The pay window opens twice when you press fast. Safari 17 is fine.', film: true })],
       botOffline: [row('sentry', 'Sentry on-call', 'Mac mini is offline', { quiet: true, button: 'Go on without it' })],

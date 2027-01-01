@@ -3,7 +3,7 @@
 # iOS · New Bot (IOSBotNew)
 
 - Source: [IOSBotNew.dc.html](../IOSBotNew.dc.html)
-- Source hash: `sha256:d813ea586412ac78`
+- Source hash: `sha256:3962b63c57b5b043`
 - Page title: iOS · New Bot
 - Group: iOS
 - Preview size: 390 × 844
@@ -78,12 +78,13 @@ State screenshots (run `pnpm design:render IOSBotNew` into `docs/design/export/I
 ## Shared components
 
 - **IOSBotsList** (theme={{theme}}, platform={{platform}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=nova, size=52)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.mark}}, size=20)
 
 ## Token
 
-`--accent`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--surface-canvas`, `--surface-float`, `--surface-modal`
+`--accent`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--surface-canvas`, `--surface-float`, `--surface-modal`
 
 ## Structure
 
@@ -98,7 +99,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
     - if `{{form}}`
       - button aria-label=“Change avatar” type=“button”
-        - svg
+        - component **MarkIcon**
       - input aria-label=“Name”
     - each `{{groups}}` as `g`
       - if `{{g.label}}`
@@ -150,7 +151,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “M”
 - “New Bot”
 - “Computer”
 - “MacBook Pro”

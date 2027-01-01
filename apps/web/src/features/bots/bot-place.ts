@@ -1,4 +1,4 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import { isBotWorking, type BotSummary } from "@sigo/bots/contract";
 import type { CloudUsageSummary } from "@sigo/cloud-environments/contract";
 
 import type { BotBlock } from "./bot-chat-top.tsx";
@@ -25,14 +25,14 @@ export function cloudTimeLeft({ remainingSeconds }: CloudUsageSummary): string {
   return `${Math.floor(minutes / 60)} hours left today`;
 }
 
-/** What keeps a Bot from working now. */
+/** Whether a Bot works now, and what keeps it from working. */
 export function botStanding({
   bot,
   usage,
   cloud,
   away,
 }: {
-  readonly bot: Pick<BotSummary, "runtime" | "status">;
+  readonly bot: Pick<BotSummary, "inProgressCount" | "needsYouCount" | "runtime" | "status">;
   readonly usage: CloudUsageSummary | undefined;
   /** The account knows its computer as a Cloud computer. */
   readonly cloud: boolean;
@@ -41,6 +41,7 @@ export function botStanding({
 }): {
   readonly isQuotaExhausted: boolean;
   readonly isLocalOffline: boolean;
+  readonly isWorking: boolean;
   readonly block: BotBlock | undefined;
 } {
   const isQuotaExhausted =
@@ -50,6 +51,7 @@ export function botStanding({
   return {
     isQuotaExhausted,
     isLocalOffline,
+    isWorking: isBotWorking(bot, { online: !away, quotaExhausted: isQuotaExhausted }),
     block: botBlock({ bot, quotaExhausted: isQuotaExhausted, offline: isLocalOffline }),
   };
 }

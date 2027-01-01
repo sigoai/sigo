@@ -1,24 +1,29 @@
 import { Canvas, token } from "nsh";
 
+import { movesWhile, useBotWave, WAVE_POINTS } from "./dot-motion.ts";
 import { botMarkDots } from "./dot-shapes.ts";
 
 const BOT_TONES = ["fg-bot-1", "fg-bot-2", "fg-bot-3", "fg-bot-4", "fg-bot-5"] as const;
 /** `md` stands alone, `sm` beside a time or a label. */
 const SIZES = {
   sm: { box: "w-[14px] h-[14px]", scale: 14 / 24 },
-  md: { box: "w-[17px] h-[17px]", scale: 17 / 24 },
+  md: { box: "w-[20px] h-[20px]", scale: 20 / 24 },
 } as const;
 
 /**
- * The mark of a Bot: a disc of dots in its own color (`DeskShell.dc.html`), or gray (`null`) when
- * it is off. `seed` gives its pattern.
+ * The mark of a Bot: a disc of dots in its own color (`MarkIcon.dc.html`, decision 0265), or gray (`null`) when it is
+ * off. `seed` gives its pattern. While the Bot works its own wave runs through the dots; say so only where the mark
+ * stands for the Bot itself.
  */
 export function BotMark(props: {
   readonly seed: number;
   readonly tone: number | null;
   readonly size?: keyof typeof SIZES;
+  readonly working?: boolean;
 }) {
   const size = () => SIZES[props.size ?? "md"];
+  const moving = movesWhile(() => Boolean(props.working));
+  const wave = useBotWave(moving);
   return (
     <Canvas
       class={`${size().box} shrink-0`}
@@ -28,11 +33,13 @@ export function BotMark(props: {
           props.tone === null ? "fg-subtle" : (BOT_TONES[props.tone - 1] ?? "fg-bot-5"),
         );
         const { scale } = size();
-        for (const dot of botMarkDots(props.seed)) {
+        const round = moving() ? WAVE_POINTS.map((at) => botMarkDots(props.seed, at)) : null;
+        botMarkDots(props.seed).forEach((dot, i) => {
+          const r = round ? wave(round.map((dots) => (dots[i]?.r ?? 0) * scale)) : dot.r * scale;
           cx.beginPath();
-          cx.arc(dot.x * scale, dot.y * scale, dot.r * scale, 0, Math.PI * 2);
+          cx.arc(dot.x * scale, dot.y * scale, r, 0, Math.PI * 2);
           cx.fill();
-        }
+        });
       }}
     />
   );

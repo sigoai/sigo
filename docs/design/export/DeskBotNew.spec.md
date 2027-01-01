@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:3c6f785536345940`
+- Source hash: `sha256:c98198b5ff0583d4`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -74,13 +74,16 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bot-add={{botAdd}}, bot-selected={{botSelected}}, offline-machine={{offlineMachine}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who=nova, size=20)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=nova, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=nova, size=52)
 - **ModelNeededCard** (theme={{theme}}, kind=noModel, bot=Nova)
 - **ChatComposer** (theme={{theme}}, bare={{ true }}, part=field, who=Nova, state=idle, off={{needsModel}})
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -106,7 +109,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - h2 “New Bot”
       - p “It works on its own and asks you when it needs a decision.”
       - label “Name”
-      - svg
+      - component **MarkIcon**
       - input
       - each `{{rows}}` as `r`
         - button aria-expanded=“{{r.open}}” type=“button”
@@ -136,17 +139,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{first}}`
   - main aria-label=“Nova”
     - header
-      - svg
-      - h1 “Nova”
-      - “{{place}}”
-      - button aria-label=“Show Bot home” aria-pressed=“false” type=“button” title=“Show Bot home ⌥⌘B”
-        - svg
-    - svg
+      - h1
+        - button aria-label=“Nova, Conversations, Tasks, About and Settings” aria-expanded=“false” type=“button”
+          - component **MarkIcon**
+          - “Nova”
+    - component **MarkIcon**
     - h2 “What should Nova do?”
     - p “{{promise}}”
     - div role=“group” aria-label=“Ideas”
       - each `{{ideas}}` as `i`
-        - button type=“button” “{{i}}”
+        - button type=“button”
+          - “{{i.text}}”
+          - svg
     - if `{{needsModel}}`
       - component **ModelNeededCard**
     - if `{{needsModel}}`
@@ -164,8 +168,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Name”
 - “Cancel”
 - “Nova”
-- “Show Bot home”
-- “Show Bot home ⌥⌘B”
+- “Nova, Conversations, Tasks, About and Settings”
 - “What should Nova do?”
 - “Ideas”
 
@@ -173,7 +176,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Can't load this page”
 - “Sigo keeps trying in the background and opens the page when it responds.”
-- “M”
 - “Computer”
 - “MacBook Pro”
 - “While it is awake”
@@ -217,8 +219,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Nova was not created. The Cloud computer did not start. Try again.”
 - “Creating…”
 - “Create Bot”
-- “Local”
-- “Tell it here. It works on its own and asks you when it needs a decision.”
+- “It works on its own and asks you when it needs a decision.”
 - “Take my Linear issues and open pull requests”
 - “Watch Sentry and fix new errors”
 - “Check pull requests against their issues”

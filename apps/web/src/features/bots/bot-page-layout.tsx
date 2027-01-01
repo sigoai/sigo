@@ -247,6 +247,8 @@ export interface BotPageHeading {
   readonly bot: Pick<BotSummary, "name" | "avatar">;
   /** What keeps the Bot from working. */
   readonly hindrance: string | undefined;
+  /** It answers somewhere, or something it gave out is worked on. */
+  readonly working?: boolean | undefined;
   /** The name of the Routine whose conversation this is. */
   readonly routine: string | undefined;
   /** What stands in the place of the Main conversation. */
@@ -264,6 +266,7 @@ export interface BotPageHeading {
 function BotPageTitle({
   bot,
   hindrance,
+  working = false,
   routine,
   side,
   changes,
@@ -285,6 +288,8 @@ function BotPageTitle({
   const opens =
     routine === undefined ? "Conversations, Tasks, About and Settings" : "about this Routine";
   const name = routine ?? bot.name;
+  // The capsule of a Routine is named after it, so its mark does not say what the Bot does.
+  const moves = working && routine === undefined;
   const unread = notRead > 0 ? `${notRead} not read` : undefined;
   const capsule = (
     <button
@@ -293,7 +298,9 @@ function BotPageTitle({
       data-slot="bot-home-toggle"
       aria-expanded={open}
       aria-controls={homeId}
-      aria-label={[name, hindrance, unread, opens].filter(Boolean).join(", ")}
+      aria-label={[name, hindrance ?? (moves ? "working" : ""), unread, opens]
+        .filter(Boolean)
+        .join(", ")}
       onClick={onToggle}
       className="bot-page-capsule"
     >
@@ -301,8 +308,9 @@ function BotPageTitle({
         seed={bot.avatar.seed}
         tone={bot.avatar.tone}
         size="xs"
-        className="size-4.5"
+        className="-m-px size-5"
         muted={hindrance !== undefined}
+        working={moves}
       />
       <span className="truncate">{name}</span>
       {hindrance !== undefined && (

@@ -9,8 +9,8 @@ export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
 }
 
 /**
- * The Bots group: every Bot in use on the computers that are listed. What a Bot works on is in the list of agents, so its row has
- * no mark.
+ * The Bots group: every Bot in use on the computers that are listed. A row ends with the same mark as an agent, and with
+ * none at rest (decision 0265).
  */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
@@ -18,6 +18,13 @@ export function buildBotRows(
 ): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
   return listed.filter((bot) => isListed(filter, bot.environmentId)).map(botRow);
+}
+
+function botState(bot: SidebarBotItemSliceVm): SidebarRow["state"] {
+  if (isBotQuiet(bot)) return null;
+  if (bot.needsYouCount > 0) return "needs";
+  if (bot.inProgressCount > 0) return "working";
+  return bot.unread ? "done" : null;
 }
 
 function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
@@ -31,6 +38,7 @@ function botRow(bot: SidebarBotItemSliceVm): SidebarRow {
     bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone },
     unread: bot.unread && !off,
     off,
+    state: botState(bot),
     extra: offline ? "Offline" : off ? "Paused" : "",
   };
 }

@@ -84,39 +84,50 @@ export function nextBotAvatar(current: BotAvatar): BotAvatar {
   return { seed: nextSeed, tone: nextTone };
 }
 
-/**
- * Deterministic halftone dot SVG path in a 24x24 viewBox (matching DeskShell / DeskBotNew / DeskBotChat boards).
- * Produces circular halftone dots modulated by a seeded wave and off-center blob.
- */
-export function botHalftonePath(seed: number, gridSize = 7): string {
-  const radius = 10;
-  const count = Math.max(5, Math.min(13, Math.round(gridSize)));
-  const step = (2 * radius) / (count - 1);
-  const paths: string[] = [];
-  const angle = seed * 2.39996;
-  const fx = Math.cos(angle);
-  const fy = Math.sin(angle);
-  const cx = 12 + 4 * Math.cos(seed * 1.9);
-  const cy = 12 + 4 * Math.sin(seed * 1.3);
-  const freq = 0.5 + 0.12 * (seed % 3);
+/** Pictures in one round of the wave through the dots of a Bot that works: 12 in a second (Decision 0265). */
+export const BOT_WAVE_PICTURES = 24;
 
-  for (let i = 0; i < count; i += 1) {
-    for (let j = 0; j < count; j += 1) {
-      const x = 12 - radius + i * step;
-      const y = 12 - radius + j * step;
-      const distCenter = Math.hypot(x - 12, y - 12);
-      if (distCenter > 10.6) continue;
-      const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-      const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-      const dotR = Math.min(step * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - distCenter);
-      if (dotR > 0.12) {
-        paths.push(
-          `M${fmtCoord(x - dotR)} ${fmtCoord(y)} a${fmtCoord(dotR)} ${fmtCoord(dotR)} 0 1 0 ${fmtCoord(2 * dotR)} 0 a${fmtCoord(dotR)} ${fmtCoord(dotR)} 0 1 0 ${fmtCoord(-2 * dotR)} 0 Z`,
-        );
-      }
+/**
+ * The dots of a Bot as an SVG path (MarkIcon board, Decision 0265), in a box of 24 by 24 for each picture. The size of
+ * a dot follows a wave and a soft spot that are the Bot's own, and every Bot goes the whole way from faint to strong.
+ * `gridSize` keeps the dots apart: 7 up to 24px, 9 below 48px, 11 from there.
+ *
+ * With more `pictures` they lie side by side, one round of the running wave. The first one is the still mark.
+ */
+export function botHalftonePath(seed: number, gridSize: 7 | 9 | 11 = 7, pictures = 1): string {
+  const step = 20 / (gridSize - 1);
+  const angle = seed * 2.39996;
+  const freq = 0.5 + 0.12 * (seed % 3);
+  const dots: { x: number; y: number; away: number; across: number; soft: number }[] = [];
+  for (let i = 0; i < gridSize; i += 1) {
+    for (let j = 0; j < gridSize; j += 1) {
+      const x = i * step - 10;
+      const y = j * step - 10;
+      const away = Math.hypot(x, y);
+      if (away > 10.6) continue;
+      const across = (x * Math.cos(angle) + y * Math.sin(angle)) * freq + seed;
+      const spot = Math.hypot(x - 4 * Math.cos(seed * 1.9), y - 4 * Math.sin(seed * 1.3));
+      dots.push({ x, y, away, across, soft: Math.max(0, 1 - spot / 10) });
     }
   }
-  return paths.join(" ");
+  const level = (dot: (typeof dots)[number], turn: number) =>
+    0.25 + 0.25 * Math.sin(dot.across - 2 * Math.PI * turn) + 0.5 * dot.soft;
+  const still = dots.map((dot) => level(dot, 0));
+  const low = Math.min(...still);
+  const range = Math.max(...still) - low;
+
+  let path = "";
+  for (let picture = 0; picture < pictures; picture += 1) {
+    for (const dot of dots) {
+      const v = Math.min(1, Math.max(0, (level(dot, picture / pictures) - low) / range));
+      const size = step * (0.13 + 0.16 * v + 0.72 * v ** 2 - 0.48 * v ** 3);
+      const radius = Math.min(size, 11.4 - dot.away);
+      const r = fmtCoord(radius);
+      const across = fmtCoord(2 * radius);
+      path += `M${fmtCoord(picture * 24 + 12 + dot.x - radius)} ${fmtCoord(12 + dot.y)}a${r} ${r} 0 1 0 ${across} 0a${r} ${r} 0 1 0 -${across} 0Z`;
+    }
+  }
+  return path;
 }
 
 /** Build initial `SOUL.md` markdown from creation inputs and optional imported `SOUL.md` / `AGENTS.md`. */

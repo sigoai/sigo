@@ -218,6 +218,25 @@
   }
 }
 
+/* A Bot that works (decision 0265): its own wave runs through its dots, once in two seconds and 12 pictures a second. The
+   24 pictures of one round lie side by side (`BotAvatar`), and the first is the still mark. */
+@keyframes sigo-bot-wave {
+  to {
+    transform: translateX(-100%);
+  }
+}
+.bot-wave {
+  animation: sigo-bot-wave var(--duration-pulse) steps(24) infinite;
+}
+:root[data-motion-paused] .bot-wave {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bot-wave {
+    animation: none;
+  }
+}
+
 /* What runs now is words (decision 0199): a light goes through them from left to right once in two seconds, and with
    reduced motion they stand still. */
 @keyframes sigo-chat-light {
