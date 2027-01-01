@@ -45,7 +45,7 @@ class Component extends DCLogic {
     // earlier: one of several that wait; only the newest has the line. earlierPointed: the same under the pointer. editing: its words are in the message field. canceled: the line that is left of it
     // notSent: the computer said no. noAnswer: Iris had it, and no answer came
     const state = this.props.state ?? 'limit';
-    const device = this.props.device ?? (ios ? 'on this iPhone' : phone ? 'on this phone' : 'on this Mac'), computer = this.props.computer ?? 'Mac mini', kept = ' Kept ' + device + '.';
+    const device = this.props.device ?? (ios ? 'on this iPhone' : phone ? 'on this phone' : 'on this Mac'), computer = this.props.computer ?? 'Mac mini', kept = ' Kept ' + device + ' and sent while ' + (device === 'on this Mac' ? 'Iris' : 'Sigo') + ' is open.';
     const change = ['Edit', 'Cancel'], other = 'Use another model';
     const line = {
       seen: ['Seen'], next: ['Iris answers this next', change],

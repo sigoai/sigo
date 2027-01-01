@@ -1,6 +1,7 @@
 // What the owner wrote to a Bot, and what became of it (BotMessage board, design decision 0272). A filled bubble is with
 // the Bot and an outlined one is not yet. One line under it says what is in the way, and nothing while all goes well.
 import { MESSAGE_ACTIONS, type MessageAction, type MessageLook } from "@sigo/bots/contract";
+import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
@@ -42,9 +43,14 @@ export function BotMessage({
   const { copy } = useCopy();
   const maxWidth = Math.round((useColumnWidth() - 40) * 0.8);
   const inMenu = change.length > 0;
+  const [size, setSize] = useState({ width: 0, height: 0 });
   const bubble = (
     <View
       testID={testID}
+      onLayout={inMenu ? ({ nativeEvent: { layout } }) => setSize(layout) : undefined}
+      // The menu over it has its words.
+      accessibilityElementsHidden={inMenu}
+      importantForAccessibility={inMenu ? "no-hide-descendants" : "auto"}
       style={{ maxWidth }}
       className={`rounded-[22px] border px-[15px] py-[9px] ${
         filled ? "border-transparent bg-fill-primary" : "border-line-control"
@@ -64,15 +70,21 @@ export function BotMessage({
       {children !== "" &&
         !canceled &&
         (inMenu ? (
-          <ActionMenu
-            title={children}
-            actions={MENU}
-            onAction={(key) => (key === "copy" ? copy(children) : onAction(key))}
-            testID="bot-message-menu"
-            accessibilityLabel={line ? children : `Waits. ${children}`}
-          >
+          <View>
             {bubble}
-          </ActionMenu>
+            {/* A native menu lays out its own content, so the words stay outside of it and it takes their size. */}
+            <View className="absolute left-0 top-0">
+              <ActionMenu
+                title={children}
+                actions={MENU}
+                onAction={(key) => (key === "copy" ? copy(children) : onAction(key))}
+                testID="bot-message-menu"
+                accessibilityLabel={line ? children : `Waits. ${children}`}
+              >
+                <View style={{ width: size.width, height: size.height }} />
+              </ActionMenu>
+            </View>
+          </View>
         ) : (
           bubble
         ))}
