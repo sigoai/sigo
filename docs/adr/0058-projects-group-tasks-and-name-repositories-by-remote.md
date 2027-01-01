@@ -4,6 +4,8 @@ Date: 2026-12-11. Decided by the owner. Revises [ADR-0033](./0033-personal-accou
 
 A Workspace with several goals in flight had no way to say which Tasks serve which goal, and a Bot delegated a Task had no way to know which repository to work in: without a `cwd` it starts in the home directory. We add the **Project**: a goal on one Workspace that a set of Tasks delivers, with a lead, a target date, a status, a brief that Bots read as context, and the repositories its Tasks work in.
 
+> Amended 2027-01-02 by [ADR-0131](./0131-a-bot-moves-a-project-forward.md) (accepted, not built): a Project holds a goal, outcomes with their evidence, Tasks and decisions. The brief goes away, and a Bot reads the Project itself. Progress counts outcomes. Until ADR-0131 is built, this ADR says what the code does.
+
 ## Decision
 
 - A Project belongs to one Workspace. A Task belongs to at most one Project, and a sub-task always follows its parent's Project. Documents and Designs may also belong to at most one Project, which only makes them easy to find; Bots read only the Project brief automatically.
