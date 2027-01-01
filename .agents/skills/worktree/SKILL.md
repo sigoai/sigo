@@ -1,6 +1,6 @@
 ---
 name: worktree
-description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`, or running local `pnpm dev` and parallel worktree dev servers (`--dev-core` for agents, `pnpm dev:core status|stop`). `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default, rejects dirty trees, and unlinks the worktree's computer with `SIGO_TOKEN`; `prune` cleans stale records and `.trash`.
+description: Use when creating, listing, identifying, or removing isolated git worktrees for Sigo under `.worktrees/`, finding processes that were left behind in one, or running local `pnpm dev` and parallel worktree dev servers (`--dev-core` for agents, `pnpm dev:core status|stop`). `create` fetches by default, branches from the primary checkout's current branch, and copies gitignored `.env*` / `.dev.vars` snapshots; `remove` keeps branches by default, rejects dirty trees, and unlinks the worktree's computer with `SIGO_TOKEN`; `prune` cleans stale records and `.trash`.
 ---
 
 # Git Worktree Management
@@ -8,7 +8,7 @@ description: Use when creating, listing, identifying, or removing isolated git w
 All linked worktrees live under **`<primary-checkout>/.worktrees/<flattened-branch>`**, where `/` in the branch name is flattened to `-` (for example `feat/login` → `.worktrees/feat-login`, while keeping branch name `feat/login`).
 
 ```sh
-bash .agents/skills/worktree/worktree-manager.sh <create|list|remove|prune> ...
+bash .agents/skills/worktree/worktree-manager.sh <create|list|processes|remove|prune> ...
 ```
 
 - `.claude/skills` is a symlink to `.agents/skills`; both paths are equivalent.
@@ -66,6 +66,16 @@ git -C <path> rev-parse --show-toplevel
 - The first entry of `git worktree list` is the primary checkout; the rest are linked worktrees (whose `.git` is a file, not a directory).
 - Normalize paths with `cd <path> && pwd -P` before comparing (`/var` vs `/private/var` on macOS).
 - Stop and confirm ownership before removing or resetting unfamiliar checkouts.
+
+## Processes Left Behind
+
+Run this in a linked worktree before you report work as done or remove the worktree:
+
+```sh
+bash .agents/skills/worktree/worktree-manager.sh processes
+```
+
+It lists shells, Metro, Host daemons, and other processes that still run there, and exits 1 when there are any. Stop the ones that you started. While one lives, `hc wait` reports your session as working.
 
 ## Parallel Development Across Worktrees (`pnpm dev`)
 
@@ -125,7 +135,7 @@ Safety rules:
 - Rejects uncommitted or untracked changes by default (`git status --porcelain`).
 - Unlinks the worktree's computer before deleting it (see below).
 - Moves the directory into `.worktrees/.trash/` first, runs `git worktree prune`, and deletes asynchronously in the background (any interrupted cleanup is cleared by `prune`).
-- Never kills processes automatically; stop only processes you started (verify with `lsof +D <path>` if unsure).
+- Never kills processes automatically; find them with `processes` and stop only the ones you started.
 
 ### Computer unlink on removal
 
