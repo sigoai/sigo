@@ -34,8 +34,10 @@ export function TaskPageScroll({
 }) {
   const [place, setPlace] = useState<HTMLElement | null>(null);
   const scroller = useRef<HTMLElement>(null);
-  const [entry] = useState(pageEntryKey);
-  useKeptScroll(scroller, opensAt === "comment" || !entry ? undefined : `task:${entry}`);
+  useKeptScroll(scroller, () => {
+    const entry = pageEntryKey();
+    return opensAt === "comment" || entry === undefined ? undefined : `task:${entry}`;
+  });
   const spacer = beside && <span aria-hidden="true" className="w-64 flex-none" />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">

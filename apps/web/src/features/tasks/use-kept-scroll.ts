@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useEffectEvent, type RefObject } from "react";
 
 import { TAKES_OVER } from "./comment-place.ts";
 
@@ -20,11 +20,17 @@ function keep(key: string, top: number): void {
  * Opens a page where it was left. Its content can still be on its way, so the place is taken again while the page
  * grows, until it is reached or the person does anything.
  */
-export function useKeptScroll(ref: RefObject<HTMLElement | null>, key: string | undefined): void {
+export function useKeptScroll(
+  ref: RefObject<HTMLElement | null>,
+  /** Names the page. It is asked again when the page scrolls: the router can draw a page before its history entry. */
+  name: () => string | undefined,
+): void {
+  const readName = useEffectEvent(name);
   useEffect(() => {
     const scroller = ref.current;
-    if (!scroller || key === undefined) return;
-    const target = places.get(key) ?? 0;
+    if (!scroller) return;
+    const opened = readName();
+    const target = (opened !== undefined && places.get(opened)) || 0;
     let isSettling = target > 0;
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(place);
     const timer = setTimeout(settle, SETTLE_MS);
@@ -41,7 +47,9 @@ export function useKeptScroll(ref: RefObject<HTMLElement | null>, key: string | 
       if (Math.abs(scroller.scrollTop - target) < 1) settle();
     }
     const onScroll = () => {
-      if (!isSettling) keep(key, scroller.scrollTop);
+      if (isSettling) return;
+      const current = readName();
+      if (current !== undefined) keep(current, scroller.scrollTop);
     };
 
     scroller.addEventListener("scroll", onScroll, { passive: true });
@@ -55,5 +63,5 @@ export function useKeptScroll(ref: RefObject<HTMLElement | null>, key: string | 
       settle();
       scroller.removeEventListener("scroll", onScroll);
     };
-  }, [ref, key]);
+  }, [ref]);
 }

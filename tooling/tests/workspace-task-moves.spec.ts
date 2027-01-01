@@ -297,9 +297,7 @@ async function verifyMoveConflicts(browser: Browser, platform: ProjectPlatform) 
     await openTask(member, title);
     await row(member, first).getByRole("button", { name: first, exact: true }).click();
     await selectParent(member, destination);
-    await expect(
-      member.getByRole("button", { name: `Sub-task of ${destination}` }),
-    ).toBeVisible();
+    await expect(member.getByRole("button", { name: `Sub-task of ${destination}` })).toBeVisible();
     const owner = await fixture.openOwner();
     await openTask(owner, destination);
     await expect(row(owner, first)).toBeVisible(); // The first move reached another replica.
@@ -326,7 +324,7 @@ async function verifyMoveConflicts(browser: Browser, platform: ProjectPlatform) 
       "A Task changed position or Project after this move.",
     );
     await expect(toast(member).getByRole("button", { name: /Undo/ })).toHaveCount(0);
-    await expect(member.getByRole("button", { name: `Sub-task of PAY-3 ${second}` })).toBeVisible();
+    await expect(member.getByRole("button", { name: `Sub-task of ${second}` })).toBeVisible();
     await expect(member.getByRole("button", { name: "Priority: Urgent" })).toBeVisible();
     await capture(member, platform, "undo-conflict");
 
@@ -339,15 +337,15 @@ async function verifyMoveConflicts(browser: Browser, platform: ProjectPlatform) 
       payload: { ids: [fixture.thirdId], parentTaskId: fixture.firstId },
     });
     await selectParent(member, third);
-    await expect(member.getByRole("button", { name: `Sub-task of PAY-4 ${third}` })).toBeVisible();
+    await expect(member.getByRole("button", { name: `Sub-task of ${third}` })).toBeVisible();
     await member.context().setOffline(false);
     await expect(toast(member)).toContainText("Task moved back", { timeout: 15_000 });
     await expect(toast(member)).toContainText("Task parent would create a cycle.");
     await expect(toast(member).getByRole("button", { name: /Undo/ })).toHaveCount(0);
-    await expect(member.getByRole("button", { name: `Sub-task of PAY-3 ${second}` })).toBeVisible();
+    await expect(member.getByRole("button", { name: `Sub-task of ${second}` })).toBeVisible();
     await expect(row(member, third)).toBeVisible();
     await member.reload();
-    await expect(member.getByRole("button", { name: `Sub-task of PAY-3 ${second}` })).toBeVisible();
+    await expect(member.getByRole("button", { name: `Sub-task of ${second}` })).toBeVisible();
     await expect(row(member, third)).toBeVisible();
   } finally {
     await fixture.dispose();

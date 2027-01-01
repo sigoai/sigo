@@ -25,6 +25,22 @@ const scrollTop = (page: Page) => scroller(page).evaluate((element) => element.s
 const top = async (page: Page, selector: string) =>
   (await page.locator(selector).first().boundingBox())?.y;
 
+/** Where an element stands once the page no longer moves it: a new width and the description settle in more than one step. */
+async function settledTop(page: Page, selector: string) {
+  let last: number | undefined;
+  await expect
+    .poll(
+      async () => {
+        const previous = last;
+        last = await top(page, selector);
+        return last !== undefined && last === previous;
+      },
+      { intervals: [200] },
+    )
+    .toBe(true);
+  return last;
+}
+
 test("a Task reads as one page, keeps its facts in sight, and leads back to its place in the list", async ({
   browser,
 }) => {
@@ -60,7 +76,7 @@ test("a Task reads as one page, keeps its facts in sight, and leads back to its 
       await expect(page.getByRole("heading", { name: "Done when" })).toBeVisible();
       for (const width of [1440, 1100, 720]) {
         await page.setViewportSize({ width, height: 800 });
-        const before = await top(page, ".ProseMirror");
+        const before = await settledTop(page, ".ProseMirror");
         await page.locator('[data-slot="task-title-button"]').click();
         await expect(page.getByRole("textbox", { name: "Task title" })).toBeFocused();
         expect(await top(page, ".ProseMirror")).toBe(before);
@@ -98,7 +114,9 @@ test("a Task reads as one page, keeps its facts in sight, and leads back to its 
       await page.mouse.move(800, 500);
       await page.mouse.wheel(0, 500);
       await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(500);
-      await list.getByRole("link", { name: "Filler 20", exact: true }).click();
+      await list.getByRole("link", { name: /^PAY-\d+ Filler 20,/ }).click();
+      const heading = page.getByRole("heading", { level: 1 });
+      const opened = await heading.textContent();
       const first = await place.textContent();
       await page.keyboard.press("j");
       await expect(place).not.toHaveText(first ?? "");
@@ -107,7 +125,7 @@ test("a Task reads as one page, keeps its facts in sight, and leads back to its 
       await page.getByRole("button", { name: "Next Task" }).click();
       await expect(page.getByRole("button", { name: "Next Task" })).toBeFocused();
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Filler 20");
+      await expect(heading).not.toHaveText(opened ?? "");
       await page.goBack();
       await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(500);
     });

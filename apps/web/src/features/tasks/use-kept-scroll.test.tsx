@@ -6,7 +6,7 @@ import { useKeptScroll } from "./use-kept-scroll.ts";
 
 function Page({ name }: { readonly name: string }) {
   const ref = useRef<HTMLDivElement>(null);
-  useKeptScroll(ref, name);
+  useKeptScroll(ref, () => name);
   return <div ref={ref} role="document" />;
 }
 

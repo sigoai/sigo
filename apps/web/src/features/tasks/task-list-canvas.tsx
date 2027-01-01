@@ -55,7 +55,7 @@ export function TaskListCanvas({
     spareRows,
     scrollRef,
   );
-  useKeptScroll(scrollRef, `list:${name}`);
+  useKeptScroll(scrollRef, () => `list:${name}`);
   useImperativeHandle(handle, () => ({ scrollToTask }));
 
   const { move, moves } = view;
