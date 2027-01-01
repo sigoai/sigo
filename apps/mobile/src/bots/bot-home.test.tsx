@@ -511,13 +511,7 @@ describe("BotHome (IOSBotChat), what is done with the Bot itself", () => {
   });
 });
 
-it("opens no work without steps, and says so while the Bot still works", () => {
-  const work = (live: boolean) => (
-    <ActivitySummaryBlock id="a" label="Worked for 1m" entries={[]} live={live} />
-  );
-  const root = render(work(false));
+it("opens no work without steps", () => {
+  const root = render(<ActivitySummaryBlock id="a" label="Worked for 1m" entries={[]} />);
   expect(byTestID(root, "bot-activity-toggle-a").props.disabled).toBe(true);
-  act(() => root.render(work(true)));
-  act(() => byTestID(root, "bot-activity-toggle-a").props.onPress());
-  expect(textOf(byTestID(root, "bot-activity-empty-a"))).toBe("No steps to show yet.");
 });

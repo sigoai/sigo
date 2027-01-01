@@ -12,7 +12,12 @@ export function useTaskConversation(
   botId: string,
   conversation: BotConversationStore,
   { conversationId }: Pick<LocalTask, "conversationId">,
-  options: { readonly online: boolean; readonly newOperationId: () => string },
+  options: {
+    readonly online: boolean;
+    readonly newOperationId: () => string;
+    /** Whether a person looks at the page of the Task now. */
+    readonly reading: boolean;
+  },
 ): OwnerConversation {
   return useOwnerConversation(
     target,

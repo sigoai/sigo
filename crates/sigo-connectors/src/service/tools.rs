@@ -36,6 +36,14 @@ pub struct ToolSearch {
     pub connection_id: Option<ConnectionId>,
 }
 
+/// The service that a call reaches, to tell the owner what a Bot does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalledService {
+    pub name: String,
+    /// Whether the tool only reads. `None` while its effect is not known.
+    pub reads: Option<bool>,
+}
+
 /// One tool that fits a search.
 struct Match {
     rank: Rank,
@@ -180,6 +188,38 @@ impl ConnectorsServiceState {
         }];
         parts.extend(notes);
         Ok(parts.join("\n\n"))
+    }
+
+    /// The service that a call of `tool` reaches, by what is stored here. It decides nothing about the
+    /// call.
+    pub async fn called_service(
+        &self,
+        connection: &ConnectionId,
+        tool: &str,
+    ) -> Option<CalledService> {
+        let connection = self.store.get_connection(connection).await.ok()??;
+        let effect = if let Some(manifest) = &connection.mcp_manifest {
+            let reviewed = manifest.tools.iter().find(|it| it.name == tool);
+            reviewed.map(|it| super::ToolEffect::parse(&it.effect))
+        } else {
+            let entry = self.catalog_entry(connection.connector_id.as_str());
+            let listed = self.store.tool_list(&connection.id).await.ok().flatten();
+            let listed = listed.as_ref().map_or(&[][..], |list| &list.tools);
+            listed
+                .iter()
+                .find(|it| it.name == tool)
+                .zip(entry)
+                .map(|(it, entry)| entry.tool_effect(it))
+        };
+        Some(CalledService {
+            name: self.service_name(&connection),
+            reads: effect.map(|effect| {
+                matches!(
+                    effect,
+                    super::ToolEffect::Read | super::ToolEffect::SecretRead
+                )
+            }),
+        })
     }
 
     async fn used_connections(

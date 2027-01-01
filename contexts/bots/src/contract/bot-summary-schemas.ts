@@ -216,7 +216,8 @@ export const botReplyPartSchema: z.ZodReadonly<
         kind: z.ZodLiteral<"status">;
         id: z.ZodString;
         status: z.ZodEnum<{ thinking: "thinking"; writing: "writing"; tool: "tool" }>;
-        toolName: z.ZodOptional<z.ZodString>;
+        step: z.ZodOptional<z.ZodString>;
+        since: z.ZodOptional<z.ZodNumber>;
       }>,
       z.ZodObject<{
         kind: z.ZodLiteral<"seen">;
@@ -242,7 +243,10 @@ export const botReplyPartSchema: z.ZodReadonly<
       kind: z.literal("status"),
       id: botReplyPartIdSchema,
       status: z.enum(["thinking", "writing", "tool"]),
-      toolName: z.string().min(1).max(128).optional(),
+      /** What the Bot does now, in the words of the computer. Only with `tool`. */
+      step: z.string().min(1).max(200).optional(),
+      /** Since when it does this, on the clock of the computer. */
+      since: z.number().int().optional(),
     }),
     /** The messages that the model took into the turn since it wrote last. */
     z.object({

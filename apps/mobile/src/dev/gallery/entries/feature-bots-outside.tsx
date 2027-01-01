@@ -207,7 +207,7 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
                             kind: "status",
                             id: "status",
                             status: "tool",
-                            toolName: "Reading how the month report is made",
+                            step: "Reading how the month report is made",
                           },
                         ],
                       },

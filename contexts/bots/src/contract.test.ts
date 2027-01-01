@@ -4,6 +4,9 @@ import {
   botActivityEntrySchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
+  botNow,
+  botReplyPartSchema,
+  botStepTime,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   botPurpose,
@@ -13,6 +16,7 @@ import {
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
   formatBotCreatedNotice,
+  isAnswered,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
   memoryLines,
@@ -230,6 +234,40 @@ test("finished work tells what it changed in Memory by itself, and other steps o
     steps: [read, answered],
     remembered: [kept],
   });
+});
+
+test("the line about now says the words of the computer and never the name of a tool", () => {
+  const now = (status: object) =>
+    botNow([botReplyPartSchema.parse({ kind: "status", id: "status", ...status })]);
+  expect(now({ status: "tool", step: "Looking at its Tasks", since: 7 })).toEqual({
+    words: "Looking at its Tasks",
+    since: 7,
+  });
+  expect(now({ status: "thinking", since: 9 })).toEqual({ words: "Thinking", since: 9 });
+  // A computer from before says only how the tool is called.
+  expect(now({ status: "tool", toolName: "bot_read_tasks" })?.words).toBe("Thinking");
+  // The answer itself stands there.
+  expect(now({ status: "writing" })).toBeUndefined();
+});
+
+test("half an answer from before a limit does not hide what the turn does when it goes on", () => {
+  const half = botConversationItemSchema.parse({
+    id: "half",
+    botId: "iris",
+    conversationId: "iris",
+    seq: 2,
+    createdAt: 8,
+    kind: "assistant_message",
+    turnId: "turn_1",
+    parts: [{ kind: "text", id: "reply", text: "Half an" }],
+  });
+  expect(isAnswered([half], { turnId: "turn_1", startedAt: 5 })).toBe(true);
+  expect(isAnswered([half], { turnId: "turn_1", startedAt: 9 })).toBe(false);
+});
+
+test("the time of a step is there from the fifth second", () => {
+  const times = [4_999, 5_000, 80_500, 3_780_000].map(botStepTime);
+  expect(times).toEqual([undefined, "5s", "1m 20s", "1h 3m"]);
 });
 
 test("the default guardrails are enabled and cannot be delegated", () => {

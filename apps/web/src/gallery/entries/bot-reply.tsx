@@ -1,8 +1,10 @@
 import type { BotDocument, MemoryReceipt } from "@sigo/bots/contract";
 
+import { BotNowLine } from "../../features/bots/bot-activity-row.tsx";
 import { BotMemoryLines } from "../../features/bots/bot-memory-lines.tsx";
 import { BotReplyNote } from "../../ui/index.ts";
 import type { GalleryGroup } from "../entry.ts";
+import { GALLERY_NOW } from "../fixtures-shell.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 const noop = () => undefined;
@@ -24,6 +26,13 @@ const STATES: Readonly<Record<string, readonly MemoryReceipt[]>> = {
   rememberedMany: ["1", "2", "3", "4", "5"].map((id) => receipt(id, { after: id })),
 };
 
+/** What it does now, with the seconds since it began. */
+const STEPS: Readonly<Record<string, readonly [string, number]>> = {
+  thinking: ["Thinking", 1],
+  step: ["Reading what was merged", 8],
+  stepLong: ["Waiting for Linear", 80],
+};
+
 const MEMORY: BotDocument = {
   kind: "memory",
   fileName: "MEMORY.md",
@@ -34,12 +43,19 @@ const MEMORY: BotDocument = {
   undoneChanges: ["undone"],
 };
 
-/** What a Bot did with its memory (BotReply board, decision 0272). */
+/** What a Bot does now and what it did with its memory (BotReply board, decision 0272). */
 export const botReplyEntries = {
   "bot-reply": {
     covers: [BotReplyNote],
-    render: () =>
-      Object.entries(STATES).map(([state, receipts]) => (
+    render: () => [
+      ...Object.entries(STEPS).map(([state, [words, seconds]]) => (
+        <GalleryState key={state} title={state} code={`state=${state}`}>
+          <div className="box-border w-full max-w-170 bg-surface-pane p-5">
+            <BotNowLine words={words} since={GALLERY_NOW.getTime() - seconds * 1000} />
+          </div>
+        </GalleryState>
+      )),
+      ...Object.entries(STATES).map(([state, receipts]) => (
         <GalleryState key={state} title={state} code={`state=${state}`}>
           <div className="box-border w-full max-w-170 bg-surface-pane p-5">
             <BotMemoryLines
@@ -49,5 +65,6 @@ export const botReplyEntries = {
           </div>
         </GalleryState>
       )),
+    ],
   },
 } satisfies GalleryGroup;
