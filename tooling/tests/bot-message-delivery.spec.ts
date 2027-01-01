@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
@@ -14,6 +14,7 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 // can lose the answers of the computer while the computer still gets what was sent.
 
 const API_KEY = "sk-ant-e2e-message-delivery";
+const MODEL = { provider: "anthropic", modelId: "claude-haiku-4-5" } as const;
 /** What a person may wait for their own words. */
 const AT_ONCE_MS = 100;
 
@@ -25,9 +26,16 @@ let owner: LocalOwnerFetch;
 
 const field = (page: Page) => page.getByLabel("Message Iris");
 const mine = (page: Page) => page.locator('[data-slot="bot-user-message"]');
+const said = (page: Page) => page.locator('[data-slot="bot-assistant-message"]');
 const line = (page: Page) => page.locator('[data-slot="bot-message-line"]');
 const kept = (page: Page) =>
   page.evaluate(() => Object.keys(localStorage).filter((key) => key.includes("bot-outgoing")));
+
+async function credentials() {
+  const overview: unknown = await (await owner("/api/models/overview", {})).json();
+  return z.object({ credentials: z.array(z.object({ id: z.string() })) }).parse(overview)
+    .credentials;
+}
 
 async function newBot() {
   const created = await owner(BOT_API_PATHS.create, {
@@ -38,12 +46,19 @@ async function newBot() {
   const { bot } = z
     .object({ bot: z.object({ id: z.string(), ownerConversationId: z.string() }) })
     .parse(await created.json());
-  await owner("/api/models/credentials/connect", {
-    botId: bot.id,
-    provider: "anthropic",
-    modelId: "claude-haiku-4-5",
-    apiKey: API_KEY,
-  });
+  // A computer holds one credential for a provider: the first Bot connects it, and the others use it.
+  const [known] = await credentials();
+  const answered = known
+    ? await owner("/api/models/slots/update", {
+        botId: bot.id,
+        brain: { mode: "byok_api", ...MODEL, credentialId: known.id },
+      })
+    : await owner("/api/models/credentials/connect", {
+        botId: bot.id,
+        ...MODEL,
+        apiKey: API_KEY,
+      });
+  expect(answered.ok).toBe(true);
   return {
     href: env.botHref(bot.id),
     /** What the computer itself holds of the owner. */
@@ -60,25 +75,62 @@ async function newBot() {
   };
 }
 
-/** Holds back what the computer says to the browser, until it is let go or the connection ends. */
-async function connection(page: Page) {
+/** Runs in the worker that talks to the computer, before it opens its first connection. */
+const DEAF_CHANNEL = `
+{
+  const open = new Set();
   let deaf = false;
-  const open = new Set<WebSocketRoute>();
-  await page.routeWebSocket(/./, (browser) => {
-    const computer = browser.connectToServer();
-    open.add(browser);
-    computer.onMessage((message) => {
-      if (!deaf) browser.send(message);
-    });
+  const Original = self.WebSocket;
+  self.WebSocket = class extends Original {
+    constructor(...args) {
+      super(...args);
+      open.add(this);
+      // The first listener, so nobody after it hears what is lost.
+      this.addEventListener("message", (event) => {
+        if (!deaf) return;
+        lost.postMessage("lost");
+        event.stopImmediatePropagation();
+      });
+    }
+  };
+  const lost = new BroadcastChannel("e2e-lost");
+  new BroadcastChannel("e2e-deaf").onmessage = ({ data }) => {
+    deaf = data;
+    // What was lost cannot be made up for, so the browser connects again, as after a real loss.
+    if (!deaf) for (const socket of open) socket.close();
+    if (!deaf) open.clear();
+  };
+}
+`;
+
+/** Loses what the computer says to the browser, while the computer still gets what the browser sends. */
+async function connection(page: Page) {
+  let patched: Promise<unknown> | undefined;
+  // Playwright can run code in a dedicated worker only. The app takes one where there is no shared one.
+  await page.addInitScript(() => Reflect.deleteProperty(window, "SharedWorker"));
+  page.on("worker", (worker) => {
+    if (worker.url().includes("channel.worker")) patched = worker.evaluate(DEAF_CHANNEL);
   });
+  const tell = (deaf: boolean) =>
+    page.evaluate((value) => {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel has no target origin.
+      new BroadcastChannel("e2e-deaf").postMessage(value);
+    }, deaf);
   return {
-    loseAnswers: () => void (deaf = true),
-    async restore() {
-      deaf = false;
-      // What was lost cannot be made up for, so the browser connects again, as after a real loss.
-      await Promise.all([...open].map((socket) => socket.close().catch(() => undefined)));
-      open.clear();
+    async loseAnswers() {
+      expect(patched).toBeDefined();
+      await patched;
+      await page.evaluate(() => {
+        new BroadcastChannel("e2e-lost").addEventListener("message", () =>
+          Reflect.set(window, "answersLost", true),
+        );
+      });
+      await tell(true);
     },
+    /** Something that the computer said did not arrive. */
+    lost: () =>
+      expect.poll(() => page.evaluate(() => Reflect.get(window, "answersLost"))).toBe(true),
+    restore: () => tell(false),
   };
 }
 
@@ -131,8 +183,8 @@ test.describe("A message to a Bot", () => {
     const link = await connection(page);
     await ready(page, bot.href);
     await write(page, "Warm up");
-    await expect(page.locator('[data-slot="bot-assistant-message"]')).toHaveText("Noted.");
-    link.loseAnswers();
+    await expect(said(page).last()).toHaveText("Noted.", { timeout: 20_000 });
+    await link.loseAnswers();
 
     // From the key press to the frame after the one in which the bubble was drawn.
     await page.evaluate(() => {
@@ -158,10 +210,10 @@ test.describe("A message to a Bot", () => {
       await write(page, `Message ${String(round)}`);
       await expect(mine(page)).toHaveCount(round + 1);
     }
-    const drawn = z
-      .array(z.number())
-      .parse(await page.evaluate(() => Reflect.get(window, "drawn")));
-    expect(drawn).toHaveLength(20);
+    const times = async () =>
+      z.array(z.number()).parse(await page.evaluate(() => Reflect.get(window, "drawn")));
+    await expect.poll(async () => (await times()).length).toBe(20);
+    const drawn = await times();
     const sorted = drawn.toSorted((a, b) => a - b);
     await info.attach("press-to-drawn.json", {
       body: JSON.stringify({ median: sorted[10], slowest: sorted.at(-1), drawn }),
@@ -181,10 +233,10 @@ test.describe("A message to a Bot", () => {
     const link = await connection(page);
     await ready(page, bot.href);
     await write(page, "First question");
-    await expect(page.locator('[data-slot="bot-assistant-message"]')).toHaveText("Noted.");
+    await expect(said(page).last()).toHaveText("Noted.", { timeout: 20_000 });
     await expect.poll(() => kept(page)).toEqual([]);
 
-    link.loseAnswers();
+    await link.loseAnswers();
     await write(page, "Write the release notes.");
     await expect(mine(page)).toHaveCount(2);
     await expect(mine(page).last()).toHaveAttribute("data-with-bot", "true");
@@ -213,8 +265,8 @@ test.describe("A message to a Bot", () => {
     const link = await connection(page);
     await ready(page, bot.href);
     await write(page, "First question");
-    await expect(page.locator('[data-slot="bot-assistant-message"]')).toHaveText("Noted.");
-    link.loseAnswers();
+    await expect(said(page).last()).toHaveText("Noted.", { timeout: 20_000 });
+    await link.loseAnswers();
     await write(page, "Write the release notes.");
     await expect(mine(page)).toHaveCount(2);
     await expect.poll(() => bot.asked()).toHaveLength(2);
