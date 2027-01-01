@@ -37,7 +37,7 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../.
 - `state`: sent / seen / next / limit / signIn / model / paused / offline / noConnection / time / turn / turns / room / earlier / earlierPointed / editing / canceled / notSent / noAnswer
 - `width`: wide / narrow
 
-In code: `sent`, `notSent`, `noAnswer`, and `offline` without `Kept on ...`, `Edit` and `Cancel`, because nothing sends a message again by itself before SIGO-1583. A message that got no reply has only `Try again` until the computer was read and does not have it: it may have arrived. SIGO-1580, 1582, 1583, 1584 and 1572 add the others.
+In code: all but `seen`, `next`, `limit`, `signIn`, `model`, `paused`, `turn` and `turns`, which SIGO-1580, 1582 and 1584 add. A message that got no reply waits without `Edit` and `Cancel` until the computer was read and does not have it: it may have arrived.
 
 `earlier` is one of several that wait: only the newest has the line. `earlierPointed` has `Edit` and `Cancel` at its side, under the pointer and with the focus; the phone has a menu instead.
 
@@ -60,7 +60,7 @@ In code: `sent`, `notSent`, `noAnswer`, and `offline` without `Kept on ...`, `Ed
 | ---------- | ---------------- | -------------------------------------------------------------------- |
 | `state`    | `look`           | `BotMessageDelivery`, turned into a look and a line by `messageLook` |
 | `words`    | `children`       | Also the reply that a message quotes                                 |
-| `device`   | -                | Comes with SIGO-1583                                                 |
+| `device`   | `look.line.text` | The device that keeps it                                             |
 | `computer` | `look.line.text` | The name of the computer                                             |
 | `platform` | -                | Separate Web and Mobile components                                   |
 | `width`    | -                | Board only: shows how the line wraps                                 |

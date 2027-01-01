@@ -46,6 +46,8 @@ export interface OutgoingMessages {
   readonly restore: (operationId: string) => boolean;
   /** Forgets what was canceled in a conversation. */
   readonly settle: (conversationId: string) => void;
+  /** Its owner left the conversation: nothing is changed or undone there any more, and everything may go. */
+  readonly leave: (conversationId: string) => void;
   /** The next message of a conversation that goes or is looked for. None while the one whose turn it is is changed. */
   readonly next: (conversationId: string) => OutgoingMessage | undefined;
   /**
@@ -103,6 +105,8 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
     string,
     { users: number; end?: () => void; readonly mine: Promise<boolean> }
   >();
+  /** What is over, for a device that refuses to delete it: it must not be sent once more. */
+  const over = new Set<string>();
   const listeners = new Set<(conversationId: string) => void>();
   let closed = false;
   const store = createStore<OutgoingState>(() => ({ messages: kept() ?? [], unsaved: NOTHING }));
@@ -114,7 +118,7 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
   function kept(): readonly OutgoingMessage[] | undefined {
     if (!storage) return undefined;
     try {
-      return parse(storage.read());
+      return parse(storage.read()).filter(({ operationId }) => !over.has(operationId));
     } catch {
       return undefined;
     }
@@ -224,6 +228,12 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
     free(conversationId);
   }
 
+  function settle(conversationId: string) {
+    const isOver = (message: OutgoingMessage) =>
+      message.conversationId === conversationId && isCanceled(message);
+    if (all().some(isOver)) change((messages) => messages.filter((message) => !isOver(message)));
+  }
+
   return {
     store,
     add: (message) => change((messages) => [...messages, message]),
@@ -248,14 +258,17 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
             : message;
         });
       });
+      over.add(operationId);
       if (message?.opensConversation) for (const listener of listeners) listener(opened);
     },
     onOpened(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    remove: (operationId) =>
-      change((messages) => messages.filter((message) => message.operationId !== operationId)),
+    remove(operationId) {
+      over.add(operationId);
+      change((messages) => messages.filter((message) => message.operationId !== operationId));
+    },
     want: (operationId, now, text) =>
       update(operationId, isHere, (message) => ({
         ...message,
@@ -272,10 +285,10 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
         // Its age stays: an old one still asks.
         (message) => ({ ...message, progress: { state: "waiting" } }),
       ),
-    settle(conversationId) {
-      const over = (message: OutgoingMessage) =>
-        message.conversationId === conversationId && isCanceled(message);
-      if (all().some(over)) change((messages) => messages.filter((message) => !over(message)));
+    settle,
+    leave(conversationId) {
+      settle(conversationId);
+      for (const [operationId, where] of held) if (where === conversationId) release(operationId);
     },
     next(conversationId) {
       const message = all().find(

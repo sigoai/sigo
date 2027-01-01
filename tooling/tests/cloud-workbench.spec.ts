@@ -755,8 +755,10 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
           "Offline local Bot conversation remains readable without MacBook Pro online.",
         ),
       ).toBeVisible();
-      const offlineNotice = page.locator('[data-slot="bot-offline-notice"]');
-      await expect(offlineNotice).toContainText("MacBook Pro is offline");
+      const offlineNotice = page.locator('[data-slot="message-composer-note"]');
+      await expect(offlineNotice).toContainText(
+        "MacBook Pro is offline. What you send waits in this browser.",
+      );
       await expect(offlineNotice.getByRole("button", { name: "Move to the cloud…" })).toBeVisible();
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskBotChat--env-localOffline.png") });
@@ -779,7 +781,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         await page.screenshot({ path: join(reviewOut, "DeskPlanUsage--quotaExhausted.png") });
       }
 
-      // Close settings -> open Iris -> verify that the used-up day stands above the message field and nothing can be sent, while history remains viewable!
+      // Close settings -> open Iris -> verify that the used-up day stands above the message field and words wait in this browser, while history remains viewable!
       await page.getByRole("button", { name: "Close settings" }).click();
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
@@ -790,13 +792,15 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await expect(quotaNotice.getByRole("button", { name: "See plans" })).toBeVisible();
       const moveHere = quotaNotice.getByRole("button", { name: "Move to your computer…" });
       await expect(moveHere).toBeVisible();
-      // What is written stays, and nothing can be sent.
+      // What is written waits in this browser, and wakes nothing.
       const message = page.getByRole("textbox", { name: "Message Iris" });
       await message.fill("Go on");
-      await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
       await message.press("Enter");
-      await expect(message).toHaveValue("Go on");
-      await message.fill("");
+      await expect(message).toHaveValue("");
+      const waits = page.locator('[data-slot="bot-message-line"]');
+      await expect(waits).toContainText("Waits for the Cloud computer. Kept in this browser");
+      await waits.getByRole("button", { name: "Cancel" }).click();
+      await expect(waits).toContainText("Canceled");
       if (reviewOut) {
         await page.screenshot({ path: join(reviewOut, "DeskBotChat--env-quotaExhausted.png") });
       }

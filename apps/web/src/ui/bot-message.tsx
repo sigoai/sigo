@@ -23,9 +23,12 @@ export function BotMessage({
   readonly children?: ReactNode;
 }) {
   const undo = useRef<HTMLButtonElement>(null);
+  const wasCanceled = useRef(canceled);
   useEffect(() => {
     // `Cancel` went with the message, and left the keyboard nowhere.
-    if (canceled && document.activeElement === document.body) undo.current?.focus();
+    if (canceled && !wasCanceled.current && document.activeElement === document.body)
+      undo.current?.focus();
+    wasCanceled.current = canceled;
   }, [canceled]);
   return (
     <div className="group flex w-full min-w-0 flex-col items-end gap-1">
