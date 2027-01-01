@@ -263,6 +263,7 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
             let first = chat.say(&bot, "First").await;
             let remember = json!({ "entry": "Likes tea" });
             let works = Reply::when("I like tea")
+                .hang()
                 .work("bot_update_memory", remember, 2, Takes::Now)
                 .say("Tea, in a green cup.");
             let script = chat.bench.brain_replies(&works);
@@ -272,10 +273,12 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
                 turn.await.unwrap().unwrap()
             };
             let turn = chat.send(&bot, "I like tea").await;
+            // One comes before the tool and one while it runs.
+            working(&script).await;
+            chat.send(&bot, "In a cup").await;
+            script.wake();
             script.event("works").await;
-            for text in ["In a cup", "A green one"] {
-                chat.send(&bot, text).await;
-            }
+            chat.send(&bot, "A green one").await;
             let answered = answer().await;
             assert_eq!(answered.turn_id.as_str(), turn);
             assert_eq!(answered.reply, "Tea, in a green cup.");

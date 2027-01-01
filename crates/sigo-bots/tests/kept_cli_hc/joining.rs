@@ -55,16 +55,19 @@ fn messages_reach_the_model_while_a_tool_runs() {
         let first = chat.say(&bot, "First").await;
         let works = Reply::when("I like tea")
             .write("I look at it.")
+            .hang()
             .work("bot_update_memory", remember(), 2, Takes::Now)
             .say("Tea it is, in a green cup.");
         let script = chat.bench.brain_replies(&works);
         let mut finished = chat.state.turns.owner_messages().subscribe();
         let mut events = chat.state.subscribe_events();
         let (_, turn) = chat.send(message(&bot, "I like tea", Vec::new())).await;
+        // One comes before the tool and one while it runs.
+        prompted(&script).await;
+        chat.send(message(&bot, "In a cup", Vec::new())).await;
+        script.wake();
         script.event("works").await;
-        for text in ["In a cup", "A green one"] {
-            chat.send(message(&bot, text, Vec::new())).await;
-        }
+        chat.send(message(&bot, "A green one", Vec::new())).await;
         let answered = answer(&mut finished).await;
         assert_eq!(answered.turn_id.as_str(), turn);
         assert_eq!(

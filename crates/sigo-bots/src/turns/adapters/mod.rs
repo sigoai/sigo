@@ -685,9 +685,10 @@ pub(crate) async fn invoke_coding_plan_cli(
                 }
             }
             SessionEvent::Session(id) => sessions.note(Some(&id)).await,
+            // `Open` makes the loop ask again what waits.
             // A later tool event can invalidate the whole answer. Keep text private until finish_done
             // publishes the verified reply. Other progress reaches the owner immediately.
-            SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
+            SessionEvent::Open | SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
             SessionEvent::Progress(event) => {
                 let _ = event_tx.send(event).await;
             }
