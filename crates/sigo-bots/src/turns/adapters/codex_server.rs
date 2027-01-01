@@ -17,6 +17,7 @@ use tokio::process::{Child, ChildStdout};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
+use uuid::Uuid;
 
 use super::launch::{PrivateDirectory, provider_command};
 use super::mcp_bridge::CliMcpBridge;
@@ -126,6 +127,11 @@ enum Waiting {
     Call(oneshot::Sender<Result<Value, String>>),
     /// The events of a thread can follow its answer at once, so the reader takes it up.
     Thread(oneshot::Sender<Result<Opened, String>>),
+    /// A message for the turn that runs in the thread. Only a refusal matters here.
+    Message {
+        thread: CliSessionId,
+        id: Uuid,
+    },
 }
 
 #[derive(Default)]
@@ -241,6 +247,13 @@ impl Connection {
         match waiting {
             Waiting::Call(caller) => {
                 let _ = caller.send(answer);
+            }
+            Waiting::Message { thread, id } => {
+                if answer.is_err()
+                    && let Some(events) = wires.threads.get(thread.as_str())
+                {
+                    let _ = events.send(codex::refusal(id));
+                }
             }
             Waiting::Thread(caller) => {
                 let opened = answer.and_then(|answer| {
@@ -528,6 +541,23 @@ impl CodexThread {
         Ok(())
     }
 
+    /// Sends a message into the turn that runs. Codex repeats `id` when the model gets it.
+    pub(super) fn send(&self, input: &Value, id: Uuid) {
+        let params = json!({
+            "threadId": self.id.as_str(),
+            "expectedTurnId": self.turn,
+            "clientUserMessageId": id.to_string(),
+            "input": input,
+        });
+        let thread = self.id.clone();
+        let waiting = Waiting::Message { thread, id };
+        // Without a server the turn is over, and its message goes to the next one.
+        let _ = self
+            .server
+            .connection
+            .ask("turn/steer", &params, Some(waiting));
+    }
+
     /// Codex then says that the turn is over, as `interrupted`.
     pub(super) fn interrupt(&self) {
         if let Some(turn) = &self.turn {
@@ -583,5 +613,161 @@ impl CodexThread {
 impl Drop for CodexThread {
     fn drop(&mut self) {
         self.begin_to_close();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+
+    use super::super::prompt::Prompt;
+    use super::super::session::{CliSession, SessionEvent};
+    use super::*;
+    use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome};
+
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A conversation with a Codex whose turns are runs of `turn`.
+    fn conversation(turn: &str) -> (Folder, Launch) {
+        let folder = std::env::temp_dir().join(format!("sigo-codex-{}", Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let server = include_str!("../../../tests/test_bench/codex_app_server.py");
+        for (name, text) in [("codex", server), ("turn", turn)] {
+            let program = folder.join(name);
+            std::fs::write(&program, text).unwrap();
+            std::fs::set_permissions(program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let launch = Launch {
+            adapter: "codex-app-server".to_owned(),
+            executable_path: folder.join("codex").to_string_lossy().into_owned(),
+            model_id: "default".parse().unwrap(),
+            effort: None,
+            system_prompt: "Answer.".to_owned(),
+            tools: vec![BrainToolSpec {
+                name: "bot_read".to_owned(),
+                description: String::new(),
+                parameters: json!({ "type": "object" }),
+            }],
+            persists: true,
+            state_dir: folder.clone(),
+        };
+        (Folder(folder), launch)
+    }
+
+    async fn ends(session: &mut CliSession) -> ProviderStepOutcome {
+        loop {
+            if let SessionEvent::Ended(outcome) = session.next_event().await {
+                return outcome;
+            }
+        }
+    }
+
+    const ASKS_A_TOOL: &str = r#"#!/bin/sh
+cat > /dev/null
+cd "$(dirname "$0")"
+tool='{"type":"mcpToolCall","server":"sigo","tool":"bot_read"}'
+echo '{"method":"item/started","params":{"item":'"$tool"'}}'
+while [ ! -e late ] && [ ! -e go ]; do sleep 0.02; done
+echo '{"method":"item/completed","params":{"item":'"$tool"'}}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Both."}}}'
+"#;
+
+    #[tokio::test]
+    async fn a_message_joins_a_turn_while_a_tool_runs() {
+        let (_folder, launch) = conversation(ASKS_A_TOOL);
+        let servers = Arc::new(CodexServers::new());
+        let mut session = CliSession::new(launch, &servers);
+        session
+            .start_turn(None, &Prompt::from("Look it up"), None)
+            .await
+            .unwrap();
+        assert!(!session.takes_messages(), "no tool runs yet");
+        while !session.takes_messages() {
+            let heard = timeout(Duration::from_secs(1), session.next_event()).await;
+            assert!(!matches!(heard, Ok(SessionEvent::Ended(_))));
+        }
+        session.send("late".parse().unwrap(), &Prompt::from("And this"));
+        let taken = session.next_event().await;
+        assert!(matches!(taken, SessionEvent::Taken(from) if from.as_str() == "late"));
+        assert!(!session.takes_messages(), "the answer is being written");
+        let ProviderStepOutcome::Completed { text, .. } = ends(&mut session).await else {
+            panic!("the turn failed");
+        };
+        assert_eq!(text, "Both.");
+        assert!(session.is_ready(), "the thread goes on");
+    }
+
+    #[tokio::test]
+    async fn a_stop_ends_the_thread_and_not_the_server() {
+        let (_folder, launch) = conversation(ASKS_A_TOOL);
+        let servers = Arc::new(CodexServers::new());
+        let mut other = CliSession::new(launch.clone(), &servers);
+        other.prepare(None).await.unwrap();
+        let mut session = CliSession::new(launch.clone(), &servers);
+        let prompt = Prompt::from("Look it up");
+        session.start_turn(None, &prompt, None).await.unwrap();
+        session.stop();
+        let outcome = ends(&mut session).await;
+        assert!(matches!(
+            outcome,
+            ProviderStepOutcome::Aborted {
+                cli_session_id: None,
+                ..
+            }
+        ));
+        assert!(!session.is_ready() && other.goes_on(&launch, None));
+
+        // The server stays while it has a thread, and goes soon after the last one.
+        servers.let_go(Duration::ZERO);
+        assert!(servers.any_runs() && other.is_ready());
+        other.close().await;
+        servers.let_go(Duration::from_secs(60));
+        assert!(servers.any_runs());
+        servers.let_go(Duration::ZERO);
+        assert!(!servers.any_runs());
+    }
+
+    #[tokio::test]
+    async fn an_unexpected_tool_ends_the_server_for_every_thread() {
+        let (_folder, launch) = conversation(
+            "#!/bin/sh\ncat > /dev/null\n\
+             echo '{\"method\":\"item/started\",\"params\":{\"item\":{\"type\":\"commandExecution\"}}}'\n\
+             sleep 20\n",
+        );
+        let servers = Arc::new(CodexServers::new());
+        let mut other = CliSession::new(launch.clone(), &servers);
+        other.prepare(None).await.unwrap();
+        let mut session = CliSession::new(launch, &servers);
+        let prompt = Prompt::from("Look it up");
+        session.start_turn(None, &prompt, None).await.unwrap();
+        let ProviderStepOutcome::Failed(failure) = ends(&mut session).await else {
+            panic!("the turn went on");
+        };
+        assert_eq!(failure.failure_code, super::super::UNEXPECTED_TOOL);
+        assert!(!other.is_ready());
+    }
+
+    #[tokio::test]
+    async fn a_thread_is_opened_again_only_after_it_was_closed() {
+        let (_folder, launch) = conversation("#!/bin/sh\ncat > /dev/null\n");
+        let servers = Arc::new(CodexServers::new());
+        let mut session = CliSession::new(launch.clone(), &servers);
+        let prompt = Prompt::from("Hello");
+        session.start_turn(None, &prompt, None).await.unwrap();
+        let ProviderStepOutcome::Completed { cli_session_id, .. } = ends(&mut session).await else {
+            panic!("the turn failed");
+        };
+        // Dropped without a wait. The fake refuses a thread that is open.
+        drop(session);
+        let mut again = CliSession::new(launch, &servers);
+        again.prepare(cli_session_id.as_ref()).await.unwrap();
+        assert!(again.is_ready());
     }
 }

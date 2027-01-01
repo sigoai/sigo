@@ -6,6 +6,7 @@ use std::path::Path;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
+use uuid::Uuid;
 
 use super::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use super::prompt::{Prompt, PromptPart};
@@ -240,10 +241,27 @@ pub(super) fn foreign_server(event: &Value) -> Option<&str> {
     (name != MCP_SERVER_NAME).then_some(name)
 }
 
+const REFUSED: &str = "sigo/messageRefused";
+
+/// The event of a thread for a message that Codex did not take into its turn. Codex tells it only to
+/// who asked.
+pub(super) fn refusal(id: Uuid) -> Value {
+    json!({ "method": REFUSED, "params": { "clientId": id.to_string() } })
+}
+
+fn refused_message(event: &Value) -> Option<Uuid> {
+    let id = event.pointer("/params/clientId")?.as_str()?;
+    (event["method"] == REFUSED).then(|| Uuid::try_parse(id).ok())?
+}
+
 /// What an event means for the turn.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Meaning {
     GoesOn,
+    /// The model reads what was sent into the turn with this ID.
+    Taken(Uuid),
+    /// Codex did not take it.
+    Refused(Uuid),
     /// It is over, and the output says how.
     Over,
     /// Codex did something that only a tool can do that Sigo did not give.
@@ -276,6 +294,9 @@ impl CliOutput {
             return Meaning::UnexpectedTool;
         }
         let params = &event["params"];
+        if let Some(id) = refused_message(event) {
+            return Meaning::Refused(id);
+        }
         let of_turn = params["turnId"]
             .as_str()
             .or_else(|| params.pointer("/turn/id")?.as_str());
@@ -292,6 +313,18 @@ impl CliOutput {
             }
             "item/started" if item["type"] == "mcpToolCall" => {
                 self.saw_first_content_event = true;
+                self.open_calls += 1;
+            }
+            "item/completed" if item["type"] == "mcpToolCall" => {
+                self.open_calls = self.open_calls.saturating_sub(1);
+            }
+            "item/started" if item["type"] == "userMessage" => {
+                // What the model was writing is cut off. It reads the message and writes anew.
+                self.unfinished.clear();
+                let id = item["clientId"].as_str();
+                if let Some(id) = id.and_then(|id| Uuid::try_parse(id).ok()) {
+                    return Meaning::Taken(id);
+                }
             }
             "item/agentMessage/delta" => {
                 self.saw_first_content_event = true;
@@ -332,12 +365,8 @@ impl CliOutput {
     fn say_message(&mut self, text: &str) {
         if !text.is_empty() {
             self.saw_first_content_event = true;
-            let gap = if self.accumulated_text.is_empty() {
-                ""
-            } else {
-                "\n\n"
-            };
-            self.say(&format!("{gap}{text}"));
+            self.begin_paragraph();
+            self.say(text);
         }
     }
 }

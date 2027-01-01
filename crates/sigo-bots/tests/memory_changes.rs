@@ -296,8 +296,11 @@ async fn what_was_forgotten_comes_back_only_when_the_owner_asks_for_it() {
     assert_eq!(bot.text(), "# Memory\n\n- Release on Fridays\n");
 
     // Nothing of it is where the model reads.
-    bot.hears("Hello", r#"echo "$input" > "$(dirname "$0")/prompt""#)
-        .await;
+    bot.hears(
+        "Hello",
+        r#"echo "$SIGO_INSTRUCTIONS" > "$(dirname "$0")/prompt""#,
+    )
+    .await;
     let prompt = fs::read_to_string(bot.fixture.root.join("prompt")).unwrap();
     let memory = prompt.split("<memory>").nth(1).unwrap();
     let memory = memory.split("</memory>").next().unwrap();
@@ -519,7 +522,8 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
     .unwrap();
     db.execute_batch(
         "DROP TABLE bot_memory_changes;
-         DELETE FROM schema_migrations WHERE namespace = 'bots' AND name = 'memory_changes';",
+         ALTER TABLE bot_conversations DROP COLUMN summary_failed_at;
+         DELETE FROM schema_migrations WHERE namespace = 'bots' AND version >= 45;",
     )
     .unwrap();
     drop(db);

@@ -1,7 +1,7 @@
 //! The prompt that a coding-plan CLI gets for one turn, before it takes the form of that CLI.
 
 use crate::attachments::ModelPicture;
-use crate::turns::provider::ProviderInvokeRequest;
+use crate::turns::provider::{BrainMessage, ProviderInvokeRequest};
 
 /// The texts joined are the whole prompt as text. Each picture stands right after the message that
 /// it came with.
@@ -24,7 +24,20 @@ impl Prompt {
         if with_system && !req.mode_delta && !req.system_prompt.is_empty() {
             prompt.say(&format!("<system>\n{}\n</system>", req.system_prompt));
         }
-        for message in &req.messages {
+        prompt.add(req, &req.messages).await;
+        prompt
+    }
+
+    /// What is sent into the turn that `req` began.
+    pub(super) async fn joining(req: &ProviderInvokeRequest, messages: &[BrainMessage]) -> Self {
+        let mut prompt = Self(Vec::new());
+        prompt.add(req, messages).await;
+        prompt
+    }
+
+    async fn add(&mut self, req: &ProviderInvokeRequest, messages: &[BrainMessage]) {
+        let prompt = self;
+        for message in messages {
             match message.role.as_str() {
                 "user" => {
                     let shown = req.shown(message).await;
@@ -40,7 +53,6 @@ impl Prompt {
                 }
             }
         }
-        prompt
     }
 
     /// One more entry, with a blank line before it.

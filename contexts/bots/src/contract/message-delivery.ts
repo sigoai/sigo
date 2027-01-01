@@ -3,6 +3,8 @@
 import { z } from "zod";
 
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
+import { messagesWithoutRoom } from "./conversation-cards.ts";
+import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
 import type { BotConversationItem } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
@@ -61,7 +63,9 @@ export type UnansweredCard = Extract<BotDecisionCardView, { readonly kind: "erro
 /** What a message waits for. */
 export type MessageWait =
   /** The computer has not answered since then. */
-  { readonly kind: "computer"; readonly since: number };
+  | { readonly kind: "computer"; readonly since: number }
+  /** The conversation is full. Only the newest of several says so. */
+  | { readonly kind: "room"; readonly newest: boolean };
 
 export type MessageFailure =
   | { readonly kind: "not_sent"; readonly why: NotSentReason }
@@ -102,7 +106,11 @@ export function messageDelivery(
   items: readonly BotConversationItem[],
   cards: Iterable<BotDecisionCardView>,
 ): BotMessageDelivery {
-  for (const card of cards)
+  const known = [...cards];
+  const noRoom = messagesWithoutRoom(items, known);
+  if (noRoom.includes(message.id))
+    return { state: "waiting", for: { kind: "room", newest: message.id === noRoom.at(-1) } };
+  for (const card of known)
     if (
       card.kind === "error" &&
       card.status === "pending" &&
@@ -195,6 +203,12 @@ export function messageLook(
     case "answered":
       return { filled: true };
     case "waiting":
+      // The card at the bottom has the ways on. `Edit` and `Cancel` come with SIGO-1582.
+      if (delivery.for.kind === "room")
+        return {
+          filled: false,
+          ...(delivery.for.newest && { line: { text: WAITS_FOR_ROOM_LINE, actions: [] } }),
+        };
       // Nothing sends it again by itself yet, so the line neither says where it is kept nor offers to change it (SIGO-1583).
       return late
         ? { filled: false, line: { text: `Waits for ${computerName}.`, actions: [] } }

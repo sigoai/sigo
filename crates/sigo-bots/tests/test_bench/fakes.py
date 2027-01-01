@@ -501,6 +501,8 @@ def session_file(thread):
 def opens_thread(thread):
     if thread.resumed and not os.path.exists(os.path.expanduser(session_file(thread.id))):
         return f"no rollout found for thread id {thread.id}"
+    with open(os.path.join(BENCH, "codex-threads"), "a") as log:
+        log.write(("resumed " if thread.resumed else "new ") + thread.id + "\n")
 
 
 def play_codex(turn):

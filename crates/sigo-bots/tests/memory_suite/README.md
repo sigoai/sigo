@@ -5,7 +5,7 @@ Measures what a Bot still knows about a long conversation after its context was 
 - **Conversations:** one in English and one in Chinese (`en.json`, `zh.json`), with 45 facts each, spread over five windows. Six decisions change, one of them goes back to its first value, and many values have a look-alike that belongs to something else. Small talk with names and numbers lies between the facts.
 - **Questions:** everything that was said so far, and 8 things that nobody said, in one message. They go to a copy of the Bot, so an answer never reminds it of anything.
 - **Score:** right, does not remember, or invented. A value that does not hold any more, or that belongs to something else, counts as invented. No model judges. `score.rs` has the rules and their tests.
-- **Two ways:** `Work` has the model summarize. In `Fail` the CLI ends with an error at every compaction, which shows what Sigo does without a summary. "Written by the model" in the table counts the checkpoints whose words came from the model; each run file has the source of every checkpoint (`model`, `kept` or `fallback`).
+- **Two ways:** `Work` has the model summarize. In `Fail` the CLI ends with an error at every compaction, which shows what Sigo does without a summary: since SIGO-1572 it keeps the checkpoint before and every message, and says so. "Written by the model" in the table counts the checkpoints whose words came from the model; each run file has the source of every checkpoint (`model`, `kept` or `fallback`). `fallback` is only in the baseline: the code that wrote it is gone, and the suite fails when a checkpoint has that source.
 
 ## In CI
 
@@ -18,7 +18,7 @@ SIGO_MEMORY_CLI="$(command -v claude)" SIGO_MEMORY_RESULTS=<name> SIGO_MEMORY_RU
   cargo test -p sigo-bots --test memory_suite -- --ignored a_real_model
 ```
 
-It uses your Claude Code subscription: 11 calls for each run and language, so 66 for the command above, and more requests when the Bot calls tools. It writes `results/<name>/`, one file for each run and `table.md`, and skips runs that are there already. Claude Code keeps no session of it. Use a new name for changed code and compare the two tables.
+It uses your Claude Code subscription: 11 calls for each run and language, so 66 for the command above, one more for each summary that is tried again, and more requests when the Bot calls tools. It writes `results/<name>/`, one file for each run and `table.md`, and skips runs that are there already. Claude Code keeps no session of it. Use a new name for changed code and compare the two tables.
 
 A changed question, answer or rule of scoring makes old results fail their test. Measure again then, or the numbers cannot be compared.
 
@@ -43,6 +43,14 @@ Notes on these runs:
 - One more Chinese `Fail` run was thrown away after its first question round, because the scorer could not read a reply that began with words before the first number. That is fixed and tested. The Bot had looked into the conversation there and had 17 of 17 right.
 - The files name two commits. `crates/` is the same in both.
 - 67 runs of the CLI in all, with that one. A run in which the Bot calls tools asks the model more than once.
+
+## After SIGO-1572
+
+One English run of `Work` on 1 January 2027, with the same CLI and model, to see that the normal path did not get worse ([table.md](./results/2027-01-01-claude-sigo-1572/table.md)): 17 of 17, 34 of 34 and 45 of 45, nothing invented. The model wrote all five summaries, each in 9 to 15 seconds.
+
+- **It is no measure of the summary alone.** The Bot called tools 16 to 19 times before each answer. The commit also has the search through the history (SIGO-1574), which the baseline did not have.
+- **`Fail` has no run with a real model.** The CLI ended with an error of its own at its questions. The suite in CI shows with a scripted CLI that nothing is lost there.
+- **A finished summary could count as one that took too long.** In an earlier try Claude Code had written its answer after 7 seconds and did not exit for minutes, twice in a row. Sigo now takes the answer with the event that ends the turn. Some of the three summaries over 30 seconds in the baseline may have had the same reason; their runs did not record it.
 
 ## What it does not show
 

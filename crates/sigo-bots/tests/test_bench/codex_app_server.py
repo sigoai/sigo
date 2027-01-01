@@ -2,9 +2,10 @@
 """`codex app-server` for tests, with the messages of Codex 0.180.0. One process holds every thread, as the real one does.
 
 `fakes.py` gives each turn to the script of a test. Run as a program of its own, it gives each turn to the program `turn`
-beside it: that one gets the prompt on its standard input, `new` or `resumed` and the ID of the thread as arguments, the
-bridge in `SIGO_MCP_URL` and `SIGO_MCP_TOKEN`, and writes notifications without the IDs of thread and turn. When it
-fails, the whole server ends like it.
+beside it: that one gets the prompt on its standard input, `new` or `resumed`, the ID of the thread and `once` or `kept` as arguments, the
+bridge in `SIGO_MCP_URL` and `SIGO_MCP_TOKEN`, what stands above the prompt in `SIGO_INSTRUCTIONS`, and writes notifications without the IDs of thread and turn. What comes
+during the turn is in the file `late` beside it, and the model takes it up after the next item that ends. When the
+program fails, the whole server ends like it.
 """
 
 import json
@@ -28,6 +29,7 @@ ARGUMENTS = [
 class Turn:
     def __init__(self, server, thread, given):
         self.server, self.thread, self.id, self.input = server, thread, str(uuid.uuid4()), given
+        self.late = []
         self.stop, self.text = threading.Event(), "".join(one["text"] for one in given if one["type"] == "text")
 
     def emit(self, method, **params):
@@ -40,6 +42,15 @@ class Turn:
         """What is new to the model. A thread begins with the instructions, which stand above every message."""
         instructions = f"<system>\n{self.thread.params['developerInstructions']}\n</system>\n\n"
         return ("" if self.went_on() else instructions) + self.text
+
+    def takes_late(self):
+        """The messages that came during the turn, which the model reads now."""
+        taken, self.late = self.late, []
+        for one in taken:
+            item = {"type": "userMessage", "id": str(uuid.uuid4()), "clientId": one["clientUserMessageId"]}
+            self.emit("item/started", item={**item, "content": one["input"]})
+            self.emit("item/completed", item={**item, "content": one["input"]})
+        return ["".join(part["text"] for part in one["input"] if part["type"] == "text") for one in taken]
 
     def says(self, text):
         item = {"type": "agentMessage", "id": str(uuid.uuid4()), "text": text}
@@ -122,6 +133,14 @@ class Server:
         thread.turns += 1
         return {"turn": {"id": turn.id}}, lambda: threading.Thread(target=self.run, args=[turn], daemon=True).start()
 
+    def turn_steer(self, params):
+        """The model gets the message with the result of the tool that runs."""
+        turn = self.threads[params["threadId"]].turn
+        if turn is None or turn.id != params["expectedTurnId"]:
+            return "no active turn to steer"
+        turn.late.append(params)
+        return {"turnId": turn.id}
+
     def turn_interrupt(self, params):
         turn = self.threads[params["threadId"]].turn
         if turn is None or turn.id != params["turnId"]:
@@ -138,23 +157,27 @@ class Server:
 def run_program(turn):
     """The program `turn` beside this file."""
     thread, env = turn.thread, dict(os.environ)
+    env["SIGO_INSTRUCTIONS"] = thread.params["developerInstructions"]
     if thread.bridge:
         env.update(SIGO_MCP_URL=thread.bridge["url"], SIGO_MCP_TOKEN=thread.token())
     program = os.path.join(os.path.dirname(os.path.abspath(__file__)), "turn")
     child = subprocess.Popen(
-        [program, "resumed" if turn.went_on() else "new", thread.id],
+        [program, "resumed" if turn.went_on() else "new", thread.id, "once" if thread.params["ephemeral"] else "kept"],
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
-        start_new_session=True,
     )
     over = threading.Event()
 
     def stops():
         while not over.is_set():
+            if turn.late:
+                open(os.path.join(os.path.dirname(program), "late"), "w").close()
             if turn.stop.wait(0.02):
-                os.killpg(child.pid, 9)
+                # Its own programs go with the server. They may hold the pipe until then.
+                child.kill()
+                turn.ends()
                 return
 
     threading.Thread(target=stops, daemon=True).start()
@@ -166,16 +189,25 @@ def run_program(turn):
             ended = note["params"]["turn"]
             break
         turn.emit(note["method"], **note["params"])
+        if note["method"] == "item/completed":
+            turn.takes_late()
     else:
         ended = {"status": "completed"}
     code = child.wait()
     over.set()
-    if code and not turn.stop.is_set():
+    if turn.stop.is_set():
+        return
+    if code:
         os._exit(code)
     turn.ends(ended["status"], ended.get("error"))
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--version"]:
+        print("codex-cli 0.180.0")
+        sys.exit()
+    if sys.argv[1:2] == ["login"]:
+        sys.exit()
     if sys.argv[1:2] != ["app-server"]:
         sys.exit("only `codex app-server`")
     Server(run_program).serve()

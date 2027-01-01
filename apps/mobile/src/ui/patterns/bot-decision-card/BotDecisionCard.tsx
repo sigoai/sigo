@@ -54,6 +54,8 @@ export interface BotDecisionCardProps {
   /** The parts of a card that sets something up. */
   readonly settingContent?: ReactNode | undefined;
   readonly onUseAnotherModel?: (() => void) | undefined;
+  /** Opens the question `Start fresh?` about this conversation. */
+  readonly onStartFresh?: (() => void) | undefined;
   /** To where a fresh start ends the approvals that text from outside causes (decision 0205). */
   readonly onOpenBotSettings?: (() => void) | undefined;
   /** To the Outside conversation in which somebody asked for this (decision 0219). */
@@ -81,6 +83,7 @@ function OpenDecision({
   onAnswer,
   settingContent,
   onUseAnotherModel,
+  onStartFresh,
   onOpenBotSettings,
   onOpenOutside,
   testID = `bot-decision-card-${card.id}`,
@@ -227,14 +230,18 @@ function OpenDecision({
       )}
       {words && (
         <CardActions row={words.steps.every(({ label }) => label.length < 15)}>
-          {words.steps.map(({ label, answer: value }, index) => (
+          {words.steps.map((step, index) => (
             <CardButton
-              key={label}
+              key={step.label}
               tone={index === 0 ? "primary" : "secondary"}
               disabled={off}
-              onPress={() => (value ? answer(value) : onUseAnotherModel?.())}
+              onPress={() => {
+                if ("answer" in step) answer(step.answer);
+                else if (step.opens === "models") onUseAnotherModel?.();
+                else onStartFresh?.();
+              }}
             >
-              {label}
+              {step.label}
             </CardButton>
           ))}
         </CardActions>
