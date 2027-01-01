@@ -38,6 +38,10 @@ export interface TabPlace {
   readonly tabId: string;
 }
 
+export interface CreatedTab extends TabPlace {
+  readonly version: number;
+}
+
 export type PaneDirection = "left" | "right" | "up" | "down";
 
 export interface PanePlace extends TabPlace {
@@ -54,6 +58,11 @@ export interface ClosedNames {
 /** A pane shows in its new tab and could not be closed in the old one. */
 export class PaneMoveIncomplete extends Error {
   override readonly name = "PaneMoveIncomplete";
+}
+
+/** At least one tab closed before the computer refused or failed to confirm the next one. */
+export class SpaceCloseIncomplete extends Error {
+  override readonly name = "SpaceCloseIncomplete";
 }
 
 export interface CoreLayoutState {
@@ -140,7 +149,7 @@ export class CoreLayout {
     run: "shell" | AgentPreset | TerminalLaunch,
     at?: { readonly spaceId: string; readonly terminal: string | null },
     name?: string,
-  ): Promise<TabPlace> =>
+  ): Promise<CreatedTab> =>
     this.#create(run, at ? { kind: "tab-current-directory", ...at } : { kind: "space" }, name);
 
   /** Opens a shell beside a pane, in the directory of its terminal. */
@@ -259,17 +268,17 @@ export class CoreLayout {
   /** A removed worktree cannot be restored. End only the tabs that were there when asked. */
   readonly endSpace = (spaceId: string, version: number): Promise<void> =>
     this.#serial(async () => {
-      if (version !== this.#layout.version) throw new Error("The Space changed.");
       const tabs = this.#layout.value?.spaces.find(({ id }) => id === spaceId)?.tabs ?? [];
+      if (version !== this.#layout.version) throw new Error("The Space changed.");
       try {
         for (const { id: tabId } of tabs) {
-          const receipt = await this.#edit({
-            kind: "close-tab",
-            spaceId,
-            tabId,
-            disposition: "end",
-          });
+          const receipt = await this.#edit(
+            { kind: "close-tab", spaceId, tabId, disposition: "end" },
+            false,
+          );
           if (receipt.releaseFailures?.length) throw new Error("A terminal could not be ended.");
+          if (receipt.snapshot.version !== this.#layout.version)
+            throw new Error("The Space changed.");
         }
       } finally {
         this.#publish();
@@ -303,6 +312,10 @@ export class CoreLayout {
           if (receipt.obsolete) continue;
           entries.push(closed);
         }
+      } catch (error) {
+        if (entries.length)
+          throw new SpaceCloseIncomplete("The Space closed only in part.", { cause: error });
+        throw error;
       } finally {
         const stillOpen = this.#layout.value?.spaces.some(({ id }) => id === spaceId) ?? false;
         this.#history.recordSpace(entries, names.space, agents, stillOpen);
@@ -343,7 +356,7 @@ export class CoreLayout {
     run: "shell" | AgentPreset | TerminalLaunch,
     placement: TerminalPlacement,
     name?: string,
-  ): Promise<TabPlace> {
+  ): Promise<CreatedTab> {
     return this.#serial(async () => {
       const id = crypto.randomUUID();
       const receipt = await this.#edit({
@@ -365,7 +378,7 @@ export class CoreLayout {
         tabId: "tabId" in placement ? placement.tabId : (receipt.createdTabId ?? ids.tabId),
       };
       this.#showFresh(place, receipt.createdPaneId ?? ids.paneId);
-      return place;
+      return { ...place, version: receipt.snapshot.version };
     });
   }
 
@@ -401,12 +414,15 @@ export class CoreLayout {
   }
 
   /** Sends one intent, again on each newer version while other clients change the layout. */
-  async #edit(intent: LayoutIntent): Promise<LayoutReceipt> {
+  async #edit(intent: LayoutIntent, retryConflict = true): Promise<LayoutReceipt> {
     const { rpc, coreId } = this.#options;
     const receipt = await applyLayoutEdit(
       rpc,
       { coreId, version: this.#layout.version, intent },
-      this.follow,
+      (snapshot) => {
+        this.follow(snapshot);
+        if (!retryConflict) throw new Error("The Space changed.");
+      },
     );
     this.#apply(receipt.snapshot);
     return receipt;

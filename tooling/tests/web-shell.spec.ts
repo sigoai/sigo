@@ -407,6 +407,15 @@ test("a Cloud computer with a key is left asleep until opened", async ({ page })
   await spaces.click();
   await expect(spaceRow(page, "alpha")).toBeVisible();
   expect(connections).toBe(0);
+  const name = await branch(page, home).getAttribute("aria-label");
+  await sidebarOf(page).getByRole("link", { name: "Settings" }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("link", { name: "Devices" }).click();
+  await settings.getByRole("button", { name: name!, exact: true }).click();
+  await expect(settings.getByRole("heading", { name: "Phones and browsers" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await settings.getByRole("button", { name: "Close Settings" }).click();
   await computerRow(page, home).click();
   await expect(page.getByRole("list", { name: "Terminals" }).getByRole("link")).toHaveCount(2, {
     timeout: 20_000,
@@ -597,6 +606,10 @@ test("an offline computer shows what this browser saw last", async ({ page }) =>
   await signIn(page);
   await computerRow(page, home).click();
   await expect(spaceRow(page, "alpha")).toBeVisible({ timeout: 20_000 });
+  await spaceRow(page, "alpha").click();
+  await expect(page.getByRole("region", { name: "Terminal screen" })).toBeVisible({
+    timeout: 20_000,
+  });
   // The snapshot is written with a delay; without it the reload below would prove nothing.
   await page.waitForTimeout(2_000);
 
@@ -605,8 +618,14 @@ test("an offline computer shows what this browser saw last", async ({ page }) =>
     timeout: 60_000,
   });
   await expect(spaceRow(page, "alpha")).toBeVisible();
+  const pane = page.locator('[data-slot="terminal-page"]:visible');
+  const notice = pane.getByRole("status").filter({ hasText: "You can read it" });
+  await expect(notice).toContainText(/is offline/, { timeout: 20_000 });
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(pane.getByRole("region", { name: "Terminal screen" })).toBeVisible();
+  await expect(pane.getByRole("heading").locator("..")).not.toContainText("offline");
 
-  await page.goto(site.entry);
+  await page.goto(home.remoteHref);
   await expect(page).toHaveURL(new RegExp(home.target.environmentId), { timeout: 20_000 });
   await expect(branch(page, home).locator('[data-slot="computer-note"]')).toHaveText("Offline", {
     timeout: 20_000,

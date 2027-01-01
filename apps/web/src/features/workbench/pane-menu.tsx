@@ -7,6 +7,8 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   Columns2,
   Copy,
+  Eye,
+  Check,
   ChevronDown,
   GitBranch,
   Paperclip,
@@ -46,6 +48,7 @@ import { FilesRailContext } from "../shell/right-rail-context.ts";
 import type { PanePlace, TabPlace } from "./core-layout.ts";
 import { RenameField } from "./rename-field.tsx";
 import { copyText } from "./terminal-copy.ts";
+import { pickTerminalImage } from "./terminal-inserts.ts";
 
 export interface PaneActions {
   readonly split: (place: PanePlace, direction: "right" | "down", terminal: string | null) => void;
@@ -60,11 +63,14 @@ interface MenuProps {
   reference: TerminalReference | null;
   machine: string | undefined;
   split: "none" | "hidden" | "shown";
+  tucked: readonly { id: string; title: string }[];
+  onShow: (id: string) => void;
   busy: boolean;
   actions: PaneActions;
   fontSize: number | undefined;
   onFontSize: (size: number | undefined) => void;
   onRename: () => void;
+  onImage: () => void;
   onWorktree: (mode: "new" | "open") => void;
   onResize: () => void;
   loan: ReturnType<typeof useTerminalLoanAction>;
@@ -76,11 +82,14 @@ function PaneItems({
   reference,
   machine,
   split,
+  tucked,
+  onShow,
   busy,
   actions,
   fontSize,
   onFontSize,
   onRename,
+  onImage,
   onWorktree,
   onResize,
   loan,
@@ -116,6 +125,13 @@ function PaneItems({
   const Content = context ? ContextMenuSubContent : DropdownMenuSubContent;
   return (
     <>
+      {tucked.map(({ id, title }) => (
+        <Item key={id} onSelect={() => onShow(id)}>
+          <Eye aria-hidden="true" />
+          Show {title}
+        </Item>
+      ))}
+      {tucked.length > 0 && <Separator />}
       <Item onSelect={onRename}>
         <Pencil aria-hidden="true" />
         Rename
@@ -163,6 +179,9 @@ function PaneItems({
                     >
                       <GitBranch aria-hidden="true" />
                       {branch ?? space.name}
+                      {path === catalog.source.checkout && (
+                        <Check className="ms-auto" aria-label="Current worktree" />
+                      )}
                     </Item>
                   ),
               )}
@@ -175,6 +194,8 @@ function PaneItems({
                 <GitBranch aria-hidden="true" />
                 Open worktree…
               </Item>
+              <Separator />
+              <Item disabled>{catalog.source.checkout}</Item>
             </Content>
           </Sub>
           <Item
@@ -188,15 +209,9 @@ function PaneItems({
           </Item>
         </>
       )}
-      <Item
-        disabled={!terminal || !rail}
-        onSelect={() => {
-          filesRailTab.setState({ tab: "files" });
-          rail?.setOpen(true);
-        }}
-      >
+      <Item disabled={!reference} onSelect={onImage}>
         <Paperclip aria-hidden="true" />
-        Insert file…
+        Insert image…
       </Item>
       <Separator />
       <Item disabled={!id} onSelect={() => id && copyText(Promise.resolve(id))}>
@@ -249,7 +264,7 @@ export function PaneMenu({
   renaming,
   setRenaming,
   ...props
-}: Omit<MenuProps, "loan" | "onRename" | "context"> & {
+}: Omit<MenuProps, "loan" | "onRename" | "onImage" | "context"> & {
   children: ReactNode;
   title: string;
   agent: string | undefined;
@@ -261,9 +276,27 @@ export function PaneMenu({
   const [open, setOpen] = useState(false);
   const focusedAtPress = useRef(false);
   const loan = useTerminalLoanAction(props.reference);
-  const menu = { ...props, loan, onRename: () => setRenaming(true) };
+  const transferFocus = useRef(false);
+  const chosenPane = useRef<string>(undefined);
+  const menu = {
+    ...props,
+    loan,
+    onRename: () => setRenaming(true),
+    onShow: (id: string) => {
+      chosenPane.current = id;
+    },
+    onImage: () => {
+      if (props.reference) transferFocus.current = pickTerminalImage(props.reference);
+    },
+  };
   const returnFocus = (event: Event) => {
-    if (renaming) event.preventDefault();
+    if (renaming || transferFocus.current || chosenPane.current) event.preventDefault();
+    transferFocus.current = false;
+    if (chosenPane.current) {
+      const id = chosenPane.current;
+      chosenPane.current = undefined;
+      props.onShow(id);
+    }
   };
   return (
     <div className="relative min-w-0">

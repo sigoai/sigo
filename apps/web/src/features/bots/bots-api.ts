@@ -91,12 +91,14 @@ function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
   environmentId: string,
+  connectedOnly = false,
 ): BotActionTarget {
   const client = computerClient(workbench, environmentId);
+  const rpc = connectedOnly ? client.connectedRpc : client.rpc;
   return {
     environmentId,
     environmentKey: environmentKey(client.target),
-    rpc: client.rpc,
+    rpc,
     mutationSignal,
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
@@ -105,7 +107,7 @@ function webBotTarget(
       readArchivePage: (botId, pageId) =>
         fetchDecryptedArchivePage(workbench, environmentId, botId, pageId, desktopHost),
     },
-    syncSnapshotKey: () => syncEnvironmentSnapshotKey(client, workbench.service),
+    syncSnapshotKey: () => syncEnvironmentSnapshotKey({ ...client, rpc }, workbench.service),
   };
 }
 
@@ -131,6 +133,8 @@ export interface AccountBotEnvironmentInput {
   readonly environmentId: string;
   readonly name?: string | undefined;
   readonly offline?: boolean | undefined;
+  /** A trusted connection already held by the account Inbox. */
+  readonly connected?: boolean | undefined;
   readonly isCloud?: boolean | undefined;
   readonly cloudState?: CloudEnvironmentState | undefined;
   readonly quotaExhausted?: boolean | undefined;
@@ -147,8 +151,8 @@ export function useAccountBots(
 }
 
 /**
- * Bots of these computers for a page that may have no computer open. Only `openEnvironmentId` gets
- * live requests; the others answer from their snapshots, so none is asked for approval.
+ * The computer in front and the account's live connections can report waiting Local Tasks.
+ * Background calls use the existing channel only. Cloud computers answer from snapshots until opened.
  */
 export function useAccountBotsFrom(
   /** Reaches the account's computers; undefined while the account has none. */
@@ -170,12 +174,13 @@ export function useAccountBotsFrom(
     const isCloud = Boolean(meta?.isCloud || cloud);
     const cloudState = meta?.cloudState ?? cloud?.state;
     const quotaExhausted = Boolean(meta?.quotaExhausted || (isCloud && usage?.exhausted));
+    const background = live && id !== openEnvironmentId && id !== workbench.localEnvironmentId;
     const avoidWake =
-      (live && id !== openEnvironmentId && id !== workbench.localEnvironmentId) ||
+      (background && (!meta?.connected || isCloud)) ||
       Boolean(meta?.offline) ||
       quotaExhausted ||
       (cloudState !== undefined && cloudState !== "running");
-    return Object.assign(webBotTarget(workbench, desktopHost, id), {
+    return Object.assign(webBotTarget(workbench, desktopHost, id, background), {
       name: meta?.name ?? cloud?.name ?? "This computer",
       isCloud,
       cloudState,

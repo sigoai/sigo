@@ -1,16 +1,14 @@
 import type { VersionedLayout } from "@sigo/layout/contract";
-import { useNavigate } from "@tanstack/react-router";
 import { Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { cn, DropdownMenuItem, toast } from "../../../ui/index.ts";
-import { computerLink } from "../../environment/computer-links.ts";
 import type { EnvironmentClient } from "../../environment/environment-api.ts";
 import type { KnownPlaces } from "../../environment/known-places.ts";
 import { useAccountInbox } from "../../inbox/account-inbox.ts";
-import type { TabPlace } from "../../workbench/core-layout.ts";
+import type { CreatedTab } from "../../workbench/core-layout.ts";
 import { layoutFailure } from "../../workbench/layout-failure.ts";
-import { useNewSpace } from "../../workbench/new-space-button.tsx";
+import { useNewSpace, usePublishedSpace } from "../../workbench/new-space-button.tsx";
 import { useCoreLayout } from "../../workbench/use-core-layout.ts";
 import { iconButtonClass } from "./sidebar-row.ts";
 
@@ -45,26 +43,16 @@ export function NewSpaceAction({
 /** A menu closes at once. Keep the requested address until the computer publishes its layout. */
 export function useSpaceMenu(places: readonly KnownPlaces[], shownId: string | undefined) {
   const { clientFor } = useAccountInbox();
-  const navigate = useNavigate();
   const [pending, setPending] = useState<{
     environmentId: string;
     coreId: string;
-    created?: TabPlace;
+    created?: CreatedTab;
   }>();
   const layout = places.find(({ environmentId }) => environmentId === pending?.environmentId)
     ?.layouts?.[pending?.coreId ?? ""];
-  const published = layout?.value?.spaces.some(({ id }) => id === pending?.created?.spaceId);
-  useEffect(() => {
-    if (!pending?.created || !published) return;
-    const { environmentId, coreId, created } = pending;
-    void navigate(
-      computerLink(environmentId, {
-        core: coreId,
-        space: created.spaceId,
-        layoutTab: created.tabId,
-      }),
-    ).then(() => setPending(undefined));
-  }, [pending, published, navigate]);
+  usePublishedSpace(pending?.created, layout, pending?.environmentId, pending?.coreId, () =>
+    setPending(undefined),
+  );
 
   const place = places.find(({ environmentId }) => environmentId === shownId);
   const core = place?.cores.find(({ machine }) => !machine);
@@ -111,7 +99,7 @@ function SpaceMenuItem({
   coreId: string;
   watched: VersionedLayout;
   disabled: boolean;
-  onCreate: (create: () => Promise<TabPlace>) => void;
+  onCreate: (create: () => Promise<CreatedTab>) => void;
 }) {
   const { layout } = useCoreLayout(client, coreId, watched);
   return (

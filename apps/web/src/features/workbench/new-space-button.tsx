@@ -1,17 +1,47 @@
 import type { VersionedLayout } from "@sigo/layout/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
 import { EmptyPage } from "../../ui/patterns/empty-page.tsx";
 import { computerLink } from "../environment/computer-links.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
-import type { TabPlace } from "./core-layout.ts";
+import type { CreatedTab } from "./core-layout.ts";
 import { coreLayoutOf } from "./core-layouts.ts";
 import { layoutFailure } from "./layout-failure.ts";
 import { engineQuery } from "./use-core-layout.ts";
+
+/** Wait for the published layout, which can skip straight past a Space closed on another device. */
+export function usePublishedSpace(
+  created: CreatedTab | undefined,
+  watched: VersionedLayout | undefined,
+  environmentId: string | undefined,
+  coreId: string | undefined,
+  clear: () => void,
+) {
+  const navigate = useNavigate();
+  const finish = useEffectEvent(clear);
+  const version = watched?.version;
+  const published = watched?.value?.spaces.some(({ id }) => id === created?.spaceId);
+  useEffect(() => {
+    if (!created || !environmentId || !coreId || published === undefined || version === undefined)
+      return;
+    if (version < created.version) return;
+    const { spaceId, tabId } = created;
+    if (!published) {
+      if (version === created.version) return;
+      toast.error("The new Space closed before it opened here. Create another Space.");
+      finish();
+      return;
+    }
+    finish();
+    void navigate(
+      computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }),
+    ).catch(() => toast.error("Could not open the new Space. Choose it in the sidebar."));
+  }, [created, published, version, environmentId, coreId, navigate]);
+}
 
 /** Opens a Space with a terminal in the home folder. */
 export function useNewSpace(
@@ -20,22 +50,13 @@ export function useNewSpace(
   watched: VersionedLayout | undefined,
 ) {
   const { environmentId } = client.target;
-  const navigate = useNavigate();
   const queries = useQueryClient();
   const [creating, setCreating] = useState(false);
-  const [created, setCreated] = useState<TabPlace>();
-  const published = watched?.value?.spaces.some(({ id }) => id === created?.spaceId) ?? false;
-  useEffect(() => {
-    // The page of a Space that the computer did not publish yet would call it closed.
-    if (!created || !published || !coreId) return;
-    const { spaceId, tabId } = created;
-    void navigate(
-      computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }),
-    ).then(() => {
-      setCreated(undefined);
-      setCreating(false);
-    });
-  }, [created, published, environmentId, coreId, navigate]);
+  const [created, setCreated] = useState<CreatedTab>();
+  usePublishedSpace(created, watched, environmentId, coreId, () => {
+    setCreated(undefined);
+    setCreating(false);
+  });
   function create() {
     if (creating || !coreId || !watched) return;
     setCreating(true);

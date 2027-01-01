@@ -1,5 +1,6 @@
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
@@ -29,16 +30,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openSavedComputer(settings = "") {
+async function openSavedComputer(settings = "", trusted = true) {
   const service = new URL("https://relay.example.com");
-  const id = "1b9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d";
+  const id = crypto.randomUUID();
   const name = "Attic";
   const now = Date.now();
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
   localStorage.setItem(`sigo-account:${service.origin}`, "token");
-  vi.mocked(deviceKeyEnvironments).mockResolvedValue([id]);
-  vi.mocked(webSnapshotEnvironments).mockResolvedValue([id]);
+  vi.mocked(deviceKeyEnvironments).mockResolvedValue(trusted ? [id] : []);
+  vi.mocked(webSnapshotEnvironments).mockResolvedValue(trusted ? [id] : []);
   const core = { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: now };
   const snapshot = {
     kind: "snapshot",
@@ -50,7 +51,7 @@ async function openSavedComputer(settings = "") {
     directory: { environmentId: id, name, freshness: "fresh", coreStatus: core, cores: [] },
   };
   vi.spyOn(storage, "webOfflineSnapshot").mockImplementation((_lease, topic) =>
-    topic === "environment"
+    trusted && topic === "environment"
       ? { read: async () => ({ value: snapshot, savedAt: now }), save: vi.fn() }
       : undefined,
   );
@@ -61,6 +62,7 @@ async function openSavedComputer(settings = "") {
   const enroll = vi.spyOn(client, "retainRoute");
 
   const queryClient = createTestQueryClient();
+  queryClient.setQueryData(workspacesQueryKeys.list(service.origin), []);
   queryClient.setQueryData(accountQueryKeys.session(service.origin), {
     user: { id: "u1", name: "Ada", email: "ada@example.com" },
     session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
@@ -86,6 +88,17 @@ async function openSavedComputer(settings = "") {
 
   return { router, id, enroll };
 }
+
+test("a first choice that cannot return a code waits for the next explicit request", async () => {
+  const { enroll } = await openSavedComputer("", false);
+  await screen.findByRole("heading", { name: "Choose a computer to open" });
+  fireEvent.click(screen.getByRole("button", { name: "Attic" }));
+  expect(await screen.findByRole("heading", { name: "Could not reach Attic" })).toBeVisible();
+  expect(enroll).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Choose another computer" }));
+  expect(await screen.findByRole("heading", { name: "Choose a computer to open" })).toBeVisible();
+  expect(enroll).toHaveBeenCalledTimes(1);
+});
 
 test("a trusted computer that stops answering opens its saved overview even while listed online", async () => {
   const { router, id, enroll } = await openSavedComputer();

@@ -25,6 +25,7 @@ export function OpeningComputer({
   const retry = useEnvironmentReconnect(client);
   const state = useEnvironmentTopology(client, false, true);
   const [request, setRequest] = useState(state.approval?.waiting);
+  const [interrupted, setInterrupted] = useState(false);
   const now = useNow(Boolean(request), "second");
   const directory = state.projection?.directory;
   const places = useComputerPlaces(client, directory);
@@ -32,10 +33,25 @@ export function OpeningComputer({
     client,
     (directory?.cores ?? []).map(({ coreId }) => coreId),
   );
-  if (state.approval && !request) setRequest(state.approval.waiting);
+  if (state.approval && !request) {
+    setRequest(state.approval.waiting);
+    setInterrupted(false);
+  }
 
+  // Once the first attempt fails, a background reconnect must not enroll this browser.
+  if (
+    onBack &&
+    !interrupted &&
+    !request &&
+    !state.approval &&
+    !retry.isPending &&
+    (state.streamDisconnected || state.coreUnavailable || state.status === "error")
+  )
+    setInterrupted(true);
   const asking =
-    onBack !== undefined && !directory && ((!request && !state.refusal) || retry.isPending);
+    onBack !== undefined &&
+    !directory &&
+    ((!interrupted && !request && !state.refusal) || retry.isPending);
   useLayoutEffect(() => {
     return asking ? client.retainRoute?.() : client.retainCalls?.();
   }, [asking, client]);
@@ -62,7 +78,15 @@ export function OpeningComputer({
       name={computer.name}
       code={request?.code}
       onBack={onBack}
-      onRetry={() => retry.mutate(undefined, { onSuccess: () => setRequest(undefined) })}
+      onRetry={() =>
+        retry.mutate(undefined, {
+          onSuccess: () => {
+            setInterrupted(false);
+            setRequest(undefined);
+          },
+        })
+      }
+      interrupted={interrupted || retry.isError}
       retrying={retry.isPending}
       declined={state.refusal === "approval_denied"}
       expired={Boolean(request && request.expiresAt <= now)}

@@ -1,9 +1,10 @@
 import { WorktreeRemovalRefusal, WorktreeService } from "@sigo/daemon-protocol";
+import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import type { EnvironmentClient } from "../environment/environment-api.ts";
+import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import type { PlacedSpace } from "../environment/use-computer-places.ts";
 import { CloseDialog } from "./close-dialog.tsx";
 import type { CoreLayout } from "./core-layout.ts";
@@ -22,7 +23,12 @@ export function RemoveWorktree({
   const { coreId, spaceId } = space;
   const [busy, setBusy] = useState(false);
   const check = useQuery({
-    queryKey: ["check-worktree", client.target.environmentId, coreId, spaceId],
+    queryKey: queryKeys.environment(
+      environmentKey(client.target),
+      "check-worktree",
+      coreId,
+      spaceId,
+    ),
     queryFn: ({ signal }) =>
       client.connectedRpc.unary(
         WorktreeService.method.removeWorktree,
@@ -52,11 +58,12 @@ export function RemoveWorktree({
             toast.error("The worktree changed. Check the folder before removing it again.");
             return;
           }
-          await layout
-            .endSpace(spaceId, version)
-            .catch(() =>
-              toast.error("The worktree is gone. Close the remaining tabs in its Space."),
-            );
+          try {
+            await layout.endSpace(spaceId, version);
+            toast.success(`Removed ${space.name}.`);
+          } catch {
+            toast.error("The worktree is gone. Close the remaining tabs in its Space.");
+          }
         },
         () => {
           toast.error("Could not confirm removal. Check the worktree before trying again.");

@@ -12,10 +12,11 @@ import {
   type AgentFolds,
   type AgentSort,
 } from "@sigo/commands/agent-groups";
-import { terminalPaneNodes, type VersionedLayout } from "@sigo/layout/contract";
+import { terminalPaneNodes } from "@sigo/layout/contract";
 import type { OperationApproval } from "@sigo/terminals/contract";
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleDot, Grip, ShieldQuestion } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   BotAvatar,
@@ -44,49 +45,12 @@ import {
   useAgentSelection,
 } from "../../inbox/agent-selection.tsx";
 import { AgentRows, AwayComputerRows, InboxGroup } from "../../inbox/inbox-rows.tsx";
+import { coreLayoutOf } from "../../workbench/core-layouts.ts";
 import { layoutFailure } from "../../workbench/layout-failure.ts";
-import { useCoreLayout } from "../../workbench/use-core-layout.ts";
+import { engineQuery } from "../../workbench/use-core-layout.ts";
 import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import type { SidebarAgent } from "./agents.ts";
 import { iconButtonClass, spaceRowClass } from "./sidebar-row.ts";
-
-/** An agent alone takes the name of its tab. In a split it takes the name of its pane. */
-function RenameAgent({
-  agent,
-  name,
-  watched,
-  onDone,
-}: {
-  agent: SidebarAgent;
-  name: string;
-  watched: VersionedLayout;
-  onDone: () => void;
-}) {
-  const { clientFor } = useAccountInbox();
-  const { environmentId, coreId, terminalId } = agent.entry.reference;
-  const { layout, failed } = useCoreLayout(clientFor(environmentId), coreId, watched);
-  useEffect(() => {
-    if (!layout && !failed) return;
-    onDone();
-    for (const space of layout?.store.getState().layout.value?.spaces ?? []) {
-      for (const tab of space.tabs) {
-        const pane = [...terminalPaneNodes(tab.root)].find(
-          ({ content }) => content.terminal === terminalId,
-        );
-        if (!pane || !layout) continue;
-        const place = { spaceId: space.id, tabId: tab.id };
-        const edit =
-          tab.root === pane
-            ? layout.rename(place, name)
-            : layout.rename({ ...place, paneId: pane.id }, name);
-        void edit.catch((error: unknown) => toast.error(layoutFailure(error)));
-        return;
-      }
-    }
-    toast.error("Could not rename this agent. Open its tab and try again.");
-  }, [layout, failed, terminalId, name, onDone]);
-  return null;
-}
 
 /** A Local Task that waits. Its card opens over the page. */
 function LocalTaskRow({
@@ -192,7 +156,8 @@ export function useAgentsSection(
   shownId: string | undefined,
   places: readonly KnownPlaces[],
 ): SplitSidebarSection {
-  const { view, now, inboxes, mark } = useAccountInbox();
+  const { view, now, inboxes, mark, clientFor } = useAccountInbox();
+  const queries = useQueryClient();
   const [folds, setFolds] = useState<AgentFolds>(() => ({
     folded: new Set(),
     unfolded: new Set(),
@@ -231,13 +196,29 @@ export function useAgentsSection(
   );
   const selection = useAgentSelection(shown, current);
   const [deleting, setDeleting] = useState<readonly SidebarAgent[]>();
-  const [rename, setRename] = useState<{ agent: SidebarAgent; name: string }>();
-  const target = rename?.agent.entry.reference;
-  const watched =
-    target &&
-    places.find(({ environmentId }) => environmentId === target.environmentId)?.layouts?.[
-      target.coreId
+  async function rename(agent: SidebarAgent, name: string) {
+    const { environmentId, coreId, terminalId } = agent.entry.reference;
+    const watched = places.find((place) => place.environmentId === environmentId)?.layouts?.[
+      coreId
     ];
+    if (watched) {
+      const client = clientFor(environmentId);
+      const engine = await queries.ensureQueryData(engineQuery);
+      const layout = coreLayoutOf(client, coreId, engine, watched);
+      layout.follow(watched);
+      for (const space of layout.store.getState().layout.value?.spaces ?? []) {
+        for (const tab of space.tabs) {
+          const pane = [...terminalPaneNodes(tab.root)].find(
+            ({ content }) => content.terminal === terminalId,
+          );
+          if (!pane) continue;
+          const place = { spaceId: space.id, tabId: tab.id };
+          return layout.rename(tab.root === pane ? place : { ...place, paneId: pane.id }, name);
+        }
+      }
+    }
+    toast.error("Could not rename this agent. Open its tab and try again.");
+  }
 
   function toggle(key: string, open: boolean) {
     setFolds((previous) => setAgentFold(previous, key, open));
@@ -260,7 +241,9 @@ export function useAgentsSection(
           value={{
             selection,
             remove: setDeleting,
-            rename: (agent, name) => setRename({ agent, name }),
+            rename: (agent, name) => {
+              void rename(agent, name).catch((error: unknown) => toast.error(layoutFailure(error)));
+            },
           }}
         >
           <div
@@ -339,14 +322,6 @@ export function useAgentsSection(
             ))}
             <SelectionBar selection={selection} onDelete={() => setDeleting(selection.selected)} />
             {deleting && <DeleteAgents agents={deleting} onClose={() => setDeleting(undefined)} />}
-            {rename && watched && (
-              <RenameAgent
-                key={rename.agent.key}
-                watched={watched}
-                {...rename}
-                onDone={() => setRename(undefined)}
-              />
-            )}
           </div>
         </AgentSelectionContext>
       ) : (

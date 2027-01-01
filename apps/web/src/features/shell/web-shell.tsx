@@ -202,7 +202,14 @@ function ShellFrame({
     service,
     session,
     opened,
-    { computers, failed: list.isError, retry: () => void list.refetch() },
+    {
+      computers,
+      connected: inbox.inboxes
+        .filter(({ connected }) => connected)
+        .map(({ computer }) => computer.id),
+      failed: list.isError,
+      retry: () => void list.refetch(),
+    },
     hasKey ? [...trusted, opened] : trusted,
     inFront.kind === "computer" ? params.botId : undefined,
     shown?.id,

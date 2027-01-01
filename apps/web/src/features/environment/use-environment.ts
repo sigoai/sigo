@@ -48,11 +48,15 @@ export async function readRemoteEnvironment(
   signal: AbortSignal,
 ) {
   try {
-    if (view === "devices")
+    if (view === "devices") {
+      signal.throwIfAborted();
+      await client.channel();
+      signal.throwIfAborted();
       return {
         kind: "devices",
         devices: await listTrustedDevices(client.connectedRpc, signal),
       } as const;
+    }
     const directory = await readEnvironmentDirectory(client.rpc, {}, signal);
     return { kind: "directory", directory } as const;
   } catch (error) {

@@ -2,7 +2,7 @@ import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { cn, toast } from "../../ui/index.ts";
 import { acceptInserts } from "./terminal-inserts.ts";
 import {
   TerminalScreen,
@@ -60,9 +60,24 @@ export function TerminalPane({
     return true;
   });
   const { environmentId, coreId, terminalId } = reference;
+  const image = useEffectEvent((file: File) => {
+    if (overlay || !live) {
+      toast.error("Open the connected terminal and choose the image again.");
+      return;
+    }
+    session.images.insert(file);
+    session.focus();
+  });
   useEffect(
-    () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
-    [environmentId, coreId, terminalId],
+    () =>
+      acceptInserts(
+        { environmentId, coreId, terminalId },
+        {
+          insert: (text) => insert(text),
+          image: (file) => image(file),
+        },
+      ),
+    [environmentId, coreId, terminalId, session],
   );
   const renderTitle =
     wrapTitle ??

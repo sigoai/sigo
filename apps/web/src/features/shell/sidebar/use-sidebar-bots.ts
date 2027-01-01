@@ -11,6 +11,7 @@ export function useSidebarBots(
   /** The account's list, and what became of it. */
   directory: {
     readonly computers: AccountEnvironments["environments"] | undefined;
+    readonly connected: readonly string[];
     readonly failed: boolean;
     readonly retry: () => void;
   },
@@ -27,6 +28,7 @@ export function useSidebarBots(
       environmentId: id,
       name,
       offline: !online,
+      connected: directory.connected.includes(id),
       isCloud: origin?.kind === "cloud",
     })),
   );

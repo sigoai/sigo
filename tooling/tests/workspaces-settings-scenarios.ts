@@ -250,8 +250,8 @@ export async function ownerChangesRolesScenario(
         animations: "disabled",
       });
     }
-    await noAccess.getByRole("button", { name: "Go to Inbox" }).click();
-    await expect(memberPage).not.toHaveURL(/[?&]workspaces=/);
+    await noAccess.getByRole("button", { name: "Go to Workspaces" }).click();
+    await expect(memberPage).toHaveURL(/[?&]workspaces=open/);
 
     // Sam leaves Payments from Workspace settings > General.
     await localEnv.signIn(memberPage);

@@ -7,9 +7,12 @@ import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { seedFailedTask } from "./bot-store-seed.ts";
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
@@ -142,6 +145,59 @@ async function openBrowser(browser: Browser) {
   await expect(row(page, "delta")).toBeVisible({ timeout: 20_000 });
   return page;
 }
+
+test("renaming an agent on another computer changes the tab once", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  try {
+    const read = async () =>
+      z
+        .object({ version: z.number() })
+        .parse((await layoutRpc(cores[0]!.socketPath, "doc.get")).result);
+    const before = await read();
+    await row(page, "alpha").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    const field = page.getByRole("textbox", { name: "Rename" });
+    await field.fill("Build");
+    await field.press("Enter");
+    await row(page, "alpha").click();
+    await expect(page.getByRole("tab", { name: "Build" })).toBeVisible({ timeout: 20_000 });
+    expect((await read()).version).toBe(before.version + 1);
+    await page.getByRole("tab", { name: "Build" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await field.fill("alpha");
+    await field.press("Enter");
+    await expect(page.getByRole("tab", { name: "alpha" })).toBeVisible();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a waiting Local Task on another connected computer appears under Needs you", async ({
+  browser,
+}) => {
+  const state = join(root, "attic", "state");
+  const post = await localOwnerFetch(state, await attic.hostDaemon.origin);
+  const created = await post(BOT_API_PATHS.create, {
+    name: "Iris",
+    preset: "blank",
+    avatar: { seed: 1, tone: 1 },
+  });
+  const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await created.json());
+  seedFailedTask(state, { botId: bot.id, title: "Check the build", said: "The build failed." });
+  const page = await openBrowser(browser);
+  try {
+    await openComputer(page, studio);
+    await expect(page).toHaveURL(new RegExp(studio.target.environmentId));
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(studio.target.environmentId));
+    await expect(
+      group(page, "Needs you").getByRole("button", { name: /Check the build/ }),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(access(guarded).pending).toHaveLength(0);
+  } finally {
+    await page.context().close();
+  }
+});
 
 test("filtering the sidebar hides an agent but keeps its notice after a reload", async ({
   browser,

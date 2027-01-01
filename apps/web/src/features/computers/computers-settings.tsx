@@ -116,6 +116,7 @@ export function ComputersSettings({ service }: { service: URL }) {
               service={service}
               environmentId={computer.id}
               name={computer.name}
+              cloud={computer.origin?.kind === "cloud"}
             />
           ) : (
             <OfflineComputer key={computer.id} computer={computer} service={service} />

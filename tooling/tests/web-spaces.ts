@@ -43,6 +43,7 @@ export const splitSpace = (id: string, ...addresses: string[]) => ({
 interface WrittenSpace {
   id: string;
   name: string;
+  folder?: string;
   tabs: StoredTab[];
 }
 

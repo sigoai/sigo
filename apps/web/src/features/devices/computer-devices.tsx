@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
+import { useLayoutEffect } from "react";
 
 import { Button, SettingsRow, SettingsSection, Skeleton } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
 import {
   EnvironmentContext,
   resolveEnvironmentSession,
+  useEnvironmentContext,
 } from "../environment/environment-context.ts";
 import { isEnvironmentSignedOut } from "../environment/environment-projection.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
@@ -19,18 +21,20 @@ export function ComputerDevices({
   service,
   environmentId,
   name,
+  cloud,
 }: {
   service: URL;
+  cloud: boolean;
   environmentId: string;
   name: string;
 }) {
-  const { inboxes } = useAccountInbox();
+  const { inboxes, trusted } = useAccountInbox();
   const session = useWebAccessState(() => resolveEnvironmentSession({ service, environmentId }));
   const connected = inboxes.some(
     ({ computer, connected }) => computer.id === environmentId && connected,
   );
   const signedOut = session && isEnvironmentSignedOut(session.client);
-  if (!session || !connected || signedOut) {
+  if (!session || signedOut || (!connected && !(cloud && trusted.includes(environmentId)))) {
     return <OpenComputer environmentId={environmentId} name={name} signedOut={!!signedOut} />;
   }
   return (
@@ -65,11 +69,16 @@ function OpenComputer({
 }
 
 function TrustedDevicesPage({ name, environmentId }: { name: string; environmentId: string }) {
+  const { client } = useEnvironmentContext();
+  // Selection holds a silent call only for the lifetime of this page. It never requests approval.
+  useLayoutEffect(() => client.retainCalls?.(), [client]);
   const { environment, logout } = useEnvironment("devices");
   const { confirm, revoke, approve, deny, policy } = useDeviceActions();
   if (logout.isPending || environment.isPending) return <Skeleton className="h-15.5 w-full" />;
   if (logout.isSuccess || environment.data?.kind === "disconnected")
     return <OpenComputer environmentId={environmentId} name={name} signedOut />;
+  if (environment.data?.kind === "approval" || environment.data?.kind === "refused")
+    return <OpenComputer environmentId={environmentId} name={name} signedOut={false} />;
   if (environment.isError || environment.data?.kind !== "devices")
     return (
       <SettingsRow

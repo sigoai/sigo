@@ -111,6 +111,7 @@ export function FirstUseApproval({
   retrying,
   declined,
   expired,
+  interrupted,
 }: {
   name: string;
   code: string | undefined;
@@ -119,22 +120,27 @@ export function FirstUseApproval({
   retrying: boolean;
   declined: boolean;
   expired: boolean;
+  interrupted: boolean;
 }) {
   const title = declined
     ? `${name} did not let this browser in`
     : expired
       ? `Nobody answered on ${name}`
-      : code
-        ? `Press Approve on ${name}`
-        : `Opening ${name}`;
+      : interrupted
+        ? `Could not reach ${name}`
+        : code
+          ? `Press Approve on ${name}`
+          : `Opening ${name}`;
   const detail = declined
     ? "Someone pressed Deny there."
     : expired
       ? "The code is no longer valid. Ask again when you are at that computer."
-      : code
-        ? "Only if Sigo shows this code there. It then opens here by itself."
-        : "Waiting for the computer to answer.";
-  const again = declined || expired;
+      : interrupted
+        ? "Check your connection, then try again."
+        : code
+          ? "Only if Sigo shows this code there. It then opens here by itself."
+          : "Waiting for the computer to answer.";
+  const again = declined || expired || interrupted;
   return (
     <FirstUsePage title={title} detail={detail}>
       {again ? (
@@ -145,7 +151,7 @@ export function FirstUseApproval({
           disabled={retrying}
           onClick={onRetry}
         >
-          Ask again
+          {interrupted && !declined && !expired ? "Try again" : "Ask again"}
         </Button>
       ) : (
         code && (

@@ -111,7 +111,7 @@ function PaneBody({
   place,
   split,
   busy,
-  extra,
+  tucked,
 }: {
   pane: LayoutNode;
   core: Core;
@@ -123,7 +123,7 @@ function PaneBody({
   place: TabPlace;
   split: "none" | "hidden" | "shown";
   busy: boolean;
-  extra: React.ReactNode;
+  tucked: readonly LayoutNode[];
 }) {
   const { environmentId, client } = useEnvironmentContext();
   const [fresh] = useState(() => layout.takeFresh(pane.id));
@@ -137,6 +137,8 @@ function PaneBody({
     reference: terminalId ? { environmentId, coreId: core.coreId, terminalId } : null,
     machine: core.machine?.name,
     split,
+    tucked: tucked.map((other) => ({ id: other.id, title: paneTitle(other, core) })),
+    onShow: layout.focusPane,
     busy,
     actions,
     fontSize,
@@ -148,7 +150,9 @@ function PaneBody({
         ?.parentElement?.querySelector<HTMLElement>('[data-slot="split-divider"]')
         ?.focus(),
   };
-  const buttons = focused && extra;
+  const buttons = focused && tucked.length > 0 && (
+    <OtherPanes panes={tucked} core={core} onFocus={layout.focusPane} />
+  );
   const wrapTitle = (children: React.ReactNode) => (
     <>
       <PaneMenu
@@ -352,15 +356,7 @@ export function TabStage({
                   split={onePane ? "hidden" : alone ? "none" : "shown"}
                   busy={creating}
                   actions={actions}
-                  extra={
-                    onePane && (
-                      <OtherPanes
-                        panes={panes.filter((other) => other !== pane)}
-                        core={core}
-                        onFocus={layout.focusPane}
-                      />
-                    )
-                  }
+                  tucked={onePane ? panes.filter((other) => other !== pane) : []}
                 />
                 {draggedPane === pane.id && (
                   <div

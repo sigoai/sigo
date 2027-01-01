@@ -8,6 +8,7 @@ import { loadBindings, type Bindings } from "@sigo/terminal-engine/bindings";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { CoreLayout, PaneMoveIncomplete } from "./core-layout.ts";
+import { layoutFailure } from "./layout-failure.ts";
 
 // The real scene from the wasm engine, and a computer that keeps the layout in memory.
 vi.mock("@sigo/layout/client", async (original) => ({
@@ -246,6 +247,17 @@ test("a Space with more tabs than the close history comes back whole", async () 
   expect(computer.ended).toEqual([]);
 });
 
+test("removing a worktree stops closing tabs if another edit reaches this page first", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  vi.mocked(applyLayoutEdit).mockImplementationOnce(async () => {
+    const snapshot = computer.write([space("s", tab("b", "t2"))]);
+    layout.follow(computer.write([space("s", tab("b", "t2"), tab("c", "t3"))]));
+    return { snapshot, obsolete: false };
+  });
+  await expect(layout.endSpace("s", 1)).rejects.toThrow("The Space changed.");
+  expect(tabIds()).toEqual(["b", "c"]);
+});
+
 test("a failed Space close leaves every completed close undoable", async () => {
   const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });
@@ -254,7 +266,9 @@ test("a failed Space close leaves every completed close undoable", async () => {
       throw new Error("offline");
     };
   };
-  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  const failure = await layout.closeSpace("s", NAMES).catch(layoutFailure);
+  expect(failure).toBe("The last step failed. Use Undo to restore the closed tabs.");
+  expect(layout.store.getState().notice).toMatchObject({ text: "Closed 1 tab", canUndo: true });
   expect(tabIds()).toEqual(["a"]);
   await layout.undo();
   expect(tabIds()).toEqual(["a", "b"]);
@@ -419,7 +433,7 @@ test("a failure while closing leaves the Space open, so the notice must describe
       throw new Error("offline");
     };
   };
-  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("The Space closed only in part.");
   expect(tabIds()).toEqual(["a", "c"]);
   const notice = layout.store.getState().notice;
   await layout.undo();
@@ -457,7 +471,7 @@ test("a partial close beyond the history limit restores all its tabs together", 
     computer.meanwhile = interrupt;
   };
   computer.meanwhile = interrupt;
-  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("The Space closed only in part.");
   expect(tabIds()).toEqual(["a0"]);
   expect(layout.store.getState().notice?.text).toBe("Closed 21 tabs");
   await layout.undo();

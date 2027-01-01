@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
@@ -20,6 +20,7 @@ import {
   terminal,
 } from "./web-space-page.ts";
 import { space, storedSpaces, writeSpaces } from "./web-spaces.ts";
+import { gitRunner, repository } from "./worktree-entry-fixture.ts";
 
 // The tabs of a Space in the browser (ADR-0098, SIGO-1280), on a real isolated core behind the local
 // Relay. Splits have their own spec.
@@ -201,6 +202,43 @@ test("the computer and Space menus act on the row that opened them", async ({ br
   await expect(page).not.toHaveURL(/space=alpha/);
   await expect(page).toHaveURL(/space=.+&layoutTab=/);
   await expect(input(page)).toBeFocused();
+});
+
+test("creating and removing a worktree from a Space keeps its branch and the main checkout", async ({
+  browser,
+}) => {
+  const git = gitRunner(root);
+  const { repo, target } = repository(root, git);
+  const terminalId = core.runChild!(null, "repository", ["sleep", "3600"], repo);
+  await writeSpaces(core.socketPath, [{ ...space("repo", terminalId), folder: repo }]);
+  const page = await openSpace(browser, "repo");
+  const original = spaceRow(page, "repo");
+  await expect(original).toHaveAttribute("title", /main/, { timeout: 20_000 });
+  await original.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New worktree…" }).click();
+  const picker = page.getByRole("dialog", { name: "New worktree" });
+  await picker.getByLabel("Branch").fill("release");
+  await picker.getByRole("button", { name: "Create worktree" }).click();
+  const row = sidebarOf(page).locator('[data-slot="space-row"]').filter({ hasText: "release" });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const checkout = realpathSync(target("release"));
+  await page.getByRole("button", { name: "Pane menu" }).click();
+  await page.getByRole("menuitem", { name: "release" }).hover();
+  await expect(page.getByRole("menuitem", { name: checkout, exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await row.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove worktree…" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText(checkout);
+  await dialog.getByRole("button", { name: "Remove worktree" }).click();
+  await expect(row).toHaveCount(0);
+  await expect(original).toBeVisible();
+  expect(existsSync(checkout)).toBe(false);
+  expect(git(repo, "branch", "--list", "release")).toContain("release");
+  await expect
+    .poll(async () => (await storedSpaces(core.socketPath)).map(({ id }) => id))
+    .toEqual(["repo"]);
 });
 
 test("tabs follow the changes of another client", async ({ browser }) => {
