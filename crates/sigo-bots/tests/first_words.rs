@@ -407,7 +407,7 @@ async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
         "SIGO_TEST_CLAUDE",
         "claude",
         "claude-code",
-        "Answers briefly.",
+        "Answers in short sentences.",
     )
     .await;
     let mut events = talk.state.subscribe_events();
@@ -457,6 +457,10 @@ async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
     let calls = program
         .iter()
         .filter(|event| event["kind"] == "user" && event["refused"] == true);
-    assert_eq!(calls.count(), 2, "{program:?}");
+    assert_eq!(
+        calls.count(),
+        2,
+        "the model did not call both, or the program does not say so: {reads}"
+    );
     assert!(!reads.contains("withdrawn"), "{reads}");
 }
