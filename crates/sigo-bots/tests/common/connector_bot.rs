@@ -1,7 +1,6 @@
 //! A Bot whose fake CLI calls tools of a fake Linear through the MCP bridge.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -277,19 +276,16 @@ use_tool() {{
   call connectors_call_tool '{{"connectionId":"{CONNECTION}","toolName":"'"$1"'","args":'"$2"'}}'
 }}
 say() {{
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"'"$1"'"}}}}'
+  echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"'"$1"'"}}}}}}'
 }}
 case "$input" in
   *"[ToolResult "*) say "Resumed after the decision." ;;
   *) {first_run} ;;
 esac
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
 "#,
             root = root.display(),
         );
-        let executable = root.join("codex");
-        fs::write(&executable, script).unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        super::install_codex(&root, &script);
 
         let connectors = Arc::new(FakeConnectors::default());
         let clock = clock();
@@ -322,7 +318,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
 
     /// Hold the fake CLI after it sees the result of a parked tool call.
     pub(crate) fn gate_resumptions(&self) {
-        let script = fs::read_to_string(self.root.join("codex")).unwrap();
+        let script = fs::read_to_string(self.root.join("turn")).unwrap();
         let gated = script.replace(
             r#"*"[ToolResult "*)"#,
             r#"*"[ToolResult "*)
@@ -333,7 +329,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             "#,
         );
         assert_ne!(script, gated);
-        fs::write(self.root.join("codex"), gated).unwrap();
+        fs::write(self.root.join("turn"), gated).unwrap();
     }
 
     pub(crate) fn runs(&self) -> String {

@@ -429,6 +429,7 @@ impl ModelAccessPort for CliModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,
@@ -461,6 +462,19 @@ impl ModelAccessPort for CliModelAccess {
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+}
+
+/// A Codex in `folder` whose turns are runs of the program text `turn`; `codex_app_server.py` says what
+/// it gets and writes.
+pub(crate) fn install_codex(folder: &Path, turn: &str) -> PathBuf {
+    let server = include_str!("../test_bench/codex_app_server.py");
+    for (name, text) in [("turn", turn), ("codex", server)] {
+        let program = folder.join(name);
+        std::fs::write(&program, text).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(program, mode).unwrap();
+    }
+    folder.join("codex")
 }
 
 /// Serves the Bots service of `state` to a client in the same process.
@@ -542,6 +556,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,

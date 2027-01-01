@@ -89,7 +89,8 @@ impl McpToolExecutor for UnavailableToolExecutor {
 pub(crate) struct CliMcpBridge {
     pub url: String,
     pub token: SecretString,
-    pub config_path: PathBuf,
+    /// Names the bridge and its token to a CLI that reads them from a file.
+    pub config_path: Option<PathBuf>,
     port: u16,
     state: Arc<BridgeState>,
     shutdown_tx: Option<watch::Sender<bool>>,
@@ -131,7 +132,7 @@ struct BridgeState {
 impl CliMcpBridge {
     pub(crate) async fn start(
         tools: Vec<BrainToolSpec>,
-        config_path: PathBuf,
+        config_path: Option<PathBuf>,
     ) -> std::io::Result<Self> {
         let mut token_bytes = Zeroizing::new([0u8; 32]);
         let rng = SystemRandom::new();
@@ -151,18 +152,20 @@ impl CliMcpBridge {
         let port = listener.local_addr()?.port();
         let url = format!("http://127.0.0.1:{port}/mcp");
 
-        let config_body = serde_json::json!({
-            "mcpServers": {
-                MCP_SERVER_NAME: {
-                    "type": "http",
-                    "url": url,
-                    "headers": {
-                        "Authorization": format!("Bearer {}", token.expose_secret()),
+        if let Some(path) = &config_path {
+            let config_body = serde_json::json!({
+                "mcpServers": {
+                    MCP_SERVER_NAME: {
+                        "type": "http",
+                        "url": url,
+                        "headers": {
+                            "Authorization": format!("Bearer {}", token.expose_secret()),
+                        }
                     }
                 }
-            }
-        });
-        write_private_json(&config_path, &config_body)?;
+            });
+            write_private_json(path, &config_body)?;
+        }
 
         let allowed_names: HashSet<String> = tools.iter().map(|t| t.name.clone()).collect();
         let state = Arc::new(BridgeState {
@@ -254,7 +257,9 @@ impl Drop for CliMcpBridge {
             let _ = tx.send(true);
         }
         self.tasks.lock_unpoisoned().abort_all();
-        let _ = fs::remove_file(&self.config_path);
+        if let Some(path) = &self.config_path {
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -586,7 +591,7 @@ mod tests {
             parameters: serde_json::json!({"type": "object", "properties": {}}),
         }];
         let config = std::env::temp_dir().join(format!("sigo-bridge-{}.json", Uuid::new_v4()));
-        CliMcpBridge::start(tools, config).await.unwrap()
+        CliMcpBridge::start(tools, Some(config)).await.unwrap()
     }
 
     async fn post(bridge: &CliMcpBridge, token: Option<&str>, rpc: &Value) -> (u16, Value) {
@@ -616,7 +621,7 @@ mod tests {
 
         #[cfg(unix)]
         {
-            let mode = fs::metadata(&bridge.config_path)
+            let mode = fs::metadata(bridge.config_path.as_ref().unwrap())
                 .unwrap()
                 .permissions()
                 .mode()
@@ -644,7 +649,7 @@ mod tests {
         assert!(text.contains("sigo_echo(mcp_1_"));
         assert!(text.contains("world"));
 
-        let cfg_path = bridge.config_path.clone();
+        let cfg_path = bridge.config_path.clone().unwrap();
         drop(bridge);
         assert!(!cfg_path.exists());
     }

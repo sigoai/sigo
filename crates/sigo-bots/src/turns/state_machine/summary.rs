@@ -221,6 +221,7 @@ impl TurnEngine {
             attachments: std::sync::Arc::clone(&self.core.attachments),
             state_dir: self.core.state_dir.clone(),
             sessions: None,
+            codex: std::sync::Arc::clone(&self.core.codex),
         };
         let slots = super::super::shared_lock(&self.model_slots, bot);
         let slot = async {

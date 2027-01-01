@@ -17,6 +17,7 @@ use tokio::sync::{mpsc, watch};
 use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
 use crate::cli_sessions::SessionsOfTurn;
 
+use super::adapters::codex_server::CodexServers;
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
@@ -104,6 +105,8 @@ pub(crate) struct ProviderFailure {
     pub agent_label: Option<String>,
     pub output_tail: Vec<String>,
     pub is_quota_exhausted: bool,
+    /// The quota is the one of the model, and the plan goes on with others.
+    pub limit_is_of_model: bool,
     pub resets_at: Option<i64>,
 }
 
@@ -226,6 +229,7 @@ pub(crate) struct ProviderInvokeRequest {
     pub state_dir: PathBuf,
     /// `None` when the CLI must keep no session.
     pub sessions: Option<SessionsOfTurn>,
+    pub codex: Arc<CodexServers>,
 }
 
 impl ProviderInvokeRequest {
@@ -340,6 +344,7 @@ async fn invoke_http_provider(
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
             });
         }
@@ -441,6 +446,7 @@ async fn invoke_http_provider(
                         agent_label: None,
                         output_tail: Vec::new(),
                         is_quota_exhausted: false,
+                        limit_is_of_model: false,
                         resets_at: None,
                     });
                 }
@@ -459,6 +465,7 @@ async fn invoke_http_provider(
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
             });
         }
@@ -524,6 +531,7 @@ async fn invoke_http_provider(
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: quota,
+        limit_is_of_model: false,
         resets_at: retry_after.filter(|_| quota).map(|seconds| {
             sigo_types::time::Clock::now(&sigo_types::time::SystemClock)
                 .0
@@ -542,6 +550,7 @@ fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
     })
 }

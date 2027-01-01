@@ -27,14 +27,13 @@ async fn crash_routine(stage: &'static str, kills: usize) {
     let _cleanup = crate::isolated_hc::TempDirGuard(root.clone());
     let state = root.join("state");
     ensure_private_dir(&state).unwrap();
-    install_fake_codex(
+    // A CLI that is kept for the next turn would also keep the Runtime.
+    install_fake_agy(
         &root,
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 cat >/dev/null
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"One digest"}}'
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+echo '{"type":"text_delta","delta":"One digest"}'
+echo '{"event":"result","result":{"status":"SUCCESS"}}'
 "#,
     );
     let core = std::env::var_os("SIGO_TEST_HC")
@@ -66,7 +65,7 @@ async fn exercise(state: PathBuf, daemon: u32, stage: &str, kills: usize) {
     let client = CliDaemonClient::connect(&state, Duration::from_secs(5))
         .await
         .unwrap();
-    let bot_id = setup_bot_with_codex(&client).await;
+    let bot_id = setup_bot_with_agy(&client).await;
     let routines = RoutinesServiceClient::new(client.rpc().clone());
     let routine_id = routines
         .create_routine(

@@ -1,8 +1,9 @@
-//! How long the owner waits for the first words of an answer from the real Claude Code (SIGO-1576). It asks the
-//! model on the owner's subscription, about 20 times, so it runs by hand only:
+//! How long the owner waits for the first words of an answer from the real Claude Code (SIGO-1576) and the real Codex
+//! (SIGO-1581). It asks the model on the owner's subscription, about 20 times each, so it runs by hand only:
 //!
 //! ```sh
-//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words -- --ignored --nocapture
+//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words claude -- --ignored --nocapture
+//! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test first_words codex -- --ignored --nocapture
 //! ```
 //!
 //! Start it from a shell that no agent opened, or unset its `CLAUDE*` variables. The time runs from the message of the
@@ -35,10 +36,15 @@ for line in real.stdout:
     sys.stdout.buffer.write(line)
     sys.stdout.buffer.flush()
     event = json.loads(line)
-    delta = event.get("event", {}).get("delta", {})
-    kind = "text" if delta.get("type") == "text_delta" else event["type"]
+    params = event.get("params", {})
+    if "type" in event:
+        delta = event.get("event", {}).get("delta", {})
+        kind, session = "text" if delta.get("type") == "text_delta" else event["type"], event.get("session_id")
+    else:
+        kinds = {"item/agentMessage/delta": "text", "turn/completed": "result"}
+        kind, session = kinds.get(event.get("method"), event.get("method")), params.get("threadId")
     with open(os.path.join(here, "events"), "a") as log:
-        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": event.get("session_id")}) + "\n")
+        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": session}) + "\n")
 sys.exit(real.wait())
 "#;
 
@@ -140,14 +146,13 @@ fn median(mut all: Vec<f64>) -> f64 {
     f64::midpoint(all[middle], all[all.len() - 1 - middle])
 }
 
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the real Claude Code on the owner's subscription"]
-async fn first_words_come_soon_while_a_conversation_goes_on() {
-    let real = std::env::var("SIGO_TEST_CLAUDE").expect("SIGO_TEST_CLAUDE names the program");
+/// A Bot with the real program that the variable `named` has the path of.
+async fn talk(named: &str, name: &str, agent_driver: &str) -> Talk {
+    let real = std::env::var(named).unwrap_or_else(|_| panic!("{named} names the program"));
     let folder = std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
     sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
     std::fs::write(folder.join("real"), real).unwrap();
-    let program = folder.join("claude");
+    let program = folder.join(name);
     std::fs::write(&program, PROGRAM).unwrap();
     std::fs::set_permissions(
         &program,
@@ -171,32 +176,88 @@ async fn first_words_come_soon_while_a_conversation_goes_on() {
         avatar: Some(BotAvatar { seed: 1, tone: 1 }),
         responsibility: "Answers in one short sentence and uses no tool.".to_owned(),
         runtime: "local".to_owned(),
-        agent_driver: "claude-code".to_owned(),
+        agent_driver: agent_driver.to_owned(),
         imports: None,
     });
     let bot = created.await.unwrap().bot.unwrap().id;
-    let mut talk = Talk {
-        folder: folder.clone(),
+    Talk {
+        folder,
         state,
         bot,
         sent: 0,
-    };
+    }
+}
 
-    let question = |n: usize| {
-        let of = [
-            "train ride",
-            "grey cat",
-            "garden",
-            "cold evening",
-            "bike ride",
-            "desk",
-            "picnic",
-        ];
-        format!(
-            "Name one good thing for a {} (number {n}). One short sentence.",
-            of[n % of.len()]
-        )
+fn question(n: usize) -> String {
+    let of = [
+        "train ride",
+        "grey cat",
+        "garden",
+        "cold evening",
+        "bike ride",
+        "desk",
+        "picnic",
+    ];
+    format!(
+        "Name one good thing for a {} (number {n}). One short sentence.",
+        of[n % of.len()]
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Codex on the owner's subscription"]
+async fn codex_says_its_first_words_soon_and_follows_the_bot() {
+    let mut talk = talk("SIGO_TEST_CODEX", "codex", "codex").await;
+    // To open the conversation gets its thread ready.
+    let at = now();
+    talk.reads().await;
+    while !talk
+        .events(at)
+        .iter()
+        .any(|event| event["kind"] == "thread/started")
+    {
+        assert!(now() - at < 60.0, "no thread");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    println!("thread ready: {:.2} s", now() - at);
+    let (first, _, group) = talk.ask(&question(0)).await;
+    println!("first turn: {first:.2} s");
+    let mut kept = Vec::new();
+    for n in 1..=WARM {
+        let (took, answer, by) = talk.ask(&question(n)).await;
+        assert_eq!(by, group, "the process was not kept");
+        println!("kept thread: {took:.2} s  {answer}");
+        // The instructions name no language, and the owner's `AGENTS.md` can name another one.
+        assert!(
+            answer.is_ascii() || answer.chars().filter(|c| !c.is_ascii()).count() < 5,
+            "{answer}"
+        );
+        kept.push(took);
+    }
+    let (_, who, _) = talk
+        .ask("What is your name, and are you a coding agent? One short sentence.")
+        .await;
+    println!("role: {who}");
+    assert!(who.contains("Juniper"), "{who}");
+    let (_, german, _) = talk.ask("Was ist deine Aufgabe? Ein kurzer Satz.").await;
+    println!("language: {german}");
+    assert!(german.contains("ich") || german.contains("Ich") || german.contains("Meine"));
+
+    println!("median: {:.2} s", median(kept.clone()));
+    let request = DeleteBotRequest {
+        bot_id: talk.bot.clone(),
     };
+    talk.state.delete_bot(request).await.unwrap();
+    talk.state.shutdown();
+    talk.state.close().await;
+    let _ = std::fs::remove_dir_all(&talk.folder);
+    assert!(median(kept) <= 2.5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn claude_says_its_first_words_soon_while_a_conversation_goes_on() {
+    let mut talk = talk("SIGO_TEST_CLAUDE", "claude", "claude-code").await;
     let (first, _, mut group) = talk.ask(&question(0)).await;
     println!("new session: {first:.2} s");
     let mut warm = Vec::new();
@@ -259,6 +320,6 @@ async fn first_words_come_soon_while_a_conversation_goes_on() {
     talk.state.delete_bot(request).await.unwrap();
     talk.state.shutdown();
     talk.state.close().await;
-    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::remove_dir_all(&talk.folder);
     assert!(median(warm) <= 1.5);
 }

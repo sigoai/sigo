@@ -306,8 +306,7 @@ impl TurnEngine {
         preapproved_call_id: Option<ToolCallId>,
     ) {
         let _lease = self.core.activity.acquire_lease();
-        let bot_id = initial_turn.bot_id.clone();
-        let turn_id = initial_turn.id.clone();
+        let (bot_id, turn_id) = (initial_turn.bot_id.clone(), initial_turn.id.clone());
         let started_at = initial_turn.started_at;
 
         let conversation = &initial_turn.conversation_id;
@@ -417,6 +416,7 @@ impl TurnEngine {
                             &pictures,
                             is_in_conversation(&turn, kind),
                         )),
+                        codex: Arc::clone(&self.core.codex),
                     },
                     epoch,
                     (&turn, kind),
@@ -637,10 +637,13 @@ impl TurnEngine {
         failure: &ProviderFailure,
     ) {
         match target {
-            ResolvedBrainTarget::SubscriptionCli { cli_kind, .. } if failure.is_quota_exhausted => {
+            ResolvedBrainTarget::SubscriptionCli {
+                cli_kind, model_id, ..
+            } if failure.is_quota_exhausted => {
                 if let Some(ref ma) = self.ports.model_access {
                     ma.report_cli_quota_exhausted(
                         cli_kind,
+                        failure.limit_is_of_model.then_some(model_id),
                         &failure.summary,
                         failure.resets_at.map(UnixMs),
                         vec![bot_id.clone()],
@@ -884,9 +887,10 @@ impl TurnEngine {
 
             // If a resumed delta session failed because the provider's CLI session is missing
             // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
-            if request.mode_delta
-                && !retried_after_resume_error
+            // The same for a new session that was prepared and is gone.
+            if !retried_after_resume_error
                 && let ProviderStepOutcome::Failed(ref failure) = step_outcome
+                && (request.mode_delta || failure.failure_code == super::adapters::SESSION_LOST)
                 && !failure.is_quota_exhausted
                 && failure.failure_code != "auth_failed"
                 && is_session_resume_failure(failure)
@@ -1058,6 +1062,7 @@ fn local_failure(code: &str, summary: String) -> ProviderFailure {
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
     }
 }

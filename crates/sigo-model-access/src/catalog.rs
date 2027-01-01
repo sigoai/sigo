@@ -303,6 +303,11 @@ pub(crate) fn subscription_key_for_cli(cli_kind: &str) -> String {
 }
 
 /// The same for an API key, whose provider can limit how much it is asked.
+/// A model of a plan that has a limit of its own.
+pub(crate) fn subscription_key_for_model(cli_kind: &str, model: &ModelId) -> String {
+    format!("{}:{model}", subscription_key_for_cli(cli_kind))
+}
+
 pub(crate) fn subscription_key_for_credential(credential: &CredentialId) -> String {
     format!("credential:{credential}")
 }

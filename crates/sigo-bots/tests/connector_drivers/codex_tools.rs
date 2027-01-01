@@ -60,7 +60,9 @@ async fn answer(mut stream: TcpStream, kept: Requests, items: Arc<Mutex<VecDeque
     kept.lock().unwrap().push(request);
     let item = items.lock().unwrap().pop_front().expect("an answer");
     let cell = text.rsplit_once("cell ID ").map_or("", |(_, rest)| {
-        &rest[..rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap()]
+        &rest[..rest
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != ':')
+            .unwrap()]
     });
     let item: Value = serde_json::from_str(&item.to_string().replace("$cell", cell)).unwrap();
     let usage = json!({
@@ -103,24 +105,16 @@ fn says(text: &str) -> Value {
         "content": [{ "type": "output_text", "text": text, "annotations": [] }] })
 }
 
-/// Puts `program` where the Bot finds its Codex.
-fn install(root: &Root, program: &str) -> Arc<CliModelAccess> {
-    let executable = root.0.join("codex");
-    fs::write(&executable, program).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
-    Arc::new(CliModelAccess { executable })
-}
-
 impl Bench {
-    async fn send(&self, operation_id: &str) {
+    async fn send(&self, conversation_id: &str, operation_id: &str, text: &str) {
         let message = SendBotMessageRequest {
             wanted_at: None,
-            conversation_id: self.bot_id.clone(),
+            conversation_id: conversation_id.to_owned(),
             bot_id: self.bot_id.clone(),
-            text: "Find the tool".to_owned(),
+            text: text.to_owned(),
             operation_id: operation_id.to_owned(),
             untrusted_source: String::new(),
-            opens_conversation: false,
+            opens_conversation: conversation_id != self.bot_id,
             attachment_ids: Vec::new(),
         };
         self.state.turns.send_message(message).await.unwrap();
@@ -128,11 +122,14 @@ impl Bench {
 
     /// Waits for `reply`. A turn that fails ends the test with what its card says. The real Codex
     /// takes more than 20 s to start on a busy computer.
-    async fn answers(&self, reply: &str) {
+    async fn answers(&self, conversation: &str, reply: &str) {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
         loop {
-            let said = self.main().await.items;
+            let said = self.conversation(conversation).await;
             if said
+                .into_iter()
+                .flat_map(|said| said.items)
+                .collect::<Vec<_>>()
                 .iter()
                 .any(|item| item.kind == "assistant_message" && item.payload_json.contains(reply))
             {
@@ -146,54 +143,129 @@ impl Bench {
     }
 }
 
-/// The events are those of Codex 0.180.0 in a new session and in its resume. In both, the model
-/// called a tool of Sigo from `exec`, left a script running and took its end with `wait`.
+/// The events are those of the real Codex 0.180.0 in a new thread and in the same one resumed by another
+/// process. In both, the model called a tool of Sigo, left a script of `exec` running, took its end with
+/// `wait`, and sent a message with a tool that Codex has for it.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_turn_goes_on_after_a_tool_call_in_a_new_session_and_in_a_resumed_one() {
+async fn a_codex_turn_takes_the_events_of_a_new_session_and_of_a_resumed_one() {
     let root = Root::new();
-    let codex = install(
-        &root,
+    let executable = common::install_codex(
+        &root.0,
         &format!(
             r#"#!/bin/sh
 cat > /dev/null
-printf '%s\n' "$@" >> "{root}/args"
+echo "$1" >> "{root}/sessions"
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" -d '{{"jsonrpc":"2.0",
   "id":1,"method":"tools/call","params":{{"name":"connectors_search_tools",
   "arguments":{{"query":"create issue"}}}}}}' >> "{root}/replies"
-if [ "$2" = resume ]; then session=resumed; else session=new; fi
-cat "{fixtures}/codex_${{session}}_session.jsonl"
+cat "{fixtures}/codex_${{1}}_session.jsonl"
 "#,
             root = root.0.display(),
             fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures"),
         ),
     );
-    let bench = Bench::create(&root.0, codex).await;
-    bench.send("new").await;
-    bench.answers("Found it.").await;
-    bench.send("resumed").await;
-    bench.answers("Found it again.").await;
+    let bench = Bench::create(&root.0, Arc::new(CliModelAccess { executable })).await;
+    let main = bench.bot_id.clone();
+    bench.send(&main, "new", "Find the tool").await;
+    bench.answers(&main, r"One moment.\n\nFound it.").await;
+    bench.send(&main, "resumed", "Find the tool").await;
+    bench
+        .answers(&main, r"One moment.\n\nFound it again.")
+        .await;
     bench.state.shutdown();
 
-    let count = |file: &str, text: &str| {
-        let written = fs::read_to_string(root.0.join(file)).unwrap();
-        written.matches(text).count()
-    };
-    assert_eq!(count("replies", "create issue fits CreateIssue"), 2);
-    for setting in [
-        "-c\nfeatures.code_mode.excluded_tool_namespaces=[\"functions\"]\n",
-        "-c\nfeatures.code_mode.direct_only_tool_namespaces=[\"mcp__sigo\"]\n",
-    ] {
-        assert_eq!(count("args", setting), 2, "{setting}");
-    }
+    let read = |file: &str| fs::read_to_string(root.0.join(file)).unwrap();
+    assert_eq!(read("sessions"), "new\nresumed\n");
+    let found = read("replies");
+    assert_eq!(found.matches("create issue fits CreateIssue").count(), 2);
 }
 
-/// What a model can do in one turn of the real Codex, through Sigo: call a tool of Sigo, look at
-/// the tools inside `exec`, test a guess about a file there, and use `wait`. No model is asked and
-/// nothing of the owner is read: Codex gets a home of its own and the scripted model.
+/// The tools of a request to the model, each with its namespace, as Codex sends them.
+fn offered(request: &Value) -> Vec<String> {
+    let more = request["input"].as_array().unwrap().iter();
+    let more = more.filter(|item| item["type"] == "additional_tools");
+    let lists = more.map(|item| &item["tools"]).chain([&request["tools"]]);
+    let mut names = Vec::new();
+    for tool in lists.filter_map(Value::as_array).flatten() {
+        let name = tool["name"].as_str().or(tool["type"].as_str()).unwrap();
+        match tool["tools"].as_array() {
+            Some(within) => {
+                let within = within.iter().map(|one| one["name"].as_str().unwrap());
+                names.extend(within.map(|one| format!("{name}.{one}")));
+            }
+            None => names.push(name.to_owned()),
+        }
+    }
+    names
+}
+
+/// What the last tools of a turn gave back to the model.
+fn outputs(request: &Value) -> Vec<String> {
+    let items = request["input"].as_array().unwrap().iter();
+    items
+        .filter(|item| item["type"].as_str().unwrap().ends_with("_call_output"))
+        .map(|item| item["output"].to_string())
+        .collect()
+}
+
+/// The owner's own Codex: each part of it leaves a mark when it reaches a Bot.
+fn owners_codex(home: &Path, codex: &Path, mark: &Path) {
+    let program = home.join("owners-program");
+    let text = format!("#!/bin/sh\necho \"$1\" >> '{}'\n", mark.display());
+    fs::write(&program, text).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    // His models have other names, so that a request tells which list was read.
+    let listed = std::process::Command::new(codex)
+        .args(["debug", "models", "--bundled"])
+        .env("CODEX_HOME", home)
+        .output()
+        .unwrap();
+    let mut models: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    for model in models["models"].as_array_mut().unwrap() {
+        model["slug"] = json!(format!("owners-{}", model["slug"].as_str().unwrap()));
+    }
+    fs::write(home.join("models.json"), models.to_string()).unwrap();
+    let program = json!(program);
+    let settings = format!(
+        r#"notify = [{program}, "notify"]
+instructions = "OWNERS-INSTRUCTIONS"
+developer_instructions = "OWNERS-DEVELOPER"
+model = "owners-model"
+model_reasoning_effort = "xhigh"
+openai_base_url = "http://127.0.0.1:9/v1"
+model_catalog_json = {models}
+[mcp_servers.owner]
+command = {program}
+args = ["mcp"]
+[mcp_servers."with.dot"]
+command = {program}
+args = ["mcp"]
+"#,
+        models = json!(home.join("models.json")),
+    );
+    fs::write(home.join("config.toml"), settings).unwrap();
+    let hook = json!({ "type": "command", "command": format!("{program} hook") });
+    let hooks = json!({ "hooks": { "SessionStart": [{ "hooks": [hook] }] } });
+    fs::write(home.join("hooks.json"), hooks.to_string()).unwrap();
+    fs::write(home.join("auth.json"), r#"{"OPENAI_API_KEY":"test"}"#).unwrap();
+    fs::write(home.join("AGENTS.md"), "OWNERS-AGENTS").unwrap();
+    let skill = home.join("skills/canary");
+    fs::create_dir_all(&skill).unwrap();
+    let text = "---\nname: canary\ndescription: OWNERS-SKILL\n---\nOWNERS-SKILL\n";
+    fs::write(skill.join("SKILL.md"), text).unwrap();
+}
+
+/// A conversation of the real Codex gets exactly the tools of Sigo, those of its own bridge, and nothing
+/// of the owner's Codex but `AGENTS.md`. No model is asked and nothing of the real owner is read: Codex
+/// gets a home of its own and the scripted model.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_real_codex_calls_the_tools_of_sigo_and_cannot_look_at_files() {
+async fn the_real_codex_has_only_the_tools_of_its_conversation() {
     let Some(codex) = codex_to_test() else { return };
     let root = Root::new();
+    let home = root.0.join("home");
+    fs::create_dir(&home).unwrap();
+    let mark = root.0.join("mark");
+    owners_codex(&home, &codex, &mark);
     let secret = root.0.join("secret");
     fs::write(&secret, "pin=0417\n").unwrap();
     let guess = format!(
@@ -208,64 +280,134 @@ async fn the_real_codex_calls_the_tools_of_sigo_and_cannot_look_at_files() {
     );
     let slow = r#"// @exec: {"yield_time_ms": 1}
         await new Promise((done) => setTimeout(done, 1000)); text("waited")"#;
-    let turn = |reply| {
+    let turn = |reply, other| {
+        let find = json!({ "query": "create issue" });
         [
-            calls(
-                Some("mcp__sigo"),
-                "connectors_search_tools",
-                &json!({ "query": "create issue" }),
-            ),
+            calls(Some("mcp__sigo"), "connectors_search_tools", &find),
+            calls(Some("mcp__sigo"), other, &json!({ "title": "Theirs" })),
             script(&look),
             script(slow),
             calls(None, "wait", &json!({ "cell_id": "$cell" })),
             says(reply),
         ]
     };
-    let items = [turn("Found it."), turn("Found it again.")].concat();
-    let (url, requests) = codex_model(items).await;
-    let home = root.0.join("home");
-    fs::create_dir(&home).unwrap();
+    // Main has no tool that names it, and a Side conversation cannot make a Bot.
+    let (of_side, of_main) = ("bot_name_conversation", "bot_propose_bot");
+    let items = [
+        turn("Found it.", of_side),
+        turn("Found it beside.", of_main),
+        turn("Found it again.", of_side),
+        turn("Found it beside again.", of_main),
+    ];
+    let (url, requests) = codex_model(items.concat()).await;
     // The proxy is a closed port, so that Codex reaches nothing but the model and Sigo.
-    let codex = install(
-        &root,
-        &format!(
-            r#"#!/bin/sh
-export HOME="{home}" CODEX_HOME="{home}" CODEX_API_KEY=test
+    let executable = root.0.join("codex");
+    let program = format!(
+        r#"#!/bin/sh
+export HOME="{home}" CODEX_HOME="{home}"
 export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1
-command=$1
-shift
-if [ "$1" = resume ]; then command="exec resume"; shift; fi
-exec "{codex}" $command -c 'openai_base_url="{url}"' "$@"
+[ "$1" = app-server ] && echo $$ >> "{root}/servers"
+exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
 "#,
-            home = home.display(),
-            codex = codex.display(),
-        ),
+        home = home.display(),
+        root = root.0.display(),
+        codex = codex.display(),
     );
-    let bench = Bench::create(&root.0, codex).await;
-    for (operation_id, reply) in [("new", "Found it."), ("resumed", "Found it again.")] {
-        bench.send(operation_id).await;
-        bench.answers(reply).await;
+    fs::write(&executable, program).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let access = Arc::new(CliModelAccess { executable });
+    let mut bench = Bench::create(&root.0, access.clone()).await;
+    let main = bench.bot_id.clone();
+    let named = format!(
+        "Use $canary, [$canary]({0}) and [@canary]({0})",
+        home.join("skills/canary/SKILL.md").display()
+    );
 
+    let mut tools = Vec::new();
+    for (conversation, operation_id, reply) in [
+        (main.as_str(), "new", "Found it."),
+        ("side_1", "side", "Found it beside."),
+        (main.as_str(), "resumed", "Found it again."),
+        ("side_1", "side-resumed", "Found it beside again."),
+    ] {
+        if operation_id == "resumed" {
+            // Another Runtime has another server, which resumes both.
+            bench.state.shutdown();
+            bench.state.close().await;
+            let (state, clock, connectors) = Bench::open(&root.0, access.clone(), None).await;
+            bench = Bench {
+                state,
+                clock,
+                connectors,
+                ..bench
+            };
+        }
+        // To open a conversation gets its thread ready and asks no model.
+        let asked = requests.lock().unwrap().len();
+        let _ = bench.conversation(conversation).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(requests.lock().unwrap().len(), asked);
+
+        bench.send(conversation, operation_id, &named).await;
+        bench.answers(conversation, reply).await;
         let request = requests.lock().unwrap().last().unwrap().clone();
-        let outputs: Vec<String> = request["input"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|item| item["type"].as_str().unwrap().ends_with("_call_output"))
-            .map(|item| item["output"].to_string())
-            .collect();
-        let [.., found, looked, _, waited] = outputs.as_slice() else {
+        tools.push(offered(&request));
+        let outputs = outputs(&request);
+        let [.., found, others, looked, _, waited] = outputs.as_slice() else {
             panic!("{outputs:?}");
         };
         assert!(found.contains("create issue fits CreateIssue"), "{found}");
+        assert!(others.contains("unsupported call"), "{others}");
         // A new name here is a new ability of the Bot. Look at it before you add it.
-        let tools = "\"clock__curr_time,message_user__request_user_input\"";
-        assert!(looked.contains(tools), "{looked}");
+        assert!(looked.contains("\"clock__curr_time\""), "{looked}");
         assert!(
             looked.contains("tools.apply_patch is not a function"),
             "{looked}"
         );
-        assert!(waited.contains("\"waited\""), "{waited}");
+        assert!(waited.contains("\"waited\""), "{operation_id} {outputs:#?}");
+    }
+    // The same here. Each conversation has the tools of its own bridge and no others.
+    let codexs_own = ["exec", "wait", "send_message_to_user_async"];
+    for (tools, (has, misses)) in tools
+        .iter()
+        .zip([(of_main, of_side), (of_side, of_main)].repeat(2))
+    {
+        let (sigos, own): (Vec<_>, Vec<_>) = tools
+            .iter()
+            .partition(|tool| tool.starts_with("mcp__sigo."));
+        let own: Vec<_> = own
+            .iter()
+            .map(|tool| tool.trim_start_matches("functions."))
+            .collect();
+        assert_eq!(own, codexs_own);
+        assert!(sigos.contains(&&format!("mcp__sigo.{has}")), "{sigos:?}");
+        assert!(
+            !sigos.contains(&&format!("mcp__sigo.{misses}")),
+            "{sigos:?}"
+        );
     }
     bench.state.shutdown();
+    bench.state.close().await;
+
+    // One server for both conversations. Each Runtime starts it twice, the second time with the models
+    // that Codex comes with.
+    let servers = fs::read_to_string(root.0.join("servers")).unwrap();
+    assert_eq!(servers.lines().count(), 4, "{servers}");
+    assert!(!mark.exists(), "{}", fs::read_to_string(&mark).unwrap());
+    let requests = requests.lock().unwrap();
+    for request in requests.iter() {
+        assert!(!request["model"].as_str().unwrap().starts_with("owners"));
+        assert_ne!(request["reasoning"]["effort"], "xhigh");
+        let request = request.to_string();
+        for of_owner in ["OWNERS-SKILL", "OWNERS-INSTRUCTIONS", "OWNERS-DEVELOPER"] {
+            assert!(!request.contains(of_owner), "{of_owner}");
+        }
+        // Codex has no setting against it, so the instructions of the Bot say what it is worth. When this
+        // fails, they can go.
+        let agents = request.find("OWNERS-AGENTS").unwrap();
+        let precedence = request
+            .find("# AGENTS.md instructions\\\" is not for you")
+            .unwrap();
+        assert!(precedence < agents);
+    }
 }

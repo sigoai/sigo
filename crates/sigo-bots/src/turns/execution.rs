@@ -617,7 +617,7 @@ impl TurnEngine {
 
     /// What the model reads before the conversation, with the compaction checkpoint in it: its epoch
     /// and the last item it covers.
-    async fn build_system_prompt(
+    pub(super) async fn build_system_prompt(
         &self,
         bot_id: &BotId,
         conversation: &ConversationId,

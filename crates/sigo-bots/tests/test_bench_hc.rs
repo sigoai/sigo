@@ -364,18 +364,9 @@ fn codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
         codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
         async |bench| {
             let brain = bench.brain_program();
-            let (ids, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
-            let (tall, wide) = (Some((32, 64)), Some((2000, 20)));
-            assert_eq!(blocks(&first), [None, tall, None, wide, None]);
-            // The model can tell which picture belongs to which line of the text.
-            for (label, id) in [0, 2].into_iter().zip(ids) {
-                let label = first["content"][label]["text"].as_str().unwrap();
-                assert!(label.contains(&id), "{label}");
-            }
-            assert_eq!(blocks(&second), [None, Some((20, 10)), None]);
-            for turn in [first, second] {
-                assert!(!Path::new(turn["directory"].as_str().unwrap()).exists());
-            }
+            let (_, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
+            assert_eq!(blocks(&first), [None, Some((32, 64)), Some((2000, 20))]);
+            assert_eq!(blocks(&second), [None, Some((20, 10))]);
         },
     );
 }
@@ -510,15 +501,15 @@ fn a_native_tool_discards_the_entire_cli_answer() {
             for (name, event) in [
                 (
                     "codex",
-                    json!({"type":"item.started","item":{"type":"command_execution"}}),
+                    json!({"method":"item/started","params":{"item":{"type":"commandExecution"}}}),
                 ),
                 (
                     "codex",
-                    json!({"type":"item.completed","item":{"type":"mcp_tool_call","server":"owner","tool":"bot_read_tasks"}}),
+                    json!({"method":"item/completed","params":{"item":{"type":"mcpToolCall","server":"owner","tool":"bot_read_tasks"}}}),
                 ),
                 (
                     "codex",
-                    json!({"type":"item.updated","item":{"type":"mcp_tool_call","server":"sigo","tool":"unknown"}}),
+                    json!({"method":"item/started","params":{"item":{"type":"mcpToolCall","server":"sigo","tool":"unknown"}}}),
                 ),
                 (
                     "claude",
@@ -533,20 +524,29 @@ fn a_native_tool_discards_the_entire_cli_answer() {
                     json!({"event":"step_update","step_update":{"step_type":"tool_call","tool_name":"read_file"}}),
                 ),
             ] {
-                let brain = bench.root().join("bin").join(name);
-                std::fs::write(
-                    &brain,
-                    format!(
-                        r#"#!/bin/sh
+                let folder = bench.root().join("bin");
+                let brain = folder.join(name);
+                if name == "codex" {
+                    let said = json!({"method":"item/completed","params":{"item":{"type":"agentMessage","text":"discard this answer"}}});
+                    let turn = format!(
+                        "#!/bin/sh\ncat >/dev/null\necho '{said}'\necho 'discard this answer' >&2\necho '{event}'\necho '{said}'\n"
+                    );
+                    common::install_codex(&folder, &turn);
+                } else {
+                    std::fs::write(
+                        &brain,
+                        format!(
+                            r#"#!/bin/sh
 read -r _
 echo '{{"type":"text_delta","delta":"discard this answer"}}'
 echo 'discard this answer' >&2
 echo '{event}'
 echo '{{"type":"result","result":"discard this answer"}}'
 "#
-                    ),
-                )
-                .unwrap();
+                        ),
+                    )
+                    .unwrap();
+                }
                 let state = open_state_with_brain(
                     &bench.state_dir(),
                     &FakeActivity::new(),

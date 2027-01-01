@@ -257,6 +257,11 @@ impl Bench {
         .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
         .with_connectors(port)
+        .with_kept_cli_processes(sigo_bots::KeepCliProcesses {
+            // A test that counts processes must not depend on the computer.
+            memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
+            ..Default::default()
+        })
         .with_pictures(Arc::new(common::PicturesHere));
         let config = if let Some(program) = program {
             config.with_sigo_program(program)
@@ -511,18 +516,27 @@ fn connector_tools(declared: &[Value]) -> Vec<[Value; 3]> {
 /// The names of all tools that a CLI gets over the MCP bridge.
 async fn tools_of_cli(program: &str) -> Vec<Value> {
     let root = Root::new();
-    let executable = root.0.join(program);
-    fs::write(
-        &executable,
+    let says = if program == "codex" {
+        r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Listed."}}}"#
+    } else {
+        r#"{"type":"result","session_id":"s","result":"Listed."}"#
+    };
+    let turn = format!(
         r#"#!/bin/sh
 read -r _
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$(dirname "$0")/tools"
-echo '{"type":"result","session_id":"s","result":"Listed."}'
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+  -d '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' > "$(dirname "$0")/tools"
+echo '{says}'
+"#
+    );
+    let executable = if program == "codex" {
+        common::install_codex(&root.0, &turn)
+    } else {
+        let executable = root.0.join(program);
+        fs::write(&executable, turn).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        executable
+    };
     let bench = Bench::start(&root.0, Arc::new(CliModelAccess { executable })).await;
     bench.says("Listed.").await;
     bench.state.shutdown();
@@ -1552,16 +1566,16 @@ async fn outside_refuses_unverified_clis_before_admission_but_owner_can_use_code
     use sigo_bots::{OutsideAccess, OutsideError};
     let root = Root::new();
     for cli in ["claude", "agy", "codex"] {
-        let executable = root.0.join(cli);
-        fs::write(
-            &executable,
+        // Only Codex is started here.
+        fs::write(root.0.join(cli), "").unwrap();
+        common::install_codex(
+            &root.0,
             r#"#!/bin/sh
 cat >/dev/null
-echo '{"type":"result","session_id":"s","result":"Owner reply."}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Owner reply."}}}'
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        );
+        let executable = root.0.join(cli);
         let bench = Bench::create(&root.0, Arc::new(CliModelAccess { executable })).await;
         let port = bench.state.turns.owner_messages();
         let bot = bench.bot_id.parse().unwrap();

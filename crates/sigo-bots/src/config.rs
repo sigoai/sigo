@@ -85,9 +85,11 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         &'a self,
         bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>>;
+    /// `model`: only this one has used up its limit, and the plan goes on with others.
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         cli_kind: &'a str,
+        model: Option<&'a ModelId>,
         summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,

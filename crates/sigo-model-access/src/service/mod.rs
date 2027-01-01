@@ -21,7 +21,7 @@ use super::catalog::{
     coding_plan_model_id, get_coding_plan_setup, get_model_provider, get_provider_endpoint,
     is_listed_provider, is_valid_protocol, listed_model_sees_images, pick_recommended_coding_cli,
     release_in, subscription_key_for_cli, subscription_key_for_credential,
-    undiscovered_host_runtimes,
+    subscription_key_for_model, undiscovered_host_runtimes,
 };
 use super::choices::read_coding_plan_choices;
 use super::discovery::probe_host_runtimes;

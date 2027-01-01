@@ -122,12 +122,14 @@ impl ModelAccessPort for ModelAccessAdapter {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         cli_kind: &'a str,
+        model: Option<&'a ModelId>,
         summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
         Box::pin(self.state.report_cli_quota_exhausted(
             cli_kind,
+            model,
             summary,
             resets_at,
             affected_bot_ids,

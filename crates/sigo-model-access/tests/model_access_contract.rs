@@ -618,7 +618,7 @@ async fn limit_met(fixture: &Fixture, resets_at: Option<UnixMs>) -> i64 {
     let bot = BotId::from_static("bot_alpha");
     fixture
         .state
-        .report_cli_quota_exhausted("codex", "usage limit", resets_at, vec![bot])
+        .report_cli_quota_exhausted("codex", None, "usage limit", resets_at, vec![bot])
         .await;
     let wake = fixture.stats.next_wake.lock().unwrap().unwrap();
     wake.0 - fixture.clock.now().0
@@ -699,6 +699,33 @@ async fn the_end_of_a_limit_and_a_sign_out_are_told() {
         fixture.state.model_readiness(&bot).await.state,
         "sign_in_required"
     );
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn a_limit_of_one_model_leaves_the_plan_to_the_others() {
+    let fixture = Fixture::new().await;
+    let bot = BotId::from_static("bot_alpha");
+    has_plan(&fixture, "codex").await;
+    let soon = Some(UnixMs(fixture.clock.now().0 + 60_000));
+    let report = async |model: &'static str| {
+        let model = sigo_types::id::ModelId::from_static(model);
+        let state = &fixture.state;
+        state
+            .report_cli_quota_exhausted("codex", Some(&model), "usage limit", soon, Vec::new())
+            .await;
+    };
+    report("fast").await;
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+    report("default").await;
+    let limited = fixture.state.model_readiness(&bot).await;
+    assert_eq!(limited.state, "limit_reached");
+    assert!(matches!(
+        limited.fix,
+        Some(sigo_model_access::ModelReadinessFix::WaitForReset { resets_at: Some(_) })
+    ));
+    fixture.clock.advance(Duration::from_secs(60));
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
     fixture.cleanup();
 }
 

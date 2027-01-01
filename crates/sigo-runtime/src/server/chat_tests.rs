@@ -652,6 +652,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,

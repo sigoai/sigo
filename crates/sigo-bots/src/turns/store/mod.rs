@@ -90,8 +90,9 @@ pub(crate) fn compute_cli_cursor_prefix_hash(
     // Sessions started with the owner's configuration may already contain private
     // instructions and tool results, and those of Claude Code before SIGO-1513 files that a
     // message named. Those of Codex before SIGO-1496 may hold the text of a skill. Re-seed them
-    // under the restricted launch policy. Before SIGO-1576 the tools were not part of it.
-    hasher.update(b"sigo-cli-cursor-v5\0");
+    // under the restricted launch policy. Before SIGO-1576 the tools were not part of it. Before
+    // SIGO-1581 those of Codex had the system prompt in their first message and not above it.
+    hasher.update(b"sigo-cli-cursor-v6\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
     hasher.update(model_id.as_str().trim().as_bytes());

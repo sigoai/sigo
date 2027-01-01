@@ -129,6 +129,9 @@ impl BotsServiceState {
             .await
             .map_err(BotError::from)
             .map_err(trailer)?;
+        self.turns
+            .prepare_conversation(&bot_id, &conversation_id)
+            .await;
         Ok(GetBotConversationResponse {
             waits: waits.into_iter().map(Into::into).collect(),
             items: items.into_iter().map(Into::into).collect(),

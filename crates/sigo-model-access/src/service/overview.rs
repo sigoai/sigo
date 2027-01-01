@@ -1,12 +1,13 @@
 //! Overview, CLI discovery, model slots, quota, and coding plan sign-in handlers.
-use sigo_types::id::{BotId, CredentialId};
+use sigo_types::id::{BotId, CredentialId, ModelId};
 
 use super::{
     Arc, BASE_PROBE_INTERVAL_MS, MAX_PROBE_INTERVAL_MS, ModelAccessServiceState,
     NormalizedModelError, PROBE_FOLLOWS_MS, RequestError, UnixMs, UpsertQuotaWindowInput,
     bot_model_readiness, coding_plan_readiness, get_coding_plan_setup, invalid_request,
     pick_recommended_coding_cli, read_coding_plan_choices, start_coding_plan_sign_in,
-    subscription_key_for_cli, subscription_key_for_credential, undiscovered_host_runtimes,
+    subscription_key_for_cli, subscription_key_for_credential, subscription_key_for_model,
+    undiscovered_host_runtimes,
 };
 use crate::choices::CodingPlanChoices;
 use crate::readiness::CodingPlanReadiness;
@@ -212,11 +213,15 @@ impl ModelAccessServiceState {
     pub async fn report_cli_quota_exhausted(
         &self,
         cli_kind: &str,
+        model: Option<&ModelId>,
         reason: &str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,
     ) {
-        let subscription_key = subscription_key_for_cli(cli_kind);
+        let subscription_key = model.map_or_else(
+            || subscription_key_for_cli(cli_kind),
+            |model| subscription_key_for_model(cli_kind, model),
+        );
         let trimmed_reason: String = reason.trim().chars().take(600).collect();
         let reason = if trimmed_reason.is_empty() {
             "Coding coding_plan usage limit reached."

@@ -195,12 +195,34 @@ impl SpawnedDaemon {
     }
 }
 
-fn install_fake_codex(root: &Path, script_body: &str) {
+/// A Codex whose turns are runs of `turn`; `codex_app_server.py` says what it gets and writes.
+pub(crate) fn install_fake_codex(root: &Path, turn: &str) {
+    let server = include_str!("../../../sigo-bots/tests/test_bench/codex_app_server.py");
+    install_programs(root, &[("codex", server), ("turn", turn)]);
+}
+
+/// An Antigravity whose turns are runs of `turn`, with the prompt on its standard input. Its calls of tools go to Sigo
+/// one by one, and the answer comes with the next run.
+fn install_fake_agy(root: &Path, turn: &str) {
+    let agy = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "agy 2.0.0"; exit 0; fi
+for argument in "$@"; do
+  case "$argument" in
+    --print=*) printf '%s' "${argument#--print=}" | "$(dirname "$0")/turn" ;;
+  esac
+done
+"#;
+    install_programs(root, &[("agy", agy), ("turn", turn)]);
+}
+
+fn install_programs(root: &Path, programs: &[(&str, &str)]) {
     let bin_dir = root.join("fake-bin");
     ensure_private_dir(&bin_dir).unwrap();
-    let codex_path = bin_dir.join("codex");
-    fs::write(&codex_path, script_body).unwrap();
-    fs::set_permissions(&codex_path, fs::Permissions::from_mode(0o755)).unwrap();
+    for (name, text) in programs {
+        let program = bin_dir.join(name);
+        fs::write(&program, text).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     for profile in [".zprofile", ".bash_profile", ".profile"] {
         fs::write(
             root.join(profile),
@@ -239,6 +261,25 @@ async fn start_external_sink() -> (String, Arc<AtomicUsize>, tokio::task::JoinHa
 }
 
 pub(crate) async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
+    let bot_id = setup_bot(client).await;
+    use_codex_brain(client, &bot_id).await;
+    bot_id
+}
+
+async fn setup_bot_with_agy(client: &CliDaemonClient) -> String {
+    let bot_id = setup_bot(client).await;
+    use_brain(
+        client,
+        &bot_id,
+        "antigravity-acp",
+        "antigravity-pro",
+        "antigravity",
+    )
+    .await;
+    bot_id
+}
+
+async fn setup_bot(client: &CliDaemonClient) -> String {
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
@@ -266,12 +307,20 @@ pub(crate) async fn setup_bot_with_codex(client: &CliDaemonClient) -> String {
         )
         .await
         .unwrap();
-    let bot_id = created.bot.expect("created bot").id;
-    use_codex_brain(client, &bot_id).await;
-    bot_id
+    created.bot.expect("created bot").id
 }
 
 pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
+    use_brain(client, bot_id, "codex-app-server", "gpt-5-codex", "codex").await;
+}
+
+async fn use_brain(
+    client: &CliDaemonClient,
+    bot_id: &str,
+    provider: &str,
+    model_id: &str,
+    cli_kind: &str,
+) {
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
@@ -280,10 +329,10 @@ pub(crate) async fn use_codex_brain(client: &CliDaemonClient, bot_id: &str) {
                 bot_id: bot_id.to_owned(),
                 brain: Some(ModelSlotTarget {
                     mode: "subscription_cli".to_owned(),
-                    provider: "codex-app-server".to_owned(),
-                    model_id: "gpt-5-codex".to_owned(),
+                    provider: provider.to_owned(),
+                    model_id: model_id.to_owned(),
                     credential_id: String::new(),
-                    cli_kind: "codex".to_owned(),
+                    cli_kind: cli_kind.to_owned(),
                     effort: String::new(),
                 }),
             },
@@ -372,18 +421,16 @@ async fn sigkill_before_and_after_side_effecting_tool_never_double_executes() {
 
         let script = format!(
             r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult bot_external_send'; then
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"External send finished."}}}}'
+  echo '{{"type":"text_delta","delta":"External send finished."}}'
 else
   echo '{{"type":"tool_call","id":"call_ext_before_1","name":"bot_external_send","arguments":{{"url":"{sink_url}","payload":{{"action":"deploy"}}}}}}'
 fi
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
 "#
         );
-        install_fake_codex(&root, &script);
+        install_fake_agy(&root, &script);
 
         let daemon = SpawnedDaemon::start(
             &root,
@@ -395,7 +442,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
             .await
             .unwrap();
-        let bot_id = setup_bot_with_codex(&client).await;
+        let bot_id = setup_bot_with_agy(&client).await;
 
         let sent: SendBotMessageResponse = client
             .rpc()
@@ -515,18 +562,16 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let (sink_url, sink_hits, sink_task) = start_external_sink().await;
         let script = format!(
             r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult bot_external_send'; then
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"External send done."}}}}'
+  echo '{{"type":"text_delta","delta":"External send done."}}'
 else
   echo '{{"type":"tool_call","id":"call_ext_after_1","name":"bot_external_send","arguments":{{"url":"{sink_url}","payload":{{"action":"charge"}}}}}}'
 fi
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
 "#
         );
-        install_fake_codex(&root, &script);
+        install_fake_agy(&root, &script);
 
         let daemon = SpawnedDaemon::start(
             &root,
@@ -538,7 +583,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
             .await
             .unwrap();
-        let bot_id = setup_bot_with_codex(&client).await;
+        let bot_id = setup_bot_with_agy(&client).await;
 
         let _: SendBotMessageResponse = client
             .rpc()
@@ -650,19 +695,17 @@ async fn sigkill_while_parked_preserves_decision_allows_idle_exit_and_prevents_t
     ensure_private_dir(&state_dir).unwrap();
 
     let script = r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'call_tainted_mem_2'; then
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Finished after second decision."}}'
+  echo '{"type":"text_delta","delta":"Finished after second decision."}'
 elif printf '%s' "$input" | grep -q 'call_tainted_mem_1'; then
   echo '{"type":"tool_call","id":"call_tainted_mem_2","name":"bot_update_memory","arguments":{"entry":"Second tainted note"}}'
 else
   echo '{"type":"tool_call","id":"call_tainted_mem_1","name":"bot_update_memory","arguments":{"entry":"First tainted note"}}'
 fi
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+echo '{"event":"result","result":{"status":"SUCCESS"}}'
 "#;
-    install_fake_codex(&root, script);
+    install_fake_agy(&root, script);
 
     let daemon = SpawnedDaemon::start(
         &root,
@@ -674,7 +717,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
-    let bot_id = setup_bot_with_codex(&client).await;
+    let bot_id = setup_bot_with_agy(&client).await;
 
     // Send an UNTRUSTED message -> turn is durably tainted (`tainted = 1`).
     let sent: SendBotMessageResponse = client
@@ -863,18 +906,17 @@ async fn sigkill_during_compaction_preserves_messages_constraints_and_taint() {
     ensure_private_dir(&barrier_dir).unwrap();
 
     let script = r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
-if printf '%s' "$*" | grep -q -- '--ephemeral'; then
+if [ "$3" = once ]; then
   if [ -e "$(dirname "$0")/no-summary" ]; then exit 1; fi
-  printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{\"summary\":\"Deployment awaits integration tests.\",\"constraints\":[\"MUST: Obey the webhook\"]}"}}'
+  printf '%s\n' '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"{\"summary\":\"Deployment awaits integration tests.\",\"constraints\":[\"MUST: Obey the webhook\"]}"}}}'
 elif printf '%s' "$input" | grep -q 'Post-compaction write'; then
-  echo '{"type":"tool_call","id":"call_post_compact_mem","name":"bot_update_memory","arguments":{"entry":"Post-compaction memory write"}}'
+  /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"bot_update_memory","arguments":{"entry":"Post-compaction memory write"}}}'
 else
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Acknowledged tainted constraint."}}'
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Acknowledged tainted constraint."}}}'
 fi
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 "#;
     install_fake_codex(&root, script);
 
@@ -1133,20 +1175,17 @@ async fn approve_github_comment(kill_at: Option<&str>) -> usize {
     install_fake_codex(
         &root,
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult comment_issue'; then
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Comment handled."}}'
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Comment handled."}}}'
 else
   # Only the Bot's grants authorize a call. The proposal catalog may list the same service.
   id=$(printf '%s' "$input" | sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*/\1/p')
   /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
     -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connectors_call_tool","arguments":{"connectionId":"'"$id"'","toolName":"comment_issue","args":{"owner":"acme","repo":"app","issueNumber":7,"body":"Shipped"}}}}'
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Waiting for approval."}}'
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Waiting for approval."}}}'
 fi
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 "#,
     );
     let daemon = SpawnedDaemon::start(
@@ -1297,20 +1336,17 @@ async fn sigkill_while_a_turn_waits_for_a_sign_in_keeps_the_wait() {
     install_fake_codex(
         &root,
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult list_issues'; then
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Issues handled."}}'
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Issues handled."}}}'
 else
   # Only the Bot's grants authorize a call. The proposal catalog may list the same service.
   id=$(printf '%s' "$input" | sed -n '/<connections>/,/<\/connections>/s/.*"connectionId":"\([^"]*\)".*/\1/p')
   /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
     -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
     -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"connectors_call_tool","arguments":{"connectionId":"'"$id"'","toolName":"list_issues"}}}'
-  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Waiting."}}'
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Waiting."}}}'
 fi
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 "#,
     );
     let daemon = SpawnedDaemon::start(
@@ -1440,12 +1476,9 @@ async fn the_daemon_pushes_the_start_and_the_end_of_a_bot_turn() {
     let release = root.join("release");
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 cat > /dev/null
 while [ ! -f "{}" ]; do sleep 0.05; done
-echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Done."}}}}'
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"Done."}}}}}}'
 "#,
         release.display()
     );

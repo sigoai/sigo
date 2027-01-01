@@ -28,7 +28,7 @@ use sigo_protocol::bots::v1::{
     SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
-use sigo_types::id::{BotId, CredentialId};
+use sigo_types::id::{BotId, CredentialId, ModelId};
 use sigo_types::time::{Clock, FakeClock, UnixMs};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -89,8 +89,33 @@ for line in sys.stdin:
         emit(type="result", subtype="success", is_error=False, result=said)
 "#;
 
+/// The turns of Codex, whose one process holds every conversation. Steps are like those of Claude Code.
+const CODEX_TURN: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+here = os.path.dirname(os.path.abspath(__file__))
+def emit(method, **params):
+    print(json.dumps({"method": method, "params": params}), flush=True)
+with open(os.path.join(here, "prompts"), "a") as log:
+    log.write(json.dumps(sys.stdin.read()) + "\n")
+steps = [{"say": "Done."}]
+for name in sorted(os.listdir(os.path.join(here, "runs"))):
+    os.rename(os.path.join(here, "runs", name), os.path.join(here, name))
+    with open(os.path.join(here, name)) as file:
+        steps = json.load(file)
+    break
+for step in steps:
+    if "limits" in step:
+        emit("account/rateLimits/updated", rateLimits=step["limits"])
+    if "say" in step:
+        emit("item/completed", item={"type": "agentMessage", "id": "said", "text": step["say"]})
+    if "fail" in step:
+        error = {"message": step["fail"], "codexErrorInfo": step["info"]}
+        emit("turn/completed", turn={"status": "failed", "error": error})
+"#;
+
 /// Knows of the model what the Runtime is told, as Model access does.
 struct Access {
+    plan: &'static str,
     executable: PathBuf,
     now: Mutex<ModelReadiness>,
     looks: AtomicUsize,
@@ -137,9 +162,13 @@ impl ModelAccessPort for Access {
         _: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
         Box::pin(async {
+            let adapter = match self.plan {
+                "codex" => "codex-app-server",
+                _ => "claude-agent-sdk",
+            };
             Ok(ResolvedModelTarget::SubscriptionCli {
-                adapter: "claude-agent-sdk".to_owned(),
-                cli_kind: "claude-code".to_owned(),
+                adapter: adapter.to_owned(),
+                cli_kind: self.plan.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
                 model_id: "default".parse().unwrap(),
                 effort: None,
@@ -150,6 +179,7 @@ impl ModelAccessPort for Access {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _: &'a str,
+        _: Option<&'a ModelId>,
         _: &'a str,
         resets_at: Option<UnixMs>,
         _: Vec<BotId>,
@@ -227,13 +257,23 @@ async fn open(
 
 impl Talk {
     async fn new() -> Self {
+        Self::on("claude-code").await
+    }
+
+    async fn on(plan: &'static str) -> Self {
         let root = std::env::temp_dir().join(format!("sigo-bots-waits-{}", Uuid::new_v4()));
         sigo_store::ensure_private_dir(&root.join("state")).unwrap();
         fs::create_dir(root.join("runs")).unwrap();
-        let executable = root.join("claude");
-        fs::write(&executable, CLAUDE).unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        let executable = if plan == "codex" {
+            common::install_codex(&root, CODEX_TURN)
+        } else {
+            let executable = root.join("claude");
+            fs::write(&executable, CLAUDE).unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            executable
+        };
         let access = Arc::new(Access {
+            plan,
             executable,
             now: Mutex::new(ready()),
             looks: AtomicUsize::new(0),
@@ -245,7 +285,7 @@ impl Talk {
             preset: "blank".to_owned(),
             avatar: Some(BotAvatar { seed: 1, tone: 1 }),
             runtime: "local".to_owned(),
-            agent_driver: "claude-code".to_owned(),
+            agent_driver: plan.to_owned(),
             ..Default::default()
         });
         let bot = created.await.unwrap().bot.unwrap().id;
@@ -921,4 +961,122 @@ async fn a_message_without_room_can_change_and_be_taken_back() {
     );
     talk.reads_at_last(&["> Less", "Done."]).await;
     assert!(talk.prompted(2).await.contains("Less"));
+}
+
+const SIDE: &str = "side_codex_waits";
+
+impl Talk {
+    /// Writes in a conversation beside Main, which the first message opens.
+    async fn say_beside(&self, text: &str, opens_conversation: bool) {
+        let sent = self.state.turns.send_message(SendBotMessageRequest {
+            conversation_id: SIDE.to_owned(),
+            bot_id: self.bot.clone(),
+            text: text.to_owned(),
+            operation_id: format!("op {text}"),
+            opens_conversation,
+            ..Default::default()
+        });
+        sent.await.unwrap();
+    }
+
+    async fn beside(&self) -> (Vec<String>, usize) {
+        let request = GetBotConversationRequest {
+            bot_id: self.bot.clone(),
+            conversation_id: SIDE.to_owned(),
+        };
+        let read = self.state.get_bot_conversation(&request).await.unwrap();
+        let answers = read
+            .items
+            .iter()
+            .filter(|item| item.kind == "assistant_message");
+        let answers = answers.map(|item| item.parts[0].text.clone()).collect();
+        (answers, read.waits.len())
+    }
+}
+
+/// One process of Codex has every conversation. What only one of them meets holds no other one back,
+/// whatever its words are.
+#[tokio::test]
+async fn an_error_in_one_codex_conversation_holds_no_other_one_back() {
+    let talk = Talk::on("codex").await;
+    for (times, info) in [json!("serverOverloaded"), json!("rateLimitExceeded")]
+        .into_iter()
+        .enumerate()
+    {
+        talk.next_run(&json!([{ "fail": "usage limit, unauthorized", "info": info }]));
+        talk.say(&format!("Hello {times}")).await;
+        eventually("a card", async || {
+            (talk.cards().await.len() == times + 1).then_some(())
+        })
+        .await;
+        assert!(talk.waits().await.is_empty());
+        assert_eq!(talk.access.now.lock().unwrap().state, "ready");
+        talk.say_beside(&format!("Beside {times}"), times == 0)
+            .await;
+        eventually("the answer beside", async || {
+            (talk.beside().await == (vec!["Done.".to_owned(); times + 1], 0)).then_some(())
+        })
+        .await;
+    }
+}
+
+/// A used up plan and a sign-out hold for the account, so each conversation waits, and each goes on
+/// once, with a process that knows the new sign-in.
+#[tokio::test]
+async fn what_holds_for_the_codex_account_holds_each_conversation_back() {
+    let talk = Talk::on("codex").await;
+    let resets_at = talk.clock.now().0 / 1000 + 3600;
+    let used =
+        json!({ "limitId": "codex", "primary": { "usedPercent": 100, "resetsAt": resets_at } });
+    for (times, (reason, steps)) in [
+        (
+            "limit",
+            json!([{ "limits": used }, { "fail": "You are out.", "info": "usageLimitExceeded" }]),
+        ),
+        (
+            "sign_in",
+            json!([{ "fail": "No.", "info": "unauthorized" }]),
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        talk.next_run(&steps);
+        if reason == "sign_in" {
+            // The process can be older than a new sign-in, so another one is asked before it waits.
+            talk.next_run(&steps);
+        }
+        talk.say(&format!("Main {reason}")).await;
+        let wait = talk.wait_is(reason, |wait| wait.reason == reason).await;
+        assert_eq!(
+            wait.resets_at,
+            (reason == "limit").then_some(resets_at * 1000)
+        );
+        talk.say_beside(&format!("Beside {reason}"), times == 0)
+            .await;
+        eventually("the wait beside", async || {
+            (talk.beside().await.1 == 1).then_some(())
+        })
+        .await;
+
+        talk.is_ready().await;
+        eventually("both answers", async || {
+            let main = talk
+                .reads()
+                .await
+                .iter()
+                .filter(|line| *line == "Done.")
+                .count();
+            let beside = talk.beside().await;
+            (main == times + 1 && beside == (vec!["Done.".to_owned(); times + 1], 0)).then_some(())
+        })
+        .await;
+        let asked = talk
+            .prompts()
+            .iter()
+            .filter(|prompt| prompt.contains(&format!("Beside {reason}")))
+            .count();
+        assert_eq!(asked, 1, "a message that waited went to the model once");
+        assert!(talk.cards().await.is_empty());
+    }
 }
