@@ -30,9 +30,9 @@ interface LiveCore {
 }
 
 function NewSpaceItem({ client, coreId, layout }: LiveCore) {
-  const { create, creating, ready } = useNewSpace(client, coreId, layout);
+  const { create, creating } = useNewSpace(client, coreId, layout);
   return (
-    <ContextMenuItem disabled={creating || !ready} onSelect={create}>
+    <ContextMenuItem disabled={creating} onSelect={create}>
       <Plus aria-hidden="true" />
       New Space
     </ContextMenuItem>
@@ -97,7 +97,8 @@ export function SpaceMenu({
   watched: VersionedLayout | undefined;
   children: ReactNode;
 }) {
-  const { layout } = useCoreLayout(client, space.coreId, watched);
+  const [requested, setRequested] = useState(false);
+  const { layout } = useCoreLayout(client, space.coreId, watched, requested);
   const [renaming, setRenaming] = useState(false);
   const [question, setQuestion] = useState<string>();
   const [removing, setRemoving] = useState(false);
@@ -128,7 +129,11 @@ export function SpaceMenu({
   };
   return (
     <div className="relative">
-      <ContextMenu>
+      <ContextMenu
+        onOpenChange={(open) => {
+          if (open) setRequested(true);
+        }}
+      >
         <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
         <ContextMenuContent
           aria-label={space.name}

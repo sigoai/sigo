@@ -15,7 +15,7 @@ import {
   Rows2,
   X,
 } from "lucide-react";
-import { use, type ReactNode } from "react";
+import { use, useState, type ReactNode } from "react";
 
 import {
   AgentMark,
@@ -254,6 +254,7 @@ export function PaneMenu({
   renaming: boolean;
   setRenaming: (value: boolean) => void;
 }) {
+  const [open, setOpen] = useState(false);
   const loan = useTerminalLoanAction(props.reference);
   const menu = { ...props, loan, onRename: () => setRenaming(true) };
   const returnFocus = (event: Event) => {
@@ -262,9 +263,12 @@ export function PaneMenu({
   return (
     <div className="relative min-w-0">
       <ContextMenu>
-        <DropdownMenu>
+        <DropdownMenu open={open} onOpenChange={setOpen}>
           <ContextMenuTrigger asChild>
             <DropdownMenuTrigger
+              // Wait until release so a drag from the title can move the pane.
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={() => setOpen(!open)}
               aria-label="Pane menu"
               title={title}
               className="flex h-7.5 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"

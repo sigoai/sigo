@@ -25,9 +25,9 @@ export function NewSpaceAction({
   coreId: string;
   layout: VersionedLayout;
 }) {
-  const { create, creating, ready } = useNewSpace(client, coreId, layout);
+  const { create, creating } = useNewSpace(client, coreId, layout);
   const label = `New Space on ${name}`;
-  const disabled = creating || !ready;
+  const disabled = creating;
   return (
     <button
       type="button"

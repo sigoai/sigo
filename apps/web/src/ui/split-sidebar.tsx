@@ -91,7 +91,7 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
       >
         <RailScrollArea
           viewportProps={{ "data-slot": "split-sidebar-scroll" }}
-          contentClassName="flex flex-col gap-1.5"
+          contentClassName="flex min-h-full flex-col gap-1.5"
         >
           {content}
         </RailScrollArea>

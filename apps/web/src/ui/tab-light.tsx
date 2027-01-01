@@ -15,7 +15,8 @@ export function TabLight() {
     return () => observer.disconnect();
   }, []);
   const stops = NEBULA_STOPS.slice(0, 4).map(
-    (color) => `color-mix(in srgb, ${color}, var(--fg) light-dark(8%, 22%))`,
+    (color) =>
+      `light-dark(color-mix(in srgb, ${color}, var(--fg) 8%), color-mix(in srgb, ${color}, var(--fg) 22%))`,
   );
   return (
     <div
