@@ -1670,6 +1670,8 @@ export interface PaletteBotItemVm {
   status: string;
   unread: boolean;
   route: string;
+  avatarSeed: number;
+  avatarTone: number;
   lastMessagePreview: string;
 }
 
@@ -1712,6 +1714,14 @@ export interface PaletteComputerItemVm {
 
 export type PaletteDot = "attention" | "active" | "done" | "error";
 
+export type PaletteFootAction = "choose" | "actions";
+
+export interface PaletteFootHint {
+  label: string;
+  keys: (string)[];
+  action?: PaletteFootAction | null;
+}
+
 export interface PaletteGroup {
   id: string;
   label: string;
@@ -1753,7 +1763,7 @@ export interface PaletteLead {
   tone: number;
 }
 
-export type PaletteLeadKind = "tile" | "icon" | "page" | "label-dot";
+export type PaletteLeadKind = "space" | "program" | "bot" | "icon" | "page" | "label-dot";
 
 export interface PaletteMemory {
   version: number;
@@ -1795,8 +1805,7 @@ export interface PaletteResult {
   chips: (PaletteChip)[];
   groups: (PaletteGroup)[];
   defaultSelectedId: string;
-  hintsLeft: (string)[];
-  hintsRight: (string)[];
+  hints: (PaletteFootHint)[];
 }
 
 export interface PaletteRow {
