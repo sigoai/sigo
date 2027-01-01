@@ -20107,7 +20107,7 @@
       "target": {
         "component": "apps/web/src/features/bots/bot-page.tsx#BotPage"
       },
-      "status": "implemented",
+      "status": "partial",
       "fixture": "manual:verify-desktop"
     },
     {
@@ -21506,6 +21506,210 @@
       },
       "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
       "status": "partial"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "sent|seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled|notSent|noAnswer"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "sent|seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|earlierPointed|editing|canceled|notSent|noAnswer"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "ios",
+        "width": "wide",
+        "state": "sent|seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled|notSent|noAnswer"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "android",
+        "width": "wide",
+        "state": "sent|seen|next|limit|signIn|model|paused|offline|noConnection|time|turn|turns|room|earlier|editing|canceled|notSent|noAnswer"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "desk",
+        "width": "narrow",
+        "state": "limit|turn|offline|notSent"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotMessage",
+      "state": {
+        "platform": "desk",
+        "width": "narrow",
+        "state": "limit|turn|offline|notSent"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "thinking|step|stepLong|writing|stopped|withdrawn|remembered|corrected|forgot|undone|rememberedMany|summaryFailed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "thinking|step|stepLong|writing|stopped|withdrawn|remembered|corrected|forgot|undone|rememberedMany|summaryFailed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "ios",
+        "width": "wide",
+        "state": "thinking|step|stepLong|writing|stopped|withdrawn|remembered|corrected|forgot|undone|rememberedMany|summaryFailed"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "android",
+        "width": "wide",
+        "state": "thinking|step|stepLong|writing|stopped|withdrawn|remembered|corrected|forgot|undone|rememberedMany|summaryFailed"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "narrow",
+        "state": "corrected|withdrawn|summaryFailed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "narrow",
+        "state": "corrected|withdrawn|summaryFailed"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "sent|thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted|messageNotSent|summaryFailed|full|corrected|forgot",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "desktop",
+        "panel": "closed",
+        "state": "waitSeveral|stillWanted|withdrawn|corrected|full|turnWaits",
+        "width": "narrow",
+        "fresh": "none"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "sent|thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|waitSeveral|waitEdit|waitCanceled|offlineBefore|turnWaits|stillWanted|messageNotSent|summaryFailed|full|corrected|forgot",
+        "width": "wide",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotChat",
+      "state": {
+        "platform": "web",
+        "panel": "closed",
+        "state": "waitSeveral|stillWanted|withdrawn|corrected|full|turnWaits",
+        "width": "narrow",
+        "fresh": "none"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "ios",
+        "state": "sent|thinking|progress|writing|next|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted|messageNotSent|summaryFailed|full|corrected|forgot"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "IOSBotChat",
+      "state": {
+        "platform": "android",
+        "state": "sent|thinking|progress|writing|next|stopped|withdrawn|limitBefore|waitSeveral|waitMenu|waitEdit|waitCanceled|asleepBefore|turnWaits|stillWanted|messageNotSent|summaryFailed|full|corrected|forgot"
+      },
+      "platform": "android",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

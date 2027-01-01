@@ -464,6 +464,20 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "BotMessage.dc.html": {
+      "x": 20960,
+      "y": -3240,
+      "w": 680,
+      "h": 190,
+      "title": "Component · BotMessage a message of the owner and what became of it"
+    },
+    "BotReply.dc.html": {
+      "x": 20960,
+      "y": -2940,
+      "w": 680,
+      "h": 170,
+      "title": "Component · BotReply what a Bot does, writes and remembers"
+    },
     "BotAttachments.dc.html": {
       "x": 22300,
       "y": -3600,
