@@ -64,7 +64,9 @@ export function TerminalPane({
     () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
     [environmentId, coreId, terminalId],
   );
-  const renderTitle = wrapTitle ?? ((title: ReactNode) => title);
+  const renderTitle =
+    wrapTitle ??
+    ((title: ReactNode) => <h1 className="m-0 min-w-0 truncate text-body">{title}</h1>);
   return (
     <section
       ref={section}

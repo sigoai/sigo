@@ -262,30 +262,32 @@ export function PaneMenu({
   };
   return (
     <div className="relative min-w-0">
-      <ContextMenu>
-        <DropdownMenu open={open} onOpenChange={setOpen}>
-          <ContextMenuTrigger asChild>
-            <DropdownMenuTrigger
-              // Wait until release so a drag from the title can move the pane.
-              onPointerDown={(event) => event.preventDefault()}
-              onClick={() => setOpen(!open)}
-              aria-label="Pane menu"
-              title={title}
-              className="flex h-7.5 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
-            >
-              <AgentMark agent={agent} fallback="shell" aria-hidden="true" />
-              {children}
-              <ChevronDown className="size-3 flex-none text-fg-subtle" aria-hidden="true" />
-            </DropdownMenuTrigger>
-          </ContextMenuTrigger>
-          <DropdownMenuContent align="start" onCloseAutoFocus={returnFocus}>
-            <PaneItems {...menu} />
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <ContextMenuContent onCloseAutoFocus={returnFocus}>
-          <PaneItems {...menu} context />
-        </ContextMenuContent>
-      </ContextMenu>
+      <h1 aria-label={title} className="m-0 min-w-0 text-body">
+        <ContextMenu>
+          <DropdownMenu open={open} onOpenChange={setOpen}>
+            <ContextMenuTrigger asChild>
+              <DropdownMenuTrigger
+                // Wait until release so a drag from the title can move the pane.
+                onPointerDown={(event) => event.preventDefault()}
+                onClick={() => setOpen(!open)}
+                aria-label="Pane menu"
+                title={title}
+                className="flex h-7.5 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+              >
+                <AgentMark agent={agent} fallback="shell" aria-hidden="true" />
+                {children}
+                <ChevronDown className="size-3 flex-none text-fg-subtle" aria-hidden="true" />
+              </DropdownMenuTrigger>
+            </ContextMenuTrigger>
+            <DropdownMenuContent align="start" onCloseAutoFocus={returnFocus}>
+              <PaneItems {...menu} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <ContextMenuContent onCloseAutoFocus={returnFocus}>
+            <PaneItems {...menu} context />
+          </ContextMenuContent>
+        </ContextMenu>
+      </h1>
       {renaming && (
         <RenameField
           name={title}

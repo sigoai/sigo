@@ -49,7 +49,8 @@ function paneTitle(pane: LayoutNode, core: Core): string {
 }
 
 const onTitle = (target: EventTarget) =>
-  target instanceof Element && target.closest('[data-slot="pane-title"]') !== null;
+  target instanceof Element &&
+  target.closest('[data-slot="pane-title"], [aria-label="Pane menu"]') !== null;
 
 /** Two names, then a number (rule M15). */
 const NAMED = 2;
