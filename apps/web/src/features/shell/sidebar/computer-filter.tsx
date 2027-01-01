@@ -52,12 +52,19 @@ export function useComputerFilter(
   const shown = computers?.find(({ id }) => id === selected);
   const lastOpened = useRef(opened);
   useEffect(() => {
+    if (!computers) return;
     const previous = store.getState();
-    if (previous && opened && opened !== lastOpened.current && opened !== previous) {
+    if (
+      previous &&
+      opened &&
+      opened !== lastOpened.current &&
+      opened !== previous &&
+      computers.some(({ id }) => id === opened)
+    ) {
       chooseComputer(store, opened);
     }
     lastOpened.current = opened;
-  }, [opened, store]);
+  }, [computers, opened, store]);
   useEffect(() => store.rehydrate(), [store]);
   return { shown, choose: (id: string) => chooseComputer(store, id) };
 }
