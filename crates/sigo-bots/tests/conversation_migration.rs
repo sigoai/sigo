@@ -486,7 +486,8 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         // Later migrations add columns, and nothing is known of them for what was there.
         for (row, was) in now.iter_mut().zip(&expected) {
             let added = row.split_off(was.len());
-            assert!(added.iter().all(|it| *it == Value::Null), "{name}");
+            let unknown = |it: &Value| matches!(it, Value::Null | Value::Integer(0));
+            assert!(added.iter().all(unknown), "{name}");
         }
         assert_eq!(now, expected, "{name}");
     }

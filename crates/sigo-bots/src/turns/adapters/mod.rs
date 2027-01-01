@@ -294,8 +294,8 @@ struct CliOutput {
     saw_first_content_event: bool,
     saw_claude_partial: bool,
     terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
-    /// The limit in `terminal_error` holds for the model and not for the plan.
-    limit_is_of_model: bool,
+    /// What Codex knows of the limit in `terminal_error`.
+    met_limit: codex_server::MetLimit,
     terminal_done: bool,
     /// What Codex wrote of a message that is not complete.
     unfinished: String,
@@ -767,7 +767,7 @@ impl CliOutput {
             saw_claude_partial,
             saw_first_content_event,
             terminal_error,
-            limit_is_of_model,
+            met_limit,
             terminal_done,
             ..
         } = self;
@@ -786,7 +786,7 @@ impl CliOutput {
                 agent_label: Some(agent_label),
                 output_tail,
                 is_quota_exhausted,
-                limit_is_of_model,
+                limit_is_of_model: met_limit.is_of_model,
                 resets_at,
             })
         };

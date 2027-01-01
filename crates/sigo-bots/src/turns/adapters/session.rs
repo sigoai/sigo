@@ -556,7 +556,7 @@ impl Turn {
                 if let Some(("limit_reached", .., resets_at)) = &mut self.output.terminal_error {
                     let met = thread.met_limit();
                     *resets_at = met.resets_at;
-                    self.output.limit_is_of_model = met.is_of_model;
+                    self.output.met_limit = met;
                 }
                 self.over = Some(Over::Answered);
             }
