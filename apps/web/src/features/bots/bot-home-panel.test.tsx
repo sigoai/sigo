@@ -30,6 +30,7 @@ import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import { BotTimeline } from "./bot-timeline.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { HomePanel } from "./testing/home-panel.tsx";
 import { homeTasks } from "./testing/home-tasks.ts";
 import { iris, irisDocuments } from "./testing/iris.ts";
@@ -749,7 +750,7 @@ test("a chat label is isolated below its message and device messages have no lab
   render(
     <BotChatTimeline
       outgoing={noOutgoing}
-      onEditMessage={vi.fn()}
+      waiting={fieldWith("")}
       onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}

@@ -6,7 +6,13 @@ import {
   type BotSummary,
   type CoreTerminalRef,
 } from "@sigo/bots/contract";
-import type { BotAsk, LocalTaskAnswer, RequestSteps, TaskAskCard } from "@sigo/bots/headless";
+import type {
+  BotAsk,
+  LocalTaskAnswer,
+  RequestSteps,
+  TaskAskCard,
+  WaitingQuestion,
+} from "@sigo/bots/headless";
 
 import {
   AgentRequestCard,
@@ -18,6 +24,7 @@ import {
 } from "../../ui/index.ts";
 import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotModelFix } from "./bot-model-fix-card.tsx";
+import { StillWantedNotice } from "./bot-waiting-field.tsx";
 
 export interface BotChatWebhookUrl {
   readonly title: string;
@@ -33,6 +40,8 @@ export interface BotChatTopProps {
   readonly bot: BotSummary;
   /** What waits for the owner; the card shows the first. */
   readonly ask: BotAsk | undefined;
+  /** Whether messages that waited for hours are still wanted. */
+  readonly question: WaitingQuestion | undefined;
   /** Terminals that the Bot offers to look after. */
   readonly proposal: LendProposalCardProps | undefined;
   /** The questions of the agent that asks. */
@@ -46,7 +55,6 @@ export interface BotChatTopProps {
   readonly canReadLive: boolean;
   readonly updatingBot: boolean;
   readonly computerName: string;
-  readonly offlineQueuedCount: number;
   readonly resetTimeLabel: string | undefined;
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly claimedWebhookUrl: BotChatWebhookUrl | null;
@@ -71,25 +79,30 @@ export interface BotChatTopProps {
 export function hasBotChatTop({
   claimedWebhookUrl,
   ask,
+  question,
   proposal,
   block,
   modelReadiness,
 }: Pick<
   BotChatTopProps,
-  "claimedWebhookUrl" | "ask" | "proposal" | "block" | "modelReadiness"
+  "claimedWebhookUrl" | "ask" | "question" | "proposal" | "block" | "modelReadiness"
 >): boolean {
   return (
     claimedWebhookUrl !== null ||
     ask !== undefined ||
+    question !== undefined ||
     proposal !== undefined ||
-    block !== undefined ||
-    (modelReadiness !== undefined && modelReadiness.state !== "ready")
+    block === "quota" ||
+    block === "paused" ||
+    // Without the computer a model helps nothing, and the line above the field says what does.
+    (block !== "offline" && modelReadiness !== undefined && modelReadiness.state !== "ready")
   );
 }
 
 /**
  * What stands above the message field (DeskBotChat board, decision 0225), one thing at a time: what the Bot or one of
- * its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
+ * its agents asks, then which terminal to lend, then whether old messages are still wanted, else what keeps the Bot from
+ * working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0272).
  */
 export function BotChatTop(props: BotChatTopProps) {
   const { ask, bot, block, modelReadiness } = props;
@@ -110,17 +123,8 @@ export function BotChatTop(props: BotChatTopProps) {
   if (ask && !(props.proposal && ask.from === "bot" && ask.card.kind === "new_bot"))
     return <Ask key={ask.key} {...props} ask={ask} />;
   if (props.proposal) return <LendProposalCard {...props.proposal} />;
-  if (block === "offline") {
-    const waits = props.offlineQueuedCount;
-    return (
-      <BottomNotice
-        data-slot="bot-offline-notice"
-        title={`${props.computerName} is offline`}
-        text={`${bot.name} goes on by itself when it is back.${waits > 0 ? ` ${waits} ${waits === 1 ? "event waits" : "events wait"} for it.` : ""}`}
-        actions={[{ label: "Move to the cloud\u2026", second: true, run: props.onMoveToCloud }]}
-      />
-    );
-  }
+  if (props.question) return <StillWantedNotice question={props.question} />;
+  if (block === "offline") return null;
   if (block === "paused")
     return (
       <BottomNotice

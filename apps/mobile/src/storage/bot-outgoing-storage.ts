@@ -1,4 +1,4 @@
-import type { OutgoingStorage } from "@sigo/bots/client";
+import { countKept, type OutgoingStorage } from "@sigo/bots/client";
 import {
   remoteAccessStorageKey,
   remoteAccessStoragePrefix,
@@ -7,7 +7,11 @@ import {
 } from "@sigo/state/react";
 import SQLiteStorage from "expo-sqlite/kv-store";
 
-import { normalizeScope, normalizeScopeCleanup } from "../terminal-pane-key.ts";
+import {
+  normalizeScope,
+  normalizeScopeCleanup,
+  normalizeServiceOrigin,
+} from "../terminal-pane-key.ts";
 import type { TerminalInputKvStorage } from "./terminal-input-storage.ts";
 
 // Messages to a Bot that its computer has not confirmed, one key for each Bot. They hold what a person wrote, so they
@@ -17,6 +21,14 @@ export const BOT_OUTGOING_PREFIX = "sigo.bot-outgoing.v1.";
 
 export interface BotOutgoingStorage {
   readonly of: (scope: RemoteAccessScope, botId: string) => OutgoingStorage;
+  /** What is stored for the Bots of a Service, by computer and Bot. Empty when the phone cannot be read. */
+  readonly kept: (
+    origin: string,
+  ) => readonly {
+    readonly environmentId: string;
+    readonly botId: string;
+    readonly count: number;
+  }[];
   /** Throws on any deletion failure. */
   readonly erase: (scope: AccessScopeCleanup) => void;
 }
@@ -40,6 +52,24 @@ export function createBotOutgoingStorage(
         write: (raw) => storage.setItem(key, raw),
         remove: () => storage.removeItem(key),
       };
+    },
+    kept(origin) {
+      const prefix =
+        BOT_OUTGOING_PREFIX + remoteAccessStoragePrefix(normalizeServiceOrigin(origin));
+      try {
+        return storage.getAllKeys().flatMap((key) => {
+          if (!key.startsWith(prefix)) return [];
+          const [environmentId, botId] = key
+            .slice(prefix.length)
+            .split(":")
+            .map(decodeURIComponent);
+          const count = countKept(storage.getItem(key));
+          return environmentId && botId && count > 0 ? [{ environmentId, botId, count }] : [];
+        });
+      } catch {
+        // A phone whose storage cannot be read keeps nothing that could be sent.
+        return [];
+      }
     },
     erase(written) {
       const scope = normalizeScopeCleanup(written);

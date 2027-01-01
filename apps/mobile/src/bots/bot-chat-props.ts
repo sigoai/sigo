@@ -35,7 +35,6 @@ export interface BotChatScreenProps {
   readonly onDeleted?: (() => void) | undefined;
   readonly onViewPlans?: (() => void) | undefined;
   readonly onMoveBackToLocal?: (() => void) | undefined;
-  readonly onMoveToCloud?: (() => void) | undefined;
   /** What else waits for the person, offered after an answer; without it the way back to Terminals (rule A11). */
   readonly next?: ChatNext | undefined;
   /** Left out where the list stays beside the chat. */
