@@ -24,6 +24,7 @@ import { approvalCard, questionCard, sampleBot } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),
@@ -331,7 +332,9 @@ const times = (app: { readonly top: () => Root }, words: string) =>
   textOf(app.top().container).split(words).length - 1;
 const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
-it("shows a first message at once, and sends it again as the same one when its answer was lost", async () => {
+const WAITS = "Waits for MacBook. Kept on this iPhone and sent while Sigo is open.";
+
+it("shows a first message at once, and finds it again when its answer was lost", async () => {
   const computer = createBotComputer(bot);
   const start = openBotConversation(openBotFromHome(onBots, { ref }), {
     ref,
@@ -344,15 +347,15 @@ it("shows a first message at once, and sends it again as the same one when its a
   await app.pressLabel("Send");
   expect(app.field().value).toBe("");
   expect(times(app, "退款怎么算?")).toBe(1);
-  expect(line(app)).toBe("Not sent. MacBook did not reply.");
+  expect(line(app)).toBe(WAITS);
   computer.losing.clear();
   computer.failing.clear();
 
   await app.write("And two cards?");
-  await app.tap("bot-message-try_again");
-  // The same message, sent again, opens one conversation.
-  const [first, again] = computer.asked("SendBotMessage");
-  expect(again).toEqual(first);
+  // Nobody presses anything: the conversation tells that the message arrived, and it is not sent again.
+  await pass(5_000);
+  await settle();
+  expect(computer.asked("SendBotMessage")).toHaveLength(1);
   expect(app.title()).toBe("退款怎么算?");
   expect(times(app, "退款怎么算?")).toBe(1);
   expect(app.field().value).toBe("And two cards?");
@@ -370,7 +373,7 @@ it("says what a message waits for from the third second on, and nothing once it 
   await pass(2900);
   expect(line(app)).toBe("");
   await pass(200);
-  expect(line(app)).toBe("Waits for MacBook.");
+  expect(line(app)).toBe(WAITS);
   release();
   await settle();
   expect(line(app)).toBe("");
@@ -390,6 +393,59 @@ it("keeps a refused message with its reason, and gives its words back to change 
   await app.tap("bot-message-edit");
   expect(line(app)).toBe("");
   expect(app.field().value).toBe("When is it paid back?");
+});
+
+it("changes, copies and cancels a message that waits from its menu, and sends the rest in order", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.failing.set("GetBotConversation", new Error("Away"));
+  for (const words of ["One", "Two", "Three"]) {
+    await app.write(words);
+    await app.pressLabel("Send");
+  }
+  await pass(3_100);
+  // Only the newest says what all of them wait for.
+  expect(
+    app
+      .top()
+      .container.queryAll((node) => node.type === "Text")
+      .filter((node) => textOf(node).startsWith("Waits for")),
+  ).toHaveLength(1);
+  const menu = (words: string) => {
+    const found = app
+      .top()
+      .container.queryAll((node) => node.type === "ActionMenu")
+      .find(({ props }) => props.title === words);
+    if (!found) throw new Error(`No menu for ${words}.`);
+    return found.props;
+  };
+  const choose = (words: string, key: string) => act(async () => void menu(words).onAction(key));
+  // The first may have arrived, so nothing can be changed about it.
+  expect(() => menu("One")).toThrow("No menu for One.");
+  expect(menu("Two").actions.map(({ label }: { readonly label: string }) => label)).toEqual([
+    "Edit",
+    "Copy",
+    "Cancel message",
+  ]);
+  await choose("Two", "edit");
+  expect(app.field().value).toBe("Two");
+  await app.write("Two, but shorter");
+  await app.pressLabel("Send");
+  await choose("Three", "cancel");
+  expect(line(app)).toBe("Canceled");
+  computer.failing.clear();
+  await pass(5_200);
+  await settle();
+  expect(
+    computer
+      .asked("SendBotMessage")
+      .map(({ text }) => text)
+      .slice(-2),
+  ).toEqual(["One", "Two, but shorter"]);
+  await app.tap("bot-message-undo");
+  await settle();
+  expect(computer.asked("SendBotMessage").at(-1)).toMatchObject({ text: "Three" });
 });
 
 it("keeps a draft in each conversation", async () => {

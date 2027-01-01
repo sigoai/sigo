@@ -5,6 +5,7 @@ import {
   type BotMessageDelivery,
   type MessageAction,
   type OutgoingMessage,
+  type WaitingPlace,
 } from "@sigo/bots/contract";
 import { useMessageLate } from "@sigo/bots/headless";
 import { Reply } from "lucide-react";
@@ -12,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { BotMessage, SkippedAttachmentNotes } from "../../ui/index.ts";
 import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
+import { useKeepingDevice } from "./keeping-device.ts";
 
 type UserMessage = Extract<BotConversationItem, { readonly kind: "user_message" }>;
 
@@ -27,6 +29,7 @@ export function BotUserMessage({
   botName,
   reach,
   answering = false,
+  shows,
   sight,
 }: {
   readonly item: UserMessage | OutgoingMessage;
@@ -38,25 +41,38 @@ export function BotUserMessage({
   readonly reach: AttachmentReach;
   /** A turn runs in this conversation. */
   readonly answering?: boolean;
+  /** Where it has its words while it waits. */
+  readonly shows?: WaitingPlace | undefined;
   /** That the model cannot see its images, below everything else. */
   readonly sight?: ReactNode;
 }) {
   const { text, attachments, conversationId } = item;
-  const late = useMessageLate("progress" in item ? item : undefined);
+  const { computerName, online } = reach;
+  const late = useMessageLate("progress" in item ? item : undefined, online);
+  const kept = useKeepingDevice(botName);
   const said = "kind" in item ? item : undefined;
   const via = said?.source.kind === "chat_account" ? said.source.label : undefined;
-  const { computerName, online } = reach;
   return (
     <div className="flex w-full min-w-0 flex-col items-end gap-1.5">
-      <MessageAttachments
-        reach={reach}
-        message={{ botId, conversationId }}
-        attachments={attachments}
-        side="end"
-        botName={botName}
-      />
+      {delivery.state !== "canceled" && (
+        <MessageAttachments
+          reach={reach}
+          message={{ botId, conversationId }}
+          attachments={attachments}
+          side="end"
+          botName={botName}
+        />
+      )}
       <BotMessage
-        look={messageLook(delivery, { botName, computerName, online, answering, late })}
+        look={messageLook(delivery, {
+          botName,
+          computerName,
+          online,
+          answering,
+          late,
+          shows,
+          ...kept,
+        })}
         onAction={onAction}
         bubble={{
           "data-slot": "bot-user-message",

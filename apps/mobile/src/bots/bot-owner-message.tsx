@@ -5,6 +5,7 @@ import {
   type BotMessageDelivery,
   type MessageAction,
   type OutgoingMessage,
+  type WaitingPlace,
 } from "@sigo/bots/contract";
 import { useMessageLate } from "@sigo/bots/headless";
 import type { ReactNode } from "react";
@@ -12,6 +13,7 @@ import { Text, View } from "react-native";
 
 import { BotMessage } from "../ui/index.ts";
 import { BotAttachments, BotSkippedAttachments } from "./bot-attachments.tsx";
+import { keepingDevice } from "./keeping-device.ts";
 
 /** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
 export function BotOwnerMessage({
@@ -23,6 +25,7 @@ export function BotOwnerMessage({
   computerName,
   online,
   answering = false,
+  shows,
   sight,
 }: {
   /** The same message before and after the computer has it. */
@@ -36,24 +39,36 @@ export function BotOwnerMessage({
   readonly online: boolean;
   /** A turn runs in this conversation. */
   readonly answering?: boolean;
+  /** Where it has its words while it waits. */
+  readonly shows?: WaitingPlace | undefined;
   /** That the model cannot see its images, below everything else. */
   readonly sight?: ReactNode;
 }) {
   const { text, attachments, conversationId } = item;
-  const late = useMessageLate("progress" in item ? item : undefined);
+  const late = useMessageLate("progress" in item ? item : undefined, online);
   const said = "kind" in item ? item : undefined;
   const chatApp = said?.source.kind === "chat_account" ? said.source.label : undefined;
   return (
     <View className="items-end gap-1.5">
-      <BotAttachments
-        attachments={attachments}
-        botId={botId}
-        conversationId={conversationId}
-        side="end"
-      />
+      {delivery.state !== "canceled" && (
+        <BotAttachments
+          attachments={attachments}
+          botId={botId}
+          conversationId={conversationId}
+          side="end"
+        />
+      )}
       <View className="w-full">
         <BotMessage
-          look={messageLook(delivery, { botName, computerName, online, answering, late })}
+          look={messageLook(delivery, {
+            botName,
+            computerName,
+            online,
+            answering,
+            late,
+            shows,
+            device: keepingDevice(),
+          })}
           onAction={onAction}
           testID={said ? `bot-msg-user-${said.seq}` : "bot-msg-outgoing"}
         >

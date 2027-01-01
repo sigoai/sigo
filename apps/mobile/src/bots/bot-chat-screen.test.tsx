@@ -526,28 +526,27 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     act(() => root.unmount());
   });
 
-  it("says that a computer is offline only when it is, and sends once it is connected", async () => {
+  it("says that a computer is offline only when it is, and takes a message while it connects", async () => {
     const saved = { state: { items: [history] }, readOnlySource: "snapshot" } as const;
     const { root, show } = open(saved, { online: false, decision: "task:t1:r2" });
     const cannotCheck = "Computer offline. Reconnect to check this decision.";
-    expect(shows(root, "bot-chat-offline")).toBe(true);
+    expect(shows(root, "bot-chat-ahead")).toBe(true);
     expect(textOf(root.container)).toContain(cannotCheck);
     expect(shows(root, "bot-chat-connecting")).toBe(false);
 
     show(saved, { online: true });
-    expect(shows(root, "bot-chat-offline")).toBe(false);
+    expect(shows(root, "bot-chat-ahead")).toBe(false);
     expect(textOf(root.container)).not.toContain(cannotCheck);
     expect(textOf(byTestID(root, "bot-chat-connecting"))).toBe("Connecting to MacBook\u2026");
     type(root, "Hello");
-    expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);
-
-    show({ ...saved, readOnlySource: "live" }, { online: true });
-    expect(shows(root, "bot-chat-connecting")).toBe(false);
     await press(root, "Send");
     expect(conversation.current.outgoing.say).toHaveBeenCalledExactlyOnceWith({
       text: "Hello",
     });
     expect(field(root).value).toBe("");
+
+    show({ ...saved, readOnlySource: "live" }, { online: true });
+    expect(shows(root, "bot-chat-connecting")).toBe(false);
     act(() => root.unmount());
   });
 });

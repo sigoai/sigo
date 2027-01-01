@@ -42,6 +42,8 @@ type MessageComposerProps = {
   about?: { text: string; clear: string; onClear: () => void } | undefined;
   /** Plain words above the field about what the next message does, such as that it brings an archived conversation back. */
   note?: string | undefined;
+  /** What can be done about it, right after the words. */
+  noteAction?: { label: string; run: () => void } | undefined;
   /** Answers ticked above; Send takes them along, also without a word. */
   ticked?: number;
   placeholder?: string | undefined;
@@ -77,6 +79,7 @@ function MessageComposer({
   top,
   about,
   note,
+  noteAction,
   ticked = 0,
   placeholder,
   value,
@@ -155,6 +158,15 @@ function MessageComposer({
           className="m-0 flex-none px-4.5 pt-2.5 text-label text-fg-muted"
         >
           {note}
+          {noteAction && (
+            <button
+              type="button"
+              onClick={noteAction.run}
+              className="-my-1 h-6 cursor-pointer rounded-row border-0 bg-transparent px-1.5 text-label font-medium text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              {noteAction.label}
+            </button>
+          )}
         </p>
       )}
       {images?.tray}

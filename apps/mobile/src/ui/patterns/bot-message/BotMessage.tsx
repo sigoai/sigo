@@ -4,6 +4,9 @@ import { MESSAGE_ACTIONS, type MessageAction, type MessageLook } from "@sigo/bot
 import { Pressable, Text, View } from "react-native";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
+import { useColumnWidth } from "../../foundation/columnWidth.ts";
+import { useCopy } from "../../infra/use-copy/useCopy.ts";
+import { ActionMenu } from "../action-menu/ActionMenu.tsx";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 
 /** The words have a full target to press, and the room around them is not seen. */
@@ -12,8 +15,17 @@ const TARGET = {
   android: { height: "h-[48px]", pull: "-my-[13px]" },
 } as const;
 
+/** What a tap on a message that waits offers. */
+const MENU = [
+  { key: "edit", label: "Edit", systemImage: "pencil" },
+  { key: "copy", label: "Copy", systemImage: "doc.on.doc" },
+  { key: "cancel", label: "Cancel message", systemImage: "xmark" },
+] as const;
+
+const NO_ACTIONS: readonly MessageAction[] = [];
+
 export function BotMessage({
-  look: { filled, line },
+  look: { filled, line, change = NO_ACTIONS, editing, canceled },
   onAction,
   testID,
   children,
@@ -27,20 +39,43 @@ export function BotMessage({
 }) {
   const { reading, strong } = useChatLook();
   const { height, pull } = TARGET[useMobilePlatform()];
+  const { copy } = useCopy();
+  const maxWidth = Math.round((useColumnWidth() - 40) * 0.8);
+  const inMenu = change.length > 0;
+  const bubble = (
+    <View
+      testID={testID}
+      style={{ maxWidth }}
+      className={`rounded-[22px] border px-[15px] py-[9px] ${
+        filled ? "border-transparent bg-fill-primary" : "border-line-control"
+      } ${editing ? "opacity-45" : ""}`}
+    >
+      {/* A tap opens the menu, which has Copy, so the text of such a message is not selected by itself. */}
+      <Text
+        selectable={!inMenu}
+        className={`${filled ? "text-fg-on-primary" : "text-fg"} ${reading}`}
+      >
+        {children}
+      </Text>
+    </View>
+  );
   return (
     <View className="items-end gap-[6px]">
-      {children !== "" && (
-        <View
-          testID={testID}
-          className={`max-w-[80%] rounded-[22px] border px-[15px] py-[9px] ${
-            filled ? "border-transparent bg-fill-primary" : "border-line-control"
-          }`}
-        >
-          <Text selectable className={`${filled ? "text-fg-on-primary" : "text-fg"} ${reading}`}>
-            {children}
-          </Text>
-        </View>
-      )}
+      {children !== "" &&
+        !canceled &&
+        (inMenu ? (
+          <ActionMenu
+            title={children}
+            actions={MENU}
+            onAction={(key) => (key === "copy" ? copy(children) : onAction(key))}
+            testID="bot-message-menu"
+            accessibilityLabel={line ? children : `Waits. ${children}`}
+          >
+            {bubble}
+          </ActionMenu>
+        ) : (
+          bubble
+        ))}
       {line && (
         <View className="max-w-full flex-row flex-wrap items-center justify-end gap-x-[4px] pl-[24px] pr-[4px]">
           <Text

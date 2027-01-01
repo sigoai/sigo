@@ -5,7 +5,7 @@ import { useState } from "react";
 import { expect, test, vi } from "vitest";
 
 import { BotChatComposer, type BotChatComposerProps } from "./bot-chat-composer.tsx";
-import { quietBottom } from "./testing/chat-bottom.ts";
+import { fieldWith, quietBottom } from "./testing/chat-bottom.ts";
 
 vi.mock("./model-access-api.ts", () => ({
   useModelAccessOverview: () => ({ data: undefined }),
@@ -39,9 +39,17 @@ const signIn = {
   checkedAt: 1,
 } as const;
 
-test("a used-up Cloud computer comes before everything that is asked, and nothing can be sent", () => {
+test("a used-up Cloud computer comes before everything that is asked, and words wait for it", () => {
   const calls = { onViewPlans: vi.fn(), onMoveToLocal: vi.fn(), onSend: vi.fn() };
-  render(bottom({ block: "quota", asks: [ask], resetTimeLabel: "8:00", draft: "Hello", ...calls }));
+  render(
+    bottom({
+      block: "quota",
+      asks: [ask],
+      resetTimeLabel: "8:00",
+      waiting: fieldWith("Hello"),
+      ...calls,
+    }),
+  );
   const notice = screen.getByRole("status", { name: /Cloud computer time is used up$/ });
   expect(notice).toHaveTextContent("Iris goes on at 8:00, or right now on your own computer.");
   expect(screen.queryByText("Which color?")).toBeNull();
@@ -49,21 +57,35 @@ test("a used-up Cloud computer comes before everything that is asked, and nothin
   press("Move to your computer\u2026");
   expect(calls.onViewPlans).toHaveBeenCalledOnce();
   expect(calls.onMoveToLocal).toHaveBeenCalledOnce();
-  // What was written stays.
-  expect(field()).toHaveValue("Hello");
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  press("Send");
+  expect(calls.onSend).toHaveBeenCalledExactlyOnceWith({ text: "Hello" });
 });
 
-test("an offline computer says what waits for it, and leads to the cloud", () => {
+test("words can be sent while the computer is offline, and one line says where they wait", () => {
+  const onSend = vi.fn(() => Promise.resolve("sent" as const));
   const onMoveToCloud = vi.fn();
-  const away = { block: "offline", canReadLive: false, draft: "Hello", onMoveToCloud } as const;
-  const { rerender } = render(bottom({ ...away, offlineQueuedCount: 3 }));
-  expect(screen.getByRole("status", { name: "Studio is offline" })).toHaveTextContent(
-    "Iris goes on by itself when it is back. 3 events wait for it.",
-  );
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  const away = {
+    block: "offline",
+    canReadLive: false,
+    waiting: fieldWith("Hello"),
+    onMoveToCloud,
+  } as const;
+  const { rerender } = render(bottom({ ...away, onSend }));
+  expect(
+    screen.getByText(/^Studio is offline\. What you send waits in this browser\./),
+  ).toBeVisible();
+  press("Send");
+  expect(onSend).toHaveBeenCalledExactlyOnceWith({ text: "Hello" });
   press("Move to the cloud\u2026");
   expect(onMoveToCloud).toHaveBeenCalledOnce();
+
+  // Once a message waits, its own line says it.
+  rerender(bottom({ ...away, waits: true }));
+  expect(screen.queryByText(/is offline/)).toBeNull();
+  // A phone or a browser without a connection cannot tell how the computer is.
+  rerender(bottom({ ...away, waitsFor: { kind: "connection" } }));
+  expect(screen.getByText(/^There is no connection\./)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Move to the cloud\u2026" })).toBeNull();
 
   // What is asked stays in sight, and no answer leaves.
   rerender(bottom({ ...away, asks: [ask] }));
@@ -75,7 +97,13 @@ test("a paused Bot takes no message but still an answer, and resumes from here",
   const onTogglePause = vi.fn();
   const onReplyCard = vi.fn();
   const onSend = vi.fn();
-  const paused = { block: "paused", draft: "Blue", onTogglePause, onReplyCard, onSend } as const;
+  const paused = {
+    block: "paused",
+    waiting: fieldWith("Blue"),
+    onTogglePause,
+    onReplyCard,
+    onSend,
+  } as const;
   const { rerender } = render(bottom(paused));
   expect(screen.getByRole("status", { name: "Iris is paused" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
@@ -92,7 +120,7 @@ test("a paused Bot takes no message but still an answer, and resumes from here",
 });
 
 test("without a model the Bot takes no message, and the card leads to one", () => {
-  render(bottom({ modelReadiness: signIn, draft: "Hello" }));
+  render(bottom({ modelReadiness: signIn, waiting: fieldWith("Hello") }));
   expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 });
@@ -125,8 +153,7 @@ test.each([
     const [draft, setDraft] = useState("");
     const [changesTo, setChangesTo] = useState<LocalTaskCard | undefined>(result);
     return bottom({
-      draft,
-      onDraftChange: setDraft,
+      waiting: fieldWith(draft, { onDraftChange: setDraft }),
       changesTo,
       onChangesTo: setChangesTo,
       tasks: {
@@ -160,4 +187,49 @@ test("an archived conversation says above its field that the next message brings
   expect(field()).toBeEnabled();
   rerender(bottom());
   expect(screen.queryByText(note)).toBeNull();
+});
+
+test("an old message is asked about before it goes, and new words take its place", () => {
+  const question = {
+    title: "Do you still need this answered?",
+    text: "Your message waited 7 hours for Studio, which is back now.",
+    cancel: "Cancel message",
+    answer: "Answer it",
+    onCancel: vi.fn(),
+    onAnswer: vi.fn(),
+  };
+  const take = vi.fn(() => true);
+  const onSend = vi.fn(() => Promise.resolve("sent" as const));
+  const waiting = fieldWith("Only the summary", { question, take });
+  const { rerender } = render(bottom({ waiting, onSend }));
+  expect(screen.getByRole("status", { name: question.title })).toHaveTextContent(question.text);
+  expect(field()).toHaveAttribute("placeholder", "Or write what you need now");
+  press("Cancel message");
+  press("Answer it");
+  expect(question.onCancel).toHaveBeenCalledOnce();
+  expect(question.onAnswer).toHaveBeenCalledOnce();
+  press("Send");
+  expect(take).toHaveBeenCalledExactlyOnceWith("Only the summary", {
+    asked: true,
+    withFiles: false,
+  });
+  expect(onSend).not.toHaveBeenCalled();
+
+  // What the Bot asks comes first, and then the words answer that.
+  rerender(bottom({ waiting, asks: [ask] }));
+  expect(screen.queryByText(question.title)).toBeNull();
+  expect(screen.getByText("Which color?")).toBeVisible();
+});
+
+test("a message that is changed has the field to itself, also while the Bot asks something", () => {
+  const stopEditing = vi.fn();
+  const take = vi.fn(() => true);
+  const waiting = fieldWith("New words", { editing: true, stopEditing, take });
+  render(bottom({ waiting, asks: [ask], block: "offline", canReadLive: false }));
+  expect(screen.getByText("Editing your message")).toBeVisible();
+  expect(screen.queryByText("Which color?")).toBeNull();
+  press("Send");
+  expect(take).toHaveBeenCalledOnce();
+  press("Keep the message as it was");
+  expect(stopEditing).toHaveBeenCalledOnce();
 });
