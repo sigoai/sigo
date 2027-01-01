@@ -14,6 +14,7 @@ use tokio::time::{Instant, sleep};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use super::codex_server::CodexServers;
 use super::session::CliSession;
 use crate::cli_sessions::InUse;
 use crate::config::{ActivityLease, ActivityPort};
@@ -46,19 +47,27 @@ struct Kept {
 pub(crate) struct KeptSessions {
     /// `None` once the Runtime shuts down.
     sessions: Mutex<Option<HashMap<ConversationId, Kept>>>,
+    /// The process that the sessions with Codex share.
+    codex: Arc<CodexServers>,
     keep: KeepCliProcesses,
     activity: Arc<dyn ActivityPort>,
+    /// Something began that ends when nobody uses it.
     added: Arc<Notify>,
     stop: CancellationToken,
 }
 
 impl KeptSessions {
-    pub(crate) fn new(keep: KeepCliProcesses, activity: Arc<dyn ActivityPort>) -> Self {
+    pub(crate) fn new(
+        keep: KeepCliProcesses,
+        activity: Arc<dyn ActivityPort>,
+        codex: Arc<CodexServers>,
+    ) -> Self {
         Self {
             sessions: Mutex::new(Some(HashMap::new())),
+            added: Arc::clone(&codex.started),
+            codex,
             keep,
             activity,
-            added: Arc::default(),
             stop: CancellationToken::new(),
         }
     }
@@ -78,8 +87,9 @@ impl KeptSessions {
                     } else {
                         added.notified().await;
                     }
-                    if let Some(kept) = kept.upgrade() {
-                        kept.let_go();
+                    let gone = kept.upgrade().map(|kept| kept.let_go());
+                    for kept in gone.into_iter().flatten() {
+                        kept.session.close().await;
                     }
                 }
             };
@@ -101,7 +111,7 @@ impl KeptSessions {
 
     fn has_any(&self) -> bool {
         let sessions = self.sessions.lock_unpoisoned();
-        sessions.as_ref().is_some_and(|all| !all.is_empty())
+        sessions.as_ref().is_some_and(|all| !all.is_empty()) || self.codex.any_runs()
     }
 
     /// The session belongs to the caller until it is kept again.
@@ -153,22 +163,24 @@ impl KeptSessions {
         self.stop.cancel();
         let all = self.sessions.lock_unpoisoned().take();
         drop(all);
+        self.codex.shutdown();
     }
 
     /// Those that ended by themselves, those that waited too long, and when memory is short one more:
     /// the one that was not used for the longest time. A person most likely goes on with the last one,
     /// so it stays until memory is critical.
-    fn let_go(&self) {
+    fn let_go(&self) -> Vec<Kept> {
         let pressure = (self.keep.memory)();
         let mut gone = Vec::new();
         {
             let mut sessions = self.sessions.lock_unpoisoned();
             let Some(all) = sessions.as_mut() else {
-                return;
+                return gone;
             };
-            gone.extend(all.extract_if(|_, kept| {
+            let waited_too_long = all.extract_if(|_, kept| {
                 kept.since.elapsed() >= self.keep.idle || !kept.session.is_ready()
-            }));
+            });
+            gone.extend(waited_too_long.map(|(_, kept)| kept));
             let spared = match pressure {
                 MemoryPressure::Normal => usize::MAX,
                 MemoryPressure::Short => 1,
@@ -178,10 +190,14 @@ impl KeptSessions {
                 && let Some(oldest) = all.iter().min_by_key(|(_, kept)| kept.since)
             {
                 let oldest = oldest.0.clone();
-                gone.extend(all.remove_entry(&oldest));
+                gone.extend(all.remove(&oldest));
             }
         }
-        // Outside of the lock, because each removes its directory.
-        drop(gone);
+        // Another conversation may come soon, unless the memory is needed.
+        self.codex.let_go(match pressure {
+            MemoryPressure::Normal => self.keep.idle / 10,
+            MemoryPressure::Short | MemoryPressure::Critical => Duration::ZERO,
+        });
+        gone
     }
 }

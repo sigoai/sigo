@@ -34,18 +34,16 @@ async fn delete_then_crash(stage: &'static str, sent_once: usize) {
     let (sink_url, sink_hits, sink_task) = start_external_sink().await;
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult bot_external_send'; then
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Sent."}}}}'
+  echo '{{"type":"text_delta","delta":"Sent."}}'
 else
   echo '{{"type":"tool_call","id":"call_ext_1","name":"bot_external_send","arguments":{{"url":"{sink_url}","payload":{{"action":"ship"}}}}}}'
 fi
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
 "#
     );
-    install_fake_codex(&root, &script);
+    install_fake_agy(&root, &script);
     let daemon = SpawnedDaemon::start(
         &root,
         &state_dir,
@@ -55,7 +53,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
-    let bot_id = setup_bot_with_codex(&client).await;
+    let bot_id = setup_bot_with_agy(&client).await;
     let side_id = format!("side_{}", Uuid::new_v4());
 
     // Main waits for its owner, and the Side conversation runs an approved tool.
@@ -84,11 +82,10 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     .await;
     assert_eq!(opened.conversation_id, side_id);
     let parked = poll_bot(&state_dir, &bot_id, |read| {
-        card_in(read, "guardrail", &side_id).is_some()
+        card_in(read, "guardrail", &side_id).is_some() && read.needs_you_count == 2
     })
     .await;
     let side_card = card_in(&parked, "guardrail", &side_id).unwrap();
-    assert_eq!(parked.needs_you_count, 2);
     let answer: AnswerDecisionCardResponse = client
         .rpc()
         .unary(

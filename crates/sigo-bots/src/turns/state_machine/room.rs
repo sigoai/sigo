@@ -131,7 +131,7 @@ impl TurnEngine {
         if !room.is_nearly_full() {
             return Ok(false);
         }
-        let summary = self.sum_up(&turn.bot_id, conversation, None).await;
+        let summary = self.sum_up(&turn.bot_id, conversation).await;
         let patience = if room.is_full() {
             WAIT_FULL
         } else {

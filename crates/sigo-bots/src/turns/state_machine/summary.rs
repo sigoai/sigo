@@ -93,6 +93,7 @@ impl TurnEngine {
             attachments: std::sync::Arc::clone(&self.core.attachments),
             state_dir: self.core.state_dir.clone(),
             sessions: None,
+            codex: std::sync::Arc::clone(&self.core.codex),
         };
         let (events, _) = mpsc::channel(1);
         let (_cancel, rx) = tokio::sync::watch::channel(false);

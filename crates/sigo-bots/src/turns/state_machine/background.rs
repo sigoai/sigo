@@ -22,7 +22,6 @@ use super::{
     UnixMs, machine_step, wait_at_barrier,
 };
 use crate::turn_machine::{TurnStatus, compaction_cut, compaction_input};
-use crate::turns::adapters::session::Launch;
 
 /// How far the summary of a conversation is.
 #[derive(Clone)]
@@ -56,8 +55,8 @@ pub(super) struct Summary {
     conversation: ConversationId,
     /// What the owner wants it to keep in mind.
     focus: Option<String>,
-    /// The turn that left the context so full.
-    turn: Option<TurnRecord>,
+    /// The owner may go on at once.
+    is_behind_a_turn: bool,
     stop: CancellationToken,
     stage: watch::Sender<Stage>,
 }
@@ -159,7 +158,7 @@ impl TurnEngine {
         }
         match self.room_after(turn).await {
             Ok(Some(room)) if room.wants_summary() => {
-                self.sum_up(&turn.bot_id, conversation, Some(turn)).await;
+                self.sum_up(&turn.bot_id, conversation).await;
             }
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "The size of a context is not known"),
@@ -167,27 +166,22 @@ impl TurnEngine {
     }
 
     /// The summary that is being made of `conversation`, or a new one.
-    pub(super) async fn sum_up(
-        &self,
-        bot: &BotId,
-        conversation: &ConversationId,
-        turn: Option<&TurnRecord>,
-    ) -> Arc<Summary> {
-        self.sum_up_with(bot, conversation, turn, None).await.0
+    pub(super) async fn sum_up(&self, bot: &BotId, conversation: &ConversationId) -> Arc<Summary> {
+        self.sum_up_with(bot, conversation, true, None).await.0
     }
 
     async fn sum_up_with(
         &self,
         bot: &BotId,
         conversation: &ConversationId,
-        turn: Option<&TurnRecord>,
+        is_behind_a_turn: bool,
         focus: Option<&str>,
     ) -> (Arc<Summary>, bool) {
         let (summary, is_new) = self.summaries.add(Summary {
             bot: bot.clone(),
             conversation: conversation.clone(),
             focus: focus.map(ToOwned::to_owned),
-            turn: turn.cloned(),
+            is_behind_a_turn,
             stop: self.active_turns_token.child_token(),
             stage: watch::channel(Stage::Making).0,
         });
@@ -212,7 +206,7 @@ impl TurnEngine {
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let focus = focus.filter(|focus| !focus.trim().is_empty());
         let outcome = loop {
-            let (summary, is_new) = self.sum_up_with(bot, conversation, None, focus).await;
+            let (summary, is_new) = self.sum_up_with(bot, conversation, false, focus).await;
             if is_new || focus.is_none() {
                 break summary.ended().await;
             }
@@ -332,12 +326,12 @@ impl TurnEngine {
             }
         };
         self.summaries.end(summary, outcome.clone());
-        if matches!(outcome, Outcome::InPlace(_))
-            && turn.is_none()
-            && let Some(last) = &summary.turn
-        {
-            // No message is admitted yet, so the next one finds the process.
-            self.start_ahead(last).await;
+        if matches!(outcome, Outcome::InPlace(_)) && turn.is_none() && summary.is_behind_a_turn {
+            // No message is admitted yet, so the next one finds what it needs.
+            let prepared = self.prepare_new_session(&summary.bot, &summary.conversation);
+            if let Err(error) = Box::pin(prepared).await {
+                tracing::debug!(%error, "A conversation is not prepared");
+            }
         }
         Stage::Ended(outcome)
     }
@@ -420,32 +414,6 @@ impl TurnEngine {
             tainted: record.tainted,
             updated_at: record.updated_at,
         }))
-    }
-
-    /// Starts the CLI that the conversation needs for its next turn, because the checkpoint ended the
-    /// session of the one before. So that turn is no slower than any other.
-    async fn start_ahead(&self, last: &TurnRecord) {
-        let (bot, conversation) = (&last.bot_id, &last.conversation_id);
-        let store = &self.core.turn_store;
-        let Ok(Some(kind)) = store.conversation_kind(bot, conversation).await else {
-            return;
-        };
-        // Nobody sits in front of the others.
-        if !kind.owner_talks() || last.kind == "routine" {
-            return;
-        }
-        if let Ok(target) = self.resolve_turn_target(bot, kind).await
-            && let Some(launch) = Launch::of(
-                &target,
-                self.step_tools(kind, last, &target).await,
-                true,
-                &self.core.state_dir,
-            )
-        {
-            let pictures = self.core.attachments.pictures_seen();
-            let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
-            sessions.start_ahead(launch).await;
-        }
     }
 
     /// A message that had no room is answered now.

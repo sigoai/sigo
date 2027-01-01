@@ -122,6 +122,9 @@ impl BotsServiceState {
             .map_err(BotError::from)
             .map_err(trailer)?
             .ok_or_else(|| trailer(BotError::ConversationNotFound))?;
+        self.turns
+            .prepare_conversation(&bot_id, &conversation_id)
+            .await;
         Ok(GetBotConversationResponse {
             items: items.into_iter().map(Into::into).collect(),
             compacted_through_seq,

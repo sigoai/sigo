@@ -305,33 +305,6 @@ impl SessionsOfTurn {
     }
 }
 
-impl SessionsOfTurn {
-    /// Replaces the process that the conversation kept with a new one for a new session. Only while
-    /// no turn of the conversation runs.
-    pub(crate) async fn start_ahead(&self, launch: Launch) {
-        let kept = &self.sessions.kept;
-        if let Some((session, in_use)) = kept.take(&self.conversation) {
-            session.close().await;
-            drop(in_use);
-        }
-        if !kept.has_room() {
-            return;
-        }
-        match CliSession::start_ahead(launch).await {
-            Ok(Some(session)) => {
-                let in_use = InUse {
-                    all: Arc::clone(&self.sessions.in_use),
-                    mine: Vec::new(),
-                };
-                kept.keep(self.conversation.clone(), session, in_use);
-            }
-            Ok(None) => {}
-            // The turn starts its own and tells what is wrong.
-            Err(error) => tracing::info!(%error, "A CLI was not started ahead of its turn"),
-        }
-    }
-}
-
 /// Holds off the deletion of the files of sessions that a CLI writes to.
 pub(crate) struct InUse {
     all: Arc<Mutex<HashSet<CliSessionId>>>,
@@ -447,6 +420,7 @@ mod tests {
 
     use super::*;
     use crate::KeepCliProcesses;
+    use crate::turns::adapters::codex_server::CodexServers;
 
     struct NoLease;
 
@@ -585,7 +559,9 @@ mod tests {
         let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
         let sqlite = store.sqlite().clone();
         let clock = Arc::new(sigo_types::time::SystemClock);
-        let kept = KeptSessions::new(KeepCliProcesses::default(), Arc::new(NoLease));
+        let codex = Arc::new(CodexServers::new());
+        let keep = KeepCliProcesses::default();
+        let kept = KeptSessions::new(keep, Arc::new(NoLease), Arc::clone(&codex));
         let sessions = Arc::new(CliSessions::new(
             sqlite.clone(),
             home.folders.clone(),
@@ -601,6 +577,7 @@ mod tests {
             executable_path: "claude".to_owned(),
             model_id: "default".parse().unwrap(),
             effort: None,
+            system_prompt: String::new(),
             tools: Vec::new(),
             persists: true,
             state_dir: state.clone(),
@@ -610,7 +587,7 @@ mod tests {
         assert!(kept.is_none());
         assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
         assert!(file.exists());
-        Box::pin(used.end(CliSession::new(launch))).await;
+        Box::pin(used.end(CliSession::new(launch, &codex))).await;
         assert!(!file.exists());
         let rows = sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";

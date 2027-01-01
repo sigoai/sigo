@@ -256,6 +256,11 @@ impl House {
         ] {
             sigo_store::ensure_private_dir(&self.root.join(folder)).unwrap();
         }
+        fs::write(
+            bin.join("codex_app_server.py"),
+            include_str!("codex_app_server.py"),
+        )
+        .unwrap();
         for agent in AGENTS {
             write_program(&bin.join(agent), include_str!("fakes.py"));
         }
@@ -528,8 +533,7 @@ impl Reply {
         self
     }
 
-    /// How many tokens the last request of this turn had, and the window of the model. Only for Claude
-    /// Code.
+    /// How many tokens the last request of this turn had, and the window of the model.
     pub(crate) fn fill(mut self, input: u32, window: u32) -> Self {
         self.steps
             .push(json!({ "do": "fill", "input": input, "window": window }));
