@@ -220,3 +220,22 @@ test("a message that did not go stays where it was written", () => {
     "last",
   ]);
 });
+
+test("a message that has no room is not with the Bot, and only the newest says what it waits for", () => {
+  const items = [asked(1), asked(2, "t2")];
+  const full = (seq: number) =>
+    failure({ id: `full-${seq}` }, { cause: "context_full", retryItemId: `ask-${seq}` });
+  const look = (seq: 1 | 2, changeable = false) =>
+    messageLook(messageDelivery(asked(seq), items, [full(2), full(1)], changeable), PLACE);
+  expect(look(1)).toEqual({ filled: false, change: [] });
+  expect(look(2)).toEqual({
+    filled: false,
+    change: [],
+    line: { text: "Waits until there is room", actions: [] },
+  });
+  // It can be changed as soon as the computer takes changes of what it keeps.
+  expect(look(1, true)).toEqual({ filled: false, change: ["edit", "cancel"] });
+  expect(look(2, true).line?.actions).toEqual(["edit", "cancel"]);
+  // The card at the bottom has what can be done about it.
+  expect(isToldByMessage(full(1))).toBe(false);
+});

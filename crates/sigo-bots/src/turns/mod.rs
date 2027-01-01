@@ -22,6 +22,7 @@ pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
 mod attachment_text;
 mod execution;
 mod http_tools;
+pub(crate) mod joining;
 mod lifecycle;
 mod memory_tool;
 mod messaging;
@@ -122,8 +123,17 @@ enum BrainTargetError {
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
 pub(crate) enum TurnContextError {
-    #[error("Model limit reached: {}", .0.summary)]
-    Limit(Box<ProviderFailure>),
+    /// The plan or the key of the model needs the owner first.
+    #[error("{}", .0.summary)]
+    Model(Box<ProviderFailure>),
+    #[error("The older messages could not be summed up. Nothing was deleted. Try again.")]
+    SummaryFailed,
+    #[error(
+        "The older messages could not be summed up, so there is no room for a new one. Nothing was deleted. Try again, or start fresh."
+    )]
+    Full,
+    #[error("Stopped.")]
+    Stopped,
     #[error("{0}")]
     Document(#[from] io::Error),
     #[error("{0}")]

@@ -47,3 +47,11 @@ export function changedConversationName(
   const title = typed?.trim();
   return title && title !== name ? title : undefined;
 }
+
+/** Under the last message when the older ones could not be summed up, as long as everything still fits (0272). */
+export function summaryFailedLine(botName: string): string {
+  return `${botName} could not sum up the older messages. Nothing is lost, but its answers are slower until it can.`;
+}
+
+/** Under a message that does not fit. What can be done about it stands in the card at the bottom. */
+export const WAITS_FOR_ROOM_LINE = "Waits until there is room";

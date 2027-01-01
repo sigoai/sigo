@@ -3,6 +3,8 @@
 import { z } from "zod";
 
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
+import { messagesWithoutRoom } from "./conversation-cards.ts";
+import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
 import type { BotConversationItem } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
@@ -77,7 +79,9 @@ export type MessageWait =
   /** This device is offline. */
   | { readonly kind: "connection" }
   /** The time of the Cloud computer is used up for today. */
-  | { readonly kind: "cloud_time" };
+  | { readonly kind: "cloud_time" }
+  /** The conversation is full. Only the newest of several says so. */
+  | { readonly kind: "room"; readonly newest: boolean };
 
 /** `device`: on the device that wrote it. `nowhere`: that had no room, so the message is gone when Sigo closes. */
 export type MessageKept = "device" | "nowhere" | "computer";
@@ -152,8 +156,19 @@ export function messageDelivery(
   message: Extract<BotConversationItem, { readonly kind: "user_message" }>,
   items: readonly BotConversationItem[],
   cards: Iterable<BotDecisionCardView>,
+  /** It is one of the `WaitingMessages`, so its owner can change it and take it back. */
+  changeable = false,
 ): BotMessageDelivery {
-  for (const card of cards)
+  const known = [...cards];
+  const noRoom = messagesWithoutRoom(items, known);
+  if (noRoom.includes(message.id))
+    return {
+      state: "waiting",
+      for: { kind: "room", newest: message.id === noRoom.at(-1) },
+      kept: "computer",
+      changeable,
+    };
+  for (const card of known)
     if (
       card.kind === "error" &&
       card.status === "pending" &&
@@ -217,6 +232,8 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
       return "a connection";
     case "cloud_time":
       return "the Cloud computer";
+    case "room":
+      return "room in this conversation";
   }
 }
 
@@ -357,12 +374,18 @@ export function messageLook(
     case "canceled":
       return { filled: false, canceled: true, line: { text: "Canceled", actions: ["undo"] } };
     case "waiting": {
-      if (!late) return { filled: true };
+      // The computer itself says that it waits there. Without its word it may only be slow.
+      if (!late && delivery.kept !== "computer") return { filled: true };
       if (shows === "editing") return { filled: false, editing: true };
       const change = delivery.changeable ? CHANGE : [];
-      if (shows === "beside") return { filled: false, change };
-      const what = waitedFor(delivery.for, computerName);
-      const text = `Waits for ${what}.${keptWords(delivery.kept, { device, sentWhileOpen })}`;
+      const { for: wait, kept } = delivery;
+      if (shows === "beside" || (wait.kind === "room" && !wait.newest))
+        return { filled: false, change };
+      // The card of a full conversation has the ways on.
+      const text =
+        wait.kind === "room"
+          ? WAITS_FOR_ROOM_LINE
+          : `Waits for ${waitedFor(wait, computerName)}.${keptWords(kept, { device, sentWhileOpen })}`;
       return { filled: false, change, line: { text, actions: change } };
     }
     case "failed": {

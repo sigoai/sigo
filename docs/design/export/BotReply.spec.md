@@ -25,17 +25,23 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | desktop | not-started | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | desktop | not-started | 0 |
+| platform=desk, width=wide, state=summaryFailed | desktop | partial | 0 |
 | platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | desktop | partial | 0 |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | web | not-started | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | web | not-started | 0 |
+| platform=desk, width=wide, state=summaryFailed | web | partial | 0 |
 | platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | web | partial | 0 |
-| platform=ios, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | ios | not-started | 0 |
+| platform=ios, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | ios | not-started | 0 |
+| platform=ios, width=wide, state=summaryFailed | ios | partial | 0 |
 | platform=ios, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | ios | partial | 0 |
-| platform=android, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | android | not-started | 0 |
+| platform=android, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | android | not-started | 0 |
+| platform=android, width=wide, state=summaryFailed | android | partial | 0 |
 | platform=android, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | android | partial | 0 |
-| platform=desk, width=narrow, state=withdrawn / summaryFailed | desktop | not-started | 0 |
+| platform=desk, width=narrow, state=withdrawn | desktop | not-started | 0 |
+| platform=desk, width=narrow, state=summaryFailed | desktop | partial | 0 |
 | platform=desk, width=narrow, state=corrected | desktop | partial | 0 |
-| platform=desk, width=narrow, state=withdrawn / summaryFailed | web | not-started | 0 |
+| platform=desk, width=narrow, state=withdrawn | web | not-started | 0 |
+| platform=desk, width=narrow, state=summaryFailed | web | partial | 0 |
 | platform=desk, width=narrow, state=corrected | web | partial | 0 |
 
 State screenshots (run `pnpm design:render BotReply` into `docs/design/export/BotReply/`, 2×, not committed):

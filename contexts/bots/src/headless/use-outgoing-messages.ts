@@ -7,6 +7,7 @@ import { isUnderWay } from "../client/outgoing-messages.ts";
 import {
   asksWhetherWanted,
   MESSAGE_WAITS_AFTER_MS,
+  messageKey,
   outgoingDelivery,
   type BotConversationItem,
   type BotMessageDelivery,
@@ -216,8 +217,13 @@ export function messageAct({
       else if (action === "use_another_model") onChangeModel();
       else waiting(operationId, action);
     },
-    delivered(delivery: BotMessageDelivery, action: MessageAction): void {
+    delivered(
+      item: Extract<BotConversationItem, { readonly kind: "user_message" }>,
+      delivery: BotMessageDelivery,
+      action: MessageAction,
+    ): void {
       if (action === "use_another_model") onChangeModel();
+      else if (action !== "try_again") waiting(messageKey(item), action);
       else if (delivery.state === "failed" && delivery.failure.kind === "no_answer")
         onRetryCard(delivery.failure.card);
     },

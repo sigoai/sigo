@@ -215,13 +215,16 @@ export function BotRoutineConversation({
                 />
               );
             if (item.kind === "user_message") {
-              const delivery = messageDelivery(item, items, thread);
+              const delivery = messageDelivery(item, items, thread, waiting.has(messageKey(item)));
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
                 <BotOwnerMessage
                   key={messageKey(item)}
                   item={item}
                   delivery={delivery}
-                  onAction={(action) => act.delivered(delivery, action)}
+                  onAction={(action) => act.delivered(item, delivery, action)}
+                  shows={
+                    waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined
+                  }
                   answering={Boolean(active)}
                   {...reach}
                   sight={

@@ -83,6 +83,8 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModel: () => void;
+  /** Opens the question `Start fresh?` about the conversation that a card came from. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
   readonly onResume: () => void;
@@ -178,6 +180,7 @@ function Ask({
         offlineComputer={props.offline ? props.environmentName : undefined}
         onAnswer={(answer) => props.onAnswer(card, answer)}
         onUseAnotherModel={props.onOpenModel}
+        onStartFresh={() => props.onStartFresh(card)}
         onOpenBotSettings={props.onOpenSettings}
         onOpenOutside={props.onOpenOutside}
       />

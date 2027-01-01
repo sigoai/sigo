@@ -65,6 +65,8 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModelSettings: () => void;
+  /** Opens the question `Start fresh?` about the conversation that a card came from. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onReplaceKey: (credentialId: string) => void;
   readonly onTogglePause: () => void;
@@ -167,6 +169,7 @@ function Ask({ ask, ...props }: BotChatTopProps & { readonly ask: BotAsk }) {
         keys={keys}
         onAnswer={(answer) => props.onAnswerCard(ask.card, answer)}
         onUseAnotherModel={props.onOpenModelSettings}
+        onStartFresh={() => props.onStartFresh(ask.card)}
         onOpenBotSettings={props.onOpenSettings}
         onOpenOutside={props.onOpenOutside}
       />

@@ -5,6 +5,8 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  messagesWithoutRoom,
+  summaryFailedLine,
   toldActivity,
   waitingMessageId,
   withOutgoing,
@@ -21,7 +23,7 @@ import {
 } from "@sigo/bots/headless";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
-import { Button, MessageActions, toast } from "../../ui/index.ts";
+import { BotReplyNote, Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { RoutineReportRow, type RoutineReports } from "../routines/routine-reports.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
@@ -36,6 +38,13 @@ import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 import { TaskResultMessage } from "./task-result-message.tsx";
 
+/** The older messages could not be summed up. */
+export interface FailedSummary {
+  readonly trying: boolean;
+  /** Undefined while its computer is away. */
+  readonly onTryAgain: (() => void) | undefined;
+}
+
 interface BotChatTimelineProps {
   /** The result that a link led to. */
   readonly linked?: string | undefined;
@@ -44,7 +53,7 @@ interface BotChatTimelineProps {
   /** What this device wrote and the computer has not confirmed. */
   readonly outgoing: OutgoingConversation;
   /** Changing and canceling what the computer does not have. */
-  readonly waiting: Pick<WaitingMessagesView, "shows" | "act">;
+  readonly waiting: Pick<WaitingMessagesView, "has" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
   readonly routines?: RoutineReports;
@@ -53,6 +62,7 @@ interface BotChatTimelineProps {
   readonly activeTurn: ActiveBotTurn | null;
   /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
   readonly waits?: BotTurnWait | undefined;
+  readonly failedSummary?: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -83,6 +93,7 @@ export function BotChatTimeline({
   routines,
   activeTurn,
   waits,
+  failedSummary,
   conversation,
   bot,
   cardsById,
@@ -97,6 +108,7 @@ export function BotChatTimeline({
   onChangeModel,
 }: BotChatTimelineProps) {
   const waitsUnder = waitingMessageId(items, activeTurn, waits);
+  const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
   const said = [
     ...items,
@@ -203,13 +215,19 @@ export function BotChatTimeline({
           );
         }
         if (item.kind === "user_message") {
-          const delivery = messageDelivery(item, items, cardsById.values());
+          const delivery = messageDelivery(
+            item,
+            items,
+            cardsById.values(),
+            waiting.has(messageKey(item)),
+          );
           const message = (
             <BotUserMessage
               key={messageKey(item)}
               item={item}
               delivery={delivery}
-              onAction={(action) => act.delivered(delivery, action)}
+              onAction={(action) => act.delivered(item, delivery, action)}
+              shows={waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
               answering={activeTurn !== null}
               botId={bot.id}
               botName={bot.name}
@@ -247,6 +265,22 @@ export function BotChatTimeline({
       })}
 
       {taskCards}
+
+      {/* A turn that runs has tried it again, and the card of a full conversation says it itself. */}
+      {failedSummary && !activeTurn && !noRoom && (
+        <BotReplyNote
+          slot="bot-summary-failed"
+          action={
+            failedSummary.onTryAgain && {
+              label: "Try again",
+              pending: failedSummary.trying,
+              run: failedSummary.onTryAgain,
+            }
+          }
+        >
+          {summaryFailedLine(bot.name)}
+        </BotReplyNote>
+      )}
 
       {activeTurn &&
         !items.some(

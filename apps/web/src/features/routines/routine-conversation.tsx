@@ -205,16 +205,17 @@ export function RoutineConversation({
               if (
                 item.kind === "user_message" &&
                 !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
-              )
+              ) {
+                const key = messageKey(item);
+                const delivery = messageDelivery(item, items, thread, waiting.has(key));
                 return (
                   <BotUserMessage
-                    key={messageKey(item)}
+                    key={key}
                     item={item}
-                    delivery={messageDelivery(item, items, thread)}
+                    delivery={delivery}
                     botName={bot.name}
-                    onAction={(action) =>
-                      act.delivered(messageDelivery(item, items, thread), action)
-                    }
+                    onAction={(action) => act.delivered(item, delivery, action)}
+                    shows={waiting.has(key) ? waiting.shows(key) : undefined}
                     answering={Boolean(active)}
                     botId={bot.id}
                     reach={reach}
@@ -225,6 +226,7 @@ export function RoutineConversation({
                     }
                   />
                 );
+              }
               return null;
             })}
             {thread

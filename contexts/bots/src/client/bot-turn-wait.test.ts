@@ -45,6 +45,7 @@ test("the list names the turn of a conversation that waits for a slot", async ()
         proto(main),
         proto(summary("side_busy")),
         { ...proto(summary("side_waits")), waitingTurn },
+        { ...proto(summary("side_full")), summaryFailed: true },
       ],
     }));
   });
@@ -52,6 +53,7 @@ test("the list names the turn of a conversation that waits for a slot", async ()
     main,
     summary("side_busy"),
     summary("side_waits", { waitingTurn }),
+    summary("side_full", { summaryFailed: true }),
   ]);
 });
 

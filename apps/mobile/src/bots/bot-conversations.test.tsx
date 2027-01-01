@@ -620,6 +620,64 @@ it("says under a message what it waits for, until its turn runs", async () => {
   expect(shows(app.top(), "bot-turn-waits")).toBe(false);
 });
 
+it("says that the older messages could not be summed up, tries again, and is quiet when it works", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
+  computer.update("side_refunds", { summaryFailed: true });
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  expect(textOf(byTestID(app.top(), "bot-summary-failed"))).toContain(
+    "Iris could not sum up the older messages. Nothing is lost, but its answers are slower until it can.",
+  );
+  await app.pressLabel("Try again");
+  expect(computer.asked("CompactBotContext")).toMatchObject([{ conversationId: "side_refunds" }]);
+  act(() => void computer.update("side_refunds", { summaryFailed: undefined }));
+  await settle();
+  expect(shows(app.top(), "bot-summary-failed")).toBe(false);
+});
+
+it("says which message has no room, and starts the conversation fresh that it is in", async () => {
+  const computer = createBotComputer(
+    bot,
+    [refunds],
+    [
+      {
+        id: "card-full",
+        botId: bot.id,
+        conversationId: "side_refunds",
+        kind: "error",
+        status: "pending",
+        version: 1,
+        payload: {
+          title: "This conversation is full",
+          summary: "Iris could not sum up the older messages.",
+          cause: "context_full",
+          retryItemId: "side_refunds-1",
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  );
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
+  computer.update("side_refunds", { summaryFailed: true });
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  expect(textOf(byTestID(app.top(), "bot-message-line"))).toBe("Waits until there is room");
+  expect(textOf(app.top().container)).toContain("This conversation is full");
+  expect(shows(app.top(), "bot-summary-failed")).toBe(false);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await app.pressLabel("Start fresh\u2026");
+  await app.tap("bot-fresh-start-confirm");
+  expect(computer.asked("StartCleanBotContext")).toMatchObject([
+    { conversationId: "side_refunds" },
+  ]);
+});
+
 it("shows nothing of Main and takes no message while a pushed conversation is not known yet", async () => {
   const computer = createBotComputer(bot, [refunds]);
   computer.wrote(bot.ownerConversationId, "Only for Main");

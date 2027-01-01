@@ -52,6 +52,14 @@ export interface BotConversationActions {
   readonly cardSide?: string | undefined;
   /** What the turn of this Side conversation waits for, as long as the computer says so. */
   readonly waits?: BotTurnWait | undefined;
+  /** The older messages of this conversation could not be summed up. */
+  readonly failedSummary?:
+    | {
+        readonly trying: boolean;
+        /** Undefined while the computer is away. */
+        readonly onTryAgain: (() => void) | undefined;
+      }
+    | undefined;
   readonly conversations: BotConversationListView;
   /** The conversations in which the Bot answers now. */
   readonly working: readonly string[];
@@ -90,7 +98,10 @@ export interface BotConversationActions {
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
   /** Takes the id of a memory receipt. */
   readonly undoMemory: (changeId: string) => Promise<void>;
+  /** Of Main. */
   readonly freshStart: FreshStart;
+  /** Of the conversation with this ID: a Side conversation, or the one of a Task, whose card Main asks. */
+  readonly freshStartIn: (conversationId: string) => FreshStart;
   readonly removeBot: () => Promise<void>;
   readonly openPreview: (attemptId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
 }
@@ -192,6 +203,9 @@ export function useBotConversation({
   const aside = requested !== undefined && open?.kind !== "main";
   const side = open?.kind === "side" ? open : undefined;
 
+  const here = aside ? side?.id : mainId;
+  const { sumUp } = mutations;
+
   return {
     state: aside
       ? {
@@ -202,9 +216,17 @@ export function useBotConversation({
       : conversation.view,
     open,
     loadingConversation: aside && open?.kind !== "new" && !owner.content,
-    cards: cardsOfConversation(aside ? side?.id : mainId, conversation.view),
+    cards: cardsOfConversation(here, conversation.view),
     cardSide,
     waits: readOnlySource === "live" ? side?.summary?.waitingTurn : undefined,
+    failedSummary:
+      here !== undefined && conversations.find(({ id }) => id === here)?.summaryFailed
+        ? {
+            trying: sumUp.isPending && sumUp.variables === here,
+            // When it fails once more, the line is still there and says so.
+            onTryAgain: readOnlySource === "live" ? () => sumUp.mutate(here) : undefined,
+          }
+        : undefined,
     conversations: botConversationListView(conversations, {
       openId: side?.id ?? (reading ? mainId : undefined),
       waiting: waitingConversations(standing, conversation.view, localTasks.cards),
@@ -267,6 +289,18 @@ export function useBotConversation({
       await mutations.undoMemory.mutateAsync(changeId);
     },
     freshStart: freshStartOf(mutations.startFresh, conversation.view, readOnlySource === "live"),
+    freshStartIn: (id) =>
+      freshStartOf(
+        mutations.startFresh,
+        id === mainId
+          ? conversation.view
+          : {
+              activeTurn: id === side?.id ? (owner.content?.activeTurn ?? null) : null,
+              decisionCards: cardsOfConversation(id, conversation.view),
+            },
+        readOnlySource === "live",
+        id === mainId ? undefined : id,
+      ),
     async removeBot() {
       await mutations.deleteBot.mutateAsync();
     },

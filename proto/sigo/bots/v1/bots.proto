@@ -433,6 +433,9 @@ message BotConversationSummary {
   // The turn of this conversation that waits for one of the three slots that every conversation
   // but Main shares. Absent while none waits for a slot. `conversation_updated` follows it.
   optional BotTurnWait waiting_turn = 11;
+  // The older messages could not be summed up, twice in a row. They are all still in the context.
+  // `conversation_updated` tells when it happens and when a later try works.
+  bool summary_failed = 12;
 }
 
 // What a turn waits for while the three shared slots of its Bot are taken.

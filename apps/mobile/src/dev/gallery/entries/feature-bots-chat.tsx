@@ -13,7 +13,13 @@ import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../../../dictation/voice-dictation.ts";
-import { AgentMark, BotAvatar, LocalTaskRows, PageTitle } from "../../../ui/index.ts";
+import {
+  AgentMark,
+  BotAvatar,
+  BotDecisionCard,
+  LocalTaskRows,
+  PageTitle,
+} from "../../../ui/index.ts";
 import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -50,6 +56,7 @@ const TOP = {
   onOpenTerminal: noop,
   onOpenSettings: noop,
   onOpenModel: noop,
+  onStartFresh: noop,
   onOpenOutside: noop,
   onSignIn: noop,
   onResume: noop,
@@ -132,6 +139,7 @@ function Bottom({ asks = NO_ASKS, draft: first = "", onStop, after, field, offli
         onDraftChange: setDraft,
         editing: false,
         stopEditing: noop,
+        has: () => false,
         shows: () => "line",
         act: noop,
         question: undefined,
@@ -175,10 +183,27 @@ export const botChatGalleryEntry: GalleryEntry = {
   })),
 };
 
-function Mine({ id, text }: { readonly id: string; readonly text: string }) {
+function Mine({
+  id,
+  text,
+  waits = false,
+}: {
+  readonly id: string;
+  readonly text: string;
+  readonly waits?: boolean;
+}) {
   return (
     <BotOwnerMessage
-      delivery={{ state: "delivered" }}
+      delivery={
+        waits
+          ? {
+              state: "waiting",
+              for: { kind: "room", newest: true },
+              kept: "computer",
+              changeable: false,
+            }
+          : { state: "delivered" }
+      }
       onAction={noop}
       botId="iris"
       computerName="MacBook Pro"
@@ -203,6 +228,40 @@ function Mine({ id, text }: { readonly id: string; readonly text: string }) {
 export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
+    {
+      label: "state=full",
+      render: () => (
+        <GalleryAttachments>
+          <View className="gap-[24px] px-[20px] pt-4">
+            <Mine id="ask" text="Write the release notes for 0.2.0 from what was merged." waits />
+            <BotDecisionCard
+              botName="Iris"
+              currentDeviceLabel="iPhone"
+              when="now"
+              onAnswer={noop}
+              onStartFresh={noop}
+              card={{
+                id: "full",
+                botId: "iris",
+                conversationId: "iris",
+                kind: "error",
+                status: "pending",
+                version: 1,
+                payload: {
+                  title: "This conversation is full",
+                  summary:
+                    "Iris could not sum up the older messages, so there is no room for a new one. Nothing was deleted.",
+                  cause: "context_full",
+                  retryItemId: "ask",
+                },
+                createdAt: FIXED_NOW,
+                updatedAt: FIXED_NOW,
+              }}
+            />
+          </View>
+        </GalleryAttachments>
+      ),
+    },
     {
       label: "state=sent",
       render: () => (
