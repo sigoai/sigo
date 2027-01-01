@@ -84,7 +84,7 @@ export function MarkItems({
 
 interface EntryMenuProps {
   row: SidebarAgent;
-  onRename: () => void;
+  onRename?: () => void;
 }
 
 function EntryItems({ row, onRename, parts }: EntryMenuProps & { parts: MenuParts }) {
@@ -129,7 +129,7 @@ function EntryItems({ row, onRename, parts }: EntryMenuProps & { parts: MenuPart
   }
   return (
     <>
-      {!row.withoutTab && (
+      {!row.withoutTab && onRename && (
         <Item onSelect={onRename}>
           <Pencil aria-hidden="true" />
           Rename
