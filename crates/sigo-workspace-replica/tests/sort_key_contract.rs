@@ -62,6 +62,7 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
     for task in [sample_task("parent", None, None, None), child] {
         let value = serde_json::to_value(&task).expect("Task JSON");
         assert_eq!(value["subTaskOrderKey"], json!(task.sub_task_order_key));
+        assert_eq!(value["outcomeId"], json!(null));
         assert_eq!(value["manualOrderKey"], json!(task.manual_order_key));
         assert!(value.get("sortKey").is_none());
         let list_value =
@@ -71,12 +72,35 @@ fn sub_task_order_key_roundtrips_through_task_json_and_proto() {
         assert_eq!(list_value["assignee"], value["assignee"]);
         assert!(list_value.get("sortKey").is_none());
         let entry = task_to_proto(&task);
+        assert_eq!(entry.outcome_id, None);
         assert_eq!(
             entry.has_sub_task_order_key,
             task.sub_task_order_key.is_some()
         );
         assert_eq!(task_from_proto(entry).unwrap(), task);
     }
+}
+
+#[test]
+fn task_outcome_keeps_its_uuid_on_the_wire_and_rejects_invalid_ids() {
+    let id = "12345678-1234-4abc-8def-123456789abc";
+    let mut value = serde_json::to_value(sample_task("task", None, None, Some("project"))).unwrap();
+    value["outcomeId"] = json!(id);
+    let task: TaskRow = serde_json::from_value(value.clone()).unwrap();
+    let entry = task_to_proto(&task);
+    assert_eq!(entry.outcome_id.as_deref(), Some(id));
+    let received = task_from_proto(entry.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&received).unwrap(), value);
+    assert_eq!(
+        serde_json::to_value(TaskListRow::from(received)).unwrap()["outcomeId"],
+        id
+    );
+
+    value["outcomeId"] = json!("invalid");
+    assert!(serde_json::from_value::<TaskRow>(value).is_err());
+    let mut invalid = entry;
+    invalid.outcome_id = Some("invalid".to_owned());
+    assert!(task_from_proto(invalid).is_err());
 }
 
 #[test]
@@ -185,9 +209,11 @@ fn uuidv7_and_document_links_match_contract() {
 
 #[test]
 fn preview_task_move_reorders_and_propagates_project_to_descendants() {
+    let mut destination = sample_task("p2", None, None, Some("proj_2"));
+    destination.outcome_id = Some("12345678-1234-4abc-8def-123456789abc".parse().unwrap());
     let tasks = vec![
         sample_task("p1", None, None, Some("proj_1")),
-        sample_task("p2", None, None, Some("proj_2")),
+        destination.clone(),
         sample_task("c1", Some("p1"), Some("aV"), Some("proj_1")),
         sample_task("c2", Some("p1"), Some("bV"), Some("proj_1")),
         sample_task("gc1", Some("c1"), Some("aV"), Some("proj_1")),
@@ -205,10 +231,12 @@ fn preview_task_move_reorders_and_propagates_project_to_descendants() {
     let c1 = patches.get("c1").expect("c1 patch");
     assert_eq!(c1.parent_task_id, Some(Some("p2".parse().unwrap())));
     assert_eq!(c1.project_id, Some(Some("proj_2".parse().unwrap())));
+    assert_eq!(c1.outcome_id, Some(destination.outcome_id.clone()));
     assert!(matches!(c1.sub_task_order_key, Some(Some(_))));
     assert_eq!(c1.updated_at, Some(500));
 
     let gc1 = patches.get("gc1").expect("descendant patch");
     assert_eq!(gc1.project_id, Some(Some("proj_2".parse().unwrap())));
+    assert_eq!(gc1.outcome_id, Some(destination.outcome_id));
     assert_eq!(gc1.parent_task_id, None);
 }

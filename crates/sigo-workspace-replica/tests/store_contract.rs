@@ -895,7 +895,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .unwrap()
         .unwrap();
     assert_eq!(view.project.status, ProjectStatus::Planned);
-    assert!(view.outcomes.is_empty());
+    assert_eq!(view.outcomes, []);
     assert_eq!(view.progress.completed, 0);
     assert_eq!(view.progress.total, 0);
     assert_eq!(view.progress.ratio, None);

@@ -1,4 +1,5 @@
 use crate::short_id::ProjectShortId;
+pub use sigo_types::id::is_strict_uuid;
 use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashSet;
 
@@ -14,31 +15,6 @@ use crate::projects::{
     RESTORE_PROJECT_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
 use crate::types::is_valid_iso_date;
-
-pub fn is_strict_uuid(value: &str) -> bool {
-    let b = value.as_bytes();
-    if b.len() != 36 || [8, 13, 18, 23].iter().any(|&idx| b.get(idx) != Some(&b'-')) {
-        return false;
-    }
-    for (idx, &ch) in b.iter().enumerate() {
-        if matches!(idx, 8 | 13 | 18 | 23) {
-            continue;
-        }
-        if !ch.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    if value.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
-        || value.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
-    {
-        return true;
-    }
-    let (Some(&version), Some(&variant)) = (b.get(14), b.get(19)) else {
-        return false;
-    };
-    (b'1'..=b'8').contains(&version)
-        && matches!(variant.to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
-}
 
 pub fn is_valid_short_id(value: &str) -> bool {
     value.len() == 12

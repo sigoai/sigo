@@ -1,5 +1,7 @@
 use sigo_types::delivery::DELIVER_TASK_MUTATION;
-use sigo_types::id::{AccountId, OperationId, ProjectId, TaskId, TaskLabelId, TaskStatusId};
+use sigo_types::id::{
+    AccountId, OperationId, ProjectId, ProjectOutcomeId, TaskId, TaskLabelId, TaskStatusId,
+};
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
@@ -42,7 +44,7 @@ pub fn optimistic_task_rows(
         if mutation.mutation_type == DELETE_OUTCOME_MUTATION {
             if let Some(id) = mutation.payload.get("id").and_then(Value::as_str) {
                 for task in rows.values_mut() {
-                    if task.outcome_id.as_deref() == Some(id) {
+                    if task.outcome_id.as_ref().map(ProjectOutcomeId::as_str) == Some(id) {
                         task.outcome_id = None;
                     }
                 }
@@ -291,7 +293,7 @@ fn create_task(
         None => obj
             .get("outcomeId")
             .and_then(Value::as_str)
-            .map(str::to_owned),
+            .and_then(|id| id.parse().ok()),
         Some(id) => rows.get(id).and_then(|parent| parent.outcome_id.clone()),
     };
     let priority = obj
@@ -518,7 +520,7 @@ fn apply_task_update(current: &mut TaskRow, obj: &serde_json::Map<String, Value>
         current.project_id = next;
     }
     if let Some(outcome) = obj.get("outcomeId") {
-        current.outcome_id = outcome.as_str().map(str::to_owned);
+        current.outcome_id = outcome.as_str().and_then(|id| id.parse().ok());
     }
     current.updated_at = queued_at;
 }
@@ -534,7 +536,7 @@ where
 pub(crate) fn effective_task_placement<F>(
     task: &TaskRow,
     mut find_parent: F,
-) -> (Option<ProjectId>, Option<String>)
+) -> (Option<ProjectId>, Option<ProjectOutcomeId>)
 where
     F: FnMut(&TaskId) -> Option<TaskRow>,
 {

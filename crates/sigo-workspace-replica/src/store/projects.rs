@@ -437,11 +437,13 @@ fn apply_outcome_change(
         return;
     }
     let Some(index) = current else { return };
-    let row = &mut rows[index];
+    let Some(row) = rows.get_mut(index) else {
+        return;
+    };
     match kind {
         UPDATE_OUTCOME_MUTATION => {
             if let Some(sentence) = payload["sentence"].as_str() {
-                row.sentence = sentence.trim().to_owned();
+                sentence.trim().clone_into(&mut row.sentence);
             }
         }
         MARK_MET_MUTATION if row.met_at.is_none() => {

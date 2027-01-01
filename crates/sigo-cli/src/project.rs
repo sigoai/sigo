@@ -344,7 +344,14 @@ async fn write_project(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     if let Some(agent) = acting_agent(via)? {
-        mutation.payload["via"] = Value::String(agent);
+        let payload = mutation.payload.as_object_mut().ok_or_else(|| {
+            CliError::new(
+                ErrorCode::Failed,
+                "Could not prepare the Project write.",
+                "sigo project --help",
+            )
+        })?;
+        payload.insert("via".to_owned(), Value::String(agent));
     }
     let operation = operation_name(&mutation.mutation_type);
     let mutation_id = mutation.mutation_id.clone();
@@ -862,20 +869,26 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
     )
     .await?;
     assert_can_write(&view.workspace)?;
-    let mut payload = serde_json::json!({ "projectId": view.project.id, "id": id });
+    let mut payload = Map::from_iter([
+        (
+            "projectId".to_owned(),
+            Value::String(view.project.id.to_string()),
+        ),
+        ("id".to_owned(), Value::String(id.clone())),
+    ]);
     for (key, value) in [
         ("sentence", sentence),
         ("beforeId", before),
         ("afterId", after),
     ] {
         if let Some(value) = value {
-            payload[key] = Value::String(value);
+            payload.insert(key.to_owned(), Value::String(value));
         }
     }
     let mutation = ReplicaMutation {
         mutation_id: new_id()?,
         mutation_type: mutation_type.to_owned(),
-        payload,
+        payload: Value::Object(payload),
     };
     validate_replica_mutation(&mutation).map_err(|err| {
         CliError::new(
@@ -906,8 +919,8 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
             mutation_id,
             mut result,
         }) => {
-            let outcome = serde_json::from_value::<ProjectOutcome>(result["outcome"].take())
-                .map_err(|_| failed())?;
+            let value = result.get_mut("outcome").ok_or_else(failed)?.take();
+            let outcome = serde_json::from_value::<ProjectOutcome>(value).map_err(|_| failed())?;
             if !outcome.valid() || outcome.project_id != view.project.id || outcome.id != id {
                 return Err(failed());
             }
