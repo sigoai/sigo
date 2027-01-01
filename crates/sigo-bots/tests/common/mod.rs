@@ -449,6 +449,19 @@ impl ModelAccessPort for CliModelAccess {
     }
 }
 
+/// A Codex in `folder` whose turns are runs of the program text `turn`; `codex_app_server.py` says what
+/// it gets and writes.
+pub(crate) fn install_codex(folder: &Path, turn: &str) -> PathBuf {
+    let server = include_str!("../test_bench/codex_app_server.py");
+    for (name, text) in [("turn", turn), ("codex", server)] {
+        let program = folder.join(name);
+        std::fs::write(&program, text).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(program, mode).unwrap();
+    }
+    folder.join("codex")
+}
+
 /// Serves the Bots service of `state` to a client in the same process.
 pub(crate) fn start_rpc(
     state: &Arc<BotsServiceState>,

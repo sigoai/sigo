@@ -7,7 +7,8 @@
 //! [`close`](CliSession::close) when its process has to be gone.
 //!
 //! Callers do not see what runs behind it. Claude Code keeps one process for all turns and reads
-//! them from its input. Codex and Antigravity get a process for each turn, which resumes the session.
+//! them from its input. Codex has a thread in the one server that all its sessions share. Antigravity
+//! gets a process for each turn, which resumes the session.
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::ExitStatus;
@@ -23,6 +24,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until, timeout};
 
+use super::codex_server::{CodexServers, CodexThread};
 use super::launch::{PrivateDirectory, provider_command};
 use super::mcp_bridge::{CliMcpBridge, McpToolExecutor};
 use super::prompt::Prompt;
@@ -34,9 +36,12 @@ use super::{
 use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent};
 
 /// How long a CLI may take to end a turn that was stopped, or to exit after its last output.
-const END_LIMIT: Duration = Duration::from_secs(3);
+pub(super) const END_LIMIT: Duration = Duration::from_secs(3);
 /// How long a CLI that answered may take to turn to a message that it has not taken yet.
 const TAKE_LIMIT: Duration = Duration::from_secs(10);
+
+const UNEXPECTED_TOOL_WORDS: &str =
+    "The agent used a tool outside this turn. Choose another model and try again.";
 
 /// What a process of a CLI is started with. Another value needs another process.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +50,8 @@ pub(crate) struct Launch {
     pub executable_path: String,
     pub model_id: ModelId,
     pub effort: Option<String>,
+    /// What stands above every message of a thread of Codex. Empty for the others.
+    pub system_prompt: String,
     /// The bridge of a process offers these for as long as the process lives.
     pub tools: Vec<BrainToolSpec>,
     /// Whether the CLI may write the session to a file, which it needs to resume it.
@@ -57,9 +64,88 @@ impl Launch {
         self.adapter == "claude-agent-sdk"
     }
 
+    pub(crate) fn is_codex(&self) -> bool {
+        self.adapter == "codex-app-server"
+    }
+
     /// Whether one process takes all turns of a session.
     fn streams_input(&self) -> bool {
         self.is_claude()
+    }
+}
+
+/// What holds the session between its turns.
+enum Running {
+    Process(Box<Process>),
+    Codex {
+        thread: CodexThread,
+        bridge: Option<CliMcpBridge>,
+    },
+}
+
+impl Running {
+    async fn start(
+        launch: &Launch,
+        servers: &CodexServers,
+        resume: Option<&CliSessionId>,
+        prompt: &Prompt,
+    ) -> std::io::Result<Self> {
+        if !launch.is_codex() {
+            let process = Process::start(launch, resume, prompt).await?;
+            return Ok(Self::Process(Box::new(process)));
+        }
+        let bridge = if launch.tools.is_empty() {
+            None
+        } else {
+            Some(CliMcpBridge::start(launch.tools.clone(), None).await?)
+        };
+        let thread = servers.open(launch, resume, bridge.as_ref()).await?;
+        Ok(Self::Codex { thread, bridge })
+    }
+
+    fn bridge(&self) -> Option<&CliMcpBridge> {
+        match self {
+            Self::Process(process) => process.bridge.as_ref(),
+            Self::Codex { bridge, .. } => bridge.as_ref(),
+        }
+    }
+
+    fn is_ready(&mut self) -> bool {
+        match self {
+            Self::Process(process) => matches!(process.child.try_wait(), Ok(None)),
+            Self::Codex { thread, .. } => thread.is_ready(),
+        }
+    }
+
+    async fn close(self) {
+        match self {
+            Self::Process(mut process) => drop(process.end(Duration::ZERO).await),
+            Self::Codex { thread, .. } => thread.close().await,
+        }
+    }
+}
+
+enum Heard {
+    Line(Vec<u8>),
+    Event(Value),
+    End,
+}
+
+impl Running {
+    /// May be dropped and called again, and nothing is lost.
+    async fn hear(&mut self) -> Heard {
+        match self {
+            Self::Process(process) => {
+                let read = process.stdout.read_until(b'\n', &mut process.line).await;
+                if read.is_err() || process.line.is_empty() {
+                    return Heard::End;
+                }
+                Heard::Line(std::mem::take(&mut process.line))
+            }
+            Self::Codex { thread, .. } => {
+                thread.events.recv().await.map_or(Heard::End, Heard::Event)
+            }
+        }
     }
 }
 
@@ -76,32 +162,44 @@ pub(crate) enum SessionEvent {
 
 pub(crate) struct CliSession {
     launch: Launch,
-    /// What the running process holds.
+    servers: Arc<CodexServers>,
+    /// The session that is held. None before the first turn of a new one.
     id: Option<CliSessionId>,
-    process: Option<Process>,
+    running: Option<Running>,
     turn: Turn,
 }
 
 impl CliSession {
     /// Starts nothing yet.
-    pub(crate) fn new(launch: Launch) -> Self {
+    pub(crate) fn new(launch: Launch, servers: &Arc<CodexServers>) -> Self {
         Self {
             launch,
+            servers: Arc::clone(servers),
             id: None,
-            process: None,
+            running: None,
             turn: Turn::new(None, false),
         }
     }
 
-    /// Whether the next turn of the session `id` can go on in the process that runs.
+    /// Whether the next turn of the session `id` can go on in what runs. `None` is a new session, so
+    /// only one that was prepared and had no turn yet can take it.
     pub(crate) fn goes_on(&mut self, launch: &Launch, id: Option<&CliSessionId>) -> bool {
-        self.launch == *launch && id.is_some() && self.id.as_ref() == id && self.is_ready()
+        self.launch == *launch && self.id.as_ref() == id && self.is_ready()
     }
 
-    /// Whether a process waits for another turn.
+    /// Whether what runs waits for another turn.
     pub(crate) fn is_ready(&mut self) -> bool {
-        let process = self.process.as_mut();
-        process.is_some_and(|process| matches!(process.child.try_wait(), Ok(None)))
+        self.running.as_mut().is_some_and(Running::is_ready)
+    }
+
+    /// Gets ready for a turn that may come, without a model. Only for Codex.
+    pub(crate) async fn prepare(&mut self, resume: Option<&CliSessionId>) -> std::io::Result<()> {
+        debug_assert!(self.launch.is_codex());
+        let nothing = Prompt::nothing();
+        let running = Running::start(&self.launch, &self.servers, resume, &nothing).await?;
+        self.running = Some(running);
+        self.id = resume.cloned();
+        Ok(())
     }
 
     /// Hands a turn to the CLI. `prompt` is what the session `resume` does not hold yet, or everything
@@ -119,14 +217,14 @@ impl CliSession {
                 return Err(std::io::Error::other(denied_message(&denied)));
             }
         }
-        let goes_on = self.process.is_some();
+        let goes_on = self.running.is_some();
         self.turn = Turn::new(resume.cloned(), goes_on);
         self.id = resume.cloned();
-        let process = match &mut self.process {
-            Some(process) => process,
-            none => none.insert(Process::start(&self.launch, resume, prompt).await?),
+        let running = match &mut self.running {
+            Some(running) => running,
+            none => none.insert(Running::start(&self.launch, &self.servers, resume, prompt).await?),
         };
-        if let Some(bridge) = &process.bridge {
+        if let Some(bridge) = running.bridge() {
             let begun = bridge.begin_turn(tools).await;
             if goes_on && begun.is_err() {
                 self.turn.over = Some(Over::Broken);
@@ -134,13 +232,25 @@ impl CliSession {
             }
             begun?;
         }
-        process.say(match self.launch.adapter.as_str() {
-            "claude-agent-sdk" => claude::user_message(prompt, uuid::Uuid::new_v4()),
-            "codex-app-server" => codex::prompt_text(prompt),
-            _ => String::new(),
-        });
-        if !self.launch.streams_input() {
-            process.input = None;
+        match running {
+            Running::Process(process) => {
+                if self.launch.is_claude() {
+                    process.say(claude::user_message(prompt, uuid::Uuid::new_v4()));
+                }
+                if !self.launch.streams_input() {
+                    process.input = None;
+                }
+            }
+            Running::Codex { thread, .. } => {
+                self.turn.output.captured_session_id = Some(thread.id.clone());
+                self.turn.began = Some(thread.id.clone());
+                let begun = thread.start_turn(codex::turn_input(prompt)).await;
+                if goes_on && begun.is_err() {
+                    self.turn.over = Some(Over::Broken);
+                    return Ok(());
+                }
+                begun?;
+            }
         }
         Ok(())
     }
@@ -149,12 +259,18 @@ impl CliSession {
     /// the CLI can take one, and a tool runs. While an answer is being written it is `false`, because
     /// both CLIs then write the answer again. Always `false` for a CLI that takes no message in a turn.
     pub(crate) fn takes_messages(&self) -> bool {
-        self.process.is_some()
-            && self.turn.over.is_none()
-            && self.turn.stopped_at.is_none()
-            && self.launch.is_claude()
-            && self.turn.phase == Phase::TakenUp
-            && self.turn.output.claude.has_open_tool()
+        if self.turn.over.is_some() || self.turn.stopped_at.is_some() {
+            return false;
+        }
+        match &self.running {
+            Some(Running::Codex { .. }) => self.turn.output.open_calls > 0,
+            Some(Running::Process(_)) => {
+                self.launch.is_claude()
+                    && self.turn.phase == Phase::TakenUp
+                    && self.turn.output.claude.has_open_tool()
+            }
+            None => false,
+        }
     }
 
     /// Sends a message into the turn that runs, once. `from` names it until [`SessionEvent::Taken`].
@@ -164,17 +280,18 @@ impl CliSession {
     /// turn ends without `Taken`, the model never read the message in it, and the session is closed, so
     /// that it cannot do so later. The caller then gives it to another turn.
     pub(super) fn send(&mut self, from: TurnId, message: &Prompt) {
-        let Some(process) = &self.process else {
-            return;
-        };
         let id = uuid::Uuid::new_v4();
+        match &self.running {
+            Some(Running::Process(process)) => process.say(claude::user_message(message, id)),
+            Some(Running::Codex { thread, .. }) => thread.send(&codex::turn_input(message), id),
+            None => return,
+        }
         self.turn.sent.push((id, from));
-        process.say(claude::user_message(message, id));
     }
 
     /// Asks the CLI to end the turn now. Events still come until `Ended`.
     pub(crate) fn stop(&mut self) {
-        let Some(process) = &mut self.process else {
+        let Some(running) = &mut self.running else {
             return;
         };
         if self.turn.stopped_at.is_some() {
@@ -184,11 +301,16 @@ impl CliSession {
         if self.turn.over.is_some() {
             return;
         }
-        if !self.launch.streams_input() {
-            signal_child(process.child.id(), &self.launch.adapter);
-            self.turn.over = Some(Over::Exits);
-        } else if self.turn.phase == Phase::TakenUp {
-            self.turn.interrupt(process);
+        match running {
+            Running::Codex { thread, .. } => thread.interrupt(),
+            Running::Process(process) if !self.launch.streams_input() => {
+                signal_child(process.child.id());
+                self.turn.over = Some(Over::Exits);
+            }
+            Running::Process(process) if self.turn.phase == Phase::TakenUp => {
+                self.turn.interrupt(process);
+            }
+            Running::Process(_) => {}
         }
         // Claude Code confirms an interrupt that comes before it took up the turn, and then runs the
         // turn. So it is sent once the turn has begun.
@@ -223,64 +345,57 @@ impl CliSession {
     /// Ends the process, and returns once it is gone and writes no session file any more. What it
     /// wrote before its last event is complete.
     pub(crate) async fn close(mut self) {
-        if let Some(mut process) = self.process.take() {
-            process.end(Duration::ZERO).await;
+        if let Some(running) = self.running.take() {
+            running.close().await;
         }
     }
 
     async fn read(&mut self) {
-        let Some(process) = &mut self.process else {
+        let Some(running) = &mut self.running else {
             self.turn.over = Some(Over::Broken);
             return;
         };
         let (at, late) = self.turn.deadline();
-        let read = tokio::select! {
+        let heard = tokio::select! {
             biased;
-            read = process.stdout.read_until(b'\n', &mut process.line) => Some(read),
-            () = sleep_until(at) => None,
-        };
-        match read {
-            None => {
+            heard = running.hear() => heard,
+            () = sleep_until(at) => {
                 self.turn.timed_out = late;
                 self.turn.over = Some(Over::Broken);
+                return;
             }
-            Some(Err(_)) => self.turn.over = Some(Over::Exits),
-            Some(Ok(_)) if process.line.is_empty() => self.turn.over = Some(Over::Exits),
-            Some(Ok(_)) => {
-                let line = std::mem::take(&mut process.line);
-                self.turn.heard_at = Instant::now();
+        };
+        self.turn.heard_at = Instant::now();
+        match (heard, running) {
+            (Heard::Line(line), Running::Process(process)) => {
                 self.turn.take_line(&line, &self.launch, process);
             }
+            (Heard::Event(event), Running::Codex { thread, .. }) => {
+                self.turn.take_codex(&event, &self.launch, thread);
+            }
+            _ => self.turn.over = Some(Over::Exits),
         }
     }
 
     async fn end_turn(&mut self) -> ProviderStepOutcome {
         let mut exit = CliExit::default();
-        if let Some(process) = &mut self.process {
-            if let Some(bridge) = &process.bridge {
+        if let Some(mut running) = self.running.take() {
+            if let Some(bridge) = running.bridge() {
                 // A CLI that crashed may not have told of its call.
                 self.turn.saw_tool |= bridge.ran_tool();
                 bridge.end_turn().await;
             }
-            let stays = matches!(self.turn.over, Some(Over::Answered))
-                && self.launch.streams_input()
-                && self.turn.sent.is_empty()
-                && self.turn.output.can_go_on(self.turn.stopped_at.is_some())
-                && process.directory.clear().is_ok();
-            if stays {
-                process.errors.lines.lock_unpoisoned().clear();
+            if self.turn.can_go_on(&running, &self.launch) {
+                self.running = Some(running);
             } else {
-                let may_exit = matches!(self.turn.over, Some(Over::Exits));
-                let grace = if may_exit { END_LIMIT } else { Duration::ZERO };
-                exit.status = process.end(grace).await;
-                exit.output_tail = process.errors.take().await;
-                self.process = None;
+                self.turn.end(&mut running, &mut exit).await;
+                running.close().await;
             }
         }
         exit.can_start_again = self.turn.goes_on && !self.turn.saw_tool;
         exit.timed_out = self.turn.timed_out.take();
         exit.stopped = self.turn.stopped_at.is_some();
-        exit.session_stays = self.process.is_some();
+        exit.session_stays = self.running.is_some();
         let mut output = std::mem::take(&mut self.turn.output);
         if !self.turn.sent.is_empty() {
             // Its file can hold what the model did not read.
@@ -374,6 +489,72 @@ impl Turn {
         self.interrupt = Some(id);
     }
 
+    /// Whether the session holds the whole turn, and what runs can take the next one.
+    fn can_go_on(&self, running: &Running, launch: &Launch) -> bool {
+        let stopped = self.stopped_at.is_some();
+        let answered = matches!(self.over, Some(Over::Answered)) && self.sent.is_empty();
+        if !answered || !self.output.can_go_on(stopped) {
+            return false;
+        }
+        match running {
+            Running::Process(process) => {
+                let goes_on = launch.streams_input() && process.directory.clear().is_ok();
+                if goes_on {
+                    process.errors.lines.lock_unpoisoned().clear();
+                }
+                goes_on
+            }
+            // Codex forgets what it wrote of a message that was stopped, and what a tool gave back.
+            Running::Codex { .. } => !stopped,
+        }
+    }
+
+    /// Ends what runs, as far as the turn has to know how it ended.
+    async fn end(&self, running: &mut Running, exit: &mut CliExit) {
+        let exits = matches!(self.over, Some(Over::Exits));
+        match running {
+            Running::Process(process) => {
+                let grace = if exits { END_LIMIT } else { Duration::ZERO };
+                exit.status = process.end(grace).await;
+                exit.output_tail = process.errors.take().await;
+            }
+            Running::Codex { thread, .. } => match &self.output.terminal_error {
+                Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
+                Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
+                _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
+                _ => {}
+            },
+        }
+    }
+
+    /// The CLI took the message that was sent with `id`.
+    fn takes_up(&mut self, id: uuid::Uuid) {
+        if let Some(at) = self.sent.iter().position(|(sent, _)| *sent == id) {
+            self.taken.push_back(self.sent.remove(at).1);
+            self.output.begin_paragraph();
+            self.output.terminal_done = false;
+        }
+    }
+
+    fn take_codex(&mut self, event: &Value, launch: &Launch, thread: &CodexThread) {
+        let allowed = launch.tools.iter().map(|tool| tool.name.as_str()).collect();
+        let meaning = self
+            .output
+            .accept_codex(event, thread.turn.as_deref(), &allowed);
+        match meaning {
+            codex::Meaning::GoesOn => {}
+            codex::Meaning::Taken(id) => self.takes_up(id),
+            codex::Meaning::Refused(id) => self.sent.retain(|(sent, _)| *sent != id),
+            codex::Meaning::UnexpectedTool => self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS),
+            codex::Meaning::Over => {
+                if let Some(("limit_reached", .., resets_at)) = &mut self.output.terminal_error {
+                    *resets_at = thread.limit_resets_at();
+                }
+                self.over = Some(Over::Answered);
+            }
+        }
+    }
+
     fn breaks(&mut self, code: &'static str, message: &str) {
         self.output.terminal_error = Some((code, message.to_owned(), false, None));
         self.over = Some(Over::Broken);
@@ -423,9 +604,7 @@ impl Turn {
         }
         let allowed = launch.tools.iter().map(|tool| tool.name.as_str()).collect();
         if unexpected_tool(&launch.adapter, &event, &allowed) {
-            let message =
-                "The agent used a tool outside this turn. Choose another model and try again.";
-            self.breaks(UNEXPECTED_TOOL, message);
+            self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS);
             return;
         }
         if self.output.accept_antigravity(&event) {
@@ -435,15 +614,8 @@ impl Turn {
             self.over = Some(Over::Broken);
             return;
         }
-        if is_claude
-            && let Some(id) = claude::taken_up(&event)
-            && let Some(at) = self.sent.iter().position(|(sent, _)| *sent == id)
-        {
-            self.taken.push_back(self.sent.remove(at).1);
-            if !self.output.accumulated_text.is_empty() {
-                self.output.before_next_text = "\n\n";
-            }
-            self.output.terminal_done = false;
+        if is_claude && let Some(id) = claude::taken_up(&event) {
+            self.takes_up(id);
         }
         let subtype = event.get("subtype").and_then(Value::as_str);
         if claude_event == Some("system") && subtype == Some("init") {
@@ -496,12 +668,9 @@ impl Process {
         let bridge = if launch.tools.is_empty() {
             None
         } else {
-            Some(CliMcpBridge::start(launch.tools.clone(), directory.bridge_config()).await?)
+            Some(CliMcpBridge::start(launch.tools.clone(), Some(directory.bridge_config())).await?)
         };
         let mut args = build_cli_args(launch, resume, bridge.as_ref(), prompt);
-        if launch.adapter == "codex-app-server" {
-            codex::write_pictures(prompt, &directory.0).await?;
-        }
         if !launch.persists {
             keep_no_session(&launch.adapter, &mut args)?;
         }
@@ -514,7 +683,8 @@ impl Process {
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
-        // Unbounded: people write the few lines of a turn: its prompt, its stop and what they add.
+        // One turn runs at a time.
+        // Unbounded: a turn has its prompt, its stop and what the owner says meanwhile.
         let (input, lines) = mpsc::unbounded_channel();
         let mut writer = JoinSet::new();
         writer.spawn(write_input(stdin, lines));
@@ -567,7 +737,7 @@ impl Drop for Process {
     }
 }
 
-async fn write_input(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
+pub(super) async fn write_input(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<String>) {
     while let Some(line) = lines.recv().await {
         if stdin.write_all(line.as_bytes()).await.is_err() {
             return;
@@ -576,13 +746,13 @@ async fn write_input(mut stdin: ChildStdin, mut lines: mpsc::UnboundedReceiver<S
 }
 
 /// The last lines that a CLI wrote to stderr. They are read all the time, or the CLI would wait.
-struct Errors {
+pub(super) struct Errors {
     lines: Arc<Mutex<VecDeque<String>>>,
     reader: JoinSet<()>,
 }
 
 impl Errors {
-    fn read(stderr: impl AsyncRead + Send + Unpin + 'static) -> Self {
+    pub(super) fn read(stderr: impl AsyncRead + Send + Unpin + 'static) -> Self {
         let lines = Arc::<Mutex<VecDeque<String>>>::default();
         let mut reader = JoinSet::new();
         let kept = Arc::clone(&lines);
@@ -609,7 +779,7 @@ impl Errors {
     }
 
     /// After the end of the process.
-    async fn take(&mut self) -> Vec<String> {
+    pub(super) async fn take(&mut self) -> Vec<String> {
         let _ = timeout(Duration::from_millis(500), self.reader.join_next()).await;
         self.lines.lock_unpoisoned().drain(..).collect()
     }

@@ -98,7 +98,7 @@ Decided by the agent on delegation with SIGO-1580 (P1, P4), and measured with Cl
 - **Claude Code takes it between the result of a tool and its next request.** Sent later than that, it is answered right after the answer, in the same process.
 - **The model is told that what it wrote stays.** Without that line Claude Code wrote the whole answer again; with it, it answered only the new message, in the two cases tried.
 - **Stop does not stop what waits.** It ends the answer, and the message that waits is answered next.
-- **API models work the same way,** because they are asked again after each round of tools. A CLI that takes no message in a turn answers it next.
+- **Codex and API models work the same way.** Codex gets the message through `turn/steer`, and an API model is asked again after each round of tools. A CLI that takes no message in a turn answers it next.
 - **Outside conversations keep one answer for all that was said meanwhile.** Nobody there has read the answer that is thrown away.
 
 ## Order

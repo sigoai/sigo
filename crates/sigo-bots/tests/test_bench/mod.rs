@@ -256,6 +256,11 @@ impl House {
         ] {
             sigo_store::ensure_private_dir(&self.root.join(folder)).unwrap();
         }
+        fs::write(
+            bin.join("codex_app_server.py"),
+            include_str!("codex_app_server.py"),
+        )
+        .unwrap();
         for agent in AGENTS {
             write_program(&bin.join(agent), include_str!("fakes.py"));
         }
@@ -481,7 +486,7 @@ impl Step {
     }
 }
 
-/// When Claude Code takes up the messages that came while a tool ran.
+/// When a CLI takes up the messages that came while a tool ran.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Takes {
     /// With the result of the tool.
@@ -539,7 +544,8 @@ impl Reply {
         self
     }
 
-    /// Calls a tool that runs until this many messages came for the turn. Only for Claude Code.
+    /// Calls a tool that runs until this many messages came for the turn. Codex takes them only
+    /// [`Takes::Now`].
     #[expect(
         clippy::needless_pass_by_value,
         reason = "callers write the arguments with json!"
