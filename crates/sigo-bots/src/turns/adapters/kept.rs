@@ -63,27 +63,35 @@ impl KeptSessions {
         }
     }
 
-    /// Ends the processes that waited too long until the shutdown.
-    pub(crate) fn tend(self: &Arc<Self>, tracker: &TaskTracker) {
+    /// Ends the processes that waited too long, and all of them with [`Self::shutdown`] or once
+    /// `runtime` is cancelled.
+    pub(crate) fn tend(self: &Arc<Self>, tracker: &TaskTracker, runtime: CancellationToken) {
         let kept = Arc::downgrade(self);
         let (added, stop) = (Arc::clone(&self.added), self.stop.clone());
         // Every 10 seconds for a wait of 10 minutes.
         let every = self.keep.idle / 60;
-        tracker.spawn(stop.run_until_cancelled_owned(async move {
-            loop {
-                let Some(any) = kept.upgrade().map(|kept| kept.has_any()) else {
-                    return;
-                };
-                if any {
-                    sleep(every).await;
-                } else {
-                    added.notified().await;
+        tracker.spawn(async move {
+            let tending = async {
+                while let Some(any) = kept.upgrade().map(|kept| kept.has_any()) {
+                    if any {
+                        sleep(every).await;
+                    } else {
+                        added.notified().await;
+                    }
+                    if let Some(kept) = kept.upgrade() {
+                        kept.let_go();
+                    }
                 }
-                if let Some(kept) = kept.upgrade() {
-                    kept.let_go();
-                }
+            };
+            tokio::select! {
+                () = tending => {}
+                () = stop.cancelled() => {}
+                () = runtime.cancelled() => {}
             }
-        }));
+            if let Some(kept) = kept.upgrade() {
+                kept.shutdown();
+            }
+        });
     }
 
     fn has_any(&self) -> bool {

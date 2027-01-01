@@ -619,9 +619,11 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                 .unwrap();
             let (dir, contents) = cwd.split_once('\n').unwrap();
             assert!(contents.is_empty(), "the CLI started with files in {dir}");
+            // That of Claude Code goes with its process, which can wait for a third turn.
+            let may_wait = n == 2 && case.trace_prefix == "claude";
             assert!(
-                !Path::new(dir).exists(),
-                "the temporary directory survived the turn"
+                may_wait || !Path::new(dir).exists(),
+                "the temporary directory survived its process"
             );
             match case.trace_prefix {
                 "codex" => {

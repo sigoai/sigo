@@ -112,7 +112,8 @@ impl BotsServiceState {
         if let Err(error) = delete_left_directories(&core.state_dir) {
             tracing::warn!(%error, "The directories of earlier turns could not be deleted");
         }
-        core.kept_sessions.tend(&config.tracker);
+        let runtime = config.active_turns_token.clone();
+        core.kept_sessions.tend(&config.tracker, runtime);
         drop_time_limit_from_souls(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
