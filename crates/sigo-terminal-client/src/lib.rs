@@ -6,6 +6,7 @@ mod control;
 mod desktop_presence;
 mod file_drop;
 mod interactions;
+mod link_pointer;
 mod links;
 mod mouse;
 mod numeric;
@@ -36,7 +37,8 @@ pub use interactions::{
     TerminalInteractionController, TerminalInteractionPort, format_option_as_alt,
     parse_option_as_alt,
 };
-pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
+pub use link_pointer::{LinkHover, LinkPointer, opens_links};
+pub use links::{DetectedLink, LinkTarget, file_uri_to_path, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::{GridPoint, MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type};

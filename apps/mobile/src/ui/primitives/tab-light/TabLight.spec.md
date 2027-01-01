@@ -25,6 +25,7 @@ None. It is there while something waits, and it stands still.
 | Board   | Code | Notes                                                |
 | ------- | ---- | ---------------------------------------------------- |
 | `count` | -    | The width, which is the same everywhere on the phone |
+| `gap`   | -    | Always 9 on the phone; 7 is for the tabs of Desktop  |
 
 ## Tokens
 

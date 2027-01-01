@@ -25,9 +25,14 @@ export function TaskLabelDot({
 export const TASK_LABEL_CHIP_CLASS =
   "inline-flex min-w-0 max-w-36 shrink items-center gap-1.5 rounded-capsule border border-line-control bg-transparent px-2 text-label text-fg-muted";
 
+/** In a row a label is a dot and a word. Its hover surface reaches into the gaps beside it. */
+export const TASK_LABEL_PLAIN_CLASS =
+  "-mx-1 inline-flex h-5 min-w-0 max-w-35 shrink items-center gap-1.5 rounded-inner border-0 bg-transparent px-1 text-label text-fg-muted";
+
 export function TaskLabelChip({
   label,
   narrow = false,
+  plain = false,
   open,
   onClick,
   showTooltip = true,
@@ -35,6 +40,7 @@ export function TaskLabelChip({
 }: {
   readonly label: TaskLabelRow;
   readonly narrow?: boolean;
+  readonly plain?: boolean;
   readonly showTooltip?: boolean;
   readonly className?: string | undefined;
   readonly open?: boolean;
@@ -42,8 +48,7 @@ export function TaskLabelChip({
 }) {
   const archived = label.archivedAt !== null;
   const className = cn(
-    TASK_LABEL_CHIP_CLASS,
-    narrow ? "h-6.5" : "h-5",
+    plain ? TASK_LABEL_PLAIN_CLASS : cn(TASK_LABEL_CHIP_CLASS, narrow ? "h-6.5" : "h-5"),
     archived && "text-fg-subtle",
     placeClass,
   );

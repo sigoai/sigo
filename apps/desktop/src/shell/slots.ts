@@ -11,6 +11,8 @@ export type MainStageMode = "workbench" | "emptyWork" | "coreLost" | "recovery" 
 
 export interface DeskShellChromeContext {
   readonly fullScreen: Accessor<boolean>;
+  /** Middle of the window controls and of the buttons beside them (`resolveBarLine`). */
+  readonly barLine: Accessor<number>;
   readonly sidebarMode: Accessor<SidebarPresentation>;
   readonly rightRailMode: Accessor<RightRailPresentation>;
   readonly activeStageMode: Accessor<MainStageMode>;

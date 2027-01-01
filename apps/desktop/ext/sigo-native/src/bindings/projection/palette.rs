@@ -6,7 +6,7 @@ use crate::bindings::shortcuts::snapshot::QuickSwitchPhase;
 use crate::{InboxTargetVm, ShellError};
 use nsh_core::prelude::{JsObject, PropEnum};
 use sigo_shell_client::{
-    PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
+    PaletteCommandInput, PaletteHint, PaletteHintAction, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
     PaletteQueryResult, PaletteScope, PaletteTextSpan,
 };
 use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, PaneId, SpaceId, TabId, TerminalId};
@@ -209,7 +209,9 @@ impl TryFrom<&str> for PaletteKind {
 
 #[derive(Debug, PropEnum)]
 pub(crate) enum PaletteLeadKind {
-    Tile,
+    Space,
+    Program,
+    Bot,
     Icon,
     Page,
     #[prop(rename = "label-dot")]
@@ -219,7 +221,9 @@ impl TryFrom<&str> for PaletteLeadKind {
     type Error = ShellError;
     fn try_from(value: &str) -> Result<Self, ShellError> {
         match value {
-            "tile" => Ok(Self::Tile),
+            "space" => Ok(Self::Space),
+            "program" => Ok(Self::Program),
+            "bot" => Ok(Self::Bot),
             "icon" => Ok(Self::Icon),
             "page" => Ok(Self::Page),
             "label-dot" => Ok(Self::LabelDot),
@@ -280,7 +284,7 @@ impl From<PaletteTextSpan> for PaletteHighlight {
 pub(crate) struct PaletteLead {
     kind: PaletteLeadKind,
     value: String,
-    tone: u16,
+    tone: u32,
 }
 
 #[derive(Debug, JsObject)]
@@ -310,6 +314,32 @@ pub(crate) struct PaletteRow {
     space_name: Option<String>,
 }
 
+#[derive(Debug, PropEnum)]
+pub(crate) enum PaletteFootAction {
+    Choose,
+    Actions,
+}
+
+#[derive(Debug, JsObject)]
+pub(crate) struct PaletteFootHint {
+    label: String,
+    keys: Vec<String>,
+    action: Option<PaletteFootAction>,
+}
+
+impl From<PaletteHint> for PaletteFootHint {
+    fn from(hint: PaletteHint) -> Self {
+        Self {
+            label: hint.label,
+            keys: hint.keys,
+            action: hint.action.map(|action| match action {
+                PaletteHintAction::Choose => PaletteFootAction::Choose,
+                PaletteHintAction::Actions => PaletteFootAction::Actions,
+            }),
+        }
+    }
+}
+
 #[derive(Debug, JsObject)]
 pub(crate) struct PaletteGroup {
     id: String,
@@ -324,8 +354,7 @@ pub struct PaletteResult {
     chips: Vec<PaletteChip>,
     groups: Vec<PaletteGroup>,
     default_selected_id: OptionalJsId<PaletteItemId>,
-    hints_left: Vec<String>,
-    hints_right: Vec<String>,
+    hints: Vec<PaletteFootHint>,
 }
 
 impl TryFrom<PaletteQueryResult> for PaletteResult {
@@ -343,7 +372,7 @@ impl TryFrom<PaletteQueryResult> for PaletteResult {
                     lead: PaletteLead {
                         kind: row.lead.kind.as_str().try_into()?,
                         value: row.lead.value,
-                        tone: row.lead.tone.into(),
+                        tone: row.lead.tone,
                     },
                     title: row.title.into(),
                     full_title: row.full_title,
@@ -390,8 +419,7 @@ impl TryFrom<PaletteQueryResult> for PaletteResult {
                 .collect(),
             groups,
             default_selected_id: result.default_selected_id.into(),
-            hints_left: result.hints_left,
-            hints_right: result.hints_right,
+            hints: result.hints.into_iter().map(Into::into).collect(),
         })
     }
 }

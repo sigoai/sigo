@@ -1,7 +1,7 @@
 import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from "nsh";
 
 import { IconButton, Tooltip } from "../ui/index.ts";
-import { SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
+import { CARD_GAP, SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
 import { PageVeil } from "./PageVeil.tsx";
 import type { DeskShellChromeContext } from "./slots.ts";
 
@@ -78,7 +78,9 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
       >
         <View
           testID="desk-sidebar-strip"
-          class={`shrink-0 flex-row items-center justify-end pr-8 ${isOverlay() ? "h-[44px]" : "h-[60px]"}`}
+          class="shrink-0 flex-row items-center justify-end pr-8"
+          // Over the page the sidebar is a card, which starts a gap further down.
+          style={{ height: 2 * (props.context.barLine() - (isOverlay() ? CARD_GAP : 0)) }}
           desktop={{ windowDrag: true }}
         >
           <View desktop={{ windowDrag: false }}>

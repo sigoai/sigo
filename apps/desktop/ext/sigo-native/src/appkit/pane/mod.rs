@@ -225,6 +225,17 @@ pub(crate) async fn has_focused_terminal() -> bool {
     rx.await.unwrap_or(false)
 }
 
+/// The view of a mounted pane that takes the pointer.
+fn live_input_view(pane_id: &PaneId) -> Option<Retained<SigoPaneInputView>> {
+    let ime = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(pane_id).cloned())?;
+    // SAFETY: `superview` is read on the main thread and returns a retained view.
+    let container = unsafe { ime.superview() }?;
+    container
+        .subviews()
+        .iter()
+        .find_map(|child| child.downcast::<SigoPaneInputView>().ok())
+}
+
 struct PaneComponent {
     surface_view: Retained<SigoPaneSurfaceView>,
     input_view: Retained<SigoPaneInputView>,

@@ -6,7 +6,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::cells::{DecodedCell, PackedRow, RowSpan};
+use crate::cells::PackedRow;
 
 /// Classification of an interactive terminal link.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +15,7 @@ pub enum LinkTarget {
     ExternalUrl(String),
     /// Resolved local or remote file path (opened via File Peek, with optional line/col).
     FilePath {
-        /// Original raw token displayed in the terminal.
+        /// Original raw token displayed in the terminal, or the `file:` URI of an OSC 8 hyperlink.
         raw: String,
         /// Resolved path (joined against cell OSC 7 CWD or fallback CWD when relative).
         resolved_path: String,
@@ -97,7 +97,7 @@ const fn hex_val(b: u8) -> Option<u8> {
     }
 }
 
-/// Hit-tests column `col` of packed row `row`.
+/// Hit-tests column `col` of packed row `row`, which stands alone.
 #[must_use]
 pub fn detect_link(
     packed: &PackedRow<'_>,
@@ -105,94 +105,128 @@ pub fn detect_link(
     col: u16,
     fallback_cwd: Option<&str>,
 ) -> Option<DetectedLink> {
-    let cwd = packed
-        .output_cwd_at(col)
-        .and_then(|uri| file_uri_to_path(&uri).or(Some(uri)))
-        .or_else(|| fallback_cwd.map(str::to_owned));
-    detect_link_in_row(
-        row,
-        col,
-        &packed.decoded(),
-        &packed.hyperlinks(),
-        cwd.as_deref(),
-    )
+    detect_link_in_line(core::slice::from_ref(packed), 0, row, col, fallback_cwd)
 }
 
-/// Pure row-level hit-test reusable across live viewport rows and scrollback history chunks.
+/// Hit-tests column `col` of `line[part]`, where `line` holds the soft-wrapped rows of one line.
+///
+/// `row` is the viewport row of that part. The span covers only this row, while the target is the
+/// whole link.
 #[must_use]
-pub fn detect_link_in_row(
+pub fn detect_link_in_line(
+    line: &[PackedRow<'_>],
+    part: usize,
     row: u16,
     col: u16,
-    cells: &[DecodedCell],
-    osc8_spans: &[RowSpan],
-    cell_cwd: Option<&str>,
+    fallback_cwd: Option<&str>,
 ) -> Option<DetectedLink> {
+    let packed = line.get(part)?;
     // 1. Explicit OSC 8 hyperlink takes precedence.
-    if let Some(span) = osc8_spans
-        .iter()
-        .find(|s| col >= s.start_col && col <= s.end_col)
+    if let Some(span) = packed
+        .hyperlinks()
+        .into_iter()
+        .find(|span| (span.start_col..=span.end_col).contains(&col))
     {
-        if is_allowed_link_url(&span.value) {
-            return Some(DetectedLink {
-                row,
-                start_col: span.start_col,
-                end_col: span.end_col,
-                target: LinkTarget::ExternalUrl(span.value.trim().to_owned()),
-            });
-        }
-        // Reject disallowed schemes such as `javascript:` or `file:` for external open (NT-05).
-        return None;
+        return Some(DetectedLink {
+            row,
+            start_col: span.start_col,
+            end_col: span.end_col,
+            target: hyperlink_target(span.value)?,
+        });
     }
 
-    // Build column-mapped row text so byte offsets map accurately back to terminal columns.
-    let (line_text, char_cols) = row_text_with_cols(cells);
-    let target_char_idx = char_cols
-        .iter()
-        .position(|&(c0, c1)| col >= c0 && col <= c1)?;
-
+    let text = LineText::new(line);
+    let hit = text.position(part, col)?;
     // 2. Plain `http`, `https`, or `mailto` URLs.
-    if let Some(link) = detect_plain_url(row, &line_text, &char_cols, target_char_idx) {
-        return Some(link);
-    }
-
     // 3. File paths (absolute, `~/...`, relative with `/` or extension), resolved via cell CWD.
-    detect_file_path(row, &line_text, &char_cols, target_char_idx, cell_cwd)
+    let (start, end, target) = detect_plain_url(&text.chars, hit).or_else(|| {
+        let cwd = packed
+            .output_cwd_at(col)
+            .and_then(|uri| file_uri_to_path(&uri).or(Some(uri)))
+            .or_else(|| fallback_cwd.map(str::to_owned));
+        detect_file_path(&text.chars, hit, cwd.as_deref())
+    })?;
+    let (start_col, end_col) = text.columns(part, start, end)?;
+    Some(DetectedLink {
+        row,
+        start_col,
+        end_col,
+        target,
+    })
 }
 
-fn row_text_with_cols(cells: &[DecodedCell]) -> (String, Vec<(u16, u16)>) {
-    let mut text = String::new();
-    let mut cols = Vec::new();
-    for cell in cells {
-        if cell.width == 0 {
-            continue;
-        }
-        let end_col = if cell.width == 2 {
-            cell.col.saturating_add(1)
-        } else {
-            cell.col
-        };
-        if cell.text.is_empty() {
-            text.push(' ');
-            cols.push((cell.col, end_col));
-        } else {
-            for ch in cell.text.chars() {
-                text.push(ch);
-                cols.push((cell.col, end_col));
+/// What an OSC 8 hyperlink opens. A `file:` URI is a file of the terminal's computer and never
+/// leaves the app; every other scheme outside the allowlist, such as `javascript:`, is refused.
+fn hyperlink_target(uri: String) -> Option<LinkTarget> {
+    if is_allowed_link_url(&uri) {
+        return Some(LinkTarget::ExternalUrl(uri.trim().to_owned()));
+    }
+    Some(LinkTarget::FilePath {
+        resolved_path: file_uri_to_path(&uri)?,
+        raw: uri,
+        line: None,
+        column: None,
+    })
+}
+
+/// The characters of one line with the cell that shows each of them.
+struct LineText {
+    chars: Vec<char>,
+    /// Row of the line, first column and last column.
+    cells: Vec<(usize, u16, u16)>,
+}
+
+impl LineText {
+    fn new(line: &[PackedRow<'_>]) -> Self {
+        let mut chars = Vec::new();
+        let mut cells = Vec::new();
+        for (part, row) in line.iter().enumerate() {
+            for cell in row.decoded() {
+                if cell.width == 0 {
+                    continue;
+                }
+                let place = (
+                    part,
+                    cell.col,
+                    cell.col.saturating_add(u16::from(cell.width) - 1),
+                );
+                if cell.text.is_empty() {
+                    chars.push(' ');
+                    cells.push(place);
+                }
+                for ch in cell.text.chars() {
+                    chars.push(ch);
+                    cells.push(place);
+                }
             }
         }
+        Self { chars, cells }
     }
-    (text, cols)
+
+    fn position(&self, part: usize, col: u16) -> Option<usize> {
+        self.cells
+            .iter()
+            .position(|&(row, first, last)| row == part && (first..=last).contains(&col))
+    }
+
+    /// The columns that the characters `start..=end` cover in row `part`.
+    fn columns(&self, part: usize, start: usize, end: usize) -> Option<(u16, u16)> {
+        let mut cells = self
+            .cells
+            .get(start..=end)?
+            .iter()
+            .filter(|(row, ..)| *row == part);
+        let &(_, first, last) = cells.next()?;
+        Some((first, cells.next_back().map_or(last, |&(_, _, last)| last)))
+    }
 }
 
-fn detect_plain_url(
-    row: u16,
-    line: &str,
-    char_cols: &[(u16, u16)],
-    target_char_idx: usize,
-) -> Option<DetectedLink> {
-    let chars: Vec<char> = line.chars().collect();
-    // Scan whitespace-delimited tokens containing target_char_idx.
-    let (tok_start, tok_end) = token_bounds(&chars, target_char_idx)?;
+/// First and last character of a link, and what it opens.
+type FoundLink = (usize, usize, LinkTarget);
+
+fn detect_plain_url(chars: &[char], target_char_idx: usize) -> Option<FoundLink> {
+    // Scan delimited tokens containing target_char_idx.
+    let (tok_start, tok_end) = token_bounds(chars, target_char_idx)?;
     let raw_token: String = chars.get(tok_start..=tok_end)?.iter().collect();
 
     // Find the first link scheme inside the token (handles wrappers like `(https://...)`).
@@ -230,17 +264,11 @@ fn detect_plain_url(
         return None;
     }
     let candidate: String = chars.get(url_start..=url_end)?.iter().collect();
-    if !is_allowed_link_url(&candidate) {
-        return None;
-    }
-    let start_col = char_cols.get(url_start)?.0;
-    let end_col = char_cols.get(url_end)?.1;
-    Some(DetectedLink {
-        row,
-        start_col,
-        end_col,
-        target: LinkTarget::ExternalUrl(candidate),
-    })
+    is_allowed_link_url(&candidate).then_some((
+        url_start,
+        url_end,
+        LinkTarget::ExternalUrl(candidate),
+    ))
 }
 
 /// Byte offset of the first link scheme in `token`. `mailto:` must not continue a longer word.
@@ -257,14 +285,11 @@ fn first_link_scheme(token: &str) -> Option<usize> {
 }
 
 fn detect_file_path(
-    row: u16,
-    line: &str,
-    char_cols: &[(u16, u16)],
+    chars: &[char],
     target_char_idx: usize,
     cell_cwd: Option<&str>,
-) -> Option<DetectedLink> {
-    let chars: Vec<char> = line.chars().collect();
-    let (mut tok_start, mut tok_end) = token_bounds(&chars, target_char_idx)?;
+) -> Option<FoundLink> {
+    let (mut tok_start, mut tok_end) = token_bounds(chars, target_char_idx)?;
 
     // Strip surrounding quotes/brackets.
     while tok_start < tok_end && matches!(chars.get(tok_start), Some('\'' | '"' | '(' | '[' | '<'))
@@ -274,7 +299,7 @@ fn detect_file_path(
     while tok_end > tok_start
         && matches!(
             chars.get(tok_end),
-            Some('\'' | '"' | ')' | ']' | '>' | ',' | ';' | '.')
+            Some('\'' | '"' | ')' | ']' | '>' | ',' | ';' | ':' | '.')
         )
     {
         // Keep trailing dot only if token is `.` or `..` (never file).
@@ -293,19 +318,16 @@ fn detect_file_path(
         return None;
     }
     let resolved_path = resolve_file_path(path_part, cell_cwd);
-    let start_col = char_cols.get(tok_start)?.0;
-    let end_col = char_cols.get(tok_end)?.1;
-    Some(DetectedLink {
-        row,
-        start_col,
-        end_col,
-        target: LinkTarget::FilePath {
+    Some((
+        tok_start,
+        tok_end,
+        LinkTarget::FilePath {
             raw,
             resolved_path,
             line: line_num,
             column: col_num,
         },
-    })
+    ))
 }
 
 /// Splits `path:line` and `path:line:column` into the path and its numbers.
@@ -389,20 +411,37 @@ fn normalize_lexical(path: &str) -> String {
     }
 }
 
+/// Whether `ch` ends a link. Chinese and Japanese text puts no space around its punctuation, so a
+/// path or URL can touch it on both sides.
+const fn ends_link(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            '\u{3001}'..='\u{3002}'
+                | '\u{3008}'..='\u{3011}'
+                | '\u{201c}'..='\u{201d}'
+                | '\u{ff01}'
+                | '\u{ff08}'..='\u{ff09}'
+                | '\u{ff0c}'
+                | '\u{ff1a}'..='\u{ff1b}'
+                | '\u{ff1f}'
+        )
+}
+
 fn token_bounds(chars: &[char], idx: usize) -> Option<(usize, usize)> {
-    if chars.get(idx).is_none_or(|ch| ch.is_whitespace()) {
+    if chars.get(idx).is_none_or(|&ch| ends_link(ch)) {
         return None;
     }
     let mut start = idx;
     while start
         .checked_sub(1)
         .and_then(|prev| chars.get(prev))
-        .is_some_and(|ch| !ch.is_whitespace())
+        .is_some_and(|&ch| !ends_link(ch))
     {
         start -= 1;
     }
     let mut end = idx;
-    while chars.get(end + 1).is_some_and(|ch| !ch.is_whitespace()) {
+    while chars.get(end + 1).is_some_and(|&ch| !ends_link(ch)) {
         end += 1;
     }
     Some((start, end))

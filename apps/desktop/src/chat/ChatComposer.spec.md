@@ -9,6 +9,8 @@ The bottom of a chat: one card with what waits on top and the message field as i
 
 ## Structure
 
+- Over a conversation it floats: `ChatPane` measures it, and `ChatThread` keeps that much room at its end. In place of a conversation (`floats` is false) the page ends above it.
+- The card is glass over a conversation, and opaque while something on top of it asks for an answer. The ground behind the settings row is opaque ([decision 0261](../../../../docs/design/decisions/0261-small-floating-surfaces-are-glass.md)).
 - Above the card: `ChatApproval` when an operation asks for approval, and `ChatNextStep`.
 - On top of the card, one of: `ChatRequestCard`, `AnsweredCard`, `ChatPanel`, `ChatProblem`, or `ChatSide` with the tasks and what runs in the background. A hairline divides it from the field.
 - `ChatComposerAttachments`: the pictures of the message, each uploading as soon as it is attached (decision 0090).
@@ -52,7 +54,9 @@ None.
 
 ## Tokens
 
-- `surface-popover`: the card
+- `surface-popover`: the card where it is opaque
+- `surface-glass-tint-field`: the card as glass
+- `surface-pane`: behind the settings row and the next steps
 - `surface-popover`: the menus
 - `fg`: what is written
 - `fg-muted`: the settings, the ring of the limits, the words in place of the list, and the highlighted row beside its name

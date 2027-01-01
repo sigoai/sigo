@@ -6,8 +6,8 @@ import { LIGHT_HEIGHT, tabLightDots } from "./dot-shapes.ts";
 const LIGHT_MOVE_MS = 240;
 /** The light is so much shorter than the tab at each side. */
 const INSET = 7;
-/** Bottom of a tab, 26 high in the middle of the strip of 44 (`StripTab`). */
-const TAB_BOTTOM = 35;
+/** Bottom of a tab, 30 high in the middle of the strip of 44 (`StripTab`). */
+const TAB_BOTTOM = 37;
 /** The colors of the mark from left to right, 22% towards white in dark, 8% towards ink in light. */
 const COLORS = {
   dark: ["#7F85F3", "#A580F8", "#F070AF", "#53DDF2"],

@@ -12,6 +12,7 @@ use sigo_git::{GitReadScope, GitRunOutcome, run_scoped_readonly_git};
 use sigo_types::delivery::{
     self, Claims, DeliveredFile, FileChange, MAX_CHANGED_FILES, REPORT_FILES_FOLDER, Report, Source,
 };
+use tokio::io::AsyncWriteExt as _;
 use uuid::Uuid;
 
 use super::{ChangeKind, Changes};
@@ -59,41 +60,39 @@ impl StoredFiles {
         state_dir: &Path,
         handed: Vec<HandedFile>,
     ) -> Result<Self, AttemptsError> {
-        let folder = state_dir.join(REPORT_FILES_FOLDER);
-        let written = tokio::task::spawn_blocking(move || {
-            let mut stored = Self {
-                folder,
-                files: Vec::with_capacity(handed.len()),
-                kept: false,
-            };
-            if handed.is_empty() {
-                return Ok(stored);
-            }
-            sigo_store::ensure_private_dir(&stored.folder)?;
-            for HandedFile {
-                name,
+        let mut stored = Self {
+            folder: state_dir.join(REPORT_FILES_FOLDER),
+            files: Vec::with_capacity(handed.len()),
+            kept: false,
+        };
+        if handed.is_empty() {
+            return Ok(stored);
+        }
+        sigo_store::ensure_private_dir_async(&stored.folder).await?;
+        for HandedFile {
+            name,
+            content_type,
+            content,
+        } in handed
+        {
+            let id = Uuid::new_v4().to_string();
+            let path = stored.folder.join(&id);
+            stored.files.push(DeliveredFile {
+                id,
+                name: redact_report_tokens(&name)
+                    .chars()
+                    .take(MAX_FILE_NAME_CHARS)
+                    .collect(),
                 content_type,
-                content,
-            } in handed
-            {
-                let id = Uuid::new_v4().to_string();
-                let path = stored.folder.join(&id);
-                stored.files.push(DeliveredFile {
-                    id,
-                    name: redact_report_tokens(&name)
-                        .chars()
-                        .take(MAX_FILE_NAME_CHARS)
-                        .collect(),
-                    content_type,
-                    size: content.len() as u64,
-                });
-                let mut file = std::fs::File::create_new(path)?;
-                std::io::Write::write_all(&mut file, &content)?;
-                file.sync_all()?;
-            }
-            Ok::<_, AttemptsError>(stored)
-        });
-        written.await.map_err(std::io::Error::other)?
+                size: content.len() as u64,
+            });
+            let mut file = tokio::fs::File::create_new(path).await?;
+            file.write_all(&content).await?;
+            // Only this reports a write that failed.
+            file.flush().await?;
+            file.sync_all().await?;
+        }
+        Ok(stored)
     }
 
     /// From here only a refusal removes them. The caller can go away while the report is being stored,

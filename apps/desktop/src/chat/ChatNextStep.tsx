@@ -19,6 +19,9 @@ export interface ChatNextStepProps {
   readonly onNext: () => void;
 }
 
+/** The fill of these buttons is translucent, and the conversation scrolls behind them. */
+const GROUND = "rounded-(--radius-capsule) bg-surface-pane";
+
 /** What a finished turn or an answer leads to, right above the card at the bottom of a chat. */
 export function ChatNextStep(props: ChatNextStepProps) {
   return (
@@ -32,25 +35,29 @@ export function ChatNextStep(props: ChatNextStepProps) {
         {() =>
           props.step() === "finished" ? (
             FINISHED_WORDS.map((words, index) => (
-              <CapsuleButton
-                testID={`chat-next-${index + 1}`}
-                size="lg"
-                tone={index === 0 ? "primary" : "filled"}
-                label={words}
-                keys={props.keysWork() ? String(index + 1) : ""}
-                onPress={() => props.onSay(words)}
-              />
+              <View class={GROUND}>
+                <CapsuleButton
+                  testID={`chat-next-${index + 1}`}
+                  size="lg"
+                  tone={index === 0 ? "primary" : "filled"}
+                  label={words}
+                  keys={props.keysWork() ? String(index + 1) : ""}
+                  onPress={() => props.onSay(words)}
+                />
+              </View>
             ))
           ) : (
-            <CapsuleButton
-              testID="chat-next-waiting"
-              size="lg"
-              tone="filled"
-              needsYou
-              label={`Next: ${props.nextName()}`}
-              keys="⇧⌘J"
-              onPress={props.onNext}
-            />
+            <View class={GROUND}>
+              <CapsuleButton
+                testID="chat-next-waiting"
+                size="lg"
+                tone="filled"
+                needsYou
+                label={`Next: ${props.nextName()}`}
+                keys="⇧⌘J"
+                onPress={props.onNext}
+              />
+            </View>
           )
         }
       </View>

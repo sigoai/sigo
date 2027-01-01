@@ -269,8 +269,9 @@ impl WorkspaceReplicaManager {
             None => ReplicaError::failed(format!("Workspace replica store error: {err}")),
         })?;
         if let Ok(reports) = store.reports().await {
-            let files = ReportFiles::new(&self.inner.state_dir);
-            tokio::task::spawn_blocking(move || files.sweep(&reports));
+            ReportFiles::new(&self.inner.state_dir)
+                .sweep(&reports)
+                .await;
         }
         *guard = Some(store.clone());
         Ok(store)

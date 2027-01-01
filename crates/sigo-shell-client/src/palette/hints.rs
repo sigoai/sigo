@@ -1,6 +1,6 @@
 use super::{
-    InboxTarget, PaletteIndexSlice, PaletteQueryRequest, PaletteResultRow, PaletteScope,
-    PaletteScopeChip, SEARCH_ALL,
+    InboxTarget, PaletteHint, PaletteHintAction, PaletteIndexSlice, PaletteQueryRequest,
+    PaletteResultRow, PaletteScope, PaletteScopeChip, SEARCH_ALL,
 };
 
 pub(super) fn build_chips(
@@ -39,105 +39,86 @@ pub(super) fn build_chips(
         .collect()
 }
 
+fn hint(label: impl Into<String>, keys: &[&str], action: Option<PaletteHintAction>) -> PaletteHint {
+    PaletteHint {
+        label: label.into(),
+        keys: keys.iter().map(|key| String::from(*key)).collect(),
+        action,
+    }
+}
+
+fn choose(label: impl Into<String>) -> PaletteHint {
+    hint(label, &["↵"], Some(PaletteHintAction::Choose))
+}
+
+/// What Return does with the row, in words that name what opens.
+fn choose_row(row: &PaletteResultRow) -> PaletteHint {
+    choose(match row.item_kind.as_str() {
+        "space" => "Open Space",
+        "tab" => "Open tab",
+        "terminal" => "Open terminal",
+        "computer" => "Show computer",
+        "bot" => "Open Bot",
+        "bot-conversation" => "Open conversation",
+        "workspace" => "Open Workspace",
+        "task" => "Open Task",
+        "project" => "Open Project",
+        "document" => "Open Document",
+        "explainer" => "Open at match",
+        "label" => "Show Tasks",
+        "command" => "Run command",
+        "settings-page" => "Open settings",
+        SEARCH_ALL => "Search",
+        "inbox" if row.inbox_target.as_ref().is_some_and(has_terminal) => "Open terminal",
+        _ => "Open",
+    })
+}
+
+fn has_terminal(target: &InboxTarget) -> bool {
+    !matches!(
+        target,
+        InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_)
+    )
+}
+
+/// The one thing Return does, and what else there is. Moving and leaving need no words.
 pub(super) fn compute_hints(
     request: &PaletteQueryRequest,
     top_scope: Option<&PaletteScope>,
     active_row: Option<&PaletteResultRow>,
-    has_results: bool,
-) -> (Vec<String>, Vec<String>) {
+) -> Vec<PaletteHint> {
     if request.actions_open {
-        return (
-            vec![String::from("↑↓ Select"), String::from("↵ Choose")],
-            vec![String::from("esc Back")],
-        );
+        return vec![choose("Choose")];
     }
-
     if request.quick_switch_phase == "switching" {
-        return (
-            vec![String::from("⌘P Next"), String::from("Release ⌘ Open")],
-            vec![String::from("esc Cancel")],
-        );
+        return vec![
+            hint("Next", &["⌘", "P"], None),
+            hint("Let go to open", &["⌘"], None),
+        ];
     }
-
-    let trimmed = request.query.trim();
-    if !has_results {
-        let right = if !trimmed.is_empty() {
-            vec![String::from("esc Clear")]
-        } else if top_scope.is_some() {
-            vec![String::from("⌫ All results")]
-        } else {
-            vec![String::from("esc Close")]
-        };
-        return (Vec::new(), right);
-    }
-
-    match top_scope {
-        Some(PaletteScope::Spaces) => (
-            vec![String::from("↑↓ Select"), String::from("↵ Open")],
-            vec![if trimmed.is_empty() {
-                String::from("⌫ All results")
-            } else {
-                String::from("esc Clear")
-            }],
-        ),
-        Some(PaletteScope::Commands) => (
-            vec![String::from("↑↓ Select"), String::from("↵ Run")],
-            vec![if trimmed.is_empty() {
-                String::from("⌫ All results")
-            } else {
-                String::from("esc Clear")
-            }],
-        ),
-        Some(PaletteScope::InsideSpace { .. }) => (
-            if active_row.is_some_and(|row| row.item_kind == "terminal") {
-                vec![
-                    String::from("↑↓ Select"),
-                    String::from("↵ Open"),
-                    String::from("⌘↵ Open in right pane"),
-                ]
-            } else {
-                vec![String::from("↑↓ Select"), String::from("↵ Open")]
-            },
-            vec![if trimmed.is_empty() {
-                String::from("esc Back")
-            } else {
-                String::from("esc Clear")
-            }],
-        ),
+    let Some(row) = active_row.filter(|row| !row.disabled) else {
+        return Vec::new();
+    };
+    let mut hints = vec![choose_row(row)];
+    let opens_right = match top_scope {
+        Some(PaletteScope::InsideSpace { .. }) => row.item_kind == "terminal",
+        Some(_) => false,
         None => {
-            let mut left = vec![String::from("↑↓ Select")];
-            if let Some(row) = active_row {
-                match row.item_kind.as_str() {
-                    "label" => left.push(String::from("↵ Open filtered All tasks")),
-                    "explainer" => left.push(String::from("↵ Open at match")),
-                    "command" => {
-                        left.push(String::from("↵ Run"));
-                        left.push(String::from("⌘K Actions"));
-                    }
-                    "terminal" | "inbox" => {
-                        left.push(String::from("↵ Open"));
-                        let has_terminal = !matches!(
-                            row.inbox_target,
-                            Some(InboxTarget::BotConversation(_) | InboxTarget::LocalTask(_))
-                        );
-                        if !trimmed.is_empty() && has_terminal {
-                            left.push(String::from("⌘↵ Open in right pane"));
-                        }
-                        left.push(String::from("⌘K Actions"));
-                    }
-                    SEARCH_ALL => left.push(String::from("↵ Search")),
-                    _ => {
-                        left.push(String::from("↵ Open"));
-                        left.push(String::from("⌘K Actions"));
-                    }
-                }
-            }
-            let right = vec![if trimmed.is_empty() {
-                String::from("esc Close")
-            } else {
-                String::from("esc Clear")
-            }];
-            (left, right)
+            !request.query.trim().is_empty()
+                && (row.item_kind == "terminal"
+                    || row.inbox_target.as_ref().is_some_and(has_terminal))
         }
+    };
+    if opens_right {
+        hints.push(hint("On the right", &["⌘", "↵"], None));
     }
+    if top_scope.is_none() && !matches!(row.item_kind.as_str(), "label" | "explainer" | SEARCH_ALL)
+    {
+        hints.push(hint(
+            "Actions",
+            &["⌘", "K"],
+            Some(PaletteHintAction::Actions),
+        ));
+    }
+    hints
 }

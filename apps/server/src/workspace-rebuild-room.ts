@@ -7,7 +7,12 @@ import {
   parseCollabRoomId,
   type DocumentCommentPosition,
 } from "@sigo/collab/schema";
-import { recoverDocument, type CollabRoomStorage, yDocToMarkdown } from "@sigo/collab/server";
+import {
+  COLLAB_ROOM_DO_MIGRATIONS,
+  recoverDocument,
+  type CollabRoomStorage,
+  yDocToMarkdown,
+} from "@sigo/collab/server";
 
 import type { CollabRoomBindings } from "./collab-room.ts";
 import { hasWriter } from "./workspace-admission.ts";
@@ -27,7 +32,7 @@ export async function rebuildRoom(
   const parsed = parseCollabRoomId(room.roomId);
   if (!parsed) throw new Error("Invalid recovery room");
   engine.ensureMigrated();
-  await importTables(storage, room.tables, read, room.roomId);
+  await importTables(storage, [COLLAB_ROOM_DO_MIGRATIONS], room.tables, read, room.roomId);
   const sql = storage.sql;
   const tail = sql.exec("SELECT COUNT(*) n, MIN(seq) first FROM collab_update_log").one();
   const snap = sql.exec("SELECT compacted_seq FROM collab_snapshot WHERE id=1").toArray()[0];

@@ -71,6 +71,8 @@ pub(super) fn project_sidebar_bots(
                     status: bot.status.clone(),
                     unread: bot.unread || bot.needs_you_count > 0,
                     route: route.clone(),
+                    avatar_seed: bot.avatar.seed,
+                    avatar_tone: bot.avatar.tone,
                     last_message_preview: bot.last_message_preview.clone(),
                 });
 

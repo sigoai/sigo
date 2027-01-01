@@ -1,5 +1,4 @@
-//! Native AppKit pointer, wheel/trackpad scroll, selection drag, hyperlink hover/`Cmd+click`,
-//! and mouse reporting dispatcher for `SigoPaneInputView` (SIGO-1068, NT-01, NT-02, NT-05, NT-06,
+//! Native AppKit pointer, wheel/trackpad scroll, selection drag, and mouse reporting dispatcher for `SigoPaneInputView` (SIGO-1068, NT-01, NT-02, NT-05, NT-06,
 //! DP-081, DP-083, DP-084).
 //!
 //! All pointer and scroll events execute directly in Rust on AppKit and never cross QuickJS.
@@ -12,9 +11,8 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::NSPoint;
 use sigo_terminal_client::{
-    CellPoints, GridPoint, KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput,
-    MouseRouteOutcome, SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion,
-    WheelPhase, WheelPointer,
+    CellPoints, GridPoint, KeyMods, MouseAction, MouseButton, MouseInput, MouseRouteOutcome,
+    SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
 
 use crate::appkit::pane::render_thread::GridPadding;
@@ -33,6 +31,25 @@ impl CellMetricsCss {
         CellPoints {
             width: self.width,
             height: self.height,
+        }
+    }
+
+    fn mouse_input(
+        self,
+        action: MouseAction,
+        button: Option<MouseButton>,
+        mods: KeyMods,
+        at: GridPoint,
+    ) -> MouseInput {
+        MouseInput {
+            action,
+            button,
+            mods,
+            x: at.x,
+            y: at.y,
+            cell_width: self.width,
+            cell_height: self.height,
+            track_last_cell: action != MouseAction::Release,
         }
     }
 }
@@ -67,7 +84,11 @@ pub(crate) fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
 
 /// An AppKit event location in points from the grid's top left corner.
 fn event_offset(view: &NSView, event: &NSEvent, cell: CellMetricsCss) -> (f32, f32) {
-    let local: NSPoint = view.convertPoint_fromView(event.locationInWindow(), None);
+    window_offset(view, event.locationInWindow(), cell)
+}
+
+fn window_offset(view: &NSView, at: NSPoint, cell: CellMetricsCss) -> (f32, f32) {
+    let local: NSPoint = view.convertPoint_fromView(at, None);
     (
         (narrow_f32(local.x) - f32::from(cell.padding.x)).max(0.0),
         (narrow_f32(local.y) - f32::from(cell.padding.top)).max(0.0),
@@ -81,7 +102,17 @@ fn event_point(
     event: &NSEvent,
     cell: CellMetricsCss,
 ) -> GridPoint {
-    let (x, y) = event_offset(view, event, cell);
+    window_point(view, pane, event.locationInWindow(), cell)
+}
+
+/// What the pane draws at `at` in the window.
+pub(super) fn window_point(
+    view: &NSView,
+    pane: &TerminalPane,
+    at: NSPoint,
+    cell: CellMetricsCss,
+) -> GridPoint {
+    let (x, y) = window_offset(view, at, cell);
     pane.grid_point(x, y, cell.points())
 }
 
@@ -140,8 +171,6 @@ fn wheel_phase(phase: NSEventPhase, momentum: NSEventPhase) -> WheelPhase {
 /// What a press leaves for the pane's view to do.
 pub(crate) enum PressOutcome {
     Done,
-    /// `Cmd+click` on a link: open it in the browser or File Peek.
-    OpenLink(LinkTarget),
     /// A secondary click that the terminal program does not take: the shell opens the pane menu.
     ShowMenu,
 }
@@ -155,19 +184,10 @@ pub(crate) fn handle_mouse_down(
     cell: CellMetricsCss,
 ) -> PressOutcome {
     let mods = mods_from_flags(event.modifierFlags());
-    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
+    let point = event_point(view, pane, event, cell);
 
     // 1. Mouse reporting takes precedence unless Shift is held (`NT-06`).
-    let mouse_in = MouseInput {
-        action: MouseAction::Press,
-        button: Some(button),
-        mods,
-        x,
-        y,
-        cell_width: cell.width,
-        cell_height: cell.height,
-        track_last_cell: true,
-    };
+    let mouse_in = cell.mouse_input(MouseAction::Press, Some(button), mods, point);
     match pane.handle_mouse_event(&mouse_in) {
         MouseRouteOutcome::ReportToPty(_) | MouseRouteOutcome::ConsumedSilent => {
             return PressOutcome::Done;
@@ -181,19 +201,12 @@ pub(crate) fn handle_mouse_down(
         _ => return PressOutcome::Done,
     }
 
-    // 2. macOS `Cmd+click` opens hyperlinks or output file paths without starting selection (`NT-05`, `DP-083..084`).
-    if mods.contains(KeyMods::SUPER)
-        && let Some(link) = pane.link_at(col, row)
-    {
-        return PressOutcome::OpenLink(link.target);
-    }
-
-    // 3. macOS `Ctrl+click` opens context menu rather than starting selection.
+    // 2. macOS `Ctrl+click` opens context menu rather than starting selection.
     if mods.contains(KeyMods::CTRL) {
         return PressOutcome::ShowMenu;
     }
 
-    // 4. Click-count selection granularity: 1=Char (or Option+drag=Rectangle), 2=Word, 3+=Line (`NT-02`).
+    // 3. Click-count selection granularity: 1=Char (or Option+drag=Rectangle), 2=Word, 3+=Line (`NT-02`).
     let clicks = event.clickCount();
     let mode = if clicks >= 3 {
         SelectionMode::Line
@@ -204,7 +217,7 @@ pub(crate) fn handle_mouse_down(
     } else {
         SelectionMode::Char
     };
-    pane.begin_selection(col, row, mode);
+    pane.begin_selection(point.col, point.row, mode);
     PressOutcome::Done
 }
 
@@ -233,18 +246,9 @@ pub(crate) fn handle_mouse_dragged(
     cell: CellMetricsCss,
 ) {
     let mods = mods_from_flags(event.modifierFlags());
-    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
+    let point = event_point(view, pane, event, cell);
 
-    let mouse_in = MouseInput {
-        action: MouseAction::Motion,
-        button: Some(button),
-        mods,
-        x,
-        y,
-        cell_width: cell.width,
-        cell_height: cell.height,
-        track_last_cell: true,
-    };
+    let mouse_in = cell.mouse_input(MouseAction::Motion, Some(button), mods, point);
     if !matches!(
         pane.handle_mouse_event(&mouse_in),
         MouseRouteOutcome::HandleLocally
@@ -252,7 +256,7 @@ pub(crate) fn handle_mouse_dragged(
         return;
     }
     if button == MouseButton::Left {
-        pane.update_selection(col, row);
+        pane.update_selection(point.col, point.row);
     }
 }
 
@@ -267,18 +271,9 @@ pub(crate) fn handle_mouse_up(
     cell: CellMetricsCss,
 ) -> bool {
     let mods = mods_from_flags(event.modifierFlags());
-    let GridPoint { x, y, .. } = event_point(view, pane, event, cell);
+    let point = event_point(view, pane, event, cell);
 
-    let mouse_in = MouseInput {
-        action: MouseAction::Release,
-        button: Some(button),
-        mods,
-        x,
-        y,
-        cell_width: cell.width,
-        cell_height: cell.height,
-        track_last_cell: false,
-    };
+    let mouse_in = cell.mouse_input(MouseAction::Release, Some(button), mods, point);
     let outcome = pane.handle_mouse_event(&mouse_in);
     if button != MouseButton::Left {
         return false;
@@ -286,42 +281,21 @@ pub(crate) fn handle_mouse_up(
     pane.finish_selection() && matches!(outcome, MouseRouteOutcome::HandleLocally)
 }
 
-/// Handles `mouseMoved:` for any-event mouse tracking (`DEC 1003`) and hyperlink hover underline (`NT-05`).
+/// Handles `mouseMoved:` for any-event mouse tracking (`DEC 1003`).
 pub(crate) fn handle_mouse_moved(
     view: &NSView,
     pane: &TerminalPane,
     event: &NSEvent,
     cell: CellMetricsCss,
 ) {
-    // The layout can still be settling after the primary mouse button is up.
-    if crate::appkit::divider::is_drag_active() && NSEvent::pressedMouseButtons() & 1 != 0 {
-        return;
-    }
     let mods = mods_from_flags(event.modifierFlags());
-    let GridPoint { x, y, col, row } = event_point(view, pane, event, cell);
+    let point = event_point(view, pane, event, cell);
 
-    let mouse_in = MouseInput {
-        action: MouseAction::Motion,
-        button: None,
-        mods,
-        x,
-        y,
-        cell_width: cell.width,
-        cell_height: cell.height,
-        track_last_cell: true,
-    };
-    if !matches!(
-        pane.handle_mouse_event(&mouse_in),
-        MouseRouteOutcome::HandleLocally
-    ) {
-        return;
-    }
-
-    let hovered = pane.hover_at(col, row);
-    set_pointing_hand_cursor(hovered.is_some());
+    let mouse_in = cell.mouse_input(MouseAction::Motion, None, mods, point);
+    let _ = pane.handle_mouse_event(&mouse_in);
 }
 
-fn set_pointing_hand_cursor(pointing: bool) {
+pub(super) fn set_pointing_hand_cursor(pointing: bool) {
     let cursor_class = class!(NSCursor);
     let cursor: Option<Retained<AnyObject>> = if pointing {
         // SAFETY: `+[NSCursor pointingHandCursor]` returns the shared cursor.

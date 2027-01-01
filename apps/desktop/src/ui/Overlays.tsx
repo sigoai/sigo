@@ -26,6 +26,8 @@ import {
   type SheetDetent,
 } from "nsh/base";
 
+import { glassClass, glassStyle } from "./Glass.ts";
+
 export type PopoverSize = "sm" | "md" | "lg";
 
 export interface PopoverProps {
@@ -76,12 +78,12 @@ export function Popover(props: PopoverProps) {
   ]);
   const popupClasses = () => {
     const size = POPOVER_SIZES[props.size ?? "md"];
-    const base = `bg-surface-popover border border-line rounded-(--radius-card) corner-squircle antialiased ${size}`;
+    const base = `${glassClass("bg-surface-popover border border-line")} rounded-(--radius-card) corner-squircle antialiased ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 
   return (
-    <NshPopover popupClass={popupClasses()} {...passed}>
+    <NshPopover popupClass={popupClasses()} popupStyle={glassStyle()} {...passed}>
       {props.children}
     </NshPopover>
   );
@@ -302,13 +304,12 @@ export function HoverCard(props: HoverCardProps) {
     "onOpenChange",
   ]);
   const popupClasses = () => {
-    const base =
-      "bg-surface-popover border border-line rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3 antialiased";
+    const base = `${glassClass("bg-surface-popover border border-line")} rounded-(--radius-card) corner-squircle px-3 pt-2.5 pb-3 antialiased`;
     return props.class ? `${base} ${props.class}` : base;
   };
 
   return (
-    <NshHoverCard popupClass={popupClasses()} {...passed}>
+    <NshHoverCard popupClass={popupClasses()} popupStyle={glassStyle()} {...passed}>
       {props.children}
     </NshHoverCard>
   );
