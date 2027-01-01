@@ -1,5 +1,5 @@
-import { execFileSync } from "node:child_process";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
@@ -34,7 +34,7 @@ test("owner replies continue the Routine context and leave its report unchanged"
       text: "Wrong Bot",
       operationId: crypto.randomUUID(),
     });
-    expect(await wrongBot.json()).toMatchObject({ error: "invalid_request" });
+    expect(await wrongBot.json()).toMatchObject({ error: "bot_conversation_not_found" });
     const send = async (text: string) =>
       (
         await owner("/api/bots/message", {
@@ -97,17 +97,15 @@ test("the original hit and the owner's reply outlive a hundred later starts", as
     await expect.poll(transcript).toContain("Noted.");
 
     // Seed the intervening quiet days and let a real admission apply retention.
-    execFileSync("sqlite3", [
-      join(stateDirectory, "bots.sqlite"),
-      `
+    using database = new DatabaseSync(join(stateDirectory, "bots.sqlite"));
+    database.exec(`
       WITH RECURSIVE days(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM days WHERE n<100)
       INSERT INTO routine_hits (id,operation_id,routine_id,bot_id,turn_id,conversation_id,name,instructions,
         trigger_kind,trigger_summary,trigger_input,manual,scheduled_for,created_at,tainted,status,finished_at)
       SELECT 'hit_day_'||n,'op_day_'||n,routine_id,bot_id,'turn_day_'||n,'conv_day_'||n,name,instructions,
         trigger_kind,trigger_summary,trigger_input,0,scheduled_for+n,created_at+n,0,'quiet',finished_at+n
       FROM routine_hits CROSS JOIN days;
-    `,
-    ]);
+    `);
     await start();
     const retained = (await fetchRoutineDetail(owner, routine.id)).hits;
     expect(retained).toHaveLength(101);

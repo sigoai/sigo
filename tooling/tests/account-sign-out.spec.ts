@@ -114,7 +114,9 @@ for (const phase of ["notify", "session", "keys", "close"] as const) {
     const other = phase === "notify" ? await context.newPage() : undefined;
     if (other) {
       await other.goto(linked!.site.entry);
-      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toBeVisible();
+      await expect(
+        sidebarOf(other).getByRole("button", { name: "Agents", exact: true }),
+      ).toBeVisible();
     }
 
     await page.getByRole("link", { name: "private-space" }).click();
@@ -158,7 +160,7 @@ for (const phase of ["notify", "session", "keys", "close"] as const) {
     ).toHaveCount(1);
     if (other) {
       await expect(sidebarOf(other)).toHaveCount(0);
-      await expect(other.getByRole("button", { name: "Inbox", exact: true })).toHaveCount(0);
+      await expect(other.getByRole("button", { name: "Agents", exact: true })).toHaveCount(0);
       await expect(other.getByText("Signing out...")).toBeVisible();
     }
     if (phase === "close") {

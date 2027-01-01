@@ -538,7 +538,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await openSettings(page);
       await page.locator('[data-slot="settings-account-card"]').click();
       await expect(page.getByRole("link", { name: "Plan Pro" })).toBeVisible();
-      await page.getByRole("button", { name: "Close settings" }).click();
+      await page.getByRole("button", { name: "Close Settings" }).click();
 
       // 2. Verify zero-wake presence rows for BOTH Hibernated Cloud Bot ("Iris") and Offline Local Bot ("Nova")!
       await expect(
@@ -662,7 +662,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "data-plan-state",
         "free",
       );
-      await page.getByRole("button", { name: "Close settings" }).click();
+      await page.getByRole("button", { name: "Close Settings" }).click();
 
       // Restore Pro plan to continue the daily quota progression checks.
       const restoreProRes = await service.fetch("/v1/cloud/plan", {
@@ -713,7 +713,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       }
 
       // Close settings, confirm sidebar stays free of plan badge, open Iris (Hibernated Cloud Bot -> ZERO WAKE!), verify 80% notice in Bot Home + Load earlier messages!
-      await page.getByRole("button", { name: "Close settings" }).click();
+      await page.getByRole("button", { name: "Close Settings" }).click();
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
@@ -773,7 +773,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       }
 
       // Close settings -> open Iris -> verify that the used-up day stands above the message field and nothing can be sent, while history remains viewable!
-      await page.getByRole("button", { name: "Close settings" }).click();
+      await page.getByRole("button", { name: "Close Settings" }).click();
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${cloudBotId}"]`).click();
       await expect(
         page.getByText("Fixed pointerup handling on checkout and opened PR #42."),
@@ -832,7 +832,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 h");
       await page.getByRole("button", { name: "Back to Account" }).click();
       await expect(page.getByRole("link", { name: "Plan Max" })).toBeVisible();
-      await page.getByRole("button", { name: "Close settings" }).click();
+      await page.getByRole("button", { name: "Close Settings" }).click();
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
     } finally {
       await context.close();
