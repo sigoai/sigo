@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { test } from "vitest";
 
-import { leftoversOf, processTable } from "./processes.mjs";
+import { leftoversOf, processTable } from "./worktree-processes.ts";
 
 const dir = "/repo/.worktrees/feat-sigo-70";
 

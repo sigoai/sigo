@@ -1,18 +1,18 @@
 ---
 name: architecture-to-tickets
-description: Maintainer-only skill. Verify, prioritize, and file batches of architecture, code-review, or bug-diagnosis findings into staged Multica SIGO parent and child tickets. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Verify, prioritize, and file batches of architecture, code-review, or bug-diagnosis findings as SIGO Tasks with ordered Sub-tasks.
 disable-model-invocation: true
 ---
 
-> **Maintainer-only**: This skill writes to Sigo's internal Multica tracker (`SIGO-<n>`). External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)) and should ignore this workflow.
+> **Maintainer-only**: needs the `SIGO` Workspace. External contributors use GitHub Issues and pull requests ([CONTRIBUTING.md](../../../CONTRIBUTING.md)).
 
-You are the **orchestrator**: verify candidate findings against the codebase, prioritize them, file Multica tickets, self-check them, and hand over execution groups. Do not implement code or push branches.
+You are the **orchestrator**: verify candidate findings against the codebase, prioritize them, file Tasks, self-check them, and hand over execution groups. Do not implement code or push branches.
 
 ## Input & Routing
 
 This skill processes **batches of un-grilled candidates** from three sources:
 
-- Architecture review reports where the maintainer wants to file tickets directly without grilling each item individually
+- Architecture review reports where the maintainer wants to file Tasks directly without grilling each item individually
 - `code-review` findings
 - `diagnosing-bugs` conclusions
 
@@ -21,7 +21,7 @@ Copy any source report under `.scratch/architecture-to-tickets/<timestamp>/`. Id
 Authoritative sources:
 
 - Code at current `HEAD`; domain constraints in [GLOSSARY.md](../../../GLOSSARY.md), [docs/domain-model.md](../../../docs/domain-model.md), and [docs/adr/](../../../docs/adr/).
-- Ticket formatting in [issue-tracker.md](../../../docs/agents/issue-tracker.md); project, status keys, label UUIDs, and CLI rules in [multica.md](../../../docs/agents/multica.md).
+- Statuses, the Acceptance checklist and the commands in [issue-tracker.md](../../../docs/agents/issue-tracker.md).
 
 ## 1. Verify Against Code
 
@@ -33,7 +33,7 @@ git log --oneline -S'<symbol>' -- <path>
 git ls-files <path>
 ```
 
-- Correct wrong file paths, line numbers, and counts before writing tickets.
+- Correct wrong file paths, line numbers, and counts before writing Tasks.
 - For any claimed bug, verify a reachable path (who writes, who triggers, how a user hits it); downgrade unverified claims to "potential".
 - Run existing tests or minimal repro commands where cheap; run `pnpm check` if baseline proof is needed.
 
@@ -43,47 +43,38 @@ Done when every candidate has `claim / evidence pointer / verdict`.
 
 Group verified candidates into three tiers: **Fix First**, **Worth Investing**, and **Defer / Skip**, with a one-line rationale and evidence pointer each.
 
-Present the table to the maintainer and wait for explicit confirmation before filing tickets.
+Present the table to the maintainer and wait for explicit confirmation before filing Tasks.
 
-## 3. File Tickets
+## 3. File Tasks
 
-Write ticket bodies under `.scratch/architecture-to-tickets/<timestamp>/` using self-contained English Markdown linking only to committed repository paths. Include six sections per ticket:
+Write the descriptions under `.scratch/architecture-to-tickets/<timestamp>/` as self-contained English Markdown that links only to committed repository paths. Each has five sections:
 
 - **Background**: problem, evidence (`file:line` or commit), and affected files.
-- **Direction**: chosen approach plus rationale (`option → choice → rationale` when trade-offs exist).
+- **Direction**: chosen approach plus rationale (`option -> choice -> rationale` when trade-offs exist).
 - **Interfaces & Touchpoints**: exact files, exports, seams, and callers (declaring cross-context boundaries per [domain-model.md](../../../docs/domain-model.md)).
-- **Acceptance Criteria**: mechanically verifiable `- [ ]` items with commands and expected results.
-- **Blocked by**: `None` or `Blocked by: SIGO-<n>`.
+- **Acceptance Criteria**: `- [ ]` items that a command proves, with the expected result.
 - **Out of Scope**: adjacent findings explicitly excluded.
 
-File one parent ticket (`feat` label) per approved candidate in Fix First / Worth Investing. Split multi-slice work into staged child tickets (`--parent`, `--stage`, starting with `## Parent Ticket SIGO-<n>`). Follow [issue-tracker.md](../../../docs/agents/issue-tracker.md) for CLI syntax and leave tickets unassigned.
+File one Task with the label `feat` per approved candidate in Fix First or Worth Investing. Work of several slices becomes a parent with Sub-tasks in one `sigo task create --from` file, where `blockedBy` holds the order. Leave all of them unassigned. Create them with `"status": "Backlog"` in the file, or `--status Backlog`, because a new Task is in `Todo` otherwise and an agent can take it.
 
 ## 4. Self-Check & Release
 
-Verify each ticket:
+Read each one back with `sigo task view`, and check `git ls-files <referenced-paths>`. Move it to `Todo` only when all four hold:
 
-```sh
-node tooling/ticket/cli.mjs show <ID>
-git ls-files <referenced-paths>
-git status --short
-```
-
-Apply `ready-for-agent` only when all four hold:
-
-- At least one verifiable `- [ ]` acceptance criterion.
+- At least one Acceptance criterion that can be verified.
 - Every referenced file is committed on the current branch.
-- Design choices and rationales are settled in the ticket body.
-- Dependencies are satisfied or listed under `## Blocked by`.
+- Design choices and their reasons are settled in the description.
+- Every dependency is a relation.
 
-Leave tickets failing any condition for `triage-batch` and note what is missing.
+Move a parent once all its Sub-tasks are there. A Task that fails one of them stays in `Backlog`, with a comment that says what is missing for `triage-batch`.
 
 ## 5. Deliver
 
 Hand back:
 
-- **Execution grouping table**: parallel lines grouped by stage and non-overlapping file scope, noting `ticket-pipeline SIGO-<n>` entrypoints.
-- **Decisions recorded**: especially any choice conflicting with an existing ADR or warranting a new ADR.
-- **Deferred items check**: confirm whether any skipped item deserves a separate backlog issue.
-- **Unverified scope**: any external write actions not executed.
+- **Order**: `sigo task next SIGO-<n>` of each parent, with the Sub-tasks that can run at once because their files are disjoint, and `ticket-pipeline SIGO-<n>` as the way to start.
+- **Decisions recorded**: especially any choice that conflicts with an ADR or needs a new one.
+- **Deferred items**: whether a skipped one deserves a Task in `Backlog`.
+- **Unverified scope**: any external write that was not made.
 
-While developing or debugging this skill, obey the read-only guardrail in [multica.md](../../../docs/agents/multica.md).
+Try changes to this skill on an isolated Workspace, never on `SIGO`.

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #
-# worktree-manager.sh — Isolated git worktree lifecycle management for Sigo (create / list / remove / prune)
+# worktree-manager.sh — Isolated git worktree lifecycle management for Sigo (create / list / processes / remove / prune)
 #
 # Usage:
 #   bash .agents/skills/worktree/worktree-manager.sh create <branch> [base] [--no-fetch] [--no-env]
 #   bash .agents/skills/worktree/worktree-manager.sh list
+#   bash .agents/skills/worktree/worktree-manager.sh processes
 #   bash .agents/skills/worktree/worktree-manager.sh remove <name|path> [--force] [--with-branch]
 #   bash .agents/skills/worktree/worktree-manager.sh prune
 #
@@ -183,6 +184,15 @@ cmd_list() {
   git worktree list
 }
 
+# Lists processes whose directory is in the current linked worktree; exits 1 when there are any. Never stops one.
+cmd_processes() {
+  [ "$#" -eq 0 ] || die "Usage: processes"
+  in_linked_worktree || die "Run this in a linked worktree; the primary checkout also holds the processes of its owner"
+  local script_root
+  script_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)"
+  node "$script_root/tooling/dev/src/worktree-processes.ts" "$(git rev-parse --show-toplevel)"
+}
+
 # Unlink the computer linked from this worktree's dev state (.scratch/dev/state) using SIGO_TOKEN from its .env.local
 # or the shell. Never blocks removal: the helper prints a notice or warning, and a missing helper is skipped.
 unlink_computer() {
@@ -308,6 +318,9 @@ worktree-manager.sh — Sigo isolated git worktree management
   list
       List all worktrees (primary checkout + linked worktrees).
 
+  processes
+      List processes that still run in the current linked worktree; exits 1 when there are any.
+
   remove <name|path> [--force] [--with-branch]
       Remove a registered worktree under .worktrees/. Refuses dirty trees unless --force is passed.
       Preserves branches unless --with-branch is passed (uses git branch -d). Unlinks the worktree's
@@ -324,10 +337,11 @@ main() {
   case "$cmd" in
     create) cmd_create "$@" ;;
     list)   cmd_list "$@" ;;
+    processes) cmd_processes "$@" ;;
     remove) cmd_remove "$@" ;;
     prune)  cmd_prune "$@" ;;
     ""|-h|--help|help) usage ;;
-    *) die "Unknown command: ${cmd} (expected create / list / remove / prune)" ;;
+    *) die "Unknown command: ${cmd} (expected create / list / processes / remove / prune)" ;;
   esac
 }
 

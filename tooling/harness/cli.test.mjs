@@ -24,9 +24,9 @@ function makeProbes(overrides = {}) {
       detail: "Shared dev core is not running (/tmp/.sigo-dev/herdr-core/sigo-dev.sock)",
       remedy: "pnpm dev --dev-core",
     }),
-    multica: () => ({
+    sigo: () => ({
       available: true,
-      detail: "Authenticated (workspace sigo)",
+      detail: "Signed in, Tasks of SIGO are current (2 ready)",
       remedy: null,
     }),
     playwright: () => ({
@@ -95,7 +95,7 @@ test("status --json prints structured capability report and always exits 0", asy
     "gui",
     "hc",
     "devCore",
-    "multica",
+    "sigo",
     "playwright",
     "webBuild",
     "workerBuild",
@@ -143,7 +143,7 @@ test("status prints human-readable lines for all items and remedies only for una
     output,
     /\[unavailable\] devCore: Shared dev core is not running \(\/tmp\/\.sigo-dev\/herdr-core\/sigo-dev\.sock\)\n\s+remedy: pnpm dev --dev-core/,
   );
-  assert.match(output, /\[ok\] multica: Authenticated \(workspace sigo\)/);
+  assert.match(output, /\[ok\] sigo: Signed in, Tasks of SIGO are current/);
   assert.match(
     output,
     /\[unavailable\] playwright: Chromium binary not found at \/tmp\/chrome\n\s+remedy: pnpm exec playwright install chromium/,
@@ -176,7 +176,7 @@ test("probe timeout or error marks only that capability unavailable without affe
         throw new Error("spawn EACCES");
       },
       devCore: () => Promise.reject(new Error("socket broken")),
-      multica: () => new Promise(() => {}),
+      sigo: () => new Promise(() => {}),
     }),
     out: (chunk) => stdout.push(chunk),
     err: (chunk) => stderr.push(chunk),
@@ -197,9 +197,9 @@ test("probe timeout or error marks only that capability unavailable without affe
   assert.match(capabilities.devCore.detail, /socket broken/);
   assert.ok(capabilities.devCore.remedy);
 
-  assert.equal(capabilities.multica.available, false);
-  assert.match(capabilities.multica.detail, /timed out/i);
-  assert.ok(capabilities.multica.remedy);
+  assert.equal(capabilities.sigo.available, false);
+  assert.match(capabilities.sigo.detail, /timed out/i);
+  assert.ok(capabilities.sigo.remedy);
 });
 
 test("aborted probe rejection after timeout does not leak unhandled rejections", async () => {
@@ -208,7 +208,7 @@ test("aborted probe rejection after timeout does not leak unhandled rejections",
   const exitCode = await main(["status", "--json"], {
     timeoutMs: 20,
     probes: makeProbes({
-      multica: (signal) =>
+      sigo: (signal) =>
         new Promise((_, reject) => {
           signal.addEventListener("abort", () => {
             aborted = true;
@@ -224,8 +224,8 @@ test("aborted probe rejection after timeout does not leak unhandled rejections",
   assert.equal(exitCode, 0);
   assert.equal(aborted, true);
   const { capabilities } = JSON.parse(stdout.join(""));
-  assert.equal(capabilities.multica.available, false);
-  assert.match(capabilities.multica.detail, /timed out/i);
+  assert.equal(capabilities.sigo.available, false);
+  assert.match(capabilities.sigo.detail, /timed out/i);
   assert.equal(capabilities.gui.available, true);
 });
 
@@ -275,11 +275,8 @@ async function defaultRun(command, args) {
   if (command === "hc" && args[0] === "--version") {
     return { stdout: "hc 0.1.23\n", stderr: "" };
   }
-  if (command === "multica" && args[0] === "workspace") {
-    return {
-      stdout: JSON.stringify([{ id: "ws-1", slug: "sigo", name: "sigo" }]),
-      stderr: "",
-    };
+  if (command === "sigo" && args.join(" ") === "task list --workspace SIGO --ready --json") {
+    return { stdout: JSON.stringify({ type: "task_list", tasks: [{}, {}] }), stderr: "" };
   }
   if (command === "pnpm" && args[0] === "exec" && args[1] === "agent-device") {
     if (args[2] === "--version") return { stdout: "0.22.5\n", stderr: "" };
@@ -466,37 +463,58 @@ test("devCore probe checks Unix socket without auto-starting hc server and queri
   assert.match(relativeDevHome.devCore.detail, /absolute path/i);
 });
 
-test("multica probe checks authentication and presence of the sigo workspace", async () => {
-  const ready = await runStatusJson({ system: makeSystem() });
-  assert.equal(ready.multica.available, true);
-  assert.match(ready.multica.detail, /sigo/);
-  assert.equal(ready.multica.remedy, null);
-
-  const missingWorkspace = await runStatusJson({
-    system: makeSystem({
-      run: async (command, args) => {
-        if (command === "multica") {
-          return { stdout: JSON.stringify([{ id: "ws-2", slug: "other" }]), stderr: "" };
-        }
-        return makeSystem().run(command, args);
-      },
-    }),
+test("sigo probe passes on the answer of a command that needs current Tasks", async () => {
+  const { sigo } = await runStatusJson({ system: makeSystem() });
+  assert.deepEqual(sigo, {
+    available: true,
+    detail: "Signed in, Tasks of SIGO are current (2 ready)",
+    remedy: null,
   });
-  assert.equal(missingWorkspace.multica.available, false);
-  assert.match(missingWorkspace.multica.detail, /sigo/);
-  assert.match(missingWorkspace.multica.remedy, /multica/);
+});
 
-  const unauthenticated = await runStatusJson({
-    system: makeSystem({
-      run: async (command, args) => {
-        if (command === "multica") throw new Error("not logged in");
-        return makeSystem().run(command, args);
-      },
-    }),
-  });
-  assert.equal(unauthenticated.multica.available, false);
-  assert.match(unauthenticated.multica.detail, /not logged in/);
-  assert.equal(unauthenticated.multica.remedy, "multica auth login");
+test("sigo probe names the next action of every failure", async () => {
+  const probe = async (failure) => {
+    const { sigo } = await runStatusJson({
+      system: makeSystem({
+        run: async (command, args) => {
+          if (command !== "sigo") return defaultRun(command, args);
+          if (failure instanceof Error) throw failure;
+          return { stdout: failure, stderr: "" };
+        },
+      }),
+    });
+    assert.equal(sigo.available, false);
+    return sigo;
+  };
+  // Answers of the CLI, as it prints them with `--json`.
+  const refusal = (message, next) =>
+    Object.assign(new Error("Command failed"), {
+      code: 1,
+      stdout: JSON.stringify({ type: "error", error: { code: "failed", message, next } }),
+    });
+
+  const signedOut = await probe(refusal("Sign in to your Sigo account.", "sigo login"));
+  assert.match(signedOut.detail, /Sign in to your Sigo account/);
+  assert.equal(signedOut.remedy, "sigo login");
+
+  const noWorkspace = await probe(
+    refusal("No Workspace matches that reference.", "sigo workspace list"),
+  );
+  assert.equal(noWorkspace.remedy, "sigo workspace list");
+
+  const unnamed = await probe(refusal("The data may be out of date."));
+  assert.match(unnamed.detail, /out of date/);
+  assert.equal(unnamed.remedy, "sigo doctor");
+
+  const outdated = await probe(refusal("unexpected argument '--ready' found", "sigo --help"));
+  assert.equal(outdated.remedy, "sigo update");
+
+  const missing = await probe(Object.assign(new Error("spawn sigo ENOENT"), { code: "ENOENT" }));
+  assert.match(missing.detail, /not on PATH/);
+  assert.match(missing.remedy, /Install Sigo/);
+
+  assert.equal((await probe(new Error("crashed"))).remedy, "sigo doctor");
+  assert.equal((await probe("not JSON")).remedy, "sigo update");
 });
 
 test("playwright probe checks Chromium executable existence on disk", async () => {

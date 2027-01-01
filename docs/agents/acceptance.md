@@ -141,7 +141,7 @@ Use a fresh checkout and a fresh `XDG_CACHE_HOME` to verify a release pin. Run t
 
 Per the root `package.json`:
 
-- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, whether the Web build, the Worker bundles and `sigo` match the checkout, canvas sync pending files and base version, design render browser and bundled fonts, Rust toolchain) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, whether `sigo` is signed in and reads current Tasks of the maintainers' Workspace, Playwright browser, whether the Web build, the Worker bundles and `sigo` match the checkout, canvas sync pending files and base version, design render browser and bundled fonts, Rust toolchain) and prints remedy commands for unavailable items (`--json` outputs structured results).
 - `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or register an explicit exception on that record (records with an exception stay silent; exit code is unaffected). When the change affects a design board or a manifest implementation target of a board with a fixture, it also runs `design:conformance --json` on those boards after the gating steps and prints one `design/conformance` line per state (outcome, difference ratio, side-by-side image) plus the report path; this is report-only and never changes the exit code. A board whose conformance passes in that run also silences its `design/board-lead` hints. Without a browser or a Gallery build, conformance is reported as `skipped` with the reason.
   Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
@@ -216,7 +216,7 @@ Record `SITE_PID`, the `READY` URLs, and temporary state paths before starting. 
 
 Store ad-hoc verification evidence under the **primary checkout's** gitignored `.scratch/<task-name>/` directory and cite **absolute paths** in reports. When working in a linked worktree, still copy final evidence to the primary checkout (parent of `git rev-parse --git-common-dir`) so deleting the worktree does not erase evidence.
 
-Playwright screenshots default to the primary checkout's `.scratch/ticket/<id>/` via `evidenceDir()` in `tooling/tests/core-fixture.ts`. Override with `SIGO_EVIDENCE_DIR=/abs/path` when needed.
+Playwright screenshots default to the primary checkout's `.scratch/evidence/<id>/` via `evidenceDir()` in `tooling/tests/core-fixture.ts`. Override with `SIGO_EVIDENCE_DIR=/abs/path` when needed.
 
 Record at least these five items for every verification run:
 

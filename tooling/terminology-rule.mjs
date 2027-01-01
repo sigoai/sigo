@@ -15,9 +15,8 @@
 //    (ADR-0103, ADR-0104).
 //
 // Explicitly allowed everywhere, including Workspace code: herdr-core protocol fields (`spaces[]`, `herdr.space`,
-// `herdr.tab`) and bots `*space_id` columns. Also allowed: pnpm / cargo workspaces, macOS `NSWorkspace`, Multica
-// workspaces (tooling is out of identifier scope), tests and generated files (out of scope), and gallery fixture
-// identifiers (gallery copy is still checked).
+// `herdr.tab`) and bots `*space_id` columns. Also allowed: pnpm / cargo workspaces, macOS `NSWorkspace`, tests,
+// tooling and generated files (out of scope), and gallery fixture identifiers (gallery copy is still checked).
 import { relative, sep } from "node:path";
 
 /** herdr-core protocol fields keep the `space` name (ADR-0056 "not renamed"). */
@@ -37,7 +36,7 @@ const GALLERY = /\/gallery\//;
 const UI_COPY_SCOPE =
   /^(?:apps\/(?:web|mobile|desktop)\/src\/|contexts\/notifications\/src\/|tooling\/email-templates\/src\/)/;
 
-/** Product source checked for identifiers (tooling uses `workspace` for pnpm / cargo / Multica workspaces). */
+/** Product source checked for identifiers (tooling uses `workspace` for pnpm / cargo workspaces). */
 const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages\/[^/]+\/src\/)/;
 
 /** Shared-container code: `workspace` identifiers are expected here and `space` identifiers are not. */

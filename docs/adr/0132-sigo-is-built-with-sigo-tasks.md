@@ -99,14 +99,24 @@ Decided while it was built:
 - `docs/agents/multica.md` and `docs/agents/triage-labels.md`, and the labels `ready-for-agent`, `needs-triage`, `needs-info` and `wontfix`. A status says each of them.
 - `ship-ticket` and `ticket-pipeline` are rewritten for Tasks. They keep what needs judgement: checks, reviews, dispatch and handing over.
 - `pnpm harness status` checks `sigo` in place of `multica`: signed in, the Workspace reachable, its data current.
-- The check of a board before UI work moves to `tooling/design`, and the check for processes that were left behind to the `worktree` tooling.
+- The check of a board before UI work is `pnpm design:check <Board>` in `tooling/design`, and the check for processes that were left behind is `worktree-manager.sh processes`.
 - Work lands through pull requests. `ticket land` has no successor.
+
+Decided while it was done:
+
+- **`design:check` already did what the ticket tooling did for boards:** it compares the hash of a board with the one in its spec and names what to run. So nothing moved, and the second implementation is gone (P3).
+- **`pnpm check` records nothing any more.** Only `ticket close` read the records of a passed tree. `ci-ok` of the exact commit says whether the code is good (P3, P5).
+- **The repository has no Git hook.** The only one read a ticket from Multica, so `.githooks` and the `prepare` script that selected it are gone.
+- **`pnpm harness status` asks one question:** `sigo task list --workspace SIGO --ready`. The CLI answers it only when it is signed in, can open the Workspace and has data that the Service just confirmed, and otherwise names the next step itself (P3).
+- **No skill needed a new command.** What the old tooling did and the CLI does not, such as the verdict on a working tree or a file of pipeline state, is dropped or is judgement that the skill asks for (P3).
 
 ### One cutover
 
 - **Everything above ships first, then Multica is left in one step.** Nothing is written to both, no part of the old tooling stays, and there is no way back to plan for. A fault after it is fixed in Sigo.
 - **The step:** stop writing to Multica, bring over what changed since the import, turn blockers into relations, delete the labels above with the `Stage` group, and merge the change to the repository.
-- **Blockers come from the `## Blocked by` text.** A Task of a later stage that names no blocker from an earlier one gets the Tasks of the stage before it. A dry run on the export gave 1,771 references, 156 added relations and no cycle. The 56 references to numbers that do not exist, and one to the Task's own ancestor, are dropped and listed. The text stays as it was written, and nothing reads it again.
+- **The labels are not simply deleted.** `Todo` meant "ready" only together with `ready-for-agent`. A Task in `Todo` without that label goes to `Backlog`, or to `Blocked` when it is marked `ready-for-human`, or agents would take what nobody has checked. A Task in `Blocked` stays there whatever its labels say, because a person or an agent put it there with a reason. Started and closed Tasks keep their status.
+- **Edits on both sides since the import are not resolved by the script.** It compares the import, Multica now and Sigo now for each field, carries over what changed only in Multica, keeps what changed only in Sigo, and stops with a list when both changed (P4).
+- **Blockers come from the `## Blocked by` text.** A Task of a later stage that names no blocker from an earlier one gets the Tasks of the stage before it. The rehearsal gave 1,790 named blockers, 97 added for the stage before, one `Duplicate of`, and no cycle. One reference to the Task's own ancestor is dropped and listed. An earlier dry run counted 1,771 references and dropped 56 as unknown: 55 of them name a Task by `HERD`, the former key of the same Workspace with the same numbers, and one names an ADR. Reading `HERD-4` as `SIGO-4` finds them, so 59 guesses from the stage are not needed. The import had also written 21 blockers into the text that Multica kept only as relations. The text stays as it was written, and nothing reads it again.
 - **Tasks in review stay in review without a revision.** Sigo does not invent evidence. They let go what they block inside their top-level Task and hold the rest, and nobody is asked to review them. A person can close them together.
 
 ## Order
@@ -114,7 +124,7 @@ Decided while it was built:
 1. `Blocked by` with `Duplicate of`, the rule above, and the CLI for reading and writing it.
 2. Attempts outside of a terminal.
 3. Delivery revisions and review on the Workspace, with the checked report. Built.
-4. Skills, documents and harness, then the cutover.
+4. Skills, documents and harness, built. Then the cutover, which is a step of the owner.
 
 Parts 1 and 3 raise the sync contract together, to version 8, because neither was released before the other ([ADR-0090](./0090-versioned-workspace-sync-contract.md)). Boards come before their Web pages. Desktop shows the Workspace pages of Web, so no native page is added.
 
@@ -130,7 +140,7 @@ Parts 1 and 3 raise the sync contract together, to version 8, because neither wa
 ## Consequences
 
 - The tooling that builds Sigo needs a released Sigo that works. Nothing in the repository requires a Task, so a fix for a broken release goes through a branch and a pull request alone.
-- Multica stays in use until part 4.
+- Multica stays in use until the cutover.
 - `GLOSSARY.md` has the terms, marked where they are not implemented.
 - A backup counts the files of a revision with those of descriptions and comments. A rebuild has to know `task_deliveries` and keep the references of the kind `task_delivery`.
 - **Design Decisions to revise with their boards:** [0065](../design/decisions/0065-task-first-class.md) (an agent outside of a terminal), [0067](../design/decisions/0067-delivery-and-review.md) (findings of a person's agent) and [0072](../design/decisions/0072-task-properties-relations-subtasks.md) (when a blocker lets go).
