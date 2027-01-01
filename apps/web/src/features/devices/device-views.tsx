@@ -1,22 +1,24 @@
 import type { DeviceKind, TrustedDevice, TrustedDevices } from "@sigo/access/contract";
-import { useState, type ReactNode } from "react";
+import { Ellipsis } from "lucide-react";
+import { useState } from "react";
 
-import { Alert, AlertDescription, Button, cn, SettingsGroup, SettingsRow } from "../../ui/index.ts";
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  SettingsGroup,
+  SettingsRow,
+} from "../../ui/index.ts";
 import { LaptopIcon } from "../account/account-chrome.tsx";
 import { RevokeDeviceDialog } from "./revoke-device-dialog.tsx";
-
-// Device rows and "new device connected" notices for "Devices that can access this computer" (DeskDevices, decisions
-// 0143, 0158 and 0159): state leads each row's second line, one quiet action on the right, notices bleed by their padding.
 
 /** A notice above the device rows: tinted, with a 16px gap so icon, text and buttons line up with the rows (decision 0165). */
 export const NOTICE_CLASS =
   "flex items-center gap-4 rounded-card bg-fill-faint px-3.5 py-3 text-body ring-hairline ring-line-hair ring-inset";
-
-/** Notices bleed 14px past the column, by their own padding, so their content sits on the rows' lines. */
-export const NOTICES_BLEED_CLASS = "-mx-3.5 mb-2";
-
-/** One quiet text action on a row's right (Revoke…, Remove…); its padding hangs past the row's edge. */
-export const QUIET_ACTION_CLASS = "-mr-2 px-2 font-medium text-fg-muted";
 
 export const KIND_LABELS: Record<DeviceKind, string> = {
   phone: "Phone",
@@ -103,48 +105,17 @@ function deviceName(device: { name: string | null }) {
   return device.name ?? "Unnamed device";
 }
 
-/** A device's second line (decision 0165): its state first, then how it was added: `Online · signed in just now`. */
+/** Use the last activity only when the device is away. */
 export function deviceLine(device: TrustedDevice, now: number): string {
-  const state = device.online
-    ? "Online"
-    : device.lastActiveAt === null
-      ? "Never active"
-      : `Last seen ${ago(device.lastActiveAt, now)}`;
-  const added = device.addedVia === "ticket" ? "added with a QR code" : "signed in";
+  if (device.online || device.lastActiveAt === null) return "";
   const when =
-    device.addedAt === null
-      ? ""
-      : now - device.addedAt < 120_000
-        ? " just now"
-        : ` ${day(device.addedAt)}`;
-  return `${state} · ${added}${when}`;
+    now - device.lastActiveAt < 7 * 86_400_000
+      ? ago(device.lastActiveAt, now)
+      : day(device.lastActiveAt);
+  return `Used ${when}`;
 }
 
-/** The state dot that leads a second line: filled green online, filled gray offline, hollow gray for an away computer. */
-export function StateLine({
-  online,
-  hollow = false,
-  children,
-}: {
-  online: boolean;
-  hollow?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "size-1.75 flex-none rounded-capsule",
-          online ? "bg-status-done" : hollow ? "border border-fg-subtle" : "bg-fg-subtle",
-        )}
-      />
-      <span className="min-w-0 truncate">{children}</span>
-    </span>
-  );
-}
-
-export function DeviceRow({
+function DeviceRow({
   device,
   current,
   now,
@@ -163,37 +134,42 @@ export function DeviceRow({
     <SettingsRow
       role="listitem"
       aria-label={name}
-      className="gap-3"
+      className="min-h-10 gap-3.5 py-0 first:border-t-0"
       leading={
-        <span className="flex text-fg-muted">
+        <span className="flex text-fg-subtle">
           <DeviceIcon kind={device.kind} />
         </span>
       }
       label={
         <span className="flex items-center gap-2">
           <span className="truncate">{name}</span>
-          {current && (
-            <span className="flex h-4.5 flex-none items-center rounded-capsule bg-fill-strong px-1.5 text-caption font-medium text-fg-muted">
-              This browser
-            </span>
-          )}
+          {current && <span className="text-label text-fg-subtle">This browser</span>}
         </span>
       }
-      description={<StateLine online={device.online}>{deviceLine(device, now)}</StateLine>}
     >
+      <span className="text-fg-subtle">{deviceLine(device, now)}</span>
       {!current && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="small"
-          aria-label={`Revoke ${name}`}
-          aria-haspopup="dialog"
-          disabled={pending}
-          className={QUIET_ACTION_CLASS}
-          onClick={() => setConfirming(true)}
-        >
-          Revoke…
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="small"
+              iconOnly
+              aria-label={`More for ${name}`}
+              disabled={pending}
+            >
+              <Ellipsis aria-hidden="true" className="size-4" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <p className="m-0 px-2 py-1.5 text-label text-fg-subtle">
+              {device.addedVia === "ticket" ? "Added with a QR code" : "Signed in"}
+              {device.addedAt !== null && ` on ${day(device.addedAt)}`}
+            </p>
+            <DropdownMenuItem onSelect={() => setConfirming(true)}>Revoke…</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
       {confirming && (
         <RevokeDeviceDialog
@@ -230,7 +206,7 @@ export function DeviceList({
           <AlertDescription>Couldn't revoke the device. Try again</AlertDescription>
         </Alert>
       )}
-      <SettingsGroup role="list" aria-label="Devices" className="text-body">
+      <SettingsGroup role="list" aria-label="Phones and browsers" className="text-body">
         {devices.devices.map((device) => (
           <DeviceRow
             key={device.id}
@@ -246,25 +222,23 @@ export function DeviceList({
   );
 }
 
-/** "New device connected": other devices auto-trusted via Account awaiting confirmation, one notice each with "That's me" or "Not me, revoke" (no confirmation; Restore undoes it). */
+/** Unconfirmed devices on the selected computer. A disconnect takes effect immediately. */
 export function NewDeviceNotices({
   devices,
   pending,
   failed,
   onConfirm,
   onRevoke,
-  className,
 }: {
   devices: readonly TrustedDevice[];
   pending: boolean;
   failed: boolean;
   onConfirm: (deviceId: string) => void;
   onRevoke: (deviceId: string) => void;
-  className?: string | undefined;
 }) {
   if (devices.length === 0 && !failed) return null;
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div className="flex flex-col gap-2">
       {failed && (
         <Alert variant="destructive">
           <AlertDescription>That didn't go through. Try again</AlertDescription>
@@ -283,7 +257,7 @@ export function NewDeviceNotices({
   );
 }
 
-/** Single "new device connected" notice: accent device icon, what happened, what to do if it wasn't you. */
+/** Both answers carry the same emphasis. */
 export function NewDeviceBanner({
   device,
   pending,
@@ -296,27 +270,19 @@ export function NewDeviceBanner({
   onRevoke: (deviceId: string) => void;
 }) {
   return (
-    <div role="status" className={NOTICE_CLASS}>
-      <span className="mt-0.5 flex flex-none self-start text-accent">
-        <DeviceIcon kind={device.kind} />
-      </span>
+    <div role="status" className="flex flex-wrap items-center gap-2 text-body">
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-semibold text-fg">
-          {deviceName(device)} just connected to this computer through your account
-        </span>
-        <span className="text-label text-fg-muted">
-          If it wasn't you, revoke it now. It loses access right away
-        </span>
+        <span className="font-semibold">{deviceName(device)} just connected. Was that you?</span>
+        <span className="text-label text-fg-muted">It can open this computer now.</span>
       </span>
       <Button
         type="button"
-        variant="ghost"
+        variant="secondary"
         size="small"
-        className="font-medium text-fg-muted"
         disabled={pending}
         onClick={() => onConfirm(device.id)}
       >
-        That's me
+        It was me
       </Button>
       <Button
         type="button"
@@ -325,7 +291,7 @@ export function NewDeviceBanner({
         disabled={pending}
         onClick={() => onRevoke(device.id)}
       >
-        Not me, revoke
+        Disconnect it
       </Button>
     </div>
   );

@@ -65,9 +65,9 @@ test("create a Personal access token, see it once, then revoke it", async ({
     const home = `${site.webOrigin}/?service=${encodeURIComponent(service.origin.origin)}`;
     await page.goto(`${home}&settings=tokens`, { waitUntil: "domcontentloaded" });
 
-    // The section has its own nav item, separate from Account and devices.
+    // Account stays selected on its Personal access tokens page.
     const nav = settings(page).getByRole("navigation", { name: "Settings" });
-    await expect(nav.getByRole("link", { name: "Personal access tokens" })).toHaveAttribute(
+    await expect(nav.locator('[data-slot="settings-account-card"]')).toHaveAttribute(
       "aria-current",
       "page",
     );

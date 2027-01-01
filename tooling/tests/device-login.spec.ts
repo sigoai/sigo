@@ -53,6 +53,30 @@ async function openConfirmation(page: Page, cli: ReturnType<typeof runLogin>) {
 
 test.setTimeout(60_000);
 
+test("Devices links a server by code and refreshes the quota", async ({ page }) => {
+  site = await startAccountSite();
+  const account = await createTestAccount(await site.service.d1());
+  await signInAs(page, site.service, account.sessionToken);
+  const cli = startLogin(site.service.origin);
+  const code = (await cli.verification).searchParams.get("user_code") ?? "";
+  await page.goto(site.entry + "&settings=devices");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByText("0 of 3")).toBeVisible();
+  await settings.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Server without a screen…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a server without a screen" });
+  await dialog.getByLabel("Code").fill("bad");
+  await dialog.getByRole("button", { name: "Add server" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("No server shows this code");
+  await dialog.getByLabel("Code").fill(code.slice(0, 4) + "-" + code.slice(4));
+  await dialog.getByRole("button", { name: "Add server" }).click();
+  await expect(dialog).toBeHidden();
+  const result = await cli.exit;
+  expect(result.code, result.output).toBe(0);
+  await expect(settings.getByRole("button", { name: "Studio" })).toBeVisible({ timeout: 15_000 });
+  await expect(settings.getByText("1 of 3")).toBeVisible();
+});
+
 test("signing in via GitHub then confirming the device code links the computer and lists it offline", async ({
   page,
 }) => {

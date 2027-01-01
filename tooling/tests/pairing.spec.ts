@@ -78,10 +78,14 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
 
     // After signing out, the session is invalidated; reconnecting uses the device key directly without requesting a new grant.
     await openSettings(page);
-    await page.locator('[data-slot="settings-account-card"]').click();
-    await page.getByRole("button", { name: "Sign out of this computer" }).click();
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("link", { name: "Devices" }).click();
+    await settings.getByRole("listitem").getByRole("button").click();
+    await settings.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(settings.getByText(/^Signed out of /)).toBeVisible();
+    await settings.getByRole("button", { name: "Close Settings" }).click();
     await expect(page.getByRole("heading", { name: "Signed out of this computer" })).toBeVisible();
-    // After sign-out, settings close and the page offers "Reconnect"; once reconnected, the Computer connects directly.
+    // Reconnecting uses the existing device key.
     await page.getByRole("button", { name: "Reconnect" }).click();
     await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
     expect(grants).toBe(1);

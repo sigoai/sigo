@@ -49,13 +49,23 @@ for (const theme of ["dark", "light"] as const)
       await add(worktree("MacBook Pro (feat-sigo-13)"), "MacBook Pro (feat-sigo-13)");
 
       await signInAs(page, service, account.sessionToken);
-      await page.goto(`${site.entry}&settings=account`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${site.entry}&settings=devices`, { waitUntil: "domcontentloaded" });
       const settings = page.getByRole("dialog", { name: "Settings", exact: true });
       const computers = settings.getByRole("list", { name: "Computers" });
       const development = settings.getByRole("list", { name: "Development" });
       await expect(computers.getByRole("listitem")).toHaveText([/^Mac mini \(main\)/]);
       await expect(development.getByRole("listitem")).toHaveCount(2);
+      await expect(settings.getByText("3 of 3")).toBeVisible();
       await development.scrollIntoViewIfNeeded();
+      const nav = settings.getByRole("navigation", { name: "Settings" });
+      await expect(nav.getByRole("link")).toHaveText([
+        "Appearance",
+        "Keyboard",
+        "Devices",
+        "Models",
+        "Connectors",
+        /Ada Lovelace$/,
+      ]);
       await page.screenshot({
         path: evidence(testInfo, `DeskDevices--web-development.${theme}.png`),
       });
@@ -65,9 +75,25 @@ for (const theme of ["dark", "light"] as const)
         theme,
       });
 
+      await nav.getByRole("link", { name: "Ada Lovelace" }).click();
+      await expect(settings.getByRole("link", { name: "Sign-in methods" })).toBeVisible();
+      await expect(settings.getByRole("link", { name: "Plan" })).toBeVisible();
+      await expect(settings.getByRole("link", { name: "Personal access tokens" })).toBeVisible();
+      await page.screenshot({ path: evidence(testInfo, `DeskAccount--web.${theme}.png`) });
+      await settings.getByRole("button", { name: "More", exact: true }).click();
+      await expect(page.getByRole("menuitem", { name: "Delete account…" })).toBeVisible();
+      await page.screenshot({ path: evidence(testInfo, `DeskAccount--web-menu.${theme}.png`) });
+      await page.keyboard.press("Escape");
+      await nav.getByRole("link", { name: "Devices" }).click();
+
       for (const name of ["MacBook Pro (feat-sigo-13)", "MacBook Pro (main)"]) {
-        await development.getByRole("button", { name: `More for ${name}` }).click();
-        await page.getByRole("menuitem", { name: "Remove…" }).click();
+        await development.getByRole("button", { name, exact: true }).click();
+        const remove = settings.getByRole("button", { name: "Remove…" });
+        await expect(remove).toBeVisible();
+        await page.screenshot({
+          path: evidence(testInfo, `DeskDevices--web-offline.${theme}.png`),
+        });
+        await remove.click();
         const dialog = page.getByRole("alertdialog", { name: `Remove ${name}?` });
         await dialog.getByRole("button", { name: "Remove computer" }).click();
         await expect(dialog).toBeHidden();

@@ -31,7 +31,7 @@ import {
 } from "./host-daemon-fixture.ts";
 import { relayPort } from "./relay-port.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
-import { openSettings, sidebarOf } from "./web-shell-page.ts";
+import { openSettings } from "./web-shell-page.ts";
 
 // Sign-in page "Official / Custom server" switch: a local Worker acts as the self-hosted Service and a fake acts as GitHub without real OAuth.
 
@@ -391,7 +391,9 @@ test("a fresh self-host package links a Computer, approves a separate browser an
   const headers = await accountHeaders(page, install.origin);
   const state = await deploymentState(install.origin, headers);
   await openSettings(page);
-  await page.locator('[data-slot="settings-account-card"]').click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("link", { name: "Devices" }).click();
+  await settings.getByRole("listitem").getByRole("button").click();
   const toggle = page.getByRole("switch", { name: "Ask before a new device connects" });
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -420,7 +422,7 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     await expect(shown).toHaveText(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
     const code = (await shown.textContent())?.trim() ?? "";
     const banner = page.getByRole("status").filter({ hasText: code });
-    await expect(banner).toContainText("requests access", { timeout: 15_000 });
+    await expect(banner).toContainText("wants to connect", { timeout: 15_000 });
     expect(runDevices(install.env).output).toContain(`Verification code ${code}`);
     await expect(
       viewer.locator('[data-slot="computer-surface"][data-connected="true"]'),
@@ -438,8 +440,10 @@ test("a fresh self-host package links a Computer, approves a separate browser an
 
     // The address alone returns to the computer that was open last.
     await page.goto(install.entry);
-    await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-    await page.getByRole("button", { name: "Delete account…" }).click();
+    await openSettings(page);
+    await page.locator('[data-slot="settings-account-card"]').click();
+    await settings.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Delete account…" }).click();
     const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
     await expect(dialog).toContainText("1 computer will be unlinked");
     await dialog.getByRole("button", { name: "Delete account" }).click();

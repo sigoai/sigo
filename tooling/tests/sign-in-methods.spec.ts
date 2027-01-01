@@ -70,7 +70,7 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
     const settings = new URL(site.entry);
     settings.searchParams.set("settings", "account");
     await page.goto(settings.href);
-    await page.getByRole("button", { name: "Sign-in methods" }).click();
+    await page.getByRole("link", { name: "Sign-in methods" }).click();
     await expect(page.getByText("Add another method before you remove this one.")).toBeVisible();
     await capture("last");
     await page.getByRole("button", { name: "Add method…" }).click();

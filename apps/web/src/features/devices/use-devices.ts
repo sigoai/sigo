@@ -64,7 +64,7 @@ export function useNewDevices(enabled: boolean) {
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */
 export function useDeviceActions() {
-  const { rpc, target } = useEnvironmentContext().client;
+  const { connectedRpc: rpc, target } = useEnvironmentContext().client;
   const scope = { kind: "environment", key: environmentKey(target) } as const;
   const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
   const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));

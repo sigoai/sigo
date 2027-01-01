@@ -136,7 +136,8 @@ export function RemoveComputerDialog({ removal }: { removal: ComputerRemoval }) 
             Remove {target.name}?
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
-            It leaves My computers and frees a slot. To add it back, sign in on that computer again.
+            It leaves your account and frees a slot. Everything on it stays, and signing in there
+            adds it again.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

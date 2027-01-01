@@ -2127,7 +2127,7 @@
       "target": {
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
-      "fixture": "gallery:settings",
+      "fixture": "manual:verify-web",
       "status": "partial"
     },
     {
@@ -2156,7 +2156,7 @@
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
       "status": "partial",
-      "fixture": "gallery:settings"
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskSettingsNav",
@@ -2165,8 +2165,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "MainCards",
@@ -2689,20 +2692,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/web/src/features/settings/web-settings-account.tsx#WebSettingsAccount"
       },
       "fixture": "manual:verify-web",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web",
-            "account": "signedIn"
-          },
-          "what": "Delete account is at the bottom of My computers",
-          "reason": "Design Decision 0272 moves it to the menu of this page, as on Desktop, and it is not built yet."
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskAccount",
@@ -2712,9 +2705,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/web/src/features/settings/web-settings-account.tsx#WebSettingsAccount"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskDevices",
@@ -2831,7 +2825,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/web/src/features/devices/computer-devices.tsx#ComputerDevices"
       },
       "fixture": "manual:verify-web",
       "status": "partial",
@@ -2841,8 +2835,8 @@
             "platform": "web",
             "requireApproval": "true|false"
           },
-          "what": "The devices, requests and policy of the computer in front share one page with the list of computers",
-          "reason": "Design Decision 0272 gives each computer a page of its own, and it is not built yet."
+          "what": "The current browser is marked and has no Revoke action. Restoring revoked devices uses the CLI on the computer",
+          "reason": "The Trusted device service only lists trusted devices and pending requests. The local owner can see and restore revoked devices."
         }
       ]
     },
@@ -2867,20 +2861,10 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/web/src/features/devices/computer-devices.tsx#ComputerDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web",
-            "view": "newDevice"
-          },
-          "what": "The new-device notice names the computer: '{name} just connected to this computer through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -2890,9 +2874,20 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+        "component": "apps/web/src/features/computers/add-server.tsx#DevicesMenu"
       },
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "revoked"
+          },
+          "what": "Restore a revoked device from the computer",
+          "reason": "Listing revoked devices and restoring them require local owner access."
+        }
+      ],
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskDevices",
@@ -2924,8 +2919,11 @@
         "view": "devices|offline|linkTyped|linkWrong"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/computers/computers-settings.tsx#ComputersSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskDevices",
@@ -2934,8 +2932,21 @@
         "view": "computer|computerOffline|waiting"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/devices/computer-devices.tsx#ComputerDevices"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "computer"
+          },
+          "what": "The current browser is marked and has no Revoke action. Restoring revoked devices uses the CLI on the computer",
+          "reason": "The Trusted device service only lists trusted devices and pending requests. The local owner can see and restore revoked devices."
+        }
+      ],
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskPalette",

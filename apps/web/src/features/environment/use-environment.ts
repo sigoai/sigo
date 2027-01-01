@@ -39,7 +39,7 @@ import {
 } from "./environment-projection.ts";
 import { remoteRefusal } from "./remote-access.ts";
 
-const APPROVAL_POLL_MS = 2_000;
+const DEVICE_POLL_MS = 5_000;
 
 /** One-shot Environment details for Settings or route preloading. */
 export async function readRemoteEnvironment(
@@ -49,7 +49,10 @@ export async function readRemoteEnvironment(
 ) {
   try {
     if (view === "devices")
-      return { kind: "devices", devices: await listTrustedDevices(client.rpc, signal) } as const;
+      return {
+        kind: "devices",
+        devices: await listTrustedDevices(client.connectedRpc, signal),
+      } as const;
     const directory = await readEnvironmentDirectory(client.rpc, {}, signal);
     return { kind: "directory", directory } as const;
   } catch (error) {
@@ -225,7 +228,7 @@ export function environmentQuery(
         { kind: "environment", key: identity },
         "devices",
         read,
-        ({ state }) => (state.data?.kind === "approval" ? APPROVAL_POLL_MS : false),
+        ({ state }) => (state.data?.kind === "devices" ? DEVICE_POLL_MS : false),
       ),
     );
   }

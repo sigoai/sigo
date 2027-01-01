@@ -34,12 +34,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, removal=revokeDevice | desktop | partial | 2 |
 | platform=web, requireApproval=true / false | web | partial | 1 |
 | platform=web, view=development / updateBy | web | partial | 0 |
-| platform=web, view=newDevice | web | partial | 1 |
-| platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
+| platform=web, view=newDevice | web | partial | 0 |
+| platform=web, view=menu / linkComputer / revoked | web | partial | 1 |
 | platform=desktop, view=offline / linkTyped / linkWrong | desktop | not-started | 0 |
 | platform=desktop, replace=none / ask / replacing / failed | desktop | partial | 0 |
-| platform=web, view=devices / offline / linkTyped / linkWrong | web | not-started | 0 |
-| platform=web, view=computer / computerOffline / waiting | web | not-started | 0 |
+| platform=web, view=devices / offline / linkTyped / linkWrong | web | partial | 0 |
+| platform=web, view=computer / computerOffline / waiting | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 

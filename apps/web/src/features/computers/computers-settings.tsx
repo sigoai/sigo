@@ -4,8 +4,10 @@ import { useState } from "react";
 
 import { Button, SettingsGroup, SettingsRow, SettingsSection, Skeleton } from "../../ui/index.ts";
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
+import { ComputerDevices } from "../devices/computer-devices.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { SettingsBody, SettingsHeader } from "../settings/settings-header.tsx";
+import { DevicesMenu } from "./add-server.tsx";
 import { computerState } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog } from "./remove-computer.tsx";
 import { useAccountComputerRemoval } from "./use-account-computer-removal.ts";
@@ -35,11 +37,21 @@ function ComputerGroup({
     >
       <SettingsGroup role="list" aria-label={title}>
         {computers.map((computer) => (
-          <div key={computer.id} role="listitem" aria-label={computer.name}>
+          <div
+            key={computer.id}
+            role="listitem"
+            aria-label={computer.name}
+            className="not-first:border-t not-first:border-line-hair"
+          >
             <button
               type="button"
-              className="flex min-h-10 w-full items-center gap-3.5 border-t border-line-hair text-left text-body first:border-t-0 hover:bg-fill-hover"
+              className="flex min-h-10 w-full items-center gap-3.5 text-left text-body hover:bg-fill-hover"
               aria-label={computer.name}
+              aria-description={
+                devices.some(({ environmentId }) => environmentId === computer.id)
+                  ? "A device waits for you"
+                  : undefined
+              }
               onClick={() => onOpen(computer.id)}
             >
               <Laptop aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
@@ -99,7 +111,12 @@ export function ComputersSettings({ service }: { service: URL }) {
         />
         <SettingsBody>
           {computer.online ? (
-            <p className="text-label text-fg-subtle">Open this computer to manage its devices.</p>
+            <ComputerDevices
+              key={computer.id}
+              service={service}
+              environmentId={computer.id}
+              name={computer.name}
+            />
           ) : (
             <OfflineComputer key={computer.id} computer={computer} service={service} />
           )}
@@ -112,7 +129,9 @@ export function ComputersSettings({ service }: { service: URL }) {
   const development = environments.filter(isDevelopmentEnvironment);
   return (
     <>
-      <SettingsHeader title="Devices" />
+      <SettingsHeader title="Devices">
+        <DevicesMenu service={service} />
+      </SettingsHeader>
       <SettingsBody>
         {list.isPending && <Skeleton className="h-15.5 w-full" />}
         {list.isError && (

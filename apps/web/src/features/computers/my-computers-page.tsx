@@ -4,7 +4,6 @@ import { Link } from "@tanstack/react-router";
 
 import { Alert, AlertDescription, Button, cn } from "../../ui/index.ts";
 import { LaptopIcon } from "../account/account-chrome.tsx";
-import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainerEntry } from "../explainers/explainer-entry.tsx";
@@ -155,10 +154,6 @@ function EnvironmentList({ service }: { service: URL }) {
 
 export function MyComputersPage({ service, name }: { service: URL; name: string }) {
   const desktopHost = useDesktopHost();
-  const environments = useSuspenseQuery({
-    ...accountEnvironmentsQuery(service, desktopHost),
-    refetchOnMount: "always",
-  });
   return (
     <div
       data-slot="my-computers"
@@ -182,11 +177,6 @@ export function MyComputersPage({ service, name }: { service: URL; name: string 
           servers without a GUI, run{" "}
           <code className="font-mono text-fg-muted">sigo computer link --device-code</code>.
         </p>
-        <DeleteAccountSection
-          service={service}
-          name={name}
-          environments={environments.data.environments.length}
-        />
       </main>
     </div>
   );

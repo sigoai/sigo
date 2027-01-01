@@ -93,7 +93,7 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       // Plan options are available when the user opens Plan and usage.
       await page.goto(localEnv.settingsHref("plan"), { waitUntil: "domcontentloaded" });
       const nav = page.getByRole("navigation", { name: "Settings" });
-      await expect(nav.getByRole("link", { name: "Plan and usage" })).toHaveAttribute(
+      await expect(nav.locator('[data-slot="settings-account-card"]')).toHaveAttribute(
         "aria-current",
         "page",
       );
@@ -532,13 +532,12 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
       })();
       await page.goto(workbenchHref, { waitUntil: "domcontentloaded" });
 
-      // 1. Verify sidebar footer shows no account or plan badge, while Settings account card shows Pro!
+      // The active plan appears on the Account page.
       const sidebar = page.getByRole("complementary", { name: "Sidebar" });
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
       await openSettings(page);
-      await expect(
-        page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
-      ).toHaveText("Pro");
+      await page.locator('[data-slot="settings-account-card"]').click();
+      await expect(page.getByRole("link", { name: "Plan Pro" })).toBeVisible();
       await page.getByRole("button", { name: "Close settings" }).click();
 
       // 2. Verify zero-wake presence rows for BOTH Hibernated Cloud Bot ("Iris") and Offline Local Bot ("Nova")!
@@ -679,10 +678,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
 
       // 3. Open Settings -> `Plan and usage` (`pro` daily state)!
       await openSettings(page);
-      await page
-        .getByRole("navigation", { name: "Settings" })
-        .getByRole("link", { name: "Plan and usage" })
-        .click();
+      await page.locator('[data-slot="settings-account-card"]').click();
+      await page.getByRole("link", { name: "Plan Pro" }).click();
       const planPanel = page.locator('[data-slot="plan-and-usage"]');
       await expect(planPanel).toHaveAttribute("data-plan-state", "pro");
       const cloudTime = planPanel.getByRole("meter", { name: "Cloud computer time" });
@@ -833,9 +830,8 @@ test.describe("Cloud environment workbench, Plan and usage, zero-wake browsing, 
         "max",
       );
       await expect(page.locator('[data-slot="plan-and-usage"]')).toContainText("of 4 h");
-      await expect(
-        page.locator('[data-slot="settings-account-card"] [data-slot="account-plan-badge"]'),
-      ).toHaveText("Max");
+      await page.getByRole("button", { name: "Back to Account" }).click();
+      await expect(page.getByRole("link", { name: "Plan Max" })).toBeVisible();
       await page.getByRole("button", { name: "Close settings" }).click();
       await expect(sidebar.locator('[data-slot="account-plan-badge"]')).toHaveCount(0);
     } finally {
