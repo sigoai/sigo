@@ -87,9 +87,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=madeRoutine | ios | not-started | 0 |
 | platform=android, state=about / skills / remembered | android | partial | 0 |
 | platform=android, state=madeRoutine | android | not-started | 0 |
-| platform=ios, state=sent / thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / messageNotSent / summaryFailed / full | ios | not-started | 0 |
+| platform=ios, state=sent / messageNotSent | ios | partial | 0 |
+| platform=ios, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full | ios | not-started | 0 |
 | platform=ios, state=corrected / forgot | ios | partial | 0 |
-| platform=android, state=sent / thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / messageNotSent / summaryFailed / full | android | not-started | 0 |
+| platform=android, state=sent / messageNotSent | android | partial | 0 |
+| platform=android, state=thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / summaryFailed / full | android | not-started | 0 |
 | platform=android, state=corrected / forgot | android | partial | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
@@ -634,6 +636,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=madeRoutine | light | `IOSBotChat/platform-android__state-madeRoutine.light.png` |
 | platform=ios, state=sent | dark | `IOSBotChat/platform-ios__state-sent.dark.png` |
 | platform=ios, state=sent | light | `IOSBotChat/platform-ios__state-sent.light.png` |
+| platform=ios, state=messageNotSent | dark | `IOSBotChat/platform-ios__state-messageNotSent.dark.png` |
+| platform=ios, state=messageNotSent | light | `IOSBotChat/platform-ios__state-messageNotSent.light.png` |
 | platform=ios, state=thinking | dark | `IOSBotChat/platform-ios__state-thinking.dark.png` |
 | platform=ios, state=thinking | light | `IOSBotChat/platform-ios__state-thinking.light.png` |
 | platform=ios, state=progress | dark | `IOSBotChat/platform-ios__state-progress.dark.png` |
@@ -662,8 +666,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=turnWaits | light | `IOSBotChat/platform-ios__state-turnWaits.light.png` |
 | platform=ios, state=stillWanted | dark | `IOSBotChat/platform-ios__state-stillWanted.dark.png` |
 | platform=ios, state=stillWanted | light | `IOSBotChat/platform-ios__state-stillWanted.light.png` |
-| platform=ios, state=messageNotSent | dark | `IOSBotChat/platform-ios__state-messageNotSent.dark.png` |
-| platform=ios, state=messageNotSent | light | `IOSBotChat/platform-ios__state-messageNotSent.light.png` |
 | platform=ios, state=summaryFailed | dark | `IOSBotChat/platform-ios__state-summaryFailed.dark.png` |
 | platform=ios, state=summaryFailed | light | `IOSBotChat/platform-ios__state-summaryFailed.light.png` |
 | platform=ios, state=full | dark | `IOSBotChat/platform-ios__state-full.dark.png` |
@@ -674,6 +676,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=ios, state=forgot | light | `IOSBotChat/platform-ios__state-forgot.light.png` |
 | platform=android, state=sent | dark | `IOSBotChat/platform-android__state-sent.dark.png` |
 | platform=android, state=sent | light | `IOSBotChat/platform-android__state-sent.light.png` |
+| platform=android, state=messageNotSent | dark | `IOSBotChat/platform-android__state-messageNotSent.dark.png` |
+| platform=android, state=messageNotSent | light | `IOSBotChat/platform-android__state-messageNotSent.light.png` |
 | platform=android, state=thinking | dark | `IOSBotChat/platform-android__state-thinking.dark.png` |
 | platform=android, state=thinking | light | `IOSBotChat/platform-android__state-thinking.light.png` |
 | platform=android, state=progress | dark | `IOSBotChat/platform-android__state-progress.dark.png` |
@@ -702,8 +706,6 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=turnWaits | light | `IOSBotChat/platform-android__state-turnWaits.light.png` |
 | platform=android, state=stillWanted | dark | `IOSBotChat/platform-android__state-stillWanted.dark.png` |
 | platform=android, state=stillWanted | light | `IOSBotChat/platform-android__state-stillWanted.light.png` |
-| platform=android, state=messageNotSent | dark | `IOSBotChat/platform-android__state-messageNotSent.dark.png` |
-| platform=android, state=messageNotSent | light | `IOSBotChat/platform-android__state-messageNotSent.light.png` |
 | platform=android, state=summaryFailed | dark | `IOSBotChat/platform-android__state-summaryFailed.dark.png` |
 | platform=android, state=summaryFailed | light | `IOSBotChat/platform-android__state-summaryFailed.light.png` |
 | platform=android, state=full | dark | `IOSBotChat/platform-android__state-full.dark.png` |

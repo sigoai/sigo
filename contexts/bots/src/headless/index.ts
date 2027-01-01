@@ -73,6 +73,7 @@ export {
 } from "./local-task-cards.ts";
 export {
   askReply,
+  asksInCard,
   isTaskAsk,
   waitingAsks,
   type AskReply,
@@ -128,6 +129,7 @@ export {
   type OwnerConversationPlace,
   type OwnerConversationSource,
 } from "./use-owner-conversation.ts";
+export { messageAct, useMessageLate, type OutgoingConversation } from "./use-outgoing-messages.ts";
 export {
   botConversationChangeProblem,
   useBotConversationChanges,

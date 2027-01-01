@@ -17,6 +17,8 @@ import { Button, thinScrollPointer } from "../../ui/index.ts";
 export interface BotTimelineHandle {
   scrollToTask(taskId: string): void;
   pauseFollowing(): void;
+  /** What the person sends is where they look. */
+  jumpToLatest(): void;
 }
 
 export function BotTimeline({
@@ -88,6 +90,7 @@ export function BotTimeline({
 
   useImperativeHandle(ref, () => ({
     pauseFollowing: detach,
+    jumpToLatest,
     scrollToTask(taskId) {
       const container = scrollRef.current;
       if (!container) return;

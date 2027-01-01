@@ -263,7 +263,11 @@ export function LocalTaskView({
               <section aria-label="What happened">
                 <h4 className={cn(HEADING, "mb-2")}>What happened</h4>
                 {task.conversationId && (
-                  <TellAboutTask botName={bot.name} offline={offline} said={said} />
+                  <TellAboutTask
+                    bot={bot}
+                    reach={{ target, online: !offline, computerName }}
+                    said={said}
+                  />
                 )}
                 <ol className="m-0 list-none p-0">
                   {page.moments.map((moment, place) => (

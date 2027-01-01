@@ -598,6 +598,13 @@ impl TurnStore {
                     "source": input.source,
                 });
                 if let Some(obj) = payload.as_object_mut() {
+                    // The device that sent it knows its message by this, also when the answer was lost.
+                    if matches!(input.source, crate::MessageSource::TrustedDevice) {
+                        obj.insert(
+                            "operationId".to_owned(),
+                            Value::String(input.operation_id.to_string()),
+                        );
+                    }
                     if let Some(speaker) = input.speaker {
                         obj.insert("speaker".to_owned(), Value::String(speaker));
                     }

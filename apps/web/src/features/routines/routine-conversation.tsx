@@ -1,11 +1,17 @@
-import { messageOutcome, type BotConversationStore } from "@sigo/bots/client";
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  isToldByMessage,
   lastPictureMessage,
+  messageDelivery,
+  messageKey,
+  outgoingDelivery,
+  withOutgoing,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotMessageInput,
 } from "@sigo/bots/contract";
-import { useOwnerConversation } from "@sigo/bots/headless";
+import { messageAct, useOwnerConversation } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import { useState } from "react";
@@ -60,7 +66,7 @@ export function RoutineConversation({
   const { hit, name } = selection;
   const { conversationId } = hit;
   const [draft, setDraft] = useState("");
-  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
+  const { content, loading, failed, retry, outgoing, stop } = useOwnerConversation(
     target,
     bot.id,
     conversation,
@@ -109,11 +115,21 @@ export function RoutineConversation({
       />
     );
   }
-  const say = (message: BotMessageInput) =>
-    messageOutcome(send.mutateAsync(message), () => {
-      setDraft((current) => current || message.text);
+  const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
+  const act = messageAct({
+    outgoing,
+    onEdit: giveBack,
+    onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
+    onChangeModel,
+  });
+  async function say(message: BotMessageInput) {
+    const outcome = await outgoing.say(message);
+    if (outcome === "attachments_gone") {
+      giveBack(message.text);
       toast.error("Not sent. Try again.");
-    });
+    }
+    return outcome;
+  }
   return (
     <BotMessageImagesArea
       place={{ target, botId: bot.id, conversationId }}
@@ -139,7 +155,19 @@ export function RoutineConversation({
               <span>{reason}</span>
             </div>
 
-            {items.map((item) => {
+            {withOutgoing(items, outgoing.messages).map((item) => {
+              if (item.kind === "outgoing")
+                return (
+                  <BotUserMessage
+                    key={item.id}
+                    item={item.message}
+                    delivery={outgoingDelivery(item.message)}
+                    onAction={(action) => act.outgoing(item.message, action)}
+                    botId={bot.id}
+                    botName={bot.name}
+                    reach={reach}
+                  />
+                );
               if (item.kind === "assistant_message")
                 return (
                   <div key={item.id} data-slot="bot-assistant-message">
@@ -148,7 +176,7 @@ export function RoutineConversation({
                 );
               if (item.kind === "decision_card") {
                 const card = thread.find((c) => c.id === item.cardId);
-                return card ? cardView(card) : null;
+                return card && !isToldByMessage(card) ? cardView(card) : null;
               }
               if (item.kind === "system_notice")
                 return (
@@ -162,9 +190,15 @@ export function RoutineConversation({
               )
                 return (
                   <BotUserMessage
-                    key={item.id}
+                    key={messageKey(item)}
                     item={item}
+                    delivery={messageDelivery(item, items, thread)}
                     botName={bot.name}
+                    onAction={(action) =>
+                      act.delivered(messageDelivery(item, items, thread), action)
+                    }
+                    answering={Boolean(active)}
+                    botId={bot.id}
                     reach={reach}
                     sight={
                       item.id === withPicture && (
@@ -197,7 +231,7 @@ export function RoutineConversation({
               actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={setDraft} />}
               value={draft}
               onValueChange={setDraft}
-              sendDisabled={!online || Boolean(blocked) || send.isPending}
+              sendDisabled={!online || Boolean(blocked)}
               images={messageFieldImages(images, {
                 botName: bot.name,
                 online,

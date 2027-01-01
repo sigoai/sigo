@@ -18,7 +18,8 @@ import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { ConfirmDestructiveRequest } from "../ui/infra/confirm-destructive/useConfirmDestructive.ts";
 import { fileName } from "./attachment-files.ts";
 import { BotAttachmentsProvider } from "./bot-attachments.tsx";
-import { BotChatTimeline, BotOwnerMessage } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { BotOwnerMessage } from "./bot-owner-message.tsx";
 
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
@@ -114,7 +115,15 @@ async function show(
         computerName="Mac mini"
         items={[{ ...item, attachments: now }]}
       >
-        <BotOwnerMessage item={{ ...item, attachments: now }} botName="Iris" />
+        <BotOwnerMessage
+          item={{ ...item, attachments: now }}
+          delivery={{ state: "delivered" }}
+          onAction={vi.fn()}
+          botId="iris"
+          botName="Iris"
+          computerName="Mac mini"
+          online={live}
+        />
       </BotAttachmentsProvider>
     </QueryClientProvider>
   );
@@ -437,6 +446,8 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         onOpenMemory={vi.fn()}
         onUndoMemory={undefined}
         onChangeModel={onChangeModel}
+        onEditMessage={vi.fn()}
+        onRetryCard={vi.fn()}
       />
     </QueryClientProvider>,
   );

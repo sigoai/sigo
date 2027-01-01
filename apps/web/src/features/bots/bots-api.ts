@@ -34,6 +34,8 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+import { LOCAL_PALETTE_ORIGIN } from "../preferences/palette-account.ts";
+import { botOutgoing } from "./bot-outgoing-storage.ts";
 
 const sidebarHidden = createPersistedStore({
   key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
@@ -73,6 +75,8 @@ function webBotTarget(
     environmentKey: environmentKey(client.target),
     rpc: client.rpc,
     mutationSignal,
+    outgoing: (botId) =>
+      botOutgoing(workbench.service?.origin ?? LOCAL_PALETTE_ORIGIN, environmentId, botId),
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>

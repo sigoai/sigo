@@ -1,6 +1,7 @@
 // What stands in the card at the bottom of a Bot's conversation: what the Bot asks, or one of its agents (decision
 // 0225). The Web page and the phone read the same order and the same words.
 import {
+  isToldByMessage,
   isTurnErrorCard,
   ownWords,
   type BotDecisionAnswer,
@@ -56,6 +57,11 @@ export function waitingAsks(
       a.since - b.since ||
       serviceOrder(a) - serviceOrder(b),
   );
+}
+
+/** What stands in the card at the bottom. What a message says under itself stands there only (decision 0272). */
+export function asksInCard(...waiting: Parameters<typeof waitingAsks>): readonly BotAsk[] {
+  return waitingAsks(...waiting).filter((ask) => ask.from === "task" || !isToldByMessage(ask.card));
 }
 
 /** An open one is asked at the bottom, so in the text it only leaves its line. */

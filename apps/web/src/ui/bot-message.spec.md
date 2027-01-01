@@ -1,10 +1,11 @@
 ---
 board: BotMessage
+component: apps/web/src/ui/bot-message.tsx#BotMessage
 ---
 
 # BotMessage
 
-What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../design/BotMessage.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). Not in code yet.
+What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../../../docs/design/BotMessage.dc.html), [decision 0272](../../../../docs/design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../../../docs/design/rules/words-and-marks.md#messages-to-a-bot). The states and the words come from `messageLook` in `@sigo/bots/contract`, the same for every client. `BotUserMessage` puts the attachments and the source around it. Desktop shows this component in its Web surface.
 
 ## Structure
 
@@ -36,6 +37,8 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../d
 - `state`: sent / seen / next / limit / signIn / model / paused / offline / noConnection / time / turn / turns / room / earlier / earlierPointed / editing / canceled / notSent / noAnswer
 - `width`: wide / narrow
 
+In code: `sent`, `notSent`, `noAnswer`, and `offline` without `Kept on ...`, `Edit` and `Cancel`, because nothing sends a message again by itself before SIGO-1583. A message that got no reply has only `Try again` until the computer was read and does not have it: it may have arrived. SIGO-1580, 1582, 1583, 1584 and 1572 add the others.
+
 `earlier` is one of several that wait: only the newest has the line. `earlierPointed` has `Edit` and `Cancel` at its side, under the pointer and with the focus; the phone has a menu instead.
 
 ## Accessibility
@@ -53,12 +56,12 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../d
 
 ## Props mapping
 
-| Board      | Code | Notes                                                       |
-| ---------- | ---- | ----------------------------------------------------------- |
-| `state`    | -    | The outcome of the message and the reason of its wait       |
-| `words`    | -    | The text of the message                                     |
-| `device`   | -    | Where it is kept: this Mac, this browser, this iPhone       |
-| `computer` | -    | The computer of the Bot                                     |
-| `platform` | -    | Separate Web and Mobile components                          |
-| `width`    | -    | Board only: shows how the line wraps                        |
-| `bare`     | -    | Board only: the conversation has the ground and the margins |
+| Board      | Code             | Notes                                                                |
+| ---------- | ---------------- | -------------------------------------------------------------------- |
+| `state`    | `look`           | `BotMessageDelivery`, turned into a look and a line by `messageLook` |
+| `words`    | `children`       | Also the reply that a message quotes                                 |
+| `device`   | -                | Comes with SIGO-1583                                                 |
+| `computer` | `look.line.text` | The name of the computer                                             |
+| `platform` | -                | Separate Web and Mobile components                                   |
+| `width`    | -                | Board only: shows how the line wraps                                 |
+| `bare`     | -                | Board only: the conversation has the ground and the margins          |

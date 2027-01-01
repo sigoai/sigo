@@ -5,7 +5,11 @@
 import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
 
-import type { BotSnapshotReaderPort } from "../client.ts";
+import {
+  createOutgoingMessages,
+  type BotSnapshotReaderPort,
+  type OutgoingMessages,
+} from "../client.ts";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotConversationItem,
@@ -39,14 +43,22 @@ export interface TestBotComputer {
     readonly environmentId: string;
     readonly rpc: DaemonRpcClient;
     readonly snapshots: BotSnapshotReaderPort;
+    readonly outgoing: (botId: string) => OutgoingMessages;
   };
   readonly calls: readonly FakeRpcCall[];
   /** Calls that fail with this error until it is taken away. */
   readonly failing: Map<string, Error>;
+  /** Calls that the computer carries out while their answer does not arrive. */
+  readonly losing: Set<"SendBotMessage">;
   /** What was asked of one method, newest last. */
   readonly asked: (method: string) => readonly FakeRpcCall["input"][];
   readonly says: (id: string, words: string, turnId?: string) => BotConversationItem;
-  readonly wrote: (id: string, words: string, turnId?: string) => BotConversationItem;
+  readonly wrote: (
+    id: string,
+    words: string,
+    turnId?: string,
+    operationId?: string,
+  ) => BotConversationItem;
   readonly update: (id: string, change: Partial<BotConversationSummary>) => BotConversationSummary;
   readonly titles: () => readonly string[];
   /** Holds the answers to every call, or to one method, until the returned function is called. */
@@ -71,6 +83,7 @@ export function createBotComputer(
   const calls: FakeRpcCall[] = [];
   const streams = new Set<(event: object) => void>();
   const failing = new Map<string, Error>();
+  const losing = new Set<"SendBotMessage">();
   const held = new Map<string, Promise<void>>();
   let connection = new AbortController();
 
@@ -103,7 +116,13 @@ export function createBotComputer(
     tell({ kind: "conversation_updated", conversation: next });
     return next;
   }
-  function add(id: string, words: string, from: "owner" | "bot", turnId: string) {
+  function add(
+    id: string,
+    words: string,
+    from: "owner" | "bot",
+    turnId: string,
+    operationId?: string,
+  ) {
     const kept = items.get(id) ?? [];
     clock += 1;
     const base = {
@@ -116,7 +135,13 @@ export function createBotComputer(
     };
     const item: BotConversationItem =
       from === "owner"
-        ? { ...base, kind: "user_message", text: words, source: { kind: "trusted_device" } }
+        ? {
+            ...base,
+            ...(operationId !== undefined && { operationId }),
+            kind: "user_message",
+            text: words,
+            source: { kind: "trusted_device" },
+          }
         : {
             ...base,
             kind: "assistant_message",
@@ -155,14 +180,23 @@ export function createBotComputer(
           return { items: (items.get(id) ?? []).map(wire) };
         case "SendBotMessage": {
           const text = String(input["text"]);
+          const operationId = String(input["operationId"]);
+          // Sent again, it is the same message.
+          const earlier = (items.get(id) ?? []).find(
+            (item) => item.kind === "user_message" && item.operationId === operationId,
+          );
+          if (earlier?.kind === "user_message")
+            return {
+              ...reply,
+              conversationId: id,
+              turnId: earlier.turnId,
+              userItem: wire(earlier),
+            };
           if (input["opensConversation"]) listed.set(id, sideConversation(id, { title: text }));
           const turnId = `turn-${clock}`;
-          return {
-            ...reply,
-            conversationId: id,
-            turnId,
-            userItem: wire(add(id, text, "owner", turnId)),
-          };
+          const userItem = wire(add(id, text, "owner", turnId, operationId));
+          if (losing.has(method)) throw new Error("The answer was lost.");
+          return { ...reply, conversationId: id, turnId, userItem };
         }
         case "MarkBotRead":
           if (listed.has(id)) update(id, { readSeq: Number(input["readSeq"]), unread: false });
@@ -225,7 +259,9 @@ export function createBotComputer(
     },
   );
   const away = () => Promise.reject(new Error("There is no saved snapshot."));
+  const outgoing = createOutgoingMessages();
   const target = {
+    outgoing: () => outgoing,
     environmentKey: bot.environmentId,
     environmentId: bot.environmentId,
     rpc,
@@ -235,10 +271,12 @@ export function createBotComputer(
     target,
     calls,
     failing,
+    losing,
     asked: (method: string) =>
       calls.filter((call) => call.method === method).map(({ input }) => input),
     says: (id: string, words: string, turnId = "turn-0") => add(id, words, "bot", turnId),
-    wrote: (id: string, words: string, turnId = "turn-0") => add(id, words, "owner", turnId),
+    wrote: (id, words, turnId = "turn-0", operationId) =>
+      add(id, words, "owner", turnId, operationId),
     update,
     titles: () => conversations().map(({ title }) => title),
     hold(method = "") {

@@ -29,6 +29,8 @@ export type BotConversationItem =
       readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
+      /** The operation that sent it, for a message that a device of the owner sent since protocol 14. */
+      readonly operationId?: string | undefined;
       readonly text: string;
       readonly source: MessageSource;
       readonly speaker?: string | undefined;
@@ -108,6 +110,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
+      operationId: z.string().min(1).max(128).optional(),
       text: z.string(),
       source: messageSourceSchema,
       speaker: z.string().min(1).optional(),

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { MAX_MESSAGE_ATTACHMENTS } from "./attachments.ts";
+import { MAX_MESSAGE_ATTACHMENTS, type BotAttachment } from "./attachments.ts";
 import { botSummarySchema, type BotSummary } from "./bot-summary-schemas.ts";
 import {
   botConversationListSchema,
@@ -251,10 +251,10 @@ export interface SendBotMessageRequest {
 }
 
 /** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
-export type BotMessageInput = Pick<SendBotMessageRequest, "text" | "attachmentIds"> & {
-  /** For another try of a message that went without an answer. Without it, it is a new one. */
-  readonly operationId?: string | undefined;
-};
+export interface BotMessageInput {
+  readonly text: string;
+  readonly attachments?: readonly BotAttachment[] | undefined;
+}
 
 export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
   .object({
