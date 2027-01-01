@@ -322,6 +322,26 @@ test("a message that got no answer waits, can be changed in its place, and goes 
   expect(line()).toBeUndefined();
 }, 30_000);
 
+test("a message whose owner leaves while changing it stays as it was, and goes", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.failing.set("GetBotConversation", new Error("Away"));
+  await send("Three");
+  await send("Four");
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1));
+  press("Edit");
+  await waitFor(async () => expect(await field()).toHaveValue("Four"));
+  computer.failing.delete("GetBotConversation");
+  await openRow("Coupons");
+  await waitFor(async () => expect(await title()).toHaveTextContent("Coupons"));
+  expect(await field()).toHaveValue("");
+  computer.failing.clear();
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  const texts = computer.asked("SendBotMessage").map(({ text }) => text);
+  expect(texts.slice(-2)).toEqual(["Three", "Four"]);
+}, 40_000);
+
 test("a canceled message can be taken back until the next one is sent", async () => {
   keep(["One", { progress: { state: "not_sent", why: "refused" } }]);
   const { computer } = openPage({ conversation: refunds.id });

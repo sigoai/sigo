@@ -78,8 +78,7 @@ export function useOutgoingMessages(
 
   useEffect(
     () => () => {
-      // Who leaves a conversation can no longer undo what was canceled in it.
-      if (id !== undefined) outgoing.settle(id);
+      if (id !== undefined) outgoing.leave(id);
     },
     [outgoing, id],
   );

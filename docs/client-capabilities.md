@@ -41,7 +41,7 @@ A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them th
 | Away from the conversation | Over the page, from `Agents` | No            | Over the page, from `Agents` |
 | From a notification        | No push                      | Opens it only | Opens it only                |
 
-While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
+While the computer cannot be reached, all three say `Computer offline` and take no answer. An answer is never kept to be sent later; a message to the Bot is.
 
 ### A Bot's conversations
 
@@ -56,6 +56,20 @@ A Bot has its Main conversation and any number of Side conversations with its ow
 | Rename, archive and delete a Side conversation       | From its row and from its name        | Yes                                      | Yes, the Web page                  |
 
 The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. On Desktop such a card has no place of its own outside of the conversation: the row of the Bot is bold, and the row of the conversation in `Conversations` has the red dot and opens it. A push about a card in a Side conversation names that conversation, and pushes stay grouped by Bot. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
+
+### Messages while the computer is offline
+
+Every client takes words while the computer of the Bot, the Cloud computer or its own connection is away, and keeps them on the device ([decision 0272](./design/decisions/0272-every-message-to-a-bot-has-an-outcome.md)). They go in their order once the computer answers, each once. After six hours the owner is asked first. Images, files and answers to a card need the computer.
+
+| What                                           | Web                               | Mobile                                   | Desktop                                   |
+| ---------------------------------------------- | --------------------------------- | ---------------------------------------- | ----------------------------------------- |
+| Kept until the computer has it, over a restart | Yes, in this browser              | Yes, on this phone                       | Yes, on this Mac, for a Bot elsewhere too |
+| `Edit`, `Cancel`, `Undo`                       | Yes                               | Yes, also in the menu of the message     | Yes, the Web page                         |
+| Sent without opening the Bot                   | Yes, while a page of Sigo is open | Yes, while the app is open               | No, the page of the Bot has to be open    |
+| Sent while closed or in the background         | No                                | No                                       | No                                        |
+| Says before sign-out how many are deleted      | Yes                               | Yes, also before another account is used | No; they are deleted without a question   |
+
+None of them wakes a Cloud computer that sleeps. Revoking a device deletes what it keeps for that computer.
 
 ### What a Bot remembers
 
