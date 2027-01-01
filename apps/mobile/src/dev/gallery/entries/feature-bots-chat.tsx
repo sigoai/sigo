@@ -1,5 +1,6 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
-import type { BotSummary } from "@sigo/bots/contract";
+import { stillWantedWords, type BotSummary } from "@sigo/bots/contract";
+import type { WaitingMessagesView } from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
@@ -45,7 +46,6 @@ const TOP = {
   live: true,
   offline: false,
   environmentName: "Cloud computer",
-  queuedEvents: 0,
   resetTimeLabel: undefined,
   modelReadiness: undefined,
   signingIn: false,
@@ -62,20 +62,37 @@ const TOP = {
   onResume: noop,
   onViewPlans: undefined,
   onMoveBackToLocal: undefined,
-  onMoveToCloud: undefined,
 } satisfies BotChatComposerProps["top"];
 
 const ASKS = [
   { key: "ask", since: FIXED_NOW, from: "bot", card: GALLERY_BOT_GUARDRAIL },
 ] satisfies BotChatComposerProps["asks"];
 
-const STATES: Readonly<
-  Record<string, Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>>
-> = {
+interface BottomState extends Partial<Pick<BotChatComposerProps, "asks" | "onStop" | "after">> {
+  readonly draft?: string;
+  /** What stands in the field or above it about messages that wait. */
+  readonly field?: Partial<WaitingMessagesView>;
+  readonly offline?: true;
+}
+
+const STATES: Readonly<Record<string, BottomState>> = {
   first: {},
   guardrail: { asks: ASKS },
   typing: { draft: "Keep the old page for tests" },
   working: { onStop: noop },
+  asleepBefore: { offline: true },
+  waitEdit: {
+    field: { editing: true, draft: "Write the release notes for 0.2.0, without the fixes." },
+  },
+  stillWanted: {
+    field: {
+      question: {
+        ...stillWantedWords(1, 7 * 3_600_000, "Mac mini"),
+        onCancel: noop,
+        onAnswer: noop,
+      },
+    },
+  },
   next: {
     after: (
       <AfterAnswer
@@ -94,19 +111,14 @@ const STATES: Readonly<
 
 const NO_ASKS: BotChatComposerProps["asks"] = [];
 
-function Bottom({
-  asks = NO_ASKS,
-  draft: first = "",
-  onStop,
-  after,
-}: Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>) {
+function Bottom({ asks = NO_ASKS, draft: first = "", onStop, after, field, offline }: BottomState) {
   const [draft, setDraft] = useState(first);
   const input = useRef<TextInputInstance>(null);
   const voice = useVoiceDictation({ backend: MICROPHONE, onTranscript: setDraft });
   return (
     <BotChatComposer
       botName="Iris"
-      top={TOP}
+      top={offline ? { ...TOP, block: "offline", live: false, environmentName: "Mac mini" } : TOP}
       target={TARGET}
       pictures={{
         items: [],
@@ -122,13 +134,24 @@ function Bottom({
       asks={asks}
       tasks={{ answer: () => undefined, outcomeOf: () => ({ state: "arrived" }) }}
       inputRef={input}
-      draft={draft}
-      onDraftChange={setDraft}
+      waiting={{
+        draft,
+        onDraftChange: setDraft,
+        editing: false,
+        stopEditing: noop,
+        has: () => false,
+        shows: () => "line",
+        act: noop,
+        question: undefined,
+        take: () => false,
+        ...field,
+      }}
+      waits={false}
+      waitsFor={{ kind: "computer" }}
       changesTo={undefined}
       onChangesTo={noop}
       onSend={noop}
       onReplyCard={noop}
-      sending={false}
       onStop={onStop}
       stopping={false}
       voice={voice}
@@ -172,7 +195,14 @@ function Mine({
   return (
     <BotOwnerMessage
       delivery={
-        waits ? { state: "waiting", for: { kind: "room", newest: true } } : { state: "delivered" }
+        waits
+          ? {
+              state: "waiting",
+              for: { kind: "room", newest: true },
+              kept: "computer",
+              changeable: false,
+            }
+          : { state: "delivered" }
       }
       onAction={noop}
       botId="iris"

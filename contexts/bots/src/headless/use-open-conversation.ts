@@ -13,6 +13,7 @@ import {
   mainConversationSummary,
   openBotConversation,
   type BotConversationSummary,
+  type MessageWait,
   type OpenBotConversation,
 } from "../contract.ts";
 import type { BotActionTarget } from "./bot-actions.ts";
@@ -61,6 +62,7 @@ export function useOpenConversation(
   requested: string | undefined,
   {
     online,
+    waitsFor,
     reading,
     newOperationId,
     newUuid,
@@ -68,6 +70,8 @@ export function useOpenConversation(
     onOpened,
   }: {
     readonly online: boolean;
+    /** What keeps a message on this device while the computer is not online. */
+    readonly waitsFor?: MessageWait | undefined;
     /** Whether the owner looks at the conversation now. */
     readonly reading: boolean;
     readonly newOperationId: () => string;
@@ -92,7 +96,8 @@ export function useOpenConversation(
       target
         .outgoing(botId)
         .store.getState()
-        .find(({ opensConversation }) => opensConversation)?.conversationId ?? `side_${newUuid()}`,
+        .messages.find(({ opensConversation }) => opensConversation)?.conversationId ??
+      `side_${newUuid()}`,
   );
 
   // An answer can come after the owner went to another conversation, or left the page.
@@ -119,6 +124,7 @@ export function useOpenConversation(
   };
   const owner = useOwnerConversation(target, botId, conversation, place, {
     online,
+    waitsFor,
     newOperationId,
     reading: reading && (open?.kind === "main" || open?.kind === "side"),
     main: read?.main,
@@ -152,7 +158,8 @@ function useForgetOutgoing(
   const ids = kept?.join("\n");
   const forget = useEffectEvent((there: ReadonlySet<string>) => {
     const outgoing = target.outgoing(botId);
-    for (const { operationId, conversationId, opensConversation } of outgoing.store.getState())
+    for (const { operationId, conversationId, opensConversation } of outgoing.store.getState()
+      .messages)
       // The conversation of a Task or of a Routine is in no list.
       if (conversationId.startsWith("side_") && !opensConversation && !there.has(conversationId))
         outgoing.remove(operationId);

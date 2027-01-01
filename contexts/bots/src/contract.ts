@@ -1,6 +1,7 @@
 export * from "./contract/decision-link.ts";
 export * from "./contract/message-delivery.ts";
 export * from "./contract/reply-view.ts";
+export type { WaitingMessage, WaitingMessages } from "./contract/waiting-messages.ts";
 export {
   openLivePreviewRequestSchema,
   openLivePreviewResponseSchema,

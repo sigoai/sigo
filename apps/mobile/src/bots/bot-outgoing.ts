@@ -11,6 +11,10 @@ import { normalizeScope, normalizeScopeCleanup } from "../terminal-pane-key.ts";
 export interface BotOutgoing {
   /** The same store for as long as this phone may reach the computer. */
   readonly of: (serviceOrigin: string, environmentId: string, botId: string) => OutgoingMessages;
+  /** The Bots of a computer that this phone keeps messages for. */
+  readonly botsWithKept: (serviceOrigin: string, environmentId: string) => readonly string[];
+  /** How many messages are deleted when this phone signs out of a Service. */
+  readonly countKept: (serviceOrigin: string) => number;
   /** Forgets the messages to every computer this phone loses access to. Their copies on the phone are erased apart. */
   readonly bindAccess: (access: TerminalDraftAccessPort) => () => void;
 }
@@ -32,12 +36,21 @@ export function createBotOutgoing(storage: BotOutgoingStorage): BotOutgoing {
       const messages = createOutgoingMessages({
         // A page that is still drawn after access ended keeps nothing on the phone.
         read: () => (isClosed(scope) ? null : read()),
-        write: (raw) => void (!isClosed(scope) && write(raw)),
+        write(raw) {
+          if (isClosed(scope)) throw new Error("This phone may no longer keep messages.");
+          write(raw);
+        },
         remove,
       });
       kept.set(key, { scope, messages });
       return messages;
     },
+    botsWithKept: (serviceOrigin, environmentId) =>
+      storage
+        .kept(serviceOrigin)
+        .flatMap((each) => (each.environmentId === environmentId ? each.botId : [])),
+    countKept: (serviceOrigin) =>
+      storage.kept(serviceOrigin).reduce((total, { count }) => total + count, 0),
     bindAccess(port) {
       access = port;
       return port.listen((written, environments, staleOnly) => {

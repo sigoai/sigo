@@ -9,6 +9,7 @@ import {
   type BotDocumentKind,
   type BotSummary,
   type BotTurnWait,
+  type MessageWait,
   type OpenBotConversation,
   type OpenLivePreviewResponse,
   type UpdateBotPolicyRequest,
@@ -18,6 +19,7 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   useListedBot,
+  useMessageWait,
   useOpenConversation,
   waitingConversations,
   type BotActionTarget,
@@ -73,12 +75,13 @@ export interface BotConversationActions {
   readonly retry: () => void;
   /** What this phone wrote in the conversation of this page and the computer has not confirmed. */
   readonly outgoing: OutgoingConversation;
+  /** What keeps a message on this phone while the computer cannot be reached. */
+  readonly waitsFor: MessageWait;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
   readonly localTasks: BotLocalTasks;
   readonly previewBusy: boolean;
   readonly readOnlySource?: "live" | "snapshot" | undefined;
-  readonly queuedEvents?: number | undefined;
   readonly quotaExhausted?: boolean | undefined;
   readonly hasEarlierMessages?: boolean | undefined;
   readonly loadingEarlier?: boolean | undefined;
@@ -117,6 +120,7 @@ export function useBotConversation({
   botId,
   active,
   avoidWake = false,
+  quotaExhausted = false,
   requested,
   moveDraft,
   onOpened,
@@ -139,6 +143,8 @@ export function useBotConversation({
   /** Whether the person looks at the conversation of this page. */
   readonly reading: boolean;
   readonly avoidWake?: boolean | undefined;
+  /** The time of the Cloud computer is used up for today. */
+  readonly quotaExhausted?: boolean | undefined;
   readonly environmentName: string;
   readonly now: number;
 }): BotConversationActions {
@@ -176,8 +182,10 @@ export function useBotConversation({
   const linked = decisionCards.find(({ id }) => id === decision);
   const cardIn = linked && conversationOfCard(linked, conversation.view);
   const cardSide = requested === undefined && cardIn !== mainId ? cardIn : undefined;
+  const waitsFor = useMessageWait(quotaExhausted);
   const standing = useOpenConversation(target, botId, conversation, requested, {
     online: readOnlySource === "live",
+    waitsFor,
     newOperationId: randomUUID,
     newUuid: randomUUID,
     reading:
@@ -236,6 +244,7 @@ export function useBotConversation({
       (aside && owner.failed && !owner.content ? CONVERSATION_NOT_READ : null),
     retry: owner.failed && !conversation.failure ? owner.retry : conversation.retry,
     outgoing: owner.outgoing,
+    waitsFor,
     stopping: owner.stop.isPending,
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
@@ -243,7 +252,6 @@ export function useBotConversation({
     localTasks,
     previewBusy: mutations.openPreview.isPending,
     readOnlySource,
-    queuedEvents: snapshot?.presence?.queuedCount ?? 0,
     quotaExhausted: snapshot?.presence?.quotaExhausted || bot?.status === "quota_exhausted",
     hasEarlierMessages: !aside && conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,

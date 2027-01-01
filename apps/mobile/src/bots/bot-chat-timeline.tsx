@@ -6,8 +6,8 @@ import {
   formatWorkedDuration,
   lastPictureMessage,
   messageDelivery,
+  messageKey,
   messagesWithoutRoom,
-  outgoingDelivery,
   summaryFailedLine,
   toldActivity,
   waitingMessageId,
@@ -15,7 +15,7 @@ import {
   type MemoryReceipt,
   type UnansweredCard,
 } from "@sigo/bots/contract";
-import { messageAct } from "@sigo/bots/headless";
+import { messageAct, type WaitingMessagesView } from "@sigo/bots/headless";
 import { type ReactElement, type ReactNode, type RefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
@@ -63,7 +63,7 @@ export function BotChatTimeline({
   onOpenMemory,
   onUndoMemory,
   onChangeModel,
-  onEditMessage,
+  waiting,
   onRetryCard,
 }: {
   readonly scroll: {
@@ -90,8 +90,8 @@ export function BotChatTimeline({
   /** Undefined while its computer is away. */
   readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
-  /** Puts the words of a message that did not go in the message field. */
-  readonly onEditMessage: (text: string) => void;
+  /** Changing and canceling what the computer does not have. */
+  readonly waiting: Pick<WaitingMessagesView, "has" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
 }) {
@@ -106,7 +106,7 @@ export function BotChatTimeline({
 
   const act = messageAct({
     outgoing: conversation.outgoing,
-    onEdit: onEditMessage,
+    waiting: waiting.act,
     onRetryCard,
     onChangeModel,
   });
@@ -141,7 +141,8 @@ export function BotChatTimeline({
       return (
         <BotOwnerMessage
           item={item.message}
-          delivery={outgoingDelivery(item.message)}
+          delivery={conversation.outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
           onAction={(action) => act.outgoing(item.message, action)}
           botId={conversation.state.bot?.id ?? ""}
           botName={botName}
@@ -150,13 +151,19 @@ export function BotChatTimeline({
         />
       );
     if (item.kind === "user_message") {
-      const delivery = messageDelivery(item, state.items, cardsById.values());
+      const delivery = messageDelivery(
+        item,
+        state.items,
+        cardsById.values(),
+        waiting.has(messageKey(item)),
+      );
       return (
         <View className="gap-[6px]">
           <BotOwnerMessage
             item={item}
             delivery={delivery}
-            onAction={(action) => act.delivered(delivery, action)}
+            onAction={(action) => act.delivered(item, delivery, action)}
+            shows={waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
             answering={state.activeTurn !== null}
             botId={item.botId}
             botName={botName}

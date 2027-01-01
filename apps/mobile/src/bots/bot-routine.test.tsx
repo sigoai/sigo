@@ -173,6 +173,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
           botId: "iris",
         }}
         onChangeModel={vi.fn()}
+        waitsFor={{ kind: "computer" }}
         bot={bot}
         computer="Studio"
         now={100000}
@@ -199,7 +200,10 @@ it("reads and replies in the original hit without sending a draft after reconnec
   expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Reply to Iris about this");
   act(() => byTestID(root, "chat-field-input").props.onChangeText("More detail"));
   act(() => root.render(page(false)));
-  expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);
+  expect(textOf(root.container)).toContain(
+    "Studio is offline. What you send waits on this iPhone.",
+  );
+  expect(byTestID(root, "chat-field-send").props.disabled).toBe(false);
   act(() => root.render(page(true)));
   expect(call.mock.calls.some(([c]) => c.method === "SendBotMessage")).toBe(false);
   await press(root, "Send");
@@ -253,12 +257,12 @@ it("reads and replies in the original hit without sending a draft after reconnec
   expect(textOf(root.container)).toContain("Yesterday's changes");
   expect(textOf(root.container)).toContain("And today's changes");
   expect(textOf(root.container)).not.toContain("Said in the Main conversation");
-  expect(textOf(root.container)).toContain("Not sent. Studio did not reply.");
+  expect(textOf(root.container)).toContain("Waits for Studio. Kept on this iPhone");
   // The message outlives the page.
   act(() => root.unmount());
   const again = render(page(true));
   expect(textOf(again.container)).toContain("More detail");
-  expect(textOf(again.container)).toContain("Not sent. Studio did not reply.");
+  expect(textOf(again.container)).toContain("Waits for Studio. Kept on this iPhone");
 
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
     canceled: false,
