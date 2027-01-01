@@ -12,6 +12,7 @@ import {
   type CollabSessionError,
 } from "@sigo/collab/client";
 import {
+  COLLAB_CONTRACT_VERSION,
   COLLAB_ROOM_PROTOCOL,
   collabRoomPath,
   formatTaskDescriptionRoomId,
@@ -46,6 +47,59 @@ afterEach(async () => {
 });
 
 describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
+  it("tells an older editor how to keep its draft when the room has been retired", async () => {
+    const service = await startService();
+    activeService = service;
+    const db = await service.d1();
+    const owner = await createTestAccount(db, { name: "Alice", email: "alice@example.com" });
+    const outsider = await createTestAccount(db, { name: "Bob", email: "bob@example.com" });
+    const { id: workspaceId } = await createWorkspaceViaApi(service, owner.sessionToken, {
+      name: "Payments",
+      key: "PAY",
+    });
+    const roomId = "project-brief:" + crypto.randomUUID();
+    const connect = (room: string, token: string, generation = 1) =>
+      service.dispatchApi(
+        collabRoomPath(workspaceId, room) +
+          `?collabContract=${COLLAB_CONTRACT_VERSION}&recoveryGeneration=${generation}`,
+        {
+          headers: {
+            Upgrade: "websocket",
+            Origin: service.webOrigin,
+            "Sec-WebSocket-Protocol": `${COLLAB_ROOM_PROTOCOL}, ${token}`,
+          },
+        },
+      );
+    expect((await connect(roomId, outsider.sessionToken)).status).toBe(404);
+    expect((await connect(roomId, owner.sessionToken, 2)).status).toBe(409);
+    expect((await connect("project-brief:invalid", owner.sessionToken)).status).toBe(404);
+
+    const editor = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      connectWebSocket: createMiniflareCollabConnector(service, {
+        origin: service.webOrigin,
+        useSubprotocolOnly: true,
+      }),
+    });
+    try {
+      await editor.localReady;
+      editor.appendParagraph("Keep these notes");
+      await expect.poll(() => editor.getSyncError()).not.toBeNull();
+      expect(editor.getSyncError()).toEqual({
+        code: "server_error",
+        message:
+          "This text can no longer sync. Copy your draft first. Update Sigo, then save it as a Document.",
+      });
+      expect(editor.getMarkdown()).toBe("Keep these notes");
+      expect(editor.getPendingChangesCount()).toBe(1);
+    } finally {
+      await editor.destroy();
+    }
+  });
+
   it("merges concurrent edits, offline edits on reconnect, and broadcasts awareness cursors/selections/names", async () => {
     const service = await startService({ collabHost: true });
     activeService = service;
