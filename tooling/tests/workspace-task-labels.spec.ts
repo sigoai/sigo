@@ -417,7 +417,8 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-similar" });
 
     await search.fill("Type");
-    await expect(palette.getByText("No results found", { exact: true })).toBeVisible();
+    // Other results can match "Type" as a subsequence. The label group itself is not searchable.
+    await expect(labelRows.filter({ hasText: "Bug" })).toHaveCount(0);
     await search.fill("needs reproduction");
     const fullName = "Needs reproduction on a physical iPhone or iPad";
     await expect(labelRows.first()).toHaveAccessibleName(new RegExp(fullName));

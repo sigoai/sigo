@@ -121,7 +121,7 @@ test("create a Personal access token, see it once, then revoke it", async ({
     await designShot(page, "list");
 
     // Close and reopen Settings, then reload: still only the prefix.
-    await page.getByRole("button", { name: "Close settings" }).click();
+    await page.getByRole("button", { name: "Close Settings" }).click();
     await expect(settings(page)).toBeHidden();
     await page.goto(`${home}&settings=tokens`, { waitUntil: "domcontentloaded" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
