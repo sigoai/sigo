@@ -24,6 +24,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// A page may still be loading files when its test is over.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test.describe("Without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   test("Official home has static copy", async ({ page }) => {
@@ -68,7 +71,7 @@ for (const [visitor, userAgent, width, primary, secondary, note] of [
         await page.keyboard.press("Tab");
         await expect(link).toBeFocused();
       }
-      expect(scripts).toEqual([site + "home/entry.js"]);
+      expect(scripts).toEqual([site + "appearance-boot.js", site + "home/entry.js"]);
       await page.locator(".wh-side .wh-btn-soft:visible").click();
       const anchor = visitor === "mac" ? "#get" : visitor === "other" ? "#computers" : "#how";
       await expect(page.locator(anchor)).toBeInViewport();
@@ -154,6 +157,29 @@ for (const signedIn of [true, false]) {
     },
   );
 }
+test("The workbench opens in its own color while its files are on their way", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() =>
+    localStorage.setItem("sigo:appearance", JSON.stringify({ theme: "dark" })),
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const late of ["**/home/home.css", "**/assets/*.css"])
+    await page.route(late, async (route) => {
+      await held;
+      await route.fallback();
+    });
+  const ground = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.goto(site + "?workspaces=a", { waitUntil: "commit" });
+  await expect.poll(ground).toBe("rgb(11, 11, 14)");
+  release();
+  await expect(page.locator("#root")).toBeAttached();
+  expect(await ground()).toBe("rgb(11, 11, 14)");
+});
+
 test("Deep links, account routes and Desktop keep the SPA shell", async ({ page }) => {
   for (const path of [
     "?workspaces=a",

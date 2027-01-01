@@ -36,7 +36,13 @@ export async function buildHome(out: string, shell: string) {
       styles,
   );
   const home = await readFile("home/home.html", "utf8");
-  return home.replace(
+  const [dark, light] = [...tokens.matchAll(/--surface-ground: (#[0-9A-F]{6});/gi)].map(
+    (match) => match[1],
+  );
+  if (!dark || !light) throw new Error("Check --surface-ground in docs/design/sigo-desk.css.");
+  // The page has its color before any stylesheet arrives, and keeps it while the workbench takes over.
+  const ground = `<style id="ground">html{background:${light}}html.dark{background:${dark}}</style>`;
+  return home.replace("<!-- ground -->", ground).replace(
     "<!-- workbench -->",
     () => `<template id="app-head">${head}</template><template id="app-body">${body}</template>`,
   );

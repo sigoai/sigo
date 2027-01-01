@@ -38,7 +38,8 @@ async function openWorkbench() {
     source.replaceWith(marker);
     return { source, marker };
   });
-  document.head.replaceChildren(head.content);
+  const ground = document.querySelector("#ground")!;
+  document.head.replaceChildren(ground, head.content);
   document.body.replaceChildren(body.content);
   for (const { source, marker } of pending.sort(
     (a, b) => Number(a.source.type === "module") - Number(b.source.type === "module"),
