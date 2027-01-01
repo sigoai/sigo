@@ -1,0 +1,67 @@
+import { Navigate } from "@tanstack/react-router";
+import { useLayoutEffect, useState } from "react";
+
+import { useNow } from "../../ui/lib/clock.tsx";
+import { computerLink } from "../environment/computer-links.ts";
+import { useEnvironmentTopology } from "../environment/environment-projection.ts";
+import { useFollowLayouts } from "../environment/layout-watch.ts";
+import { isComputerLive, useComputerPlaces } from "../environment/use-computer-places.ts";
+import { useEnvironmentReconnect } from "../environment/use-environment.ts";
+import { useAccountInbox } from "../inbox/account-inbox.ts";
+import type { AccountComputerInbox } from "../inbox/inbox-view.ts";
+import { FirstUseApproval } from "./first-use.tsx";
+
+/** The choice stays on the first-use page while the computer asks. Only the first attempt
+ * can enroll. Polling for the answer and entering the Space use the key silently. */
+export function OpeningComputer({
+  computer,
+  onBack,
+}: {
+  computer: AccountComputerInbox["computer"];
+  onBack?: () => void;
+}) {
+  const client = useAccountInbox().clientFor(computer.id);
+  const retry = useEnvironmentReconnect(client, "terminals");
+  const state = useEnvironmentTopology(client, false, true);
+  const [request, setRequest] = useState(state.approval?.waiting);
+  const now = useNow(Boolean(request), "second");
+  const directory = state.projection?.directory;
+  const places = useComputerPlaces(client, directory);
+  useFollowLayouts(
+    client,
+    (directory?.cores ?? []).map(({ coreId }) => coreId),
+  );
+  if (state.approval && !request) setRequest(state.approval.waiting);
+
+  const asking =
+    onBack !== undefined && !directory && ((!request && !state.refusal) || retry.isPending);
+  useLayoutEffect(() => {
+    return asking ? client.retainRoute?.() : client.retainCalls?.();
+  }, [asking, client]);
+
+  if (!onBack && !computer.online)
+    return <Navigate {...computerLink(computer.id)} state={{ restored: true }} replace />;
+  if (isComputerLive(state) && directory) {
+    if (places.cores.length && !places.layouts && !places.unreadable) return null;
+    const space = places.spaces?.[0];
+    return (
+      <Navigate
+        {...computerLink(computer.id, space && { core: space.coreId, space: space.spaceId })}
+        state={{ restored: true }}
+        replace
+      />
+    );
+  }
+  if (!onBack) return null;
+  return (
+    <FirstUseApproval
+      name={computer.name}
+      code={request?.code}
+      onBack={onBack}
+      onRetry={() => retry.mutate(undefined, { onSuccess: () => setRequest(undefined) })}
+      retrying={retry.isPending}
+      declined={state.refusal === "approval_denied"}
+      expired={Boolean(request && request.expiresAt <= now)}
+    />
+  );
+}

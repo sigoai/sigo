@@ -52,7 +52,9 @@ export function ComputerRouteBody() {
   const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
   const covered = Boolean(search.explainers || search.workspaces);
-  const restored = useLocation({ select: ({ state }) => state.restored === true });
+  const silent = useLocation({
+    select: ({ state }) => state.restored === true || state.silent === true,
+  });
   const { inboxes } = useAccountInbox();
   const refused = inboxes.find(({ computer }) => computer.id === environmentId)?.refused;
   useRestoredFallback(!covered && refused === "approval" ? "gone" : undefined);
@@ -61,8 +63,8 @@ export function ComputerRouteBody() {
   useLayoutEffect(() => {
     if (covered) return;
     // Returning to a remembered address can use an existing key, but never enroll a device.
-    return restored ? client.retainCalls?.() : client.retainRoute?.();
-  }, [client, covered, restored]);
+    return silent ? client.retainCalls?.() : client.retainRoute?.();
+  }, [client, covered, silent]);
   const { environment: envQuery, authorize, logout } = useEnvironment("terminals", !covered);
 
   const [cancelledFor, setCancelledFor] = useState<string>();

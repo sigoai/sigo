@@ -10,13 +10,15 @@ import { computerLink, terminalRouteLink } from "../environment/computer-links.t
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { readLastLocation, type LastLocation } from "./last-location.ts";
 
-// Returns a new page to where the person was (ADR-0098). Only the first page of a document is
-// moved: whoever goes home from inside the workbench wants to be there.
+// Returns a new page to where the person was (ADR-0098). The first page of each document may
+// return to a remembered address. Later visits to the root resolve the next available place.
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The shell chose this address, so a target that is gone leads home instead of to an error. */
     restored?: boolean | undefined;
+    /** Even after the return is complete, automatic navigation may never enroll a device. */
+    silent?: boolean | undefined;
   }
 }
 
@@ -63,7 +65,7 @@ async function canReturn(
   );
 }
 
-/** Throws the redirect to the last location when the first page of this document is the home page. */
+/** Throws the redirect to the last location when the first page of this document is the root. */
 export async function restoreLastLocation(queryClient: QueryClient, service: URL): Promise<void> {
   if (shown.has(queryClient)) return;
   const session = queryClient.getQueryData<AccountSession | null>(
@@ -92,6 +94,6 @@ export function useRestoredFallback(target: "there" | "gone" | undefined): void 
     if (target === "gone") void navigate({ to: "/", search: {}, replace: true });
     if (target !== "there") return;
     const { href, state } = history.location;
-    history.replace(href, { ...state, restored: undefined });
+    history.replace(href, { ...state, restored: undefined, silent: true });
   }, [target, restored, navigate, history]);
 }

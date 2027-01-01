@@ -240,14 +240,16 @@ export function environmentQuery(
   });
 }
 
-/** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
-export function useEnvironmentActions(view: "terminals" | "devices") {
+/** Retry only after an explicit reconnect, including a new request following a refusal. */
+export function useEnvironmentReconnect(
+  computer: EnvironmentClient,
+  view: "terminals" | "devices",
+) {
   const client = useQueryClient();
   const router = useRouter();
-  const { client: computer } = useEnvironmentContext();
   const identity = environmentKey(computer.target);
   const queryKey = environmentViewKey(identity, view);
-  const authorize = useMutation({
+  return useMutation({
     mutationFn: () => reconnectRemoteEnvironment(computer),
     onSuccess: async (authorized) => {
       clearEnvironmentSignedOut(authorized);
@@ -257,6 +259,14 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
       await client.invalidateQueries({ queryKey });
     },
   });
+}
+
+/** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
+export function useEnvironmentActions(view: "terminals" | "devices") {
+  const client = useQueryClient();
+  const { client: computer } = useEnvironmentContext();
+  const identity = environmentKey(computer.target);
+  const authorize = useEnvironmentReconnect(computer, view);
   const logout = useMutation({
     mutationFn: async () => {
       try {
