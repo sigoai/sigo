@@ -15,6 +15,7 @@ import { formatRoutineTrigger } from "../../contexts/routines/src/headless/index
 import { listSkillsResponseSchema } from "../../contexts/skills/src/contract.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { installFakeCodex, says } from "./fake-codex.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { connectorServerEnv, startFakeConnectorService } from "./fake-connector-service.ts";
 import { startFakeModelProvider } from "./fake-model-provider.ts";
@@ -166,16 +167,7 @@ async function workflow(browser: Browser, page: Page, failWrites: boolean) {
     installScriptedCodingAgent(root);
     const bin = join(root, "scripted-agent-bin");
     writeFileSync(join(bin, "claude"), "#!/bin/sh\necho 'claude 1.0.0'\n", { mode: 0o755 });
-    writeFileSync(
-      join(bin, "codex"),
-      `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-cat >/dev/null
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"${report}"}}'
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
-`,
-    );
+    installFakeCodex(bin, `cat >/dev/null\n${says(report)}\n`);
     environment = await startBrowserBotEnvironment({
       browser,
       root,

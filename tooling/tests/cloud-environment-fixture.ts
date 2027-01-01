@@ -7,6 +7,7 @@ import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/co
 import { listBots } from "../../contexts/bots/src/client.ts";
 import type { DaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import type { startLocalService } from "./account-fixture.ts";
+import { installFakeCodex, says } from "./fake-codex.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon, runSigoCapture, trustNewDevices } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
@@ -24,24 +25,14 @@ export interface BlackBoxDaemonHarness {
   close(): Promise<void>;
 }
 
-const FAILING_CODEX_SHIM = `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-PROMPT=$(cat)
-case "$PROMPT" in
-  *"Nightly Billing Audit"*|*"Check billing anomalies."*)
-    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Billing anomaly detected: invoice #9012"}}'
-    printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
-    exit 0
-    ;;
+const FAILING_TURN = `case "$(cat)" in
+  *"Nightly Billing Audit"*|*"Check billing anomalies."*) ;;
   *SECRET_PROMPT_CHECK_BILLING*)
     echo "error: upstream gateway disconnected" >&2
     exit 1
     ;;
 esac
-printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","text":"Billing anomaly detected: invoice #9012"}}'
-printf '%s\\n' '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
-exit 0
+${says("Billing anomaly detected: invoice #9012")}
 `;
 
 export async function createPatToken(
@@ -77,7 +68,7 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
   if (options.failingCodex) {
     const fakeBin = join(home, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    writeFileSync(join(fakeBin, "codex"), FAILING_CODEX_SHIM, { mode: 0o755 });
+    installFakeCodex(fakeBin, FAILING_TURN);
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(home, profile), `export PATH="${fakeBin}:$PATH"\n`);
     }

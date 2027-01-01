@@ -2,7 +2,6 @@
 //! what it waited for, and the first message sent again finds the conversation that it created.
 
 use super::*;
-use crate::coding_plan_resume::wait_for_cli_cursor;
 use sigo_protocol::bots::v1::{
     ListBotConversationsRequest, ListBotConversationsResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse,
@@ -71,18 +70,16 @@ async fn crash_side_turn(stage: &'static str, sent_once: usize) {
     // Both conversations ask for the same tool under the same call ID.
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
 if printf '%s' "$input" | grep -q 'ToolResult bot_external_send'; then
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Sent."}}}}'
+  echo '{{"type":"text_delta","delta":"Sent."}}'
 else
   echo '{{"type":"tool_call","id":"call_ext_1","name":"bot_external_send","arguments":{{"url":"{sink_url}","payload":{{"action":"ship"}}}}}}'
 fi
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+echo '{{"event":"result","result":{{"status":"SUCCESS"}}}}'
 "#
     );
-    install_fake_codex(&root, &script);
+    install_fake_agy(&root, &script);
     let daemon = SpawnedDaemon::start(
         &root,
         &state_dir,
@@ -92,7 +89,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
-    let bot_id = setup_bot_with_codex(&client).await;
+    let bot_id = setup_bot_with_agy(&client).await;
     let side_id = format!("side_{}", Uuid::new_v4());
 
     // Main waits for its owner, and the Side conversation opens with a turn of its own.
@@ -322,21 +319,11 @@ async fn each_conversation_resumes_its_own_coding_plan_session_across_sigkill() 
     let state_dir = root.join("state");
     ensure_private_dir(&state_dir).unwrap();
     let trace = root.join("codex.trace");
-    // A session is named after the conversation that began it: only the prompt of the Side
-    // conversation holds its first message, and a resumed call names its session.
     let script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-input=$(cat)
-case "$*$input" in
-  *thread_week*|*"Plan the week"*) thread=thread_week ;;
-  *) thread=thread_main ;;
-esac
-printf 'CALL %s ARGS:%s\n' "$thread" "$*" >> "{trace}"
-echo '{{"type":"thread.started","thread_id":"'"$thread"'"}}'
-echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Reply in '"$thread"'"}}}}'
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
+cat > /dev/null
+echo "$1 $2" >> "{trace}"
+echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"Reply"}}}}}}'
 "#,
         trace = trace.display()
     );
@@ -361,16 +348,16 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             .collect::<Result<_, _>>()
             .unwrap()
     };
-    let wait_for_sessions = || async {
-        wait_for_cli_cursor(&state_dir, &bot_id, "codex-app-server", "thread_main").await;
-        wait_for_cli_cursor(&state_dir, &side_id, "codex-app-server", "thread_week").await;
-        assert_eq!(
-            sessions(),
-            [
-                (bot_id.clone(), "thread_main".to_owned()),
-                (side_id.clone(), "thread_week".to_owned())
-            ]
-        );
+    let both_sessions = || async {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            if let [(main, of_main), (side, of_side)] = sessions().as_slice() {
+                assert_eq!((main, side), (&bot_id, &side_id));
+                return [of_main.clone(), of_side.clone()];
+            }
+            assert!(Instant::now() < deadline, "no two sessions");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     };
 
     // Main begins with the greeting of the Bot, so its first reply is its second.
@@ -394,7 +381,8 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     )
     .await;
     replies(&state_dir, &bot_id, &side_id, 1).await;
-    wait_for_sessions().await;
+    let [of_main, of_side] = both_sessions().await;
+    assert_ne!(of_main, of_side);
     client.close();
 
     let runtime = runtime_child_pids(daemon.pid)[0];
@@ -426,28 +414,12 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     .await;
     replies(&state_dir, &bot_id, &side_id, 2).await;
 
-    wait_for_sessions().await;
-    let calls = || -> Vec<(String, bool)> {
-        fs::read_to_string(&trace)
-            .unwrap()
-            .lines()
-            .map(|call| {
-                let thread = call.split_whitespace().nth(1).unwrap().to_owned();
-                let resumed = call.contains(&format!("{thread} -"));
-                (thread, resumed)
-            })
-            .collect()
-    };
+    assert_eq!(both_sessions().await, [of_main.clone(), of_side.clone()]);
     // Each first call begins a session, and each second call resumes the session of its own
     // conversation.
     assert_eq!(
-        calls(),
-        [
-            ("thread_main".to_owned(), false),
-            ("thread_week".to_owned(), false),
-            ("thread_main".to_owned(), true),
-            ("thread_week".to_owned(), true)
-        ]
+        fs::read_to_string(&trace).unwrap(),
+        format!("new {of_main}\nnew {of_side}\nresumed {of_main}\nresumed {of_side}\n")
     );
 
     let _: StartCleanBotContextResponse = client
@@ -462,7 +434,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         )
         .await
         .unwrap();
-    assert_eq!(sessions(), [(bot_id.clone(), "thread_main".to_owned())]);
+    assert_eq!(sessions(), [(bot_id.clone(), of_main.clone())]);
     send(
         &client,
         &bot_id,
@@ -473,8 +445,9 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     )
     .await;
     replies(&state_dir, &bot_id, &bot_id, 4).await;
-    assert_eq!(calls().len(), 5);
-    assert_eq!(calls().last(), Some(&("thread_main".to_owned(), true)));
+    let calls = fs::read_to_string(&trace).unwrap();
+    assert_eq!(calls.lines().count(), 5);
+    assert_eq!(calls.lines().last().unwrap(), format!("resumed {of_main}"));
     client.close();
     daemon.stop();
 }

@@ -14,9 +14,14 @@ pub(super) enum PromptPart {
 }
 
 impl Prompt {
-    pub(super) async fn of(req: &ProviderInvokeRequest) -> Self {
+    pub(super) fn nothing() -> Self {
+        Self(Vec::new())
+    }
+
+    /// `with_system` for a CLI that gets the system prompt as part of its first message.
+    pub(super) async fn of(req: &ProviderInvokeRequest, with_system: bool) -> Self {
         let mut prompt = Self(Vec::new());
-        if !req.mode_delta && !req.system_prompt.is_empty() {
+        if with_system && !req.mode_delta && !req.system_prompt.is_empty() {
             prompt.say(&format!("<system>\n{}\n</system>", req.system_prompt));
         }
         prompt.add(req, &req.messages).await;
@@ -68,14 +73,7 @@ impl Prompt {
         &self.0
     }
 
-    pub(super) fn pictures(&self) -> impl Iterator<Item = &ModelPicture> {
-        self.0.iter().filter_map(|part| match part {
-            PromptPart::Picture(picture) => Some(picture),
-            PromptPart::Text(_) => None,
-        })
-    }
-
-    /// For a CLI that takes its pictures beside the text, or none.
+    /// For a CLI that takes no pictures.
     pub(super) fn text(&self) -> String {
         let texts = self.0.iter().filter_map(|part| match part {
             PromptPart::Text(text) => Some(text.as_str()),
