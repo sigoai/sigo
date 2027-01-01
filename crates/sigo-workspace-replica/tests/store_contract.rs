@@ -772,7 +772,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "icon": null,
             "color": "tile-4",
             "briefMarkdown": "# Brief",
-            "status": "backlog",
+            "status": "planned",
             "leadAccountId": "acct_1",
             "targetDate": null,
             "repositories": ["github.com/acme/pay"],
@@ -894,7 +894,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(view.project.status, ProjectStatus::Backlog);
+    assert_eq!(view.project.status, ProjectStatus::Planned);
     assert!(view.outcomes.is_empty());
     assert_eq!(view.progress.completed, 0);
     assert_eq!(view.progress.total, 0);

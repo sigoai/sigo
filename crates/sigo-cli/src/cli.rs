@@ -609,6 +609,9 @@ enum ProjectCommand {
         workspace: Option<String>,
         #[arg(long)]
         no_wait: bool,
+        /// Name the agent making this change.
+        #[arg(long)]
+        via: Option<String>,
         #[arg(long)]
         summary: Option<String>,
         #[arg(long)]
@@ -631,6 +634,9 @@ enum ProjectCommand {
         workspace: Option<String>,
         #[arg(long)]
         no_wait: bool,
+        /// Name the agent making this change.
+        #[arg(long)]
+        via: Option<String>,
         #[arg(long)]
         name: Option<String>,
         #[arg(long)]
@@ -655,6 +661,9 @@ enum ProjectCommand {
         workspace: Option<String>,
         #[arg(long)]
         no_wait: bool,
+        /// Name the agent making this change.
+        #[arg(long)]
+        via: Option<String>,
         #[arg(long)]
         yes: bool,
     },
@@ -665,6 +674,9 @@ enum ProjectCommand {
         workspace: Option<String>,
         #[arg(long)]
         no_wait: bool,
+        /// Name the agent making this change.
+        #[arg(long)]
+        via: Option<String>,
     },
 }
 

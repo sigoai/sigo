@@ -1,7 +1,7 @@
 import { markdownFitsCollabStateLimit } from "@sigo/collab/schema";
 
 import {
-  canRestoreProject,
+  canManageProject,
   createProjectInputSchema,
   createWorkspaceProject,
   deletedProjectMessage,
@@ -24,12 +24,44 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "./workspace-
 
 // Project mutations: create, update, delete/restore lifecycle, and Task-triggered start.
 
+function requirePerson(via: string | undefined): void {
+  if (via !== undefined) {
+    throw new WorkspaceStoreError(
+      "FORBIDDEN",
+      "A person must manage the Project. Ask the Project lead or a Workspace Owner.",
+    );
+  }
+}
+
+function requireProjectManager(
+  ctx: WorkspaceMutationContext,
+  project: WorkspaceProject,
+  via: string | undefined,
+): void {
+  requirePerson(via);
+  if (!canManageProject({ project, accountId: ctx.actorAccountId, role: ctx.actorRole })) {
+    throw new WorkspaceStoreError(
+      "FORBIDDEN",
+      "Only the Project lead or a Workspace Owner can do this.",
+    );
+  }
+}
+
 export function handleCreateProject(
   ctx: WorkspaceMutationContext,
   raw: unknown,
 ): { project: WorkspaceProject } {
   const input = createProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
+  const { status, leadAccountId, via } = input.data;
+  if (
+    leadAccountId !== undefined ||
+    status === "completed" ||
+    status === "paused" ||
+    status === "canceled"
+  ) {
+    requirePerson(via);
+  }
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   if (project.briefMarkdown && !markdownFitsCollabStateLimit(project.briefMarkdown)) {
     throw new WorkspaceStoreError(
@@ -99,7 +131,7 @@ export function persistProjectUpdate(ctx: ProjectWriteContext, project: Workspac
 /** Starts an eligible Project inside the transaction that started its Task. */
 export function startProjectForTask(ctx: ProjectWriteContext, projectId: string): void {
   const project = readActiveProject(ctx.tx, projectId);
-  if (!project || (project.status !== "backlog" && project.status !== "planned")) return;
+  if (!project || project.status !== "planned") return;
   const updated = updateWorkspaceProject(
     project,
     { id: projectId, status: "in_progress" },
@@ -128,6 +160,9 @@ export function handleUpdateProject(
   if (previous.deletedAt !== null) {
     throw new WorkspaceStoreError("CONFLICT", deletedProjectMessage(previous));
   }
+  if (leadAccountId !== undefined || input.data.status !== undefined) {
+    requireProjectManager(ctx, previous, input.data.via);
+  }
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
   const project = updateWorkspaceProject(previous, input.data, ctx.now);
   persistProjectUpdate(ctx, project);
@@ -149,6 +184,7 @@ export function handleProjectLifecycle(
   const previous = readProject(ctx.tx, input.data.id);
   if (!previous) throw new WorkspaceStoreError("NOT_FOUND", "No Project matches that ID.");
 
+  requireProjectManager(ctx, previous, input.data.via);
   const deleting = kind === "deleted";
   if (deleting) {
     if (previous.deletedAt !== null) {
@@ -160,19 +196,6 @@ export function handleProjectLifecycle(
     if (deletedAt === null) throw new WorkspaceStoreError("CONFLICT", "Project is not deleted.");
     if (ctx.now >= projectRestoreDeadline(deletedAt)) {
       throw new WorkspaceStoreError("CONFLICT", "Project restore window has expired.");
-    }
-    if (
-      !canRestoreProject({
-        project: previous,
-        accountId: ctx.actorAccountId,
-        role: ctx.actorRole,
-        now: ctx.now,
-      })
-    ) {
-      throw new WorkspaceStoreError(
-        "FORBIDDEN",
-        "Only the person who deleted this Project or the Workspace Owner can restore it.",
-      );
     }
     ctx.cancelAlarm(projectPurgeAlarmOwner(previous.id));
   }

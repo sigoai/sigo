@@ -208,6 +208,7 @@ async function verifyCompletion(
   await expect(activity(owner)).toContainText("Sigo moved to In progress");
 
   await projectTab(member, /^Tasks /).click();
+  await expect(member.locator('[data-slot="task-toast"]')).toHaveCount(0, { timeout: 9_000 });
   await scanProject(member.locator(projectDetails), "tasks", info);
   await changeTaskStatus(member, "In progress", "Done");
   const project = (await readProjects(fixture)).find(({ name }) => name === renamed);
@@ -229,7 +230,7 @@ async function verifyCompletion(
   await expect(complete(member)).toBeVisible();
   await expect(status("In progress")).toBeVisible();
   await expect(banner(owner)).toBeVisible();
-  await expect(complete(owner)).toHaveCount(0);
+  await expect(complete(owner)).toBeVisible();
   await member.context().setOffline(true);
   await expect(member.locator(offlineStatus)).toContainText("Offline");
   await projectTab(member, "Overview").click();

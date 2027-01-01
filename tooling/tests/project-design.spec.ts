@@ -1,7 +1,11 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
-import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
+import {
+  ADD_OUTCOME_MUTATION,
+  CREATE_PROJECT_MUTATION,
+  MARK_MET_MUTATION,
+} from "../../contexts/workspaces/src/contract.ts";
 import {
   projectRow,
   startProjectAcceptance,
@@ -64,7 +68,7 @@ const projects = [
     summary: "Attach itemized receipts to payouts",
     icon: "receipt",
     color: "tile-2",
-    status: "backlog",
+    status: "planned",
     tasks: [0, 3],
   },
   {
@@ -106,6 +110,27 @@ async function seedDesignProjects(fixture: ProjectAcceptance) {
       type: CREATE_PROJECT_MUTATION,
       payload: { id: projectId, ...project },
     });
+    if (project.name === "Payments v2") {
+      for (const sentence of [
+        "Card payments settle",
+        "3DS2 challenges work",
+        "The old gateway is retired",
+      ]) {
+        const outcome = { id: crypto.randomUUID(), projectId };
+        await fixture.client.mutate({
+          mutationId: crypto.randomUUID(),
+          type: ADD_OUTCOME_MUTATION,
+          payload: { ...outcome, sentence },
+        });
+        if (sentence !== "The old gateway is retired") {
+          await fixture.client.mutate({
+            mutationId: crypto.randomUUID(),
+            type: MARK_MET_MUTATION,
+            payload: outcome,
+          });
+        }
+      }
+    }
     for (let index = 0; index < total; index += 1) {
       await fixture.client.mutate({
         mutationId: crypto.randomUUID(),

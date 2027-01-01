@@ -46,14 +46,12 @@ export function ProjectStatusPicker({
           value={value}
           onValueChange={(next) => onChange(projectStatusSchema.parse(next))}
         >
-          {(["backlog", "planned", "in_progress", "paused", "completed", "canceled"] as const).map(
-            (status) => (
-              <DropdownMenuRadioItem key={status} value={status}>
-                <ProjectStatusIcon status={status} />
-                {PROJECT_STATUS_LABELS[status]}
-              </DropdownMenuRadioItem>
-            ),
-          )}
+          {projectStatusSchema.options.map((status) => (
+            <DropdownMenuRadioItem key={status} value={status}>
+              <ProjectStatusIcon status={status} />
+              {PROJECT_STATUS_LABELS[status]}
+            </DropdownMenuRadioItem>
+          ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>

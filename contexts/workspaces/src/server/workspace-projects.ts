@@ -167,6 +167,30 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
             CREATE INDEX project_event_time_idx ON project_events (project_id, created_at DESC, ordinal DESC, id DESC);
           `,
         },
+        {
+          version: 7,
+          name: "plan_backlog_projects",
+          sql: `
+            UPDATE projects SET status = 'planned' WHERE status = 'backlog';
+            UPDATE project_events SET from_value = 'planned' WHERE kind = 'status' AND from_value = 'backlog';
+            UPDATE project_events SET to_value = 'planned' WHERE kind = 'status' AND to_value = 'backlog';
+
+            -- A receipt keeps its result even when the kernel drops the old change log.
+            UPDATE ws_mutations SET result_json = json_set(result_json, '$.project.status', 'planned')
+              WHERE mutation_type IN ('projects.create', 'projects.update', 'projects.delete', 'projects.restore')
+              AND json_extract(result_json, '$.project.status') = 'backlog';
+
+            -- Early v9 receipts reference the retained changes by sequence.
+            UPDATE ws_changes SET payload = json_set(payload, '$.status', 'planned')
+              WHERE collection = 'projects' AND json_extract(payload, '$.status') = 'backlog';
+            UPDATE ws_changes SET payload = json_set(payload, '$.fromValue', 'planned')
+              WHERE collection = 'project_events' AND json_extract(payload, '$.kind') = 'status'
+              AND json_extract(payload, '$.fromValue') = 'backlog';
+            UPDATE ws_changes SET payload = json_set(payload, '$.toValue', 'planned')
+              WHERE collection = 'project_events' AND json_extract(payload, '$.kind') = 'status'
+              AND json_extract(payload, '$.toValue') = 'backlog';
+          `,
+        },
       ],
     },
     mutations: {

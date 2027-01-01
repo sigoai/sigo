@@ -9,6 +9,7 @@ import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
   CREATE_PROJECT_MUTATION,
+  UPDATE_PROJECT_MUTATION,
   projectLinkReference,
   projectMutationResultSchema,
   workspaceSchema,
@@ -99,6 +100,12 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
           target.getByRole("heading", { name: "Payments v2", exact: true }),
         ).toBeVisible();
       }
+      await memberPage.getByRole("button", { name: "Project actions" }).click();
+      await expect(memberPage.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
+      await expect(memberPage.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+      await memberPage.keyboard.press("Escape");
+      await mutate(UPDATE_PROJECT_MUTATION, { id: projectId, leadAccountId: member.accountId });
+      await expect(memberPage.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
       await guestPage.getByRole("button", { name: "Project actions" }).click();
       await expect(guestPage.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
       await expect(guestPage.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);

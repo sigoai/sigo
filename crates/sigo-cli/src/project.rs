@@ -11,12 +11,13 @@ use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceRole};
 use sigo_workspace_replica::{
     ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, CacheInfo, DELETE_OUTCOME_MUTATION,
     DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, ProjectOutcome,
-    ProjectProgress, REOPEN_OUTCOME_MUTATION, RESTORE_PROJECT_MUTATION, ReplicaMutation,
-    UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject, deleted_project_message,
-    normalize_create_project_payload, normalize_update_project_payload, project_link_reference,
-    validate_replica_mutation,
+    ProjectProgress, ProjectStatus, REOPEN_OUTCOME_MUTATION, RESTORE_PROJECT_MUTATION,
+    ReplicaMutation, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    deleted_project_message, normalize_create_project_payload, normalize_update_project_payload,
+    project_link_reference, validate_replica_mutation,
 };
 
+use crate::acting_agent::acting_agent;
 use crate::codes::ErrorCode;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter, RequestId};
@@ -35,6 +36,7 @@ pub struct ProjectFieldOptions {
     pub icon: Option<String>,
     pub color: Option<String>,
     pub status: Option<String>,
+    pub via: Option<String>,
     pub lead: Option<String>,
     pub target_date: Option<String>,
     pub repository: Option<String>,
@@ -207,6 +209,17 @@ fn normalize_status_flag(raw: &str) -> String {
     out
 }
 
+fn validate_status(status: Option<&str>) -> Result<(), CliError> {
+    if status.is_some_and(|value| ProjectStatus::parse(&normalize_status_flag(value)).is_none()) {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Choose a Project status: planned, in_progress, paused, completed, or canceled.",
+            "Use --status planned to plan the Project.",
+        ));
+    }
+    Ok(())
+}
+
 fn build_metadata_fields(fields: &ProjectFieldOptions) -> Map<String, Value> {
     let mut map = Map::new();
     if let Some(ref summary) = fields.summary {
@@ -325,10 +338,14 @@ async fn write_project(
     state_dir: &Path,
     workspace: &Workspace,
     project_id: &ProjectId,
-    mutation: ReplicaMutation,
+    mut mutation: ReplicaMutation,
     wait: bool,
+    via: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    if let Some(agent) = acting_agent(via)? {
+        mutation.payload["via"] = Value::String(agent);
+    }
     let operation = operation_name(&mutation.mutation_type);
     let mutation_id = mutation.mutation_id.clone();
 
@@ -574,6 +591,7 @@ pub async fn run_create(
     opts: ProjectFieldOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    validate_status(opts.status.as_deref())?;
     let state_dir = cli_state_dir();
     let workspace =
         current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
@@ -597,7 +615,16 @@ pub async fn run_create(
         mutation_type: CREATE_PROJECT_MUTATION.to_owned(),
         payload,
     };
-    write_project(&state_dir, &workspace, &id, mutation, !opts.no_wait, output).await
+    write_project(
+        &state_dir,
+        &workspace,
+        &id,
+        mutation,
+        !opts.no_wait,
+        opts.via.as_deref(),
+        output,
+    )
+    .await
 }
 
 pub async fn run_edit(
@@ -605,6 +632,7 @@ pub async fn run_edit(
     opts: ProjectEditOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    validate_status(opts.fields.status.as_deref())?;
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
@@ -647,6 +675,7 @@ pub async fn run_edit(
         &view.project.id,
         mutation,
         !opts.fields.no_wait,
+        opts.fields.via.as_deref(),
         output,
     )
     .await
@@ -657,6 +686,7 @@ pub async fn run_delete(
     workspace_flag: Option<&str>,
     no_wait: bool,
     yes: bool,
+    via: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -688,6 +718,7 @@ pub async fn run_delete(
         &view.project.id,
         mutation,
         !no_wait,
+        via,
         output,
     )
     .await
@@ -697,6 +728,7 @@ pub async fn run_restore(
     selector: &str,
     workspace_flag: Option<&str>,
     no_wait: bool,
+    via: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
@@ -716,6 +748,7 @@ pub async fn run_restore(
         &view.project.id,
         mutation,
         !no_wait,
+        via,
         output,
     )
     .await
@@ -908,7 +941,7 @@ mod tests {
     fn normalizes_status_and_optional_none_flags() {
         assert_eq!(normalize_status_flag("In Progress"), "in_progress");
         assert_eq!(normalize_status_flag(" in-progress "), "in_progress");
-        assert_eq!(normalize_status_flag("BACKLOG"), "backlog");
+
         assert_eq!(optional_value("none"), None);
         assert_eq!(optional_value(" NONE "), None);
         assert_eq!(optional_value("tile-2"), Some("tile-2"));
@@ -921,6 +954,7 @@ mod tests {
             icon: Some("none".to_owned()),
             color: Some("TILE-3".to_owned()),
             status: Some("In-Progress".to_owned()),
+            via: None,
             lead: Some("NONE".to_owned()),
             target_date: Some("2027-01-14".to_owned()),
             repository: Some("git@github.com:acme/pay.git,github.com/acme/docs".to_owned()),

@@ -12931,6 +12931,16 @@
           "what": "The completion banner says All outcomes are met",
           "reason": "ADR-0131 counts outcomes. A Project may have open Tasks when every outcome is met",
           "ticket": "SIGO-1615"
+        },
+        {
+          "state": {
+            "state": "all-done-member",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The Workspace Owner sees Complete project when another member leads",
+          "reason": "ADR-0131 lets every Workspace Owner finish a Project. The fixture shows the Owner and the lead",
+          "ticket": "SIGO-1614"
         }
       ]
     },

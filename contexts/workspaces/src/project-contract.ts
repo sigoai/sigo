@@ -9,34 +9,27 @@ export const CREATE_PROJECT_MUTATION = "projects.create";
 export const UPDATE_PROJECT_MUTATION = "projects.update";
 export const DELETE_PROJECT_MUTATION = "projects.delete";
 export const RESTORE_PROJECT_MUTATION = "projects.restore";
-export const PROJECT_RESTORE_WINDOW_MS: number = 30 * 24 * 60 * 60 * 1000;
+export {
+  PROJECT_RESTORE_WINDOW_MS,
+  canManageProject,
+  canRestoreProject,
+  projectRestoreDeadline,
+} from "./project-permissions.ts";
 
-export const projectLifecycleInputSchema: z.ZodType<{ id: string }> = z.strictObject({
-  id: z.uuid(),
-});
+const projectAttribution = {
+  via: z
+    .string()
+    .max(100)
+    .refine((via) => via.trim().length > 0 && !/[\r\n\v\f\u0085\u2028\u2029]/u.test(via))
+    .optional(),
+};
+type ProjectAttribution = { via?: string | undefined };
 
-export function projectRestoreDeadline(deletedAt: number): number {
-  return deletedAt + PROJECT_RESTORE_WINDOW_MS;
-}
-
-export function canRestoreProject({
-  project,
-  accountId,
-  role,
-  now,
-}: {
-  project: Pick<WorkspaceProject, "deletedAt" | "deletedBy">;
-  accountId: string | null;
-  role: "owner" | "member" | "guest";
-  now: number;
-}): boolean {
-  return (
-    project.deletedAt !== null &&
-    now < projectRestoreDeadline(project.deletedAt) &&
-    (role === "owner" ||
-      (role === "member" && accountId !== null && accountId === project.deletedBy))
-  );
-}
+export const projectLifecycleInputSchema: z.ZodType<{ id: string } & ProjectAttribution> =
+  z.strictObject({
+    ...projectAttribution,
+    id: z.uuid(),
+  });
 
 export function deletedProjectMessage(
   project: Pick<WorkspaceProject, "name" | "deletedByName">,
@@ -47,17 +40,15 @@ export function deletedProjectMessage(
 }
 
 export const projectStatusSchema: z.ZodEnum<{
-  backlog: "backlog";
   planned: "planned";
   in_progress: "in_progress";
   paused: "paused";
   completed: "completed";
   canceled: "canceled";
-}> = z.enum(["backlog", "planned", "in_progress", "paused", "completed", "canceled"]);
+}> = z.enum(["planned", "in_progress", "paused", "completed", "canceled"]);
 export type ProjectStatus = z.infer<typeof projectStatusSchema>;
 
 export const PROJECT_STATUS_LABELS: Readonly<Record<ProjectStatus, string>> = {
-  backlog: "Backlog",
   planned: "Planned",
   in_progress: "In progress",
   paused: "Paused",
@@ -161,9 +152,12 @@ type ProjectPatch = Pick<
 >;
 type OptionalFields<T> = { [Key in keyof T]?: T[Key] | undefined };
 
-export type CreateProjectInput = Pick<WorkspaceProject, "id" | "name"> &
+export type CreateProjectInput = ProjectAttribution &
+  Pick<WorkspaceProject, "id" | "name"> &
   OptionalFields<Omit<ProjectPatch, "name"> & Pick<WorkspaceProject, "briefMarkdown">>;
-export type UpdateProjectInput = Pick<WorkspaceProject, "id"> & OptionalFields<ProjectPatch>;
+export type UpdateProjectInput = ProjectAttribution &
+  Pick<WorkspaceProject, "id"> &
+  OptionalFields<ProjectPatch>;
 
 export function createWorkspaceProject(
   input: CreateProjectInput,
@@ -310,15 +304,17 @@ export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
 export const createProjectInputSchema: z.ZodType<CreateProjectInput> = z.strictObject({
   id: z.uuid(),
   name: projectNameSchema,
+  ...projectAttribution,
   ...z.object({ ...projectFields, briefMarkdown: projectBriefMarkdownSchema }).partial().shape,
 });
 
 export const updateProjectInputSchema: z.ZodType<UpdateProjectInput> = z
   .strictObject({
     id: z.uuid(),
+    ...projectAttribution,
     ...z.object({ name: projectNameSchema, ...projectFields }).partial().shape,
   })
-  .refine(({ id: _id, ...patch }) => Object.keys(patch).length > 0);
+  .refine(({ id: _id, via: _via, ...patch }) => Object.keys(patch).length > 0);
 
 const projectOverlayIdentity = { id: z.uuid(), now: projectTimeSchema };
 type ProjectOverlayIdentity = {
@@ -385,7 +381,7 @@ export function applyProjectOverlay(
         updatedAt,
       };
     case "auto_start":
-      if (project.status !== "backlog" && project.status !== "planned") return project;
+      if (project.status !== "planned") return project;
       return {
         ...updateWorkspaceProject(project, { id: project.id, status: "in_progress" }, now),
         updatedAt,
@@ -400,10 +396,9 @@ export const projectMutationResultSchema: z.ZodType<{ project: WorkspaceProject 
 const projectStatusOrder: Readonly<Record<ProjectStatus, number>> = {
   in_progress: 0,
   planned: 1,
-  backlog: 2,
-  paused: 3,
-  completed: 4,
-  canceled: 5,
+  paused: 2,
+  completed: 3,
+  canceled: 4,
 };
 
 export function sortWorkspaceProjects(projects: readonly WorkspaceProject[]): WorkspaceProject[] {

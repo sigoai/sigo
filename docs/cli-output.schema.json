@@ -3044,7 +3044,7 @@
               },
               "status": {
                 "type": "string",
-                "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+                "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
               },
               "leadAccountId": {
                 "anyOf": [
@@ -3323,7 +3323,7 @@
             },
             "status": {
               "type": "string",
-              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [
@@ -3641,7 +3641,7 @@
             },
             "status": {
               "type": "string",
-              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [

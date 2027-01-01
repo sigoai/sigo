@@ -32,6 +32,7 @@ import { repositorySuggestions } from "./project-model.ts";
 import { ProjectStatusPicker } from "./project-pickers.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
 import { ProjectProgressRing } from "./project-visuals.tsx";
+import { mayManageProject } from "./workspace-projects.ts";
 
 export function ProjectTextField({
   value,
@@ -126,7 +127,9 @@ export function ProjectDetailActions({
   taskCount: number;
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const { workspace, serviceOrigin, showInfoToast, canMutate } = useWorkspaceTasksSession();
+  const context = useWorkspaceTasksSession();
+  const { workspace, serviceOrigin, showInfoToast } = context;
+  const canManage = mayManageProject(project, context);
   async function copyLink() {
     const href = new URL(pageHrefOr("https://sigo.sh/"));
     const service = href.searchParams.get("service");
@@ -164,14 +167,14 @@ export function ProjectDetailActions({
           <DropdownMenuItem onSelect={openVersions}>
             <History aria-hidden="true" /> Earlier versions
           </DropdownMenuItem>
-          {canMutate && (
+          {canManage && (
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
               <Trash2 aria-hidden="true" /> Delete Project...
             </DropdownMenuItem>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {canMutate && (
+      {canManage && (
         <ProjectDeleteDialog
           project={project}
           taskCount={taskCount}
@@ -207,7 +210,7 @@ export function ProjectProperties({
       aria-label="Project properties"
       className="flex flex-wrap items-center gap-1.5 text-label text-fg"
     >
-      {canMutate ? (
+      {mayManageProject(project, workspaceContext) ? (
         <>
           <ProjectStatusPicker
             value={project.status}
@@ -217,11 +220,6 @@ export function ProjectProperties({
             value={project.leadAccountId}
             members={members}
             onChange={(leadAccountId) => updateProject({ leadAccountId })}
-          />
-          <TaskDueDatePicker
-            labelKind="Target date"
-            value={project.targetDate}
-            onChange={(targetDate) => updateProject({ targetDate })}
           />
         </>
       ) : (
@@ -234,11 +232,19 @@ export function ProjectProperties({
             <span className="sr-only">Lead </span>
             {lead}
           </span>
-          <span className="px-2 py-1">
-            <span className="sr-only">Target date </span>
-            {project.targetDate ? formatShortDueDate(project.targetDate) : "No date"}
-          </span>
         </>
+      )}
+      {canMutate ? (
+        <TaskDueDatePicker
+          labelKind="Target date"
+          value={project.targetDate}
+          onChange={(targetDate) => updateProject({ targetDate })}
+        />
+      ) : (
+        <span className="px-2 py-1">
+          <span className="sr-only">Target date </span>
+          {project.targetDate ? formatShortDueDate(project.targetDate) : "No date"}
+        </span>
       )}
       <span className="inline-flex items-center gap-1.5 px-2 py-1 tabular-nums">
         <span className="sr-only">Progress </span>

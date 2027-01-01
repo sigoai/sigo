@@ -119,7 +119,7 @@ function projectPatchOp(
 }
 
 function projectUpdatePatchOps(payload: UpdateProjectInput, now: number): WorkspaceOptimisticOp[] {
-  const { id, ...rawFields } = payload;
+  const { id, via: _via, ...rawFields } = payload;
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(rawFields)) {
     if (value !== undefined) fields[key] = value;
@@ -243,7 +243,7 @@ export function optimisticProjectAutoStart(
   if (!project || project.deletedAt !== null) return [];
   const autoStartWhen: readonly WorkspacePatchCondition[] = [
     ACTIVE_PROJECT_CONDITION,
-    { field: "status", op: "in", values: ["backlog", "planned"] },
+    { field: "status", op: "eq", value: "planned" },
   ];
   return [
     projectPatchOp(projectId, { startedAt: now }, [

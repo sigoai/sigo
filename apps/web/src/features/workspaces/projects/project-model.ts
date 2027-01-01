@@ -4,7 +4,7 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 
-export const projectGroups = ["in_progress", "planned", "backlog", "paused", "closed"] as const;
+export const projectGroups = ["in_progress", "planned", "paused", "closed"] as const;
 export type ProjectGroup = (typeof projectGroups)[number];
 
 export const projectGroupLabels: Readonly<Record<ProjectGroup, string>> = {

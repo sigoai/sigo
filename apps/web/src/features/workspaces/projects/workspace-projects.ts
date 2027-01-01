@@ -7,6 +7,7 @@ import {
   updateProjectOptimistically,
 } from "@sigo/workspaces/client";
 import {
+  canManageProject,
   canRestoreProject,
   deletedProjectMessage,
   updateProjectInputSchema,
@@ -20,7 +21,17 @@ import {
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
 
-import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
+import {
+  useWorkspaceTasksSession,
+  type WorkspaceTasksContextValue,
+} from "../../tasks/workspace-tasks-sync-context.tsx";
+
+export function mayManageProject(
+  project: WorkspaceProject,
+  { canMutate, role, currentAccountId }: WorkspaceTasksContextValue,
+): boolean {
+  return canMutate && canManageProject({ project, accountId: currentAccountId, role });
+}
 
 export function isActiveProject(project: WorkspaceProject): boolean {
   return project.deletedAt === null;
@@ -100,24 +111,29 @@ export function useUpdateProject() {
 }
 
 export function useProjectLifecycleActions() {
-  const { canMutate, currentAccountId, members, role, session, recordWorkspaceUndo } =
-    useWorkspaceTasksSession();
+  const context = useWorkspaceTasksSession();
+  const { canMutate, currentAccountId, members, role, session, recordWorkspaceUndo } = context;
   const actor = {
     accountId: currentAccountId,
     name: members.find(({ accountId }) => accountId === currentAccountId)?.name ?? null,
   };
 
+  function deleteIfAllowed(id: string) {
+    const project = session.getCollection(projectsCollectionDescriptor).get(id);
+    if (!project || !mayManageProject(project, context)) return;
+    return deleteProjectOptimistically(session, id, actor);
+  }
+
   function deleteProject(id: string) {
-    if (!canMutate) return;
-    const handle = deleteProjectOptimistically(session, id, actor);
+    const handle = deleteIfAllowed(id);
     if (!handle) return;
     void handle.confirmed.catch(() => undefined);
     recordWorkspaceUndo(handle.mutationId, `Deleted ${handle.project.name}`, () => {
-      void restoreProjectOptimistically(session, id)?.confirmed.catch(() => undefined);
+      void restoreIfAllowed(id)?.confirmed.catch(() => undefined);
     });
   }
 
-  function restoreProject(id: string) {
+  function restoreIfAllowed(id: string) {
     const project = session.getCollection(projectsCollectionDescriptor).get(id);
     if (
       !canMutate ||
@@ -130,19 +146,22 @@ export function useProjectLifecycleActions() {
       })
     )
       return;
-    const handle = restoreProjectOptimistically(session, id);
+    return restoreProjectOptimistically(session, id);
+  }
+
+  function restoreProject(id: string) {
+    const handle = restoreIfAllowed(id);
     if (!handle) return;
     void handle.confirmed.catch(() => undefined);
     recordWorkspaceUndo(handle.mutationId, `Restored ${handle.project.name}`, () => {
-      void deleteProjectOptimistically(session, id, actor)?.confirmed.catch(() => undefined);
+      void deleteIfAllowed(id)?.confirmed.catch(() => undefined);
     });
   }
 
   function recordProjectCreation(mutationId: string, project: WorkspaceProject) {
+    if (!mayManageProject(project, context)) return;
     recordWorkspaceUndo(mutationId, `Created ${project.name}`, () => {
-      void deleteProjectOptimistically(session, project.id, actor)?.confirmed.catch(
-        () => undefined,
-      );
+      void deleteIfAllowed(project.id)?.confirmed.catch(() => undefined);
     });
   }
 

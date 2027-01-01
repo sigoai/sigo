@@ -6,9 +6,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
-import type { TestService } from "../../apps/server/test/service.ts";
 import { initialWorkspaceSyncRequest } from "../../apps/server/test/workspace-sync-request.ts";
-import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
 import {
   CREATE_TASK_MUTATION,
   DELETE_TASK_MUTATION,
@@ -28,70 +26,11 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
+import { cliEnvironment, issueToken, withProjectCli } from "./cli-project-fixture.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 test.setTimeout(120_000);
-
-async function issueToken(service: TestService, sessionToken: string) {
-  const response = await service.fetch("/api/auth/personal-access-token/create", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${sessionToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Project acceptance", expiresInDays: 30 }),
-  });
-  expect(response.status).toBe(200);
-  return createdPersonalAccessTokenSchema.parse(await response.json()).token;
-}
-
-function cliEnvironment(root: string, origin: string, token: string) {
-  return {
-    ...process.env,
-    HOME: root,
-    HC_SOCKET: join(root, "unused-core.sock"),
-    SIGO_CORE_SOCKETS: "[]",
-    SIGO_DAEMON_MANAGED: "",
-    SIGO_STATE_DIR: join(root, "state"),
-    SIGO_SERVICE_ORIGIN: origin,
-    SIGO_TOKEN: token,
-    SIGO_WORKSPACE: "PAY",
-  };
-}
-
-async function withProjectCli(
-  run: (
-    env: ReturnType<typeof cliEnvironment>,
-    accountId: string,
-    service: TestService,
-  ) => void | Promise<void>,
-) {
-  const root = mkdtempSync("/tmp/sigo-project-cli-");
-  const { service } = await startLocalService({
-    webOrigin: "https://web.example.test",
-    persistRoot: join(root, "service"),
-  });
-  try {
-    const account = await createTestAccount(await service.d1());
-    const response = await service.fetch("/v1/workspaces", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${account.sessionToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
-    });
-    expect(response.status).toBe(201);
-    const env = cliEnvironment(
-      root,
-      service.origin.origin,
-      await issueToken(service, account.sessionToken),
-    );
-
-    await run(env, account.accountId, service);
-  } finally {
-    await service.dispose();
-    rmSync(root, { recursive: true, force: true });
-  }
-}
 
 test("compiled CLI assigns a Task to an outcome, changes it and clears it", async () => {
   await withProjectCli((env, accountId) => {
@@ -150,12 +89,26 @@ test("compiled CLI assigns a Task to an outcome, changes it and clears it", asyn
 
 test("compiled CLI creates, lists, views and edits Project metadata through the Service", async () => {
   await withProjectCli((env, accountId) => {
+    const invalidStatus = runSigoCapture(env, [
+      "project",
+      "create",
+      "Invalid",
+      "--status",
+      "backlog",
+      "--json",
+    ]);
+    expect(invalidStatus.code).toBe(2);
+    expect(JSON.parse(invalidStatus.stdout)).toMatchObject({
+      error: {
+        message: "Choose a Project status: planned, in_progress, paused, completed, or canceled.",
+      },
+    });
     const create = runSigoCapture(env, [
       "project",
       "create",
       "Payments v2",
       "--status",
-      "backlog",
+      "planned",
       "--color",
       "tile-3",
       "--summary",
@@ -170,7 +123,7 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
       project: {
         name: "Payments v2",
         summary: "Reconcile payments",
-        status: "backlog",
+        status: "planned",
         color: "tile-3",
         leadAccountId: accountId,
         repositories: ["github.com/acme/pay"],
@@ -211,6 +164,19 @@ test("compiled CLI creates, lists, views and edits Project metadata through the 
       cache: null,
       projects: [{ name: "Payments v2" }],
     });
+    for (const [marker, args] of [
+      [{ CODEX_THREAD_ID: "0199" }, ["edit", shortId, "--status", "completed"]],
+      [{}, ["delete", shortId, "--yes", "--via", "Codex"]],
+    ] as const) {
+      const denied = runSigoCapture({ ...env, ...marker }, ["project", ...args, "--json"]);
+      expect(denied.code, denied.output).toBe(2);
+      expect(JSON.parse(denied.stdout)).toMatchObject({
+        error: {
+          message: "A person must manage the Project. Ask the Project lead or a Workspace Owner.",
+        },
+      });
+      expect(view()).toMatchObject({ project: { status: "planned", deletedAt: null } });
+    }
     const edit = runSigoCapture(env, [
       "project",
       "edit",
@@ -356,11 +322,11 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     daemon = runHostDaemon(env, 15_000);
     await daemon.origin;
     await expect.poll(() => call(env, "list").code).toBe(0);
-    const online = call(env, "create", "Original Project", "--status", "backlog");
+    const online = call(env, "create", "Original Project", "--status", "planned");
     expect(online.code, online.output).toBe(0);
     expect(JSON.parse(online.stdout)).toMatchObject({
       queued: false,
-      project: { name: "Original Project", status: "backlog" },
+      project: { name: "Original Project", status: "planned" },
     });
 
     const replicaPath = join(env.SIGO_STATE_DIR, "workspace-replica.sqlite");
@@ -408,9 +374,18 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       });
       outcome("reopen", third, "--no-wait");
       expect(readOutcomes()).toMatchObject({ progress: { completed: 0, total: 2, ratio: 0 } });
-      const create = call(env, "create", "Offline Project", "--no-wait");
+      const create = call(env, "create", "Offline Project", "--no-wait", "--via", "Codex");
       expect(create.code, create.output).toBe(0);
       pending = queuedWrite.parse(JSON.parse(create.stdout));
+      {
+        using db = new DatabaseSync(replicaPath, { readOnly: true });
+        const queued = db
+          .prepare("SELECT mutation FROM replica_outbox WHERE mutation_id = ?")
+          .get(pending.mutationId);
+        expect(JSON.parse(z.string().parse(queued?.mutation))).toMatchObject({
+          payload: { via: "Codex", name: "Offline Project" },
+        });
+      }
       const edit = call(env, "edit", pending.id, "--status", "paused");
       expect(edit.code, edit.output).toBe(0);
       expect(JSON.parse(edit.stdout)).toMatchObject({ queued: true });
@@ -586,10 +561,10 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       body: JSON.stringify({ token: invitation.token }),
     });
     expect(accepted.status).toBe(200);
-    const assign = call(live, "edit", projectId, "--lead", member.accountId);
+    const assign = call(live, "edit", projectId, "--lead", "none");
     expect(assign.code, assign.output).toBe(0);
     expect(JSON.parse(assign.stdout)).toMatchObject({
-      project: { leadAccountId: member.accountId },
+      project: { leadAccountId: null },
     });
     const memberEnv = { ...live, SIGO_TOKEN: await issueToken(service, member.sessionToken) };
     const unconfirmed = call(live, "delete", projectId);
@@ -608,7 +583,7 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     expect(deniedRestore.code, deniedRestore.output).toBe(2);
     expect(JSON.parse(deniedRestore.stdout)).toMatchObject({
       error: {
-        message: "Only the person who deleted this Project or the Workspace Owner can restore it.",
+        message: "Only the Project lead or a Workspace Owner can do this.",
       },
     });
     for (const state of [env, live]) {

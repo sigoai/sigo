@@ -3,7 +3,6 @@ import {
   Box,
   Circle,
   CircleCheck,
-  CircleDashed,
   CirclePause,
   CircleX,
   CreditCard,
@@ -59,7 +58,6 @@ export function ProjectIcon({
 const statusIcons = {
   in_progress: Gauge,
   planned: Circle,
-  backlog: CircleDashed,
   paused: CirclePause,
   completed: CircleCheck,
   canceled: CircleX,
@@ -68,7 +66,6 @@ const statusIcons = {
 const statusColors: Readonly<Record<ProjectStatus | ProjectGroup, string>> = {
   in_progress: statusTone("active"),
   planned: "text-fg-subtle",
-  backlog: "text-fg-subtle",
   paused: "text-status-attention",
   completed: "text-status-done",
   canceled: "text-fg-subtle",

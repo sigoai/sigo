@@ -95,7 +95,9 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     ]);
 
     await breadcrumb.getByRole("button", { name: "Payments v2", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    const projectProperties = page.getByRole("group", { name: "Project properties" });
+    await expect(projectProperties).toContainText("In progress");
+    await expect(projectProperties.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
     await page.getByRole("tab", { name: /^Tasks \d/ }).click();
     await expect(rootLink).toBeVisible();
     await expect(taskLink("Check fees")).toBeVisible();

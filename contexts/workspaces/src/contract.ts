@@ -92,6 +92,7 @@ export {
   PROJECT_STATUS_LABELS,
   UPDATE_PROJECT_MUTATION,
   applyProjectOverlay,
+  canManageProject,
   canRestoreProject,
   canonicalProjectRepositorySchema,
   canonicalWorkspaceProjectSchema,

@@ -73,8 +73,7 @@ impl WorkspaceReplicaRpc {
     }
 
     /// Names the agent that writes (ADR-0077): the one this computer sees, else the one the caller
-    /// says it is. The name is for people and never keeps a write back, so one that the Service would
-    /// refuse is left out.
+    /// says it is. Project writes must retain the marker for the Service's permission check.
     async fn attribute(&self, mutation: &mut ReplicaMutation, caller: PeerCredentials) {
         if !takes_attribution(&mutation.mutation_type) {
             return;
@@ -82,8 +81,14 @@ impl WorkspaceReplicaRpc {
         let Some(payload) = mutation.payload.as_object_mut() else {
             return;
         };
-        let said = payload.remove("via");
         let seen = self.caller_agent.agent_name(caller).await;
+        if mutation.mutation_type.starts_with("projects.") {
+            if let Some(agent) = seen {
+                payload.insert("via".to_owned(), agent.into());
+            }
+            return;
+        }
+        let said = payload.remove("via");
         let agent = seen.or_else(|| said?.as_str().map(ToOwned::to_owned));
         if let Some(agent) = agent.filter(|agent| is_agent_name(agent)) {
             payload.insert("via".to_owned(), agent.into());

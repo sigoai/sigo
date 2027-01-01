@@ -13,6 +13,122 @@ function projectEvents(output: Awaited<ReturnType<WorkspaceStoreKernel["pull"]>>
   return output.collections.find(({ collection }) => collection === "project_events")?.items;
 }
 
+it.each([owner, lead])(
+  "checks $role authority against the stored Project before every write",
+  async (manager) => {
+    const store = openNodeSqliteStore(":memory:");
+    const member = { accountId: "member", role: "member", name: "Drew" } as const;
+    const members = [owner, lead, member];
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createProjectsWorkspaceModule()],
+    });
+    let mutation = 0;
+    const write = (accountId: string, type: string, patch: object) =>
+      kernel.executeMutation({
+        accountId,
+        mutationId: String(++mutation),
+        type,
+        payload: { id: projectId, ...patch },
+      });
+    try {
+      await kernel.applyRosterSnapshot({ ...roster, members });
+      const created = await write(owner.accountId, "projects.create", {
+        name: "Payments",
+        leadAccountId: lead.accountId,
+      });
+      for (const fields of [
+        { status: "completed" },
+        { status: "paused" },
+        { status: "canceled" },
+        { leadAccountId: null },
+      ]) {
+        await expect(
+          write(manager.accountId, "projects.create", {
+            id: crypto.randomUUID(),
+            name: "Hidden",
+            ...fields,
+            via: "Codex",
+          }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      await expect(
+        write(manager.accountId, "projects.update", { via: "Codex" }),
+      ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+      for (const via of ["", "  ", "two\nlines", "x".repeat(101)]) {
+        await expect(
+          write(manager.accountId, "projects.update", { name: "Invalid", via }),
+        ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+      }
+      await expect(
+        write(manager.accountId, "projects.update", { status: "backlog" }),
+      ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+      await expect(
+        write(manager.accountId, "projects.create", {
+          id: crypto.randomUUID(),
+          name: "Invalid",
+          status: "backlog",
+        }),
+      ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+      let sinceSeq = created.seq;
+      for (const [type, patch] of [
+        ["projects.update", { status: "completed" }],
+        ["projects.update", { status: "planned" }],
+        ["projects.update", { status: "paused" }],
+        ["projects.update", { status: "in_progress" }],
+        ["projects.update", { status: "canceled" }],
+        ["projects.update", { status: "in_progress" }],
+        ["projects.delete", {}],
+        ["projects.restore", {}],
+        [
+          "projects.update",
+          { leadAccountId: member.accountId, status: "completed", name: "Taken" },
+        ],
+      ] as const) {
+        await expect(write(member.accountId, type, patch)).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
+        await expect(
+          write(manager.accountId, type, { ...patch, via: "Codex" }),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        for (const { accountId } of members) {
+          expect(await kernel.pull({ accountId, sinceSeq })).toMatchObject({
+            mode: "delta",
+            changes: [],
+          });
+        }
+        const result = await write(manager.accountId, type, patch);
+        expect(result.result).toMatchObject({ project: patch });
+        expect(result.changes).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ collection: "projects" }),
+            expect.objectContaining({ collection: "project_events" }),
+          ]),
+        );
+        sinceSeq = result.seq;
+      }
+      await expect(
+        write(lead.accountId, "projects.update", { leadAccountId: null }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        write(lead.accountId, "projects.update", { status: "paused" }),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        write(member.accountId, "projects.update", { status: "paused" }),
+      ).resolves.toMatchObject({ result: { project: { status: "paused" } } });
+      await expect(
+        write(member.accountId, "projects.update", { leadAccountId: null }),
+      ).resolves.toMatchObject({ result: { project: { leadAccountId: null } } });
+      await expect(
+        write(lead.accountId, "projects.update", { name: "Renamed", via: "Codex" }),
+      ).resolves.toMatchObject({ result: { project: { name: "Renamed" } } });
+    } finally {
+      store.close();
+    }
+  },
+);
+
 it("syncs Project property history exactly once per mutation", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
@@ -31,7 +147,7 @@ it("syncs Project property history exactly once per mutation", async () => {
       payload: {
         id: projectId,
         name: "Payments",
-        status: "backlog",
+        status: "planned",
         color: "tile-3",
         briefMarkdown: "# Reconcile payments",
         leadAccountId: lead.accountId,
@@ -44,7 +160,7 @@ it("syncs Project property history exactly once per mutation", async () => {
       project: {
         id: projectId,
         shortId: "660a1cdcc11b",
-        status: "backlog",
+        status: "planned",
         color: "tile-3",
         createdBy: owner.accountId,
         briefMarkdown: "# Reconcile payments",
@@ -85,7 +201,7 @@ it("syncs Project property history exactly once per mutation", async () => {
     if (delta.mode !== "delta") throw new Error("Expected Project deltas.");
     const changes = delta.changes.filter(({ collection }) => collection === "project_events");
     expect(changes.map(({ payload }) => payload)).toMatchObject([
-      { kind: "status", fromValue: "backlog", toValue: "in_progress" },
+      { kind: "status", fromValue: "planned", toValue: "in_progress" },
       { kind: "lead", fromValue: lead.accountId, toValue: null },
       { kind: "target_date", fromValue: "2027-01-15", toValue: null },
       { kind: "name", fromValue: "Payments", toValue: "Payments v2" },
@@ -138,7 +254,11 @@ it.each(["removed", "demoted"])(
       await kernel.applyRosterSnapshot({
         ...roster,
         rosterVersion: 2,
-        members: action === "removed" ? [owner] : [owner, { ...lead, role: "guest" }],
+        members: [
+          owner,
+          { accountId: "next", role: "member", name: "Next" },
+          ...(action === "removed" ? [] : [{ ...lead, role: "guest" as const }]),
+        ],
       });
       const delta = await kernel.pull({ accountId: owner.accountId, sinceSeq: created.seq });
       expect(delta).toMatchObject({
@@ -159,13 +279,24 @@ it.each(["removed", "demoted"])(
           },
         ],
       });
+      const assign = (accountId: string) =>
+        kernel.executeMutation({
+          accountId,
+          mutationId: accountId + "-assign",
+          type: "projects.update",
+          payload: { id: projectId, leadAccountId: "next" },
+        });
+      await expect(assign("next")).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(assign(owner.accountId)).resolves.toMatchObject({
+        result: { project: { leadAccountId: "next" } },
+      });
     } finally {
       store.close();
     }
   },
 );
 
-it("syncs a Project tombstone, rejects edits, and restores it once for the deleter or Owner", async () => {
+it("syncs a Project tombstone, rejects edits, and restores it once for the lead or Owner", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
     let now = 100;
@@ -185,7 +316,7 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the delet
       accountId: owner.accountId,
       mutationId: "create",
       type: "projects.create",
-      payload: { id: projectId, name: "Payments" },
+      payload: { id: projectId, name: "Payments", leadAccountId: lead.accountId },
     });
 
     await expect(mutate(guest.accountId, "guest-delete", "projects.delete")).rejects.toMatchObject({
@@ -247,9 +378,9 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the delet
       deduplicated: true,
       seq: restoration.seq,
     });
-    await mutate(lead.accountId, "second-delete", "projects.delete");
+    await mutate(owner.accountId, "second-delete", "projects.delete");
     await expect(
-      mutate(lead.accountId, "restore-as-deleter", "projects.restore"),
+      mutate(lead.accountId, "restore-as-lead", "projects.restore"),
     ).resolves.toMatchObject({
       result: { project: { id: projectId, deletedAt: null } },
     });

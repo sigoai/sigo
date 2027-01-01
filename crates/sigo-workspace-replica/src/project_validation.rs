@@ -6,6 +6,7 @@ use serde_json::{Map, Value};
 use sigo_service_client::WorkspaceRole;
 use url::Url;
 
+use crate::comments::is_agent_name;
 use crate::mutations::ReplicaValidationError;
 use crate::projects::{
     CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_BRIEF_BYTES,
@@ -78,7 +79,9 @@ pub fn can_restore_project(
     }
     match role {
         WorkspaceRole::Owner => true,
-        WorkspaceRole::Member => account_id.is_some() && account_id == project.deleted_by.as_ref(),
+        WorkspaceRole::Member => {
+            account_id.is_some() && account_id == project.lead_account_id.as_ref()
+        }
         WorkspaceRole::Guest => false,
     }
 }
@@ -346,6 +349,7 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
         if !matches!(
             key.as_str(),
             "id" | "name"
+                | "via"
                 | "summary"
                 | "icon"
                 | "color"
@@ -386,6 +390,9 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
         out.insert("briefMarkdown".to_owned(), Value::String(brief.to_owned()));
     }
 
+    if let Some(via) = project_agent(obj)? {
+        out.insert("via".to_owned(), via.clone());
+    }
     Ok(Value::Object(out))
 }
 
@@ -398,6 +405,7 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, Replic
         if !matches!(
             key.as_str(),
             "id" | "name"
+                | "via"
                 | "summary"
                 | "icon"
                 | "color"
@@ -434,7 +442,18 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, Replic
             "update requires at least one field",
         ));
     }
+    if let Some(via) = project_agent(obj)? {
+        out.insert("via".to_owned(), via.clone());
+    }
     Ok(Value::Object(out))
+}
+
+fn project_agent(obj: &Map<String, Value>) -> Result<Option<&Value>, ReplicaValidationError> {
+    let via = obj.get("via");
+    if via.is_some_and(|value| value.as_str().is_none_or(|name| !is_agent_name(name))) {
+        return Err(ReplicaValidationError::Rule("invalid Project agent name"));
+    }
+    Ok(via)
 }
 
 /// Validates a `projects.delete` or `projects.restore` payload matching `projectLifecycleInputSchema`.
@@ -442,9 +461,10 @@ pub fn validate_project_lifecycle_payload(payload: &Value) -> Result<(), Replica
     let obj = payload
         .as_object()
         .ok_or(ReplicaValidationError::Rule("payload must be an object"))?;
-    if obj.len() != 1 || !obj.contains_key("id") {
+    project_agent(obj)?;
+    if obj.keys().any(|key| !matches!(key.as_str(), "id" | "via")) {
         return Err(ReplicaValidationError::Rule(
-            "lifecycle payload must contain only id",
+            "unexpected Project lifecycle field",
         ));
     }
     let id = obj

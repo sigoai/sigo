@@ -539,7 +539,7 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
     }
 }
 
-/// Whether the Service keeps the acting agent of this write (ADR-0077).
+/// Whether the Service reads the acting agent of this write (ADR-0077 and ADR-0131).
 pub(crate) fn takes_attribution(mutation_type: &str) -> bool {
     matches!(
         mutation_type,
@@ -549,6 +549,10 @@ pub(crate) fn takes_attribution(mutation_type: &str) -> bool {
             | MOVE_TASK_MUTATION
             | CHANGE_TASK_RELATIONS_MUTATION
             | POST_COMMENT_MUTATION
+            | CREATE_PROJECT_MUTATION
+            | UPDATE_PROJECT_MUTATION
+            | DELETE_PROJECT_MUTATION
+            | RESTORE_PROJECT_MUTATION
     )
 }
 

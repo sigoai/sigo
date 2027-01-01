@@ -417,6 +417,7 @@ impl ProjectCommand {
                 name,
                 workspace,
                 no_wait,
+                via,
                 summary,
                 icon,
                 color,
@@ -430,6 +431,7 @@ impl ProjectCommand {
                     project::ProjectFieldOptions {
                         workspace,
                         no_wait,
+                        via,
                         summary,
                         icon,
                         color,
@@ -446,6 +448,7 @@ impl ProjectCommand {
                 project: selector,
                 workspace,
                 no_wait,
+                via,
                 name,
                 summary,
                 icon,
@@ -461,6 +464,7 @@ impl ProjectCommand {
                         fields: project::ProjectFieldOptions {
                             workspace,
                             no_wait,
+                            via,
                             summary,
                             icon,
                             color,
@@ -479,13 +483,34 @@ impl ProjectCommand {
                 project: selector,
                 workspace,
                 no_wait,
+                via,
                 yes,
-            } => project::run_delete(&selector, workspace.as_deref(), no_wait, yes, output).await,
+            } => {
+                project::run_delete(
+                    &selector,
+                    workspace.as_deref(),
+                    no_wait,
+                    yes,
+                    via.as_deref(),
+                    output,
+                )
+                .await
+            }
             ProjectCommand::Restore {
                 project: selector,
                 workspace,
                 no_wait,
-            } => project::run_restore(&selector, workspace.as_deref(), no_wait, output).await,
+                via,
+            } => {
+                project::run_restore(
+                    &selector,
+                    workspace.as_deref(),
+                    no_wait,
+                    via.as_deref(),
+                    output,
+                )
+                .await
+            }
         }
     }
 }

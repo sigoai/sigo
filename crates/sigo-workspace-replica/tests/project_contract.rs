@@ -71,16 +71,31 @@ fn project_link_reference_handles_uuid_shaped_names_and_diacritics() {
 }
 
 #[test]
+fn keeps_project_attribution_on_the_wire_only() {
+    let id = "abcdef01-1234-4abc-8abc-123456789abc";
+    let create = json!({ "id": id, "name": "Payments", "via": "Codex" });
+    assert_eq!(normalize_create_project_payload(&create).unwrap(), create);
+    let project = create_workspace_project_from_payload(&create, None, 10).unwrap();
+    assert!(serde_json::to_value(project).unwrap().get("via").is_none());
+    let edit = json!({ "id": id, "status": "paused", "via": "Codex" });
+    assert_eq!(normalize_update_project_payload(&edit).unwrap(), edit);
+    let lifecycle = json!({ "id": id, "via": "Codex" });
+    assert!(validate_project_lifecycle_payload(&lifecycle).is_ok());
+    assert!(normalize_update_project_payload(&lifecycle).is_err());
+    assert!(validate_project_lifecycle_payload(&json!({ "id": id, "via": " " })).is_err());
+}
+
+#[test]
 fn overlay_handles_update_delete_restore_and_auto_start() {
     let id = "abcdef01-1234-4abc-8abc-123456789abc";
     let created = create_workspace_project_from_payload(
-        &json!({ "id": id, "name": "Offline Project", "status": "backlog" }),
+        &json!({ "id": id, "name": "Offline Project", "status": "planned" }),
         Some(&"acct_1".parse().unwrap()),
         1000,
     )
     .expect("valid create payload");
     assert_eq!(created.short_id.as_str(), "abcdef011234");
-    assert_eq!(created.status, ProjectStatus::Backlog);
+    assert_eq!(created.status, ProjectStatus::Planned);
     assert_eq!(
         created
             .lead_account_id
@@ -97,7 +112,7 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
         &auto_started,
         ProjectOverlay::Delete {
             now: 2000,
-            actor_id: Some("acct_1".parse().unwrap()),
+            actor_id: Some("acct_2".parse().unwrap()),
             actor_name: Some("Alice".to_owned()),
         },
     );

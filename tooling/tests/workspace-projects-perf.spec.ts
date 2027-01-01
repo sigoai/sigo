@@ -106,7 +106,7 @@ async function seed(fixture: ProjectAcceptance) {
         id: index === 0 ? projectId : crypto.randomUUID(),
         name: index === 0 ? projectName : `Seed project ${index}`,
         ...(index === 0 && { briefMarkdown: searchToken }),
-        status: index % 2 === 0 ? "planned" : "backlog",
+        status: index % 2 === 0 ? "planned" : "paused",
       },
     });
   }
@@ -186,13 +186,13 @@ async function verifyProjectPerformance(
             contains: projectName,
           },
           {
-            selector: 'section[aria-label="Backlog"] [data-slot="project-row"]',
+            selector: 'section[aria-label="Paused"] [data-slot="project-row"]',
             contains: "Seed project 1",
           },
         ],
         [
           {
-            selector: 'section[aria-label="Backlog"] [data-slot="project-row"]',
+            selector: 'section[aria-label="Paused"] [data-slot="project-row"]',
             contains: projectName,
           },
         ],
@@ -203,7 +203,7 @@ async function verifyProjectPerformance(
     if (perf) await measure("projectStatusGrouping", page, page, samples);
     await expect(planned.getByRole("link", { name: new RegExp(projectName) })).toBeVisible();
     await expect(
-      page.getByRole("region", { name: "Backlog", exact: true }).getByRole("listitem"),
+      page.getByRole("region", { name: "Paused", exact: true }).getByRole("listitem"),
     ).toHaveCount(25);
 
     await page.keyboard.press(OPEN_PALETTE);

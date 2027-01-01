@@ -1,5 +1,10 @@
 import { taskRowSchema } from "@sigo/tasks/contract";
-import { PROJECT_EVENTS_COLLECTION, projectEventSchema } from "@sigo/workspaces/contract";
+import {
+  PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
+  projectMutationResultSchema,
+  projectEventSchema,
+} from "@sigo/workspaces/contract";
 import type { SyncContractStep } from "@sigo/workspaces/server";
 import { z } from "zod";
 
@@ -69,11 +74,47 @@ function mutation(payload: unknown, result: unknown) {
   };
 }
 
+const { project } = projectMutationResultSchema.parse({
+  project: {
+    id: event.projectId,
+    shortId: "660a1cdcc11b",
+    name: "Payments",
+    summary: "",
+    icon: null,
+    color: "tile-1",
+    briefMarkdown: "",
+    status: "planned",
+    leadAccountId: "ada",
+    targetDate: null,
+    repositories: [],
+    createdBy: "ada",
+    createdAt: 1,
+    updatedAt: 1,
+    startedAt: null,
+    closedAt: null,
+    deletedAt: null,
+    deletedBy: null,
+    deletedByName: null,
+  },
+});
+function projectMutation(payload: { id: string; name?: string; status?: "backlog" }) {
+  return {
+    toNewer: (input: unknown) => {
+      const parsed = z.looseObject({ status: z.literal("backlog") }).safeParse(input);
+      return parsed.success ? { ...parsed.data, status: "planned" } : input;
+    },
+    resultToOlder: (result: unknown) => result,
+    examples: [{ payload, result: { project } }] as const,
+  };
+}
+
 /** v8 ignores the new collection. Its Project Activity only understands the earlier event kinds. */
 export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
   from: 8,
   collections: {
     tasks: { toOlder: olderTask, examples: [task] },
+    // Every current Project status is also valid in v8.
+    [PROJECTS_COLLECTION]: { toOlder: (row) => row, examples: [project] },
     [PROJECT_EVENTS_COLLECTION]: {
       toOlder: (raw) => {
         const row = projectEventSchema.parse(raw);
@@ -103,6 +144,14 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
     },
   },
   mutations: {
+    "projects.create": projectMutation({
+      id: event.projectId,
+      name: "Payments",
+      status: "backlog",
+    }),
+    "projects.update": projectMutation({ id: event.projectId, status: "backlog" }),
+    "projects.delete": projectMutation({ id: event.projectId }),
+    "projects.restore": projectMutation({ id: event.projectId }),
     "tasks.create": mutation({ id: task.id, title: task.title }, { task }),
     "tasks.createMany": mutation(
       { tasks: [{ id: task.id, title: task.title }] },

@@ -160,10 +160,31 @@ describe("Workspace sync contract version", () => {
         }),
       });
       expect(response.status).toBe(200);
-      return z.object({ json: z.object({ seq: z.number() }) }).parse(await response.json()).json
-        .seq;
+      const json = z
+        .object({ json: z.object({ seq: z.number(), result: z.unknown() }) })
+        .parse(await response.json()).json;
+      return json;
     };
-    const sinceSeq = await mutate(8, "projects.create", { id: projectId, name: "Payments" });
+    const created = await mutate(8, "projects.create", {
+      id: projectId,
+      name: "Payments",
+      status: "backlog",
+    });
+    expect(created.result).toMatchObject({ project: { id: projectId, status: "planned" } });
+    await mutate(8, "projects.update", { id: projectId, status: "in_progress" });
+    const updated = await mutate(8, "projects.update", { id: projectId, status: "backlog" });
+    expect(updated.result).toMatchObject({ project: { id: projectId, status: "planned" } });
+    const planned = await pull(target, workspaceId, token, "8", created.seq);
+    expect(await planned.json()).toMatchObject({
+      json: {
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: "projects",
+            payload: expect.objectContaining({ status: "planned" }),
+          }),
+        ]),
+      },
+    });
     const outcomeId = crypto.randomUUID();
     await mutate(CURRENT, "projects.addOutcome", {
       projectId,
@@ -175,18 +196,22 @@ describe("Workspace sync contract version", () => {
       json: {
         collections: expect.arrayContaining([
           {
+            collection: "projects",
+            items: [expect.objectContaining({ id: projectId, status: "planned" })],
+          },
+          {
             collection: "project_events",
             items: expect.arrayContaining([expect.objectContaining({ kind: "name" })]),
           },
         ]),
       },
     });
-    const delta = await pull(target, workspaceId, token, "8", sinceSeq);
+    const delta = await pull(target, workspaceId, token, "8", updated.seq);
     expect(await delta.json()).toMatchObject({
       json: {
         changes: [
-          { collection: "project_outcomes", seq: sinceSeq + 1 },
-          { collection: "project_events", op: "delete", payload: null, seq: sinceSeq + 2 },
+          { collection: "project_outcomes", seq: updated.seq + 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 2 },
         ],
       },
     });
@@ -198,8 +223,8 @@ describe("Workspace sync contract version", () => {
       outcomeId,
     });
     await mutate(8, "tasks.update", { id, title: "Verify" });
-    const older = await pull(target, workspaceId, token, "8", before);
-    const current = await pull(target, workspaceId, token, String(CURRENT), before);
+    const older = await pull(target, workspaceId, token, "8", before.seq);
+    const current = await pull(target, workspaceId, token, String(CURRENT), before.seq);
     const data = z.object({
       json: z.object({
         changes: z.array(z.object({ collection: z.string(), payload: z.unknown() })),

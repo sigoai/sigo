@@ -258,11 +258,17 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Status: Planned" }).click();
+    await expect(page.getByRole("menuitemradio", { name: "Backlog" })).toHaveCount(0);
     await page.getByRole("menuitemradio", { name: "In progress" }).click();
-    await expect(memberPage.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    const properties = memberPage.getByRole("group", { name: "Project properties" });
+    await expect(properties).toContainText("In progress");
+    await expect(properties.getByRole("button", { name: /^Status:|^Lead:/ })).toHaveCount(0);
+    await expect(properties.getByRole("button", { name: "Target date" })).toBeVisible();
+    await expect(properties.getByRole("button", { name: "Edit repositories" })).toBeVisible();
     await page.getByRole("button", { name: "Lead: Leen" }).click();
     await page.getByRole("menuitem", { name: "Mei" }).click();
     await expect(page.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
+    await expect(memberPage.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await page.getByRole("button", { name: "Target date", exact: true }).click();
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Target date:/ })).toBeVisible();
@@ -276,7 +282,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       ["Fraud rules engine", "in_progress", "2040-01-16"],
       ["Multi-currency wallets", "planned", "2040-02-27"],
       ["Invoice PDFs", "planned", null],
-      ["Receipt attachments", "backlog", null],
+      ["Receipt attachments", "planned", null],
       ["Merchant onboarding", "paused", "2040-03-13"],
       ["Earlier canceled", "canceled", "2024-01-01"],
       ["Later completed", "completed", "2025-01-01"],
@@ -302,7 +308,8 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     ).toHaveText("Dec 5");
     await expect(
       page.getByRole("region", { name: "Planned", exact: true }).getByRole("listitem").last(),
-    ).toContainText("Invoice PDFs");
+    ).toContainText("Receipt attachments");
+    await expect(page.getByRole("region", { name: "Backlog", exact: true })).toHaveCount(0);
     await expect(page.getByText("Earlier canceled")).toHaveCount(0);
     await shot(page, "DeskProjectList", { state: "list" });
     await projectBarShot(page, true, false);

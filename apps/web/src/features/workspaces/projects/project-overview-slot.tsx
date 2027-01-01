@@ -6,6 +6,7 @@ import { MarkdownPreview } from "../../tasks/task-description-section.tsx";
 import type { useEarlierVersions } from "../versions/use-earlier-versions.tsx";
 import { ProjectActivity } from "./project-activity.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
+import { mayManageProject } from "./workspace-projects.ts";
 
 interface BriefProps extends Pick<ProjectDetailSlotProps, "project" | "workspaceContext"> {
   history: ReturnType<typeof useEarlierVersions>;
@@ -94,9 +95,7 @@ export function ProjectCompletionBanner({
     return null;
   }
 
-  const { canMutate, currentAccountId } = workspaceContext;
-  const canComplete =
-    canMutate && currentAccountId !== null && currentAccountId === project.leadAccountId;
+  const canComplete = mayManageProject(project, workspaceContext);
   return (
     <div className="flex min-h-10 flex-wrap items-center justify-between gap-2.5 rounded-inner bg-status-done-dim py-1.5 pr-1.5 pl-3">
       <span role="status" className="inline-flex items-center gap-2.5 text-body text-fg">

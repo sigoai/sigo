@@ -26,7 +26,6 @@ pub const MAX_PROJECT_REPOSITORIES: usize = 20;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectStatus {
-    Backlog,
     Planned,
     InProgress,
     Paused,
@@ -37,7 +36,6 @@ pub enum ProjectStatus {
 impl ProjectStatus {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
-            "backlog" => Some(Self::Backlog),
             "planned" => Some(Self::Planned),
             "in_progress" => Some(Self::InProgress),
             "paused" => Some(Self::Paused),
@@ -49,7 +47,6 @@ impl ProjectStatus {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Backlog => "backlog",
             Self::Planned => "planned",
             Self::InProgress => "in_progress",
             Self::Paused => "paused",
@@ -60,7 +57,6 @@ impl ProjectStatus {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Backlog => "Backlog",
             Self::Planned => "Planned",
             Self::InProgress => "In progress",
             Self::Paused => "Paused",
@@ -73,10 +69,9 @@ impl ProjectStatus {
         match self {
             Self::InProgress => 0,
             Self::Planned => 1,
-            Self::Backlog => 2,
-            Self::Paused => 3,
-            Self::Completed => 4,
-            Self::Canceled => 5,
+            Self::Paused => 2,
+            Self::Completed => 3,
+            Self::Canceled => 4,
         }
     }
 
@@ -306,10 +301,7 @@ pub fn apply_project_overlay(
             if project.deleted_at.is_some() {
                 return project.clone();
             }
-            if !matches!(
-                project.status,
-                ProjectStatus::Backlog | ProjectStatus::Planned
-            ) {
+            if project.status != ProjectStatus::Planned {
                 return project.clone();
             }
             let fields = ProjectUpdateFields {
