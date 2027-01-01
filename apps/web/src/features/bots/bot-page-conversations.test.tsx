@@ -399,6 +399,30 @@ test("at a limit a message waits on the computer, where it can be changed and ta
   expect(computer.asked("SendBotMessage")).toHaveLength(2);
 });
 
+test("whoever leaves while changing a message on the computer lets it go unchanged", async () => {
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    { before: (mac) => mac.holdBack(refunds.id, { kind: "no_model" }) },
+  );
+  await atRefunds();
+  await send("One");
+  await waitFor(() => expect(line()).toBe("Waits until Iris has a modelEditCancel"));
+  const asked = () =>
+    computer
+      .asked("ChangeWaitingMessages")
+      .map(({ conversationId, change }) => [conversationId, (change as { case: string }).case]);
+  press("Edit");
+  await waitFor(async () => expect(await field()).toHaveValue("One"));
+  await write("Something else");
+  await back();
+  await waitFor(() =>
+    expect(asked()).toEqual([
+      [refunds.id, "startEdit"],
+      [refunds.id, "endEdit"],
+    ]),
+  );
+});
+
 test("a message in Main says what it waits for too", async () => {
   openPage({}, { before: (mac) => mac.holdBack(bot.id, { kind: "sign_in", codingPlan: "codex" }) });
   await send("One");

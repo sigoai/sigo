@@ -29,22 +29,28 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desk, width=wide, state=sent / notSent / noAnswer | desktop | partial | 0 |
-| platform=desk, width=wide, state=seen / next / limit / signIn / model / paused / turn / turns | desktop | not-started | 0 |
+| platform=desk, width=wide, state=seen / next / turn / turns | desktop | not-started | 0 |
+| platform=desk, width=wide, state=limit / signIn / model / paused | desktop | partial | 0 |
 | platform=desk, width=wide, state=offline / noConnection / time / room / earlier / earlierPointed / editing / canceled | desktop | partial | 0 |
 | platform=desk, width=wide, state=sent / notSent / noAnswer | web | partial | 0 |
-| platform=desk, width=wide, state=seen / next / limit / signIn / model / paused / turn / turns | web | not-started | 0 |
+| platform=desk, width=wide, state=seen / next / turn / turns | web | not-started | 0 |
+| platform=desk, width=wide, state=limit / signIn / model / paused | web | partial | 0 |
 | platform=desk, width=wide, state=offline / noConnection / time / room / earlier / earlierPointed / editing / canceled | web | partial | 0 |
 | platform=ios, width=wide, state=sent / notSent / noAnswer | ios | partial | 0 |
-| platform=ios, width=wide, state=seen / next / limit / signIn / model / paused / turn / turns | ios | not-started | 0 |
+| platform=ios, width=wide, state=seen / next / turn / turns | ios | not-started | 0 |
+| platform=ios, width=wide, state=limit / signIn / model / paused | ios | partial | 0 |
 | platform=ios, width=wide, state=offline / noConnection / time / room / earlier / editing / canceled | ios | partial | 0 |
 | platform=android, width=wide, state=sent / notSent / noAnswer | android | partial | 0 |
-| platform=android, width=wide, state=seen / next / limit / signIn / model / paused / turn / turns | android | not-started | 0 |
+| platform=android, width=wide, state=seen / next / turn / turns | android | not-started | 0 |
+| platform=android, width=wide, state=limit / signIn / model / paused | android | partial | 0 |
 | platform=android, width=wide, state=offline / noConnection / time / room / earlier / editing / canceled | android | partial | 0 |
 | platform=desk, width=narrow, state=notSent | desktop | partial | 0 |
-| platform=desk, width=narrow, state=limit / turn | desktop | not-started | 0 |
+| platform=desk, width=narrow, state=turn | desktop | not-started | 0 |
+| platform=desk, width=narrow, state=limit | desktop | partial | 0 |
 | platform=desk, width=narrow, state=offline | desktop | partial | 0 |
 | platform=desk, width=narrow, state=notSent | web | partial | 0 |
-| platform=desk, width=narrow, state=limit / turn | web | not-started | 0 |
+| platform=desk, width=narrow, state=turn | web | not-started | 0 |
+| platform=desk, width=narrow, state=limit | web | partial | 0 |
 | platform=desk, width=narrow, state=offline | web | partial | 0 |
 
 State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/BotMessage/`, 2×, not committed):
@@ -61,6 +67,10 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=desk, state=seen, width=wide | light | `BotMessage/platform-desk__state-seen__width-wide.light.png` |
 | platform=desk, state=next, width=wide | dark | `BotMessage/platform-desk__state-next__width-wide.dark.png` |
 | platform=desk, state=next, width=wide | light | `BotMessage/platform-desk__state-next__width-wide.light.png` |
+| platform=desk, state=turn, width=wide | dark | `BotMessage/platform-desk__state-turn__width-wide.dark.png` |
+| platform=desk, state=turn, width=wide | light | `BotMessage/platform-desk__state-turn__width-wide.light.png` |
+| platform=desk, state=turns, width=wide | dark | `BotMessage/platform-desk__state-turns__width-wide.dark.png` |
+| platform=desk, state=turns, width=wide | light | `BotMessage/platform-desk__state-turns__width-wide.light.png` |
 | platform=desk, state=limit, width=wide | dark | `BotMessage/platform-desk__state-limit__width-wide.dark.png` |
 | platform=desk, state=limit, width=wide | light | `BotMessage/platform-desk__state-limit__width-wide.light.png` |
 | platform=desk, state=signIn, width=wide | dark | `BotMessage/platform-desk__state-signIn__width-wide.dark.png` |
@@ -69,10 +79,6 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=desk, state=model, width=wide | light | `BotMessage/platform-desk__state-model__width-wide.light.png` |
 | platform=desk, state=paused, width=wide | dark | `BotMessage/platform-desk__state-paused__width-wide.dark.png` |
 | platform=desk, state=paused, width=wide | light | `BotMessage/platform-desk__state-paused__width-wide.light.png` |
-| platform=desk, state=turn, width=wide | dark | `BotMessage/platform-desk__state-turn__width-wide.dark.png` |
-| platform=desk, state=turn, width=wide | light | `BotMessage/platform-desk__state-turn__width-wide.light.png` |
-| platform=desk, state=turns, width=wide | dark | `BotMessage/platform-desk__state-turns__width-wide.dark.png` |
-| platform=desk, state=turns, width=wide | light | `BotMessage/platform-desk__state-turns__width-wide.light.png` |
 | platform=desk, state=offline, width=wide | dark | `BotMessage/platform-desk__state-offline__width-wide.dark.png` |
 | platform=desk, state=offline, width=wide | light | `BotMessage/platform-desk__state-offline__width-wide.light.png` |
 | platform=desk, state=noConnection, width=wide | dark | `BotMessage/platform-desk__state-noConnection__width-wide.dark.png` |
@@ -99,6 +105,10 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=ios, state=seen, width=wide | light | `BotMessage/platform-ios__state-seen__width-wide.light.png` |
 | platform=ios, state=next, width=wide | dark | `BotMessage/platform-ios__state-next__width-wide.dark.png` |
 | platform=ios, state=next, width=wide | light | `BotMessage/platform-ios__state-next__width-wide.light.png` |
+| platform=ios, state=turn, width=wide | dark | `BotMessage/platform-ios__state-turn__width-wide.dark.png` |
+| platform=ios, state=turn, width=wide | light | `BotMessage/platform-ios__state-turn__width-wide.light.png` |
+| platform=ios, state=turns, width=wide | dark | `BotMessage/platform-ios__state-turns__width-wide.dark.png` |
+| platform=ios, state=turns, width=wide | light | `BotMessage/platform-ios__state-turns__width-wide.light.png` |
 | platform=ios, state=limit, width=wide | dark | `BotMessage/platform-ios__state-limit__width-wide.dark.png` |
 | platform=ios, state=limit, width=wide | light | `BotMessage/platform-ios__state-limit__width-wide.light.png` |
 | platform=ios, state=signIn, width=wide | dark | `BotMessage/platform-ios__state-signIn__width-wide.dark.png` |
@@ -107,10 +117,6 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=ios, state=model, width=wide | light | `BotMessage/platform-ios__state-model__width-wide.light.png` |
 | platform=ios, state=paused, width=wide | dark | `BotMessage/platform-ios__state-paused__width-wide.dark.png` |
 | platform=ios, state=paused, width=wide | light | `BotMessage/platform-ios__state-paused__width-wide.light.png` |
-| platform=ios, state=turn, width=wide | dark | `BotMessage/platform-ios__state-turn__width-wide.dark.png` |
-| platform=ios, state=turn, width=wide | light | `BotMessage/platform-ios__state-turn__width-wide.light.png` |
-| platform=ios, state=turns, width=wide | dark | `BotMessage/platform-ios__state-turns__width-wide.dark.png` |
-| platform=ios, state=turns, width=wide | light | `BotMessage/platform-ios__state-turns__width-wide.light.png` |
 | platform=ios, state=offline, width=wide | dark | `BotMessage/platform-ios__state-offline__width-wide.dark.png` |
 | platform=ios, state=offline, width=wide | light | `BotMessage/platform-ios__state-offline__width-wide.light.png` |
 | platform=ios, state=noConnection, width=wide | dark | `BotMessage/platform-ios__state-noConnection__width-wide.dark.png` |
@@ -135,6 +141,10 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=android, state=seen, width=wide | light | `BotMessage/platform-android__state-seen__width-wide.light.png` |
 | platform=android, state=next, width=wide | dark | `BotMessage/platform-android__state-next__width-wide.dark.png` |
 | platform=android, state=next, width=wide | light | `BotMessage/platform-android__state-next__width-wide.light.png` |
+| platform=android, state=turn, width=wide | dark | `BotMessage/platform-android__state-turn__width-wide.dark.png` |
+| platform=android, state=turn, width=wide | light | `BotMessage/platform-android__state-turn__width-wide.light.png` |
+| platform=android, state=turns, width=wide | dark | `BotMessage/platform-android__state-turns__width-wide.dark.png` |
+| platform=android, state=turns, width=wide | light | `BotMessage/platform-android__state-turns__width-wide.light.png` |
 | platform=android, state=limit, width=wide | dark | `BotMessage/platform-android__state-limit__width-wide.dark.png` |
 | platform=android, state=limit, width=wide | light | `BotMessage/platform-android__state-limit__width-wide.light.png` |
 | platform=android, state=signIn, width=wide | dark | `BotMessage/platform-android__state-signIn__width-wide.dark.png` |
@@ -143,10 +153,6 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=android, state=model, width=wide | light | `BotMessage/platform-android__state-model__width-wide.light.png` |
 | platform=android, state=paused, width=wide | dark | `BotMessage/platform-android__state-paused__width-wide.dark.png` |
 | platform=android, state=paused, width=wide | light | `BotMessage/platform-android__state-paused__width-wide.light.png` |
-| platform=android, state=turn, width=wide | dark | `BotMessage/platform-android__state-turn__width-wide.dark.png` |
-| platform=android, state=turn, width=wide | light | `BotMessage/platform-android__state-turn__width-wide.light.png` |
-| platform=android, state=turns, width=wide | dark | `BotMessage/platform-android__state-turns__width-wide.dark.png` |
-| platform=android, state=turns, width=wide | light | `BotMessage/platform-android__state-turns__width-wide.light.png` |
 | platform=android, state=offline, width=wide | dark | `BotMessage/platform-android__state-offline__width-wide.dark.png` |
 | platform=android, state=offline, width=wide | light | `BotMessage/platform-android__state-offline__width-wide.light.png` |
 | platform=android, state=noConnection, width=wide | dark | `BotMessage/platform-android__state-noConnection__width-wide.dark.png` |
@@ -163,10 +169,10 @@ State screenshots (run `pnpm design:render BotMessage` into `docs/design/export/
 | platform=android, state=canceled, width=wide | light | `BotMessage/platform-android__state-canceled__width-wide.light.png` |
 | platform=desk, state=notSent, width=narrow | dark | `BotMessage/platform-desk__state-notSent__width-narrow.dark.png` |
 | platform=desk, state=notSent, width=narrow | light | `BotMessage/platform-desk__state-notSent__width-narrow.light.png` |
-| platform=desk, state=limit, width=narrow | dark | `BotMessage/platform-desk__state-limit__width-narrow.dark.png` |
-| platform=desk, state=limit, width=narrow | light | `BotMessage/platform-desk__state-limit__width-narrow.light.png` |
 | platform=desk, state=turn, width=narrow | dark | `BotMessage/platform-desk__state-turn__width-narrow.dark.png` |
 | platform=desk, state=turn, width=narrow | light | `BotMessage/platform-desk__state-turn__width-narrow.light.png` |
+| platform=desk, state=limit, width=narrow | dark | `BotMessage/platform-desk__state-limit__width-narrow.dark.png` |
+| platform=desk, state=limit, width=narrow | light | `BotMessage/platform-desk__state-limit__width-narrow.light.png` |
 | platform=desk, state=offline, width=narrow | dark | `BotMessage/platform-desk__state-offline__width-narrow.dark.png` |
 | platform=desk, state=offline, width=narrow | light | `BotMessage/platform-desk__state-offline__width-narrow.light.png` |
 

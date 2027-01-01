@@ -1,6 +1,6 @@
 import { useStore } from "@sigo/state/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import {
   changeWaitingMessages,
@@ -25,6 +25,12 @@ const HOLD_AGAIN_MS = 45_000;
 const CHANGE_WITHIN_MS = 25_000;
 const NONE: ReadonlySet<string> = new Set();
 
+/** The message that is changed here. */
+interface Holding {
+  readonly timer: ReturnType<typeof setInterval>;
+  readonly end: () => void;
+}
+
 /** The messages of a conversation that its computer has and that no model can answer now. */
 export function useHeldMessages(
   target: BotActionTarget,
@@ -41,7 +47,7 @@ export function useHeldMessages(
     readonly in: string;
     readonly ids: ReadonlySet<string>;
   }>();
-  const [held, setHeld] = useState<string>();
+  const holding = useRef<Holding>(undefined);
   const ids = canceled && canceled.in === id ? canceled.ids : NONE;
   const items = new Map(content?.items.map((item) => [messageKey(item), item.id]));
 
@@ -77,14 +83,18 @@ export function useHeldMessages(
   const one = (key: string): readonly [string] => [items.get(key) ?? key];
   const many = (keys: readonly string[]) => keys.map((key) => one(key)[0]);
 
-  const holdAgain = useEffectEvent(
-    (key: string) => void change({ kind: "start_edit", itemIds: one(key) }),
-  );
-  useEffect(() => {
-    if (held === undefined) return;
-    const timer = setInterval(() => holdAgain(held), HOLD_AGAIN_MS);
-    return () => clearInterval(timer);
-  }, [held]);
+  /** From here on nobody asks for more time. */
+  function letGo(): void {
+    clearInterval(holding.current?.timer);
+    holding.current = undefined;
+  }
+  const leave = useEffectEvent(() => {
+    const held = holding.current;
+    letGo();
+    held?.end();
+  });
+  // Whoever leaves the conversation changes nothing, so what waits for that goes on.
+  useEffect(() => leave, [target.environmentKey, botId, id]);
 
   const mark = (next: (before: ReadonlySet<string>) => ReadonlySet<string>) => {
     if (id === undefined) return;
@@ -95,16 +105,25 @@ export function useHeldMessages(
     list: heldMessages(content, cards),
     canceled: ids,
     async hold(key) {
-      const inTime = await change({ kind: "start_edit", itemIds: one(key) });
-      if (inTime) setHeld(key);
+      const itemIds = one(key);
+      const ask = () => change({ kind: "start_edit", itemIds });
+      letGo();
+      // Kept before the answer, which can come after the owner has left.
+      const held: Holding = {
+        timer: setInterval(() => void ask(), HOLD_AGAIN_MS),
+        end: () => void change({ kind: "end_edit", itemIds }),
+      };
+      holding.current = held;
+      const inTime = await ask();
+      if (!inTime && holding.current === held) letGo();
       return inTime;
     },
     release(key) {
-      setHeld((now) => (now === key ? undefined : now));
+      letGo();
       void change({ kind: "end_edit", itemIds: one(key) });
     },
     change(key, text) {
-      setHeld((now) => (now === key ? undefined : now));
+      letGo();
       return change({ kind: "edit", itemIds: one(key), text });
     },
     async cancel(keys) {
