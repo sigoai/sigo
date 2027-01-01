@@ -8,6 +8,7 @@ pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
+use super::joining::TurnJoining;
 use super::store::CliSessionBasis;
 use super::{
     Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, CliCursorResolution,
@@ -328,6 +329,9 @@ impl TurnEngine {
                 return;
             }
             step_index += 1;
+            if step_index > 1 {
+                self.take_waiting(&initial_turn, kind).await;
+            }
             if step_index > MAX_TOOL_STEPS_PER_TURN {
                 self.finish_failed(
                     &bot_id,
@@ -343,23 +347,13 @@ impl TurnEngine {
                 return;
             }
 
-            let target = match self.resolve_turn_target(&bot_id, kind).await {
-                Ok(target) => target,
-                Err(failure) => {
-                    self.finish_failed(
-                        &bot_id,
-                        &turn_id,
-                        started_at,
-                        retry_item_id.as_ref(),
-                        local_failure("model_access", failure.to_string()),
-                    )
-                    .await;
-                    return;
-                }
-            };
             let pictures = self.core.attachments.pictures_seen();
             let prepared = async {
-                let turn = self.turn_progress(&turn_id).await?;
+                let target = self.resolve_turn_target(&bot_id, kind).await;
+                let target =
+                    target.map_err(|error| local_failure("model_access", error.to_string()))?;
+                let turn = self.turn_progress(&turn_id).await;
+                let turn = turn.map_err(TurnContextError::from)?;
                 let prompt = self
                     .prepare_turn_prompt(
                         &target,
@@ -369,17 +363,17 @@ impl TurnEngine {
                         (step_index == 1).then(|| stopped(&turn_token, cancel_rx.clone())),
                     )
                     .await?;
-                Ok::<_, TurnContextError>((turn, prompt))
+                Ok::<_, ProviderFailure>((target, turn, prompt))
             };
-            let (turn, (system_prompt, messages, epoch)) = match prepared.await {
+            let (target, turn, (system_prompt, messages, epoch)) = match prepared.await {
                 Ok(prepared) => prepared,
-                Err(err) => {
+                Err(failure) => {
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        err.into(),
+                        failure,
                     )
                     .await;
                     return;
@@ -401,6 +395,7 @@ impl TurnEngine {
                     None
                 };
 
+            let joining = self.joining(&turn, kind, &target);
             let step_outcome = self
                 .invoke_step(
                     ProviderInvokeRequest {
@@ -412,7 +407,7 @@ impl TurnEngine {
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
-                        joining: None,
+                        joining: joining.clone().map(TurnJoining::as_port),
                         attachments: Arc::clone(&self.core.attachments),
                         state_dir: self.core.state_dir.clone(),
                         sessions: Some(self.core.sessions_of_turn(
@@ -429,6 +424,8 @@ impl TurnEngine {
                     &cancel_rx,
                 )
                 .await;
+
+            let turn = TurnJoining::read_by(joining.as_deref(), turn);
 
             if initial_turn.kind == "routine"
                 && matches!(step_outcome, ProviderStepOutcome::Completed { .. })
@@ -459,14 +456,9 @@ impl TurnEngine {
             if self
                 .interrupted_inference(&initial_turn, &step_outcome)
                 .await
-            {
-                self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                return;
-            }
-
-            if !rejected_tool
-                && turn_token.is_cancelled()
-                && resumes_after_shutdown(&initial_turn, kind, &step_outcome)
+                || (!rejected_tool
+                    && turn_token.is_cancelled()
+                    && resumes_after_shutdown(&initial_turn, kind, &step_outcome))
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
@@ -1019,7 +1011,7 @@ impl From<TurnContextError> for ProviderFailure {
 
 /// Whether the turn is part of what the owner reads. A judgement is not: it has a session of its own, so the one of
 /// the conversation stays warm, and what it writes is not shown.
-fn is_in_conversation(turn: &TurnRecord, kind: crate::ConversationKind) -> bool {
+pub(super) fn is_in_conversation(turn: &TurnRecord, kind: crate::ConversationKind) -> bool {
     turn.reply.is_known() || !kind.owner_talks()
 }
 

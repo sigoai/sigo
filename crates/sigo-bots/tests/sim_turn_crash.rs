@@ -21,7 +21,9 @@
 //!     the machine of one conversation and knows no slots, so the random traces have no line;
 //!     the waiting boundaries check this on a fixed one;
 //! 12. a summary that is made behind a turn covers what it covered when it began: no message that came
-//!     meanwhile, and no turn that has not ended. Before it is in place a crash leaves no trace of it.
+//!     meanwhile, and no turn that has not ended. Before it is in place a crash leaves no trace of it;
+//! 13. a message that came while a turn ran is in the conversation once, and a turn that was cut off
+//!     after it was sent to the program keeps it. The joining boundaries check this.
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -2333,6 +2335,8 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
 
 #[path = "sim_turn_crash/background.rs"]
 mod background;
+#[path = "sim_turn_crash/joining.rs"]
+mod joining;
 #[path = "sim_turn_crash/routine.rs"]
 mod routine;
 /// Runs `future` for `polls` polls and drops it there, as a crash cuts it off.

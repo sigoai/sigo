@@ -90,6 +90,17 @@ Decided by the agent on delegation with SIGO-1574 (P1, P3).
 - **What a tool gave back is kept in at most 2,000 characters,** its beginning and its end, and is found like a message. Results that repeat something with a place of its own are not kept: conversations, `SOUL.md`, `MEMORY.md`, skills, Routine reports, and the text of an Attachment, which belongs to one conversation ([ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)). They do not move with a Bot yet, as its tool calls do not.
 - **The link leads to the conversation, not to the message.** It is an address of the Web app. Desktop and Mobile open it in the browser.
 
+## What a message does while a turn runs (2027-01-02)
+
+Decided by the agent on delegation with SIGO-1580 (P1, P4), and measured with Claude Code 2.1.358. The rules are in the [state machine](../bot-durable-turn-state-machine.md#35-messages-while-a-turn-runs).
+
+- **It waits in a turn of its own, and the running turn takes it in when it can.** So a crash, Stop or a failure of that turn never takes the message with it, and two answers are two turns.
+- **Claude Code takes it between the result of a tool and its next request.** Sent later than that, it is answered right after the answer, in the same process.
+- **The model is told that what it wrote stays.** Without that line Claude Code wrote the whole answer again; with it, it answered only the new message, in the two cases tried.
+- **Stop does not stop what waits.** It ends the answer, and the message that waits is answered next.
+- **Codex and API models work the same way.** Codex gets the message through `turn/steer`, and an API model is asked again after each round of tools. A CLI that takes no message in a turn answers it next.
+- **Outside conversations keep one answer for all that was said meanwhile.** Nobody there has read the answer that is thrown away.
+
 ## Order
 
 1. **Talking works:** text as it is written, messages that reach the running turn, messages that are never lost, a memory that holds.

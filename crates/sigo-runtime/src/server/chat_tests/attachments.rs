@@ -773,21 +773,29 @@ async fn a_compaction_drops_the_images_and_lists_what_it_left_behind() {
     let runtime = setup.start();
     let bot = runtime.create_bot().await;
     // About 8,000 tokens. With 20 images they are more than the 64,000 that start a compaction.
-    let long = "word ".repeat(6_400);
+    let long = format!("Look{}", " word".repeat(6_400));
     let mut ids = runtime.say_with_images(&bot, "op-1", "Look", 10).await;
     runtime.answered(&bot, 1).await;
     ids.extend(runtime.say_with_images(&bot, "op-2", "Look", 10).await);
     runtime.answered(&bot, 2).await;
-    ids.extend(runtime.say_with_images(&bot, "op-3", "Look", 5).await);
+    ids.extend(runtime.say_with_images(&bot, "op-3", &long, 5).await);
     runtime.answered(&bot, 3).await;
     for _ in 0..3 {
         setup.request().await;
     }
-    runtime.say(&bot, "op-4", &long, &[]).await.unwrap();
-    runtime.answered(&bot, 4).await;
+    // Behind the turn, and nobody waits for it.
     let (pictures, asked) = pictures_and_words(&setup.request().await);
     assert!(asked.contains("Summarize conversation history"), "{asked}");
     assert_eq!(pictures, 0);
+    tokio::time::timeout(PATIENCE, async {
+        while runtime.main(&bot).await.compacted_through_seq == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("no checkpoint");
+    runtime.say(&bot, "op-4", "Next", &[]).await.unwrap();
+    runtime.answered(&bot, 4).await;
     // The last whole turn stays as it was, with its images.
     let (pictures, words) = pictures_and_words(&setup.request().await);
     assert_eq!(pictures, 5);

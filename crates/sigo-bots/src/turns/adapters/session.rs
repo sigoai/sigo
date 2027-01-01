@@ -50,6 +50,7 @@ pub(crate) struct Launch {
     pub executable_path: String,
     pub model_id: ModelId,
     pub effort: Option<String>,
+    /// What stands above every message of a thread of Codex. Empty for the others.
     pub system_prompt: String,
     /// The bridge of a process offers these for as long as the process lives.
     pub tools: Vec<BrainToolSpec>,
@@ -59,6 +60,16 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
+    /// What a CLI is started with of the system prompt. The others than Codex read it in the prompt. Their
+    /// process goes on when it changes, as it does with each note in Memory.
+    pub(crate) fn instructions(adapter: &str, system_prompt: String) -> String {
+        if adapter == "codex-app-server" {
+            system_prompt
+        } else {
+            String::new()
+        }
+    }
+
     fn is_claude(&self) -> bool {
         self.adapter == "claude-agent-sdk"
     }
@@ -155,6 +166,8 @@ pub(crate) enum SessionEvent {
     /// The CLI confirmed what was [sent](CliSession::send) under this name: the model reads it in this
     /// turn. What it writes from now on can answer it.
     Taken(TurnId),
+    /// From now on the session [takes messages](CliSession::takes_messages), also one that came before.
+    Open,
     Progress(ProviderStreamEvent),
     Ended(ProviderStepOutcome),
 }
@@ -340,7 +353,11 @@ impl CliSession {
                 }
                 return SessionEvent::Ended(self.end_turn().await);
             }
+            let was_open = self.takes_messages();
             self.read().await;
+            if !was_open && self.takes_messages() {
+                return SessionEvent::Open;
+            }
         }
     }
 

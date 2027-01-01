@@ -5,7 +5,7 @@ import { z } from "zod";
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { messagesWithoutRoom } from "./conversation-cards.ts";
 import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
-import type { BotConversationItem } from "./conversation-schemas.ts";
+import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 
@@ -81,7 +81,9 @@ export type MessageWait =
   /** The time of the Cloud computer is used up for today. */
   | { readonly kind: "cloud_time" }
   /** The conversation is full. Only the newest of several says so. */
-  | { readonly kind: "room"; readonly newest: boolean };
+  | { readonly kind: "room"; readonly newest: boolean }
+  /** The answer that is being written. Only the newest of several says so. */
+  | { readonly kind: "answer"; readonly newest: boolean };
 
 /** `device`: on the device that wrote it. `nowhere`: that had no room, so the message is gone when Sigo closes. */
 export type MessageKept = "device" | "nowhere" | "computer";
@@ -113,6 +115,8 @@ export type BotMessageDelivery =
   | { readonly state: "canceled" }
   /** The computer has it. */
   | { readonly state: "delivered" }
+  /** The model took it into the work it is at, and has written nothing since. */
+  | { readonly state: "seen" }
   | { readonly state: "answered" }
   | { readonly state: "failed"; readonly failure: MessageFailure };
 
@@ -151,6 +155,24 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
+/** What the turn that runs says about the messages that came during it. */
+export interface TurnProgress {
+  /** Its answer is being written. What comes now is answered after it. */
+  readonly writes: boolean;
+  /** The messages that the model took in since it wrote last. */
+  readonly seen: readonly string[];
+}
+
+const NONE: readonly string[] = [];
+
+export function turnProgress(turn: ActiveBotTurn | null | undefined): TurnProgress {
+  const parts = turn?.parts ?? [];
+  return {
+    writes: parts.some((part) => part.kind === "text" && part.text !== ""),
+    seen: parts.find((part) => part.kind === "seen")?.messageIds ?? NONE,
+  };
+}
+
 /** What became of a message that the computer has. `items` are those of its conversation. */
 export function messageDelivery(
   message: Extract<BotConversationItem, { readonly kind: "user_message" }>,
@@ -158,7 +180,19 @@ export function messageDelivery(
   cards: Iterable<BotDecisionCardView>,
   /** It is one of the `WaitingMessages`, so its owner can change it and take it back. */
   changeable = false,
+  { writes, seen }: TurnProgress = turnProgress(undefined),
 ): BotMessageDelivery {
+  if (message.waits === true && writes) {
+    const waiting = items.filter((item) => item.kind === "user_message" && item.waits === true);
+    return {
+      state: "waiting",
+      for: { kind: "answer", newest: waiting.at(-1)?.id === message.id },
+      kept: "computer",
+      changeable,
+    };
+  }
+  // Under the newest one only, like the line of those that wait.
+  if (seen.at(-1) === message.id) return { state: "seen" };
   const known = [...cards];
   const noRoom = messagesWithoutRoom(items, known);
   if (noRoom.includes(message.id))
@@ -234,6 +268,8 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
       return "the Cloud computer";
     case "room":
       return "room in this conversation";
+    case "answer":
+      return "the answer before it";
   }
 }
 
@@ -371,6 +407,8 @@ export function messageLook(
     case "delivered":
     case "answered":
       return { filled: true };
+    case "seen":
+      return { filled: true, line: { text: "Seen", actions: [] } };
     case "canceled":
       return { filled: false, canceled: true, line: { text: "Canceled", actions: ["undo"] } };
     case "waiting": {
@@ -379,8 +417,14 @@ export function messageLook(
       if (shows === "editing") return { filled: false, editing: true };
       const change = delivery.changeable ? CHANGE : [];
       const { for: wait, kept } = delivery;
-      if (shows === "beside" || (wait.kind === "room" && !wait.newest))
+      if (shows === "beside" || ("newest" in wait && !wait.newest))
         return { filled: false, change };
+      if (wait.kind === "answer")
+        return {
+          filled: false,
+          change,
+          line: { text: `${botName} answers this next`, actions: change },
+        };
       // The card of a full conversation has the ways on.
       const text =
         wait.kind === "room"
@@ -413,32 +457,4 @@ export function messageLook(
       };
     }
   }
-}
-
-export interface OutgoingRow {
-  readonly kind: "outgoing";
-  /** The key of the message before and after it arrived, so that its bubble stays. */
-  readonly id: string;
-  readonly message: OutgoingMessage;
-}
-
-/** The same for what this device wrote and for what the computer has of it. */
-export function messageKey(item: BotConversationItem): string {
-  return (item.kind === "user_message" ? item.operationId : undefined) ?? item.id;
-}
-
-/** Puts each message where it was written: above everything that came later. */
-export function withOutgoing<Row extends object>(
-  rows: readonly Row[],
-  outgoing: readonly OutgoingMessage[],
-): readonly (Row | OutgoingRow)[] {
-  const placed: (Row | OutgoingRow)[] = [...rows];
-  for (const message of outgoing) {
-    const row: OutgoingRow = { kind: "outgoing", id: message.operationId, message };
-    const later = placed.findIndex(
-      (each) => "seq" in each && typeof each.seq === "number" && each.seq > message.afterSeq,
-    );
-    placed.splice(later < 0 ? placed.length : later, 0, row);
-  }
-  return placed;
 }

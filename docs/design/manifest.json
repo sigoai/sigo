@@ -7760,29 +7760,6 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "seen"
-      },
-      "platform": "ios",
-      "target": {
-        "component": "apps/mobile/src/bots/bot-chat-screen.tsx#BotChatScreen"
-      },
-      "fixture": "manual:verify-mobile",
-      "status": "partial"
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "android",
-        "state": "seen"
-      },
-      "platform": "android",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "IOSBotChat",
-      "state": {
-        "platform": "ios",
         "state": "guardrail|answered|answeredElsewhere|tasks|taskDetails"
       },
       "platform": "ios",
@@ -21552,7 +21529,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "desktop",
       "target": {
@@ -21566,7 +21543,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|turn|turns"
+        "state": "limit|signIn|model|paused|turn|turns"
       },
       "platform": "desktop",
       "target": {},
@@ -21591,7 +21568,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "web",
       "target": {
@@ -21605,7 +21582,7 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|turn|turns"
+        "state": "limit|signIn|model|paused|turn|turns"
       },
       "platform": "web",
       "target": {},
@@ -21630,7 +21607,7 @@
       "state": {
         "platform": "ios",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "ios",
       "target": {
@@ -21644,7 +21621,7 @@
       "state": {
         "platform": "ios",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|turn|turns"
+        "state": "limit|signIn|model|paused|turn|turns"
       },
       "platform": "ios",
       "target": {},
@@ -21669,7 +21646,7 @@
       "state": {
         "platform": "android",
         "width": "wide",
-        "state": "sent|notSent|noAnswer"
+        "state": "sent|seen|next|notSent|noAnswer"
       },
       "platform": "android",
       "target": {
@@ -21683,7 +21660,7 @@
       "state": {
         "platform": "android",
         "width": "wide",
-        "state": "seen|next|limit|signIn|model|paused|turn|turns"
+        "state": "limit|signIn|model|paused|turn|turns"
       },
       "platform": "android",
       "target": {},
@@ -22020,7 +21997,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "sent|messageNotSent",
+        "state": "sent|seen|next|messageNotSent",
         "width": "wide",
         "fresh": "none"
       },
@@ -22036,7 +22013,7 @@
       "state": {
         "platform": "desktop",
         "panel": "closed",
-        "state": "thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|turnWaits",
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|turnWaits",
         "width": "wide",
         "fresh": "none"
       },
@@ -22192,7 +22169,7 @@
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "sent|messageNotSent",
+        "state": "sent|seen|next|messageNotSent",
         "width": "wide",
         "fresh": "none"
       },
@@ -22208,7 +22185,7 @@
       "state": {
         "platform": "web",
         "panel": "closed",
-        "state": "thinking|progress|writing|seen|next|stopped|withdrawn|limitBefore|turnWaits",
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|turnWaits",
         "width": "wide",
         "fresh": "none"
       },
@@ -22363,7 +22340,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "sent|messageNotSent"
+        "state": "sent|seen|next|messageNotSent"
       },
       "platform": "ios",
       "target": {
@@ -22376,7 +22353,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
-        "state": "thinking|progress|writing|next|stopped|withdrawn|limitBefore|turnWaits"
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|turnWaits"
       },
       "platform": "ios",
       "target": {},
@@ -22447,7 +22424,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "sent|messageNotSent"
+        "state": "sent|seen|next|messageNotSent"
       },
       "platform": "android",
       "target": {
@@ -22460,7 +22437,7 @@
       "board": "IOSBotChat",
       "state": {
         "platform": "android",
-        "state": "thinking|progress|writing|next|stopped|withdrawn|limitBefore|turnWaits"
+        "state": "thinking|progress|writing|stopped|withdrawn|limitBefore|turnWaits"
       },
       "platform": "android",
       "target": {},

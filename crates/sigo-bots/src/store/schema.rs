@@ -577,6 +577,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "summary_failures",
         sql: "ALTER TABLE bot_conversations ADD COLUMN summary_failed_at INTEGER;",
     },
+    Migration {
+        version: 47,
+        name: "messages_during_turns",
+        sql: include_str!("messages_during_turns.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

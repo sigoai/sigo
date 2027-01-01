@@ -218,6 +218,11 @@ export const botReplyPartSchema: z.ZodReadonly<
         status: z.ZodEnum<{ thinking: "thinking"; writing: "writing"; tool: "tool" }>;
         toolName: z.ZodOptional<z.ZodString>;
       }>,
+      z.ZodObject<{
+        kind: z.ZodLiteral<"seen">;
+        id: z.ZodString;
+        messageIds: z.ZodReadonly<z.ZodArray<z.ZodString>>;
+      }>,
     ],
     "kind"
   >
@@ -238,6 +243,12 @@ export const botReplyPartSchema: z.ZodReadonly<
       id: botReplyPartIdSchema,
       status: z.enum(["thinking", "writing", "tool"]),
       toolName: z.string().min(1).max(128).optional(),
+    }),
+    /** The messages that the model took into the turn since it wrote last. */
+    z.object({
+      kind: z.literal("seen"),
+      id: botReplyPartIdSchema,
+      messageIds: z.array(z.string().min(1).max(128)).readonly(),
     }),
   ])
   .readonly();

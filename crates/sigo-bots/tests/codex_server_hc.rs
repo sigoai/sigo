@@ -17,7 +17,7 @@ use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, GetBotConversationRequest, SendBotMessageRequest,
     StartCleanBotContextRequest, StopBotTurnRequest,
 };
-use test_bench::{Reply, Script, TestBench, eventually, isolated};
+use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated};
 
 struct Chat {
     bench: TestBench,
@@ -320,4 +320,63 @@ fn a_lost_server_is_not_noticed() {
         assert!(is_rebuilt(&third) && third["prompt"].as_str().unwrap().contains("Re: Second"));
         chat.close().await;
     });
+}
+
+/// What the owner says while Codex works (SIGO-1580).
+#[test]
+fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
+    isolated(
+        messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let first = chat.say(&bot, "First").await;
+            let remember = json!({ "entry": "Likes tea" });
+            let works = Reply::when("I like tea")
+                .hang()
+                .work("bot_update_memory", remember, 2, Takes::Now)
+                .say("Tea, in a green cup.");
+            let script = chat.bench.brain_replies(&works);
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            let mut answer = async || {
+                let turn = tokio::time::timeout(Duration::from_secs(30), finished.recv());
+                turn.await.unwrap().unwrap()
+            };
+            let turn = chat.send(&bot, "I like tea").await;
+            // One comes before the tool and one while it runs.
+            working(&script).await;
+            chat.send(&bot, "In a cup").await;
+            script.wake();
+            script.event("works").await;
+            chat.send(&bot, "A green one").await;
+            let answered = answer().await;
+            assert_eq!(answered.turn_id.as_str(), turn);
+            assert_eq!(answered.reply, "Tea, in a green cup.");
+            for (number, text) in [(1, "In a cup"), (2, "A green one")] {
+                let joined = script.nth_event("joined", number).await;
+                let words = joined["text"].as_str().unwrap();
+                assert!(words.contains(text), "{words}");
+            }
+
+            // The thread knows them. What comes while it writes is answered next.
+            let story = Reply::when("Tell me a story").write("Once upon").hang();
+            let script = chat.bench.brain_replies(&story.say("Once upon a time."));
+            let next = chat
+                .bench
+                .brain_replies(&Reply::when("Shorter").say("Once."));
+            chat.send(&bot, "Tell me a story").await;
+            let told = working(&script).await;
+            assert_eq!(told["thread"], first["thread"]);
+            assert!(!told["prompt"].as_str().unwrap().contains("In a cup"));
+            chat.send(&bot, "Shorter").await;
+            script.wake();
+            assert_eq!(answer().await.reply, "Once upon a time.");
+            assert_eq!(answer().await.reply, "Once.");
+            let next = working(&next).await;
+            assert_eq!(next["thread"], first["thread"]);
+            let prompt = next["prompt"].as_str().unwrap();
+            assert!(prompt.contains("Shorter") && !prompt.contains("story"));
+            chat.close().await;
+        },
+    );
 }

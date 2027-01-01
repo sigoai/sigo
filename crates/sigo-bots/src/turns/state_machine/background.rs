@@ -156,6 +156,12 @@ impl TurnEngine {
             }
             return;
         }
+        // A plan that is used up or a refused key makes no summary either.
+        if let Some(models) = &self.ports.model_access
+            && models.model_readiness(&turn.bot_id).await.state != "ready"
+        {
+            return;
+        }
         match self.room_after(turn).await {
             Ok(Some(room)) if room.wants_summary() => {
                 self.sum_up(&turn.bot_id, conversation).await;

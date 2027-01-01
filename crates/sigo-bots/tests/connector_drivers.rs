@@ -2502,7 +2502,10 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
         let requests = requests.lock().unwrap();
         assert!(requests[2].get("tools").is_none());
         if status == 429 {
-            assert_eq!(requests.len(), 4);
+            assert!(
+                requests[3].get("tools").is_some(),
+                "the next turn, not another try"
+            );
         } else {
             assert!(
                 requests[4]["messages"]

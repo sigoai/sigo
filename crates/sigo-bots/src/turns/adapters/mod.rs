@@ -607,7 +607,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         executable_path: executable_path.to_owned(),
         model_id: model_id.clone(),
         effort: effort.map(ToOwned::to_owned),
-        system_prompt: req.system_prompt.clone(),
+        system_prompt: Launch::instructions(adapter, req.system_prompt.clone()),
         tools: req.tools.clone(),
         persists: req.sessions.is_some(),
         state_dir: req.state_dir.clone(),
@@ -682,13 +682,15 @@ pub(crate) async fn invoke_coding_plan_cli(
         match event {
             SessionEvent::Taken(from) => {
                 if let Some(joining) = &req.joining {
-                    joining.taken(&from).await;
+                    let seen = joining.taken(&from).await;
+                    let _ = event_tx.send(ProviderStreamEvent::Seen(seen)).await;
                 }
             }
             SessionEvent::Session(id) => sessions.note(Some(&id)).await,
+            // `Open` makes the loop ask again what waits.
             // A later tool event can invalidate the whole answer. Keep text private until finish_done
             // publishes the verified reply. Other progress reaches the owner immediately.
-            SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
+            SessionEvent::Open | SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
             SessionEvent::Progress(event) => {
                 let _ = event_tx.send(event).await;
             }

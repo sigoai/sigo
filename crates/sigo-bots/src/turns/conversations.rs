@@ -140,11 +140,11 @@ impl TurnEngine {
         };
         let (system_prompt, epoch, ..) = self.build_system_prompt(bot, conversation, kind).await?;
         let launch = Launch {
+            system_prompt: Launch::instructions(&adapter, system_prompt),
             adapter,
             executable_path,
             model_id,
             effort,
-            system_prompt,
             tools: self.owner_session_tools(kind),
             persists: true,
             state_dir: self.core.state_dir.clone(),

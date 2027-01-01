@@ -418,6 +418,8 @@ def brain(client):
             client.fills(step["input"], step["window"])
         elif step["do"] == "write":
             client.writes(step["text"])
+        elif step["do"] == "work":
+            client.works(log, **{name: value for name, value in step.items() if name != "do"})
         else:
             client.says(step["text"])
     client.ends()
@@ -468,7 +470,7 @@ class CodexBrain:
         if not self.thread.params.get("ephemeral"):
             keep_session(session_file(self.thread.id), self.given)
 
-    def call(self, name, arguments):
+    def call(self, name, arguments, while_it_runs=lambda: None):
         if not self.thread.bridge:
             return {"error": f"unknown tool {name}"}
         # Without a person nobody can approve a call.
@@ -476,9 +478,23 @@ class CodexBrain:
             return {"error": "user cancelled MCP tool call"}
         item = {"type": "mcpToolCall", "server": "sigo", "tool": name}
         self.turn.emit("item/started", item=item)
+        while_it_runs()
         answer = call_tool(self.thread.bridge["url"], self.thread.token(), name, arguments)
         self.turn.emit("item/completed", item=item)
         return answer
+
+    def works(self, log, tool, arguments, messages, takes):
+        """Calls a tool that runs until `messages` came. Codex has no other moment to take them than `now`."""
+        assert takes == "now"
+
+        def waits():
+            log("works", tool=tool)
+            while len(self.turn.late) < messages and not self.stopped():
+                time.sleep(0.02)
+
+        log("called", tool=tool, arguments=arguments, reply=self.call(tool, arguments, waits))
+        for text in self.turn.takes_late():
+            log("joined", text=text)
 
     def stopped(self):
         return self.turn.stop.is_set()
@@ -538,6 +554,7 @@ class ClaudeBrain:
         self.usage = None
         with open(os.path.join(BENCH, "started"), "a") as log:
             log.write(f"{os.getpid()}\n")
+        self.replays, self.leaves = "--replay-user-messages" in sys.argv, False
         threading.Thread(target=self.listen, daemon=True).start()
         self.server, self.tools = None, []
         if "--mcp-config" in flags:
@@ -578,7 +595,9 @@ class ClaudeBrain:
     def prompt(self):
         """The texts of the next user message on stdin, joined. The log gets its blocks with the pictures. Anything
         else is refused, also a blank text, which the model API does not take."""
-        sent = self.lines.get()
+        return self.reads(self.lines.get())
+
+    def reads(self, sent):
         if sent is None:
             sys.exit(0)
         if self.input_format != "stream-json":
@@ -598,6 +617,9 @@ class ClaudeBrain:
             is_user = False
         if not is_user:
             refuse("stdin is not one user message with texts and pictures: " + sent[-2000:])
+        self.line = event
+        if self.stop:
+            return "".join(texts)  # It joins the turn that runs.
         self.turns += 1
         resumes = self.resumes if self.turns == 1 else self.session
         self.given = {"content": content, "resumes": resumes, "pid": os.getpid(), "turn": self.turns}
@@ -615,6 +637,31 @@ class ClaudeBrain:
         folder = re.sub("[^A-Za-z0-9]", "-", os.getcwd())
         keep_session(f"~/.claude/projects/{folder}/{self.session}.jsonl", self.given)
         emit(type="system", subtype="init", session_id=self.session, **facts)
+        self.replay()
+
+    def replay(self):
+        """What the real one sends when it takes a message up."""
+        if self.replays:
+            emit(**self.line, session_id=self.session, isReplay=True)
+
+    def works(self, log, tool, arguments, messages, takes):
+        """Calls a tool that runs until `messages` came. The real one reads them between the result of the tool and the
+        next request (`now`). When they come too late for that, they are its next turn (`later`). `never` is a program
+        that ends after its answer without a word about them."""
+        use, name = "toolu_" + uuid.uuid4().hex, "mcp__sigo__" + tool
+        block = {"type": "tool_use", "id": use, "name": name}
+        start = {"type": "content_block_start", "index": 0, "content_block": block}
+        emit(type="stream_event", session_id=self.session, event=start)
+        log("works", tool=tool)
+        while self.lines.qsize() < messages and not self.stopped():
+            time.sleep(0.02)
+        log("called", tool=tool, arguments=arguments, reply=self.call(tool, arguments))
+        result = {"type": "tool_result", "tool_use_id": use, "content": "done"}
+        emit(type="user", session_id=self.session, message={"role": "user", "content": [result]})
+        self.leaves = takes == "never"
+        while takes == "now" and not self.lines.empty():
+            log("joined", text=self.reads(self.lines.get()))
+            self.replay()
 
     def call(self, name, arguments):
         tool = "mcp__sigo__" + name
@@ -657,6 +704,8 @@ class ClaudeBrain:
             facts["modelUsage"] = {"claude": {"contextWindow": self.usage[1]}}
             self.usage = None
         emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
+        if self.leaves:
+            os._exit(1)
 
 
 def from_prompt(prompt, value):
