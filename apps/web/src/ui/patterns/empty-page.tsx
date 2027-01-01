@@ -5,7 +5,7 @@ import { cn } from "../lib/utils.ts";
 
 interface EmptyPageProps extends Omit<React.ComponentProps<"section">, "title"> {
   /** What the page is for. A page that could not load has no picture. */
-  art?: Extract<EmptyArtShape, "folder" | "tasks" | "page">;
+  art?: EmptyArtShape;
   /** Invites to fill the page; also names the region. */
   title: string;
   /** One line that says what will be here. */
@@ -39,7 +39,14 @@ function EmptyPage({
     >
       {/* In a low window the picture gives way, so the button stays on the page. */}
       {art && (
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="mb-5 size-46 min-h-0">
+        <svg
+          viewBox={art === "mark" ? "-15 -15 54 54" : "0 0 24 24"}
+          aria-hidden="true"
+          className={cn(
+            "min-h-0",
+            art === "mark" ? "-mt-27 -mb-32 size-120 max-w-full" : "mb-5 size-46",
+          )}
+        >
           {(["light", "dark"] as const).map((background) => (
             <g
               key={background}
@@ -52,16 +59,18 @@ function EmptyPage({
           ))}
         </svg>
       )}
-      <h2 className="m-0 text-title-lg font-semibold tracking-[-0.01em] text-balance text-fg">
+      <h2 className="relative m-0 text-title-lg font-semibold tracking-[-0.01em] text-balance text-fg">
         {title}
       </h2>
       <p
         role={alert ? "alert" : undefined}
-        className="m-0 mt-1 max-w-120 text-body leading-5 text-balance text-fg-muted"
+        className="relative m-0 mt-1 max-w-120 text-body leading-5 text-balance text-fg-muted"
       >
         {detail}
       </p>
-      {children && <div className="mt-4.5 flex flex-wrap justify-center gap-2">{children}</div>}
+      {children && (
+        <div className="relative mt-4.5 flex flex-wrap justify-center gap-2">{children}</div>
+      )}
     </section>
   );
 }

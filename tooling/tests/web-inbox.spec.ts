@@ -318,11 +318,51 @@ test("a question answered at the keyboard gives way to the next one, which the l
   await page.context().close();
 });
 
+test("the range of selected agents acts as one across computers", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  const agents = inboxOf(page).locator('[data-slot="inbox-row"]');
+  await expect(agents).toHaveCount(4);
+  const before = page.url();
+  await agents.first().click({ modifiers: ["Meta"] });
+  await agents.last().click({ modifiers: ["Shift"] });
+  const bar = page.getByRole("toolbar", { name: "Selected agents" });
+  await expect(bar).toContainText("4 selected");
+  await expect(page).toHaveURL(before);
+  await agents.nth(1).click({ modifiers: ["Meta"] });
+  await expect(bar).toContainText("3 selected");
+  await agents.first().click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Pin",
+    "Mark as read",
+    "Remind in 1 hour",
+    "Delete 3…",
+  ]);
+  await page.getByRole("menuitem", { name: "Delete 3…" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Delete 3 agents?");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await agents.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  await expect(group(page, "Pinned")).toContainText("3");
+  await bar.getByRole("button", { name: "Clear selection" }).click();
+  await expect(bar).toHaveCount(0);
+  await group(page, "Pinned").getByRole("button").first().click();
+  for (const agent of ["alpha", "beta", "gamma", "delta"]) {
+    if (await group(page, "Pinned").getByText(agent, { exact: true }).count()) {
+      await row(page, agent).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Unpin" }).click();
+      await expect(group(page, "Pinned").getByText(agent, { exact: true })).toHaveCount(0);
+    }
+  }
+  await page.context().close();
+});
+
 test("marks made in one browser show in another, and a row opens its terminal", async ({
   browser,
 }) => {
   const first = await openBrowser(browser);
   const second = await openBrowser(browser);
+  await openComputer(first, studio);
+  await openComputer(second, studio);
   const menu = async (page: Page, agent: string, item: string) => {
     await row(page, agent).hover();
     await page.getByRole("button", { name: `More actions for ${agent}` }).click();
@@ -339,16 +379,15 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await expect(group(second, "Needs you")).toContainText("gamma", { timeout: 20_000 });
   const title = row(second, "gamma").locator('[data-slot="inbox-title"]');
   await expect(title).toHaveAttribute("data-unread", "true");
-  await menu(first, "gamma", "Mark as read");
+  await row(first, "gamma").click();
   await expect(title).not.toHaveAttribute("data-unread", "true");
   await menu(first, "gamma", "Remind in 1 hour");
   await expect(group(second, "Snoozed")).toBeVisible();
   await expect(group(second, "Needs you")).toHaveCount(0);
-  await group(second, "Snoozed").getByRole("button").first().click();
+  await expect(row(second, "gamma")).toBeVisible();
   await menu(second, "gamma", "Cancel reminder");
   await expect(group(first, "Needs you")).toContainText("gamma");
 
-  await row(first, "gamma").click();
   await expect(first).toHaveURL(/layoutTab=gamma-tab/);
   await expect(row(first, "gamma")).toHaveAttribute("aria-current", "page");
   // Another row of the same Space changes the tab: the page, and what it is connected to, stay.

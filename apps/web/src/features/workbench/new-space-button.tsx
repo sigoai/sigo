@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
+import { EmptyPage } from "../../ui/patterns/empty-page.tsx";
 import { computerLink } from "../environment/computer-links.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
@@ -43,15 +44,28 @@ export function useNewSpace(client: EnvironmentClient, coreId: string, watched: 
 export default function NewSpaceButton({
   coreId,
   watched,
+  empty,
 }: {
   coreId: string;
   watched: VersionedLayout;
+  empty: boolean;
 }) {
   const { client } = useEnvironmentContext();
   const { create, creating, ready } = useNewSpace(client, coreId, watched);
-  return (
+  const button = (
     <Button type="button" size="small" loading={creating} disabled={!ready} onClick={create}>
       New Space
     </Button>
+  );
+  if (!empty) return <div className="ms-auto flex min-w-0 items-center gap-2">{button}</div>;
+  return (
+    <EmptyPage
+      art="mark"
+      title="Put your agents to work"
+      detail="A Space is a folder where they keep working after you close Sigo."
+      className="ring-hairline m-2 rounded-card bg-surface-pane pb-18 ring-line"
+    >
+      {button}
+    </EmptyPage>
   );
 }

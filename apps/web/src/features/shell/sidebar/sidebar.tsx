@@ -108,6 +108,7 @@ export function Sidebar({
       : undefined,
     localTasks,
     shown?.id,
+    places,
   );
   return (
     <>
@@ -142,7 +143,7 @@ export function Sidebar({
                     <DropdownMenuItem asChild>
                       <Link {...settings} className="no-underline!">
                         <Settings aria-hidden="true" />
-                        Devices
+                        New computer…
                       </Link>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -154,6 +155,9 @@ export function Sidebar({
             <ComputerList
               service={service}
               computers={shown ? [shown] : computers}
+              onFilter={
+                (computers?.length ?? 0) > 1 ? (id) => filter.choose(shown ? "" : id) : undefined
+              }
               onRetry={onRetryComputers}
               tails={tails}
               visited={visited}
@@ -175,6 +179,7 @@ export function Sidebar({
 function ComputerList({
   service,
   computers,
+  onFilter,
   onRetry,
   tails,
   visited,
@@ -184,6 +189,7 @@ function ComputerList({
   service: URL;
   computers: AccountEnvironments["environments"] | undefined;
   onRetry: (() => void) | undefined;
+  onFilter: ((id: string) => void) | undefined;
   tails: ReadonlyMap<string, AgentTail>;
   visited: readonly string[];
   /** Computers that this browser may read without asking them. */
@@ -219,6 +225,8 @@ function ComputerList({
               key={id}
               service={service}
               computer={computer}
+              onFilter={onFilter && (() => onFilter(id))}
+              shownAlone={computers.length === 1}
               cloud={cloud}
               followed={cloud ? current : readable || visited.includes(id)}
               tail={tails.get(id)}

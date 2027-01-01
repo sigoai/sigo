@@ -22,6 +22,7 @@ import { PeekHost } from "../peek/peek-host.tsx";
 import { usePeek } from "../peek/peek-slot.tsx";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
 import { useViewportWidth } from "../shell/viewport-width.ts";
+import { EmptySpace } from "./agent-menu.tsx";
 import { CloseDialog } from "./close-dialog.tsx";
 import { askBeforeClosing } from "./close-question.ts";
 import type { CoreLayout, PanePlace, TabPlace } from "./core-layout.ts";
@@ -193,6 +194,7 @@ function SpaceTabs({
       );
     },
     close: askToClose,
+    rename: (place, name) => void run(() => layout.rename(place, name)),
     resize: (place, sizes) => run(() => layout.resizeSplit(place, sizes)),
   };
 
@@ -238,16 +240,16 @@ function SpaceTabs({
       if (tabId !== front) return void show(tabId);
       if (peek.target) peek.closeThen(focusFrontPane);
     },
-    create: (what) => {
+    create: (what, name) => {
       const terminal = tabs.find((tab) => tab.front)?.terminals[0] ?? null;
       setCreating(true);
       void run(async () => {
-        const { tabId } = await layout.createTab(what, { spaceId, terminal });
+        const { tabId } = await layout.createTab(what, { spaceId, terminal }, name);
         await show(tabId);
       }).finally(() => setCreating(false));
     },
     close: (tabId) => askToClose({ spaceId, tabId }),
-    rename: (tabId, next) => void run(() => layout.renameTab({ spaceId, tabId }, next)),
+    rename: (tabId, next) => void run(() => layout.rename({ spaceId, tabId }, next)),
     move: (tabId, index) => void run(() => layout.moveTab({ spaceId, tabId }, index)),
   };
 
@@ -271,30 +273,6 @@ function SpaceTabs({
         onCloseTab={actions.close}
         panes={paneActions}
       />
-      <TabStrip
-        spaceName={name}
-        tabs={tabs}
-        creating={creating}
-        coreId={coreId}
-        dragging={dragging}
-        scratch={{
-          open: scratch.open,
-          toggle: scratch.toggle,
-          unavailable: scratch.unavailable,
-          busy: scratchBusy,
-        }}
-        actions={actions}
-      />
-      {tabGone && (
-        <p role="status" className="m-0 flex-none px-3 pb-2 text-body text-fg-muted">
-          That tab is closed. This is its Space.
-        </p>
-      )}
-      {failure && (
-        <p role="alert" className="m-0 flex-none px-3 pb-2 text-body text-danger">
-          {failure}
-        </p>
-      )}
       <PanesContext value={panes}>
         <SpaceFilesHost
           coreId={coreId}
@@ -303,7 +281,43 @@ function SpaceTabs({
           openFile={openFile}
           typeInFront={() => front && typeInTab(front)}
         >
-          <div className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col">
+          <TabStrip
+            spaceName={name}
+            spaceId={spaceId}
+            tabs={tabs}
+            creating={creating}
+            coreId={coreId}
+            dragging={dragging}
+            scratch={{
+              open: scratch.open,
+              toggle: scratch.toggle,
+              unavailable: scratch.unavailable,
+              busy: scratchBusy,
+            }}
+            actions={actions}
+          />
+          {tabGone && (
+            <p role="status" className="m-0 flex-none px-3 pb-2 text-body text-fg-muted">
+              That tab is closed. This is its Space.
+            </p>
+          )}
+          {failure && (
+            <p role="alert" className="m-0 flex-none px-3 pb-2 text-body text-danger">
+              {failure}
+            </p>
+          )}
+          {!front && (
+            <EmptySpace
+              coreId={coreId}
+              spaceName={name}
+              onStart={actions.create}
+              disabled={creating}
+            />
+          )}
+          <div
+            className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col [&[hidden]]:hidden"
+            hidden={!front}
+          >
             <PeekHost place={place}>
               {tabsToMount(document, recent, over).map((tab) => (
                 <div
@@ -337,7 +351,8 @@ function SpaceTabs({
       <PaneDragGhost dragging={dragging} />
       {asked && (
         <CloseDialog
-          what={"paneId" in asked.place ? "pane" : "tab"}
+          title={`Close this ${"paneId" in asked.place ? "pane" : "tab"}?`}
+          action={"paneId" in asked.place ? "Close pane" : "Close tab"}
           question={asked.question}
           onAnswer={(yes) => {
             setAsked(undefined);

@@ -2,12 +2,12 @@ import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { TerminalDirectoryService } from "@sigo/daemon-protocol";
 import { applyLayoutEdit, type LayoutReceipt } from "@sigo/layout/client";
 import {
-  closedSpaceSchema,
   layoutIds,
   layoutIntentSchema,
   type AgentPreset,
   type LayoutIntent,
   type TerminalPlacement,
+  type TerminalLaunch,
   type VersionedLayout,
 } from "@sigo/layout/contract";
 import { createStore, type ManagedStore } from "@sigo/state";
@@ -18,6 +18,8 @@ import type {
   PaneDropTarget,
   SplitSizes,
 } from "@sigo/terminal-engine/bindings";
+
+import { CloseHistory } from "./close-history.ts";
 
 // The Spaces of one core as this page edits them. The core owns the layout: every edit is one intent
 // that the computer applies, and what comes back is what is shown. The scene (Rust, shared with
@@ -88,10 +90,12 @@ export class CoreLayout {
   #timed: number | undefined;
   #held = false;
   #undoing = 0;
+  readonly #history: CloseHistory;
 
   constructor(options: CoreLayoutOptions) {
     this.#options = options;
     this.#scene = options.scene;
+    this.#history = new CloseHistory(options.scene, (intent) => this.#edit(intent));
     this.store = createStore<CoreLayoutState>(() => ({
       layout: this.#layout,
       fronts: {},
@@ -133,10 +137,11 @@ export class CoreLayout {
 
   /** Opens a tab in the directory of `terminal`, or a new Space without a `spaceId`. */
   readonly createTab = (
-    run: "shell" | AgentPreset,
+    run: "shell" | AgentPreset | TerminalLaunch,
     at?: { readonly spaceId: string; readonly terminal: string | null },
+    name?: string,
   ): Promise<TabPlace> =>
-    this.#create(run, at ? { kind: "tab-current-directory", ...at } : { kind: "space" });
+    this.#create(run, at ? { kind: "tab-current-directory", ...at } : { kind: "space" }, name);
 
   /** Opens a shell beside a pane, in the directory of its terminal. */
   readonly splitPane = (
@@ -189,8 +194,12 @@ export class CoreLayout {
   readonly resizeSplit = ({ spaceId, tabId }: TabPlace, sizes: SplitSizes): Promise<void> =>
     this.#change({ kind: "resize-split", spaceId, tabId, ...sizes });
 
-  readonly renameTab = ({ spaceId, tabId }: TabPlace, name: string): Promise<void> =>
-    this.#change({ kind: "rename", spaceId, tabId, name });
+  readonly rename = (place: { spaceId: string } | TabPlace | PanePlace, name: string) =>
+    this.#change(
+      "paneId" in place
+        ? { kind: "rename-pane", ...place, name }
+        : { kind: "rename", ...place, name },
+    );
 
   readonly moveTab = ({ spaceId, tabId }: TabPlace, index: number): Promise<void> =>
     this.#change({ kind: "move-tab", spaceId, tabId, index });
@@ -247,6 +256,56 @@ export class CoreLayout {
       this.#publish();
     });
 
+  /** A removed worktree cannot be restored. End only the tabs that were there when asked. */
+  readonly endSpace = (spaceId: string, version: number): Promise<void> =>
+    this.#serial(async () => {
+      if (version !== this.#layout.version) throw new Error("The Space changed.");
+      const tabs = this.#layout.value?.spaces.find(({ id }) => id === spaceId)?.tabs ?? [];
+      try {
+        for (const { id: tabId } of tabs) {
+          const receipt = await this.#edit({
+            kind: "close-tab",
+            spaceId,
+            tabId,
+            disposition: "end",
+          });
+          if (receipt.releaseFailures?.length) throw new Error("A terminal could not be ended.");
+        }
+      } finally {
+        this.#publish();
+      }
+    });
+
+  /** The front tab closes last, so that undo brings it back first. Keep partial closes undoable. */
+  readonly closeSpace = (spaceId: string, names: ClosedNames): Promise<void> =>
+    this.#serial(async () => {
+      const space = this.#layout.value?.spaces.find(({ id }) => id === spaceId);
+      if (!space) return;
+      const front = this.#scene.frontTab(spaceId);
+      const tabs = space.tabs.filter(({ id }) => id !== front);
+      const active = space.tabs.find(({ id }) => id === front);
+      if (active) tabs.push(active);
+      let count = 0;
+      try {
+        for (const { id: tabId } of tabs) {
+          const closed = this.#capture({ spaceId, tabId }, names.terminals);
+          if (!closed) continue;
+          const receipt = await this.#edit({
+            kind: "close-tab",
+            spaceId,
+            tabId,
+            disposition: "keep",
+          });
+          if (receipt.obsolete) continue;
+          this.#scene.recordClosed(closed, spaceId, names.space);
+          count++;
+        }
+      } finally {
+        this.#history.recordSpace(count);
+        this.#publish();
+      }
+    });
+
   /** Opens again what closed last: a tab, a pane, or a whole Space. Resolves with where it is. */
   readonly undo = (): Promise<TabPlace | undefined> => {
     // The programs must not end while their tab is on the way back.
@@ -254,8 +313,7 @@ export class CoreLayout {
     clearTimeout(this.#timer);
     return this.#serial(async () => {
       try {
-        const tabs = this.#scene.closedSpaceLength();
-        return await (tabs === undefined ? this.#undoOne() : this.#undoSpace(tabs));
+        return await this.#history.undo();
       } finally {
         this.#undoing -= 1;
         this.#publish();
@@ -277,14 +335,24 @@ export class CoreLayout {
     if (notice && this.#undoing === 0) this.#expire(notice.seq);
   };
 
-  #create(run: "shell" | AgentPreset, placement: TerminalPlacement): Promise<TabPlace> {
+  #create(
+    run: "shell" | AgentPreset | TerminalLaunch,
+    placement: TerminalPlacement,
+    name?: string,
+  ): Promise<TabPlace> {
     return this.#serial(async () => {
       const id = crypto.randomUUID();
       const receipt = await this.#edit({
         kind: "create-terminal",
         id,
         placement,
-        run: run === "shell" ? { kind: "shell" } : { kind: "agent-preset", preset: run },
+        run:
+          typeof run !== "string"
+            ? run
+            : run === "shell"
+              ? { kind: "shell" }
+              : { kind: "agent-preset", preset: run },
+        ...(name && { name }),
         worktree: null,
       });
       const ids = layoutIds({ id });
@@ -331,61 +399,13 @@ export class CoreLayout {
   /** Sends one intent, again on each newer version while other clients change the layout. */
   async #edit(intent: LayoutIntent): Promise<LayoutReceipt> {
     const { rpc, coreId } = this.#options;
-    const { version } = this.#layout;
-    const receipt = await applyLayoutEdit(rpc, { coreId, version, intent }, this.follow);
+    const receipt = await applyLayoutEdit(
+      rpc,
+      { coreId, version: this.#layout.version, intent },
+      this.follow,
+    );
     this.#apply(receipt.snapshot);
     return receipt;
-  }
-
-  async #restoreLast(): Promise<{ closed: ClosedPlace; receipt: LayoutReceipt } | undefined> {
-    const closed = this.#scene.lastClosed();
-    if (!closed) return undefined;
-    const { closedSpace, ...intent } = closed.restore();
-    const receipt = await this.#edit({
-      kind: "restore-closed",
-      ...intent,
-      closedSpace: closedSpaceSchema.parse(closedSpace),
-    });
-    this.#scene.popClosed();
-    return { closed, receipt };
-  }
-
-  #showRestored({ restored, obsolete }: LayoutReceipt): TabPlace | undefined {
-    if (!restored || obsolete) return undefined;
-    const { spaceId, tabId, paneId } = restored;
-    this.#scene.selectTab(spaceId, tabId);
-    this.#scene.focusPane(paneId);
-    return { spaceId, tabId };
-  }
-
-  async #undoOne(): Promise<TabPlace | undefined> {
-    const last = await this.#restoreLast();
-    if (!last) return undefined;
-    const place = this.#showRestored(last.receipt);
-    const { moved = false, exited = 0 } = last.receipt.restored ?? {};
-    this.#scene.recordRestored(last.closed, place !== undefined, moved, exited);
-    return place;
-  }
-
-  async #undoSpace(tabs: number): Promise<TabPlace | undefined> {
-    let front: TabPlace | undefined;
-    let open = 0;
-    let ended = 0;
-    for (let tab = 0; tab < tabs; tab += 1) {
-      // One after the other: each tab returns to a place beside the one before.
-      const last = await this.#restoreLast();
-      if (!last) break;
-      // The tab that was in front closed last, so it is the first to come back.
-      const place = front ? undefined : this.#showRestored(last.receipt);
-      front ??= place;
-      const { restored, obsolete } = last.receipt;
-      const shown =
-        restored && !obsolete ? Math.max(0, last.closed.terminalCount - restored.exited) : 0;
-      open += shown;
-      ended += last.closed.terminalCount - shown;
-    }
-    this.#scene.recordSpaceRestored(open, ended);
-    return front;
   }
 
   /** Takes a layout in; `#publish` shows it. */
@@ -427,10 +447,8 @@ export class CoreLayout {
   #startTimer(notice: CloseNotice | undefined): void {
     clearTimeout(this.#timer);
     if (!notice || this.#held || this.#undoing > 0) return;
-    this.#timer = setTimeout(
-      () => this.#expire(notice.seq),
-      closeVariants.has(notice.variant) ? CLOSE_NOTICE_MS : RESULT_NOTICE_MS,
-    );
+    const duration = closeVariants.has(notice.variant) ? CLOSE_NOTICE_MS : RESULT_NOTICE_MS;
+    this.#timer = setTimeout(() => this.#expire(notice.seq), duration);
   }
 
   #expire(seq: number): void {

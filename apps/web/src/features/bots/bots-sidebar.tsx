@@ -7,7 +7,7 @@ import {
 } from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
 import { Link } from "@tanstack/react-router";
-import { EyeOff, Pause, Plus } from "lucide-react";
+import { Eye, Pause, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -27,6 +27,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { botLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta, UnavailableBots } from "./bots-api.ts";
+import { BotMenu, type BotActions } from "./delete-bot.tsx";
 
 function BotRow({
   bot,
@@ -34,8 +35,10 @@ function BotRow({
   now,
   row = 0,
   presence,
+  actions,
 }: {
   bot: BotSummary;
+  actions: BotActions | undefined;
   selected: boolean;
   now: number;
   /** Its place in the list. */
@@ -64,7 +67,7 @@ function BotRow({
       : bot.lastMessagePreview || (isPaused ? "Paused" : "Ready");
   const timeLabel = formatBotRelativeTime(bot.lastActivityAt, now);
 
-  return (
+  const link = (
     <Link
       // Its count says that something waits, so the row leads to it (decision 0238).
       {...botLink(
@@ -76,7 +79,7 @@ function BotRow({
       data-bot-id={bot.id}
       data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}
       data-unread={unread ? "true" : "false"}
-      aria-current={selected ? "page" : undefined}
+      activeProps={{ "aria-current": selected ? "page" : "false" }}
       aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up today" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : working ? ", working" : ""}${unread ? ", unread" : ""}`}
       aria-description={tooltip}
       title={tooltip}
@@ -137,6 +140,11 @@ function BotRow({
       )}
     </Link>
   );
+  return (
+    <BotMenu bot={bot} selected={selected} offline={Boolean(presence?.offline)} actions={actions}>
+      {link}
+    </BotMenu>
+  );
 }
 
 function DashedNewBotIcon() {
@@ -189,6 +197,7 @@ export function BotsSidebarContent({
   unavailable,
   selectedBotId,
   signedOut = false,
+  actions,
   onNewBot,
 }: {
   bots: readonly BotSummary[];
@@ -201,6 +210,7 @@ export function BotsSidebarContent({
   selectedBotId: string | undefined;
   /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
   signedOut?: boolean;
+  actions?: BotActions;
   /** Undefined while no computer can make a Bot. */
   onNewBot: (() => void) | undefined;
 }) {
@@ -285,6 +295,7 @@ export function BotsSidebarContent({
         <BotRow
           key={bot.id}
           bot={bot}
+          actions={actions}
           row={row}
           selected={bot.id === selectedBotId}
           now={now}
@@ -310,6 +321,7 @@ export function BotsSidebarContent({
               <BotRow
                 key={bot.id}
                 bot={bot}
+                actions={actions}
                 selected={bot.id === selectedBotId}
                 now={now}
                 presence={presenceByEnv?.get(bot.environmentId)}
@@ -334,6 +346,7 @@ export function buildBotsSidebarSection({
   onOpenChange,
   onNewBot,
   onHide,
+  onShow,
 }: {
   bots: readonly BotSummary[];
   /** What an empty list means. Bots that are known show in every status. */
@@ -348,7 +361,8 @@ export function buildBotsSidebarSection({
   onOpenChange: (open: boolean) => void;
   /** Undefined while no computer can make a Bot. */
   onNewBot: (() => void) | undefined;
-  onHide: () => void;
+  onHide: (id: string) => void;
+  onShow: (() => void) | undefined;
 }): SplitSidebarSection {
   return {
     slot: "sidebar-bots",
@@ -371,10 +385,12 @@ export function buildBotsSidebarSection({
                     New Bot
                   </ContextMenuItem>
                 )}
-                <ContextMenuItem onSelect={onHide}>
-                  <EyeOff aria-hidden="true" />
-                  Hide from sidebar
-                </ContextMenuItem>
+                {onShow && (
+                  <ContextMenuItem onSelect={onShow}>
+                    <Eye aria-hidden="true" />
+                    Show hidden Bots
+                  </ContextMenuItem>
+                )}
               </ContextMenuContent>
             </ContextMenu>
           ),
@@ -400,6 +416,7 @@ export function buildBotsSidebarSection({
         unavailable={signedOut ? undefined : unavailable}
         selectedBotId={selectedBotId}
         signedOut={signedOut}
+        actions={{ newBot: onNewBot, hide: onHide }}
         onNewBot={onNewBot}
       />
     ),

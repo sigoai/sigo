@@ -799,19 +799,12 @@
 .workbench-shell:not([data-sidebar="inline"]) {
   --tabs-end: 44px;
 }
-.workbench-shell[data-right-rail]:is([data-right-rail="closed"], [data-right-rail-overlay]) {
-  --tabs-end: 44px;
+/* The strip spans the card when Files takes its own column. */
+.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]) [data-slot="tab-strip"] {
+  margin-inline-end: calc(0px - var(--shell-right));
 }
-.workbench-shell[data-right-rail]:not([data-sidebar="inline"]) {
-  --tabs-end: 80px;
-}
-.workbench-shell[data-right-rail]:not([data-sidebar="inline"])[data-right-rail="open"]:not(
-    [data-right-rail-overlay]
-  ) {
-  --tabs-end: 8px;
-}
-.workbench-shell[data-right-rail]:has([data-slot="tab-strip"]) > .workbench-strip {
-  right: 44px;
+.workbench-shell[data-right-rail-overlay] .workbench-right-rail-scrim {
+  top: calc(var(--spacing) * 11);
 }
 /* The Files rail is a card level with the panes, below the row of the tabs (DeskFiles board). */
 .workbench-shell[data-right-rail] .workbench-right-rail-track {
@@ -823,7 +816,7 @@
   background: transparent;
   box-shadow: none;
 }
-/* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
+/* The sidebar toggle stays pinned across collapse and expand. */
 .workbench-anchor {
   position: absolute;
   top: 0;
@@ -843,9 +836,6 @@
 .workbench-anchor-left > [data-sidebar-toggle] {
   width: var(--sidebar-toggle-size);
   height: var(--sidebar-toggle-size);
-}
-.workbench-anchor-right {
-  right: calc(10px + var(--window-controls-width));
 }
 /* Title bar (decision 0084): the 38px tabs row plus the pane area's 6px outer margin make the 44px line; 32px tabs sit 6px from the window top
    and 6px above the cards, centered on the traffic lights. The first tab lines up with the card's left edge. */

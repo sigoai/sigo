@@ -11,7 +11,7 @@ import { coreLayoutOf } from "./core-layouts.ts";
 export function useCoreLayout(
   client: EnvironmentClient,
   coreId: string,
-  watched: VersionedLayout,
+  watched: VersionedLayout | undefined,
 ): {
   layout: CoreLayout | undefined;
   rules: SplitRules | undefined;
@@ -26,7 +26,9 @@ export function useCoreLayout(
     structuralSharing: false,
     networkMode: "always",
   });
-  const layout = engine.data && coreLayoutOf(client, coreId, engine.data, watched);
-  useEffect(() => layout?.follow(watched), [layout, watched]);
+  const layout = watched && engine.data && coreLayoutOf(client, coreId, engine.data, watched);
+  useEffect(() => {
+    if (watched) layout?.follow(watched);
+  }, [layout, watched]);
   return { layout, rules: engine.data, failed: engine.isError, retry: () => void engine.refetch() };
 }

@@ -21,7 +21,7 @@ import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 // SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
 // (bots.sqlite + on-disk SOUL.md/MEMORY.md).
 // Covers:
-// - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Cmd+K restore
+// - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Show hidden Bots
 // - DeskBotNew single-screen dialog via sidebar `+` and Cmd+K -> New Bot, halftone avatar cycling, and the first page
 // - DeskBotChat live streaming reply, persistence across reload, untainted MEMORY.md update receipt inside collapsed
 //   "Worked for ..." activity summary, viewing/editing/importing SOUL.md & MEMORY.md
@@ -422,10 +422,30 @@ test.describe("Bots (SIGO-370)", () => {
         .poll(() => readFileSync(join(botDir, "MEMORY.md"), "utf8"))
         .not.toContain("Always prefer pnpm over npm in this repo.");
 
+      // The Bot row hides just this Bot. Its section menu brings it back.
+      await botRowA.click({ button: "right" });
+      await expect(pageA.getByRole("menuitem")).toHaveText([
+        "New Bot",
+        "Hide from sidebar",
+        "Delete…",
+      ]);
+      await pageA.getByRole("menuitem", { name: "Delete…" }).click();
+      await expect(pageA.getByRole("alertdialog")).toContainText("Delete PR Shipper?");
+      await pageA.getByRole("button", { name: "Cancel" }).click();
+      await botRowA.click({ button: "right" });
+      await pageA.getByRole("menuitem", { name: "Hide from sidebar" }).click();
+      await expect(botRowA).toHaveCount(0);
+      await pageA.reload();
+      await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible();
+      await expect(botRowA).toHaveCount(0);
+      await sidebarA.getByText("Bots", { exact: true }).click({ button: "right" });
+      await pageA.getByRole("menuitem", { name: "Show hidden Bots" }).click();
+      await expect(botRowA).toBeVisible();
+
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
-      // Open Workspaces on pageA so PR Shipper is not currently open there.
-      await sidebarA.getByRole("link", { name: "Tasks" }).click();
-      await expect(pageA.getByRole("main", { name: "PR Shipper session" })).toHaveCount(0);
+      // Open the computer on pageA so PR Shipper is not currently open there.
+      await sidebarA.locator('[data-slot="computer-branch"]').getByRole("link").first().click();
+      await expect(botRowA).not.toHaveAttribute("aria-current", "page");
       await capturePair(pageA, "DeskShell__bots-populated");
 
       // Open the computer page on device B and send a message via the local owner API to trigger a new unread Bot reply.
@@ -463,7 +483,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
       // Navigate away -> paused Bot with nothing pending folds into "Paused 1".
-      await sidebarA.getByRole("link", { name: "Tasks" }).click();
+      await sidebarA.locator('[data-slot="computer-branch"]').getByRole("link").first().click();
       const pausedToggle = sidebarA.locator('[data-slot="bots-paused-toggle"]');
       await expect(pausedToggle).toBeVisible({ timeout: 10_000 });
       await expect(pausedToggle).toContainText("Paused 1");
@@ -475,16 +495,6 @@ test.describe("Bots (SIGO-370)", () => {
       await botRowA.click();
       await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}(?:\\?|$)`));
       await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
-
-      // 8. Hide Bots section from sidebar via context menu, then restore via Cmd+K.
-      await sidebarA.getByText("Bots", { exact: true }).click({ button: "right" });
-      await pageA.getByRole("menuitem", { name: "Hide from sidebar" }).click();
-      await expect(sidebarA.getByText("Bots", { exact: true })).toHaveCount(0);
-
-      palette = await openPalette(pageA);
-      await palette.getByRole("combobox").fill("Show Bots");
-      await palette.getByRole("option", { name: /Show Bots in sidebar/ }).click();
-      await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
 
       // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
       await expect(homePanel).toBeVisible();

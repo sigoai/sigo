@@ -12,7 +12,7 @@ import {
   type LocalTaskReach,
 } from "@sigo/bots/headless";
 import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
-import { createPersistedStore } from "@sigo/state";
+import { createPersistedStore, type PersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -34,7 +34,9 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+import { paletteAccountKey, usePaletteAccount } from "../preferences/palette-account.ts";
 
+// A previously hidden section can still be shown from the command palette.
 const sidebarHidden = createPersistedStore({
   key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
   schema: z.boolean(),
@@ -43,19 +45,42 @@ const sidebarHidden = createPersistedStore({
   storage: localPreferenceStorage,
 });
 
-function setBotSidebarHidden(hidden: boolean) {
-  try {
-    sidebarHidden.setState(hidden);
-  } catch {
-    // Keep the current sidebar visibility when storage rejects the update.
-  }
+const hiddenLists = new Map<string, PersistedStore<string[]>>();
+
+function hiddenBots(account: string) {
+  const existing = hiddenLists.get(account);
+  if (existing) return existing;
+  const store = createPersistedStore({
+    key: { name: `sigo:hidden-bots:v1:${account}`, medium: "localStorage", retention: "service" },
+    schema: z.array(z.string()),
+    defaultValue: [],
+    register: true,
+    storage: localPreferenceStorage,
+  });
+  hiddenLists.set(account, store);
+  return store;
 }
 
 export function useBotsSidebarHidden() {
+  const account = usePaletteAccount();
+  const list = hiddenBots(account ? paletteAccountKey(account) : "");
+  const all = useStore(sidebarHidden, (value) => value);
+  const bots = useStore(list, (value) => value);
+  function save(next: string[]) {
+    if (!account) return;
+    try {
+      list.setState(next);
+      if (all) sidebarHidden.setState(false);
+    } catch {
+      // Keep the current visibility when storage rejects the update.
+    }
+  }
   return {
-    hidden: useStore(sidebarHidden, (value) => value),
-    hide: () => setBotSidebarHidden(true),
-    show: () => setBotSidebarHidden(false),
+    hidden: all || bots.length > 0,
+    all,
+    bots,
+    hide: (id: string) => save([...bots, id]),
+    show: () => save([]),
   };
 }
 

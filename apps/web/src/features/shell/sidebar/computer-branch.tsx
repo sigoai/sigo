@@ -23,6 +23,7 @@ import {
 } from "../../environment/use-computer-places.ts";
 import { useAccountInbox } from "../../inbox/account-inbox.ts";
 import { useWebAccessState } from "../../security/access-scopes.ts";
+import { ComputerMenu, SpaceMenu } from "./place-menus.tsx";
 import { computerNote, machineNote, spaceRowText } from "./places.ts";
 import {
   computerRowClass,
@@ -61,6 +62,8 @@ interface BranchProps {
   readonly computer: AccountEnvironments["environments"][number];
   readonly session: EnvironmentSession;
   readonly cloud: boolean;
+  readonly onFilter: (() => void) | undefined;
+  readonly shownAlone: boolean;
   readonly followed: boolean;
   readonly open: boolean;
   readonly tail: AgentTail | undefined;
@@ -73,6 +76,8 @@ function Branch({
   computer,
   session,
   cloud,
+  onFilter,
+  shownAlone,
   followed,
   open,
   tail,
@@ -119,47 +124,57 @@ function Branch({
       data-environment-id={computer.id}
       className="flex flex-col gap-px"
     >
-      <div className="flex items-center">
-        <Link
-          {...computerLink(computer.id)}
-          activeOptions={ownPageOnly}
-          aria-current={page(Boolean(inFront?.computer))}
-          title={[computer.name, note].filter(Boolean).join(", ")}
-          className={cn(
-            computerRowClass,
-            "aria-[current=page]:bg-transparent",
-            offline ? "text-fg-subtle!" : "text-fg-muted!",
-          )}
-        >
-          <ComputerIcon aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
-          <span className="min-w-0 flex-1 truncate">{computer.name}</span>
-          {!open && !offline && tail && <FoldTail tail={tail} />}
-          {note && (
-            <span data-slot="computer-note" className="flex-none text-label text-fg-subtle">
-              {note}
-            </span>
-          )}
-        </Link>
-        {ownCore && ownLayout && (
-          <NewSpaceAction
-            client={client}
-            name={computer.name}
-            coreId={ownCore.coreId}
-            layout={ownLayout}
-          />
-        )}
-        {onToggle && (
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-label={`Spaces on ${computer.name}`}
-            onClick={onToggle}
-            className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+      <ComputerMenu
+        name={computer.name}
+        note={note}
+        client={client}
+        coreId={ownCore?.coreId}
+        layout={ownLayout || undefined}
+        onFilter={onFilter}
+        shownAlone={shownAlone}
+      >
+        <div className="flex items-center">
+          <Link
+            {...computerLink(computer.id)}
+            activeOptions={ownPageOnly}
+            aria-current={page(Boolean(inFront?.computer))}
+            title={[computer.name, note].filter(Boolean).join(", ")}
+            className={cn(
+              computerRowClass,
+              "aria-[current=page]:bg-transparent",
+              offline ? "text-fg-subtle!" : "text-fg-muted!",
+            )}
           >
-            <Chevron aria-hidden="true" className="size-3" />
-          </button>
-        )}
-      </div>
+            <ComputerIcon aria-hidden="true" className="size-4 flex-none text-fg-subtle" />
+            <span className="min-w-0 flex-1 truncate">{computer.name}</span>
+            {!open && !offline && tail && <FoldTail tail={tail} />}
+            {note && (
+              <span data-slot="computer-note" className="flex-none text-label text-fg-subtle">
+                {note}
+              </span>
+            )}
+          </Link>
+          {ownCore && ownLayout && (
+            <NewSpaceAction
+              client={client}
+              name={computer.name}
+              coreId={ownCore.coreId}
+              layout={ownLayout || undefined}
+            />
+          )}
+          {onToggle && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={`Spaces on ${computer.name}`}
+              onClick={onToggle}
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+            >
+              <Chevron aria-hidden="true" className="size-3" />
+            </button>
+          )}
+        </div>
+      </ComputerMenu>
       {open &&
         spaces.map((space, index) => {
           const selected = chosen?.coreId === space.coreId && chosen.spaceId === space.spaceId;
@@ -170,6 +185,11 @@ function Branch({
               )}
               <SpaceBranch
                 environmentId={computer.id}
+                client={client}
+                core={places.cores.find(({ coreId }) => coreId === space.coreId)}
+                layout={
+                  offline || !isComputerLive(state) ? undefined : places.layouts?.[space.coreId]
+                }
                 space={space}
                 index={index}
                 offline={offline}
@@ -220,12 +240,18 @@ function MachineRow({ machine }: { machine: NonNullable<PlacedSpace["machine"]> 
 
 function SpaceBranch({
   environmentId,
+  client,
+  core,
+  layout,
   space,
   index,
   offline,
   current,
 }: {
   environmentId: string;
+  client: EnvironmentSession["client"];
+  core: ReturnType<typeof useComputerPlaces>["cores"][number] | undefined;
+  layout: NonNullable<ReturnType<typeof useComputerPlaces>["layouts"]>[string] | undefined;
   space: PlacedSpace;
   index: number;
   offline: boolean;
@@ -233,25 +259,27 @@ function SpaceBranch({
 }) {
   const { label, note, title } = spaceRowText(space);
   return (
-    <Link
-      {...computerLink(environmentId, { core: space.coreId, space: space.spaceId })}
-      data-slot="space-row"
-      data-space-id={space.spaceId}
-      activeOptions={ownPageOnly}
-      aria-current={page(current)}
-      title={title}
-      className={cn(
-        space.nested ? nestedRowClass : spaceRowClass,
-        offline ? "text-fg-subtle!" : space.nested ? "text-fg-muted!" : "text-fg!",
-      )}
-    >
-      {space.nested ? (
-        <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
-      ) : (
-        <SpaceMark index={index} />
-      )}
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {note && <span className={rowNoteClass}>{note}</span>}
-    </Link>
+    <SpaceMenu client={client} space={space} core={core} watched={layout}>
+      <Link
+        {...computerLink(environmentId, { core: space.coreId, space: space.spaceId })}
+        data-slot="space-row"
+        data-space-id={space.spaceId}
+        activeOptions={ownPageOnly}
+        aria-current={page(current)}
+        title={title}
+        className={cn(
+          space.nested ? nestedRowClass : spaceRowClass,
+          offline ? "text-fg-subtle!" : space.nested ? "text-fg-muted!" : "text-fg!",
+        )}
+      >
+        {space.nested ? (
+          <GitBranch aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
+        ) : (
+          <SpaceMark index={index} />
+        )}
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {note && <span className={rowNoteClass}>{note}</span>}
+      </Link>
+    </SpaceMenu>
   );
 }
