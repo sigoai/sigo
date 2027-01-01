@@ -39,7 +39,9 @@ export function OpeningComputer({
     return asking ? client.retainRoute?.() : client.retainCalls?.();
   }, [asking, client]);
 
-  if (!onBack && !computer.online)
+  // A saved directory can arrive before the live stream. Wait for an actual failure
+  // before showing the offline overview if the account still lists the computer online.
+  if (!onBack && (!computer.online || state.retryAttempt > 0))
     return <Navigate {...computerLink(computer.id)} state={{ restored: true }} replace />;
   if (isComputerLive(state) && directory) {
     if (places.cores.length && !places.layouts && !places.unreadable) return null;
