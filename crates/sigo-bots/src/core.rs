@@ -21,6 +21,7 @@ use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::memory::BotMemory;
 use crate::store::{BotStore, BotsStore};
+use crate::turns::adapters::codex_server::CodexServers;
 use crate::turns::adapters::kept::{KeepCliProcesses, KeptSessions};
 use crate::turns::store::TurnStore;
 use crate::turns::{
@@ -38,6 +39,7 @@ pub(crate) struct BotCore {
     pub attachments: Arc<Attachments>,
     pub cli_sessions: Arc<CliSessions>,
     pub kept_sessions: Arc<KeptSessions>,
+    pub codex: Arc<CodexServers>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -65,7 +67,12 @@ impl BotCore {
         let bot_store = store.inner().clone();
         let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
-        let kept_sessions = Arc::new(KeptSessions::new(keep_cli_processes, Arc::clone(&activity)));
+        let codex = Arc::new(CodexServers::new());
+        let kept_sessions = Arc::new(KeptSessions::new(
+            keep_cli_processes,
+            Arc::clone(&activity),
+            Arc::clone(&codex),
+        ));
         let cli_sessions = CliSessions::new(
             sqlite.clone(),
             cli_session_folders,
@@ -86,6 +93,7 @@ impl BotCore {
             attachments,
             cli_sessions: Arc::new(cli_sessions),
             kept_sessions,
+            codex,
             state_dir: state_dir.to_owned(),
             clock,
             activity,

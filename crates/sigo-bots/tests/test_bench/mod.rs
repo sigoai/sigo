@@ -256,6 +256,11 @@ impl House {
         ] {
             sigo_store::ensure_private_dir(&self.root.join(folder)).unwrap();
         }
+        fs::write(
+            bin.join("codex_app_server.py"),
+            include_str!("codex_app_server.py"),
+        )
+        .unwrap();
         for agent in AGENTS {
             write_program(&bin.join(agent), include_str!("fakes.py"));
         }

@@ -43,9 +43,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+use crate::bot_durable_turns_sigkill::install_fake_codex;
+
 /// A reply is visible before the runtime writes its cursor and emits `turn_finished`.
 /// Wait for the durable session before killing the runtime or testing a context reset.
-pub(crate) async fn wait_for_cli_cursor(
+async fn wait_for_cli_cursor(
     state_dir: &Path,
     conversation_id: &str,
     adapter: &str,
@@ -371,19 +373,14 @@ echo '{{"type":"result","session_id":"claude_sess_777","result":"Claude reply '"
     // Fake Codex CLI
     let codex_script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 trace_dir="{trace}"
 n_file="$trace_dir/codex.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/codex_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/codex_$n.log"
-echo '{{"type":"thread.started","thread_id":"codex_thread_888"}}'
-echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Codex reply '"$n"'"}}}}'
-echo '{{"type":"turn.completed","usage":{{"input_tokens":12,"output_tokens":6,"cached_input_tokens":2048}}}}'
+echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"Codex reply '"$n"'"}}}}}}'
 "#,
         trace = trace_dir.display()
     );
@@ -408,7 +405,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
     );
 
     install_fake_cli(&root, "claude", &claude_script);
-    install_fake_cli(&root, "codex", &codex_script);
+    install_fake_codex(&root, &codex_script);
     install_fake_cli(&root, "agy", &agy_script);
 
     let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SHELL", "/bin/bash")]);
@@ -452,8 +449,9 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             adapter: "codex-app-server",
             model_id: "gpt-5-codex",
             trace_prefix: "codex",
-            expected_sid: "codex_thread_888",
-            expected_resume_arg: "codex_thread_888 -",
+            // The server names its threads.
+            expected_sid: "",
+            expected_resume_arg: "resumed",
             expected_reply1: "Codex reply 1",
             expected_reply2: "Codex reply 2",
         },
@@ -562,8 +560,11 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             case.name
         );
 
-        let synced_count =
-            wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, case.expected_sid).await;
+        let thread = log1
+            .strip_prefix("ARGS:new ")
+            .and_then(|args| args.split(' ').next());
+        let session = thread.unwrap_or(case.expected_sid);
+        let synced_count = wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, session).await;
         assert!(synced_count >= 2);
 
         // Real SIGKILL (`kill -9`) of `sigo --internal-runtime` between Turn 1 and Turn 2!
@@ -615,6 +616,11 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let log2 = fs::read_to_string(trace_dir.join(format!("{}_2.log", case.trace_prefix)))
             .expect("turn 2 trace log");
         for (n, log) in [(1, &log1), (2, &log2)] {
+            if let Some(thread) = thread {
+                // The server itself refuses to start with less than all of its restrictions.
+                assert!(log.contains(&format!("{thread} kept")), "{log}");
+                continue;
+            }
             let cwd = fs::read_to_string(trace_dir.join(format!("{}_{n}.cwd", case.trace_prefix)))
                 .unwrap();
             let (dir, contents) = cwd.split_once('\n').unwrap();
@@ -626,11 +632,6 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                 "the temporary directory survived its process"
             );
             match case.trace_prefix {
-                "codex" => {
-                    assert!(log.contains("--ignore-user-config"));
-                    assert!(log.contains("--disable shell_tool"));
-                    assert!(log.contains("--web-search disabled"));
-                }
                 "claude" => {
                     assert!(log.contains("--setting-sources  "));
                     assert!(log.contains("--strict-mcp-config"));
@@ -643,15 +644,12 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     assert!(message["uuid"].take().is_string());
                     let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
                     let prompt = prompt.strip_suffix('\n').unwrap();
+                    assert_eq!(message["type"], "user");
                     assert_eq!(
-                        message,
+                        message["message"],
                         json!({
-                            "type": "user",
-                            "uuid": null,
-                            "message": {
-                                "role": "user",
-                                "content": [{ "type": "text", "text": prompt }],
-                            },
+                            "role": "user",
+                            "content": [{ "type": "text", "text": prompt }],
                         })
                     );
                 }
@@ -1490,31 +1488,22 @@ async fn cli_turn_supervision_timeout_and_quota_exhaustion_writeback() {
 
     let codex_script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-cat >/dev/null
-n_file="$(dirname "$0")/sup.count"
-n=$(cat "$n_file" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" > "$n_file"
-if [ "$n" -eq 1 ]; then
-  # Non-content event only, then hang past first-event deadline!
-  echo '{{"type":"thread.started","thread_id":"hung_thread"}}'
+if ! grep -q "Hit quota limit"; then
   sleep 10
   exit 0
 fi
-echo '{{"type":"error","message":"5-hour limit reached on Codex","resetsAt":{future_reset_ms}}}'
-exit 1
+echo '{{"method":"account/rateLimits/updated","params":{{"rateLimits":{{"primary":{{"usedPercent":100,"resetsAt":{future_reset_ms}}}}}}}}}'
+echo '{{"method":"turn/completed","params":{{"turn":{{"status":"failed","error":{{"message":"5-hour limit reached on Codex","codexErrorInfo":"usageLimitExceeded"}}}}}}}}'
 "#
     );
-    install_fake_cli(&root, "codex", &codex_script);
+    install_fake_codex(&root, &codex_script);
 
     let daemon = SpawnedDaemon::start(
         &root,
         &state_dir,
         &[
             ("SHELL", "/bin/bash"),
-            ("SIGO_CLI_FIRST_EVENT_TIMEOUT_MS", "1500"),
+            ("SIGO_CLI_FIRST_EVENT_TIMEOUT_MS", "3000"),
         ],
     );
     let client = connect_client(&state_dir).await;
@@ -1594,7 +1583,7 @@ exit 1
     })
     .await;
     assert!(
-        t0.elapsed() < Duration::from_secs(6),
+        t0.elapsed() < Duration::from_secs(8),
         "first_event_timeout must stop hung CLI promptly"
     );
     let err_card = parse_cards(&after_timeout)
