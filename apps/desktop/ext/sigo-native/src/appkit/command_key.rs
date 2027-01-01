@@ -2,6 +2,7 @@
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
+use std::time::Duration;
 
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
@@ -13,7 +14,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{NSNotification, NSNotificationCenter};
 use tokio::sync::watch;
 
-use crate::command_hold::CommandHold;
+use sigo_shell_client::command_hold::{CommandHold, Step};
 
 thread_local! {
     /// The monitor lives as long as the app.
@@ -34,7 +35,11 @@ pub(crate) fn observe_command_key(hold: CommandHold, in_front: watch::Receiver<b
                 follow(unsafe { event.as_ref() }, &hold, *in_front.borrow());
                 event.as_ptr()
             });
-            let mask = NSEventMask::FlagsChanged | NSEventMask::KeyDown;
+            let mask = NSEventMask::FlagsChanged
+                | NSEventMask::KeyDown
+                | NSEventMask::LeftMouseDown
+                | NSEventMask::RightMouseDown
+                | NSEventMask::OtherMouseDown;
             // SAFETY: The block returns the event it got.
             *slot.borrow_mut() =
                 unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &handler) };
@@ -43,21 +48,36 @@ pub(crate) fn observe_command_key(hold: CommandHold, in_front: watch::Receiver<b
 }
 
 fn follow(event: &NSEvent, hold: &CommandHold, in_front: bool) {
-    if event.r#type() == NSEventType::FlagsChanged {
-        hold.set_held(in_front && command_alone(event.modifierFlags()));
-    } else if !event.isARepeat() {
-        hold.key_pressed();
+    let now = Duration::try_from_secs_f64(event.timestamp()).unwrap_or_default();
+    match event.r#type() {
+        NSEventType::FlagsChanged => {
+            let step = modifier_step(event.modifierFlags());
+            hold.set_held(in_front && step == Step::Down);
+            hold.step(if in_front { step } else { Step::Other }, now);
+        }
+        NSEventType::KeyDown => {
+            if !event.isARepeat() {
+                hold.key_pressed();
+            }
+            hold.step(Step::Other, now);
+        }
+        _ => hold.step(Step::Other, now),
     }
 }
 
 /// Caps Lock is a state and not a key someone holds.
-fn command_alone(modifiers: NSEventModifierFlags) -> bool {
-    modifiers.contains(NSEventModifierFlags::Command)
-        && !modifiers.intersects(
-            NSEventModifierFlags::Shift
-                | NSEventModifierFlags::Control
-                | NSEventModifierFlags::Option,
-        )
+fn modifier_step(modifiers: NSEventModifierFlags) -> Step {
+    let others = NSEventModifierFlags::Shift
+        | NSEventModifierFlags::Control
+        | NSEventModifierFlags::Option
+        | NSEventModifierFlags::Function;
+    if modifiers.intersects(others) {
+        Step::Other
+    } else if modifiers.contains(NSEventModifierFlags::Command) {
+        Step::Down
+    } else {
+        Step::Up
+    }
 }
 
 /// An open menu gets the release of the key instead of the monitor.
@@ -83,15 +103,21 @@ mod tests {
     #[test]
     fn only_command_without_another_modifier_counts() {
         let command = NSEventModifierFlags::Command;
-        assert!(command_alone(command));
-        assert!(command_alone(command | NSEventModifierFlags::CapsLock));
-        assert!(!command_alone(NSEventModifierFlags::empty()));
+        assert_eq!(modifier_step(command), Step::Down);
+        assert_eq!(
+            modifier_step(command | NSEventModifierFlags::CapsLock),
+            Step::Down
+        );
+        assert_eq!(modifier_step(NSEventModifierFlags::empty()), Step::Up);
+        assert_eq!(modifier_step(NSEventModifierFlags::CapsLock), Step::Up);
         for other in [
             NSEventModifierFlags::Shift,
             NSEventModifierFlags::Control,
             NSEventModifierFlags::Option,
+            NSEventModifierFlags::Function,
         ] {
-            assert!(!command_alone(command | other));
+            assert_eq!(modifier_step(command | other), Step::Other);
+            assert_eq!(modifier_step(other), Step::Other);
         }
     }
 }

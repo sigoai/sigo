@@ -104,6 +104,7 @@ export {
   type LocalTaskPage,
   type TaskMoment,
   type TaskMomentBy,
+  type TaskWorkRef,
 } from "./contract/local-task-page.ts";
 export {
   BOT_IDEAS,
@@ -132,6 +133,7 @@ export {
   approvalCause,
   reviewApproval,
   reviewFields,
+  wholeFields,
   type ApprovalCause,
   type ApprovalField,
   type ApprovalReview,

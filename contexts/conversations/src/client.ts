@@ -20,6 +20,7 @@ export {
   type ChatAnswer,
   type ChatCommandList,
   type ChatConnection,
+  type ChatDetails,
   type ChatMessage,
   type ChatSent,
   type ChatSnapshot,

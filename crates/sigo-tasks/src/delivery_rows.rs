@@ -79,6 +79,7 @@ impl LocalTasks {
                         commands: parsed(row, 2)?,
                         checks: parsed(row, 3)?,
                         conclusion: row.get(4)?,
+                        published: None,
                     })
                 },
             )

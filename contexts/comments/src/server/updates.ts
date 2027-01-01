@@ -14,6 +14,7 @@ import {
 import { followSubject } from "./followers.ts";
 import { markMentionSummary } from "./mention-outbox.ts";
 import type { CommentContext } from "./subject.ts";
+import { rankOf, reasonOf } from "./update-reasons.ts";
 import { scheduleAlert, stopAlert } from "./waiting-alerts.ts";
 
 // What is new for whom (ADR-0112). A row is written to the change log for its person only, and nobody
@@ -23,7 +24,7 @@ const itemSchema = z.object({
   seq: z.number(),
   account_id: z.string(),
   subject_key: z.string(),
-  kind: z.enum(["comment", "status", "owner"]),
+  kind: z.enum(["comment", "status", "owner", "review"]),
   comment_id: z.string(),
   mentions: z.number(),
   actor_id: z.string(),
@@ -69,11 +70,6 @@ function newsOf(item: Item): UpdateNews {
     : { kind: item.kind, ...by };
 }
 
-function reasonOf(item: Item) {
-  if (item.mentions === 1) return "mention";
-  return item.kind === "owner" ? "assignment" : null;
-}
-
 /** One row for each person and subject from their unread items. */
 function rowsOf(raw: readonly Record<string, unknown>[]) {
   const rows: { readonly accountId: string; readonly update: SubjectUpdate }[] = [];
@@ -101,13 +97,13 @@ function rowsOf(raw: readonly Record<string, unknown>[]) {
       since = 0;
       firstCommentId = null;
     }
-    // A mention takes precedence over an assignment. Ordinary news cannot displace either.
+    // What waits stands before ordinary news, and one reason before another.
     const reason = reasonOf(item);
-    const previous = latest && reasonOf(latest);
+    const previous = latest ? reasonOf(latest) : null;
     if (!latest || reason === previous) {
       since = latest ? Math.min(since, item.at) : item.at;
       if (!latest || item.seq > latest.seq) latest = item;
-    } else if (reason === "mention" || (reason === "assignment" && !previous)) {
+    } else if (rankOf(reason) > rankOf(previous)) {
       latest = item;
       since = item.at;
     }
@@ -223,10 +219,15 @@ interface NewItem {
   readonly knownStatusId?: string;
 }
 
-/** An item that is there already comes again as a new one. */
-function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | null = null): void {
+interface NewsAuthor {
+  readonly actorId: string;
+  readonly actorName: string | null;
+  readonly via: string | null;
+}
+
+/** An item that is there already comes again as a new one. `by` is who caused what is not a comment. */
+function addItem(ctx: Emitting, item: NewItem, by: NewsAuthor | null = null): void {
   const { accountId, key, kind, commentId = "" } = item;
-  const isChange = kind !== "comment";
   dropItem(ctx.tx, item);
   ctx.tx.run(
     `INSERT INTO comment_update_items
@@ -239,13 +240,13 @@ function addItem(ctx: WorkspaceMutationContext, item: NewItem, via: string | nul
     commentId,
     item.follows ? 1 : 0,
     item.isMention ? 1 : 0,
-    isChange ? ctx.actorAccountId : null,
-    isChange ? ctx.actorName : null,
-    isChange ? via : null,
+    by?.actorId ?? null,
+    by?.actorName ?? null,
+    by?.via ?? null,
     item.knownStatusId ?? null,
     ctx.now,
   );
-  if (item.isMention || kind === "owner") scheduleAlert(ctx, accountId, key);
+  if (item.isMention || kind === "owner" || kind === "review") scheduleAlert(ctx, accountId, key);
 }
 
 function dropItem(
@@ -356,17 +357,49 @@ export function recordTaskChangeNews(
   if (!status && !owner) return;
   if (owner?.to) followSubject(ctx, subject, owner.to);
   const announce = watchUpdates(ctx, subject);
+  const by = { actorId: ctx.actorAccountId, actorName: ctx.actorName, via };
   const followers = followersOf(ctx.tx, key);
   for (const accountId of status ? followers : []) {
     const known = knownStatus(ctx.tx, accountId, key) ?? status?.from;
     // Whoever changes the status knows it, and one that is back where it was is no news.
     if (accountId === ctx.actorAccountId || known === status?.to || known === undefined)
       dropItem(ctx.tx, { accountId, key, kind: "status" });
-    else addItem(ctx, { accountId, key, kind: "status", follows: true, knownStatusId: known }, via);
+    else addItem(ctx, { accountId, key, kind: "status", follows: true, knownStatusId: known }, by);
   }
   if (owner?.from) dropItem(ctx.tx, { accountId: owner.from, key, kind: "owner" });
   if (owner?.to && owner.to !== ctx.actorAccountId && followers.has(owner.to))
-    addItem(ctx, { accountId: owner.to, key, kind: "owner", follows: true }, via);
+    addItem(ctx, { accountId: owner.to, key, kind: "owner", follows: true }, by);
+  announce();
+}
+
+/**
+ * Whose decision a Task waits for, or nobody's. It is there until the person decides and never goes by
+ * being read (ADR-0125). A person hears of the work of their own agent.
+ */
+export function setReviewWaiting(
+  ctx: Emitting,
+  taskId: string,
+  review: {
+    readonly accountId: string | null;
+    readonly by: NewsAuthor;
+    /** Another result waits than the one that the person was told of. */
+    readonly isNew: boolean;
+  },
+): void {
+  const subject = { kind: "task", id: taskId } as const;
+  const key = subjectKey(subject);
+  const waited = ctx.tx
+    .all(
+      "SELECT account_id FROM comment_update_items WHERE subject_key = ? AND kind = 'review'",
+      key,
+    )
+    .map((raw) => accountSchema.parse(raw).account_id);
+  const announce = watchUpdates(ctx, subject);
+  for (const accountId of waited)
+    if (accountId !== review.accountId) dropItem(ctx.tx, { accountId, key, kind: "review" });
+  if (review.accountId !== null && (review.isNew || !waited.includes(review.accountId))) {
+    addItem(ctx, { accountId: review.accountId, key, kind: "review", follows: true }, review.by);
+  }
   announce();
 }
 
@@ -401,7 +434,11 @@ export function emitUpdatesOf(
     emitUpdate(ctx, accountId, key, update);
     if (!isWaiting(update)) stopAlert(ctx, accountId, key, deviceId);
   }
-  if (touched.some(({ is_mention, kind }) => is_mention === 1 || kind === "owner"))
+  if (
+    touched.some(
+      ({ is_mention, kind }) => is_mention === 1 || kind === "owner" || kind === "review",
+    )
+  )
     markMentionSummary(ctx, accountId);
 }
 

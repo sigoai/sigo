@@ -6,12 +6,14 @@ import {
   taskDescriptionSourceSchema,
   taskAssigneeSchema,
   taskEventKindSchema,
+  taskDeliverySummarySchema,
   taskWorkSchema,
   taskEventPayloadSchema,
   taskLabelIdsSchema,
   taskPrioritySchema,
   type TaskEvent,
   type TaskRow,
+  type TaskDeliverySummary,
   type TaskWork,
 } from "../contract.ts";
 import { taskLabelIdsSql } from "./task-label-records.ts";
@@ -35,6 +37,7 @@ const storedTaskRowSchema = z.object({
   priority: taskPrioritySchema,
   assignee: z.string().nullable(),
   work_json: z.string().nullable(),
+  delivery_json: z.string().nullable(),
   due_date: z.string().nullable(),
   description_markdown: z.string(),
   description_source: taskDescriptionSourceSchema,
@@ -60,6 +63,8 @@ export interface StoredTaskRow {
   readonly priority: TaskRow["priority"];
   readonly assignee: string | null;
   readonly work_json: string | null;
+  /** The newest Delivery revision, read with the Task from its own table. */
+  readonly delivery_json: string | null;
   readonly due_date: string | null;
   readonly description_markdown: string;
   readonly description_source: TaskRow["descriptionSource"];
@@ -95,8 +100,16 @@ const storedEventRowSchema = z.object({
   created_at: z.number().int(),
 });
 
+/** Only here: the state of a Task's result is never stored a second time. */
+export function taskDeliverySql(taskIdColumn: "tasks.id" | "t.id"): string {
+  return `(SELECT json_object('revision', d.revision,
+             'state', coalesce(json_extract(d.decision_json, '$.kind'), 'open'))
+           FROM task_deliveries d WHERE d.task_id = ${taskIdColumn}
+           ORDER BY d.revision DESC LIMIT 1) AS delivery_json`;
+}
+
 export const TASK_SELECT_COLUMNS: string = `
-  id, number, title, status_id, priority, assignee, work_json, due_date,
+  id, number, title, status_id, priority, assignee, work_json, ${taskDeliverySql("tasks.id")}, due_date,
   description_markdown, description_source, project_id, parent_task_id,
   sub_task_order_key, manual_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
@@ -120,6 +133,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const priority = raw["priority"];
   const assignee = raw["assignee"];
   const work = raw["work_json"];
+  const delivery = raw["delivery_json"];
   const dueDate = raw["due_date"];
   const descriptionMarkdown = raw["description_markdown"];
   const descriptionSource = raw["description_source"];
@@ -146,6 +160,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     typeof statusId === "string" &&
     isTaskPriorityValue(priority) &&
     (work === null || typeof work === "string") &&
+    (delivery === null || typeof delivery === "string") &&
     (assignee === null || typeof assignee === "string") &&
     (dueDate === null || typeof dueDate === "string") &&
     typeof descriptionMarkdown === "string" &&
@@ -172,6 +187,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       priority,
       assignee,
       work_json: work,
+      delivery_json: delivery,
       due_date: dueDate,
       description_markdown: descriptionMarkdown,
       description_source: descriptionSource,
@@ -209,6 +225,10 @@ export function parseWork(work: string | null): TaskWork | undefined {
   return work === null ? undefined : taskWorkSchema.parse(JSON.parse(work));
 }
 
+export function parseDelivery(delivery: string | null): TaskDeliverySummary | undefined {
+  return delivery === null ? undefined : taskDeliverySummarySchema.parse(JSON.parse(delivery));
+}
+
 export function toTaskRow(
   row: StoredTaskRow,
   workspaceKey: string,
@@ -223,6 +243,7 @@ export function toTaskRow(
     priority: row.priority,
     assignee: parseAssignee(row.assignee),
     ...(row.work_json !== null && { work: parseWork(row.work_json) }),
+    ...(row.delivery_json !== null && { delivery: parseDelivery(row.delivery_json) }),
     dueDate: row.due_date,
     descriptionMarkdown: row.description_markdown,
     descriptionSource: row.description_source,

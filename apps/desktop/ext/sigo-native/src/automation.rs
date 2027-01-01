@@ -108,6 +108,8 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
+    "test.window.hoverTerminal",
+    #[cfg(target_os = "macos")]
     "test.ui",
     #[cfg(target_os = "macos")]
     "test.window.clickElement",

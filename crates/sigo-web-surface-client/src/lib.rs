@@ -11,7 +11,7 @@ mod state;
 mod surface;
 
 pub use appearance::default_data_dir;
-pub use bridge::{BridgeError, BridgePort, BridgeRouter, Incoming, Preview};
+pub use bridge::{BridgeError, BridgePort, BridgeRouter, Incoming, Preview, RequestedTerminal};
 pub use carrier::{CarrierBridge, CarrierBridgeSnapshot, CarrierPort, ResolveError};
 pub use host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure, WebHostPhase};
 pub use page_zoom::{PageZoom, PageZoomLevel};

@@ -168,6 +168,9 @@ export interface DemoTask {
   /** The agent that made the last status change, shown in Activity. */
   readonly via?: { readonly agent: string; readonly reason: string };
   readonly deleted?: true;
+  readonly blockedBy?: readonly string[];
+  readonly relatedTo?: readonly string[];
+  readonly duplicateOf?: string;
 }
 
 export const DEMO_TASKS: readonly DemoTask[] = [
@@ -245,6 +248,7 @@ See {{doc:runbook}} for the rollback.`,
     key: "summary",
     title: "Order summary that updates with shipping",
     status: "planned",
+    blockedBy: ["card-fields"],
     priority: "medium",
     owner: "mei",
     due: 6,
@@ -298,6 +302,8 @@ See {{doc:runbook}} for the rollback.`,
     key: "load-test",
     title: "Load test checkout at 3x the Black Friday peak",
     status: "planned",
+    blockedBy: ["threeds", "copy"],
+    relatedTo: ["velocity"],
     priority: "high",
     owner: "sam",
     due: 14,
@@ -308,6 +314,7 @@ See {{doc:runbook}} for the rollback.`,
     key: "remove-old",
     title: "Delete the four-step flow",
     status: "backlog",
+    blockedBy: ["load-test", "analytics"],
     priority: "none",
     project: "checkout",
   },
@@ -494,6 +501,7 @@ See {{doc:runbook}} for the rollback.`,
     key: "safari-dup",
     title: "Cannot pay on iPhone after an error",
     status: "duplicate",
+    duplicateOf: "safari",
     owner: "ada",
     labels: ["bug"],
   },

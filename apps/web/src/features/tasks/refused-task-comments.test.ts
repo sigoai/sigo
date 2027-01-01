@@ -151,3 +151,29 @@ it("returns an offline reply to the deleted Document even before its thread load
   });
   expect(kept.size).toBe(0);
 });
+
+it("gives a refused request for changes back to its field and keeps nothing of a refused Accept", async () => {
+  const decide = (mutationId: string, payload: object) =>
+    refusal(
+      mutationId,
+      { taskId: "t-1", revision: 2, ...payload },
+      {
+        type: "tasks.decideDelivery",
+        code: "CONFLICT",
+        reason: "r3 came in after r2. Look at it first.",
+      },
+    );
+  const kept = keptIn(
+    decide("m-1", { decision: "changes_requested", feedback: "Keep the word Pay" }),
+    decide("m-2", { decision: "accepted" }),
+  );
+  await giveBackRefusedComments(await openTab(kept), drafts);
+  expect(kept.size).toBe(0);
+  expect(drafts.getState()).toMatchObject({
+    "review:t-1": {
+      taskId: "t-1",
+      text: "Keep the word Pay",
+      returned: { problem: "Not sent. r3 came in after r2. Look at it first." },
+    },
+  });
+});

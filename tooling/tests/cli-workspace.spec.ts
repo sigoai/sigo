@@ -29,6 +29,7 @@ import {
   checkSyncedTaskFields,
   seedTaskFields,
 } from "./cli-workspace-fields.ts";
+import { checkTaskRelations } from "./cli-workspace-relations.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
 
@@ -146,6 +147,8 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
       queued: false,
       task: { statusId: "status_accepted" },
     });
+
+    checkTaskRelations(env);
   } finally {
     await service.dispose();
     rmSync(root, { recursive: true, force: true });

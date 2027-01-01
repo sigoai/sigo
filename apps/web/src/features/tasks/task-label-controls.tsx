@@ -28,7 +28,12 @@ import {
 } from "../../ui/index.ts";
 import { PopoverAnchor } from "../../ui/popover.tsx";
 import { taskLabelRecentStore } from "./task-draft-storage.ts";
-import { TASK_LABEL_CHIP_CLASS, TaskLabelChip, TaskLabelDot } from "./task-label-chip.tsx";
+import {
+  TASK_LABEL_CHIP_CLASS,
+  TASK_LABEL_PLAIN_CLASS,
+  TaskLabelChip,
+  TaskLabelDot,
+} from "./task-label-chip.tsx";
 import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
 import { LIST_ROW_ROOM } from "./task-list-items.ts";
@@ -164,6 +169,7 @@ export function TaskLabelControls({
       key={label.id}
       label={label}
       narrow={!isRow && !isCard}
+      plain={isRow}
       showTooltip={canMutate}
       className={
         isRow ? (index === 0 ? LIST_ROW_ROOM.labels : LIST_ROW_ROOM.secondLabel) : undefined
@@ -184,7 +190,9 @@ export function TaskLabelControls({
         "inline-flex h-6.5 cursor-pointer items-center justify-center gap-1.5 rounded-inner border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
         isWide && "size-7",
         mode === "narrow" && TASK_LABEL_CHIP_CLASS,
-        isRow && "size-5 flex-none px-0",
+        // Its place is kept, so nothing moves when it comes.
+        isRow &&
+          "size-5 flex-none px-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100",
       )}
     >
       {isWide ? (
@@ -201,7 +209,7 @@ export function TaskLabelControls({
       data-slot="task-labels"
       className={cn(
         "flex min-w-0 items-center gap-1.5",
-        isRow && "shrink-2",
+        isRow && "shrink-2 gap-3.5",
         !isRow && "flex-wrap",
         isWide && "w-full flex-col items-stretch gap-1",
         isCard && "pointer-events-none relative z-10 gap-1 [&_button]:pointer-events-auto",
@@ -218,6 +226,7 @@ export function TaskLabelControls({
         <MoreTaskLabels
           labels={extra}
           canMutate={canMutate}
+          plain={isRow}
           className={isRow ? LIST_ROW_ROOM.secondLabel : undefined}
         />
       )}
@@ -225,6 +234,7 @@ export function TaskLabelControls({
         <MoreTaskLabels
           labels={displayLabels.slice(1)}
           canMutate={canMutate}
+          plain
           className={LIST_ROW_ROOM.oneLabelOnly}
         />
       )}
@@ -306,13 +316,16 @@ function finishTaskLabelEdit(edit: { current: TaskLabelEdit | null }): void {
 function MoreTaskLabels({
   labels,
   canMutate,
+  plain,
   className,
 }: {
   readonly labels: readonly TaskLabelRow[];
   readonly canMutate: boolean;
+  readonly plain: boolean;
   readonly className?: string | undefined;
 }) {
   const count = "+" + labels.length;
+  const look = plain ? TASK_LABEL_PLAIN_CLASS : cn(TASK_LABEL_CHIP_CLASS, "h-5 px-1.5");
   const description =
     labels.length +
     " more: " +
@@ -321,7 +334,7 @@ function MoreTaskLabels({
       .join(", ");
   if (!canMutate) {
     return (
-      <span className={cn(TASK_LABEL_CHIP_CLASS, "h-5 flex-none px-1.5 tabular-nums", className)}>
+      <span className={cn(look, "flex-none tabular-nums", className)}>
         <span aria-hidden="true">{count}</span>
         <span className="sr-only">{description}</span>
       </span>
@@ -333,8 +346,8 @@ function MoreTaskLabels({
         <button
           type="button"
           className={cn(
-            TASK_LABEL_CHIP_CLASS,
-            "h-5 flex-none cursor-default px-1.5 tabular-nums outline-none hover:bg-fill-selected focus-visible:ring-2 focus-visible:ring-line-focus",
+            look,
+            "flex-none cursor-default tabular-nums outline-none hover:bg-fill-selected focus-visible:ring-2 focus-visible:ring-line-focus",
             className,
           )}
         >

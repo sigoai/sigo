@@ -1,9 +1,10 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import type {
-  MarkNotificationReadOutput,
-  WorkspaceInboxItem,
-  WorkspaceInboxOutput,
+import {
+  workspaceInboxWaitingFields,
+  type MarkNotificationReadOutput,
+  type WorkspaceInboxItem,
+  type WorkspaceInboxOutput,
 } from "../contract.ts";
 import {
   listPendingAccessRequestsForInbox,
@@ -61,7 +62,7 @@ export async function listAccountWorkspaceInbox(
     items,
     notifications,
     // A partial list cannot safely settle notifications on the phone.
-    ...(waiting.complete && { waiting: waiting.groups }),
+    ...(waiting.complete && workspaceInboxWaitingFields(waiting.groups)),
     ...(mentions.length > 0 && { waitingMentions: mentions }),
   };
 }

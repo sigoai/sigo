@@ -1,4 +1,4 @@
-import { icon, plain, row, tile } from "./palette-fixture-label-views.ts";
+import { agent, bot, icon, plain, row, SHELL, SPACE } from "./palette-fixture-label-views.ts";
 import type { PaletteActionRowVm, PaletteQueryResultVm } from "./palette-types.ts";
 
 /** What a Space in a Git checkout on this computer offers. */
@@ -23,17 +23,17 @@ export const ROW_ACTIONS_PROJECTION: PaletteQueryResultVm = {
       id: "results",
       label: "Results",
       rows: [
-        row("space:sp-mini", "space", tile("M", 1), plain("media"), "Mac mini", {
+        row("space:sp-mini", "space", SPACE, plain("media"), "Mac mini", {
           targetId: "sp-mini",
           environmentId: "env-mini",
           coreId: "core-mini",
         }),
-        row("terminal:t2", "terminal", tile("S", 1), plain("pnpm dev"), "sigo", {
+        row("terminal:t2", "terminal", SHELL, plain("pnpm dev"), "sigo", {
           targetId: "t2",
           paneId: "p2",
           copyId: "vps-tokyo/t2",
         }),
-        row("terminal:t9", "terminal", tile("S", 1), plain("codex"), "Not in a pane", {
+        row("terminal:t9", "terminal", agent("codex"), plain("codex"), "Not in a pane", {
           targetId: "t9",
           copyId: "t9",
         }),
@@ -51,16 +51,15 @@ export const ROW_ACTIONS_PROJECTION: PaletteQueryResultVm = {
         row(
           "bot-conversation:iris",
           "bot-conversation",
-          tile("I", 4),
+          bot(3, 1),
           plain("The signal handler is fixed"),
           "Iris",
           { targetId: "iris", targetRoute: "/?bot=iris&env=local" },
         ),
-        row("tab:tb-2", "tab", tile("S", 1), plain("web"), "", { targetId: "tb-2" }),
+        row("tab:tb-2", "tab", icon("layers"), plain("web"), "", { targetId: "tb-2" }),
       ],
     },
   ],
   defaultSelectedId: "space:sp-mini",
-  hintsLeft: [],
-  hintsRight: [],
+  hints: [],
 };

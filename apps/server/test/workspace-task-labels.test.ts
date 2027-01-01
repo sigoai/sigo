@@ -105,16 +105,14 @@ it("converges offline labels and keeps concurrent Task additions, alias removals
       parentTaskId: "with-checkout",
     }).confirmed;
     expect(child.labelIds).toEqual([]);
-    await expect(
-      a.session.mutate({
-        mutationId: "reject-batch-with-labels",
-        type: CREATE_MANY_TASKS_MUTATION,
-        payload: {
-          tasks: [{ id: "batch-with-labels", title: "Rejected", labelIds: ["checkout"] }],
-        },
-      }),
-    ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
-    expect(read(b.session, "batch-with-labels")).toBeUndefined();
+    await a.session.mutate({
+      mutationId: "create-batch-with-labels",
+      type: CREATE_MANY_TASKS_MUTATION,
+      payload: {
+        tasks: [{ id: "batch-with-labels", title: "Review checkout", labelIds: ["checkout"] }],
+      },
+    });
+    await expect.poll(() => read(b.session, "batch-with-labels")?.labelIds).toEqual(["checkout"]);
     a.network.setOnline(false);
     b.network.setOnline(false);
     await expect

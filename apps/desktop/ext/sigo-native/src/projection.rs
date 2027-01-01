@@ -15,7 +15,7 @@ use sigo_shell_client::projection_driver::{
     PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
 };
 use sigo_shell_client::{
-    FeatureProblem, InboxTarget, LocalTaskTarget, PaneRuntimeInput, TerminalTarget,
+    FeatureProblem, InboxTarget, LocalTaskTarget, PaneRest, PaneRuntimeInput, TerminalTarget,
     WorkbenchProjection,
 };
 use sigo_types::BoxFuture;
@@ -407,6 +407,41 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
     }
 }
 
+impl From<sigo_shell_client::PaneOverviewSlice> for PaneOverviewSliceVm {
+    fn from(s: sigo_shell_client::PaneOverviewSlice) -> Self {
+        Self {
+            environment_id: s.environment_id.into(),
+            space_id: s.space_id.into(),
+            space_name: s.space_name,
+            online: s.online,
+            panes: s
+                .panes
+                .into_iter()
+                .map(|p| PaneCardSliceVm {
+                    pane_id: p.pane_id.into(),
+                    tab_id: p.tab_id.into(),
+                    core_id: p.core_id.into(),
+                    terminal_id: p.terminal_id.into(),
+                    given_name: p.given_name,
+                    title: p.title,
+                    cwd: p.cwd,
+                    branch: p.branch,
+                    file_path: p.file_path,
+                    resting: p.rest != PaneRest::Busy,
+                    program: TabProgramVm {
+                        program_key: p.program_key,
+                        is_agent: p.is_agent,
+                        agent_state: p.agent_state.as_deref().map(Into::into),
+                    },
+                    since: p.since,
+                    message: p.message,
+                    focused: p.focused,
+                })
+                .collect(),
+        }
+    }
+}
+
 impl From<sigo_shell_client::PaneChromeSlice> for PaneChromeSliceVm {
     fn from(s: sigo_shell_client::PaneChromeSlice) -> Self {
         Self {
@@ -571,6 +606,8 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     status: b.status,
                     unread: b.unread,
                     route: b.route,
+                    avatar_seed: b.avatar_seed,
+                    avatar_tone: b.avatar_tone,
                     last_message_preview: b.last_message_preview,
                 })
                 .collect(),

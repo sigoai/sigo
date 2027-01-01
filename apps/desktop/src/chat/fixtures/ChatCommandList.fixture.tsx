@@ -73,6 +73,8 @@ function Composer() {
       nextName={() => ""}
       onNext={() => undefined}
       onOpenFile={() => undefined}
+      floats={() => false}
+      onHeight={() => undefined}
     />
   );
 }

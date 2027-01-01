@@ -83,13 +83,13 @@ export function tailColumns(columns: number): readonly { x: number; r: number; p
 
 export const TAIL_Y = TAIL_ROWS.map((row) => 2.4 + row * TAIL_STEP);
 
-/** The light of the front tab lies in the 9px between the tab and its card. */
-export const LIGHT_HEIGHT = 9;
+/** The light of the front tab lies in the 7px between the tab and its card. */
+export const LIGHT_HEIGHT = 7;
 /** One dot for each 3.7px, the lower row larger, as light that falls on the card. */
 const LIGHT_PITCH = 3.7;
 const LIGHT_ROWS = [
-  { y: 2.4, r: 0.95 },
-  { y: 6.1, r: 1.6 },
+  { y: 1.8, r: 0.8 },
+  { y: 4.8, r: 1.35 },
 ] as const;
 
 /** The dots of a light of `width`: they grow towards the middle and end in nothing. */

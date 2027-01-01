@@ -54,6 +54,11 @@ service TasksService {
   }
   // The change of one file in the result of an Attempt, read from its repository.
   rpc ReadDeliveryChange(sigo.bots.v1.ReadDeliveryChangeRequest) returns (sigo.bots.v1.ReadDeliveryChangeResponse);
+  // What the agent of an Attempt did, from what it wrote down on this computer. No terminal is needed and nothing
+  // starts. `not_found` when the agent has removed it, or `before` is not in it.
+  rpc ReadAttemptWork(sigo.bots.v1.ReadAttemptWorkRequest) returns (sigo.bots.v1.ReadAttemptWorkResponse);
+  // What a row or a step of ReadAttemptWork opens to.
+  rpc ReadAttemptWorkDetail(sigo.bots.v1.ReadAttemptWorkDetailRequest) returns (sigo.bots.v1.ReadAttemptWorkDetailResponse);
   // Creates a Task for the same Bot that goes on with what an accepted Task left in a Worktree, and
   // starts an agent on it there. The first Review shows the leftover changes too.
   rpc OpenFollowUpTask(sigo.bots.v1.OpenFollowUpTaskRequest) returns (sigo.bots.v1.OpenFollowUpTaskResponse) {

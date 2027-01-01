@@ -5,7 +5,7 @@ use sigo_types::id::WorkspaceId;
 #[cfg(test)]
 mod tests;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
@@ -31,6 +31,29 @@ const SNAPSHOT_CHUNK_BATCH: usize = 250;
 const CATCH_UP_SILENCE_LIMIT: Duration = Duration::from_secs(10);
 const INITIAL_RETRY_MS: u64 = 250;
 const MAX_RETRY_MS: u64 = 15_000;
+
+/// How far the live stream of one Workspace is.
+#[derive(Debug, Default)]
+pub(crate) struct StreamProgress {
+    caught_up: AtomicBool,
+    received: AtomicU64,
+}
+
+impl StreamProgress {
+    /// Connected, and everything the Service had when it connected is here.
+    pub(crate) fn is_caught_up(&self) -> bool {
+        self.caught_up.load(Ordering::Acquire)
+    }
+
+    /// Events received so far. While it grows before the stream has caught up, the session is not idle.
+    pub(crate) fn received(&self) -> u64 {
+        self.received.load(Ordering::Relaxed)
+    }
+
+    fn set_caught_up(&self, caught_up: bool) {
+        self.caught_up.store(caught_up, Ordering::Release);
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct ReplicaCredential {
@@ -289,24 +312,18 @@ enum StreamOutcome {
 
 /// Runs a persistent live WebSocket sync loop for one Workspace until cancelled, revoked, or refused
 /// for its contract version (the only `Err`; retrying cannot succeed before an update), streaming snapshot chunks directly into SQLite staging.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "three of them say what the caller does with an outcome"
-)]
-pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
+pub(crate) async fn sync_workspace_replica<F1, F2>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     workspace_id: WorkspaceId,
     cancel: CancellationToken,
-    received: &AtomicU64,
+    progress: &StreamProgress,
     on_roster_changed: F1,
-    on_caught_up: F2,
-    on_revoked: F3,
+    on_revoked: F2,
 ) -> Result<(), SyncContractMismatch>
 where
     F1: Fn() + Send + Sync,
-    F2: Fn() + Send + Sync,
-    F3: AsyncFn() + Send + Sync,
+    F2: AsyncFn() + Send + Sync,
 {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
         return Ok(());
@@ -360,12 +377,12 @@ where
                 since_seq,
                 generation,
                 &cancel,
-                received,
+                &progress.received,
                 &on_roster_changed,
                 || {
                     require_snapshot = false;
                     retry_ms = INITIAL_RETRY_MS;
-                    on_caught_up();
+                    progress.set_caught_up(true);
                 },
             )
             .await
@@ -374,6 +391,8 @@ where
             res = outcome => res,
             () = cancel.cancelled() => return Ok(()),
         };
+        // What happens while it is not connected is missing, so the next read asks the Service.
+        progress.set_caught_up(false);
 
         if cancel.is_cancelled() {
             return Ok(());

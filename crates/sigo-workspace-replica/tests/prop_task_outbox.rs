@@ -37,6 +37,7 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 },
                 assignee: None,
                 work: None,
+                delivery: None,
                 due_date: None,
                 description_markdown: String::new(),
                 description_source: "client".to_owned(),

@@ -145,6 +145,9 @@ body{margin:0}
         </section>
         <section class="set-group" aria-labelledby="shortcuts-label">
           <h2 class="set-label" id="shortcuts-label">Shortcuts</h2>
+          <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two" style="margin-bottom: 6px"><span class="set-text"><label for="double-command">Press Command twice to show all panes</label><span class="set-sub">Every pane of the Space, one card each</span></span><button type="button" id="double-command" class="set-sw" role="switch" aria-checked="true"></button></div>
+          </sc-if>
           <label class="set-input search" for="keyboard-search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0"></path></svg><input id="keyboard-search" type="search" placeholder="Search by name or key" aria-label="Search shortcuts by name or key"></label>
           <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}">
             <!-- Web: said once, and shown on the rows only when asked -->

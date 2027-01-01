@@ -54,6 +54,31 @@ impl ReportCommand {
         )
     }
 
+    /// How an agent ends its work: what to check first, the commands, and what to do when one fails.
+    pub fn instructions(&self, check: &str) -> String {
+        let done = self.line(
+            ReportOutcome::Done,
+            "<what you changed and how you checked it>",
+        );
+        let gave_up = self.line(ReportOutcome::GaveUp, "<why, and what is missing>");
+        format!(
+            "Before you finish, {check}. Then run this command, on its own:
+
+{done}
+
+If you cannot finish the task, run this one instead:
+
+{gave_up}
+
+- Replace only the words in the last quotes, and keep the single quotes. Write a single quote in \
+them as '\\''.
+- Run it until it says that Sigo has your report. If it prints an error, do what the error says.
+- If a sandbox blocks it, ask to run the same command outside the sandbox.
+- Do not report before the work is finished. If you need a decision, ask here and do not report.
+"
+        )
+    }
+
     /// Whether `line` runs exactly this command, with any outcome and summary, and nothing else.
     pub fn is_run_by(&self, line: &str) -> bool {
         parse_report_line(line).is_some_and(|run| run.command == *self)
@@ -113,7 +138,8 @@ const fn is_plain(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '-' | ',' | ':' | '+' | '@' | '%')
 }
 
-fn shell_word(text: &str) -> String {
+/// `text` as one word of a POSIX shell, quoted only where it has to be.
+pub fn shell_word(text: &str) -> String {
     if !text.is_empty() && text.chars().all(is_plain) {
         text.to_owned()
     } else {

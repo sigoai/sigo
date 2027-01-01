@@ -15,7 +15,7 @@ use serde_json::Value;
 use sigo_types::id::PaneId;
 use tokio::sync::oneshot;
 
-use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
+use super::LIVE_PANE_RESPONDERS;
 use crate::appkit::ui_automation::{center_of, mouse_event, view_with_test_id};
 
 /// Reads the held modifiers of a `test.window.keyDown` request.
@@ -29,6 +29,12 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .into_iter()
     .filter(|(name, _)| params.get(name).and_then(Value::as_bool) == Some(true))
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
+}
+
+/// Reads the terminal cell of a pointer request, or `None` for the middle of the pane.
+pub(crate) fn cell(params: &Value) -> Option<(u16, u16)> {
+    let coordinate = |name| u16::try_from(params.get(name)?.as_u64()?).ok();
+    coordinate("col").zip(coordinate("row"))
 }
 
 pub(crate) fn key_event(
@@ -177,15 +183,8 @@ pub(crate) async fn click_terminal(
 ) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        let view = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&pane_id).cloned());
         let clicked = (|| {
-            let ime = view?;
-            // SAFETY: The native terminal container and its children belong to this main thread.
-            let container = unsafe { ime.superview() }?;
-            let view = container
-                .subviews()
-                .iter()
-                .find_map(|child| child.downcast::<SigoPaneInputView>().ok())?;
+            let view = super::live_input_view(&pane_id)?;
             let at = cell.map_or_else(|| center_of(&view), |(col, row)| view.cell_center(col, row));
             send_click(&view, at, modifiers)
         })()
@@ -193,6 +192,29 @@ pub(crate) async fn click_terminal(
         let _ = tx.send(clicked);
     });
     rx.await.unwrap_or(false)
+}
+
+/// Rests the pointer on `cell` of the terminal, as AppKit's tracking area reports it, and returns
+/// the first and last column of the link that shows there.
+pub(crate) async fn hover_terminal(
+    pane_id: PaneId,
+    cell: Option<(u16, u16)>,
+    modifiers: NSEventModifierFlags,
+) -> Option<(u16, u16)> {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let shown = (|| {
+            let view = super::live_input_view(&pane_id)?;
+            let at = cell.map_or_else(|| center_of(&view), |(col, row)| view.cell_center(col, row));
+            let at = view.convertPoint_toView(at, None);
+            let window = view.window()?;
+            let event = mouse_event(NSEventType::MouseMoved, &window, at, modifiers)?;
+            view.mouseMoved(&event);
+            view.shown_link().map(|link| (link.start_col, link.end_col))
+        })();
+        let _ = tx.send(shown);
+    });
+    rx.await.ok().flatten()
 }
 
 /// What a test puts on the pasteboard for one paste.

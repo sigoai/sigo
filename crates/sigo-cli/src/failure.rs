@@ -90,8 +90,6 @@ pub enum FailureContext<'a> {
     /// A Workspace write sent to the Service.
     WorkspaceWrite {
         project_write: bool,
-        /// Whether the Service's own words say why it refused, such as who deleted the Task.
-        explained: bool,
         mutation_id: &'a WorkspaceMutationId,
     },
     /// Opening (`saving: false`) or saving a Document.
@@ -151,9 +149,8 @@ impl CliError {
             Context::WorkspaceRead => workspace_read(&error),
             Context::WorkspaceWrite {
                 project_write,
-                explained,
                 mutation_id,
-            } => workspace_write(&error, project_write, explained, mutation_id),
+            } => workspace_write(&error, project_write, mutation_id),
             Context::DocumentEditor {
                 document_id,
                 saving,
@@ -200,16 +197,15 @@ pub(crate) fn sandbox_blocked(error: &LocalClientError, prefix: &str) -> Option<
 pub fn local_client_failure(error: LocalClientError) -> DomainError {
     let message = error.to_string();
     let (kind, code) = match error {
-        LocalClientError::Domain {
-            code,
-            request_id,
-            required_version,
-            ..
-        } => {
+        LocalClientError::Domain { code, details, .. } => {
             let mut failure = DomainError::new(ErrorKind::FailedPrecondition, code, message);
             for (key, value) in [
-                (DETAIL_REQUEST_ID, request_id.map(|id| id.to_string())),
-                (DETAIL_REQUIRED_VERSION, required_version),
+                (
+                    DETAIL_REQUEST_ID,
+                    details.request_id.map(|id| id.to_string()),
+                ),
+                (DETAIL_REQUIRED_VERSION, details.required_version),
+                (DETAIL_NEXT, details.next),
             ] {
                 if let Some(value) = value {
                     failure = failure.with_detail(key, value);
@@ -840,7 +836,13 @@ fn workspace_replica(
         "account_mismatch" => (ErrorCode::AccountMismatch, "sigo unlink"),
         "usage" if project_write => (ErrorCode::Usage, "sigo project list"),
         "usage" => (ErrorCode::Usage, "sigo workspace list"),
-        _ => (ErrorCode::Failed, "sigo workspace list"),
+        _ => (
+            ErrorCode::Failed,
+            error
+                .details
+                .get(DETAIL_NEXT)
+                .map_or("sigo workspace list", String::as_str),
+        ),
     };
     CliError::new(code, sanitize_display(&error.message), next)
 }
@@ -875,7 +877,6 @@ fn service_code(error: &DomainError) -> Option<&str> {
 fn workspace_write(
     error: &DomainError,
     project_write: bool,
-    explained: bool,
     mutation_id: &WorkspaceMutationId,
 ) -> CliError {
     const REJECTED: &str =
@@ -911,10 +912,11 @@ fn workspace_write(
     if service_code(error) == Some("GUEST_READ_ONLY") {
         return usage(GUEST_REFUSAL_MESSAGE, next);
     }
+    // Rules such as a duplicate Project name, a deleted Task or a circle of blockers are only known to
+    // the Service, so its own words say why it refused.
     let reason = error
         .details
         .get(DETAIL_SERVICE_MESSAGE)
-        .filter(|_| explained)
         .map(|message| sanitize_display(message))
         .filter(|message| !message.trim().is_empty());
     usage(reason.unwrap_or_else(|| REJECTED.to_owned()), next)

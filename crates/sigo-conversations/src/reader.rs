@@ -1,19 +1,19 @@
 //! What the files of an agent say about the conversation in its terminal (ADR-0102). Everything here blocks.
 
-use sigo_types::id::{CliSessionId, ProviderToolId};
+use sigo_types::id::{ChatRowId, CliSessionId, ProviderToolId};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::chat::{ChatDetail, ChatStep};
+use crate::chat::{ChatDetail, ChatRow, ChatStep};
 
 use crate::adapter::{Adapter, AdapterPaths, Found, PermissionReport, SubagentFile, TerminalFacts};
 use crate::claude::subagent_source;
 use crate::fold::{Folded, Seed, Transcript, first_turn, fold};
 use crate::hooks::HookReport;
-use crate::log::{Change, Line, LineParser, Log};
+use crate::log::{Change, Line, LineParser, Log, Source};
 use crate::look::Look;
 use crate::model::{Entry, PlanEntry, ToolCallEntry, ToolKind};
 use crate::record::{AttemptRecord, record};
@@ -53,6 +53,13 @@ struct Open {
     watch: Vec<PathBuf>,
 }
 
+/// Opens a transcript at its end, with one turn from its start on.
+fn open_log(source: Source) -> std::io::Result<Log> {
+    let mut log = Log::open(source)?;
+    while first_turn(log.entries()).is_none() && log.span() < LONGEST_TURN && log.grow()? {}
+    Ok(log)
+}
+
 /// What reads the part of a transcript that the window does not have.
 pub(crate) struct Before {
     path: PathBuf,
@@ -68,6 +75,76 @@ impl Reader {
             open: None,
             epoch: new_epoch(),
             version: 0,
+        }
+    }
+
+    /// Reads a conversation without its terminal. `None` when it is not written down any more, or cannot be read.
+    pub(crate) fn past(
+        adapter: &'static Adapter,
+        paths: AdapterPaths,
+        id: CliSessionId,
+    ) -> Option<Self> {
+        let found = (adapter.past)(&paths, &id)?;
+        let mut open = Open {
+            id,
+            started_at: 0,
+            log: open_log(found.source).ok()?,
+            permission: None,
+            plan: None,
+            list_subagents: found.subagents,
+            subagents: HashMap::new(),
+            seed: Seed::default(),
+            watch: Vec::new(),
+        };
+        if open.log.is_unreadable() {
+            return None;
+        }
+        open.read_subagents();
+        Some(Self {
+            open: Some(open),
+            ..Self::new(adapter, paths)
+        })
+    }
+
+    /// Reads further back in a conversation without a terminal.
+    fn grow_past(&mut self) -> bool {
+        let grew = self.grow();
+        if let Some(open) = self.open.as_mut().filter(|_| grew) {
+            open.read_subagents();
+        }
+        grew
+    }
+
+    /// Up to `count` rows before the row `before`, or the newest, and whether there are more. `None` when that row is gone.
+    pub(crate) fn past_rows(
+        &mut self,
+        before: Option<&ChatRowId>,
+        count: usize,
+    ) -> Option<(Vec<ChatRow>, bool)> {
+        loop {
+            let rows = self.fold(false).rows;
+            let end = match before {
+                Some(before) => rows.iter().position(|row| &row.id == before),
+                None => Some(rows.len()),
+            };
+            if end.is_some_and(|end| end >= count) || !self.grow_past() {
+                let from = end?.saturating_sub(count);
+                let older = from > 0 || self.older();
+                return Some((rows.get(from..end?)?.to_vec(), older));
+            }
+        }
+    }
+
+    /// What a row or a step opens to, wherever it is in the conversation.
+    pub(crate) fn past_detail(&mut self, id: &ChatRowId) -> Option<ChatDetail> {
+        loop {
+            let groups = self.fold(false).groups;
+            if let Some(detail) = self.detail(id.as_str(), &groups) {
+                return Some(detail);
+            }
+            if !self.grow_past() {
+                return None;
+            }
         }
     }
 
@@ -106,11 +183,7 @@ impl Reader {
                 }
             }
             open => {
-                let mut log = Log::open(found.source).map_err(|_| UNREADABLE)?;
-                while first_turn(log.entries()).is_none()
-                    && log.span() < LONGEST_TURN
-                    && log.grow().map_err(|_| UNREADABLE)?
-                {}
+                let log = open_log(found.source).map_err(|_| UNREADABLE)?;
                 self.version += 1;
                 self.epoch = new_epoch();
                 *open = Some(Open {
@@ -238,7 +311,7 @@ impl Reader {
     pub(crate) fn detail(
         &self,
         id: &str,
-        groups: &HashMap<sigo_types::id::ChatRowId, Vec<ChatStep>>,
+        groups: &HashMap<ChatRowId, Vec<ChatStep>>,
     ) -> Option<ChatDetail> {
         let open = self.open.as_ref()?;
         crate::detail::detail(id, open.log.entries(), &open.nested(), groups)
@@ -368,5 +441,119 @@ impl Before {
             }
         }
         seed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adapter::adapter;
+
+    const ID: &str = "11111111-2222-3333-4444-555555555555";
+
+    struct Home(PathBuf);
+
+    impl Home {
+        fn new() -> Self {
+            let folder = format!("sigo-past-{}-{}", std::process::id(), new_epoch());
+            let home = std::env::temp_dir().join(folder);
+            std::fs::create_dir_all(&home).unwrap();
+            Self(home)
+        }
+
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Home {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn paths(home: &Path) -> AdapterPaths {
+        AdapterPaths {
+            claude_home: home.join("claude"),
+            codex_home: home.join("codex"),
+            agy_home: home.join("agy"),
+            opencode_data: home.join("opencode"),
+            opencode_config: home.join("opencode"),
+            reports: home.join("reports"),
+        }
+    }
+
+    fn write_turns(home: &Path, turns: usize) {
+        let folder = home.join("claude/projects/-gone-worktree");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut lines = String::new();
+        for turn in 0..turns {
+            let at = format!("2026-12-31T10:{:02}:{:02}.000Z", turn / 60, turn % 60);
+            let you = serde_json::json!({"type": "user", "uuid": format!("you-{turn}"), "timestamp": at,
+                "message": {"role": "user", "content": format!("Question {turn}")}});
+            let call = serde_json::json!({"type": "assistant", "uuid": format!("call-{turn}"), "timestamp": at,
+                "message": {"role": "assistant", "content": [{"type": "tool_use", "id": format!("tool-{turn}"),
+                    "name": "Bash", "input": {"command": format!("echo {turn}")}}]}});
+            let result = serde_json::json!({"type": "user", "uuid": format!("result-{turn}"), "timestamp": at,
+                "message": {"role": "user", "content": [{"type": "tool_result",
+                    "tool_use_id": format!("tool-{turn}"), "content": format!("printed {turn}")}]}});
+            for line in [you, call, result] {
+                lines.push_str(&line.to_string());
+                lines.push('\n');
+            }
+        }
+        std::fs::write(folder.join(format!("{ID}.jsonl")), lines).unwrap();
+    }
+
+    fn past(home: &Path, app: &str, id: &str) -> Option<Reader> {
+        Reader::past(adapter(app).unwrap(), paths(home), id.parse().unwrap())
+    }
+
+    #[test]
+    fn a_conversation_is_read_without_its_terminal_from_its_end_to_its_start() {
+        let home = Home::new();
+        write_turns(home.path(), 4);
+        let mut reader = past(home.path(), "claude-code", ID).unwrap();
+        let (all, older) = reader.past_rows(None, 100).unwrap();
+        assert!(!older);
+        assert_eq!(all.len(), 8, "a question and its work, four times");
+
+        let (newest, older) = reader.past_rows(None, 3).unwrap();
+        assert!(older);
+        assert_eq!(newest, all[5..]);
+        let (before, older) = reader.past_rows(Some(&newest[0].id), 100).unwrap();
+        assert!(!older);
+        assert_eq!(before, all[..5]);
+        assert!(
+            reader
+                .past_rows(Some(&"nothing".parse().unwrap()), 3)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn its_work_opens_to_what_the_command_printed() {
+        let home = Home::new();
+        write_turns(home.path(), 2);
+        let mut reader = past(home.path(), "claude-code", ID).unwrap();
+        let (rows, _) = reader.past_rows(None, 100).unwrap();
+        let detail = reader.past_detail(&rows[1].id).unwrap();
+        assert_eq!(detail.lines[0].text, "printed 0");
+        assert!(reader.past_detail(&"nothing".parse().unwrap()).is_none());
+    }
+
+    #[test]
+    fn one_that_is_gone_or_names_another_place_is_not_read() {
+        let home = Home::new();
+        write_turns(home.path(), 1);
+        std::fs::write(home.path().join("claude/secret-file.jsonl"), "{}\n").unwrap();
+        for id in [
+            "99999999-2222-3333-4444-555555555555",
+            "../../secret-file",
+            "../secret-file",
+        ] {
+            assert!(past(home.path(), "claude-code", id).is_none(), "{id}");
+            assert!(past(home.path(), "codex", id).is_none(), "{id}");
+        }
     }
 }

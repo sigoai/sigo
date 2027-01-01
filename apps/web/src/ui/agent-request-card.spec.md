@@ -11,7 +11,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 - In the conversation it is the top of the card at the bottom, above the message field: the mark of the agent and its Task, the question, one sentence (why the Bot passed it on, or the Guardrail), the command and the changed files word for word. No time and no field: words go in the message field, and in a permission they decline.
 - Away from it, over the page from `Needs you` and on the phone's Home, it has the surface, header and field of [ReviewCard](./review-card.spec.md).
 - The options as rows with all their words, one question at a time. The count goes back. The number stands before the words, at 55% while the card does not have the focus.
-- Stopped by a Guardrail: `Decline` and `Approve`, and no option of the agent. A long action is cut, and `Approve` waits until all of it was shown.
+- Stopped by a Guardrail: `Decline` and `Approve`, and no option of the agent. A long action scrolls between the title and the buttons, and `Approve` waits until its end was on the screen (decision [0265](../../../../docs/design/decisions/0265-a-long-request-scrolls-inside-its-card.md)).
 - What Sigo cannot show or press whole has no answer here, only the way to the terminal.
 - Settled, it is one line in the text that opens it again without its buttons.
 
@@ -60,4 +60,4 @@ The view types are in `@sigo/bots/contract` (`agent-request-view.ts`), one set f
 
 - Do not read the words of an agent as Markdown, and do not make one of its options stand out.
 - Do not offer the options of the agent for what a Guardrail stopped: one of them can allow more than this one time.
-- Do not cut a text without a mark, and do not let anybody approve before all of it was shown.
+- Do not cut the text of a request, do not let its buttons scroll away, and do not let anybody approve before its end was on the screen.

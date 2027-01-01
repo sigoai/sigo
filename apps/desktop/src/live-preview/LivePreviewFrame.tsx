@@ -1,7 +1,15 @@
 import { type Accessor, computed, effect, type JSX, keymap, Text, View } from "nsh";
 import type { LivePreviewWindowVm } from "sigo-native";
 
-import { CapsuleButton, CARD_CLASS, IconButton, StateMark, Tooltip } from "../ui/index.ts";
+import {
+  CapsuleButton,
+  CARD_CLASS,
+  glassClass,
+  glassStyle,
+  IconButton,
+  StateMark,
+  Tooltip,
+} from "../ui/index.ts";
 import {
   canReload,
   computerName,
@@ -118,7 +126,8 @@ export function LivePreviewFrame(props: LivePreviewFrameProps) {
               <View
                 testID="live-preview-offline"
                 role="status"
-                class="flex-row items-center gap-2 px-3.5 py-2.5 rounded-(--radius-card) corner-squircle bg-surface-popover border border-line-overlay shadow-md"
+                class={`flex-row items-center gap-2 px-3.5 py-2.5 rounded-(--radius-card) corner-squircle ${glassClass("bg-surface-popover border border-line-overlay shadow-md")}`}
+                style={glassStyle()}
               >
                 <Text class="text-(--text-body) text-fg-on-popover select-none">
                   {`${computerName(vm())} is offline.`}

@@ -16,6 +16,7 @@ import type { KeyboardEventHandler, ReactNode } from "react";
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
+import { TaskDueBadge } from "./task-due-badge.tsx";
 import {
   formatShortDueDate,
   TaskAssigneeAvatar,
@@ -35,13 +36,22 @@ import {
   TaskStatusPicker,
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
+import { TaskRowNumber } from "./task-row-number.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
+import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
+import { formatTaskNumber } from "./use-task-detail-layout.ts";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
+
+// The button is larger than its glyph and reaches into the gaps beside it, so it moves nothing apart.
+const GLYPH_BUTTON =
+  "-mx-1.75 grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
 
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
+  /** See `widestTaskNumber`. */
+  readonly widestNumber: string;
   readonly hierarchy?: {
     readonly depth: number;
     readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
@@ -50,8 +60,12 @@ export interface TaskListRowProps {
     readonly progress: SubTaskProgress | undefined;
   };
   readonly status: TaskStatusRow | undefined;
+  /** The Tasks that hold this one now. */
+  readonly waitingOn?: readonly TaskRow[] | undefined;
   /** This person has not read everything about it. */
   readonly hasNews?: boolean | undefined;
+  /** Its result waits for this person. */
+  readonly needsReview?: boolean | undefined;
   /** Says what is new, in place of what is known about the Task. */
   readonly news?: TaskRowNews | undefined;
   readonly statuses: readonly TaskStatusRow[];
@@ -80,15 +94,20 @@ export interface TaskListRowProps {
   readonly movePreview?: boolean | undefined;
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
+  /** Ends the row with the time of the last change. */
+  readonly showLastChange?: boolean | undefined;
   readonly now: number;
 }
 
 export function TaskListRow({
   task,
   workspaceKey,
+  widestNumber,
   hierarchy,
   status,
+  waitingOn,
   hasNews = false,
+  needsReview = false,
   news,
   statuses,
   members,
@@ -116,23 +135,20 @@ export function TaskListRow({
   movePreview,
   onMoveKeyDown,
   onMoveBlur,
+  showLastChange = false,
   now,
 }: TaskListRowProps) {
   const isPendingNumber = task.number === null;
-  const displayIdentifier = isPendingNumber
-    ? `${workspaceKey}-\u2026`
-    : workspaceKey
-      ? `${workspaceKey}-${String(task.number)}`
-      : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
+  const displayIdentifier = formatTaskNumber(task, workspaceKey);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
   const statusName = status?.name ?? "Todo";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const depth = hierarchy?.depth ?? 0;
-  const indent = Math.min(depth, 3) * 6 + (selection ? 7 : 0);
+  const indent = Math.min(depth, 3) * 6 + (selection ? 6 : 0);
   const parent = hierarchy?.parent;
   const prefix = parent ? `${parent.title} ` : "";
   const level = depth > 0 ? `, level ${String(depth + 1)}` : "";
-  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${news ? `, ${news.text}` : hasNews ? ", has updates" : ""}`;
+  const rowAriaLabel = `${isPendingNumber ? "New Task, number pending" : displayIdentifier} ${prefix}${task.title}, ${statusName}, ${priorityLabel}${level}${waitingOn && !news ? `, ${waitingLabel(waitingOn)}` : ""}${news ? `, ${news.text}` : `${needsReview ? ", waits for your review" : ""}${hasNews ? ", has updates" : ""}`}`;
 
   const showDue = !news && shouldShowDueDateInRow(task.dueDate, now);
   const dueUrgency = classifyTaskDueDate(task.dueDate, now);
@@ -189,7 +205,7 @@ export function TaskListRow({
           aria-label={`${hierarchy.expanded ? "Collapse" : "Expand"} ${task.title}`}
           aria-expanded={hierarchy.expanded}
           onClick={hierarchy.onToggle}
-          className="absolute grid size-7 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="absolute grid h-7 w-6 cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
           style={{ insetInlineStart: `calc(var(--spacing) * ${String(indent)})` }}
         >
           <ChevronRight
@@ -214,7 +230,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className={GLYPH_BUTTON}
             >
               <TaskPriorityIcon priority={task.priority} withRole={false} />
             </button>
@@ -225,16 +241,9 @@ export function TaskListRow({
       )}
 
       {/* Identifier (or muted pending placeholder `PAY-...`) */}
-      <span
-        aria-label={identifierAria}
-        data-pending-number={isPendingNumber ? "true" : undefined}
-        className={cn(
-          "w-13 flex-none text-label tabular-nums",
-          isPendingNumber ? "text-fg-disabled" : "text-fg-muted",
-        )}
-      >
+      <TaskRowNumber widest={widestNumber} label={identifierAria} pending={isPendingNumber}>
         {displayIdentifier}
-      </span>
+      </TaskRowNumber>
 
       {/* Status glyph */}
       {canMutate ? (
@@ -253,7 +262,7 @@ export function TaskListRow({
                 event.stopPropagation();
                 onSelectRow();
               }}
-              className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
+              className={GLYPH_BUTTON}
             >
               <TaskStatusGlyph status={status} statuses={statuses} />
             </button>
@@ -288,10 +297,11 @@ export function TaskListRow({
             <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
           </>
         )}
-        <TaskRowTitle title={task.title} hasNews={hasNews} news={news} />
+        <TaskRowTitle title={task.title} hasNews={hasNews} needsReview={needsReview} news={news} />
       </a>
 
       {task.work && <TaskWorkSummary work={task.work} now={now} />}
+      {!news && <TaskWaitingMark blockers={waitingOn} />}
       <SubTaskProgressChip
         progress={news ? undefined : hierarchy?.progress}
         statuses={statuses}
@@ -337,17 +347,7 @@ export function TaskListRow({
       ) : canMutate ? (
         <span aria-hidden="true" className="size-0 flex-none" />
       ) : showDue ? (
-        <span
-          title="Due date"
-          className={cn(
-            LIST_ROW_ROOM.dueDate,
-            "inline-flex h-5 flex-none items-center gap-1 px-1 text-label",
-            dueUrgency === "overdue" ? "text-status-attention" : "text-fg-muted",
-          )}
-        >
-          <CalendarIcon aria-hidden="true" className="size-3" />
-          <span>{dueText}</span>
-        </span>
+        <TaskDueBadge text={dueText} overdue={dueUrgency === "overdue"} />
       ) : null}
 
       {!news && project && (
@@ -401,7 +401,7 @@ export function TaskListRow({
         <TaskAssigneeAvatar name={name} />
       )}
 
-      <TaskRowEnd updatedAt={task.updatedAt} news={news} now={now} />
+      <TaskRowEnd updatedAt={showLastChange ? task.updatedAt : undefined} news={news} now={now} />
 
       {/* Row overflow menu for Delete Task (hidden for Guests) */}
       {canMutate && (

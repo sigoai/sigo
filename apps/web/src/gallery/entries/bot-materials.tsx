@@ -1,8 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import { BOT_IDEAS, localTaskHome, type BotDocument } from "@sigo/bots/contract";
-import type { BotActionTarget } from "@sigo/bots/headless";
-// oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
-import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import type { SkillDetail, SkillSummary } from "@sigo/skills/contract";
 import { skillsSummary } from "@sigo/skills/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
@@ -23,10 +20,10 @@ import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 import { OutsideGallery } from "./bot-outside.tsx";
 import { BotPanelFrame } from "./bot-panel-frame.tsx";
+import { TARGET, TaskWorkGallery } from "./bot-task-work.tsx";
 import {
   COUPONS,
   FASTER,
-  SAID,
   IRIS,
   NOT_STARTED,
   TASKS,
@@ -87,23 +84,6 @@ const DOCUMENTS: readonly BotDocument[] = [
 const GALLERY_BOT = { environmentId: IRIS.environmentId, botId: IRIS.id };
 
 /** Nothing is sent from here. */
-const TARGET: BotActionTarget = {
-  environmentId: IRIS.environmentId,
-  environmentKey: "gallery",
-  snapshots: {
-    readPresence: async () => null,
-    readConversation: async () => null,
-    readArchivePage: async () => null,
-  },
-  rpc: createFakeRpcClient(({ method }) => {
-    if (method !== "GetBotConversation")
-      return Promise.reject(new Error("The Gallery has no computer."));
-    return Promise.resolve({
-      items: SAID.map((item) => Object.assign({ payloadJson: JSON.stringify(item) }, item)),
-    });
-  }),
-};
-
 const official = { sourceKind: "official", readOnly: true } as const;
 const untrusted = {
   sourceKind: "imported",
@@ -285,7 +265,7 @@ function BotMaterialsGallery() {
                 onBack={noop}
                 onTell={noop}
                 onShowInChat={noop}
-                hasTerminal={() => true}
+                onOpenWork={() => undefined}
                 onOpenTerminal={noop}
                 onOpenChanges={noop}
               />
@@ -321,13 +301,15 @@ function BotMaterialsGallery() {
                 onBack={noop}
                 onTell={noop}
                 onShowInChat={noop}
-                hasTerminal={() => true}
+                onOpenWork={() => undefined}
                 onOpenTerminal={noop}
                 onOpenChanges={noop}
               />
             </BotPanelFrame>
           ))}
         </GalleryState>
+
+        <TaskWorkGallery />
 
         <GalleryState title="Skills, and a Bot without any" code="view=skills">
           {[SKILLS, []].map((skills) => (

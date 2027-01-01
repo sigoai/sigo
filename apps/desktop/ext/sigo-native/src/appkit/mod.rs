@@ -36,9 +36,11 @@ pub(crate) mod window_focus;
 pub(crate) mod window_placement;
 
 use nsh_platform_macos::Components;
-use nsh_platform_macos::objc2::MainThreadMarker;
-use nsh_platform_macos::objc2_app_kit::NSWorkspace;
-use nsh_platform_macos::objc2_foundation::NSString;
+use nsh_platform_macos::objc2::{AllocAnyThread, MainThreadMarker};
+use nsh_platform_macos::objc2_app_kit::{
+    NSTrackingArea, NSTrackingAreaOptions, NSView, NSWorkspace,
+};
+use nsh_platform_macos::objc2_foundation::{NSRect, NSString};
 
 /// Verifies we are on the macOS AppKit main thread without forging a `MainThreadMarker`.
 #[expect(
@@ -47,6 +49,26 @@ use nsh_platform_macos::objc2_foundation::NSString;
 )]
 pub(crate) fn require_main_thread() -> MainThreadMarker {
     MainThreadMarker::new().expect("AppKit view must be constructed on the main thread")
+}
+
+/// Sends `view` pointer moves, entries and exits over its visible part while its window is key.
+fn track_pointer(view: &NSView, also: NSTrackingAreaOptions) {
+    let options = NSTrackingAreaOptions::MouseEnteredAndExited
+        | NSTrackingAreaOptions::MouseMoved
+        | NSTrackingAreaOptions::ActiveInKeyWindow
+        | NSTrackingAreaOptions::InVisibleRect
+        | also;
+    // SAFETY: The view owns the tracking area. `NSResponder` implements every pointer callback.
+    let tracking = unsafe {
+        NSTrackingArea::initWithRect_options_owner_userInfo(
+            NSTrackingArea::alloc(),
+            NSRect::ZERO,
+            options,
+            Some(view),
+            None,
+        )
+    };
+    view.addTrackingArea(&tracking);
 }
 
 /// Registers Sigo-owned native AppKit components with the NSH macOS backend. NSH calls it on the main
@@ -60,6 +82,11 @@ pub(crate) fn register(components: &Components) {
     resize_keys::install(ports.clone());
     webview::register(components, ports);
     live_preview_host::register(components);
+}
+
+/// The system's Reduce transparency setting, as it is now.
+pub(crate) fn reduce_transparency() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
 /// Hands a validated Files command to Launch Services on the local file worker.

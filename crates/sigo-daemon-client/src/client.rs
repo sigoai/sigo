@@ -61,13 +61,21 @@ pub enum LocalClientError {
     Domain {
         code: String,
         message: String,
-        request_id: Option<ApprovalRequestId>,
-        /// Contract version named by a `sync_contract_mismatch`.
-        required_version: Option<String>,
+        details: Box<DomainDetails>,
     },
 
     #[error("RPC call failed: {0}")]
     Rpc(String),
+}
+
+/// What a daemon can add to a refusal.
+#[derive(Debug, Default)]
+pub struct DomainDetails {
+    pub request_id: Option<ApprovalRequestId>,
+    /// Contract version named by a `sync_contract_mismatch`.
+    pub required_version: Option<String>,
+    /// What to do, where the daemon knows it better than its caller.
+    pub next: Option<String>,
 }
 
 mod conversions;
@@ -547,12 +555,14 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                     .get("request_id")
                     .or_else(|| details.get("requestId"))
                     .and_then(|v| v.parse().ok());
-                let required_version = details.get("required_version").cloned();
                 return LocalClientError::Domain {
                     code: domain_code,
                     message,
-                    request_id,
-                    required_version,
+                    details: Box::new(DomainDetails {
+                        request_id,
+                        required_version: details.get("required_version").cloned(),
+                        next: details.get("next").cloned(),
+                    }),
                 };
             }
             if status == sigo_rpc::StatusCode::Unauthenticated as i32 {

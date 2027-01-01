@@ -1,3 +1,4 @@
+import type { SubjectUpdate } from "@sigo/comments/contract";
 import type {
   SubTaskProgress,
   TaskBoardPosition,
@@ -14,14 +15,16 @@ import type { TaskBoardColumn, TaskBoardLane } from "./task-board-projection.ts"
 import type { TaskBoardSelection } from "./task-board-selection.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { MoveTaskToEdge } from "./task-manual-order.ts";
+import type { WaitingTasks } from "./task-waiting.tsx";
 
 export interface ProjectTaskKanbanProps {
   readonly groups: readonly TaskCategoryGroup[];
   readonly tasksById: ReadonlyMap<string, TaskRow>;
   readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+  readonly waitingByTask?: WaitingTasks | undefined;
   readonly statuses: readonly TaskStatusRow[];
   /** What this person has not read, by Task. */
-  readonly updates?: ReadonlyMap<string, unknown> | undefined;
+  readonly updates?: ReadonlyMap<string, SubjectUpdate> | undefined;
   readonly memberNameById: ReadonlyMap<string, string>;
   readonly canMutate: boolean;
   readonly hasFilters?: boolean;

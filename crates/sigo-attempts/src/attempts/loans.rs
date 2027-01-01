@@ -243,7 +243,7 @@ impl Attempts {
         let terminal = AttemptTerminal::Lent(loan.terminal.clone());
         let attempt = work
             .unfinished_attempt()
-            .filter(|it| it.terminal == terminal);
+            .filter(|it| it.terminal() == Some(&terminal));
         let assignee = self.supervisor(conn, &loan.task)?;
         Ok(HeldLoan {
             bot_answers: attempt.is_some() && matches!(assignee, LocalAssignee::Bot(_)),
@@ -386,7 +386,7 @@ impl Attempts {
             let (work, _) = this.read_in(conn, &task)?;
             let lent = work
                 .attempt(&attempt)
-                .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)));
+                .is_some_and(|it| matches!(it.terminal(), Some(AttemptTerminal::Lent(_))));
             if !lent {
                 return Ok(None);
             }
@@ -465,7 +465,7 @@ impl Attempts {
         let Some(first) = began_loan(work, attempt) else {
             return Ok(None);
         };
-        let AttemptTerminal::Lent(terminal) = &first.terminal else {
+        let Some(AttemptTerminal::Lent(terminal)) = first.terminal() else {
             return Ok(None);
         };
         let loan = Self::loan_for(conn, task)?.filter(|loan| loan.terminal == *terminal);
@@ -511,7 +511,7 @@ impl Attempts {
         .await
     }
 
-    pub async fn store_lent_baseline(
+    pub async fn store_baseline(
         &self,
         attempt: &AttemptId,
         baseline: Baseline,
@@ -533,10 +533,10 @@ fn asks_person(work: &TaskWork, attempt: &Attempt) -> bool {
 /// The Attempt that began the loan `attempt` works in.
 fn began_loan<'a>(work: &'a TaskWork, attempt: &AttemptId) -> Option<&'a Attempt> {
     let place = work.attempts.iter().position(|it| it.id == *attempt)?;
-    let terminal = &work.attempts.get(place)?.terminal;
+    let terminal = work.attempts.get(place)?.terminal()?;
     work.attempts.iter().take(place + 1).rev().find(|it| {
         matches!(it.origin, AttemptOrigin::Lent | AttemptOrigin::Started)
-            && it.terminal == *terminal
+            && it.terminal() == Some(terminal)
     })
 }
 
@@ -662,6 +662,30 @@ mod tests {
     }
 
     /// A client could otherwise read a message as given and as still waiting.
+    #[tokio::test]
+    async fn an_attempt_keeps_the_conversation_its_agent_was_in_last() {
+        let (dir, _store, attempts, tasks) = open().await;
+        lend(&attempts, tasks, "t1").await;
+        let attempt = attempts.running().await.unwrap().remove(0).attempt;
+        let kept = async || {
+            let of = attempt.clone();
+            let read = attempts.snapshot(move |_, conn| Attempts::conversation_in(conn, &of));
+            read.await.unwrap()
+        };
+        assert_eq!(kept().await, None);
+        for id in ["c1", "c2"] {
+            let open = crate::agent_status::AgentConversation {
+                agent: "claude-code".to_owned(),
+                id: id.parse().unwrap(),
+            };
+            let noted = attempts.note_conversation(&attempt, open.clone()).await;
+            noted.unwrap();
+            assert_eq!(kept().await, Some(open));
+        }
+        drop(attempts);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[tokio::test]
     async fn a_given_message_waits_no_longer_in_the_same_transaction() {
         let (dir, store, attempts, tasks) = open().await;

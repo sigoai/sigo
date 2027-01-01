@@ -148,8 +148,8 @@ async fn upgrading_keeps_the_working_bot_and_assigns_tasks_without_work() {
     assert!(loan.drafted);
     assert_eq!(loan.lent_on, "phone");
     assert!(matches!(
-        lent.attempts[0].terminal,
-        sigo_bots::AttemptTerminal::Lent(_)
+        lent.attempts[0].terminal(),
+        Some(sigo_bots::AttemptTerminal::Lent(_))
     ));
     for (id, assignee) in [
         ("active", LocalAssignee::Bot(bot())),

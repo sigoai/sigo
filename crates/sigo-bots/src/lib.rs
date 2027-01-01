@@ -41,19 +41,19 @@ pub use attachments::{
 };
 pub use attempt_machine::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
-    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BlankFeedback,
-    BotTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, FailureQuestion, Feedback,
-    GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS, OwnerCommand,
+    AttemptInput, AttemptOrigin, AttemptPlace, AttemptRefused, AttemptStatus, AttemptTerminal,
+    BlankFeedback, BotTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, FailureQuestion,
+    Feedback, GuardrailDecision, Judge, LentTerminal, LossReason, MAX_SEND_BACKS, OwnerCommand,
     OwnerDecision, QuestionReply, RequestClass, RequestId, RequestStatus, ReviewStatus,
-    RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake, SystemEvent,
-    TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
+    RevisionNumber, StartPlace, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake,
+    SystemEvent, TaskDisplay, TaskOutcome, TaskWork, TerminalHold, WorkDirectory, step_attempt,
 };
 pub use attempts::{
     ActiveWorkspaceWork, AttemptExecutor, AttemptRecord, Attempts, AttemptsError, EffectOutcome,
-    PendingEffect, Supervisor, TaskPort, WorkspaceStart, WorkspaceWorkObserver,
+    PendingEffect, Supervisor, TaskPort, WorkspaceStart, WorkspaceStarted, WorkspaceWorkObserver,
     WorkspaceWorkStatus, WorkspaceWrite,
 };
-pub use bots_rpc::{BotsRpc, TasksRpc};
+pub use bots_rpc::{AttemptWorkPort, BotsRpc, TasksRpc};
 pub use bots_service::BotsServiceState;
 pub use cli_sessions::CliSessionFolders;
 pub use config::{
@@ -64,10 +64,10 @@ pub use conversions::BOT_CONVERSATION_PROTOCOL_VERSION;
 pub use error::BotsOpenError;
 pub use evidence::{CommandOutcome, RanCommand};
 pub use foreman::{
-    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
-    AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow, Patience,
-    RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest,
-    ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
+    AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
+    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, BotsTerminal, LendObstacle, LimitWindow,
+    Patience, RefusalCode, RequestAnswer, RequestFile, RequestOption, RequestQuestion,
+    ShownRequest, ShownRequestKind, TerminalAssignee, TerminalCallError, TerminalFacts,
 };
 pub use lending::{PermissionMode, ShownLoan};
 pub use live_preview::LivePreview;

@@ -8,7 +8,7 @@ import {
   type CoreTerminalRef,
   type LocalTask,
   type LocalTaskResultRow,
-  type TaskMoment,
+  type TaskWorkRef,
 } from "@sigo/bots/contract";
 import {
   resultChanges,
@@ -19,13 +19,10 @@ import {
   type BotActionTarget,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
-import { Check, Circle, Ellipsis, User } from "lucide-react";
+import { Check, Circle, Ellipsis } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import {
-  AgentMark,
-  BotAvatar,
   cn,
   confirm,
   DelegatedAnswers,
@@ -34,7 +31,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
   TaskFields,
-  TaskSign,
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -46,6 +42,7 @@ import {
   BotSettingsPageRow,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
+import { Moment } from "./task-moment.tsx";
 import { TellAboutTask } from "./tell-about-task.tsx";
 import type { useLivePreview } from "./use-live-preview.ts";
 
@@ -67,8 +64,8 @@ export function LocalTaskView({
   onBack,
   onTell,
   onShowInChat,
-  hasTerminal,
   onOpenTerminal,
+  onOpenWork,
   onOpenChanges,
   conversation,
   answers,
@@ -90,8 +87,9 @@ export function LocalTaskView({
   readonly onTell: (draft: string) => void;
   /** Shows what it asks, which stands in the conversation. */
   readonly onShowInChat: () => void;
-  readonly hasTerminal: (terminal: CoreTerminalRef) => boolean;
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
+  /** Shows what the agent did, now that its terminal is gone. */
+  readonly onOpenWork: (work: TaskWorkRef) => void;
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
 }) {
   const now = useNow();
@@ -119,7 +117,7 @@ export function LocalTaskView({
     offline,
   });
   const [latest] = page.moments;
-  const { terminal } = page;
+  const { terminal, work } = page;
 
   async function cancel() {
     const { confirm: confirmText, keep, text, title } = cancelTaskQuestion(task, bot.name);
@@ -130,6 +128,12 @@ export function LocalTaskView({
         toast.error(`${computerName} did not confirm it. Check the connection and cancel again.`),
     });
   }
+
+  /** The way to what its agent does. It has one place, so that it is found on every Task. */
+  let look: ReactNode;
+  if (terminal && !offline)
+    look = <NextStep onPress={() => onOpenTerminal(terminal)}>Open terminal</NextStep>;
+  else if (work) look = <NextStep onPress={() => onOpenWork(work)}>See what it did</NextStep>;
 
   /** The one thing to do about it now. */
   let next: ReactNode;
@@ -146,8 +150,6 @@ export function LocalTaskView({
         Show in chat
       </NextStep>
     );
-  else if (terminal && !offline && hasTerminal(terminal))
-    next = <NextStep onPress={() => onOpenTerminal(terminal)}>Open terminal</NextStep>;
 
   return (
     <>
@@ -198,6 +200,7 @@ export function LocalTaskView({
                 </p>
               )}
               {details?.offline && <p className="m-0 mt-2 text-fg-muted">{details.offline}</p>}
+              {look && <div className="mt-3">{look}</div>}
               {latest?.key !== "now" && next && <div className="mt-3">{next}</div>}
             </div>
             {page.checks.length > 0 && (
@@ -356,64 +359,5 @@ function Result({
         />
       )}
     </BotSettingsSection>
-  );
-}
-
-function Moment({
-  moment: { by, key, said, sign, text, when, wrote },
-  bot,
-  last,
-  children,
-}: {
-  readonly moment: TaskMoment;
-  readonly bot: BotSummary;
-  readonly last: boolean;
-  readonly children: ReactNode;
-}) {
-  const isNow = key === "now";
-  let mark: ReactNode;
-  if (by === "bot")
-    mark = (
-      <BotAvatar seed={bot.avatar.seed} tone={bot.avatar.tone} size="xs" className="size-4.5" />
-    );
-  else if (by === "you") mark = <User className="size-4 text-fg-muted" />;
-  else mark = <AgentMark agent={by} fallback="agent" className="size-4.5" />;
-  return (
-    <li className="flex gap-2.5">
-      <span aria-hidden="true" className="flex w-4.5 flex-none flex-col items-center">
-        {mark}
-        {!last && <span className="my-1.25 w-px flex-1 bg-line" />}
-      </span>
-      <div className={cn("min-w-0 flex-1", !last && "pb-3.5")}>
-        <div className="flex gap-2.5 leading-4.5">
-          <span
-            className={cn(
-              "min-w-0 flex-1 text-pretty",
-              isNow ? "font-medium text-fg" : "text-fg-muted",
-            )}
-          >
-            {text}
-          </span>
-          {when && <span className="flex-none text-label text-fg-subtle tabular-nums">{when}</span>}
-          {sign && (
-            <span className="flex h-4.5 flex-none items-center">
-              <TaskSign sign={sign} />
-            </span>
-          )}
-        </div>
-        {wrote && (
-          <div className="mt-1">
-            <ReplyMarkdown text={wrote} />
-          </div>
-        )}
-        {/* Words of a person, an agent or a program: plain text, never Markdown. */}
-        {said && (
-          <p className="m-0 mt-1 line-clamp-6 wrap-anywhere whitespace-pre-wrap text-fg-muted">
-            {said}
-          </p>
-        )}
-        {children && <div className="mt-2">{children}</div>}
-      </div>
-    </li>
   );
 }

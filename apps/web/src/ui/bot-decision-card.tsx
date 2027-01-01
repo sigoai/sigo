@@ -10,9 +10,10 @@ import {
   type SettledLine,
 } from "@sigo/bots/contract";
 import { useApprovalReview } from "@sigo/bots/headless";
-import { useId, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 
 import { ApprovalText } from "./approval-text.tsx";
+import { CardReading, CardReadOn } from "./card-reading.tsx";
 import { isCardShortcut } from "./decision-card-marks.tsx";
 import {
   CardActions,
@@ -81,13 +82,14 @@ function OpenDecision({
   ...props
 }: BotDecisionCardProps) {
   const reasonId = useId();
-  const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
+  const scroller = useRef<HTMLDivElement>(null);
+  const { review, cause, textKey, reading } = useApprovalReview(card, botName);
   const question = card.kind === "question" ? card.payload : undefined;
   // Other people's words led to it, so it is started like a guardrail is approved, and never by a digit.
   const proposal = question?.proposal !== undefined;
   const files = card.kind === "question" ? card.attachments : undefined;
   const off = pending || offlineComputer !== undefined;
-  const canApprove = !off && review?.state === "ready";
+  const canApprove = !off && review?.state === "ready" && reading.read;
   const words = card.kind === "error" ? turnErrorWords(card.payload, botName) : undefined;
 
   function choose({ key, label }: QuestionDecisionOption) {
@@ -103,7 +105,7 @@ function OpenDecision({
         kind: "option",
         optionKey: start.key,
         label: start.label,
-        ...(fullTextOpened && { fullTextOpened }),
+        fullTextOpened: true,
       });
   }
 
@@ -149,11 +151,15 @@ function OpenDecision({
             : `${cause.label}: this always comes to you.`}
         </CardText>
       )}
-      {review && <ReviewedText {...{ proposal, review, files, showFullText }} />}
-      {cause?.kind === "rule" && cause.detail && (
-        <div className="mt-2">
-          <CardText>{cause.detail}</CardText>
-        </div>
+      {review && (
+        <CardReading key={textKey} ref={scroller} reading={reading}>
+          <ReviewedText {...{ proposal, review, files }} />
+          {cause?.kind === "rule" && cause.detail && (
+            <div className="mt-2">
+              <CardText>{cause.detail}</CardText>
+            </div>
+          )}
+        </CardReading>
       )}
       {words?.message && <YourMessage>{words.message}</YourMessage>}
       {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
@@ -189,6 +195,9 @@ function OpenDecision({
           {cause?.kind === "outside_text" && props.onOpenBotSettings && (
             <CardQuietButton onClick={props.onOpenBotSettings}>Open Settings</CardQuietButton>
           )}
+          {review?.state === "ready" && (
+            <CardReadOn id={reasonId} text={scroller} reading={reading} />
+          )}
           <CardActions>
             <CardButton
               tone="second"
@@ -205,7 +214,7 @@ function OpenDecision({
               tone="main"
               shortcut="card"
               disabled={!canApprove}
-              aria-describedby={review?.state === "ready" ? undefined : reasonId}
+              aria-describedby={canApprove ? undefined : reasonId}
               // Return alone never approves (decision 0050); with the command key it does.
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;
@@ -267,7 +276,8 @@ function SettledDecision({
   onOpenOutside,
 }: BotDecisionCardProps & { readonly line: SettledLine }) {
   const [expanded, setExpanded] = useState(false);
-  const { review, showFullText } = useApprovalReview(card, botName);
+  const scroller = useRef<HTMLDivElement>(null);
+  const { review, textKey, reading } = useApprovalReview(card, botName);
   const words =
     isTurnErrorCard(card) && card.kind === "error"
       ? turnErrorWords(card.payload, botName)
@@ -303,7 +313,11 @@ function SettledDecision({
           <CardTitle>{title}</CardTitle>
           <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
           {about && about !== title && !proposal && <CardText raw>{about}</CardText>}
-          {review && <ReviewedText {...{ proposal, review, files, showFullText }} />}
+          {review && (
+            <CardReading key={textKey} ref={scroller} reading={reading}>
+              <ReviewedText {...{ proposal, review, files }} />
+            </CardReading>
+          )}
           {words?.message && <YourMessage>{words.message}</YourMessage>}
           {words?.said && <CardCode label={words.said.label}>{words.said.text}</CardCode>}
           {note && (
@@ -322,17 +336,15 @@ function ReviewedText({
   proposal,
   review,
   files,
-  showFullText,
 }: {
   readonly proposal: boolean;
   readonly review: ApprovalReview;
   readonly files: readonly BotAttachment[] | undefined;
-  readonly showFullText: () => void;
 }) {
   return proposal ? (
-    <TaskProposal review={review} files={files} onShowFullText={showFullText} />
+    <TaskProposal review={review} files={files} />
   ) : (
-    <ApprovalText review={review} onShowFullText={showFullText} />
+    <ApprovalText review={review} />
   );
 }
 

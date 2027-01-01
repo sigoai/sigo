@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0072 Task properties align with Linear: priority, labels, due date, relations, sub-tasks, threaded comments
 
+> **Revised 2026-12-31 for [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md)**: `Relations` is written anew. When a blocker lets go, what a duplicate does to the status and what is refused are settled; the mark in a row is gray, relations stay inside one Workspace, and nothing starts by itself until Bots can have Workspace Tasks. Decided by the agent on delegation from the owner.
+
 > **Revised 2026-12-28 by [ADR-0114](../../adr/0114-attempts-are-their-own-context.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md) (both proposed)**: Owner and Bot are one property, Assignee, and `Agent` says who works on the Task ([0065](./0065-task-first-class.md#one-assignee-and-who-works-on-it)); blockers cannot form a cycle; what the work on a blocked Task starts from is settled.
 
 > "Activity and comments" is completed and partly revised by [0215](./0215-task-comments.md) (2026-12-27): threads can be resolved, the Owner may delete any comment, and a mention shows on the Workspaces icon.
@@ -32,13 +34,17 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 
 ### Relations
 
-- Four kinds, as in Linear: `Blocked by` / `Blocking` (one relation seen from both sides), `Related to`, `Duplicate of`. Set from `Mark as` in the More actions menu or with `M` then `B`, `X`, `R`, `M`.
-- The right column shows one block per kind with the related Task's status glyph, number, and title. Each change adds a system line ("Mei marked this as blocked by PAY-38").
-- A relation can point to any Task the person can see. Members who cannot see the other Workspace see "A Task on another Workspace" with no title.
-- Rows and cards show a `status-attention` blocked glyph with the count of open blockers. A blocker stops counting once it reaches a Completed or Canceled status.
-- **No cycles**: two Tasks that wait for each other would never start, so a `Blocked by` that closes a circle is refused, and the message names the Task that already waits.
-- **Blocked Tasks and Bots**: assigning a Task with open blockers to a Bot is allowed. The Bot does not start; execution shows `Waiting on PAY-38` (the execution state `Waiting on blockers`). It starts by itself when the last blocker is accepted or canceled, and the timeline records "Ada started: PAY-38 was accepted". For now only the owner of a Bot can assign a Task to it.
-- **What the work starts from**: the base branch when it already has the accepted results of the blockers, otherwise the result of the blocker, or a merge of them when there are several. A result nobody has accepted is never built on. A merge that conflicts is a `Question`.
+- **Three relations, five names**: `Blocked by` and `Blocking` are one relation read from its two ends, `Related to` reads the same from both, and `Duplicate of` reads `Duplicates` from the other end. Both Tasks are on the same Workspace.
+- **Set** from `Mark as` in the More actions menu, or with `M` and then `B`, `X`, `R` or `M`. The picker is the one of `Sub-task of…`: one press sets the relation and closes it. A Task that cannot be chosen stays in the list, disabled, with the reason: `Waits for this`, `This waits for it`, `Duplicate of this`, `Parent` or `Sub-task`, and a tick when the relation is there already. Someone who looks for it learns why, and does not look in vain.
+- **Shown** as facts under the others, one row for each Task: status circle, number and title. Pressing a row opens the Task. The cross that comes with the pointer or the keyboard focus takes the relation away. Setting and taking away do not ask, and the notice offers `Undo`.
+- **`Waiting on PAY-39`** stands under the status while a blocker holds the Task: `Waiting on PAY-39 and PAY-44`, and from three on `Waiting on 3 Tasks`. A Task that waits for nothing says nothing, and so does one that is finished.
+- **In rows, cards and sub-tasks** an hourglass with the number of Tasks it waits on, in the gray of the other facts, with the sentence above as its name. It is not `status-attention`: red is for what needs you, and nobody has to act on a Task that waits (rule W3, [words and marks](../rules/words-and-marks.md)).
+- **When a blocker lets go**: once it is Completed or Canceled. Under the same top-level Task it is enough that it is delivered, because its parts are built on one branch and reviewed as a whole. A blocker that was deleted holds nothing. A blocker of a parent does not hold its sub-tasks. Delivered means that its newest Delivery revision waits for a decision or is accepted, whatever its status is; after `Request changes` it holds again what has not started. A Task without a revision counts as delivered while a person put it in the status for review requests, unless that status is also the one for started work or for changes.
+- **Starting**: `sigo task start` is refused while a blocker holds, and the message names the Tasks. There is no way to start anyway: take the relation away, and the Activity shows who did. This is asked at every start, also after an earlier one. Work that has started goes on. A person can still move the Task to any status by hand.
+- **No circles**: a `Blocked by` that closes a circle is refused, and so is a `Duplicate of`, and the message names the Task that already waits. A Task has no relation with its own parent, sub-task or anything further up or down, because the tree says that already. Moving a Task under one that it has a relation with is refused for the same reason, and names the relation.
+- **`Duplicate of`** names one Task; setting another replaces it. The Task moves to the status for duplicates, whichever the Workspace chose ([0154](./0154-workspace-statuses.md)). Taking the relation away, by hand or with `Undo`, moves it back to the status it had, unless someone gave it another status in between: that one stays.
+- **Activity**: both Tasks get a line: "Mei marked it as blocked by PAY-39", and on PAY-39 "Mei marked it as blocking PAY-44". Several Tasks set at once are one line.
+- **Later, with Bots on Workspace Tasks**: a Bot can be given a Task that waits. It starts by itself when the last blocker lets go, and the timeline records "Ada started: PAY-39 was accepted". What the work starts from is in [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md#blocked-by).
 
 ### Sub-tasks
 
@@ -62,7 +68,7 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 
 ### More actions menu
 
-`Copy link`, `Copy ID`, `Copy branch name` (`pay-41-fix-safari-pay-click`, the name Bots use for their branches), separator, `Mark as` (`Parent of…`, `Sub-task of…`, `Blocked by…`, `Blocking…`, `Related to…`, `Duplicate of…`), `Create related` (`Sub-task…`, `Blocked Task…`, `Blocking Task…`), `Make a copy…`, `Move to another Workspace…`, separator, `Show goal history`, `Cancel Task`, `Delete Task`. Each item shows its shortcut. A deleted Task goes to the Workspace's trash and Owners can restore it for 30 days.
+`Copy link`, `Copy ID`, `Copy branch name` (`pay-41-fix-safari-pay-click`, the name Bots use for their branches), separator, `Mark as` (`Parent of…`, `Sub-task of…`, then after a line `Blocked by…`, `Blocking…`, `Related to…`, `Duplicate of…`), `Create related` (`Sub-task…`, `Blocked Task…`, `Blocking Task…`), `Make a copy…`, `Move to another Workspace…`, separator, `Show goal history`, `Cancel Task`, `Delete Task`. Each item shows its shortcut. A deleted Task goes to the Workspace's trash and Owners can restore it for 30 days.
 
 ## Rationale
 
@@ -78,4 +84,4 @@ The Task detail ([0066](./0066-task-detail.md)) had status, owner, Bot, executio
 
 ## Corresponding check rules
 
-Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `parent`, `menu`), `DeskTaskList`, `DeskNewTask`. `Workspace settings` > `Labels`: `DeskWorkspaceLabels` ([0074](./0074-workspace-settings-dialog.md)).
+Pending check: none yet; relies on design review. Boards: `DeskTaskDetail` (states `blocked`, `mark-as`, `relation-picker`, `relation-remove`, `duplicate`, `menu`), `DeskTaskList`. `DeskNewTask` has no relations: they are set on the page of the Task. `Workspace settings` > `Labels`: `DeskWorkspaceLabels` ([0074](./0074-workspace-settings-dialog.md)).

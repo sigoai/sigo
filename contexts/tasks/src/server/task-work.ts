@@ -3,11 +3,15 @@ import { WorkspaceStoreError, type WorkspaceMutationContext } from "@sigo/worksp
 import {
   assigneeAccountId,
   endTaskWorkInputSchema,
+  formatTaskIdentifier,
   memberAssignee,
   startTaskWorkInputSchema,
   taskWorkSchema,
+  type TaskWork,
   type TaskWorkResult,
 } from "../contract.ts";
+import { readCurrentTaskDelivery } from "./task-delivery-records.ts";
+import { readOpenBlockers } from "./task-relation-records.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
@@ -22,18 +26,17 @@ import {
   readStoredTask,
   readTaskStatusRoleStatusId,
   parseWork,
+  type StoredTaskRow,
 } from "./task-store-schema.ts";
 
 export type ResolveEnvironment = (
   id: string,
 ) => Promise<{ accountId: string; name: string | null } | undefined>;
 
-export function prepareWork(
-  schema: typeof startTaskWorkInputSchema | typeof endTaskWorkInputSchema,
-  resolveEnvironment?: ResolveEnvironment,
-) {
+/** Only a start needs the link. Work ends also when its computer was unlinked or is gone. */
+export function prepareStartWork(resolveEnvironment?: ResolveEnvironment) {
   return async (accountId: string, payload: unknown): Promise<unknown> => {
-    const input = schema.safeParse(payload);
+    const input = startTaskWorkInputSchema.safeParse(payload);
     if (!input.success)
       throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task work input.");
     const link = await resolveEnvironment?.(input.data.environmentId);
@@ -46,9 +49,7 @@ export function prepareWork(
         },
       );
     }
-    return "workId" in input.data
-      ? input.data
-      : { ...input.data, environmentName: link.name || input.data.environmentId };
+    return { ...input.data, environmentName: link.name || input.data.environmentId };
   };
 }
 
@@ -111,18 +112,25 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
       assigneeName: name,
     });
   }
+  assertNotBlocked(ctx, taskId);
 
   const first = !ctx.tx.get(
     "SELECT 1 FROM task_events WHERE task_id = ? AND kind = 'work_started'",
     taskId,
   );
+  // New work on what a person asked for. A review that is still open stays open: the next report
+  // takes its place.
+  const answersReview =
+    readCurrentTaskDelivery(ctx.tx, taskId)?.decision?.kind === "changes_requested";
   const work = { ...fields, id: ctx.mutationId };
   const updated = applyTaskUpdate(
     ctx,
     {
       id: taskId,
       ...(assignee === null && { assignee: memberAssignee(ctx.actorAccountId) }),
-      ...(first && { statusId: readTaskStatusRoleStatusId(ctx.tx, "work_started") ?? undefined }),
+      ...((first || answersReview) && {
+        statusId: readTaskStatusRoleStatusId(ctx.tx, "work_started") ?? undefined,
+      }),
     },
     { work },
   );
@@ -140,11 +148,28 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
   return { task: updated };
 }
 
-export function handleEndWork(ctx: WorkspaceMutationContext, payload: unknown): TaskWorkResult {
-  const { taskId, workId, environmentId, outcome } = endTaskWorkInputSchema.parse(payload);
-  const task = readStoredTask(ctx.tx, taskId);
-  if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
-  if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);
+/** An old replica can miss a relation or a status, so the Service decides at the start itself. */
+function assertNotBlocked(ctx: WorkspaceMutationContext, taskId: string): void {
+  const blockers = readOpenBlockers(ctx.tx, taskId).map(({ id, number, title }) => ({
+    taskId: id,
+    identifier: formatTaskIdentifier(ctx.workspaceKey, number),
+    title,
+  }));
+  if (blockers.length === 0) return;
+  const names = blockers.map(({ identifier }) => identifier);
+  throw new WorkspaceStoreError(
+    "CONFLICT",
+    `This Task is waiting on ${new Intl.ListFormat("en").format(names)}.`,
+    { reason: "task_blocked", blockers },
+  );
+}
+
+/** The work that this write ends, if it is still the work on the Task and its person sends it. */
+export function requireActiveWork(
+  ctx: WorkspaceMutationContext,
+  task: StoredTaskRow,
+  { workId, environmentId }: { readonly workId: string; readonly environmentId: string },
+): TaskWork {
   const work = parseWork(task.work_json);
   if (!work || work.id !== workId) {
     throw new WorkspaceStoreError("CONFLICT", "This work has already ended.", {
@@ -164,6 +189,21 @@ export function handleEndWork(ctx: WorkspaceMutationContext, payload: unknown): 
       },
     );
   }
+  return work;
+}
+
+/**
+ * Ends work without a result. `completed` moves the Task to the status for review and adds no revision:
+ * only clients from before v8 send it, and a report is `tasks.deliver` since.
+ */
+export function handleEndWork(ctx: WorkspaceMutationContext, payload: unknown): TaskWorkResult {
+  const input = endTaskWorkInputSchema.safeParse(payload);
+  if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Task work input.");
+  const { taskId, workId, environmentId, outcome } = input.data;
+  const task = readStoredTask(ctx.tx, taskId);
+  if (!task) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
+  if (task.deleted_at !== null) throw buildDeletedTaskConflictError(task, ctx.workspaceKey);
+  const work = requireActiveWork(ctx, task, { workId, environmentId });
   const updated = applyTaskUpdate(
     ctx,
     {

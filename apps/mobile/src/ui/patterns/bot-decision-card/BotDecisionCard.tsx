@@ -31,6 +31,7 @@ import {
   SettledLineButton,
 } from "../review-card/cardParts.tsx";
 import { ApprovalText } from "./ApprovalText.tsx";
+import { CardReading } from "./CardReading.tsx";
 import { DecisionOrigin } from "./DecisionOrigin.tsx";
 import { TaskProposal } from "./TaskProposal.tsx";
 
@@ -84,7 +85,8 @@ function OpenDecision({
   onOpenOutside,
   testID = `bot-decision-card-${card.id}`,
 }: BotDecisionCardProps) {
-  const { review, cause, showFullText, fullTextOpened } = useApprovalReview(card, botName);
+  const { review, cause, textKey, reading } = useApprovalReview(card, botName);
+  const canApprove = review?.state === "ready" && reading.read;
   // A tap that was meant for what was here before is lost (rule A6).
   const settled = useAfter(NEW_CARD_MS, card.id);
   const off = pending || offlineComputer !== undefined;
@@ -133,7 +135,11 @@ function OpenDecision({
             : `${cause.label}: this always comes to you.`}
         </CardText>
       )}
-      {review && <ReviewedText {...{ proposal, review, files, scrolls, showFullText }} />}
+      {review && (
+        <CardReading key={textKey} reading={reading}>
+          <ReviewedText {...{ proposal, review, files }} />
+        </CardReading>
+      )}
       {cause?.kind === "rule" && cause.detail && (
         <View className="mt-1">
           <CardText>{cause.detail}</CardText>
@@ -174,9 +180,9 @@ function OpenDecision({
         <CardActions row>
           <CardButton
             tone="primary"
-            disabled={off || review?.state !== "ready"}
+            disabled={off || !canApprove}
             testID={`${testID}-start`}
-            onPress={() => choose(start, fullTextOpened)}
+            onPress={() => choose(start, true)}
           >
             {start.label}
           </CardButton>
@@ -195,7 +201,7 @@ function OpenDecision({
           <CardActions row>
             <CardButton
               tone="primary"
-              disabled={off || review?.state !== "ready"}
+              disabled={off || !canApprove}
               testID={`${testID}-approve`}
               onPress={() => answer({ decision: "approve", fullTextOpened: true })}
             >
@@ -256,7 +262,7 @@ function SettledDecision({
   testID = `bot-decision-card-${card.id}`,
 }: BotDecisionCardProps & { readonly line: SettledLine }) {
   const [expanded, setExpanded] = useState(false);
-  const { review, showFullText } = useApprovalReview(card, botName);
+  const { review, textKey, reading } = useApprovalReview(card, botName);
   const words =
     card.kind === "error" && isTurnErrorCard(card)
       ? turnErrorWords(card.payload, botName)
@@ -287,7 +293,9 @@ function SettledDecision({
           <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
           {about && about !== title && !proposal && <CardText>{about}</CardText>}
           {review && (
-            <ReviewedText {...{ proposal, review, files, showFullText }} scrolls={false} />
+            <CardReading key={textKey} reading={reading}>
+              <ReviewedText {...{ proposal, review, files }} />
+            </CardReading>
           )}
           {words?.message && <CardMessage>{words.message}</CardMessage>}
           {words?.said && <ChatQuote {...words.said} />}
@@ -307,18 +315,14 @@ function ReviewedText({
   proposal,
   review,
   files,
-  scrolls,
-  showFullText,
 }: {
   readonly proposal: boolean;
   readonly review: ApprovalReview;
   readonly files: readonly BotAttachment[] | undefined;
-  readonly scrolls: boolean;
-  readonly showFullText: () => void;
 }) {
   return proposal ? (
-    <TaskProposal review={review} files={files} scrolls={scrolls} onShowFullText={showFullText} />
+    <TaskProposal review={review} files={files} />
   ) : (
-    <ApprovalText review={review} scrolls={scrolls} onShowFullText={showFullText} />
+    <ApprovalText review={review} />
   );
 }

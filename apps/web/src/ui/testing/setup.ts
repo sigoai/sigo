@@ -49,6 +49,7 @@ function installBrowserStubs() {
   globalThis.ResizeObserver ??= TestResizeObserver;
 
   Element.prototype.scrollIntoView ??= () => undefined;
+  Element.prototype.scrollTo ??= () => undefined;
   Element.prototype.hasPointerCapture ??= () => false;
   Element.prototype.setPointerCapture ??= () => undefined;
   Element.prototype.releasePointerCapture ??= () => undefined;

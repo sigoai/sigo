@@ -172,9 +172,9 @@ impl AttemptFiles {
             .attempt(attempt)
             .filter(|known| known.is_unfinished())
             .ok_or(NotHanded::Ended)?;
-        Ok(match &known.terminal {
-            AttemptTerminal::Bot(terminal) => terminal.label().clone(),
-            AttemptTerminal::Lent(_) => attempt.clone(),
+        Ok(match known.terminal() {
+            Some(AttemptTerminal::Bot(terminal)) => terminal.label().clone(),
+            Some(AttemptTerminal::Lent(_)) | None => attempt.clone(),
         })
     }
 

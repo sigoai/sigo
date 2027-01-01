@@ -55,12 +55,29 @@ fn current_euid() -> u32 {
     sigo_platform::host::effective_user_id()
 }
 
+/// The processes of this user that `caller` descends from, itself first.
+struct Lineage {
+    processes: Vec<ProcessIdentity>,
+    /// The parent above them that belongs to another user, as `login` does under Terminal.app. `None`
+    /// when they go up to init.
+    ends_at: Option<u32>,
+}
+
 /// Walks the process ancestry from `caller` up to init (`ppid <= 1`), guarding against UID
 /// transitions, PID reuse (`parent.started > current.started`), cycles, and depth >= 48.
 pub fn walk_ancestry(
     caller: &PeerCredentials,
     read: &impl Fn(u32) -> Option<ProcessIdentity>,
 ) -> Option<Vec<ProcessIdentity>> {
+    lineage(caller, read)
+        .filter(|lineage| lineage.ends_at.is_none())
+        .map(|lineage| lineage.processes)
+}
+
+fn lineage(
+    caller: &PeerCredentials,
+    read: &impl Fn(u32) -> Option<ProcessIdentity>,
+) -> Option<Lineage> {
     if caller.origin != PeerOrigin::UnixSocket || caller.pid == 0 || caller.start_time_us == 0 {
         return None;
     }
@@ -72,14 +89,20 @@ pub fn walk_ancestry(
     let mut current = first;
     while result.len() < MAX_ANCESTRY_DEPTH {
         if current.parent <= 1 {
-            return Some(result);
+            return Some(Lineage {
+                processes: result,
+                ends_at: None,
+            });
         }
-        let parent = read(current.parent)?;
+        // A UID transition is not an attributable continuation of this local user's lineage. The
+        // system may not show the process of another user at all.
+        let Some(parent) = read(current.parent).filter(|parent| parent.uid == current.uid) else {
+            return Some(Lineage {
+                processes: result,
+                ends_at: Some(current.parent),
+            });
+        };
         if parent.started > current.started {
-            return None;
-        }
-        // A UID transition is not an attributable continuation of this local user's lineage.
-        if parent.uid != current.uid {
             return None;
         }
         if result.iter().any(|entry| entry.pid == parent.pid) {
@@ -359,6 +382,52 @@ pub async fn classify_native_caller(
     }
 }
 
+/// Whether a native Unix socket caller certainly runs in no terminal of a local `herdr-core`.
+///
+/// [`classify_native_caller`] says `Unknown` for every program under Terminal.app, whose `login`
+/// belongs to root. That such a caller is in no terminal can still be told.
+pub async fn runs_outside_of_terminals(
+    caller: &PeerCredentials,
+    core: &dyn TerminalCorePort,
+    environment_id: &EnvironmentId,
+) -> bool {
+    #[cfg(not(unix))]
+    {
+        let _ = (caller, core, environment_id);
+        false
+    }
+
+    #[cfg(unix)]
+    {
+        if !caller.is_local_owner || caller.uid != current_euid() {
+            return false;
+        }
+        let Some(lineage) = lineage(caller, &inspect_process) else {
+            return false;
+        };
+        let panes = tokio::time::timeout(
+            CORE_CALLER_QUERY_TIMEOUT,
+            read_caller_panes(core, environment_id),
+        );
+        let Ok(Ok(panes)) = panes.await else {
+            let runs = tokio::time::timeout(CORE_CALLER_QUERY_TIMEOUT, core.is_core_running());
+            return !runs.await.unwrap_or(true);
+        };
+        lineage
+            .processes
+            .iter()
+            .all(|entry| same_process(entry, inspect_process(entry.pid).as_ref()))
+            && is_in_no_pane(&lineage, &panes)
+    }
+}
+
+fn is_in_no_pane(lineage: &Lineage, panes: &[CallerPane]) -> bool {
+    !panes.iter().any(|pane| {
+        lineage.ends_at == Some(pane.root_pid)
+            || lineage.processes.iter().any(|it| it.pid == pane.root_pid)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -434,6 +503,13 @@ mod tests {
         let mut uid_jump = table.clone();
         uid_jump.get_mut(&10).unwrap().uid = 0;
         assert!(walk_ancestry(&caller_for(&cli), &|pid| uid_jump.get(&pid).cloned()).is_none());
+
+        // What is below the other user is known, and that a pane there would hold the caller.
+        let below = lineage(&caller_for(&cli), &|pid| uid_jump.get(&pid).cloned()).unwrap();
+        assert_eq!(below.ends_at, Some(10));
+        assert!(is_in_no_pane(&below, &[sample_pane(99, None, true, None)]));
+        assert!(!is_in_no_pane(&below, &[sample_pane(10, None, true, None)]));
+        assert!(!is_in_no_pane(&below, &[sample_pane(20, None, true, None)]));
 
         // Parent newer than child (PID reuse) fails closed.
         let mut newer_parent = table.clone();

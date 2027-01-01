@@ -3,13 +3,12 @@ import {
   type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
   type SidebarSpacesSliceVm,
-  SigoProjection,
   SigoShortcuts,
-  SigoWebSurface,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
+import { glassClass, glassStyle } from "../ui/index.ts";
 import { dispatchPaletteKeyDown, executePaletteRowActivation } from "./palette-actions.ts";
 import { type PaletteCommandSources, paletteCommandContext } from "./palette-command-context.ts";
 import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
@@ -27,13 +26,14 @@ import {
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
+import { usePrefill } from "./palette-prefill.ts";
 import { paletteRange, SEARCH_ALL_KIND } from "./palette-range.ts";
 import {
   actionsForPaletteRow,
   executePaletteItemAction,
   filterPaletteActions,
 } from "./palette-row-actions.ts";
-import { paletteQueryResultSchema } from "./palette-types.ts";
+import { createSpaceIcons, queryIndex, searchWebSurface } from "./palette-sources.ts";
 import type {
   PaletteActionRowVm,
   PaletteQueryResultVm,
@@ -41,7 +41,8 @@ import type {
 } from "./palette-types.ts";
 import { currentRowIds } from "./palette-visits.ts";
 import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
-import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
+import { PaletteFoot } from "./PaletteFoot.tsx";
+import { PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 import { usePaletteChords } from "./use-palette-chords.ts";
 
 export interface CommandPaletteOverlayProps extends PaletteCommandSources {
@@ -60,14 +61,9 @@ export interface CommandPaletteOverlayProps extends PaletteCommandSources {
   readonly fixtureQuickSwitchPhase?: QuickSwitchPhase;
 }
 
-const WEB_SEARCH_LIMIT = 8;
-/** Recent can hold any page, so before anything is typed the Web surface lists all it may. */
-const WEB_RECENT_LIMIT = 50;
-
 /**
- * 680px native Command palette (`⌘K`) implementing all 12 `DeskPalette.dc.html` views,
- * Rust-indexed cross-type search, async Web surface results, and bottom-right 300px
- * Actions overlay (`DP-104`..`DP-106`, `DP-116`, `DU-010`, `SIGO-1109`).
+ * Command palette (`⌘K`), a glass panel of one size over the window: every `DeskPalette.dc.html`
+ * view, Rust-indexed cross-type search, async Web surface results and the Actions of a row (`DP-104`..`DP-106`, `DP-116`, `DU-010`, `SIGO-1109`).
  */
 export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const query = signal(props.fixtureQuery ?? "");
@@ -112,9 +108,6 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const range = computed(() =>
     activeStack().length > 0 ? null : paletteRange(props.sidebarSpaces?.(), everywhere()),
   );
-  effect(() => {
-    if (!isOpen()) everywhere.set(false);
-  });
 
   const currentIds = computed(() => currentRowIds(props, signedIn()));
 
@@ -138,28 +131,14 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       rangeEnvironmentId: range()?.environmentId ?? null,
       signedIn: signedIn(),
     });
-    try {
-      const result = SigoProjection.queryPalette(request);
-      const parsed = paletteQueryResultSchema.safeParse(result);
-      if (parsed.success) rustProjection.set(parsed.data);
-    } catch {
-      // Fallback projection handles standalone fixtures without a live projection runtime.
-    }
+    const result = queryIndex(request);
+    if (result) rustProjection.set(result);
   });
 
-  const webReady = computed(() => props.webSurface?.().host.kind === "ready");
-  // Request async Web surface results (Tasks, Projects, Documents, Explainers) via SIGO-1106 bridge.
-  effect(() => {
-    if (props.fixtureProjection || !isOpen()) return;
-    const q = query().trim();
-    if (activeStack().length > 0) return;
-    // Opening the palette alone never starts WebKit.
-    if (!q && !webReady()) return;
-    try {
-      void SigoWebSurface.requestPaletteSearch(q, q ? WEB_SEARCH_LIMIT : WEB_RECENT_LIMIT);
-    } catch {
-      // Non-fatal when Web SPA is not ready; native results remain unblocked.
-    }
+  searchWebSurface({
+    enabled: () => !props.fixtureProjection && isOpen() && activeStack().length === 0,
+    query,
+    webSurface: props.webSurface,
   });
 
   const projection = computed<PaletteQueryResultVm>(() => {
@@ -200,6 +179,8 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       );
     return filterPaletteActions(base, actionsQuery());
   });
+
+  usePrefill(isOpen, everywhere, query);
 
   function resetLocalState() {
     query.set("");
@@ -315,14 +296,26 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     closeAndRestoreFocus();
   }
 
+  function toggleActions() {
+    if (!actionsOpen() && availableActions().length === 0) return;
+    actionsOpen.set(!actionsOpen());
+    actionsQuery.set("");
+    actionsSelectedIndex.set(0);
+    mirrorState();
+  }
+
+  /** What Return does, for a press on its button. */
+  function choose() {
+    const row = activeRow();
+    const action = availableActions()[actionsSelectedIndex()];
+    if (!actionsOpen()) activateRow(row);
+    else if (row && action) runAction(action, row);
+  }
+
+  const spaceIcon = createSpaceIcons(isOpen, () => props.sidebarSpaces?.());
+
   usePaletteChords(isOpen, {
-    onActions: () => {
-      if (!actionsOpen() && availableActions().length === 0) return;
-      actionsOpen.set(!actionsOpen());
-      actionsQuery.set("");
-      actionsSelectedIndex.set(0);
-      mirrorState();
-    },
+    onActions: toggleActions,
     onAlternate: () => {
       if (!actionsOpen()) activateRow(activeRow(), true);
     },
@@ -369,20 +362,28 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   return (
     <>
       {isOpen() ? (
-        <View
-          testID="command-palette-backdrop"
-          class="absolute inset-0 z-50 bg-fill-scrim"
-          onPress={closeAndRestoreFocus}
-        >
+        <View class="absolute inset-0 z-50">
+          {/* Beside the panel, not around it, so that a press in the panel does not close it. */}
+          <View
+            testID="command-palette-backdrop"
+            class="absolute inset-0"
+            onPress={closeAndRestoreFocus}
+          />
           <View
             testID="command-palette-dialog"
             role="dialog"
             accessibilityLabel="Search"
-            class="absolute left-0 right-0 top-[120px] items-center"
+            class="absolute inset-x-0 top-[12%] bottom-[8%] items-center"
+            style={{ pointerEvents: "box-none" }}
             onKeyDown={handleKeyDown}
             onKeyUp={handleKeyUp}
           >
-            <View class="relative w-[680px] max-w-[92%] rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line-hair overflow-hidden">
+            <View
+              testID="command-palette-panel"
+              // One size, whatever is found: nothing jumps while a person types.
+              class={`relative w-[750px] max-w-[92%] h-[474px] max-h-full rounded-(--radius-bubble) corner-squircle overflow-hidden ${glassClass("bg-surface-popover border border-line-overlay shadow-xl")}`}
+              style={glassStyle("panel")}
+            >
               <PaletteHeader
                 chips={() => projection().chips}
                 query={query}
@@ -410,7 +411,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
                 listLabel={() => projection().listLabel}
                 activeId={activeId}
                 quickSwitchPhase={activeQuickSwitch}
-                actionsOpen={actionsOpen}
+                spaceIcon={spaceIcon}
                 onSelectRow={(row) => activateRow(row)}
               />
 
@@ -431,9 +432,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
                 />
               ) : null}
 
-              <PaletteFooter
-                hintsLeft={() => projection().hintsLeft}
-                hintsRight={() => projection().hintsRight}
+              <PaletteFoot
+                hints={() => projection().hints}
+                onAction={(action) => (action === "choose" ? choose() : toggleActions())}
               />
             </View>
           </View>

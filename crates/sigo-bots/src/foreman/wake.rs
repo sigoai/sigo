@@ -251,7 +251,7 @@ impl SupervisorWaker {
             let wanted = loan
                 .as_ref()
                 .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
-            let lent = state.attempt(&id).map(|it| it.terminal.clone());
+            let lent = state.attempt(&id).and_then(|it| it.terminal().cloned());
             let since = records.iter().find(|it| it.id == id);
             let only = loan.and_then(|loan| loan.conversation);
             let mut files = String::new();
@@ -483,7 +483,7 @@ fn runs(work: &TaskWork, attempt: &AttemptId) -> bool {
 
 fn is_lent(work: &TaskWork, attempt: &AttemptId) -> bool {
     work.attempt(attempt)
-        .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)))
+        .is_some_and(|it| matches!(it.terminal(), Some(AttemptTerminal::Lent(_))))
 }
 
 fn ending(work: &TaskWork, attempt: &AttemptId) -> &'static str {
@@ -545,14 +545,25 @@ async fn was_withdrawn(attempts: Attempts, task: TaskId, request: RequestId) -> 
         let (task, id) = (task.clone(), request.clone());
         let read = attempts.snapshot(move |attempts, conn| {
             let (work, _) = attempts.read_in(conn, &task)?;
-            Ok(work.request(&id).map(|it| (it.status, it.asked_of)))
+            let Some(request) = work.request(&id) else {
+                return Ok(Some(true));
+            };
+            match (request.status, request.asked_of) {
+                (RequestStatus::Open, AskedOf::Supervisor) => Ok(None),
+                // A Bot that chose to wait closes the Request itself. Let its tool call finish.
+                (RequestStatus::Gone, AskedOf::Supervisor) => {
+                    let record = Records { conn, task: &task }.find(&id)?;
+                    Ok(Some(record.is_none_or(|it| it.reason.is_none())))
+                }
+                (status, _) => Ok(Some(matches!(
+                    status,
+                    RequestStatus::Gone | RequestStatus::Expired
+                ))),
+            }
         });
         match read.await {
-            Ok(Some((RequestStatus::Open, AskedOf::Supervisor))) => {}
-            Ok(Some((status, _))) => {
-                return matches!(status, RequestStatus::Gone | RequestStatus::Expired);
-            }
-            Ok(None) => return true,
+            Ok(Some(withdrawn)) => return withdrawn,
+            Ok(None) => {}
             Err(error) => {
                 tracing::warn!(%error, "A judgement cannot be followed");
                 return false;

@@ -1032,6 +1032,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
              DROP TABLE IF EXISTS replica_snapshot_staging;
              DROP INDEX replica_comment_threads_by_subject;
              DROP INDEX replica_comments_by_thread;
+             DROP INDEX replica_deliveries_by_task;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
         .unwrap();

@@ -102,18 +102,17 @@ async fn terms(
             .iter()
             .zip(&records)
             .find(|(state, _)| state.id == attempt)
-            .filter(|(state, _)| state.is_unfinished() && work.holds(&state.terminal))
+            .filter(|(state, _)| state.is_unfinished())
+            .ok_or(AttemptsError::NotFound)?;
+        let terminal = state
+            .terminal()
+            .filter(|terminal| work.holds(terminal))
             .ok_or(AttemptsError::NotFound)?;
         let loan = Attempts::loan_for(conn, &task_id)?.ok_or(AttemptsError::NotFound)?;
         let task = attempts.requirements_in(conn, &task_id)?;
         Ok((
             Terms {
-                terminal: BotsTerminal::new(
-                    &bot,
-                    &bot_name,
-                    &state.terminal,
-                    loan.conversation.clone(),
-                ),
+                terminal: BotsTerminal::new(&bot, &bot_name, terminal, loan.conversation.clone()),
                 since_ms: record.created_at_ms,
                 giving: loan.giving(task.version),
                 earlier_feedback: Attempts::feedback_before_loan(conn, &work, &attempt)?,

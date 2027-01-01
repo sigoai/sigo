@@ -3,8 +3,9 @@ use super::{
     WebSurfaceController, WebSurfacePresentation, deliver_b64,
 };
 use sigo_account_client::{BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences};
-use sigo_types::{BoxFuture, id::TerminalId};
-use sigo_web_surface_client::{BridgeError, BridgePort, Preview};
+use sigo_shell_client::inbox_actions::{PEEK_PANE_ID, terminal_intents};
+use sigo_types::{BoxFuture, id::PaneId};
+use sigo_web_surface_client::{BridgeError, BridgePort, Preview, RequestedTerminal};
 
 impl WebSurfaceController {
     pub fn handle_incoming_bridge_frame_b64(
@@ -71,28 +72,21 @@ impl BridgePort for WebSurfaceController {
         });
     }
 
-    fn open_terminal(&self, terminal_id: TerminalId, peek: bool) -> BoxFuture<'_, ()> {
+    fn open_terminal(&self, terminal: RequestedTerminal) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let intent = if peek {
-                LayoutShellIntent::OpenPeek {
-                    terminal_id,
-                    title: None,
-                    parent_terminal_id: None,
-                    parent_title: None,
-                    status: None,
-                    initial_cols: None,
-                    initial_rows: None,
-                    helpers: None,
+            let id = &terminal.terminal_id;
+            for intent in terminal_intents(&self.projection, terminal.place, id, terminal.peek) {
+                let peek = matches!(intent, LayoutShellIntent::OpenPeek { .. });
+                match crate::dispatch_desktop_layout_intent(&self.layout, self, intent).await {
+                    Ok(layout) if !peek && !layout.focuses(id) => continue,
+                    Err(error) => tracing::warn!(%error, "could not open a terminal for a page"),
+                    Ok(_) if self.snapshot().presentation == WebSurfacePresentation::Workbench => {
+                        let pane = peek.then(|| PaneId::from_static(PEEK_PANE_ID));
+                        let _ = self.focus_pane(pane).await;
+                    }
+                    Ok(_) => {}
                 }
-            } else {
-                LayoutShellIntent::FocusTerminal {
-                    target: None,
-                    terminal_id,
-                }
-            };
-            let _ = crate::dispatch_desktop_layout_intent(&self.layout, self, intent).await;
-            if self.snapshot().presentation == WebSurfacePresentation::Workbench {
-                let _ = self.focus_pane(None).await;
+                return;
             }
         })
     }

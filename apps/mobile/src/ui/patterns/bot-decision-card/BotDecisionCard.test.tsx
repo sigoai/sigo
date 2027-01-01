@@ -2,7 +2,15 @@ import type { BotDecisionCardView, ErrorDecisionPayload } from "@sigo/bots/contr
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { byTestID, press, render, shows, textOf } from "../../../test/chat-harness.ts";
+import {
+  byTestID,
+  drawText,
+  press,
+  render,
+  scrollText,
+  shows,
+  textOf,
+} from "../../../test/chat-harness.ts";
 import { NEW_CARD_MS } from "../request-card/useChatAnswer.ts";
 import { BotDecisionCard, type BotDecisionCardProps } from "./BotDecisionCard.tsx";
 
@@ -104,7 +112,7 @@ describe("a proposed Task", () => {
     expect(named.text()).toContain(`\u2068${name}\u2069 1.2 MB`);
     expect(named.text()).toContain("\u2068old.csv\u2069 Removed by you");
   });
-  it("says who asked, leads to them, and starts only after all of it was shown", async () => {
+  it("says who asked, leads to them, and starts only after its end was on the screen", async () => {
     const onOpenOutside = vi.fn();
     const proposal = guardrail({
       kind: "question",
@@ -132,7 +140,9 @@ describe("a proposed Task", () => {
     expect(onOpenOutside).toHaveBeenCalledExactlyOnceWith("group_1");
     const start = () => byTestID(root, "bot-decision-card-g1-start").props;
     expect(start()["disabled"]).toBe(true);
-    await press(root, "Show full text");
+    drawText(root, { shown: 260, whole: 600 });
+    expect(start()["disabled"]).toBe(true);
+    scrollText(root, 340);
     expect(start()["disabled"]).toBe(false);
     await press(root, "Start");
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({
@@ -156,10 +166,12 @@ describe("a guardrail", () => {
         onAnswer={onAnswer}
       />,
     );
+    drawText(early);
     await press(early, "Approve");
     expect(onAnswer).not.toHaveBeenCalled();
 
     const { root, onAnswer: answered } = await show(guardrail());
+    drawText(root);
     await press(root, "Approve");
     expect(answered).toHaveBeenLastCalledWith({ decision: "approve", fullTextOpened: true });
     await press(root, "Decline");
@@ -185,7 +197,7 @@ describe("a guardrail", () => {
     expect(onOpenBotSettings).toHaveBeenCalledOnce();
   });
 
-  it("can be approved only after a long text was shown whole", async () => {
+  it("can be approved only after the end of a long text was on the screen", async () => {
     const { root, onAnswer } = await show(
       guardrail({
         payload: {
@@ -198,8 +210,11 @@ describe("a guardrail", () => {
         },
       }),
     );
+    drawText(root, { shown: 260, whole: 470 });
     expect(byTestID(root, APPROVE).props["disabled"]).toBe(true);
-    await press(root, "Show full text");
+    expect(textOf(byTestID(root, "card-read-on"))).toContain("10 more lines");
+    scrollText(root, 210);
+    expect(shows(root, "card-read-on")).toBe(false);
     await press(root, "Approve");
     expect(onAnswer).toHaveBeenCalledWith({ decision: "approve", fullTextOpened: true });
   });

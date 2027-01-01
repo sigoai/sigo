@@ -33,6 +33,8 @@ Somebody who is mentioned in a Workspace Task learns of it at a computer, or not
 
 ### Review is not part of this work
 
+> Built 2026-12-31 for a person's own agent ([ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md)): the third reason is `review`. The alert says who delivered which Task, and `Accept` and `Request changes` are on the page of the Task in Web and Desktop. The phone shows the row and opens the Task; deciding there is not built yet.
+
 A review decides on a Delivery revision. Those need Bots as Assignees, the Execution state and Published evidence, which is the second stage of ADR-0115. That stage is larger than everything here, and its first reviewer is the owner of the Bot, whom the computer can already ask about a Local Task.
 
 - No smaller review is made up in the meantime. An `Accept` without a revision would be data to migrate later (P4).

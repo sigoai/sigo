@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package sigo.bots.v1;
 
+import "sigo/chat/v1/chat.proto";
 import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/assignee.proto";
 
@@ -863,6 +864,9 @@ message TaskAttempt {
   // Set while a message of Sigo to the agent waits for something that only a person can change in the
   // terminal: `lent_terminal`, or else `bot_terminal`. Sigo types it by itself once that is done.
   optional MessageWaitReason message_waits = 15;
+  // The app id of the agent, such as `claude-code`, when `TasksService.ReadAttemptWork` can read what it did. Empty until
+  // Sigo saw its conversation, and on a computer that the Bot moved to.
+  string work_agent = 16;
 }
 
 enum MessageWaitReason {
@@ -1030,6 +1034,31 @@ message ReadDeliveryChangeResponse {
     string patch = 1;
     NoPatchReason no_patch = 2;
   }
+}
+
+message ReadAttemptWorkRequest {
+  string task_id = 1;
+  string attempt_id = 2;
+  // Rows before this one; empty for the newest.
+  string before = 3;
+  uint32 rows = 4;
+}
+
+message ReadAttemptWorkResponse {
+  // Written by an agent: show it as plain text.
+  repeated sigo.chat.v1.ChatRow rows = 1;
+  bool older = 2;
+}
+
+message ReadAttemptWorkDetailRequest {
+  string task_id = 1;
+  string attempt_id = 2;
+  // Of a row or a step.
+  string id = 3;
+}
+
+message ReadAttemptWorkDetailResponse {
+  sigo.chat.v1.ChatDetail detail = 1;
 }
 
 message TaskDeliveryRevision {
@@ -1497,6 +1526,54 @@ message ReportAttemptRequest {
   string token = 1;
   AttemptReportOutcome outcome = 2;
   string summary = 3;
+  // What a report on a Workspace Task holds beside the summary (ADR-0132). Only with DONE.
+  AttemptReportDetails details = 4;
 }
 
-message ReportAttemptResponse {}
+// All of it is what the agent says.
+message AttemptReportDetails {
+  // One for each item of the Acceptance checklist.
+  repeated AttemptReportFinding findings = 1;
+  repeated AttemptReportCheck checks = 2;
+  // A link that starts with https.
+  optional string pull_request = 3;
+  // Read by the command, so the Host opens no path that a caller names.
+  repeated AttemptReportFile files = 4;
+}
+
+enum AttemptReportFindingKind {
+  ATTEMPT_REPORT_FINDING_KIND_UNSPECIFIED = 0;
+  ATTEMPT_REPORT_FINDING_KIND_MET = 1;
+  ATTEMPT_REPORT_FINDING_KIND_NOT_MET = 2;
+  ATTEMPT_REPORT_FINDING_KIND_NOT_VERIFIED = 3;
+}
+
+message AttemptReportFinding {
+  string item = 1;
+  AttemptReportFindingKind finding = 2;
+  string note = 3;
+}
+
+enum AttemptReportCheckResult {
+  ATTEMPT_REPORT_CHECK_RESULT_UNSPECIFIED = 0;
+  ATTEMPT_REPORT_CHECK_RESULT_PASSED = 1;
+  ATTEMPT_REPORT_CHECK_RESULT_FAILED = 2;
+  ATTEMPT_REPORT_CHECK_RESULT_SKIPPED = 3;
+}
+
+message AttemptReportCheck {
+  string name = 1;
+  AttemptReportCheckResult result = 2;
+  optional string url = 3;
+}
+
+message AttemptReportFile {
+  string name = 1;
+  string content_type = 2;
+  bytes content = 3;
+}
+
+message ReportAttemptResponse {
+  // The result goes to a Workspace, now or when the computer is online.
+  bool workspace = 1;
+}

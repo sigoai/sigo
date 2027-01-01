@@ -24,7 +24,7 @@ mod service;
 
 pub use agent_context::{
     AgentContext, CallerPane, classify_lineage, classify_native_caller, is_bot_owned_terminal,
-    read_caller_panes, walk_ancestry,
+    read_caller_panes, runs_outside_of_terminals, walk_ancestry,
 };
 pub use approvals::{
     APPROVAL_MAX_EXECUTION_MS, APPROVAL_REQUEST_LIFETIME_MS, APPROVAL_SETTLED_LIFETIME_MS,

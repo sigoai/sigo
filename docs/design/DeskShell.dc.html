@@ -30,7 +30,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="width: 100%; height: 900px; background: var(--surface-ground)">
 <div style="position: relative; width: {{windowWidth}}; {{windowShadow}} height: 900px; display: flex; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; overflow: hidden; -webkit-font-smoothing: antialiased">
   <sc-if value="{{showTrafficLights}}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; z-index: 7; top: 24px; left: 18px; display: flex; gap: 8px" aria-hidden="true">
+    <div style="position: absolute; z-index: 7; top: {{lightsTop}}px; left: 18px; display: flex; gap: 8px" aria-hidden="true">
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
       <span style="width: 12px; height: 12px; border-radius: var(--radius-capsule); background: var(--line-control)"></span>
@@ -171,8 +171,8 @@ body{margin:0}
           <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
             <div role="presentation" style="{{t.wrapStyle}}">
               <sc-if value="{{t.on}}" hint-placeholder-val="{{ true }}">
-                <!-- The light of the front tab falls on its card (decision 0189), only in the 9px between the two -->
-                <span aria-hidden="true" style="position: absolute; top: 26px; left: 7px; right: 7px; height: 9px; pointer-events: none"><dc-import name="TabLight" theme="{{theme}}" count="{{t.lightDots}}" hint-size="140px,9px"></dc-import></span>
+                <!-- The light of the front tab falls on its card (decision 0189), only in the 7px between the two -->
+                <span aria-hidden="true" style="position: absolute; top: 30px; left: 7px; right: 7px; height: 7px; pointer-events: none"><dc-import name="TabLight" theme="{{theme}}" count="{{t.lightDots}}" gap="7" hint-size="140px,7px"></dc-import></span>
               </sc-if>
               <button type="button" role="tab" class="shell-tab" aria-selected="{{t.selected}}" title="{{t.tip}}" style="{{t.style}}">
                 <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)">
@@ -184,7 +184,7 @@ body{margin:0}
                 <sc-if value="{{t.state}}" hint-placeholder-val="{{ true }}"><span style="flex: none; width: 8px; height: 14px; margin-left: {{t.markGap}}"><dc-import name="StateMark" theme="{{theme}}" state="{{t.state}}" hint-size="8px,14px"></dc-import></span></sc-if>
               </button>
               <sc-if value="{{t.on}}" hint-placeholder-val="{{ true }}">
-                <button type="button" class="tab-x" aria-label="Close {{t.name}}" title="Close ⌘W" style="position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.x}}"></path></svg></button>
+                <button type="button" class="tab-x" aria-label="Close {{t.name}}" title="Close ⌘W" style="position: absolute; top: 5px; right: 5px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.x}}"></path></svg></button>
               </sc-if>
             </div>
           </sc-for>
@@ -537,6 +537,8 @@ class Component extends DCLogic {
     const openHere = tasks.filter(([name, o]) => o.at === tabSpace && o.agent && (o.agent !== 'shell' || name === front)).map(([name, o]) => ({ name, agent: o.agent, glyph: o.icon, needs: o.kind === 'needs' && !snoozed.has(name), works: o.kind === 'work', done: o.kind === 'done', unread: !!o.unread }));
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
+    // Middle of the window controls and the buttons beside them: level with the tabs, or in the title row of a page that has neither tabs nor the sidebar beside it (decision 0263)
+    const barLine = !collapsed || hasTabs ? 22 : 30;
     // What fits at 132px each; the front one is always among them
     const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
@@ -552,7 +554,7 @@ class Component extends DCLogic {
       const lightDots = Math.round((Math.max(132, Math.min(240, openHere.length > 3 ? room / shownTabs.length : 59 + 6.7 * t.name.length)) - 14) / 3.7);
       return { name: t.name, tip: t.name, key, img: key ? '' : img, glyph: key || img ? '' : t.glyph ?? icons.shell, on, lightDots, selected: String(on), markGap: on ? '0' : '4px', state: t.works ? 'working' : on ? '' : t.needs ? 'needs' : t.done ? 'done' : '',
         wrapStyle: 'position: relative; flex: 0 1 auto; min-width: ' + (openHere.length > 3 || (small && img) ? '132px' : 'max-content') + '; max-width: 240px; display: flex;',
-        style: 'height: 26px; flex: 1; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 ' + (on || !(t.works || t.needs || t.done) ? 28 : 9) + 'px 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; font-weight: 500; text-align: left; color: ' + (on || t.needs || t.unread ? 'var(--fg)' : 'var(--fg-muted)') + '; background: ' + (on ? 'var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : 'transparent;') };
+        style: 'height: 30px; flex: 1; min-width: 0; box-sizing: border-box; display: flex; align-items: center; gap: 7px; padding: 0 ' + (on || !(t.works || t.needs || t.done) ? 28 : 9) + 'px 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; font-weight: 500; text-align: left; color: ' + (on || t.needs || t.unread ? 'var(--fg)' : 'var(--fg-muted)') + '; background: ' + (on ? 'var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : 'transparent;') };
     });
     // The strip is level with the window controls, so it makes room for them and the cards do not. Files belongs to the Space, so its button is up here too; the menu of the name no longer lists the tabs
     const stripFiles = hasTabs && this.props.filesToggle !== false;
@@ -731,7 +733,7 @@ class Component extends DCLogic {
           lineStyle: (x ? 'width: ' + (d.active ? 3 : 2) + 'px; height: calc(100% - 24px);' : 'height: ' + (d.active ? 3 : 2) + 'px; width: calc(100% - 24px);') + ' border-radius: var(--radius-capsule); background: ' + (d.active ? 'var(--accent)' : 'var(--line-control)') + ';',
           capStyle: 'position: absolute; z-index: 6; ' + d.at + ' transform: translate(-50%, -50%); height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px ' + (d.active ? 'var(--accent)' : 'var(--line-overlay)') + '; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; ' + (d.active ? 'font-weight: 600; color: var(--fg-on-popover);' : 'font-weight: 400; color: var(--fg-muted);') };
       }),
-      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px ' + (collapsed ? 8 : 0) + 'px;',
+      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: ' + (hasTabs ? 0 : 8) + 'px 8px 8px ' + (collapsed ? 8 : 0) + 'px;',
       hasTabs, tabs, tabSpace, createOpen, createMenu, createAt: small || moreTabs.length ? 'right' : 'left', toggleCreate: () => this.setState({ tabCreateOpen: !createOpen }),
       moreTabs, hasMoreTabs: hasTabs && !bare && moreTabs.length > 0, moreTabsCount: String(moreTabs.length), moreTabsLabel: moreTabs.length + ' more tabs' + (moreNeed ? ', ' + moreNeed + (moreNeed === 1 ? ' needs you' : ' need you') : '') + (moreWork ? ', ' + moreWork + ' working' : ''),
       moreTabsTail: moreNeed || moreWork ? tailDots(moreWork > 0, 6) : '', moreTabsTailStyle: 'display: block; color: var(' + (moreNeed ? '--status-attention' : '--status-active') + ')', moreTabsOpen: tabsMode === 'list',
@@ -745,13 +747,13 @@ class Component extends DCLogic {
       hasWorkEmpty: blank, emptyArtStyle: blank && this.props.workEmpty.shape === 'mark' ? 'flex: none; width: 480px; height: 480px; margin: -108px 0 -128px;' : 'flex: none; width: 184px; height: 184px; margin-bottom: 16px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
       workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!this.props.workEmpty.primary, hasSecondary: !!this.props.workEmpty.secondary }, this.props.workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },
       notice,
-      showTrafficLights,
+      showTrafficLights, lightsTop: barLine - 6,
       windowShadow: small ? 'box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : '', sidebarOver: over,
       windowWidth: { medium: '1000px', narrow: '720px' }[width] ?? '100%',
       sidebarStyle: 'width: 264px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: 8px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
-      stripHeight: over ? '44px' : '52px', stripTop: over ? '0' : '8px',
+      stripHeight: 2 * (barLine - (over ? 8 : 0)) + 'px', stripTop: '0',
       sidebarToggleLabel: collapsed && !over ? 'Show sidebar' : 'Hide sidebar', sidebarToggleTooltip: collapsed && !over ? 'Show sidebar' : 'Hide sidebar',
-      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: 16px; left: ' + (over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
+      sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: ' + (barLine - 14) + 'px; left: ' + (over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
       sidebarOpen: !collapsed || over, toggleDot: collapsed && !over && needsCount > 0,
       closeTabCreate: () => this.setState({ tabCreateOpen: false }) };
   }

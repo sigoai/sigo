@@ -1,10 +1,10 @@
 use super::types::{
     AgentReply, AgentRequest, AnswerStatus, AskedOf, Attempt, AttemptEffect, AttemptEnd, AttemptId,
-    AttemptInput, AttemptOrigin, AttemptRefused, AttemptStatus, AttemptTerminal, BotTerminal,
-    CannotLend, DeliveryRevision, FailureQuestion, Feedback, Judge, LossReason, MAX_SEND_BACKS,
-    OwnerCommand, OwnerDecision, RequestClass, RequestId, RequestStatus, ReviewStatus,
-    RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand, SupervisorWake, SystemEvent,
-    TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
+    AttemptInput, AttemptOrigin, AttemptPlace, AttemptRefused, AttemptStatus, AttemptTerminal,
+    BotTerminal, CannotLend, DeliveryRevision, FailureQuestion, Feedback, Judge, LossReason,
+    MAX_SEND_BACKS, OwnerCommand, OwnerDecision, RequestClass, RequestId, RequestStatus,
+    ReviewStatus, RevisionNumber, StartPlace, Supervision, SupervisorAnswer, SupervisorCommand,
+    SupervisorWake, SystemEvent, TaskOutcome, TaskWork, TerminalHold, WorkDirectory,
 };
 
 type Decided = Result<Vec<AttemptEffect>, AttemptRefused>;
@@ -26,6 +26,16 @@ pub(super) fn decide(
         }
         AttemptInput::Supervisor(_) | AttemptInput::Owner(OwnerCommand::Lend { .. })
             if supervision != Supervision::Automated =>
+        {
+            Err(AttemptRefused::NotAskedOfYou)
+        }
+        // A Bot has nothing to read or type into outside of a terminal.
+        AttemptInput::Owner(OwnerCommand::Start {
+            attempt,
+            place: StartPlace::Outside { .. },
+        }) if supervision == Supervision::Automated => Err(AttemptRefused::NoTerminal { attempt }),
+        AttemptInput::Owner(OwnerCommand::TakeOver { .. } | OwnerCommand::EndWork { .. })
+            if supervision == Supervision::Automated =>
         {
             Err(AttemptRefused::NotAskedOfYou)
         }
@@ -75,7 +85,7 @@ fn decide_supervisor(work: &mut TaskWork, command: SupervisorCommand) -> Decided
             attempt,
             feedback,
         } => {
-            let terminal = undecided_result(work, &result)?.terminal.clone();
+            let terminal = terminal_of(undecided_result(work, &result)?)?;
             if work.send_backs() >= MAX_SEND_BACKS {
                 return Err(AttemptRefused::SendBacksUsed);
             }
@@ -96,8 +106,8 @@ fn decide_supervisor(work: &mut TaskWork, command: SupervisorCommand) -> Decided
             let failed = work
                 .last_failed()
                 .ok_or(AttemptRefused::NothingFailed)?
-                .terminal
-                .clone();
+                .terminal()
+                .cloned();
             if work.restart_used() {
                 return Err(AttemptRefused::RestartUsed);
             }
@@ -115,20 +125,27 @@ fn decide_supervisor(work: &mut TaskWork, command: SupervisorCommand) -> Decided
 
 fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
     match command {
-        OwnerCommand::Start {
-            attempt, terminal, ..
-        } => {
+        OwnerCommand::Start { attempt, place } => {
             begin(
                 work,
                 Attempt {
                     id: attempt,
-                    terminal: AttemptTerminal::Lent(terminal),
+                    place: match place {
+                        StartPlace::Terminal { terminal, .. } => {
+                            AttemptPlace::Terminal(AttemptTerminal::Lent(terminal))
+                        }
+                        StartPlace::Outside { directory } => AttemptPlace::Outside { directory },
+                    },
                     origin: AttemptOrigin::Started,
                     status: AttemptStatus::Running,
                 },
             )?;
             Ok(Vec::new())
         }
+        OwnerCommand::TakeOver { attempt } => {
+            end_work(work, &attempt, AttemptEnd::Lost(LossReason::TakenOver))
+        }
+        OwnerCommand::EndWork { attempt } => end_work(work, &attempt, AttemptEnd::Canceled),
         OwnerCommand::Lend {
             attempt,
             terminal,
@@ -144,7 +161,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
                 work,
                 Attempt {
                     id: attempt.clone(),
-                    terminal,
+                    place: AttemptPlace::Terminal(terminal),
                     origin: AttemptOrigin::Lent,
                     status: AttemptStatus::Running,
                 },
@@ -180,10 +197,10 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             found.status = RequestStatus::Corrected;
             let asked_in = found.attempt.clone();
             // The same agent may be at a later Attempt by now.
-            let terminal = find(work, &asked_in)?.terminal.clone();
+            let terminal = terminal_of(find(work, &asked_in)?)?;
             let attempt = work
                 .unfinished_attempt()
-                .filter(|it| it.terminal == terminal)
+                .filter(|it| it.terminal() == Some(&terminal))
                 .ok_or(AttemptRefused::AttemptNotRunning { attempt: asked_in })?
                 .id
                 .clone();
@@ -196,6 +213,13 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
         OwnerCommand::Assign { assignee } => {
             let mut effects = Vec::new();
             let personal = assignee == sigo_tasks::LocalAssignee::Person;
+            // A Bot has nothing to read or type into there.
+            if !personal
+                && let Some(outside) = work.unfinished_attempt().filter(|it| it.is_outside())
+            {
+                let outside = outside.id.clone();
+                end(work, &outside, AttemptEnd::Canceled);
+            }
             for request in &mut work.requests {
                 if request.asked_of == AskedOf::Supervisor && is_undecided(request.status) {
                     if personal {
@@ -236,7 +260,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
         } => {
             no_unfinished(work)?;
             answer_failure(work, &failed)?;
-            let terminal = find(work, &failed)?.terminal.clone();
+            let terminal = find(work, &failed)?.terminal().cloned();
             start_over(work, terminal, attempt, directory)
         }
         OwnerCommand::Accept { revision } => {
@@ -244,8 +268,11 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             reviewed.review = ReviewStatus::Accepted;
             let attempt = reviewed.attempt.clone();
             // The result of a Lent terminal is in the owner's own place and stays there.
-            let keep = matches!(find(work, &attempt)?.terminal, AttemptTerminal::Bot(_))
-                .then_some(AttemptEffect::KeepResult { attempt });
+            let keep = matches!(
+                find(work, &attempt)?.terminal(),
+                Some(AttemptTerminal::Bot(_))
+            )
+            .then_some(AttemptEffect::KeepResult { attempt });
             let ended = close(work, TaskOutcome::Accepted(revision));
             Ok(keep.into_iter().chain(ended).collect())
         }
@@ -257,7 +284,7 @@ fn decide_owner(work: &mut TaskWork, command: OwnerCommand) -> Decided {
             let reviewed = open_review(work, revision)?;
             reviewed.review = ReviewStatus::ChangesRequested;
             let result = reviewed.attempt.clone();
-            let terminal = find(work, &result)?.terminal.clone();
+            let terminal = terminal_of(find(work, &result)?)?;
             continue_in(
                 work,
                 terminal,
@@ -296,7 +323,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
             ))
         }
         SystemEvent::WentQuiet { attempt } => {
-            running(work, &attempt)?;
+            watched(work, &attempt)?;
             if personal {
                 return Ok(Vec::new());
             }
@@ -307,7 +334,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
                 .collect())
         }
         SystemEvent::StoodStill { attempt } => {
-            running(work, &attempt)?;
+            watched(work, &attempt)?;
             if personal {
                 return Ok(Vec::new());
             }
@@ -316,7 +343,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
             )])
         }
         SystemEvent::RanLong { attempt } => {
-            running(work, &attempt)?;
+            watched(work, &attempt)?;
             if personal {
                 return Ok(Vec::new());
             }
@@ -335,7 +362,9 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
             attempt,
             resets_at_ms,
         } => {
-            with_agent(work, &attempt)?.status = AttemptStatus::WaitingForLimit { resets_at_ms };
+            let attempt = with_agent(work, &attempt)?;
+            terminal_of(attempt)?;
+            attempt.status = AttemptStatus::WaitingForLimit { resets_at_ms };
             Ok(Vec::new())
         }
         SystemEvent::LimitReset { attempt } => {
@@ -374,7 +403,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
             if !lost.has_agent() && !waits_with_feedback {
                 return Err(AttemptRefused::AttemptNotRunning { attempt });
             }
-            let terminal = lost.terminal.clone();
+            let terminal = terminal_of(lost)?;
             work.terminals.insert(terminal, TerminalHold::LetGo);
             Ok(finish(
                 supervision,
@@ -389,7 +418,7 @@ fn decide_system(work: &mut TaskWork, event: SystemEvent, supervision: Supervisi
             class,
             judge,
         } => {
-            with_agent(work, &attempt)?;
+            terminal_of(with_agent(work, &attempt)?)?;
             if personal {
                 return Ok(Vec::new());
             }
@@ -561,7 +590,7 @@ fn continue_in(
         work,
         Attempt {
             id: attempt.clone(),
-            terminal,
+            place: AttemptPlace::Terminal(terminal),
             origin,
             status,
         },
@@ -622,11 +651,14 @@ fn answer_failure(work: &mut TaskWork, attempt: &AttemptId) -> Result<(), Attemp
 /// up, and two must not work one Task.
 fn start_over(
     work: &mut TaskWork,
-    failed: AttemptTerminal,
+    failed: Option<AttemptTerminal>,
     attempt: AttemptId,
     directory: WorkDirectory,
 ) -> Decided {
-    let mut effects: Vec<_> = let_go(work, failed).into_iter().collect();
+    let mut effects: Vec<_> = failed
+        .and_then(|failed| let_go(work, failed))
+        .into_iter()
+        .collect();
     effects.extend(start_terminal(
         work,
         attempt,
@@ -672,12 +704,28 @@ fn close(work: &mut TaskWork, outcome: TaskOutcome) -> Vec<AttemptEffect> {
 fn cancel_attempt_in(work: &mut TaskWork, terminal: &AttemptTerminal) -> Option<AttemptId> {
     let unfinished = work
         .unfinished_attempt()
-        .filter(|attempt| attempt.terminal == *terminal)
+        .filter(|attempt| attempt.terminal() == Some(terminal))
         .map(|attempt| attempt.id.clone());
     if let Some(attempt) = &unfinished {
         end(work, attempt, AttemptEnd::Canceled);
     }
     unfinished
+}
+
+/// Ends the unfinished Attempt `id` as `how`, and gives back its terminal if it has one.
+fn end_work(work: &mut TaskWork, id: &AttemptId, how: AttemptEnd) -> Decided {
+    let attempt = work
+        .unfinished_attempt()
+        .filter(|attempt| attempt.id == *id)
+        .ok_or_else(|| AttemptRefused::AttemptNotRunning {
+            attempt: id.clone(),
+        })?;
+    let terminal = attempt.terminal().cloned();
+    end(work, id, how);
+    Ok(terminal
+        .and_then(|terminal| let_go(work, terminal))
+        .into_iter()
+        .collect())
 }
 
 /// Opens a new Bot terminal for `attempt`, which stays `Queued` until the agent started.
@@ -692,7 +740,7 @@ fn start_terminal(
         work,
         Attempt {
             id: attempt,
-            terminal: AttemptTerminal::Bot(terminal.clone()),
+            place: AttemptPlace::Terminal(AttemptTerminal::Bot(terminal.clone())),
             origin,
             status: AttemptStatus::Queued,
         },
@@ -712,8 +760,9 @@ fn begin(work: &mut TaskWork, attempt: Attempt) -> Result<(), AttemptRefused> {
         });
     }
     expire_failure_questions(work);
-    work.terminals
-        .insert(attempt.terminal.clone(), TerminalHold::Held);
+    if let Some(terminal) = attempt.terminal() {
+        work.terminals.insert(terminal.clone(), TerminalHold::Held);
+    }
     work.attempts.push(attempt);
     Ok(())
 }
@@ -812,6 +861,16 @@ fn find<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, A
         })
 }
 
+/// Refuses what only makes sense for an agent in a terminal.
+fn terminal_of(attempt: &Attempt) -> Result<AttemptTerminal, AttemptRefused> {
+    attempt
+        .terminal()
+        .cloned()
+        .ok_or_else(|| AttemptRefused::NoTerminal {
+            attempt: attempt.id.clone(),
+        })
+}
+
 fn queued<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
     let attempt = find(work, id)?;
     if attempt.status != AttemptStatus::Queued {
@@ -822,8 +881,10 @@ fn queued<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt,
     Ok(attempt)
 }
 
-fn running<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
+/// A running Attempt whose agent Sigo watches in its terminal.
+fn watched<'a>(work: &'a mut TaskWork, id: &AttemptId) -> Result<&'a mut Attempt, AttemptRefused> {
     let attempt = find(work, id)?;
+    terminal_of(attempt)?;
     if attempt.status != AttemptStatus::Running {
         return Err(AttemptRefused::AttemptNotRunning {
             attempt: id.clone(),

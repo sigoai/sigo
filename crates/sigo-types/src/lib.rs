@@ -7,6 +7,8 @@ use std::pin::Pin;
 
 pub mod attachment;
 pub mod catalog;
+#[cfg(feature = "serde")]
+pub mod delivery;
 pub mod error;
 #[cfg(feature = "host-health")]
 pub mod host_health;

@@ -1,5 +1,6 @@
 import {
   WORKSPACE_ERROR_CODES,
+  readWorkspaceInboxWaiting,
   type AcceptInvitationOutput,
   type AccountNotification,
   type Workspace,
@@ -34,7 +35,6 @@ import {
   EMPTY_WORKSPACE_INBOX_ITEMS,
   WorkspaceInboxItemRow,
   WorkspaceNotificationRow,
-  waitingGroups,
 } from "./workspace-inbox-rows.tsx";
 import {
   ReceiveTransferDialog,
@@ -88,7 +88,7 @@ export function useAccountWorkspaceInbox(enabled = true): AccountWorkspaceInboxS
     api,
     items: query.data?.items ?? EMPTY_WORKSPACE_INBOX_ITEMS,
     notifications: query.data?.notifications ?? EMPTY_ACCOUNT_NOTIFICATIONS,
-    waiting: query.data && waitingGroups(query.data).flatMap(({ items }) => items),
+    waiting: query.data && readWorkspaceInboxWaiting(query.data).flatMap(({ items }) => items),
   };
 }
 

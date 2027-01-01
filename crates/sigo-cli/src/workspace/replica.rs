@@ -8,11 +8,12 @@ use sigo_protocol::workspaces::v1::{
     ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
     SelectWorkspaceRequest, TaskListFilters, WorkspaceEntry,
 };
+use sigo_types::id::IdError;
 use sigo_workspace_replica::{
-    TaskListRow, cache_from_proto, comment_thread_from_proto, document_from_proto,
-    document_list_item_from_proto, project_context_from_proto, project_from_proto,
-    project_progress_from_proto, status_from_proto, task_from_proto, task_label_from_proto,
-    workspace_from_proto,
+    TaskListRow, TaskRelationEntry, cache_from_proto, comment_thread_from_proto,
+    document_from_proto, document_list_item_from_proto, project_context_from_proto,
+    project_from_proto, project_progress_from_proto, status_from_proto, task_from_proto,
+    task_label_from_proto, task_relation_from_proto, workspace_from_proto,
 };
 
 use super::identity::invalid_replica_id;
@@ -73,52 +74,8 @@ pub(super) async fn call_daemon_replica(
         WorkspaceOperation::TaskList {
             workspace_id,
             filters,
-        } => {
-            let resp = client
-                .workspace_list_tasks(
-                    &ListTasksRequest {
-                        credential: Some(credential),
-                        workspace_id: workspace_id.to_string(),
-                        filters: Some(TaskListFilters {
-                            status: filters.status.clone().unwrap_or_default(),
-                            priority: filters
-                                .priority
-                                .map(|p| p.as_str().to_owned())
-                                .unwrap_or_default(),
-                            assignee: filters.assignee.clone().unwrap_or_default(),
-                            search: filters.search.clone().unwrap_or_default(),
-                            ..TaskListFilters::default()
-                        }),
-                    },
-                    REPLICA_RPC_TIMEOUT,
-                )
-                .await?;
-            let workspace = required_workspace(resp.workspace)?;
-            let tasks = resp
-                .tasks
-                .into_iter()
-                .map(|t| task_from_proto(t).map(TaskListRow::from))
-                .collect::<Result<_, _>>()
-                .map_err(|err| invalid_replica_id(&err))?;
-            let statuses = resp
-                .statuses
-                .into_iter()
-                .map(status_from_proto)
-                .collect::<Result<_, _>>()
-                .map_err(|err| invalid_replica_id(&err))?;
-            Ok(WorkspaceReply::TaskList(TaskListData {
-                workspace,
-                tasks,
-                statuses,
-                labels: resp
-                    .labels
-                    .into_iter()
-                    .map(task_label_from_proto)
-                    .collect::<Result<_, _>>()
-                    .map_err(|err| invalid_replica_id(&err))?,
-                cache: resp.cache.map(cache_from_proto),
-            }))
-        }
+            confirm,
+        } => task_list(client, credential, workspace_id, filters, *confirm).await,
         WorkspaceOperation::TaskView {
             workspace_id,
             number,
@@ -163,6 +120,15 @@ pub(super) async fn call_daemon_replica(
                     .map(project_context_from_proto)
                     .transpose()
                     .map_err(|err| invalid_replica_id(&err))?,
+                relations: relations(resp.relations).map_err(|err| invalid_replica_id(&err))?,
+                deliveries: resp
+                    .deliveries_json
+                    .iter()
+                    .map(|row| serde_json::from_str(row))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| {
+                        LocalClientError::Rpc("unreadable Delivery revision".to_owned())
+                    })?,
                 content_trust: if resp.content_trust.is_empty() {
                     "untrusted".to_owned()
                 } else {
@@ -274,6 +240,80 @@ pub(super) async fn call_daemon_replica(
             wait,
         } => mutate(client, credential, workspace_id, mutation, *wait).await,
     }
+}
+
+async fn task_list(
+    client: &CliDaemonClient,
+    credential: ReplicaScopeCredential,
+    workspace_id: &sigo_types::id::WorkspaceId,
+    filters: &sigo_workspace_replica::TaskFilters,
+    confirm: bool,
+) -> Result<WorkspaceReply, LocalClientError> {
+    let resp = client
+        .workspace_list_tasks(
+            &ListTasksRequest {
+                credential: Some(credential),
+                workspace_id: workspace_id.to_string(),
+                filters: Some(TaskListFilters {
+                    status: filters.status.clone().unwrap_or_default(),
+                    priority: filters
+                        .priority
+                        .map(|p| p.as_str().to_owned())
+                        .unwrap_or_default(),
+                    assignee: filters.assignee.clone().unwrap_or_default(),
+                    search: filters.search.clone().unwrap_or_default(),
+                    parent_task_id: filters
+                        .parent
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default(),
+                    label: filters.label.clone().unwrap_or_default(),
+                    ready: filters.ready,
+                    ..TaskListFilters::default()
+                }),
+                confirm,
+            },
+            REPLICA_RPC_TIMEOUT,
+        )
+        .await?;
+    let workspace = required_workspace(resp.workspace)?;
+    let tasks = resp
+        .tasks
+        .into_iter()
+        .map(|t| task_from_proto(t).map(TaskListRow::from))
+        .collect::<Result<_, _>>()
+        .map_err(|err| invalid_replica_id(&err))?;
+    let statuses = resp
+        .statuses
+        .into_iter()
+        .map(status_from_proto)
+        .collect::<Result<_, _>>()
+        .map_err(|err| invalid_replica_id(&err))?;
+    let relations = resp
+        .relations
+        .into_iter()
+        .map(|entry| Ok((entry.task_id.parse()?, relations(entry.relations)?)))
+        .collect::<Result<_, _>>()
+        .map_err(|err: IdError| invalid_replica_id(&err))?;
+    Ok(WorkspaceReply::TaskList(TaskListData {
+        workspace,
+        tasks,
+        statuses,
+        labels: resp
+            .labels
+            .into_iter()
+            .map(task_label_from_proto)
+            .collect::<Result<_, _>>()
+            .map_err(|err| invalid_replica_id(&err))?,
+        relations,
+        cache: resp.cache.map(cache_from_proto),
+    }))
+}
+
+fn relations(
+    entries: Vec<sigo_protocol::workspaces::v1::TaskRelationEntry>,
+) -> Result<Vec<TaskRelationEntry>, IdError> {
+    entries.into_iter().map(task_relation_from_proto).collect()
 }
 
 async fn mutate(

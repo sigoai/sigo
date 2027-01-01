@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:e91b2eea601ed615`
+- Source hash: `sha256:8608d76c7762d158`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -139,6 +139,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“switch” aria-checked=“false” type=“button”
     - section
       - h2 “Shortcuts”
+      - if `{{isDesktop}}`
+        - label “Press Command twice to show all panes”
+        - “Every pane of the Space, one card each”
+        - button role=“switch” aria-checked=“true” type=“button”
       - label
         - svg
         - input aria-label=“Search shortcuts by name or key” type=“search” placeholder=“Search by name or key”
@@ -214,6 +218,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Secure Keyboard Entry”
 - “Other apps can't read what you type.”
 - “Shortcuts”
+- “Press Command twice to show all panes”
+- “Every pane of the Space, one card each”
 - “Search shortcuts by name or key”
 - “Search by name or key”
 - “In a terminal, 3 shortcuts take over browser keys.”

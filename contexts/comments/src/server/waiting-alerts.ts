@@ -43,7 +43,7 @@ export interface WaitingAlert {
   readonly state: "blocked" | "handled";
   readonly deviceId?: string;
   readonly title: string;
-  readonly reason: "mention" | "assignment";
+  readonly reason: "mention" | "assignment" | "review";
   readonly commentId: string | null;
   readonly author: string;
   readonly text: string;
@@ -51,13 +51,15 @@ export interface WaitingAlert {
 
 export type SendAlert = (alert: WaitingAlert) => Promise<void>;
 
+type AlertContext = Pick<WorkspaceMutationContext, "tx" | "now" | "scheduleAlarm">;
+
 function nextDue(tx: SqliteExecutor) {
   return z
     .object({ due: z.number().nullable() })
     .parse(tx.get("SELECT min(due) AS due FROM waiting_alerts")).due;
 }
 
-export function scheduleAlert(ctx: WorkspaceMutationContext, accountId: string, key: string): void {
+export function scheduleAlert(ctx: AlertContext, accountId: string, key: string): void {
   const due = ctx.now + DELAY;
   ctx.tx.run(
     `INSERT INTO waiting_alerts(account_id,subject_key,through,due,expires)
@@ -79,7 +81,7 @@ export function scheduleAlert(ctx: WorkspaceMutationContext, accountId: string, 
 
 /** Cancel even an undelivered alert so Undo and restoration cannot revive it. */
 export function stopAlert(
-  ctx: Pick<WorkspaceMutationContext, "tx" | "now" | "scheduleAlarm">,
+  ctx: AlertContext,
   accountId: string,
   key: string,
   deviceId?: string,
@@ -128,7 +130,7 @@ const announcementSchema = z.union([
   z
     .object({
       title: z.string(),
-      reason: z.enum(["mention", "assignment"]),
+      reason: z.enum(["mention", "assignment", "review"]),
       author: z.string(),
       commentId: z.string().nullable(),
       batchThrough: z.number().optional(),
@@ -154,14 +156,14 @@ const pendingSchema = z.object({
 
 function currentAlert(tx: SqliteExecutor, pending: z.infer<typeof pendingSchema>) {
   const row = tx.get(
-    `SELECT c.id, coalesce(c.author_name,i.actor_name) AS author_name, coalesce(c.via,i.via) AS via, c.body, i.seq FROM comment_update_items i
+    `SELECT c.id, coalesce(c.author_name,i.actor_name) AS author_name, coalesce(c.via,i.via) AS via, c.body, i.kind, i.seq FROM comment_update_items i
      LEFT JOIN comments c ON c.id=i.comment_id
      LEFT JOIN comment_mentions m ON m.comment_id=c.id AND m.kind='member'
        AND m.target_id=i.account_id AND m.is_current=1
      JOIN ws_roster r ON r.account_id=i.account_id AND r.paused=0
      WHERE i.account_id=? AND i.subject_key=? AND i.read_by IS NULL AND i.hidden=0
-       AND (i.kind='owner' OR (i.is_mention=1 AND m.comment_id IS NOT NULL AND c.deleted_at IS NULL))
-       AND i.seq>? AND i.seq<=? ORDER BY i.is_mention DESC, i.seq DESC LIMIT 1`,
+       AND (i.kind IN ('owner','review') OR (i.is_mention=1 AND m.comment_id IS NOT NULL AND c.deleted_at IS NULL))
+       AND i.seq>? AND i.seq<=? ORDER BY i.is_mention DESC, i.kind = 'review' DESC, i.seq DESC LIMIT 1`,
     pending.account_id,
     pending.subject_key,
     pending.sent_through ?? 0,
@@ -175,6 +177,7 @@ function currentAlert(tx: SqliteExecutor, pending: z.infer<typeof pendingSchema>
         author_name: z.string().nullable(),
         via: z.string().nullable(),
         body: z.string().nullable(),
+        kind: z.string(),
         seq: z.number(),
       })
       .parse(row)
@@ -190,14 +193,22 @@ function prepare(ctx: WorkspaceHookContext, row: Pending, describeSubject: Descr
   if (!display || !item || ctx.now >= row.expires) return null;
   const key = display.kind === "task" ? ctx.workspaceKey + "-" + display.number : display.title;
   const name = item.author_name ?? "Workspace member";
-  const author = item.via ? name + " via " + item.via : name;
+  const isReview = item.kind === "review";
+  // The agent did the work, and the person who reads this is often the one whose agent it is.
+  const author = item.via ? (isReview ? item.via : name + " via " + item.via) : name;
+  const reason = item.id
+    ? ("mention" as const)
+    : isReview
+      ? ("review" as const)
+      : ("assignment" as const);
+  const did = { mention: " in ", review: " delivered ", assignment: " gave you " }[reason];
   return {
     subject,
     through: item.seq,
     text: item.body?.split("\n").map(markdownExcerpt).join("\n") ?? display.title,
     announcement: {
-      title: author + (item.id ? " in " : " gave you ") + key,
-      reason: item.id ? ("mention" as const) : ("assignment" as const),
+      title: author + did + key,
+      reason,
       commentId: item.id,
       author,
     },
@@ -231,7 +242,7 @@ async function withdraw(ctx: WorkspaceHookContext, send: SendAlert, row: Pending
     text: "",
     ...(row.withdrawal_device && { deviceId: row.withdrawal_device }),
   };
-  if (target.reason === "mention" || !bundle) {
+  if (target.reason !== "assignment" || !bundle) {
     await send({
       ...handled,
       ...pushTarget(subjectFromKey(row.subject_key)),
@@ -369,7 +380,7 @@ export async function sendDueAlerts(
           row.through,
         );
       });
-    } else if (alert.announcement.reason === "mention") {
+    } else if (alert.announcement.reason !== "assignment") {
       await deliver(ctx, send, [{ row, alert }]);
     } else {
       const previous = retryTarget(row);

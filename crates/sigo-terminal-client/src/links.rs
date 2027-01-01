@@ -1,10 +1,13 @@
 //! Links on the screen of a Desktop pane: the shared rules of `sigo-terminal-input` over a capture.
 
-use sigo_terminal_input::links::detect_link;
-pub use sigo_terminal_input::links::{DetectedLink, LinkTarget, is_allowed_link_url};
+use sigo_terminal_input::links::detect_link_in_line;
+pub use sigo_terminal_input::links::{
+    DetectedLink, LinkTarget, file_uri_to_path, is_allowed_link_url,
+};
 use sigo_vt::RenderState;
 
-/// Hit-tests `(col, row)` in a captured `RenderState` for OSC 8 hyperlinks, plain URLs, or file paths.
+/// Hit-tests `(col, row)` in a captured `RenderState` for OSC 8 hyperlinks, plain URLs, or file
+/// paths, also across the soft-wrapped rows on screen.
 #[must_use]
 pub(crate) fn detect_link_at(
     state: &RenderState<'_>,
@@ -12,7 +15,17 @@ pub(crate) fn detect_link_at(
     row: u16,
     fallback_cwd: Option<&str>,
 ) -> Option<DetectedLink> {
-    detect_link(&state.row(row)?, row, col, fallback_cwd)
+    let wrapped = |row: u16| state.row(row).is_some_and(|row| row.wrapped());
+    let mut first = row;
+    while first > 0 && wrapped(first - 1) {
+        first -= 1;
+    }
+    let mut last = row;
+    while wrapped(last) && last + 1 < state.rows {
+        last += 1;
+    }
+    let line: Vec<_> = (first..=last).filter_map(|row| state.row(row)).collect();
+    detect_link_in_line(&line, usize::from(row - first), row, col, fallback_cwd)
 }
 
 #[cfg(test)]
@@ -113,5 +126,60 @@ mod tests {
                 column: None,
             }
         );
+    }
+
+    #[test]
+    fn opens_osc8_file_uris_as_files() {
+        let mut vt = Terminal::new(80, 4, ScrollbackConfig::default()).expect("terminal init");
+        vt.feed(b"\x1b]8;;file:///tmp/a%20b.png\x07shot\x1b]8;;\x07\r\n");
+
+        let state = vt.capture(true).expect("capture");
+        let link = detect_link_at(&state, 1, 0, None).expect("file link");
+        assert_eq!((link.start_col, link.end_col), (0, 3));
+        assert_eq!(
+            link.target,
+            LinkTarget::FilePath {
+                raw: String::from("file:///tmp/a%20b.png"),
+                resolved_path: String::from("/tmp/a b.png"),
+                line: None,
+                column: None,
+            }
+        );
+    }
+
+    #[test]
+    fn cjk_punctuation_ends_a_path_and_a_url() {
+        let mut vt = Terminal::new(80, 4, ScrollbackConfig::default()).expect("terminal init");
+        vt.feed("图：/tmp/shot.png。这是真\r\n".as_bytes());
+        vt.feed("见（https://sigo.ai/docs），好\r\n".as_bytes());
+
+        let state = vt.capture(true).expect("capture");
+        let path = detect_link_at(&state, 8, 0, None).expect("path");
+        assert_eq!((path.start_col, path.end_col), (4, 16));
+        assert!(
+            matches!(path.target, LinkTarget::FilePath { resolved_path, .. } if resolved_path == "/tmp/shot.png")
+        );
+        let url = detect_link_at(&state, 8, 1, None).expect("url");
+        assert_eq!(
+            url.target,
+            LinkTarget::ExternalUrl(String::from("https://sigo.ai/docs"))
+        );
+    }
+
+    #[test]
+    fn joins_a_path_across_soft_wrapped_rows() {
+        let mut vt = Terminal::new(10, 4, ScrollbackConfig::default()).expect("terminal init");
+        vt.feed(b"at /tmp/project/src/main.rs:7 ok");
+
+        let state = vt.capture(true).expect("capture");
+        for (col, row, columns) in [(4, 0, (3, 9)), (0, 1, (0, 9)), (3, 2, (0, 8))] {
+            let link = detect_link_at(&state, col, row, None).expect("wrapped path");
+            assert_eq!((link.start_col, link.end_col), columns, "row {row}");
+            assert!(matches!(
+                link.target,
+                LinkTarget::FilePath { resolved_path, line: Some(7), .. }
+                    if resolved_path == "/tmp/project/src/main.rs"
+            ));
+        }
     }
 }

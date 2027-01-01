@@ -14,7 +14,7 @@ import type { ShellCommand } from "sigo-native";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
 import { defaultNshKeystrokes } from "../../shortcuts/nsh-keymap.ts";
-import { Button, Icon, IconButton } from "../../ui/index.ts";
+import { Button, glassClass, glassStyle, Icon, IconButton } from "../../ui/index.ts";
 import { formatSearchStatus } from "../terminal-options.ts";
 
 /** Enter alone is the field's own submit. */
@@ -96,7 +96,8 @@ function TerminalSearchControls(props: TerminalSearchBarProps) {
       testID={`terminal-search-${paneId()}`}
       role="search"
       accessibilityLabel="Find in terminal"
-      class="flex-row items-center gap-1.5 px-2.5 py-1.5 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
+      class={`flex-row items-center gap-1.5 px-2.5 py-1.5 ${glassClass("bg-surface-card border border-line-hair")} rounded-(--radius-card) corner-squircle`}
+      style={glassStyle()}
     >
       <Icon name="search" size="xs" tone="subtle" />
       <View testID={`terminal-search-input-${paneId()}`} class="w-44">
@@ -186,23 +187,28 @@ export function ViewportScrollPill(props: ViewportScrollPillProps) {
         }
         const paneId = current.paneId;
         return (
-          <Button
-            testID={`terminal-scroll-latest-${paneId}`}
-            variant="secondary"
-            size="sm"
-            icon="arrow-down"
-            label="Back to latest"
-            accessibilityLabel="Back to latest"
-            class="rounded-(--radius-capsule) bg-surface-popover border-line-hair"
-            onPress={() => {
-              void SigoShell.dispatch({
-                type: "scrollPaneToBottom",
-                paneId,
-              }).catch(() => {
-                // Non-fatal in standalone fixtures.
-              });
-            }}
-          />
+          <View
+            class={`rounded-(--radius-capsule) ${glassClass("bg-surface-popover")}`}
+            style={glassStyle()}
+          >
+            <Button
+              testID={`terminal-scroll-latest-${paneId}`}
+              variant="ghost"
+              size="sm"
+              icon="arrow-down"
+              label="Back to latest"
+              accessibilityLabel="Back to latest"
+              class="rounded-(--radius-capsule)"
+              onPress={() => {
+                void SigoShell.dispatch({
+                  type: "scrollPaneToBottom",
+                  paneId,
+                }).catch(() => {
+                  // Non-fatal in standalone fixtures.
+                });
+              }}
+            />
+          </View>
         );
       }}
     </View>

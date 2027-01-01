@@ -5,7 +5,7 @@ export type { DeskRightRailHostProps } from "./DeskRightRailHost.tsx";
 export { DeskSidebarDrawer } from "./DeskSidebarDrawer.tsx";
 export type { DeskSidebarDrawerProps } from "./DeskSidebarDrawer.tsx";
 export { DeskSidebarToggle, resolveLeadInset, resolveTabInset } from "./DeskSidebarToggle.tsx";
-export { DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
+export { DeskStateCoreLostView, resolveCoreLostPhase } from "./DeskStateCoreLostView.tsx";
 export type { CoreLostPhase, DeskStateCoreLostViewProps } from "./DeskStateCoreLostView.tsx";
 export { DeskStateEmptyWorkView } from "./DeskStateEmptyWorkView.tsx";
 export type { DeskStateEmptyWorkViewProps, EmptyWorkKind } from "./DeskStateEmptyWorkView.tsx";
@@ -19,7 +19,9 @@ export {
   RIGHT_RAIL_WIDTH,
   SIDEBAR_AUTO_COLLAPSE_BREAKPOINT,
   SIDEBAR_OPEN_WIDTH,
+  resolveBarLine,
   TAB_STRIP_HEIGHT,
+  TITLE_ROW_HEIGHT,
 } from "./narrow-window.ts";
 export type {
   NarrowWindowInput,
@@ -37,3 +39,4 @@ export type {
   DeskShellSlots,
   MainStageMode,
 } from "./slots.ts";
+export { openSearch } from "./open-search.ts";

@@ -1,6 +1,6 @@
 // What an agent asked while it worked for a Bot, and what the Bot answered it, as cards show it (design decision 0208).
 // Presentational, like review-view.ts. All words of a request are the agent's: untrusted, never Markdown.
-import { reviewFields, type ApprovalReview } from "./approval-review.ts";
+import { wholeFields, type ApprovalReview } from "./approval-review.ts";
 import type { AgentRequestAnswer, AgentRequestQuestion } from "./local-tasks.ts";
 import { guardrailName } from "./policy.ts";
 import {
@@ -96,14 +96,8 @@ export function requestExplanation({
   return rule ? `${rule} ${why}` : why;
 }
 
-/**
- * The action word for word. Approving waits until all of it was on the screen; the options of a question
- * wait for nothing, so there it is never cut.
- */
-export function requestText(
-  { ask, command, files }: AgentRequestView,
-  fullTextOpened: boolean,
-): ApprovalReview {
+/** The action word for word, never cut. Approving waits until its end was on the screen (`useTextReading`). */
+export function requestText({ command, files }: AgentRequestView): ApprovalReview {
   const values = [
     ...(command ? [{ label: "Command", value: command }] : []),
     ...files.map(({ path, added, removed, lines }) => ({
@@ -111,7 +105,7 @@ export function requestText(
       value: lines.join("\n") || "No lines are shown.",
     })),
   ];
-  return reviewFields(values, fullTextOpened || ask.kind !== "approval");
+  return wholeFields(values);
 }
 
 /** The options as rows. The ID is the place of the option, which is what an answer names. */

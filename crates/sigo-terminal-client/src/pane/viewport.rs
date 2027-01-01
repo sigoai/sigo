@@ -364,41 +364,42 @@ impl TerminalPane {
         detected
     }
 
-    /// Updates hovered link state at viewport cell `(col, row)` and wakes renderer if changed.
+    /// Underlines the link at viewport cell `(col, row)`, if there is one.
     pub fn hover_at(&self, col: u16, row: i32) -> Option<DetectedLink> {
-        let (detected, changed) = {
+        let detected = self.link_at(col, row);
+        self.set_hovered_link(detected.clone());
+        detected
+    }
+
+    /// Underlines `link`, or nothing, and wakes the renderer if that changed.
+    pub fn set_hovered_link(&self, link: Option<DetectedLink>) {
+        let changed = {
             let mut core = self.lock_core();
-            let fallback_cwd = core.fallback_cwd.clone();
-            let detected = core.vt.capture(true).ok().and_then(|state| {
-                detect_link_at(
-                    &state,
-                    col,
-                    u16::try_from(row).ok()?,
-                    fallback_cwd.as_deref(),
-                )
-            });
-            core.next_capture = CaptureScope::Full;
-            let changed = core.hovered_link != detected;
-            if changed {
-                core.hovered_link.clone_from(&detected);
-            }
-            (detected, changed)
+            let changed = core.hovered_link != link;
+            core.hovered_link = link;
+            changed
         };
         if changed {
             self.mark_dirty_and_wake();
         }
-        detected
+    }
+
+    /// The link that is underlined.
+    #[must_use]
+    pub fn hovered_link(&self) -> Option<DetectedLink> {
+        self.lock_core().hovered_link.clone()
+    }
+
+    /// Whether the program asked for mouse events, as Claude Code and vim do.
+    #[must_use]
+    pub fn program_tracks_mouse(&self) -> bool {
+        let core = self.lock_core();
+        core.vt_modes.modes.mouse_tracking() != crate::MouseTracking::None
     }
 
     /// Clears the hovered link underline.
     pub fn clear_hover(&self) {
-        let changed = {
-            let mut core = self.lock_core();
-            core.hovered_link.take().is_some()
-        };
-        if changed {
-            self.mark_dirty_and_wake();
-        }
+        self.set_hovered_link(None);
     }
 
     /// Sends pointer-derived report bytes (wheel, hover, drag, release). Unlike typed input it never

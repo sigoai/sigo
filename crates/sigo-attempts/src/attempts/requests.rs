@@ -9,7 +9,7 @@ use super::report::{hash, valid_tokens};
 use super::{Attempts, AttemptsError, pending_effects};
 use crate::attempt_machine::{AttemptEffect, AttemptId, AttemptTerminal, RequestId};
 
-/// A running Attempt, in a Bot terminal or a Lent one.
+/// A running Attempt whose agent Sigo can watch, in a Bot terminal or a Lent one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningAttempt {
     pub task: TaskId,
@@ -42,7 +42,7 @@ impl RunningRow {
 }
 
 impl Attempts {
-    /// All running Attempts, including Workspace work.
+    /// All running Attempts in a terminal, including Workspace work.
     pub async fn running(&self) -> Result<Vec<RunningAttempt>, AttemptsError> {
         self.running_attempts(true).await
     }
@@ -66,7 +66,7 @@ impl Attempts {
                  FROM attempt_history attempt
                  LEFT JOIN attempt_terminals terminal
                     ON terminal.task_id = attempt.task_id AND terminal.terminal = attempt.terminal
-                 WHERE attempt.status = 'running' AND (?1 OR NOT EXISTS (
+                 WHERE attempt.status = 'running' AND attempt.terminal IS NOT NULL AND (?1 OR NOT EXISTS (
                     SELECT 1 FROM attempt_workspace_tasks WHERE task_id = attempt.task_id
                  ))",
                 )?;

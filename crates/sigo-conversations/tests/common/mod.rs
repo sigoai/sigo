@@ -143,6 +143,7 @@ cat '{there}/answer'
 #[derive(Default)]
 struct OneTerminal {
     facts: Mutex<Option<TerminalFacts>>,
+    text: Mutex<String>,
     told: Mutex<Vec<mpsc::Sender<()>>>,
     looks: AtomicUsize,
 }
@@ -160,6 +161,11 @@ impl TerminalPort for OneTerminal {
 
     fn paint<'a>(&'a self, _: &'a ChatTerminal) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { Some(String::new()) })
+    }
+
+    fn text<'a>(&'a self, _: &'a ChatTerminal, _: u32) -> BoxFuture<'a, Option<String>> {
+        let text = self.text.lock().unwrap().clone();
+        Box::pin(async { Some(text) })
     }
 
     fn keys<'a>(
@@ -368,6 +374,11 @@ impl Service {
             ..Default::default()
         };
         sigo_conversations::caller_context(self.terminal.as_ref(), &paths, input).await
+    }
+
+    /// What stands in the terminal from now on.
+    pub fn shows(&self, text: &str) {
+        text.clone_into(&mut self.terminal.text.lock().unwrap());
     }
 
     /// What core says about the terminal from now on.

@@ -3,7 +3,7 @@
 # Brand · TabLight light of the front tab (TabLight)
 
 - Source: [TabLight.dc.html](../TabLight.dc.html)
-- Source hash: `sha256:08bcc52dc5215c3c`
+- Source hash: `sha256:2a7fddd167e110c6`
 - Page title: Brand · Light of the front tab
 - Group: Brand
 - Preview size: 140 × 9
@@ -17,6 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `count` | data | — | — |
+| `gap` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 

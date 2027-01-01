@@ -9,6 +9,7 @@ import { terminalKey } from "../../shell/terminal-ref.ts";
 import {
   createTabKeys,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  registerComponentCommand,
   runComponentCommand,
 } from "../../shortcuts/index.ts";
 import {
@@ -90,6 +91,11 @@ const menuText = () =>
   getLastPopupMenuSnapshot()
     .items.map((item) => (item.disabled ? `(${item.label ?? "-"})` : (item.label ?? "-")))
     .join(" | ");
+
+registerComponentCommand("show-all-panes", () => {
+  last.set("show-all-panes");
+  return true;
+});
 
 mount(() => (
   <Window id="fixture" title="TabStrip Fixture" defaultSize={{ width: 1168, height: 160 }}>

@@ -2,12 +2,12 @@
 
 use sigo_attempts::{
     AgentReply, AttemptEffect as Effect, AttemptEnd as End, AttemptId, AttemptInput as Input,
-    AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal, BotTerminal, CannotLend,
-    EventId, EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason,
+    AttemptPlace, AttemptRefused as Refused, AttemptStatus as Status, AttemptTerminal, BotTerminal,
+    CannotLend, EventId, EvidenceId, Feedback, GuardrailDecision, Judge, LentTerminal, LossReason,
     OwnerCommand as Owner, OwnerDecision as Decision, RequestClass, RequestId, RequestStatus,
-    ReviewStatus, RevisionNumber, Supervision, SupervisorAnswer, SupervisorCommand as Bot,
-    SupervisorWake as Wake, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork,
-    WorkDirectory, step_attempt,
+    ReviewStatus, RevisionNumber, StartPlace, Supervision, SupervisorAnswer,
+    SupervisorCommand as Bot, SupervisorWake as Wake, SystemEvent as System, TaskDisplay,
+    TaskOutcome, TaskWork, WorkDirectory, step_attempt,
 };
 use sigo_types::id::TerminalRef;
 
@@ -75,9 +75,9 @@ impl Driver {
     }
 
     fn bot_terminal(&self, id: &str) -> BotTerminal {
-        match &self.work.attempt(&attempt(id)).expect("attempt").terminal {
-            AttemptTerminal::Bot(terminal) => terminal.clone(),
-            AttemptTerminal::Lent(_) => panic!("{id} works in a Lent terminal"),
+        match &self.work.attempt(&attempt(id)).expect("attempt").place {
+            AttemptPlace::Terminal(AttemptTerminal::Bot(terminal)) => terminal.clone(),
+            place => panic!("{id} works in {place:?}"),
         }
     }
 
@@ -96,11 +96,23 @@ impl Driver {
         assert_eq!(
             driver.owner(Owner::Start {
                 attempt: attempt("a1"),
-                terminal: lent_terminal("t1"),
-                conversation: "session".parse().unwrap(),
+                place: StartPlace::Terminal {
+                    terminal: lent_terminal("t1"),
+                    conversation: "session".parse().unwrap(),
+                    directory: "/repo".into(),
+                },
             }),
             []
         );
+        driver
+    }
+
+    fn outside() -> Self {
+        let mut driver = Self {
+            supervision: Supervision::WorkspaceMember,
+            ..Self::default()
+        };
+        assert_eq!(driver.owner(start_outside("a1")), []);
         driver
     }
 
@@ -108,6 +120,15 @@ impl Driver {
         let mut driver = Self::default();
         driver.owner(lend("a1", "t1"));
         driver
+    }
+}
+
+fn start_outside(id: &str) -> Owner {
+    Owner::Start {
+        attempt: attempt(id),
+        place: StartPlace::Outside {
+            directory: "/repo".into(),
+        },
     }
 }
 
@@ -1539,4 +1560,77 @@ fn a_person_handles_the_terminal_and_receives_an_unchecked_result() {
         driver.owner(accept(1)),
         [Effect::ReturnTerminal(lent_terminal("t1"))]
     );
+}
+
+/// Sigo sees nothing of it, so nothing that needs a terminal is taken, and nobody is asked or told.
+#[test]
+fn an_agent_outside_has_no_terminal_no_requests_and_no_hold() {
+    let mut driver = Driver::outside();
+    assert_eq!(driver.work.terminals.len(), 0);
+    let a1 = || attempt("a1");
+    for event in [
+        System::WentQuiet { attempt: a1() },
+        System::StoodStill { attempt: a1() },
+        System::RanLong { attempt: a1() },
+        System::TerminalLost { attempt: a1() },
+        System::LimitReached {
+            attempt: a1(),
+            resets_at_ms: 1,
+        },
+        asked("q1", RequestClass::Judgeable, Judge::Owner),
+    ] {
+        assert_eq!(
+            driver.refuse_system(event),
+            Refused::NoTerminal { attempt: a1() }
+        );
+    }
+    assert_eq!(driver.status("a1"), &Status::Running);
+    assert_eq!(driver.system(done("a1")), []);
+    assert!(matches!(
+        driver.status("a1"),
+        Status::Ended(End::Delivered(_))
+    ));
+}
+
+#[test]
+fn a_bot_never_supervises_an_agent_outside() {
+    let mut driver = Driver::default();
+    assert_eq!(
+        driver.refuse_owner(start_outside("a1")),
+        Refused::NoTerminal {
+            attempt: attempt("a1")
+        }
+    );
+    let mut driver = Driver::outside();
+    let to_bot = Owner::Assign {
+        assignee: sigo_tasks::LocalAssignee::Bot("bot_a".parse().unwrap()),
+    };
+    assert_eq!(driver.owner(to_bot), []);
+    assert_eq!(driver.status("a1"), &Status::Ended(End::Canceled));
+}
+
+#[test]
+fn taking_over_loses_the_former_work_wherever_it_ran() {
+    let take_over = |id: &str| Owner::TakeOver {
+        attempt: attempt(id),
+    };
+    let taken = Status::Ended(End::Lost(LossReason::TakenOver));
+    let mut driver = Driver::outside();
+    assert_eq!(driver.owner(take_over("a1")), []);
+    assert_eq!(driver.status("a1"), &taken);
+    assert_eq!(
+        driver.refuse_owner(take_over("a1")),
+        Refused::AttemptNotRunning {
+            attempt: attempt("a1")
+        }
+    );
+    assert_eq!(driver.owner(start_outside("a2")), []);
+
+    // The terminal of a person is left alone.
+    let mut driver = Driver::personal();
+    assert_eq!(
+        driver.owner(take_over("a1")),
+        [Effect::ReturnTerminal(lent_terminal("t1"))]
+    );
+    assert_eq!(driver.status("a1"), &taken);
 }

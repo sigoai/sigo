@@ -105,6 +105,12 @@ export {
 export { useTaskConversation } from "./use-task-conversation.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";
 export {
+  formatLinesBelow,
+  useTextReading,
+  type TextReading,
+  type TextViewport,
+} from "./use-text-reading.ts";
+export {
   useOutsideList,
   useOutsideConversation,
   type OutsideWindow,

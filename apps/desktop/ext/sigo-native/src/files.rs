@@ -375,6 +375,12 @@ impl FilesController {
         self.projection.sync_from_terminal_peek(state);
     }
 
+    /// For a terminal link, which names its own computer.
+    #[cfg(target_os = "macos")]
+    pub(crate) const fn projection(&self) -> &Arc<FilesProjection> {
+        &self.projection
+    }
+
     #[must_use]
     pub fn open_linked_file(
         &self,

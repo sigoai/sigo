@@ -349,7 +349,10 @@ function SignedInWorkspacesView({
         )}
       </section>
       {/* A list goes on behind it. */}
-      <WorkspaceWaiting floats={activeTab === "Tasks" && !resource} />
+      <WorkspaceWaiting
+        floats={activeTab === "Tasks" && !resource}
+        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
+      />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}

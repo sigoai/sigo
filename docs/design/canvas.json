@@ -685,6 +685,15 @@
       "expand": "fill",
       "is_interactive": true
     },
+    "TaskWorkPeek.dc.html": {
+      "x": 43160,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Workbench · Task work peek",
+      "expand": "fill",
+      "is_interactive": true
+    },
     "DeskPlans.dc.html": {
       "x": 44680,
       "y": 0,
@@ -978,6 +987,14 @@
       "x": 1520,
       "y": 14400
     },
+    "DeskPaneOverview.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · All panes of a Space",
+      "w": 1440,
+      "x": 85240,
+      "y": 0
+    },
     "DeskPaneResize.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -1180,6 +1197,13 @@
       "h": 1120,
       "title": "Desktop · Connectors settings",
       "expand": "fill"
+    },
+    "TaskResult.dc.html": {
+      "x": 20160,
+      "y": -4600,
+      "w": 760,
+      "h": 820,
+      "title": "Component · TaskResult what came of a Task"
     },
     "TaskActivity.dc.html": {
       "x": 20160,
@@ -1593,6 +1617,7 @@
     "FilePeek.dc.html",
     "FilePeekWide.dc.html",
     "TerminalPeek.dc.html",
+    "TaskWorkPeek.dc.html",
     "DeskPlans.dc.html",
     "LimitNotice.dc.html",
     "DeskCheckout.dc.html",
@@ -1607,6 +1632,7 @@
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
+    "DeskPaneOverview.dc.html",
     "DeskPaneResize.dc.html",
     "DeskExplainerDiscussion.dc.html",
     "ExplainerPage.dc.html",
@@ -1642,6 +1668,7 @@
     "DeskAddConnector.dc.html",
     "DeskConnectors.dc.html",
     "TaskActivity.dc.html",
+    "TaskResult.dc.html",
     "OutsideConversation.dc.html",
     "IOSOutsideConversation.dc.html",
     "DeskBotChatApps.dc.html",

@@ -358,3 +358,13 @@ pub(crate) async fn classify_caller(
     let core = inbox_core_port(streams, TaskTracker::new());
     sigo_inbox::classify_native_caller(peer, core.as_ref(), environment_id).await
 }
+
+/// Whether a local Unix caller certainly runs in no terminal of a local core.
+pub(crate) async fn runs_outside_of_terminals(
+    peer: &PeerCredentials,
+    streams: &TerminalStreamManager,
+    environment_id: &EnvironmentId,
+) -> bool {
+    let core = inbox_core_port(streams, TaskTracker::new());
+    sigo_inbox::runs_outside_of_terminals(peer, core.as_ref(), environment_id).await
+}

@@ -587,6 +587,62 @@ pub struct TabBarSlice {
     pub tabs: Vec<TabItemSlice>,
 }
 
+/// Whether a pane without an agent has a program at work.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PaneRest {
+    /// A program runs, or the pane has an agent or no terminal.
+    #[default]
+    Busy,
+    /// A shell waits, with its prompt as the last line.
+    AtPrompt,
+    /// The program ended, and what it wrote last is the last line.
+    Ended,
+}
+
+/// One pane as the Pane overview shows it (design decision 0266).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneCardSlice {
+    pub pane_id: PaneId,
+    pub tab_id: TabId,
+    /// The core that runs the terminal, which is another one on a Remote machine.
+    #[serde(default, with = "optional_id")]
+    pub core_id: Option<CoreId>,
+    #[serde(default, with = "optional_id")]
+    pub terminal_id: Option<TerminalId>,
+    /// The name a person gave it, or `None`.
+    pub given_name: Option<String>,
+    pub title: String,
+    pub cwd: Option<String>,
+    /// The branch of the checkout it stands in, when a Space of the Computer has that checkout.
+    pub branch: Option<String>,
+    pub file_path: Option<String>,
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    pub rest: PaneRest,
+    pub agent_state: Option<String>,
+    /// When the agent came into this state, in milliseconds since the epoch.
+    pub since: Option<u64>,
+    /// What the agent said last, or its question while it needs the person.
+    pub message: Option<String>,
+    pub focused: bool,
+}
+
+/// Every pane of the active Space, in the order of its tabs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneOverviewSlice {
+    #[serde(default, with = "optional_id")]
+    pub environment_id: Option<EnvironmentId>,
+    #[serde(default, with = "optional_id")]
+    pub space_id: Option<SpaceId>,
+    pub space_name: String,
+    /// `false` while the Computer of the Space is offline and this is its last known layout.
+    pub online: bool,
+    pub panes: Vec<PaneCardSlice>,
+}
+
 /// Per-pane chrome slice keyed by `pane_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -767,6 +823,8 @@ pub struct PaletteBotItem {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
     /// Latest message of its one conversation; empty before the first.
     pub last_message_preview: String,
 }

@@ -1,6 +1,7 @@
 //! Native window input and accessibility probes.
 
 use super::RpcResponse;
+use crate::appkit::pane::automation::{self as terminal_input, PasteContent};
 use crate::appkit::ui_automation::TestSelector;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -19,49 +20,37 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
                 .and_then(|path| serde_json::from_value(path.clone()).ok())
                 .unwrap_or_default();
             let choose = params.get("choose").and_then(Value::as_bool) == Some(true);
-            let enabled =
-                crate::appkit::pane::automation::application_menu_item(path, choose).await;
+            let enabled = terminal_input::application_menu_item(path, choose).await;
             RpcResponse::ok(id, json!({ "enabled": enabled }))
         }
         "test.window.clickTerminal" => {
-            let pane_id = &required_id!(id, &params, "paneId", PaneId);
-            let coordinate = |name| {
-                let value = params.get(name).and_then(Value::as_u64)?;
-                u16::try_from(value).ok()
-            };
-            let clicked = crate::appkit::pane::automation::click_terminal(
-                pane_id.clone(),
-                coordinate("col").zip(coordinate("row")),
-                crate::appkit::pane::automation::modifiers(&params),
-            )
-            .await;
+            let pane_id = required_id!(id, &params, "paneId", PaneId);
+            let (cell, modifiers) = (
+                terminal_input::cell(&params),
+                terminal_input::modifiers(&params),
+            );
+            let clicked = terminal_input::click_terminal(pane_id, cell, modifiers).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
+        "test.window.hoverTerminal" => {
+            let pane_id = required_id!(id, &params, "paneId", PaneId);
+            let (cell, modifiers) = (
+                terminal_input::cell(&params),
+                terminal_input::modifiers(&params),
+            );
+            let link = terminal_input::hover_terminal(pane_id, cell, modifiers).await;
+            RpcResponse::ok(id, json!({ "link": link }))
+        }
         "test.window.clickElement" => {
-            #[derive(Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct ClickParams {
-                test_id: TestSelector,
-                #[serde(default)]
-                button: crate::appkit::ui_automation::MouseButton,
-                /// `[x, y]` from the top left corner of the view; its center without it.
-                #[serde(default)]
-                at: Option<(f64, f64)>,
-            }
-            let modifiers = crate::appkit::pane::automation::modifiers(&params);
-            let params: ClickParams = match serde_json::from_value(params) {
-                Ok(params) => params,
-                Err(err) => {
-                    return RpcResponse::err(id, -32602, format!("invalid click: {err}"), None);
-                }
-            };
-            let clicked = crate::appkit::ui_automation::click(
-                params.test_id,
-                params.button,
-                params.at,
-                modifiers,
-            )
-            .await;
+            let modifiers = terminal_input::modifiers(&params);
+            let params: crate::appkit::ui_automation::ClickParams =
+                match serde_json::from_value(params) {
+                    Ok(params) => params,
+                    Err(err) => {
+                        return RpcResponse::err(id, -32602, format!("invalid click: {err}"), None);
+                    }
+                };
+            let clicked = crate::appkit::ui_automation::click(params, modifiers).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         "test.window.pressKey" => {
@@ -72,7 +61,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
                 text: String,
                 key_code: u16,
             }
-            let modifiers = crate::appkit::pane::automation::modifiers(&params);
+            let modifiers = terminal_input::modifiers(&params);
             let params: KeyParams = match serde_json::from_value(params) {
                 Ok(params) => params,
                 Err(err) => {
@@ -90,7 +79,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
         }
         "test.window.modifiers" => {
             let test_id = required_id!(id, &params, "testId", TestSelector);
-            let modifiers = crate::appkit::pane::automation::modifiers(&params);
+            let modifiers = terminal_input::modifiers(&params);
             let sent = crate::appkit::ui_automation::change_modifiers(test_id, modifiers).await;
             RpcResponse::ok(id, json!({ "sent": sent }))
         }
@@ -149,16 +138,12 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
         "test.window.paste" => {
             let text = |key: &str| params.get(key).and_then(Value::as_str);
             let content = match (text("text"), text("pngPath"), text("filePath")) {
-                (Some(text), None, None) => {
-                    crate::appkit::pane::automation::PasteContent::Text(text.to_owned())
-                }
+                (Some(text), None, None) => PasteContent::Text(text.to_owned()),
                 (None, Some(path), None) => match std::fs::read(path) {
-                    Ok(bytes) => crate::appkit::pane::automation::PasteContent::Png(bytes),
+                    Ok(bytes) => PasteContent::Png(bytes),
                     Err(err) => return RpcResponse::err(id, -32000, err.to_string(), None),
                 },
-                (None, None, Some(path)) => {
-                    crate::appkit::pane::automation::PasteContent::File(path.to_owned())
-                }
+                (None, None, Some(path)) => PasteContent::File(path.to_owned()),
                 _ => {
                     return RpcResponse::err(
                         id,
@@ -169,7 +154,7 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
                 }
             };
             let test_id = required_id!(id, &params, "testId", TestSelector);
-            let pasted = crate::appkit::pane::automation::paste(test_id, content).await;
+            let pasted = terminal_input::paste(test_id, content).await;
             RpcResponse::ok(id, json!({ "pasted": pasted }))
         }
         "test.window.keyDown" => {
@@ -192,12 +177,12 @@ pub(super) async fn dispatch(id: Value, method: &str, params: Value) -> RpcRespo
                     None,
                 );
             };
-            let focused = crate::appkit::pane::automation::send_window_key(
+            let focused = terminal_input::send_window_key(
                 window_pane,
                 text.to_owned(),
                 key_code,
                 expected_pane.to_owned(),
-                crate::appkit::pane::automation::modifiers(&params),
+                terminal_input::modifiers(&params),
                 params.get("repeat").and_then(Value::as_bool) == Some(true),
                 through_application(&params),
             )

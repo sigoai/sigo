@@ -1,4 +1,5 @@
 mod account;
+mod attachments;
 mod cli_sign_in;
 mod cloud;
 mod desktop_sign_in;
@@ -37,6 +38,7 @@ pub use account::{
     DeviceReviewStatus, DeviceTokenPoll, SERVICE_METADATA_PATH, SERVICE_METADATA_VERSION,
     ServiceSigningKey, SessionInfo, format_user_code,
 };
+pub use attachments::{WORKSPACE_ATTACHMENT_MAX_BYTES, WorkspaceAttachment};
 pub use cli_sign_in::{CliSignInError, CliSignInRequest, CliSignInResult, CliSignInSession};
 pub use cloud::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,

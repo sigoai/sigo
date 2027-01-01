@@ -516,11 +516,15 @@ fn the_files_of_a_workspace_task_stay_on_the_computer() {
                 agent: "Claude Code".to_owned(),
                 title: "Fix it".to_owned(),
                 description: String::new(),
-                terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
-                    core_id: "core".parse().unwrap(),
-                    terminal_id: "term".parse().unwrap(),
-                }),
-                conversation: "conversation".parse().unwrap(),
+                place: sigo_bots::StartPlace::Terminal {
+                    terminal: sigo_bots::LentTerminal(sigo_types::id::TerminalRef {
+                        core_id: "core".parse().unwrap(),
+                        terminal_id: "term".parse().unwrap(),
+                    }),
+                    conversation: "conversation".parse().unwrap(),
+                    directory: "/repo".into(),
+                },
+                take_over: false,
                 active_work: None,
             };
             attempts.start_workspace(start).await.unwrap();

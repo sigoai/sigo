@@ -11,7 +11,7 @@ What an agent asks while it works for a Bot, when the Bot did not answer it: a q
 - In the conversation it is the top of the card at the bottom: the mark of the agent and its Task, the question, one sentence, the command and the changed files word for word. No time and no field: words go in the message field, and in a permission they decline.
 - On Home it has the surface, header, buttons and field of [ReviewCard](./ReviewCard.spec.md).
 - The options as rows with all their words, one question at a time. The count goes back.
-- Stopped by a Guardrail: `Approve` and `Decline`, and no option of the agent. A long action is cut, and `Approve` waits until all of it was shown.
+- Stopped by a Guardrail: `Approve` and `Decline`, and no option of the agent. A long action scrolls between the title and the buttons, and `Approve` waits until its end was on the screen (decision [0265](../../../../../../docs/design/decisions/0265-a-long-request-scrolls-inside-its-card.md)).
 - What Sigo cannot show or press whole has no answer here, only the way to the terminal.
 - On Home a Guardrail shows no command and has only `Review`, which opens the conversation.
 

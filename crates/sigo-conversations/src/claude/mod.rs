@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 
 use self::transcript::{claude_permission_entry, claude_permission_mode, parse_claude_line};
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
-    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, Past, PermissionReport, Setting,
+    Settings, SubagentFile, TerminalFacts, Unreadable, VersionRange, names_a_file,
 };
 use crate::constants::truncate_chars;
 use crate::hooks::{
@@ -23,7 +23,6 @@ use crate::keys::{Completes, KeyFacts, OwnWords, Refusal};
 use crate::limits::{Reading, Window};
 use crate::log::{Line, Source};
 use crate::look::{Field, ScreenFacts};
-use crate::model::{Entry, MessageKind};
 use crate::paint::Screen;
 use crate::words;
 use crate::{CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP};
@@ -51,6 +50,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Nothing,
     },
     find,
+    past,
     commands: commands::list,
     places: commands::places,
     settings: |terminal, paths| {
@@ -62,6 +62,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    folder: Some(|line| line.get("cwd")?.as_str()),
     permission_mode: claude_permission_mode,
     asks_silently: false,
 };
@@ -103,13 +104,7 @@ fn find(
     Found::Open(Box::new(Conversation {
         id: session_id,
         started_at: session.started_at,
-        source: Source {
-            path,
-            parser: Box::new(|| Box::new(|line| parse_claude_line(line, None))),
-            first_line_counts: false,
-            before: None,
-            table: None,
-        },
+        source: source(path),
         permission: permission.map(|path| PermissionReport {
             path,
             read: |path, session, _| read_permission_report(path, session, claude_permission_entry),
@@ -118,6 +113,24 @@ fn find(
         subagents: Some(list_subagents),
         watch,
     }))
+}
+
+fn source(path: PathBuf) -> Source {
+    Source {
+        path,
+        parser: Box::new(|| Box::new(|line| parse_claude_line(line, None))),
+        first_line_counts: false,
+        before: None,
+        table: None,
+    }
+}
+
+fn past(paths: &AdapterPaths, id: &CliSessionId) -> Option<Past> {
+    names_a_file(id).then_some(())?;
+    Some(Past {
+        source: source(find_transcript(&paths.claude_home, id)?),
+        subagents: Some(list_subagents),
+    })
 }
 
 /// A subagent's transcript, in the conversation of the call that started it.
@@ -216,16 +229,13 @@ fn first_prompt(claude_home: &Path, pid: u32) -> Option<String> {
             let Line::Entries { entries, .. } = parse_claude_line(&line, None) else {
                 return None;
             };
-            entries.into_iter().find_map(|entry| match entry {
-                Entry::Message(message) if message.kind == MessageKind::User => {
-                    let first = message
-                        .text
-                        .lines()
-                        .map(str::trim)
-                        .find(|line| !line.is_empty())?;
-                    Some(truncate_chars(first, FIRST_PROMPT_MAX_CHARS))
-                }
-                _ => None,
+            entries.iter().find_map(|entry| {
+                let first = entry
+                    .asked()?
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())?;
+                Some(truncate_chars(first, FIRST_PROMPT_MAX_CHARS))
             })
         })
 }
@@ -381,6 +391,7 @@ fn read_limits(path: &Path) -> Option<Reading> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Entry, MessageKind};
 
     /// Status line inputs with nothing in them but numbers.
     #[test]
@@ -499,6 +510,13 @@ mod tests {
             Some("What changed?")
         );
         assert_eq!(claude_first_prompt(&home, Some(43)).await, None);
+
+        let goal = r#""<command-name>/goal</command-name>\n<command-args>Ship it</command-args>""#;
+        fs::write(&transcript, user("u5", goal)).unwrap();
+        assert_eq!(
+            claude_first_prompt(&home, Some(42)).await.as_deref(),
+            Some("/goal Ship it")
+        );
 
         fs::write(&transcript, user("u4", &format!(r#""{long}""#))).unwrap();
         assert_eq!(

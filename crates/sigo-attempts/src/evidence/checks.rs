@@ -190,6 +190,7 @@ mod tests {
             },
             checks: Vec::new(),
             conclusion: String::new(),
+            published: None,
         }
     }
 

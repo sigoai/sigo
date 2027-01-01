@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:4ca38637d789fe27`
+- Source hash: `sha256:332353449d158af3`
 - Page title: Desktop · Bot home
 - Group: Desktop / Web
 - Preview size: 348 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | tasks / tasksProjects / tasksDetails / tasksEmpty / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / about / aboutNew / aboutWaits / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
+| `view` | enum | tasks / tasksProjects / tasksDetails / tasksEmpty / task / taskDone / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsNew / settingsFix / settingsOn / settingsWith / asks / about / aboutNew / aboutWaits / model / limits / routines / routinesTrouble / routinesEmpty / skills / connectors / connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded / rules / memory / skill / skillOfficial / skillUntrusted / import / importError / outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline / oneOutsidePictures | "tasks" |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -32,6 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
 | view=asks | web | partial | 0 |
 | view=limits | web | partial | 0 |
+| view=taskDone | web | partial | 0 |
 | view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
 | view=task / taskFiles / taskFilesAwaited / taskFilesGone / tasksDetails | web | partial | 0 |
 | view=settingsNew / settingsOn / settingsWith | web | partial | 0 |
@@ -95,6 +96,8 @@ State screenshots (run `pnpm design:render DeskBotMaterials` into `docs/design/e
 | view=asks | light | `DeskBotMaterials/view-asks.light.png` |
 | view=limits | dark | `DeskBotMaterials/view-limits.dark.png` |
 | view=limits | light | `DeskBotMaterials/view-limits.light.png` |
+| view=taskDone | dark | `DeskBotMaterials/view-taskDone.dark.png` |
+| view=taskDone | light | `DeskBotMaterials/view-taskDone.light.png` |
 | view=outside | dark | `DeskBotMaterials/view-outside.dark.png` |
 | view=outside | light | `DeskBotMaterials/view-outside.light.png` |
 | view=outsideOffline | dark | `DeskBotMaterials/view-outsideOffline.dark.png` |
@@ -273,6 +276,8 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{task}}`
     - h3 “{{task.name}}”
     - p “{{task.about}}”
+    - if `{{task.look}}`
+      - button type=“button” “{{task.look}}”
     - section aria-label=“Done when”
       - h4 “Done when”
       - “{{task.count}}”
@@ -300,8 +305,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{p.time}}` “{{p.time}}”
         - if `{{p.now}}`
           - component **StateMark**
-        - if `{{p.now}}`
-          - button type=“button” “Open terminal”
         - if `{{p.said}}`
           - p “{{p.said}}”
     - button type=“button”
@@ -398,7 +401,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “Only you”
 - “What happened”
-- “Open terminal”
 - “Asks you”
 - “In any case”
 - “Always asks you about”
@@ -605,6 +607,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Save”
 - “On its way from MacBook Pro”
 - “Removed by you”
+- “See what it did”
+- “Open terminal”
 - “The pay button on the checkout page does not respond to clicks in Safari.”
 - “Message Iris about this Task”
 - “The pay window opens within 300 ms in Safari 17”
@@ -614,6 +618,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris gave it to Claude Code”
 - “You asked Iris for it”
 - “Z”
+- “You accepted it”
+- “Claude Code brought a result”
 - “Claude Code is fixing Safari 16”
 - “PR acceptance saw the pay window open twice in Safari 16”
 - “Iris answered 3 requests”

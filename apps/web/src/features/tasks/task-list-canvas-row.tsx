@@ -28,7 +28,15 @@ import {
   type TaskListRowState,
 } from "./task-list-row-state.ts";
 import { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
-import { taskNewsText, TaskNewsTime, TaskRowEnd, TaskRowTitle } from "./task-news.tsx";
+import {
+  taskNewsText,
+  TaskNewsTime,
+  TaskRowEnd,
+  taskRowSigns,
+  TaskRowTitle,
+} from "./task-news.tsx";
+import { TaskRowNumber } from "./task-row-number.tsx";
+import type { WaitingTasks } from "./task-waiting.tsx";
 import type { TaskListMoveConfig, useTaskListMoves } from "./use-task-list-moves.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -43,6 +51,7 @@ export interface TaskListRowView {
     readonly tasksById: ReadonlyMap<string, TaskRow>;
     readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
     readonly progressByParent: ReadonlyMap<string, SubTaskProgress>;
+    readonly waitingByTask: WaitingTasks;
     readonly statusById: ReadonlyMap<string, TaskStatusRow>;
     readonly isProjectList: boolean;
     readonly updates: ReadonlyMap<string, SubjectUpdate>;
@@ -65,6 +74,8 @@ export interface TaskListRowView {
   readonly shared: Pick<
     TaskListRowProps,
     | "workspaceKey"
+    | "widestNumber"
+    | "showLastChange"
     | "statuses"
     | "members"
     | "onOpenProject"
@@ -122,7 +133,8 @@ export function TaskListItemRow({
       }}
       {...shared}
       status={status}
-      hasNews={display.updates.has(task.id)}
+      waitingOn={display.waitingByTask.get(task.id)}
+      {...taskRowSigns(display.updates.get(task.id))}
       news={
         item.update && {
           text: taskNewsText(item.update.news, shared.memberNameById, status?.name),
@@ -214,18 +226,22 @@ function TaskListHeaderRow({
         onToggleClosed={actions.toggleClosedGroup}
         selection={
           selection.enabled && item.kind !== "updates-header"
-            ? selection.groupToggle(
-                item.kind === "project-header" ||
-                  item.kind === "label-header" ||
-                  item.kind === "property-header"
-                  ? item.taskIds
-                  : item.group.tasks.map(({ id }) => id),
-              )
+            ? {
+                ...selection.groupToggle(
+                  item.kind === "project-header" ||
+                    item.kind === "label-header" ||
+                    item.kind === "property-header"
+                    ? item.taskIds
+                    : item.group.tasks.map(({ id }) => id),
+                ),
+                visible: selection.selected.length > 0,
+              }
             : undefined
         }
       />
       {moves.dragId && (
         <ListGroupDragNote
+          folded={item.kind === "closed-header"}
           target={target}
           result={
             target ? view.active : columnId ? moves.plan(moves.dragId, { columnId }) : undefined
@@ -329,16 +345,13 @@ function DocumentUpdate({
         active ? "bg-fill-selected" : "hover:bg-fill-hover",
       )}
     >
-      <span aria-hidden="true" className={shared.canMutate ? "w-7 flex-none" : "w-4 flex-none"} />
-      <span aria-hidden="true" className="w-13 flex-none" />
-      <span
-        className={cn(
-          "grid flex-none place-items-center",
-          shared.canMutate ? "size-7" : "size-3.5",
-        )}
-      >
-        <DocumentIcon icon={document.icon} className="size-3.5 text-fg-muted" strokeWidth={1.5} />
-      </span>
+      <span aria-hidden="true" className="w-3.5 flex-none" />
+      <TaskRowNumber widest={shared.widestNumber} />
+      <DocumentIcon
+        icon={document.icon}
+        className="size-3.5 flex-none text-fg-muted"
+        strokeWidth={1.5}
+      />
       <span className="flex min-w-6 flex-1 items-center gap-1.5 overflow-hidden text-body-lg">
         <TaskRowTitle title={title} hasNews news={news} />
       </span>

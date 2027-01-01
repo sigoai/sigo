@@ -8,6 +8,7 @@ import type {
   InboxDeviceApproval,
   LayoutShellSnapshot,
   PaletteIndexSliceVm,
+  PaneOverviewSliceVm,
   ScratchSnapshot,
   ShortcutsSnapshot,
   SidebarChromeSnapshot,
@@ -38,6 +39,10 @@ export interface DesktopShellProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   /** The tabs of the Space in front. */
   readonly tabBar?: Accessor<TabBarSliceVm>;
+  /** Every pane of the Space in front. */
+  readonly paneOverview?: Accessor<PaneOverviewSliceVm>;
+  /** Another number each time Command was pressed twice. */
+  readonly commandTwice?: Accessor<number>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
@@ -49,6 +54,8 @@ export interface DesktopShellProps {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
+  /** The window controls stand on this line, from the top of the window. */
+  readonly onBarLine?: (line: number) => void;
   /** Asks for the devices that wait for approval on this computer. */
   readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
   /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */

@@ -88,11 +88,27 @@ impl RuntimeClient {
         &self,
         request: sigo_protocol::runtime::v1::StartWorkspaceTaskRequest,
     ) -> Result<sigo_protocol::runtime::v1::StartWorkspaceTaskResponse, Trailer> {
-        self.0.start_workspace_task(&request, options(15_000)).await.map_err(|error| match error {
-            RpcError::Status { status, domain_code, message, details } => Trailer { status, domain_code, message, details },
-            _ => Trailer::error(StatusCode::Unavailable, codes::RUNTIME_UNAVAILABLE,
-                "Sigo could not confirm the start. Repeat sigo task start in the same terminal."),
-        })
+        self.0
+            .start_workspace_task(&request, options(15_000))
+            .await
+            .map_err(|error| match error {
+                RpcError::Status {
+                    status,
+                    domain_code,
+                    message,
+                    details,
+                } => Trailer {
+                    status,
+                    domain_code,
+                    message,
+                    details,
+                },
+                _ => Trailer::error(
+                    StatusCode::Unavailable,
+                    codes::RUNTIME_UNAVAILABLE,
+                    "Sigo could not confirm the start. Run sigo task start again.",
+                ),
+            })
     }
 
     pub async fn wake_on_boot(&self, timeout: std::time::Duration) -> bool {

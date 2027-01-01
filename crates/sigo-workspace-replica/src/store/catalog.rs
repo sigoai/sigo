@@ -4,7 +4,6 @@ use std::collections::HashSet;
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use sigo_service_client::Workspace;
 use sigo_store::StoreError;
-use sigo_types::time::UnixMs;
 
 use super::helpers::read_whole_checkpoint;
 use super::helpers::remove_workspace_tx;
@@ -50,15 +49,11 @@ impl WorkspaceReplicaStore {
                     generations.push((ws.id.clone(),generation));
                     workspaces.push(ws);
                 }
-                let age_ms = (now_ms - synced_at).max(0);
                 Ok(Some(CatalogSnapshot {
                     generations,
                     workspaces,
                     default_id,
-                    cache: CacheInfo {
-                        synced_at: UnixMs(synced_at),
-                        age_ms,
-                    },
+                    cache: CacheInfo::stored(synced_at, now_ms),
                 }))
             })
             .await

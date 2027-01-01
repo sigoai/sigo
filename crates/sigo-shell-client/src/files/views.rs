@@ -9,6 +9,7 @@ use sigo_environment_client::{
     FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget,
     ResolveTerminalPathInfo,
 };
+use sigo_terminal_client::file_uri_to_path;
 
 use super::live::LiveRootId;
 use super::written_lines::WrittenLines;
@@ -227,11 +228,12 @@ impl FilesProjection {
         line: Option<u32>,
         column: Option<u32>,
     ) {
+        let path = file_uri_to_path(&link.value).unwrap_or_else(|| link.value.clone());
         let slice = FilePeekSlice {
             origin_label: origin_label.map(ToOwned::to_owned),
             highlight_line: line,
             highlight_column: column,
-            ..build_loading_file_slice("terminal", &link.value, false)
+            ..build_loading_file_slice("terminal", &path, false)
         };
         let request = FileRequest::Terminal { source, link };
         self.transition(move |this, guard| {

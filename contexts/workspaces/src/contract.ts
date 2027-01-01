@@ -14,6 +14,7 @@ export * from "./contract/api-routes.ts";
 export { WORKSPACE_ERROR_CODES, type WorkspaceErrorMap } from "./contract/errors.ts";
 export * from "./contract/foundation.ts";
 export * from "./contract/inbox.ts";
+export * from "./contract/inbox-waiting.ts";
 export * from "./contract/invitations.ts";
 export * from "./contract/invite-links.ts";
 export * from "./contract/members.ts";

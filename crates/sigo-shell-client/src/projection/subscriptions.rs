@@ -1,7 +1,7 @@
 use super::{
-    PaletteIndexSlice, PaneChromeSlice, PaneId, SidebarBotsSlice, SidebarInboxSlice,
-    SidebarSpacesSlice, SliceReceiver, SliceSlot, TabBarSlice, WindowChromeSlice,
-    WorkbenchProjection,
+    PaletteIndexSlice, PaneChromeSlice, PaneId, PaneOverviewSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpacesSlice, SliceReceiver, SliceSlot, TabBarSlice,
+    WindowChromeSlice, WorkbenchProjection,
 };
 
 impl WorkbenchProjection {
@@ -75,6 +75,16 @@ impl WorkbenchProjection {
     #[must_use]
     pub fn subscribe_tab_bar(&self) -> SliceReceiver<TabBarSlice> {
         self.inner.tab_bar.subscribe()
+    }
+
+    #[must_use]
+    pub fn pane_overview(&self) -> PaneOverviewSlice {
+        self.inner.pane_overview.current()
+    }
+
+    #[must_use]
+    pub fn subscribe_pane_overview(&self) -> SliceReceiver<PaneOverviewSlice> {
+        self.inner.pane_overview.subscribe()
     }
 
     #[must_use]

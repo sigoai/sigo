@@ -13,7 +13,7 @@ use sigo_environment_client::{
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_types::{
     BoxFuture,
-    id::{BotId, DeviceId, EnvironmentId, PaneId, TabId, TerminalId},
+    id::{BotId, CoreId, DeviceId, EnvironmentId, PaneId, TabId, TerminalId},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -242,7 +242,9 @@ impl<P: InboxPort> InboxActions<P> {
             Jump::Pane(target.clone(), pane)
         } else {
             // A failed focus must never fall back to the same terminal ID on another Computer.
-            self.port.dispatch(peek(target, entry.as_ref())).await?;
+            self.port
+                .dispatch(peek_intent(&target.terminal_id, entry.as_ref()))
+                .await?;
             self.port.focus(&PaneId::from_static(PEEK_PANE_ID));
             Jump::Peek(target.clone())
         };
@@ -429,16 +431,42 @@ fn should_close_peek(target: &TerminalTarget, peek: &Peek) -> bool {
     matches!(peek, Peek::Open(open) if open == target)
 }
 
-fn peek(target: &TerminalTarget, entry: Option<&InboxEntryDetail>) -> LayoutShellIntent {
+/// What opens a terminal that a page asks for, in the order to try: its pane, then a peek for one
+/// that has no pane, as the terminal of a Bot (Design Decision 0083). `peek` skips the pane.
+pub fn terminal_intents(
+    projection: &WorkbenchProjection,
+    place: Option<(EnvironmentId, CoreId)>,
+    terminal_id: &TerminalId,
+    peek: bool,
+) -> Vec<LayoutShellIntent> {
+    let target = place.map(|(environment_id, core_id)| TerminalTarget {
+        environment_id,
+        core_id,
+        terminal_id: terminal_id.clone(),
+    });
+    let entry = target
+        .as_ref()
+        .and_then(|target| projection.inbox_entry(target));
+    let focus = (!peek).then(|| LayoutShellIntent::FocusTerminal {
+        target: target.as_ref().map(self::place),
+        terminal_id: terminal_id.clone(),
+    });
+    focus
+        .into_iter()
+        .chain([peek_intent(terminal_id, entry.as_ref())])
+        .collect()
+}
+
+fn peek_intent(terminal_id: &TerminalId, entry: Option<&InboxEntryDetail>) -> LayoutShellIntent {
     let title = entry
         .map(|entry| entry.title.clone())
         .filter(|title| !title.is_empty())
-        .unwrap_or_else(|| target.terminal_id.to_string());
+        .unwrap_or_else(|| terminal_id.to_string());
     let status = entry.map_or(LayoutAgentState::InProgress, |entry| {
         parse_layout_agent_state(shown_agent_state(entry).unwrap_or("Idle"))
     });
     LayoutShellIntent::OpenPeek {
-        terminal_id: target.terminal_id.clone(),
+        terminal_id: terminal_id.clone(),
         title: Some(title),
         parent_terminal_id: entry.and_then(|entry| entry.parent_terminal_id.clone()),
         parent_title: None,
@@ -514,5 +542,34 @@ mod tests {
         other.environment_id = EnvironmentId::from_static("other");
         assert!(!should_close_peek(&target, &Peek::Open(other)));
         assert!(should_close_peek(&target, &Peek::Open(target.clone())));
+    }
+    #[test]
+    fn a_page_opens_a_terminal_in_its_pane_or_else_in_a_peek() {
+        let inbox = WorkbenchProjection::default();
+        let id = TerminalId::from_static("t9");
+        let place = (
+            EnvironmentId::from_static("env-1"),
+            CoreId::from_static("core-1"),
+        );
+        let intents = terminal_intents(&inbox, Some(place), &id, false);
+        let [
+            LayoutShellIntent::FocusTerminal {
+                target: Some(target),
+                terminal_id,
+            },
+            LayoutShellIntent::OpenPeek {
+                terminal_id: peeked,
+                ..
+            },
+        ] = intents.as_slice()
+        else {
+            panic!("expected its pane, then a peek: {intents:?}");
+        };
+        assert_eq!(target.core_id, CoreId::from_static("core-1"));
+        assert_eq!((terminal_id, peeked), (&id, &id));
+        assert!(matches!(
+            terminal_intents(&inbox, None, &id, true).as_slice(),
+            [LayoutShellIntent::OpenPeek { .. }]
+        ));
     }
 }

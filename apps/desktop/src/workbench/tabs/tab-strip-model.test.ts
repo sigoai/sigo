@@ -4,7 +4,6 @@ import type { AgentAvailabilityVm, TabItemSliceVm } from "sigo-native";
 import type { DesktopMenuEntry } from "../../ui/index.ts";
 import { createMenu } from "./tab-strip-menus.ts";
 import {
-  filterTabs,
   layoutTabStrip,
   TAB_MAX_WIDTH,
   TAB_MIN_WIDTH,
@@ -35,8 +34,6 @@ function tab(
   };
 }
 
-const ids = (tabs: readonly { readonly id: string }[]) => tabs.map((item) => item.id).join("");
-
 test("layoutTabStrip compresses tabs before overflowing into horizontal scroll", () => {
   expect(layoutTabStrip(4, Number.POSITIVE_INFINITY, true)).toEqual({
     overflowing: false,
@@ -66,30 +63,6 @@ test("layoutTabStrip compresses tabs before overflowing into horizontal scroll",
   expect(narrow.words).toBe(false);
   expect(narrow.overflowing).toBe(true);
   expect(narrow.tabMinWidth).toBe(TAB_MIN_WIDTH);
-});
-
-test("filterTabs matches title, agent key, and visible state word", () => {
-  const tabs = [
-    tab("t1", { title: "Fix login flow", programKey: "claude", isAgent: true }),
-    tab("t2", {
-      title: "Check Android build",
-      programKey: "antigravity",
-      isAgent: true,
-      agentState: "In progress",
-    }),
-    tab("t3", {
-      title: "Review pairing",
-      programKey: "codex",
-      isAgent: true,
-      agentState: "Needs you",
-    }),
-  ];
-  expect(ids(filterTabs(tabs, ""))).toBe("t1t2t3");
-  expect(ids(filterTabs(tabs, "android"))).toBe("t2");
-  expect(ids(filterTabs(tabs, "codex"))).toBe("t3");
-  expect(ids(filterTabs(tabs, "working"))).toBe("t2");
-  expect(ids(filterTabs(tabs, "needs you"))).toBe("t3");
-  expect(filterTabs(tabs, "nothing-matches").length).toBe(0);
 });
 
 test("tabListSummary counts background attention states across Space tabs", () => {

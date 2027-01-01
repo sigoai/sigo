@@ -1,6 +1,12 @@
 export * from "./domain/assignee.ts";
 export * from "./contract/tasks.ts";
+export * from "./contract/task-relations.ts";
 export * from "./contract/task-work.ts";
+export * from "./contract/task-deliveries.ts";
+export * from "./domain/task-delivery.ts";
+export * from "./domain/task-blockers.ts";
+export type { TaskRelationsEventPayload } from "./domain/task-relation-events.ts";
+export * from "./domain/task-relations.ts";
 export * from "./domain/task-work.ts";
 
 export * from "./contract/task-status-settings.ts";

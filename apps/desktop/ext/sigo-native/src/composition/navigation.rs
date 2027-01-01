@@ -48,10 +48,7 @@ pub(crate) async fn dispatch_desktop_layout_intent(
             Target::Created => true,
             Target::Space(id) => updated.active_space_id.as_ref() == Some(&id),
             Target::Tab(id) => updated.active_tab_id.as_ref() == Some(&id),
-            Target::Terminal(id) => updated
-                .panes
-                .iter()
-                .any(|pane| pane.focused && pane.terminal_id.as_ref() == Some(&id)),
+            Target::Terminal(id) => updated.focuses(&id),
             Target::Peek(id) => updated.peek.open && updated.peek.terminal_id.as_ref() == Some(&id),
         };
         if updated.connected && selected {

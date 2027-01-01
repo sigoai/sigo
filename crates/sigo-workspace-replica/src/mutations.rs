@@ -1,26 +1,33 @@
 use crate::comments::{
     COMMENT_THREADS_COLLECTION, COMMENTS_COLLECTION, POST_COMMENT_MUTATION, TaskComment,
-    TaskCommentThread, validate_post_comment,
+    TaskCommentThread, is_agent_name, validate_post_comment,
 };
+use crate::deliveries::{TASK_DELIVERIES_COLLECTION, TaskDelivery};
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
     CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
     UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
+use crate::relations::{ChangeTaskRelations, TaskRelation, TaskRelationRow, validate_relations};
 use crate::types::{
-    CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MOVE_TASK_MUTATION,
+    CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
+    CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MAX_CREATE_TASK_BATCH_SIZE, MOVE_TASK_MUTATION,
     PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, TASK_LABELS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskPriority, TaskRow,
-    TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection,
-    is_valid_iso_date,
+    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel,
+    TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem,
+    is_replica_collection, is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_service_client::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
+use sigo_types::delivery::{DELIVER_TASK_MUTATION, Report};
 use sigo_types::id::{
     ProjectId, TaskCommentId, TaskId, TaskLabelId, TaskStatusId, WorkspaceId, WorkspaceMutationId,
 };
 use sigo_types::time::UnixMs;
+
+/// The limit of the reason that an agent gives for a write.
+const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskFilters {
@@ -28,6 +35,12 @@ pub struct TaskFilters {
     pub priority: Option<TaskPriority>,
     pub assignee: Option<String>,
     pub search: Option<String>,
+    /// Only the direct Sub-tasks of this Task.
+    pub parent: Option<TaskId>,
+    /// The name or the ID of a label.
+    pub label: Option<String>,
+    /// Only what an agent can take now.
+    pub ready: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -99,6 +112,22 @@ pub struct WorkspaceSyncMetadata {
 pub struct CacheInfo {
     pub synced_at: UnixMs,
     pub age_ms: i64,
+    /// Whether the Service confirmed these rows for this answer: it was asked while answering, or its
+    /// live stream is connected and has delivered everything. Never true after a failed pull. A
+    /// connection that died without a sign can still count, so a command that decides from the rows
+    /// asks for a confirmed read instead.
+    pub current: bool,
+}
+
+impl CacheInfo {
+    /// What the store knows by itself. Only the manager asks the Service.
+    pub(crate) fn stored(synced_at: i64, now_ms: i64) -> Self {
+        Self {
+            synced_at: UnixMs(synced_at),
+            age_ms: (now_ms - synced_at).max(0),
+            current: false,
+        }
+    }
 }
 
 /// Why a synced row or a mutation payload was rejected.
@@ -343,6 +372,34 @@ pub fn parse_replica_entity(
                 data_json,
             }))
         }
+        TASK_RELATIONS_COLLECTION => {
+            let row = TaskRelationRow::deserialize(&value).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task relation",
+                    source,
+                }
+            })?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: row.id,
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
+        TASK_DELIVERIES_COLLECTION => {
+            let row = TaskDelivery::deserialize(&value).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task delivery",
+                    source,
+                }
+            })?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: row.id.to_string(),
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
         _ => Ok(None),
     }
 }
@@ -357,12 +414,50 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
             "mutation payload must be an object",
         ));
     };
+    if takes_attribution(&mutation.mutation_type) {
+        validate_attribution(obj)?;
+    }
     match mutation.mutation_type.as_str() {
+        CREATE_MANY_TASKS_MUTATION => validate_create_many(obj),
+        CHANGE_TASK_RELATIONS_MUTATION => {
+            let mut fields = obj.clone();
+            fields.retain(|key, _| !is_attribution(key));
+            let change =
+                ChangeTaskRelations::deserialize(Value::Object(fields)).map_err(|source| {
+                    ReplicaValidationError::Row {
+                        what: "relations",
+                        source,
+                    }
+                })?;
+            if change.add.is_empty() && change.remove.is_empty() {
+                return Err(ReplicaValidationError::Rule("name at least one relation"));
+            }
+            validate_relations(&change.add)?;
+            validate_relations(&change.remove)
+        }
         CREATE_TASK_MUTATION | UPDATE_TASK_MUTATION => {
             validate_task_fields(obj, mutation.mutation_type == CREATE_TASK_MUTATION)
         }
         "tasks.startWork" | "tasks.endWork" => {
             validate_work_payload(obj, mutation.mutation_type == "tasks.startWork")
+        }
+        DELIVER_TASK_MUTATION => {
+            for field in ["taskId", "environmentId", "workId"] {
+                if obj
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(ReplicaValidationError::Missing(field));
+                }
+            }
+            Report::deserialize(&mutation.payload).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "task report",
+                    source,
+                }
+            })?;
+            Ok(())
         }
         MOVE_TASK_MUTATION => validate_move_task_payload(obj),
         POST_COMMENT_MUTATION => validate_post_comment(obj),
@@ -417,6 +512,104 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
             other.to_owned(),
         )),
     }
+}
+
+/// Whether the Service keeps the acting agent of this write (ADR-0077).
+pub(crate) fn takes_attribution(mutation_type: &str) -> bool {
+    matches!(
+        mutation_type,
+        CREATE_TASK_MUTATION
+            | CREATE_MANY_TASKS_MUTATION
+            | UPDATE_TASK_MUTATION
+            | MOVE_TASK_MUTATION
+            | CHANGE_TASK_RELATIONS_MUTATION
+            | POST_COMMENT_MUTATION
+    )
+}
+
+fn is_attribution(key: &str) -> bool {
+    matches!(key, "via" | "reason")
+}
+
+/// `via` and `reason` as the Service takes them: one line each, and a reason only from an agent.
+fn validate_attribution(
+    obj: &serde_json::Map<String, Value>,
+) -> Result<(), ReplicaValidationError> {
+    let via = obj.get("via");
+    if via.is_some_and(|via| via.as_str().is_none_or(|via| !is_agent_name(via))) {
+        return Err(ReplicaValidationError::Rule(
+            "the name of an agent is one line of 1 to 100 characters",
+        ));
+    }
+    let Some(reason) = obj.get("reason") else {
+        return Ok(());
+    };
+    if via.is_none() {
+        return Err(ReplicaValidationError::Rule(
+            "only an agent gives a reason. Add --via and the name of the agent",
+        ));
+    }
+    let fits = reason.as_str().is_some_and(|reason| {
+        reason.chars().count() <= MAX_REASON_CHARS
+            && !reason.chars().any(|c| {
+                matches!(
+                    c,
+                    '\r' | '\n' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+                )
+            })
+    });
+    if fits {
+        Ok(())
+    } else {
+        Err(ReplicaValidationError::Rule(
+            "a reason is one line of up to 200 characters",
+        ))
+    }
+}
+
+/// Parents come before their Sub-tasks, as the Service creates them in this order.
+fn validate_create_many(
+    obj: &serde_json::Map<String, Value>,
+) -> Result<(), ReplicaValidationError> {
+    if let Some(key) = obj
+        .keys()
+        .find(|key| !is_attribution(key) && !matches!(key.as_str(), "tasks" | "relations"))
+    {
+        return Err(ReplicaValidationError::UnexpectedField(key.clone()));
+    }
+    let tasks = obj
+        .get("tasks")
+        .and_then(Value::as_array)
+        .filter(|tasks| (1..=MAX_CREATE_TASK_BATCH_SIZE).contains(&tasks.len()))
+        .ok_or(ReplicaValidationError::Rule(
+            "create 1 to 100 Tasks at once",
+        ))?;
+    let mut ids = std::collections::HashSet::new();
+    for task in tasks {
+        let task = task
+            .as_object()
+            .ok_or(ReplicaValidationError::Invalid("tasks"))?;
+        if let Some(key) = task
+            .keys()
+            .find(|key| is_attribution(key) || *key == "restoreLabelIds")
+        {
+            return Err(ReplicaValidationError::UnexpectedField(key.clone()));
+        }
+        validate_task_fields(task, true)?;
+        if !ids.insert(task.get("id").and_then(Value::as_str)) {
+            return Err(ReplicaValidationError::Rule(
+                "each Task needs an ID of its own",
+            ));
+        }
+    }
+    let relations = obj.get("relations").map(Vec::<TaskRelation>::deserialize);
+    let relations = relations
+        .transpose()
+        .map_err(|source| ReplicaValidationError::Row {
+            what: "relations",
+            source,
+        })?;
+    validate_relations(&relations.unwrap_or_default())
 }
 
 fn validate_uuid_field(
@@ -525,7 +718,10 @@ fn validate_move_task_payload(
     obj: &serde_json::Map<String, Value>,
 ) -> Result<(), ReplicaValidationError> {
     if obj.contains_key("undoOperationId") {
-        if obj.len() != 1 {
+        if obj
+            .keys()
+            .any(|key| !is_attribution(key) && key != "undoOperationId")
+        {
             return Err(ReplicaValidationError::Rule(
                 "unexpected fields in tasks.move undo payload",
             ));
@@ -540,7 +736,7 @@ fn validate_move_task_payload(
         }
         return Ok(());
     }
-    for key in obj.keys() {
+    for key in obj.keys().filter(|key| !is_attribution(key)) {
         if !matches!(
             key.as_str(),
             "ids" | "parentTaskId" | "beforeTaskId" | "keepPositionInParent"
@@ -639,6 +835,8 @@ fn validate_task_fields(
             "labelOperationId" if !create => validate_id_field(obj, "labelOperationId")?,
             "labelIds" | "restoreLabelIds" if create => validate_label_ids(key, value)?,
             "addLabelIds" | "removeLabelIds" if !create => validate_label_ids(key, value)?,
+            // Checked with the write that carries them.
+            key if is_attribution(key) => {}
             _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
         }
     }
@@ -681,7 +879,7 @@ fn validate_task_fields(
     if !create
         && obj
             .keys()
-            .all(|key| matches!(key.as_str(), "id" | "labelOperationId"))
+            .all(|key| is_attribution(key) || matches!(key.as_str(), "id" | "labelOperationId"))
     {
         return Err(ReplicaValidationError::Rule(
             "Task update needs at least one field",

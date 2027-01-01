@@ -13,18 +13,15 @@ import {
   type PublishMentionSummaries,
   type DescribeSubject,
 } from "@sigo/comments/server";
-import {
-  WorkspaceStoreError,
-  type WorkspaceContentModule,
-  type WorkspaceMutationContext,
-} from "@sigo/workspaces/server";
+import type { WorkspaceContentModule } from "@sigo/workspaces/server";
 
 import {
   CREATE_TASK_MUTATION,
   START_TASK_WORK_MUTATION,
   END_TASK_WORK_MUTATION,
-  startTaskWorkInputSchema,
-  endTaskWorkInputSchema,
+  DECIDE_TASK_DELIVERY_MUTATION,
+  DELIVER_TASK_MUTATION,
+  TASK_DELIVERIES_COLLECTION,
   CREATE_TASK_LABEL_MUTATION,
   UPDATE_TASK_LABEL_MUTATION,
   CREATE_MANY_TASKS_MUTATION,
@@ -56,11 +53,6 @@ import {
   DELETE_TASK_STATUS_MUTATION,
   UNDO_TASK_STATUS_DELETE_MUTATION,
   taskCompletionSchema,
-  updateTaskInputSchema,
-  type TaskLabelChanges,
-  type SkippedTaskLabel,
-  type TaskStatusMoveNotice,
-  type UpdateTaskResult,
 } from "../contract.ts";
 import { MOVE_TASK_BOARD_MUTATION } from "../contract/task-board-move.ts";
 import { DELETE_MANY_TASKS_MUTATION, UNDO_TASK_BULK_MUTATION } from "../contract/task-bulk.ts";
@@ -79,6 +71,10 @@ import {
   UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
+import {
+  CHANGE_TASK_RELATIONS_MUTATION,
+  TASK_RELATIONS_COLLECTION,
+} from "../contract/task-relations.ts";
 import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
 import {
   CREATE_TASK_VIEW_MUTATION,
@@ -89,6 +85,8 @@ import {
 } from "../contract/task-views.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { commentMutationsForSubjects, readTaskCommentCollections } from "./task-comment-module.ts";
+import { handleDecideTaskDelivery, handleDeliverTask } from "./task-deliveries.ts";
+import { readTaskDeliveries } from "./task-delivery-records.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
   handleArchiveTaskLabel,
@@ -103,6 +101,8 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { releaseTasksOfMember } from "./task-member-departure.ts";
+import { readTaskRelations } from "./task-relation-records.ts";
+import { handleChangeTaskRelations } from "./task-relations.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
 import { handleDeleteTaskStatus, handleUndoTaskStatusDelete } from "./task-status-delete.ts";
 import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
@@ -124,7 +124,6 @@ import { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
 import { handleUndoTaskDisposition, handleUpdateManyTasks } from "./task-store-disposition.ts";
 import { handleTaskBoardMove, handleTaskManualOrder } from "./task-store-manual-order.ts";
 import { handleMoveTask } from "./task-store-move.ts";
-import { applyTaskUpdate } from "./task-store-mutations.ts";
 import { purgeExpiredTaskBatches } from "./task-store-purge.ts";
 import {
   handleGetDeletedInfoQuery,
@@ -136,18 +135,15 @@ import {
   taskCompletionEventJoin,
   taskCompletionEventPredicate,
 } from "./task-store-queries.ts";
-import {
-  emitTask,
-  clearAssignments,
-  emitTaskDescendants,
-  projectForTask,
-} from "./task-store-records.ts";
+import { emitTask, clearAssignments, emitTaskDescendants } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,
   readStoredTask,
+  taskDeliverySql,
   toTaskRow,
 } from "./task-store-schema.ts";
+import { handleUpdateTask } from "./task-store-update.ts";
 import {
   handleCreateTaskView,
   handleDeleteTaskView,
@@ -158,46 +154,12 @@ import {
 import {
   handleStartWork,
   handleEndWork,
-  prepareWork,
+  prepareStartWork,
   type ResolveEnvironment,
 } from "./task-work.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
 
 export { updateTaskDescriptionSnapshot } from "./task-store-description.ts";
-
-function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): UpdateTaskResult {
-  const parsed = updateTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid update task input.");
-  }
-  let labelChanges: TaskLabelChanges | undefined;
-  const skippedLabels: SkippedTaskLabel[] = [];
-  const statusMoves: TaskStatusMoveNotice[] = [];
-  const { parentTaskId, ...fields } = parsed.data;
-  if (parentTaskId !== undefined) {
-    handleMoveTask(ctx, { ids: [fields.id], parentTaskId, keepPositionInParent: true });
-    if (Object.keys(fields).length === 1) {
-      const moved = readStoredTask(ctx.tx, fields.id);
-      if (!moved) throw new WorkspaceStoreError("NOT_FOUND", "Task not found.");
-      return { task: toTaskRow(moved, ctx.workspaceKey, projectForTask(ctx.tx, moved)) };
-    }
-  }
-  const task = applyTaskUpdate(ctx, fields, {
-    ...(parsed.data.labelOperationId && {
-      onLabelChanges: (changes) => {
-        labelChanges = changes;
-      },
-    }),
-    skippedLabels,
-    statusMoves,
-  });
-  return {
-    task,
-    ...(labelChanges && { labelChanges }),
-    ...(skippedLabels.length && { skippedLabels }),
-    ...(statusMoves.length && { statusMoves }),
-  };
-}
 
 // Full Task content module for `WorkspaceStore` (SIGO-652, ADR-0059, ADR-0060, Decision 0124).
 // Executes mutations inside single SQLite transactions, emits entity lifecycle events through the kernel hook bus,
@@ -228,13 +190,14 @@ export function createTasksWorkspaceModule({
     syncContract: TASKS_SYNC_CONTRACT,
     migrations: [TASKS_DO_MIGRATIONS, COMMENT_MIGRATIONS, waitingAlertMigrations],
     prepareMutations: {
-      [START_TASK_WORK_MUTATION]: prepareWork(startTaskWorkInputSchema, resolveEnvironment),
-      [END_TASK_WORK_MUTATION]: prepareWork(endTaskWorkInputSchema, resolveEnvironment),
+      [START_TASK_WORK_MUTATION]: prepareStartWork(resolveEnvironment),
     },
     mutations: Object.fromEntries(
       Object.entries({
         [START_TASK_WORK_MUTATION]: handleStartWork,
         [END_TASK_WORK_MUTATION]: handleEndWork,
+        [DELIVER_TASK_MUTATION]: handleDeliverTask,
+        [DECIDE_TASK_DELIVERY_MUTATION]: handleDecideTaskDelivery,
         [CREATE_TASK_MUTATION]: handleCreateTask,
         [ARCHIVE_TASK_LABEL_MUTATION]: handleArchiveTaskLabel,
         [DELETE_TASK_LABEL_MUTATION]: handleDeleteTaskLabel,
@@ -261,6 +224,7 @@ export function createTasksWorkspaceModule({
         [DELETE_MANY_TASKS_MUTATION]: handleDeleteManyTasks,
         [UNDO_TASK_BULK_MUTATION]: handleUndoTaskBulk,
         [MOVE_TASK_MUTATION]: handleMoveTask,
+        [CHANGE_TASK_RELATIONS_MUTATION]: handleChangeTaskRelations,
         [MANUAL_ORDER_TASKS_MUTATION]: handleTaskManualOrder,
         [MOVE_TASK_BOARD_MUTATION]: handleTaskBoardMove,
         [DELETE_TASK_MUTATION]: handleDeleteTask,
@@ -331,7 +295,7 @@ export function createTasksWorkspaceModule({
            UNION
            SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
-         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, t.due_date,
+         SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, ${taskDeliverySql("t.id")}, t.due_date,
                 t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
@@ -349,6 +313,7 @@ export function createTasksWorkspaceModule({
         { collection: TASK_VIEWS_COLLECTION, items: readTaskViews(tx, accountId) },
         { collection: TASK_LABEL_GROUPS_COLLECTION, items: readTaskLabelGroups(tx) },
         { collection: TASK_LABELS_COLLECTION, items: readTaskLabels(tx) },
+        { collection: TASK_RELATIONS_COLLECTION, items: readTaskRelations(tx) },
         {
           collection: TASK_STATUSES_COLLECTION,
           items: statuses,
@@ -370,7 +335,11 @@ export function createTasksWorkspaceModule({
         },
       ];
     },
-    readDeferredSnapshot: readTaskCommentCollections,
+    // Which Tasks wait for a review is in their rows; what was delivered is read on the page of one.
+    readDeferredSnapshot: (tx, workspaceKey, accountId) => [
+      { collection: TASK_DELIVERIES_COLLECTION, items: readTaskDeliveries(tx) },
+      ...readTaskCommentCollections(tx, workspaceKey, accountId),
+    ],
     hooks: {
       onWorkspaceInitialized: async (ctx) => {
         await ctx.runSystemTransaction((txCtx) => {

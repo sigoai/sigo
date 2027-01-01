@@ -13,7 +13,7 @@ The Chat of one agent terminal, in the pane of its terminal ([ChatThread](../../
 - `ChatThread`: a virtualized `List` with a centered column of at most 720px. `ChatRowView` draws one row by its case, `ChatChanges` the files a turn changed, and the last line is what the agent does now.
 - `ChatReply` draws what the agent wrote with the look of the Web (`REPLY_CLASSES`, decision 0257). A file it names is a link to the peek with a menu of its own; `chat-files.ts` says what counts as a file (decision 0247).
 - `ChatStart`, `ChatLoading`, `ChatSentence` or the terminal's own screen (`ChatPanel` with `whole`) stand in place of the rows.
-- `ChatComposer` is the one card at the bottom, with everything that waits on top of the message field.
+- `ChatComposer` floats over the end of the conversation (decision 0261). It is the one card at the bottom, with everything that waits on top of the message field.
 - The time, how long the turn took and `Copy` of the last reply stand in the gap under it.
 
 ## Variants

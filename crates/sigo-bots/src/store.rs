@@ -1267,6 +1267,108 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Work in a terminal keeps its terminal, and what its agent reported stays.
+    #[tokio::test]
+    async fn upgrade_keeps_workspace_work_from_before_agents_worked_outside() {
+        const fn up_to(version: usize) -> SchemaPlan {
+            SchemaPlan {
+                namespace: "bots",
+                migrations: BOTS_MIGRATIONS.split_at(version).0,
+            }
+        }
+        const BEFORE_TASKS: SchemaPlan = up_to(MOVES_TASKS as usize - 1);
+        const BEFORE_OUTSIDE: SchemaPlan = up_to(40);
+        let dir = std::env::temp_dir().join(format!("sigo-bots-outside-{}", Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&dir).unwrap();
+        let open = |plan: &'static SchemaPlan| {
+            SqliteStore::open_async(
+                dir.join(BOTS_SQLITE_FILE),
+                Some(plan),
+                StoreConfig::default(),
+            )
+        };
+        // The Local Tasks have to be there before their rows are moved.
+        let first = open(&BEFORE_TASKS).await.unwrap();
+        sigo_tasks::LocalTasks::open(&first).await.unwrap();
+        first.close_async().await;
+        let old = open(&BEFORE_OUTSIDE).await.unwrap();
+        old.write_async(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO attempt_work VALUES ('t1', 1, 1);
+                 INSERT INTO attempt_workspace_tasks (task_id, service, account_id, workspace_id,
+                    remote_task_id, environment_id)
+                 VALUES ('t1', 's', 'a', 'w', 'r', 'e');
+                 INSERT INTO attempt_workspace_requirements (task_id, version, title, description,
+                    summary)
+                 VALUES ('t1', 1, 'Fix it', '', 'It''s "fixed"'), ('t1', 2, 'Again', '', NULL);
+                 INSERT INTO attempt_history (id, task_id, position, terminal, origin,
+                    requirements_version, status, ending, created_at, started_at, ended_at)
+                 VALUES ('a1', 't1', 0, '{"lent":{"coreId":"c","terminalId":"t"}}', '"started"', 1,
+                        'ended', '{"delivered":"e1"}', 1, 1, 2),
+                    ('a2', 't1', 1, '{"lent":{"coreId":"c","terminalId":"t"}}', '"started"', 2,
+                        'running', NULL, 3, 3, NULL);
+                 INSERT INTO attempt_report_tokens VALUES ('a2', 'hash');"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+        old.close_async().await;
+
+        let upgraded = BotStore::open_in_state_dir(&dir).await.unwrap();
+        let (kept, evidence, tokens): (i64, (String, String, String), i64) = upgraded
+            .sqlite()
+            .read_async(|conn| {
+                Ok((
+                    conn.query_row(
+                        "SELECT count(*) FROM attempt_history
+                         WHERE json_extract(terminal, '$.lent.terminalId') = 't'
+                           AND outside_directory IS NULL",
+                        [],
+                        |row| row.get(0),
+                    )?,
+                    conn.query_row(
+                        "SELECT attempt_id, summary, changes FROM attempt_workspace_evidence",
+                        [],
+                        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    )?,
+                    conn.query_row("SELECT count(*) FROM attempt_report_tokens", [], |row| {
+                        row.get(0)
+                    })?,
+                ))
+            })
+            .await
+            .unwrap();
+        assert_eq!((kept, tokens), (2, 1));
+        assert_eq!(
+            (evidence.0.as_str(), evidence.1.as_str()),
+            ("a1", r#"It's "fixed""#)
+        );
+        let changes: sigo_tasks::evidence::Changes = serde_json::from_str(&evidence.2).unwrap();
+        assert!(matches!(
+            changes,
+            sigo_tasks::evidence::Changes::NotCaptured { .. }
+        ));
+
+        // A place is a terminal or a directory, and a terminal still holds one unfinished Attempt.
+        for refused in [
+            "UPDATE attempt_history SET outside_directory = '/repo' WHERE id = 'a2'",
+            "UPDATE attempt_history SET terminal = NULL WHERE id = 'a2'",
+            r#"INSERT INTO attempt_work VALUES ('t2', 1, 1);
+               INSERT INTO attempt_history (id, task_id, position, terminal, origin,
+                    requirements_version, status, created_at)
+               VALUES ('b1', 't2', 0, '{"lent":{"coreId":"c","terminalId":"t"}}', '"started"', 1,
+                    'running', 1)"#,
+        ] {
+            let write = upgraded
+                .sqlite()
+                .write(move |conn| Ok(conn.execute_batch(refused)?));
+            assert!(write.is_err(), "{refused}");
+        }
+        upgraded.close().await;
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test]
     async fn a_bot_from_before_attempts_takes_on_a_local_task() {
         const BEFORE_ATTEMPTS: SchemaPlan = SchemaPlan {

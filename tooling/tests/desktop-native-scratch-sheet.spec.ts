@@ -235,6 +235,60 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
     }
   });
 
+  test("Scratch keeps its own text while a split pane is selected behind it", async () => {
+    test.skip(!hc, "Requires an isolated real herdr-core (SIGO_TEST_HC).");
+    test.setTimeout(90_000);
+    const temp = mkdtempSync("/tmp/sigo-scratch-split-");
+    const root = join(temp, "core");
+    const socket = join(root, "herdr-core", "default.sock");
+    let core: Awaited<ReturnType<typeof startCore>> | undefined;
+    let app: NativeDesktopSession | undefined;
+    try {
+      core = await startCore(root, "scratch-split", socket, { probeCwd: temp });
+      await seedSinglePaneSpace(socket);
+      app = await launchNativeDesktop(join(temp, "desktop"), { coreSocket: socket, daemon: true });
+      const client = app.client;
+      await expect
+        .poll(async () => (await client.layoutSnapshot()).focusedPaneId, { timeout: 25_000 })
+        .toBe("probe-pane");
+      const text = async (paneId: string) => (await client.paneGridText(paneId)).text;
+      const type = async (paneId: string, committed: string) => {
+        await expect(async () => {
+          expect((await client.paneIme(paneId, { action: "state" })).firstResponder).toBe(true);
+        }).toPass({ timeout: 15_000 });
+        await client.paneIme(paneId, {
+          action: "setMarkedText",
+          text: "ni",
+          selection_location: 2,
+        });
+        await client.paneIme(paneId, { action: "insertText", text: committed });
+      };
+
+      // The split keeps its input record after its terminal is ready.
+      const layout = await client.layoutDispatchIntent({
+        type: "createSplit",
+        paneId: "probe-pane",
+        direction: "right",
+      });
+      const split = layout.focusedPaneId;
+      expect(split).not.toBe("probe-pane");
+      await type(split, "分");
+      await expect.poll(() => text(split)).toContain("分");
+
+      const { paneId: scratch } = await client.scratchOpen();
+      await type(scratch, "临");
+      await expect.poll(() => text(scratch)).toContain("临");
+      expect(await text(split)).not.toContain("临");
+      expect((await client.layoutSnapshot()).focusedPaneId).toBe(split);
+    } finally {
+      await cleanUp(
+        () => app?.close(),
+        () => core?.stop(),
+        () => rmSync(temp, { recursive: true, force: true }),
+      );
+    }
+  });
+
   test("SIGO-1190: remembered sheet height reloads after app restart", async () => {
     test.skip(!hc, "Requires an isolated real herdr-core (SIGO_TEST_HC).");
     test.setTimeout(150_000);

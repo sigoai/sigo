@@ -164,6 +164,7 @@ fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
         priority: TaskPriority::None,
         assignee: None,
         work: None,
+        delivery: None,
         due_date: None,
         description_markdown: String::new(),
         description_source: "client".to_owned(),

@@ -94,6 +94,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   ],
   "toggle-files": ["Files", "Current Space", "Requires an active Space"],
   "show-changes": ["Show changes", "Current Space", "Requires a folder with changes to show"],
+  "show-all-panes": ["Show All Panes", "Current Space", "Requires a Space with a pane"],
   "toggle-scratch": ["Toggle Scratch", "Current workbench", "Requires an open workbench"],
   "open-scratch-as-pane": ["Open Scratch as pane", "Current Space", "Requires an open Scratch"],
   "next-attention": ["Next needing you", "All computers", "Requires an agent that needs you"],
@@ -184,6 +185,7 @@ const VIEW_MENU = new Set<ShortcutId>([
   "toggle-sidebar",
   "toggle-right-panel",
   "toggle-files",
+  "show-all-panes",
   "toggle-scratch",
 ]);
 

@@ -189,7 +189,7 @@ test.describe("native NSH desktop external links and local files @desktop-native
     const commandClick = async (text: string) =>
       click("clickTerminal", { paneId: PANE, ...(await cell(text)), command: true });
 
-    for (const refused of ["SCRIPT", "FILE", "DATA"]) await commandClick(refused);
+    for (const refused of ["SCRIPT", "DATA"]) await commandClick(refused);
     await expectMailLink();
     await commandClick("MAIL");
     await commandClick("mailto:plain");
@@ -201,6 +201,32 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await expect.poll(localFileOpens).toEqual([[notes]]);
     await choose("file-peek-more-actions", "Reveal in Finder");
     await expect.poll(localFileOpens).toEqual([[notes], ["-R", notes]]);
+    await clickView(client, "file-peek-close");
+
+    // Claude Code takes the mouse and prints files as `file:` links. Command still belongs to Sigo.
+    const missing = "/tmp/sigo-no-such-file.txt";
+    writeFileSync(
+      `${output}.tmp`,
+      `\x1b[?1003h\x1b[?1006h\x1b[2J\x1b[H${osc8(pathToFileURL(notes).href, "SHOT")} ${missing}\r\nMOUSE`,
+    );
+    renameSync(`${output}.tmp`, output);
+    await expect.poll(async () => (await client.paneGridText(PANE)).text).toContain("MOUSE");
+    const hover = async (text: string, command: boolean) => {
+      const moved = await client.call("test.window.hoverTerminal", {
+        paneId: PANE,
+        ...(await cell(text)),
+        command,
+      });
+      return z.object({ link: z.tuple([z.number(), z.number()]).nullable() }).parse(moved).link;
+    };
+    expect(await hover("SHOT", false)).toBeNull();
+    await expect.poll(() => hover("SHOT", true)).toEqual([0, 3]);
+    expect(await hover("SHOT", false)).toBeNull();
+    expect(await hover(missing, true)).toBeNull();
+    await commandClick("SHOT");
+    await expectViewVisible(client, "file-peek-close");
+    await choose("file-peek-more-actions", "Reveal in Finder");
+    await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual(["-R", notes]);
     await clickView(client, "file-peek-close");
 
     // Space row: Reveal in Finder opens the folder itself.
