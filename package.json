@@ -14,7 +14,6 @@
     "#test-fixtures/terminals-contract": "./tooling/test-fixtures/terminals-contract.ts"
   },
   "scripts": {
-    "prepare": "[ -e .git ] && git config core.hooksPath .githooks 2>/dev/null || true",
     "build": "turbo run build",
     "build:test": "VITE_SIGO_TEST_HOOKS=1 turbo run build build:official",
     "format": "oxfmt && cargo fmt --all",
@@ -67,7 +66,6 @@
     "skills:sync-nsh": "node tooling/skills/nsh-skill.mjs",
     "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout --project desktop-bridge golden && oxfmt packages/golden-vectors/vectors",
     "check:full": "node tooling/check/check.mjs",
-    "ticket": "node tooling/ticket/cli.mjs",
     "harness": "node tooling/harness/cli.mjs",
     "dev": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts",
     "dev:desktop": "node --import ./tooling/dev/src/source-hooks.ts tooling/dev/src/cli.ts --desktop --no-open",

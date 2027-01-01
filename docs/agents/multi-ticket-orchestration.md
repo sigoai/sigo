@@ -1,53 +1,29 @@
 # Multi-Ticket Orchestration
 
-> **Maintainer-only**: This document governs multi-ticket orchestration against Sigo's internal Multica tracker. External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../CONTRIBUTING.md)) and do not need this workflow.
+> **Maintainer-only**: see [issue-tracker.md](./issue-tracker.md).
 
-When orchestrating SIGO child tickets via `/implement-spec` or `ticket-pipeline`, use this reference to manage worktrees, coordinate shared fixtures, and close tickets.
-
-## Child Session Model
-
-When using `/implement-spec` or `ticket-pipeline` for Sigo child tickets, use the current orchestrator session's model for all child sessions.
-
-## Shared Files and Fixtures
-
-- If parallel tickets create or touch a shared file (package `vitest.config.ts`, root `projects` entry, `HostDaemonManager`, shared test fixture), record which ticket creates the file before dispatch. Instruct sibling implementers to wait for it or append cleanly without recreating it.
-- **Fixture-affecting changes**: If a ticket introduces global behavior affecting shared fixtures (onboarding, rate limits, default flags), the implementer notes `Affects fixture: <file>` at the top of its notes; the orchestrator runs affected specs on the integration branch immediately after merging that ticket.
-- Before fixing an out-of-scope intermittent failure or fixture bug, the implementer records `<issue> fixed by SIGO-<n>` in `shared-fixes.md` so parallel tickets can share the fix.
+What sessions that build Sub-tasks of one Task share, whether `ticket-pipeline` or `/implement-spec` dispatches them. Every session uses the model of the orchestrator. Order, status and results are on the Tasks.
 
 ## Worktrees
 
-Create the integration branch checkout and every implementer worktree with the `worktree` skill so gitignored `.env*` / `.dev.vars` files are copied into place:
+Create the integration branch and every other worktree with the `worktree` skill, which copies the gitignored `.env*` and `.dev.vars` files:
 
 ```sh
-bash .agents/skills/worktree/worktree-manager.sh create <ticket-branch> <integration-branch>
+bash .agents/skills/worktree/worktree-manager.sh create <branch> <integration-branch>
 ```
 
-Keep a dedicated checkout for the integration branch so closing commands run there cleanly. Before dispatching the first implementer, ensure the integration branch includes latest `origin/main` and verify the live highest ADR and Design Decision numbers (specs written before recent merges may reference stale numbers).
+Before the first session starts, bring the integration branch up to `origin/main` and look up the highest ADR and Design Decision numbers, because a spec that was written earlier may name numbers that are taken.
 
-## Frontier & Status Updates
+An agent that works in a worktree of its own delivers from there. Bring its branch into the integration branch before you dispatch what builds on it: Sigo lets a Sub-task start as soon as its blocker is delivered, and does not know whether it was merged.
 
-Keep the Multica board synchronized with actual progress. Update the parent ticket via `multica issue status <ID> <status> --no-start`; update child tickets via `tooling/ticket/cli.mjs`:
+Before you delete a worktree, move what you need from its `.scratch/` to `.scratch/<task>/` of the primary checkout.
 
-| Milestone                                | Parent        | Child                                           |
-| ---------------------------------------- | ------------- | ----------------------------------------------- |
-| Before dispatching the first implementer | `in_progress` | None                                            |
-| Implementer dispatched                   | None          | `in_progress` (implementer runs `start --here`) |
-| Merged into integration branch           | None          | `in_review` (`close --in-review`)               |
-| Final integration verification complete  | See Closing   | See Closing                                     |
+## Shared Files and Fixtures
 
-Always run `close <prereq> --in-review` before dispatching a dependent ticket: `start --here` enforces stage barriers and rejects prerequisites still in `in_progress`.
+- When Sub-tasks that run at once create or touch one file (a package's `vitest.config.ts`, the root `projects` entry, a shared fixture), decide before the dispatch which one creates it. The others wait for it or append to it.
+- When a Sub-task changes what shared fixtures rely on (onboarding, rate limits, default flags), its session writes `Affects fixture: <file>` in the summary of its report. Run the specs that use it right after the merge.
+- Before a session fixes an unrelated flaky test or fixture, it writes `<problem> fixed by SIGO-<n>` in `.scratch/ticket-pipeline/SIGO-<p>/shared-fixes.md` of the primary checkout, so that the others take that fix.
 
-## Quality-Gate Coordination
+## Checks
 
-Use targeted tests and affected-package checks on each implementation branch. Scheduled CI runs the full matrix. `close --in-review` reuses existing evidence for the current tree or commit and records pending verification when no result is available. It never launches a local gate. Pass `--defer-check` to skip the CI lookup during staged reviews. A final `close` requires a passing check record for the current tree or a green `ci-ok` on the exact commit.
-
-Run `close` in the foreground on the integration checkout; background shells whose `cwd` sits inside that checkout will be flagged by `close` as leftover processes.
-
-## Closing
-
-Always write evidence and statuses via `tooling/ticket/cli.mjs`, never via manual `multica` write commands:
-
-1. Instruct each implementer to run `node tooling/ticket/cli.mjs start <ID> --here` in its worktree and fill `.scratch/ticket/<ID>/evidence.md` before reporting back.
-2. After merging a child branch into the integration branch, copy `<implementer-worktree>/.scratch/ticket/<ID>/` into the integration checkout at the same relative path (`.scratch/` is gitignored), then run `node tooling/ticket/cli.mjs close <ID> --in-review` from the integration checkout.
-3. After `code-review` fixes merge, run verification on the integration branch per [acceptance.md](./acceptance.md), update each ticket's evidence, confirm a matching passing check record or green `ci-ok` for the exact commit, and run `node tooling/ticket/cli.mjs close <ID>` to transition fully verified tickets to `done` (leaving manual-only tickets in `--in-review`).
-4. Before deleting an implementer worktree, move any extra artifacts (screenshots, logs) under its `.scratch/` to the primary checkout's `.scratch/<task>/`.
+Each branch runs targeted tests and `pnpm check:affected`. CI runs the full matrix, and `ci-ok` on the last commit of the pull request is the gate. Verify the whole on the integration branch as in [acceptance.md](./acceptance.md) after the review fixes are in.

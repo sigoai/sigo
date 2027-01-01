@@ -74,14 +74,10 @@ const FORBIDDEN_CONTENT_RULES = [
     // Chat names Codex's profile as a choice the user can pick (decision 0114); nothing runs with it by default.
     allow: [/^contexts\/conversations\/src\/server\/agents\/codex\/codex-settings\.ts$/],
   },
-];
-
-const PRIVATE_TRACKER_HOST = new RegExp(["multica\\.", "sigla\\.pro"].join(""), "i");
-const MAINTAINER_TRACKER_ALLOWLIST = [
-  /^AGENTS\.md$/,
-  /^docs\/agents\/multica\.md$/,
-  /^tooling\/ticket\//,
-  /^\.agents\/skills\//,
+  {
+    label: "link to the retired private tracker",
+    pattern: new RegExp(["multica\\.", "sigla\\.pro"].join(""), "i"),
+  },
 ];
 
 const FORBIDDEN_TRACKED_PATH_RULES = [
@@ -89,6 +85,7 @@ const FORBIDDEN_TRACKED_PATH_RULES = [
   { label: "internal migration audit script", pattern: /^tooling\/design-system\/audit\.mjs$/ },
   { label: "internal migration inventory", pattern: /^docs\/design-system\/inventory\.md$/ },
   { label: "obsolete historical specs slice", pattern: /^docs\/specs\// },
+  { label: "second task system beside Sigo (ADR-0132)", pattern: /^tooling\/ticket\// },
 ];
 
 export function findForbiddenTrackedPaths(files) {
@@ -106,12 +103,6 @@ export function findHygieneViolations(file, text) {
   for (const rule of FORBIDDEN_CONTENT_RULES) {
     if (rule.pattern.test(text) && !rule.allow?.some((allowed) => allowed.test(file)))
       hits.push(`${file} (${rule.label})`);
-  }
-  if (
-    PRIVATE_TRACKER_HOST.test(text) &&
-    !MAINTAINER_TRACKER_ALLOWLIST.some((allowed) => allowed.test(file))
-  ) {
-    hits.push(`${file} (private tracker link outside maintainer docs)`);
   }
   return hits;
 }
@@ -181,12 +172,14 @@ test("open-source hygiene helper flags forbidden paths and leak patterns", () =>
       "tooling/design-system/audit.mjs",
       "docs/design-system/inventory.md",
       "docs/specs/TICKETS.md",
+      "tooling/ticket/cli.mjs",
     ]),
     [
       ".codex/config.toml (dangerous local codex config)",
       "tooling/design-system/audit.mjs (internal migration audit script)",
       "docs/design-system/inventory.md (internal migration inventory)",
       "docs/specs/TICKETS.md (obsolete historical specs slice)",
+      "tooling/ticket/cli.mjs (second task system beside Sigo (ADR-0132))",
     ],
   );
 
@@ -206,16 +199,9 @@ test("open-source hygiene helper flags forbidden paths and leak patterns", () =>
     "docs/example.md (internal private package)",
     "docs/example.md (private canvas URL)",
     "docs/example.md (dangerous sandbox override)",
-    "docs/example.md (private tracker link outside maintainer docs)",
+    "docs/example.md (link to the retired private tracker)",
   ]);
 
-  assert.deepEqual(
-    findHygieneViolations(
-      "docs/agents/multica.md",
-      ["https://multica.", "sigla.pro/sigo/issues/SIGO-1"].join(""),
-    ),
-    [],
-  );
   assert.deepEqual(
     findHygieneViolations("README.md", "Normal open-source docs with /Users/developer/sigo"),
     [],

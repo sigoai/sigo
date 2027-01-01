@@ -1,91 +1,75 @@
 ---
 name: ticket-pipeline
-description: Maintainer-only skill. Orchestrate all child tickets under a Multica parent ticket—dispatching each child in a fresh session, auditing and handing off results, running unified review, and closing/landing. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Orchestrate the Sub-tasks of one SIGO Task - dispatch each to a fresh session, check its result, hand over, review the whole, and open one pull request.
 disable-model-invocation: true
 ---
 
-> **Maintainer-only**: This skill orchestrates Sigo's internal Multica parent/child pipelines (`SIGO-<n>`). External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)) and should ignore this workflow.
+> **Maintainer-only**: needs the `SIGO` Workspace. External contributors use GitHub Issues and pull requests ([CONTRIBUTING.md](../../../CONTRIBUTING.md)).
 
-You are the **orchestrator**: plan ordering, dispatch child sessions, release downstream stages, audit results, hand off deviations/artifacts, coordinate unified review, and close the parent ticket. Do not write feature code directly. Each child ticket runs in a fresh session via `ship-ticket` to prevent context bleed.
+You are the **orchestrator** of `ticket-pipeline SIGO-<p>`: you order, dispatch, check, hand over and review. Each Sub-task is implemented in a fresh session by [ship-ticket](../ship-ticket/SKILL.md), never by you.
 
-Invocation: `ticket-pipeline SIGO-<n>`. Before starting, read [AGENTS.md](../../../AGENTS.md), [README.md](../../../README.md), [docs/agents/multica.md](../../../docs/agents/multica.md), and [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
-
-Set `T="node tooling/ticket/cli.mjs"` inside the implementation worktree root. The **pipeline state file** (`<git common dir>/ticket-pipeline/<PARENT>.json`, shared across worktrees) is the single source of truth. Run `$T pipeline show <PARENT>` before each step and `$T pipeline set` immediately after state changes.
-
-**Decision log**: append one row to `.scratch/ticket-pipeline/<PARENT>/decisions.tsv` whenever you decide something on the maintainer's behalf (a child's question, an ordering change, a `Won't fix`, a skipped review). Columns: `time`, `ticket`, `decision`, `why`, `evidence` (a SHA, `file:line`, or path), `result`. Correct a wrong call with a new row; keep earlier rows unchanged.
-
-## 0. Implementation Worktree
+Order and progress live on the Tasks, so a new session can take over at any time. Read them again before each step:
 
 ```sh
-$T show <PARENT>
-bash .agents/skills/worktree/worktree-manager.sh list
-bash .agents/skills/worktree/worktree-manager.sh create feat/sigo-<n>-pipeline main   # or reuse existing
-cd <absolute-path-from-last-line-of-stdout>
-pnpm install --frozen-lockfile
+sigo task next SIGO-<p>             # what can start, what waits on what, who works
+sigo task view SIGO-<n> --json      # `deliveries[0]` is the newest result
 ```
 
-Warm up known fresh-worktree prerequisites per [references/failure-modes.md](references/failure-modes.md). Run orchestrator commands and launch child sessions from this worktree.
+Read [docs/agents/acceptance.md](../../../docs/agents/acceptance.md) and [multi-ticket-orchestration.md](../../../docs/agents/multi-ticket-orchestration.md) first.
+
+**Decision log**: add a row to `.scratch/ticket-pipeline/SIGO-<p>/decisions.tsv` whenever you decide for the maintainer (`time`, `task`, `decision`, `why`, `evidence`, `result`). Correct a wrong one with a new row.
 
 ## 1. Plan
 
-```sh
-$T pipeline plan <PARENT>
-```
+- Create one integration branch and its worktree with the [worktree](../worktree/SKILL.md) skill, and write both with the base commit in a comment on the parent, where the next orchestrator finds them. Prepare it as in [failure-modes.md](references/failure-modes.md).
+- Compare `sigo task next` with what the Sub-tasks touch. Missing order becomes a relation: `sigo task edit SIGO-<n> --blocked-by SIGO-<m> --reason '<why>'`.
+- Sub-tasks run one after another in the integration worktree. Run two at once only when their files are disjoint. Root `package.json`, `pnpm-lock.yaml`, `tooling/typescript-config`, `.oxlintrc.json` and one bounded context are never disjoint.
+- Draft an Acceptance checklist for the parent when it has none.
 
-Reads child tickets from Multica, orders by stage and ticket number, computes verdicts (`ready`/`waiting`/`triage`/`blocked`/`review`/`done`), and records the base SHA on first run. For external blockers outside the parent, verify their status with `$T show` and clear them via `$T pipeline plan <PARENT> --resolved SIGO-<x>`.
+## 2. Confirm (Single Human Gate)
 
-Tickets default to the serial `main` line in one worktree. Use `$T pipeline set <PARENT> <ID> line=<name>` to open a parallel line only for same-stage tickets with strictly disjoint file ownership. Keep tickets touching root `package.json`, `pnpm-lock.yaml`, `tooling/typescript-config`, `.oxlintrc.json`, or the same bounded context serial.
+Show the maintainer the order, what runs in parallel and why, the devices or credentials that are needed, Sub-tasks in `Backlog` or `Blocked`, changes of design boards, and the drafted checklist. Ask whether you may decide routine questions and push the integration branch for a pull request. Write what was confirmed onto the Tasks.
 
-If `plan` warns that the parent ticket has no `- [ ]` acceptance criteria, draft a checklist from its spec/test sections for confirmation in Step 2. For UI tickets, run `$T pipeline preflight <PARENT> <Board>...` and expand state matrices per [design-review](../design-review/SKILL.md). Mark manual-only tickets `status=skip note=<reason>` and re-run `$T pipeline plan <PARENT>`.
+Then take the parent with `sigo task start SIGO-<p>` in the integration worktree, before the first dispatch: Sigo compares from here, so the result of the parent has all changes. Keep its report command for step 6. A new orchestrator takes over with `--take-over` in the same worktree.
 
-## 2. Confirmation Gate (Single Human Gate)
+## 3. Dispatch
 
-Present the `show` table (order, lines with rationale, expected pause points, hardware/simulator needs, untriaged tickets, and parent checklist draft) and confirm whether the orchestrator is authorized to make routine implementation calls without pausing child sessions. Confirm dispatch with the maintainer for tickets that modify design boards. Record any adjustments with `set` and write the confirmed checklist onto the parent ticket.
+Use your own model for every session. With `start_session`, follow [desktop.md](references/desktop.md). In a terminal, follow [hc.md](references/hc.md).
 
-## 3. Dispatch Sessions
+Dispatch what `sigo task next` lists as ready, in its order. A Sub-task waits until its blockers have delivered, and `sigo task start` refuses it before that.
 
-Use the current orchestrator session's model for all child sessions (see [docs/agents/multi-ticket-orchestration.md](../../../docs/agents/multi-ticket-orchestration.md)).
+## 4. Check Each Result
 
-Choose by runner environment:
+When a session ends:
 
-- **Desktop session API (`start_session`)**: follow [references/desktop.md](references/desktop.md) to pre-launch sessions for pending tickets and the review-fix pass during the confirmation turn.
-- **CLI / terminal (`hc run`)**: follow [references/hc.md](references/hc.md) to launch the first ticket on each line on demand as earlier tickets release.
+1. Read the result with `sigo task view`. No new revision means that it gave up or stopped: read why, then answer it or put the question to the maintainer.
+2. Check what the agent says against the integration branch: the commits are there, the tree is clean, and each `met` has evidence that shows it. `not met` and `not verified` go on the list for the maintainer.
+3. Run [interrogate](../interrogate/SKILL.md) on its commits when they change runtime behavior. A contract needs a proven [blast-radius](../blast-radius/SKILL.md) fact.
+4. Send findings with their repros to the same session, as commits for the same Sub-task. Its result stays as delivered, so note the fix in a comment: `sigo task comment SIGO-<n> --body-file <file>`.
+5. Hand deviations and temporary workarounds to the Sub-task that they concern with a comment that names the source and the commit. Check that the workaround is gone when that one delivers.
 
-Record `session=<name>` (and `status=running` for active tickets) via `$T pipeline set`.
+Then go back to step 3. `sigo task next` lists under `Not ready` what it will never offer again by itself:
 
-## 4. Collect & Release Each Ticket
+- `In review` or closed: done for this pipeline.
+- `Changes requested`: dispatch it again.
+- `Blocked`, or given up: once the question is answered, set it to `Todo` with `sigo task edit` and dispatch it again.
 
-When a child session stops:
+Go on to step 5 when every Sub-task is in review or closed. When nothing is ready or working and some are left, stop and tell the maintainer what is missing and which Sub-tasks wait for it. Leave them out of this round only when the maintainer says so.
 
-1. **Read report**: commits, quality-gate results, deviations, transitional artifacts, unverified items. Answer routine questions or escalate pause conditions to the maintainer.
-2. **Audit**: run `$T audit <ID>`. If any `✗` appears, send the numbered `Follow-up:` block verbatim back to the child session and wait for it to re-run `close`. Record `in_review` items on the manual-verification list.
-3. **Per-ticket review**: run [interrogate](../interrogate/SKILL.md) over the ticket's commits (`git log --format=%H --grep='(<ID>)' <base>..HEAD`), skipping docs, copy, or styling-only tickets. When the ticket touches a contract, confirm its evidence records a proven [blast-radius](../blast-radius/SKILL.md) safety fact. Send confirmed findings with their repros back to the child session and re-audit.
-4. **Hand off**: route deviations and transitional artifacts from `audit` into downstream ticket comments (`Upstream <ID> (<sha>) carryover: ...` or `transitional artifact removed by this ticket`). Verify removal when the receiving ticket closes.
-5. **Release**: confirm `$T pipeline show <PARENT>` reflects `done`/`review` (backfill via `pipeline set` if needed), wake or launch the next ticket on that line, and check `$T pipeline next <PARENT>`.
+## 5. Review the Whole
 
-When `pipeline next` prints `All done`, proceed to Step 5. See [references/failure-modes.md](references/failure-modes.md) for recovery.
+Run the reviewers of [review.md](references/review.md) over `<base>..HEAD`, decide each finding as `Fix` or `Won't fix: <reason>`, and dispatch one session for the fixes. Every commit that names a Task outside of the parent needs a reason.
 
-## 5. Unified Review
+## 6. Hand Over
 
-Run partitioned read-only reviewers over `<base>..HEAD` per [references/review.md](references/review.md) and consolidate findings in `.scratch/ticket-pipeline/<PARENT>/review.md` (marking each `Fix` or `Won't fix: <reason>`). Dispatch the review-fix session and confirm its commits carry `(<PARENT>)` with a clean working tree.
+1. Rebase onto `origin/main`, run `pnpm check:affected`, and stop on a conflict that is not trivial.
+2. With the go-ahead of step 2, [push](../push/SKILL.md) and open one pull request. `ci-ok` on its last commit is the gate.
+3. Report on the parent with the command from step 2, against its checklist, with the pull request and the review as checks.
 
-## 6. Final Close & Land
+Report to the maintainer: each Sub-task with its commit and revision, what is left for a person to check, deviations, decisions from the log, and what was not verified. Keep apart what you checked yourself and what a session said. Accepting the results and merging are the maintainer's.
 
-```sh
-git rebase main            # if main moved; stop and ask on non-trivial conflicts
-pnpm check
-$T start <PARENT> --here   # generates parent evidence template if missing
-```
+## Stop and Ask
 
-- Run `$T pipeline changes <PARENT>` to account for any out-of-scope ticket commits.
-- Fill `.scratch/ticket/<PARENT>/evidence.md` summarizing child commits, manual verification items, and unified review disposition.
-- Run `$T close <PARENT>` (add `--in-review` if manual checks remain).
-- Stop and confirm with the maintainer before landing onto `main`. Once approved, run `$T land <PARENT>` and `$T cleanup <PARENT>` from the primary checkout. Do not push unless explicitly asked.
+A checklist that is missing or ambiguous, a blocker outside of the parent that nobody works on, an irreversible action, a session that fails again after a follow-up, or a conflict that is not trivial.
 
-## 7. Final Report
-
-Summarize all child tickets (ticket, commit, status, verification, evidence) plus remaining manual checks, deviations, transitional artifact resolution, decisions made on the maintainer's behalf (from `decisions.tsv`), and unverified scope. Distinguish orchestrator-verified items, audit checks, and child self-reports.
-
-## Pause Conditions & Dev Guardrail
-
-Pause and ask the maintainer on missing labels/criteria, unverified external blockers, irreversible actions, repeated failures after follow-up, or non-trivial rebase conflicts. When modifying `tooling/ticket/` or this skill itself, test only with stub trackers, temporary repos, and `--dry-run`—never mutate live tickets.
+Try changes to this skill on an isolated Workspace ([run-workspaces](../run-workspaces/SKILL.md)), never on `SIGO`.

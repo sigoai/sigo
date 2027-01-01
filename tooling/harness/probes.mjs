@@ -20,7 +20,7 @@ export const CAPABILITY_NAMES = [
   "gui",
   "hc",
   "devCore",
-  "multica",
+  "sigo",
   "playwright",
   "webBuild",
   "workerBuild",
@@ -55,8 +55,10 @@ const RUST_TOOLS = [
   "cargo-bloat",
 ];
 
+const SIGO_INSTALL_REMEDY = "Install Sigo (docs/cli.md)";
 const DEV_CORE_SESSION = "sigo-dev";
-const MULTICA_WORKSPACE_SLUG = "sigo";
+/** The Workspace that holds the Tasks of this repository. Only maintainers need it. */
+const TASK_WORKSPACE_KEY = "SIGO";
 
 const INHERITED_CORE_VARIABLES = [
   "HC_SOCKET",
@@ -73,7 +75,7 @@ export const FALLBACK_REMEDIES = {
   gui: `Run from a macOS graphical login session (Aqua), then ${GUI_E2E_COMMAND}`,
   hc: 'Install herdr-core (hc) and export SIGO_TEST_HC="$(command -v hc)"',
   devCore: "pnpm dev --dev-core",
-  multica: "multica auth login",
+  sigo: "sigo doctor",
   playwright: BROWSER_REMEDY,
   webBuild: BUILD_COMMAND,
   workerBuild: BUILD_COMMAND,
@@ -91,12 +93,16 @@ const devCoreStatusSchema = z.object({
   version: z.string().min(1),
 });
 
-const multicaWorkspaceListSchema = z.array(
-  z.object({
-    id: z.string().min(1),
-    slug: z.string().min(1),
-  }),
-);
+const readyTasksSchema = z.object({
+  type: z.literal("task_list"),
+  tasks: z.array(z.unknown()),
+});
+
+/** With `--json`, the CLI says on stdout what is wrong and which command comes next. */
+const sigoErrorSchema = z.object({
+  type: z.literal("error"),
+  error: z.object({ message: z.string(), next: z.string().optional() }),
+});
 
 export function errorMessage(error) {
   if (error instanceof Error && error.message) return error.message;
@@ -282,48 +288,43 @@ async function probeDevCore(system, signal) {
   }
 }
 
-async function probeMultica(system, signal) {
+/**
+ * `--ready` decides from current data, so the CLI asks the Service and answers only when it is signed in, can open the
+ * Workspace and has rows that the Service just confirmed. One command therefore checks all three.
+ */
+async function probeSigo(system, signal) {
+  const unavailable = (detail, remedy) => ({
+    available: false,
+    detail: `Tasks of ${TASK_WORKSPACE_KEY} (maintainers only): ${detail}`,
+    remedy,
+  });
+  let stdout;
   try {
-    const { stdout } = await system.run("multica", ["workspace", "list", "--output", "json"], {
-      env: system.env,
-      signal,
-    });
-    const parsedJson = parseJson(stdout);
-    if (!parsedJson.ok) {
-      return {
-        available: false,
-        detail: `Multica workspace list returned invalid JSON: ${parsedJson.error}`,
-        remedy: FALLBACK_REMEDIES.multica,
-      };
-    }
-    const workspaces = multicaWorkspaceListSchema.safeParse(parsedJson.value);
-    if (!workspaces.success) {
-      return {
-        available: false,
-        detail: "Multica workspace list returned an unexpected payload",
-        remedy: FALLBACK_REMEDIES.multica,
-      };
-    }
-    const sigoWorkspace = workspaces.data.find((item) => item.slug === MULTICA_WORKSPACE_SLUG);
-    if (!sigoWorkspace) {
-      return {
-        available: false,
-        detail: `Authenticated, but workspace "${MULTICA_WORKSPACE_SLUG}" was not found`,
-        remedy: "multica auth login && multica workspace list",
-      };
-    }
-    return {
-      available: true,
-      detail: `Authenticated (workspace ${MULTICA_WORKSPACE_SLUG})`,
-      remedy: null,
-    };
+    ({ stdout } = await system.run(
+      "sigo",
+      ["task", "list", "--workspace", TASK_WORKSPACE_KEY, "--ready", "--json"],
+      { env: system.env, signal },
+    ));
   } catch (error) {
-    return {
-      available: false,
-      detail: `Multica check failed: ${errorMessage(error)}`,
-      remedy: FALLBACK_REMEDIES.multica,
-    };
+    if (error?.code === "ENOENT") return unavailable("sigo is not on PATH", SIGO_INSTALL_REMEDY);
+    const answer = parseJson(error?.stdout ?? "");
+    const failure = sigoErrorSchema.safeParse(answer.value);
+    if (!failure.success) return unavailable(commandFailureDetail(error), FALLBACK_REMEDIES.sigo);
+    const { message, next } = failure.data.error;
+    // Only a version that does not know `--ready` points at its help.
+    return unavailable(
+      message,
+      next === "sigo --help" ? "sigo update" : (next ?? FALLBACK_REMEDIES.sigo),
+    );
   }
+  const answer = parseJson(stdout);
+  const list = readyTasksSchema.safeParse(answer.value);
+  if (!list.success) return unavailable("unexpected answer of the CLI", "sigo update");
+  return {
+    available: true,
+    detail: `Signed in, Tasks of ${TASK_WORKSPACE_KEY} are current (${list.data.tasks.length} ready)`,
+    remedy: null,
+  };
 }
 
 async function probePlaywright(system, signal) {
@@ -610,7 +611,7 @@ export function createBuiltInProbes(system) {
     gui: (signal) => probeGui(system, signal),
     hc: (signal) => probeHc(system, signal),
     devCore: (signal) => probeDevCore(system, signal),
-    multica: (signal) => probeMultica(system, signal),
+    sigo: (signal) => probeSigo(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
     webBuild: (signal) => probeArtifact(system, "web", signal),
     workerBuild: (signal) => probeArtifact(system, "workers", signal),

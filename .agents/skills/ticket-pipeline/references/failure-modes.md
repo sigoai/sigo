@@ -1,29 +1,24 @@
 # Known Failure Modes & Recovery
 
-> **Maintainer-only**: Troubleshooting reference for `ticket-pipeline`.
+## Before the First Session in a New Worktree
 
-## Fresh Worktree Warm-Up
-
-Resolve these before launching the first child session in a new worktree:
-
-| Missing Prerequisite                                                                           | Fix                                                           |
+| Missing                                                                                        | Fix                                                           |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Dependencies                                                                                   | `pnpm install --frozen-lockfile`                              |
 | NSH CLI (desktop specs fail with `Unable to locate the nsh ... CLI executable`)                | Install `nsh` >= 0.10.1 on `PATH` or set `NSH_BIN`            |
 | UTF-8 locale (`pod install` fails with `Unicode Normalization not appropriate for ASCII-8BIT`) | `export LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8` in the iOS shell |
 | Package `dist/` outputs (tooling tests fail resolving `packages/*/dist`)                       | `pnpm build`                                                  |
 
-## Runtime Failure Modes
+## While It Runs
 
-| Symptom                                                                | Action                                                                                                                                                                                                                                                                               |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Child reports green, `audit` fails with `✗`                            | Send the `Follow-up:` block verbatim back and have it rerun `close` (idempotent)                                                                                                                                                                                                     |
-| `close` reports `pnpm check failed`                                    | Fix the failing step, commit the final changes, and rerun `close`                                                                                                                                                                                                                    |
-| Metro port 8081 busy                                                   | Use `--port 809x` and stop only processes you started                                                                                                                                                                                                                                |
-| Child asks to pass `--no-verify` or skip `pnpm check`                  | Refuse; fix the failing gate or document as a deviation and pause                                                                                                                                                                                                                    |
-| Queued session never starts                                            | Polling loop dropped; verify `pipeline ready` exits 0 and send an explicit release message                                                                                                                                                                                           |
-| Child pauses with a question                                           | Answer using repo best practices, or escalate pause conditions to the maintainer                                                                                                                                                                                                     |
-| `start_session` rejected on non-user turn                              | Note in report and launch on the next user turn                                                                                                                                                                                                                                      |
-| `hc` session reported done, but `hc wait` stays `working`              | Leftover background process in worktree; check `$T audit <ID>` for PIDs and have child stop them                                                                                                                                                                                     |
-| Pipeline still says `waiting on earlier stage` after marking `skip`    | Re-run `$T pipeline plan <PARENT>` so `skip` lifts the stage barrier                                                                                                                                                                                                                 |
-| Primary checkout `pnpm check` fails after landing to `main`            | Check for untracked local files (e.g., `.claude/settings.local.json`) before debugging code                                                                                                                                                                                          |
-| Two sessions need Simulator, emulator, or Desktop display concurrently | Use per-device/display locks via `tooling/accept/device-lock.sh` per [acceptance.md](../../../../docs/agents/acceptance.md#code--device-ownership); `ship-ticket` uses `--wait 1800`. On timeout follow holder/recovery and use another device or wait; release only your own token. |
+| Symptom                                                         | Action                                                                                                                                                                      |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A session stopped without a report, and the Task says `Working` | Ask the session to report. When it is gone, a new one goes on with `sigo task start SIGO-<n> --take-over`                                                                   |
+| `sigo task next` stops because the data is not current          | Run what it names. Dispatch nothing from an older answer                                                                                                                    |
+| The report was sent, but the Task does not show it              | The computer is offline, or the Service refused it: `sigo workspace unsent` has the reason                                                                                  |
+| A Sub-task is done but still holds others                       | It was moved by hand, or changes were requested. `sigo task view` says which; step 4 of the skill says what to do                                                           |
+| `hc wait` stays `working` after the report                      | A process was left behind: run `worktree-manager.sh processes` in the worktree and have the session stop its own                                                            |
+| A session asks to skip a failing check or pass `--no-verify`    | Refuse. It fixes the check, or reports the item as `not met`                                                                                                                |
+| A waiting session never starts                                  | Send the message again                                                                                                                                                      |
+| Metro port 8081 is busy                                         | Use `--port 809x`, and stop only processes you started                                                                                                                      |
+| Two sessions need one simulator, emulator or display            | The locks of [acceptance.md](../../../../docs/agents/acceptance.md#code--device-ownership) decide. On a timeout use another device or wait, and release only your own token |

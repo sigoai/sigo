@@ -161,11 +161,10 @@ test("workspace identifiers are blocked outside Workspace code and its registere
     ["apps/web/src/routes/_shell.index.tsx", "WorkspacesView"],
     ["apps/mobile/src/home-tabs.tsx", "workspaceInbox"],
     ["contexts/notifications/src/contract.ts", "WorkspaceInvitationEmail"],
-    // Tests, fixtures, and tooling (pnpm / cargo / Multica workspaces) are out of identifier scope.
+    // Tests, fixtures, and tooling (pnpm / cargo workspaces) are out of identifier scope.
     ["apps/web/src/features/workbench/workbench-layout.test.tsx", "workspaceFixture"],
     ["apps/web/src/gallery/entries/workspace-share.tsx", "workspaceFixture"],
     ["tooling/check/workspace-graph.mjs", "loadWorkspaceGraph"],
-    ["tooling/ticket/tracker.mjs", "multicaWorkspace"],
   ]) {
     assert.equal(identifierViolation(path, name), null, `${name} in ${path}`);
   }

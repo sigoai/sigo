@@ -1,137 +1,78 @@
 ---
 name: triage-batch
-description: Maintainer-only skill. Batch-triage Multica SIGO tickets by verifying ticket premises against current HEAD, classifying into `ready-for-agent`, `blocked`, or `cancelled`, posting rationale comments, and updating statuses/labels without writing code. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Triage many SIGO Tasks at once - check the premises of each against `HEAD`, then move it to `Todo`, `Blocked` or `Canceled`, or mark it as a duplicate, with the reason in a comment. Writes no code.
 ---
 
-> **Maintainer-only**: This skill triages Sigo's internal Multica backlog (`SIGO-<n>`). External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)) and should ignore this workflow.
+> **Maintainer-only**: needs the `SIGO` Workspace. External contributors use GitHub Issues and pull requests ([CONTRIBUTING.md](../../../CONTRIBUTING.md)).
 
-You are the **orchestrator**: pull the triage queue, verify each ticket against the codebase, confirm tracker updates, and deliver a summary. Only update tickets and statuses—do not write code.
+You are the **orchestrator**: take the queue, check each Task against the code, move it, and report. Change Tasks only.
 
-Authoritative sources: live Multica metadata and current `HEAD`. Follow [multica.md](../../../docs/agents/multica.md) for CLI conventions and [triage-labels.md](../../../docs/agents/triage-labels.md) for label/status mappings (do not invent labels or reassign owners).
+[issue-tracker.md](../../../docs/agents/issue-tracker.md) says what each status means. Leave Assignees and labels as they are.
 
-## 1. Pull the Queue
+## 1. Take the Queue
 
-Default queue: `backlog`/`todo` tickets lacking `ready-for-agent`, plus `blocked` tickets awaiting review (or an explicit ticket list supplied by the maintainer):
+Everything in `Backlog` and `Blocked`, or the list that the maintainer gives:
 
 ```sh
-PROJECT=$(multica project list --output json | jq -r '.[] | select(.title=="Sigo") | .id')
 RUN=".scratch/triage-batch/$(date +%Y%m%d-%H%M)"
 mkdir -p "$RUN"
-for issue_state in backlog todo blocked; do
-  multica issue list --project "$PROJECT" --status "$issue_state" --output json \
-    --fields identifier,title,status,parent_issue_id,labels,updated_at --limit 100
-done | jq -s -r '
-  map(.issues) | add | .[]
-  | select(.status == "blocked"
-      or (([.labels[].name] | index("ready-for-agent")) | not))
-  | [.identifier, .status, .title] | @tsv
-' | tee "$RUN/queue.txt"
+for status in Backlog Blocked; do
+  sigo task list --status "$status" --json | jq -r --arg status "$status" '.tasks[] | [.identifier, $status, .title] | @tsv'
+done | tee "$RUN/queue.txt"
 ```
 
-Paginate with `--offset` whenever `has_more` is true. Present the queue for confirmation before mutating any tickets.
+Show the queue and wait for the go-ahead before you change a Task.
 
-## 2. Triage Ticket by Ticket
+## 2. Triage Each Task
 
-For each ticket in `queue.txt`:
+**Read** it with its comments, parent and relations: `sigo task view <ID>`, and `sigo task list --parent <ID>` when it has Sub-tasks. Read each Task that it waits on.
 
-### 2.1 Read Context
-
-```sh
-node tooling/ticket/cli.mjs show <ID>
-multica issue comment list <ID> --output json --compact
-multica issue children <ID> --output json
-```
-
-Read parent, child, and `Blocked by` tickets to confirm scope and dependency states.
-
-### 2.2 Verify Premises Against `HEAD`
+**Check the premises** against `HEAD`: does the problem still exist, is it solved, does an ADR decide otherwise?
 
 ```sh
 git grep -n '<symbol-or-copy>'
 git log --oneline -S'<symbol>' -- <path>
-git ls-files <path>
 ```
 
-Check whether the issue still exists, was already resolved, conflicts with an ADR, or has unmet blockers. Anchor every conclusion to `file:line`, a commit SHA, or an ADR section. Run cheap unit repros where helpful; never fake physical devices or external credentials (their absence is itself grounds for `blocked`).
+Each conclusion names a `file:line`, a commit or a section of an ADR. Run a cheap repro where one exists. A device or credential that is missing is a reason for `Blocked`.
 
-### 2.3 Classify
+**Decide**:
 
-- **`ready-for-agent`**: verifiable acceptance criteria, no human product decisions or unavailable external hardware/credentials required, and dependencies either satisfied or listed in `## Blocked by`. Tighten minor gaps in the description if unambiguous; otherwise mark `blocked`.
-- **`blocked`**: requires human product/design/legal decisions, unavailable hardware/credentials/services, an incomplete upstream blocker, or invalidated premises. State clear unblock conditions (who does what to return it to `todo`).
-- **`cancelled`**: already implemented (cite commit SHA / `file:line`), duplicate (use `--duplicate-of <original-id>`), or superseded by an ADR.
+| Verdict     | When                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------ |
+| `Todo`      | An agent can do it alone. Close small gaps in the description when there is only one way to read them. |
+| `Blocked`   | It needs a decision, a device, a credential or an answer. Say who has to do what                       |
+| `Canceled`  | It is done already (name the commit), or an ADR replaced it                                            |
+| `Duplicate` | Another Task covers it                                                                                 |
 
-### 2.4 Update Description (When Needed)
+Waiting for another Task is no verdict. Add the relation and decide the rest as if that Task were done.
 
-Write updated English Markdown under `$RUN/<ID>.md` (`## Background`, `## Expected Behavior`, `## Acceptance Criteria`, `## Blocked by`) and update with `--no-start`:
+**Write** the comment first, then the move:
 
 ```sh
-multica issue update <ID> --description-file "$RUN/<ID>.md" --no-start
+sigo task comment <ID> --body-file "$RUN/<ID>.md"
+sigo task edit <ID> --description-file "$RUN/<ID>-description.md" --reason '<what changed>'  # only when needed
+sigo task edit <ID> --blocked-by SIGO-<n> --reason '<why>'                                   # only when needed
+sigo task edit <ID> --status Todo --reason '<one line>'     # or Blocked, Canceled
+sigo task edit <ID> --duplicate-of SIGO-<n> --reason '<one line>'
 ```
-
-### 2.5 Post Rationale Comment
-
-Write `$RUN/<ID>-triage.md`:
 
 ```md
-## Triage
+## Triage: Todo | Blocked | Canceled | Duplicate
 
-Verdict: ready-for-agent | blocked | cancelled
 Evidence:
 
-- <file:line / commit / command output>
+- <file:line, commit, or output>
 
-Description updates:
+To unblock: <who does what; only for Blocked>
 
-- <summary or None>
-
-Human blocker / unblock criteria:
-
-- <required when blocked; otherwise None>
-
-Side notes:
-
-- <out-of-scope observations or None>
+Also seen: <outside of this Task, or leave out>
 ```
 
-```sh
-multica issue comment add <ID> --content-file "$RUN/<ID>-triage.md"
-```
+Each write prints the Task as it is now. Add `<ID>\t<verdict>\t<reason>` to `$RUN/results.txt`. Done when every line of the queue has one.
 
-### 2.6 Apply Labels & Status
+## 3. Report
 
-```sh
-READY=$(multica label list --output json | jq -r '.[] | select(.name=="ready-for-agent") | .id')
+Give the count of each verdict, the `Todo` Tasks that can start in the order of `sigo task list --ready`, the others with what each waits on, what each `Blocked` one needs and from whom, the commit or Task behind each `Canceled` and `Duplicate`, what you saw besides, and what you could not check.
 
-# ready-for-agent
-multica issue label add <ID> "$READY"
-multica issue status <ID> todo --no-start
-
-# blocked (remove ready-for-agent first if present)
-if multica issue label list <ID> --output json | jq -e '.[] | select(.name=="ready-for-agent")' >/dev/null; then
-  multica issue label remove <ID> "$READY"
-fi
-multica issue status <ID> blocked --no-start
-
-# cancelled / duplicate
-multica issue status <ID> cancelled --no-start
-multica issue status <ID> cancelled --duplicate-of <original-id>
-```
-
-### 2.7 Read-Only Verification
-
-```sh
-node tooling/ticket/cli.mjs show <ID> \
-  | jq '{identifier,status,labels:[.labels[].name],parent_issue_id}'
-multica issue comment list <ID> --output json --compact \
-  | jq -r 'sort_by(.created_at) | last | .content' | head -5
-```
-
-Append verified rows to `$RUN/results.txt` (`<ID>\t<verdict>\t<one-line reason>`).
-
-## 3. Summarize
-
-Deliver counts per category, execution order/parallel groups for `ready-for-agent`, unblock owners/conditions for `blocked`, resolution links for `cancelled`, side-note recommendations, and any unverified scope.
-
-## Self-Verification Guardrail
-
-While editing or testing this skill, run read-only commands and fixtures only—never mutate live Multica tickets unless explicitly asked to triage a batch.
+Try changes to this skill on an isolated Workspace, never on `SIGO`.

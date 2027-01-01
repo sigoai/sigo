@@ -37,7 +37,7 @@ import { readCoreScreen } from "./scratch-terminal-fixture.ts";
 //   Workbench, focuses the new pane, and the next summon creates a fresh Scratch.
 // - Layout failure keeps the page, Scratch session/output, and exposes persistent retry/dismiss state.
 // OS HID keyboard routing (physical Cmd+J/Cmd+Enter) and packaged-app header-button clicks remain
-// in the manual acceptance plan; see `.scratch/ticket/SIGO-1191/evidence.md` deviations.
+// in the manual acceptance plan.
 
 const hc = process.env.SIGO_TEST_HC;
 
