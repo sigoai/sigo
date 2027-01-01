@@ -177,7 +177,7 @@ async fn a_bot_whose_model_never_summarizes_still_has_everything_that_was_said()
         from_summary,
         ..
     } = Box::pin(run(&scenario, |_| Brain::Fails, asked)).await;
-    assert!(from_summary.is_empty());
+    assert_eq!(from_summary, []);
     assert_eq!(compactions.len(), WINDOWS);
     assert!(compactions.iter().all(|one| one.source == Source::Kept));
     for answered in &answers {
