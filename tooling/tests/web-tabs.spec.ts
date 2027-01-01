@@ -70,7 +70,8 @@ test("a new tab takes the keyboard; closing it can be undone, and later ends its
   const page = await openSpace(browser, "alpha");
   await expect(observing(page)).toBeVisible({ timeout: 20_000 });
 
-  await page.getByRole("button", { name: "New terminal in alpha" }).click();
+  await page.getByRole("button", { name: "New in alpha" }).click();
+  await page.getByRole("menuitem", { name: "Terminal", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);
   await expect(page).toHaveURL(/layoutTab=tb/);
   await expect(input(page)).toBeFocused();
@@ -138,6 +139,58 @@ test("only the tab in front has control, and going back to one takes it again", 
   await expect(front(page)).toHaveAttribute("id", "layout-tab-alpha-tab-1");
 });
 
+test("the create menu offers a named terminal and worktrees in Desktop order", async ({
+  browser,
+}) => {
+  await writeSpaces(core.socketPath, [space("alpha", "t7")]);
+  const page = await openSpace(browser, "alpha");
+  await page.getByRole("button", { name: "New in alpha" }).click();
+  const items = page.getByRole("menuitem");
+  await expect(items.last()).toContainText("Open worktree…");
+  await expect(items.nth(-2)).toContainText("New worktree…");
+  await page.getByRole("menuitem", { name: "New terminal…" }).click();
+  const dialog = page.getByRole("dialog", { name: "New terminal" });
+  await dialog.getByRole("button", { name: "No agent", exact: true }).click();
+  await dialog.getByRole("button", { name: "Options" }).click();
+  await dialog.getByLabel("Name").fill("Release");
+  await dialog.getByRole("button", { name: "Start terminal" }).click();
+  await expect(front(page)).toHaveText("Release");
+});
+
+test("the computer and Space menus act on the row that opened them", async ({ browser }) => {
+  const program = startProgram();
+  await writeSpaces(core.socketPath, [space("alpha", program.address)]);
+  const page = await openSpace(browser, "alpha");
+  await sidebarOf(page)
+    .locator('[data-slot="computer-branch"]')
+    .getByRole("link")
+    .first()
+    .click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText(["New Space"]);
+  await expect(page.getByRole("menuitem", { name: "New Space" })).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New Space or computer" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["New Space", "New computer…"]);
+  await page.keyboard.press("Escape");
+  await spaceRow(page, "alpha").click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Rename",
+    "Copy path",
+    "New worktree… (Not a Git repository)",
+    "Open worktree… (Not a Git repository)",
+    "Close Space",
+  ]);
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Rename" }).fill("Release");
+  await page.keyboard.press("Enter");
+  await expect(spaceRow(page, "alpha")).toContainText("Release");
+  await spaceRow(page, "alpha").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Close Space" }).click();
+  await expect(spaceRow(page, "alpha")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo close" }).click();
+  await expect(spaceRow(page, "alpha")).toContainText("Release");
+});
+
 test("tabs follow the changes of another client", async ({ browser }) => {
   const [first, second, third] = [startProgram(), startProgram(), startProgram()];
   await writeSpaces(core.socketPath, [space("alpha", first.address, second.address)]);
@@ -198,6 +251,7 @@ test("the last tab closes its Space, and undo opens both again", async ({ browse
 test("a computer without Spaces starts one", async ({ browser }) => {
   await writeSpaces(core.socketPath, []);
   const page = await openComputer(browser);
+  await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
   await page.getByRole("button", { name: "New Space", exact: true }).click({ timeout: 20_000 });
   await expect(tabs(page)).toHaveCount(1, { timeout: 20_000 });
   await expect(input(page)).toBeFocused();

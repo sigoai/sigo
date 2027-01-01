@@ -22,7 +22,9 @@ function withoutWorkbench(): Plugin {
       return resolved?.id === browserShell || resolved?.id.startsWith(workbench) ? ABSENT : null;
     },
     load(id) {
-      return id === ABSENT ? "export const WebShell = () => null; export default () => null;" : null;
+      return id === ABSENT
+        ? "export const WebShell = () => null; export default () => null;"
+        : null;
     },
   };
 }

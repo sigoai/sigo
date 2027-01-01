@@ -1,7 +1,7 @@
 import { tailOf, type AgentTail } from "@sigo/commands/agent-groups";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { Link } from "@tanstack/react-router";
-import { Plus, Search, Settings } from "lucide-react";
+import { Laptop, Plus, Search } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -82,7 +82,10 @@ export function Sidebar({
       .filter(({ computer, connected }) => computer.online && connected)
       .map(({ computer }) => computer.id),
   );
-  const spaceMenu = useSpaceMenu(places, shown?.id);
+  const spaceMenu = useSpaceMenu(
+    places,
+    shown?.id ?? (inFront.kind === "computer" ? inFront.environmentId : places[0]?.environmentId),
+  );
   const firstUse = keyRead === "ready" && keyed.length === 0 && trusted.length === 0;
   const agents = sidebarAgents(view, places);
   const needs = new Map<string, number>();
@@ -108,6 +111,7 @@ export function Sidebar({
       : undefined,
     localTasks,
     shown?.id,
+    places,
   );
   return (
     <>
@@ -141,8 +145,8 @@ export function Sidebar({
                     {spaceMenu}
                     <DropdownMenuItem asChild>
                       <Link {...settings} className="no-underline!">
-                        <Settings aria-hidden="true" />
-                        Devices
+                        <Laptop aria-hidden="true" />
+                        New computer…
                       </Link>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
@@ -154,6 +158,9 @@ export function Sidebar({
             <ComputerList
               service={service}
               computers={shown ? [shown] : computers}
+              onFilter={
+                (computers?.length ?? 0) > 1 ? (id) => filter.choose(shown ? "" : id) : undefined
+              }
               onRetry={onRetryComputers}
               tails={tails}
               visited={visited}
@@ -175,6 +182,7 @@ export function Sidebar({
 function ComputerList({
   service,
   computers,
+  onFilter,
   onRetry,
   tails,
   visited,
@@ -184,6 +192,7 @@ function ComputerList({
   service: URL;
   computers: AccountEnvironments["environments"] | undefined;
   onRetry: (() => void) | undefined;
+  onFilter: ((id: string) => void) | undefined;
   tails: ReadonlyMap<string, AgentTail>;
   visited: readonly string[];
   /** Computers that this browser may read without asking them. */
@@ -219,6 +228,8 @@ function ComputerList({
               key={id}
               service={service}
               computer={computer}
+              onFilter={onFilter && (() => onFilter(id))}
+              shownAlone={computers.length === 1}
               cloud={cloud}
               followed={cloud ? current : readable || visited.includes(id)}
               tail={tails.get(id)}

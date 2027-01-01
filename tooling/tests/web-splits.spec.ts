@@ -99,6 +99,20 @@ test("a split opens a shell beside the pane, and only the focused one gets the k
   await page.keyboard.type("one");
   await expect.poll(program.received).toBe("one");
 
+  await first.locator('[data-slot="pane-title"]').click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Rename",
+    "Split right",
+    "Split down",
+    "Insert file…",
+    `Copy terminal ID (${program.address})`,
+    "More",
+    "Close",
+  ]);
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Rename" }).fill("Release");
+  await page.keyboard.press("Enter");
+  await expect(first.locator('[data-slot="pane-title"]')).toHaveText("Release");
   await first.getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: "Split right" }).click();
   await expect(panes(page)).toHaveCount(2);

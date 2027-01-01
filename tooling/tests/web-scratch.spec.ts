@@ -231,8 +231,8 @@ test("the menu beside the new tab button opens Scratch", async ({ browser }) => 
   const program = startProgram();
   await writeSpaces(core.socketPath, [space("work", program.address)]);
   const page = await openSpace(browser);
-  await page.getByRole("button", { name: "Start an agent or Scratch" }).click();
-  await page.getByRole("menuitem", { name: /^Scratch terminal/ }).click();
+  await page.getByRole("button", { name: "New in work" }).click();
+  await page.getByRole("menuitem", { name: /^New scratch terminal/ }).click();
   await expect(input(sheet(page))).toBeFocused({ timeout: 20_000 });
   await sheet(page).getByRole("button", { name: "Hide" }).click();
   await expect(input(panes(page).first())).toBeFocused();

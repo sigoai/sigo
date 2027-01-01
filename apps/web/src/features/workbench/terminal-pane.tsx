@@ -15,6 +15,8 @@ import { TerminalStatus } from "./terminal-status.tsx";
 export interface TerminalPaneSlots extends Omit<TerminalScreenProps, "covered"> {
   /** Buttons at the end of the title row. */
   readonly actions?: ReactNode;
+  readonly fontSize?: number | undefined;
+  readonly wrapTitle?: ((title: ReactNode) => ReactNode) | undefined;
   /** Shown instead of the terminal, which stays mounted and connected under it, out of reach. */
   readonly overlay?: ReactNode;
 }
@@ -37,6 +39,8 @@ export function TerminalPane({
   reference,
   title,
   actions,
+  fontSize,
+  wrapTitle,
   overlay,
   focused = true,
   fresh = false,
@@ -45,7 +49,7 @@ export function TerminalPane({
   reference: TerminalReference;
   title: string;
 } & TerminalPaneSlots) {
-  const session = useTerminalSession(reference, fresh);
+  const session = useTerminalSession(reference, fresh, fontSize);
   const live = useStore(session.store, ({ link }) => link.kind === "live");
   const section = useRef<HTMLElement>(null);
   const insert = useEffectEvent((text: string) => {
@@ -60,6 +64,9 @@ export function TerminalPane({
     () => acceptInserts({ environmentId, coreId, terminalId }, (text) => insert(text)),
     [environmentId, coreId, terminalId],
   );
+  const renderTitle =
+    wrapTitle ??
+    ((title: ReactNode) => <h1 className="m-0 min-w-0 truncate text-body">{title}</h1>);
   return (
     <section
       ref={section}
@@ -67,16 +74,23 @@ export function TerminalPane({
       data-slot="terminal-page"
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
     >
-      <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
-        <h1
-          data-slot="pane-title"
-          className={cn(
-            "m-0 min-w-0 truncate text-body font-semibold",
-            !focused && "text-fg-muted",
-          )}
-        >
-          {title}
-        </h1>
+      <div
+        className={cn(
+          "flex flex-none items-center text-body",
+          wrapTitle ? "h-11 gap-1 ps-1.5 pe-2" : "h-8 gap-2 border-b border-line-hair px-3.5",
+        )}
+      >
+        {renderTitle(
+          <span
+            data-slot="pane-title"
+            className={cn(
+              "m-0 min-w-0 truncate text-body font-medium",
+              !focused && "text-fg-muted",
+            )}
+          >
+            {title}
+          </span>,
+        )}
         <TerminalStatus session={session} />
         {actions && <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>}
       </div>

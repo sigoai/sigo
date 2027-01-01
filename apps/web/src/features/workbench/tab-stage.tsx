@@ -25,6 +25,7 @@ import { PaneMenu, type PaneActions } from "./pane-menu.tsx";
 import { SplitDividers } from "./split-dividers.tsx";
 import { withSizes } from "./split-sizes.ts";
 import { useStageSize } from "./use-stage-size.ts";
+import { WorktreeDialog } from "./worktree-dialog.tsx";
 
 const FilePane = lazy(() =>
   import("../files/file-pane.tsx").then(({ FilePane: component }) => ({ default: component })),
@@ -48,7 +49,8 @@ function paneTitle(pane: LayoutNode, core: Core): string {
 }
 
 const onTitle = (target: EventTarget) =>
-  target instanceof Element && target.closest('[data-slot="pane-title"]') !== null;
+  target instanceof Element &&
+  target.closest('[data-slot="pane-title"], [aria-label="Pane menu"]') !== null;
 
 /** Two names, then a number (rule M15). */
 const NAMED = 2;
@@ -106,6 +108,10 @@ function PaneBody({
   focused,
   held,
   actions,
+  place,
+  split,
+  busy,
+  extra,
 }: {
   pane: LayoutNode;
   core: Core;
@@ -113,12 +119,62 @@ function PaneBody({
   shown: boolean;
   focused: boolean;
   held: boolean;
-  actions: React.ReactNode;
+  actions: PaneActions;
+  place: TabPlace;
+  split: "none" | "hidden" | "shown";
+  busy: boolean;
+  extra: React.ReactNode;
 }) {
-  const { environmentId } = useEnvironmentContext();
+  const { environmentId, client } = useEnvironmentContext();
   const [fresh] = useState(() => layout.takeFresh(pane.id));
   const title = paneTitle(pane, core);
   const terminalId = pane.content?.terminal;
+  const [renaming, setRenaming] = useState(false);
+  const [picker, setPicker] = useState<"new" | "open">();
+  const [fontSize, setFontSize] = useState<number>();
+  const menu = {
+    place: { ...place, paneId: pane.id },
+    reference: terminalId ? { environmentId, coreId: core.coreId, terminalId } : null,
+    machine: core.machine?.name,
+    split,
+    busy,
+    actions,
+    fontSize,
+    onFontSize: setFontSize,
+    onWorktree: setPicker,
+    onResize: () =>
+      document
+        .querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(pane.id)}"]`)
+        ?.parentElement?.querySelector<HTMLElement>('[data-slot="split-divider"]')
+        ?.focus(),
+  };
+  const buttons = focused && extra;
+  const wrapTitle = (children: React.ReactNode) => (
+    <>
+      <PaneMenu
+        {...menu}
+        title={title}
+        renaming={renaming}
+        setRenaming={setRenaming}
+        agent={core.terminals.find(({ terminalId: id }) => id === terminalId)?.program?.key}
+      >
+        {children}
+      </PaneMenu>
+      {picker && (
+        <WorktreeDialog
+          client={client}
+          coreId={core.coreId}
+          spaceId={place.spaceId}
+          spaceName={
+            layout.store.getState().layout.value?.spaces.find(({ id }) => id === place.spaceId)
+              ?.name ?? "Space"
+          }
+          mode={picker}
+          onClose={() => setPicker(undefined)}
+        />
+      )}
+    </>
+  );
   if (terminalId)
     return (
       <AgentTerminalPane
@@ -128,7 +184,9 @@ function PaneBody({
         shown={shown}
         focused={focused}
         held={held}
-        actions={actions}
+        actions={buttons}
+        fontSize={fontSize}
+        wrapTitle={wrapTitle}
       />
     );
   const path = pane.content?.file?.path;
@@ -141,16 +199,21 @@ function PaneBody({
             reference={{ environmentId, coreId: core.coreId, path }}
             title={title}
             focused={focused}
-            actions={actions}
+            actions={buttons}
+            wrapTitle={wrapTitle}
           />
         </Suspense>
       )
     );
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col text-fg">
-      <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5">
-        <h1 className="m-0 min-w-0 truncate text-body font-semibold">{title}</h1>
-        <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>
+      <div className="flex h-11 flex-none items-center gap-1 px-1.5">
+        {wrapTitle(
+          <span data-slot="pane-title" className="m-0 min-w-0 truncate text-body font-semibold">
+            {title}
+          </span>,
+        )}
+        <div className="ms-auto flex flex-none items-center gap-1">{buttons}</div>
       </div>
       <Empty>
         <EmptyHeader>
@@ -191,7 +254,6 @@ export function TabStage({
   dragging: PaneDragging;
   actions: PaneActions;
 }) {
-  const { environmentId } = useEnvironmentContext();
   const { ref, size } = useStageSize();
   /** Sizes that a divider shows before the layout has them. */
   const [preview, setPreview] = useState<SplitSizes>();
@@ -266,7 +328,8 @@ export function TabStage({
                 }}
                 onFocusCapture={focus}
                 className={cn(
-                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none outline-none [&[hidden]]:hidden",
+                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card ring-line transition-none outline-none [&[hidden]]:hidden",
+                  isFront ? "bg-surface-pane" : "bg-surface-pane-dim",
                   !alone &&
                     "[&_[data-slot=pane-title]]:cursor-grab [&_[data-slot=pane-title]]:touch-none",
                 )}
@@ -283,33 +346,17 @@ export function TabStage({
                   shown={shown && inView}
                   focused={isFront}
                   held={held}
-                  actions={
-                    isFront && (
-                      <>
-                        {onePane && (
-                          <OtherPanes
-                            panes={panes.filter((other) => other !== pane)}
-                            core={core}
-                            onFocus={layout.focusPane}
-                          />
-                        )}
-                        <PaneMenu
-                          place={{ ...place, paneId: pane.id }}
-                          terminal={pane.content?.terminal ?? null}
-                          reference={
-                            pane.content?.terminal
-                              ? {
-                                  environmentId,
-                                  coreId: core.coreId,
-                                  terminalId: pane.content.terminal,
-                                }
-                              : null
-                          }
-                          canSplit={!onePane}
-                          busy={creating}
-                          actions={actions}
-                        />
-                      </>
+                  place={place}
+                  split={onePane ? "hidden" : alone ? "none" : "shown"}
+                  busy={creating}
+                  actions={actions}
+                  extra={
+                    onePane && (
+                      <OtherPanes
+                        panes={panes.filter((other) => other !== pane)}
+                        core={core}
+                        onFocus={layout.focusPane}
+                      />
                     )
                   }
                 />

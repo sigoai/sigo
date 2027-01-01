@@ -25,9 +25,9 @@ export function NewSpaceAction({
   coreId: string;
   layout: VersionedLayout;
 }) {
-  const { create, creating, ready } = useNewSpace(client, coreId, layout);
+  const { create, creating } = useNewSpace(client, coreId, layout);
   const label = `New Space on ${name}`;
-  const disabled = creating || !ready;
+  const disabled = creating;
   return (
     <button
       type="button"
@@ -44,7 +44,7 @@ export function NewSpaceAction({
 
 /** A menu closes at once. Keep the requested address until the computer publishes its layout. */
 export function useSpaceMenu(places: readonly KnownPlaces[], shownId: string | undefined) {
-  const { view, clientFor } = useAccountInbox();
+  const { clientFor } = useAccountInbox();
   const navigate = useNavigate();
   const [pending, setPending] = useState<{
     environmentId: string;
@@ -66,45 +66,47 @@ export function useSpaceMenu(places: readonly KnownPlaces[], shownId: string | u
     ).then(() => setPending(undefined));
   }, [pending, published, navigate]);
 
-  return places.map(({ environmentId, cores, layouts }) => {
-    if (shownId && environmentId !== shownId) return null;
-    const core = cores.find(({ machine }) => !machine);
-    const watched = core && layouts?.[core.coreId];
-    const name = view.computerNames.get(environmentId);
-    if (!core || !watched || !name) return null;
-    const { coreId } = core;
+  const place = places.find(({ environmentId }) => environmentId === shownId);
+  const core = place?.cores.find(({ machine }) => !machine);
+  const watched = core && place?.layouts?.[core.coreId];
+  if (!shownId || !core || !watched) {
     return (
-      <SpaceMenuItem
-        key={environmentId}
-        name={name}
-        client={clientFor(environmentId)}
-        coreId={coreId}
-        watched={watched}
-        disabled={Boolean(pending)}
-        onCreate={(create) => {
-          setPending({ environmentId, coreId });
-          create().then(
-            (created) => setPending({ environmentId, coreId, created }),
-            (error: unknown) => {
-              setPending(undefined);
-              toast.error(layoutFailure(error));
-            },
-          );
-        }}
-      />
+      <DropdownMenuItem disabled>
+        <Plus aria-hidden="true" />
+        New Space (Offline)
+      </DropdownMenuItem>
     );
-  });
+  }
+  const { coreId } = core;
+  const environmentId = shownId;
+  return (
+    <SpaceMenuItem
+      key={environmentId}
+      client={clientFor(environmentId)}
+      coreId={coreId}
+      watched={watched}
+      disabled={Boolean(pending)}
+      onCreate={(create) => {
+        setPending({ environmentId, coreId });
+        create().then(
+          (created) => setPending({ environmentId, coreId, created }),
+          (error: unknown) => {
+            setPending(undefined);
+            toast.error(layoutFailure(error));
+          },
+        );
+      }}
+    />
+  );
 }
 
 function SpaceMenuItem({
-  name,
   client,
   coreId,
   watched,
   disabled,
   onCreate,
 }: {
-  name: string;
   client: EnvironmentClient;
   coreId: string;
   watched: VersionedLayout;
@@ -120,7 +122,7 @@ function SpaceMenuItem({
       }}
     >
       <Plus aria-hidden="true" />
-      New Space on {name}
+      New Space
     </DropdownMenuItem>
   );
 }

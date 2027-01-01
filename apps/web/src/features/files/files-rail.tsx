@@ -1,60 +1,17 @@
 import { useFilesTreeState, useShallow } from "@sigo/files/headless";
 import { useStore } from "@sigo/state/react";
 import { Pin, Search, X } from "lucide-react";
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { ChangesList } from "./changes-list.tsx";
-import { filesRailTab, type FilesRailTab } from "./files-rail-store.ts";
+import { filesRailTab } from "./files-rail-store.ts";
 import { FilesTree } from "./files-tree.tsx";
 import { useSpaceFiles } from "./space-files.ts";
 import { useFileActions } from "./use-file-actions.ts";
 
-const TABS = [
-  { tab: "files", label: "Files" },
-  { tab: "changes", label: "Changes" },
-] as const satisfies readonly { tab: FilesRailTab; label: string }[];
-
 const pressed = "aria-pressed:bg-fill-selected aria-pressed:text-fg!";
-
-function RailTabs({ tab, count, panel }: { tab: FilesRailTab; count: number; panel: string }) {
-  const row = useRef<HTMLDivElement>(null);
-  return (
-    <div
-      ref={row}
-      role="tablist"
-      aria-label="Right rail view"
-      className="flex h-11 flex-none items-center gap-0.5 px-2"
-      onKeyDown={(event) => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        filesRailTab.setState({ tab: tab === "files" ? "changes" : "files" });
-        row.current?.querySelector<HTMLElement>('[aria-selected="false"]')?.focus();
-      }}
-    >
-      {TABS.map(({ tab: value, label }) => (
-        <button
-          key={value}
-          type="button"
-          role="tab"
-          aria-selected={tab === value}
-          aria-controls={panel}
-          tabIndex={tab === value ? 0 : -1}
-          className="h-7 cursor-pointer rounded-row border-0 bg-transparent px-2 text-body text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus aria-selected:font-medium aria-selected:text-fg"
-          onClick={() => filesRailTab.setState({ tab: value })}
-        >
-          {label}
-          {value === "changes" && count > 0 && (
-            <span className="ms-1.5 text-label font-normal text-fg-subtle tabular-nums">
-              {count.toLocaleString("en-US")}
-            </span>
-          )}
-        </button>
-      ))}
-    </div>
-  );
-}
 
 /** The files of the focused folder and what changed there, beside the panes (DeskFiles board). */
 export function FilesRail({ onRetry }: { readonly onRetry: () => void }) {
@@ -78,7 +35,6 @@ export function FilesRail({ onRetry }: { readonly onRetry: () => void }) {
   const actions = useFileActions(root);
   const field = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
-  const panel = useId();
   useEffect(() => {
     if (filterOpen) field.current?.focus();
   }, [filterOpen]);
@@ -95,12 +51,10 @@ export function FilesRail({ onRetry }: { readonly onRetry: () => void }) {
       className="flex h-full flex-col pr-2 pb-2 text-fg"
     >
       <div className="ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line">
-        <RailTabs tab={tab} count={state.changes?.summary.fileCount ?? 0} panel={panel} />
         <div
-          id={panel}
-          role="tabpanel"
+          role="region"
           aria-label={tab === "files" ? "Files" : "Changes"}
-          className="flex min-h-0 flex-1 flex-col"
+          className="flex min-h-0 flex-1 flex-col pt-2"
         >
           {root && (
             <div className="flex h-7 flex-none items-center gap-1.5 pr-2 pl-4 text-body">

@@ -156,7 +156,7 @@ test("a pane goes into another tab and into a new one, with its name and its pro
   await expect(moved).toBeVisible();
 
   // Past the last tab, the strip makes a new one.
-  const add = page.getByRole("button", { name: "New terminal in work" });
+  const add = page.getByRole("button", { name: "New in work" });
   await drag(page, moved, add);
   await expect(page.locator('[data-slot="tab-drop-line"]')).toBeVisible();
   await page.mouse.up();

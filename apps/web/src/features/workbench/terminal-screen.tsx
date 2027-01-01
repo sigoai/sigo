@@ -74,12 +74,12 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
 
 const rgb = (hex: string) => Number.parseInt(hex.slice(1), 16);
 
-function useTerminalLook(): TerminalLook {
+function useTerminalLook(size: number | undefined): TerminalLook {
   const appearance = useAppearance();
   const palette = currentTerminalPalette(appearance, useResolvedTheme());
   return {
     fontFamily: terminalFontFamily(appearance.terminalFont),
-    fontSize: appearance.terminalFontSize,
+    fontSize: size ?? appearance.terminalFontSize,
     foreground: rgb(palette.foreground),
     background: rgb(palette.background),
     cursor: rgb(palette.foreground),
@@ -152,9 +152,13 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
  * The session of a terminal that a component shows. `take`: the person opened it to type in it, so it
  * does not wait Observing for the first key.
  */
-export function useTerminalSession(reference: TerminalReference, take: boolean): TerminalSession {
+export function useTerminalSession(
+  reference: TerminalReference,
+  take: boolean,
+  size?: number,
+): TerminalSession {
   const { client } = useEnvironmentContext();
-  const look = useTerminalLook();
+  const look = useTerminalLook(size);
   const create = () => ({
     client,
     session: createTerminalSession({ client, reference, look, keys, take }),

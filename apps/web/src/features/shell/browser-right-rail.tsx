@@ -1,9 +1,6 @@
-import { rightPanelCommandTitle } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
-import { PanelRight } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type Ref } from "react";
 
-import { Button } from "../../ui/index.ts";
 import { filesRailTab } from "../files/files-rail-store.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { filesRailOpenStore, type FilesRailController } from "./right-rail-context.ts";
@@ -73,7 +70,9 @@ export function useBrowserRightRail(
     "--shell-right-layout-progress": open && !overlay ? "1" : "0",
     "--shell-right-opacity": open ? "1" : "0",
   };
-  const controller: FilesRailController | null = available ? { open, overlay, setOpen } : null;
+  const controller: FilesRailController | null = available
+    ? { open, overlay, setOpen, toggleButtonRef }
+    : null;
 
   return {
     available,
@@ -83,8 +82,6 @@ export function useBrowserRightRail(
     controller,
     hostElement,
     setHostElement,
-    toggleButtonRef,
-    toggle,
     closeWithFocusReturn,
   };
 }
@@ -93,36 +90,15 @@ export function BrowserRightRailChrome({
   open,
   overlay,
   hostRef,
-  toggleRef,
-  onToggle,
   onClose,
 }: {
   readonly open: boolean;
   readonly overlay: boolean;
   readonly hostRef: Ref<HTMLDivElement>;
-  readonly toggleRef: Ref<HTMLButtonElement>;
-  readonly onToggle: () => void;
   readonly onClose: () => void;
 }) {
-  const label = rightPanelCommandTitle("files", open);
   return (
     <>
-      <div data-slot="shell-right-anchor" className="workbench-anchor workbench-anchor-right">
-        <Button
-          ref={toggleRef}
-          type="button"
-          size="small"
-          variant="ghost"
-          aria-label={label}
-          aria-pressed={open}
-          title={label}
-          data-right-rail-toggle=""
-          className="size-7 p-0"
-          onClick={onToggle}
-        >
-          <PanelRight className="size-4" />
-        </Button>
-      </div>
       {open && overlay && (
         <div
           data-slot="right-rail-scrim"

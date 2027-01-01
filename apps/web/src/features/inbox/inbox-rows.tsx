@@ -2,11 +2,14 @@ import { formatRelativeTime, helperFoldLabel, type AgentTail } from "@sigo/comma
 import type { InboxEntry, InboxHelper, TerminalReference } from "@sigo/terminals/contract";
 import { Link } from "@tanstack/react-router";
 import { BellOff, ChevronDown, ChevronRight, Clock } from "lucide-react";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { FoldTail } from "../../ui/fold-tail.tsx";
 import {
   AgentMark,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuTrigger,
   cn,
   nestGuideLevels,
   SplitSidebarNestGuide,
@@ -17,7 +20,9 @@ import {
 import { terminalRouteLink } from "../environment/computer-links.ts";
 import { LoanMark } from "../lending/loan-mark.tsx";
 import type { SidebarAgent } from "../shell/sidebar/agents.ts";
+import { RenameField } from "../workbench/rename-field.tsx";
 import { useAccountInbox } from "./account-inbox.ts";
+import { useSelection } from "./agent-selection.tsx";
 import { EntryContextMenu, EntryMenuButton, type MarkEntry } from "./inbox-entry-menu.tsx";
 import { entryFolder, type AccountInboxView } from "./inbox-view.ts";
 
@@ -37,6 +42,7 @@ export function InboxGroup({
   tail,
   open,
   onToggle,
+  menu,
   children,
 }: {
   label: string;
@@ -45,9 +51,23 @@ export function InboxGroup({
   tail: AgentTail | null;
   open: boolean;
   onToggle: () => void;
+  menu?: ReactNode;
   children: ReactNode;
 }) {
   const Chevron = open ? ChevronDown : ChevronRight;
+  const header = (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex h-6.5 w-full cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2.25 text-label text-fg-subtle outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+    >
+      <span className="min-w-0 truncate">{label}</span>
+      <span className="flex-1 text-left tabular-nums">{count}</span>
+      {!open && tail && <FoldTail tail={tail} />}
+      <Chevron aria-hidden="true" className="size-3 flex-none" />
+    </button>
+  );
   return (
     <section
       aria-label={label}
@@ -55,17 +75,14 @@ export function InboxGroup({
       data-group={group}
       className="flex flex-col gap-px"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="flex h-6.5 w-full cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent px-2.25 text-label text-fg-subtle outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
-      >
-        <span className="min-w-0 truncate">{label}</span>
-        <span className="flex-1 text-left tabular-nums">{count}</span>
-        {!open && tail && <FoldTail tail={tail} />}
-        <Chevron aria-hidden="true" className="size-3 flex-none" />
-      </button>
+      {menu ? (
+        <ContextMenu>
+          <ContextMenuTrigger asChild>{header}</ContextMenuTrigger>
+          <ContextMenuContent>{menu}</ContextMenuContent>
+        </ContextMenu>
+      ) : (
+        header
+      )}
       {open && children}
     </section>
   );
@@ -121,6 +138,9 @@ function EntryRow({
   onToggle: (key: string, open: boolean) => void;
 }) {
   const { entry, key, expanded, state } = row;
+  const { selection, rename } = useSelection();
+  const [renaming, setRenaming] = useState(false);
+  const menu = { row, onRename: () => setRenaming(true) };
   const { mark: onMarkEntry, now, view } = useAccountInbox();
   const onMark: MarkEntry = (action) => onMarkEntry(entry, action);
   const unread = !entry.mark.read;
@@ -130,11 +150,12 @@ function EntryRow({
   const status = state === "needs" ? "attention" : state === "working" ? "active" : state;
   const Chevron = expanded ? ChevronDown : ChevronRight;
   return (
-    <EntryContextMenu entry={entry} onMark={onMark}>
+    <EntryContextMenu {...menu}>
       <div className="group relative flex items-center">
         <Link
           {...terminalRouteLink(entry.reference)}
           data-slot="inbox-row"
+          data-selected={selection.has(key)}
           data-terminal-id={entry.reference.terminalId}
           aria-current={current === key ? "page" : undefined}
           title={[entry.title, place, computer, asks].filter(Boolean).join("\n")}
@@ -143,12 +164,14 @@ function EntryRow({
             event.preventDefault();
             onToggle(key, event.key === "ArrowRight");
           }}
-          onClick={() => {
+          onClick={(event) => {
+            if (selection.press(key, event)) return;
             if (unread) onMark("read");
           }}
           className={cn(
             "flex h-7.5 min-w-0 flex-1 items-center gap-2.25 rounded-row px-2.25 text-body text-fg! no-underline! outline-none group-has-[[data-state=open]]:bg-fill-hover hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected",
             expanded !== null && "pr-8",
+            selection.has(key) && "bg-fill-selected hover:bg-fill-selected",
           )}
         >
           <AgentMark agent={entry.agent} fallback="agent" />
@@ -208,8 +231,17 @@ function EntryRow({
             expanded !== null && "right-7",
           )}
         >
-          <EntryMenuButton entry={entry} onMark={onMark} />
+          <EntryMenuButton {...menu} />
         </div>
+        {renaming && (
+          <RenameField
+            name={entry.title}
+            onDone={(name) => {
+              setRenaming(false);
+              if (name !== undefined && name.trim() !== entry.title) rename(row, name.trim());
+            }}
+          />
+        )}
       </div>
     </EntryContextMenu>
   );

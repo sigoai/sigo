@@ -218,6 +218,21 @@ test("an undo that failed can be tried again for the time of the notice", async 
   expect(tabIds()).toEqual(["a", "b"]);
 });
 
+test("closing a Space restores every tab and keeps a failed undo available", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeSpace("s", NAMES);
+  expect(tabIds()).toEqual([]);
+  computer.meanwhile = () => {
+    throw new Error("offline");
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  expect(layout.store.getState().fronts["s"]).toBe("a");
+  expect(computer.ended).toEqual([]);
+});
+
 test("the last tab closes its Space, and undo brings both back", async () => {
   const { layout, tabIds } = open(space("s", tab("a", "t1")), space("other", tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });
