@@ -10,12 +10,13 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 ## Structure
 
 - **Window (`apps/desktop/App.tsx`)**: hidden title bar, 1280 by 900 at first, 640 by 420 at least. Every pane and page is a card on `surface-ground`, 8px from the window edges and from each other.
-- **Sidebar (`DeskSidebarDrawer` and `sidebar/DeskSidebar.tsx`)**: 264px, flat on `surface-ground`. Search and the sidebar button beside the window controls, then the places (Bots, and the Spaces of each computer) above the agents, and the account row. Each of the two lists scrolls by itself. Collapsing moves the width to 0 and keeps the rows mounted. The sidebar button then stands before the tabs, with a red dot when something needs you.
+- **Sidebar (`DeskSidebarDrawer` and `sidebar/DeskSidebar.tsx`)**: 264px, flat on `surface-ground`. Search and the sidebar button beside the window controls, then the places (Bots, and the Spaces of each computer) above the agents, and the foot: the name of the person with its menu at the left, Tasks and Settings at the right ([decision 0268](../../../docs/design/decisions/0268-a-device-that-waits-stands-in-the-middle.md)). Each of the two lists scrolls by itself. Collapsing moves the width to 0 and keeps the rows mounted. The sidebar button then stands before the tabs, with a red dot when something needs you.
 - **Tabs (`workbench/tabs/TabStrip.tsx`)**: the 44px above the cards, level with the window controls (`resolveBarLine`, decision 0263), as long as a Space is in front, with one tab too. The one in front has light that falls on its card (`TabLight`). `+`, the tabs that do not fit, and the two views of the Files card ([FilesViewButtons](./files/FilesViewButtons.tsx)) are at its end. While a computer is away there are no tabs, and the two stay above the card of its kept files. Pages without a Space have no tabs.
 - **Main stage (`DeskMainStage`)**: the panes (`SplitTree`), the Web surface (`sigo.webview`), the empty pages, the core-lost card and recovery. The panes and the Web surface are hidden, never unmounted, and the panes stay below the tabs while a page is in front, so no terminal changes its size. Panes of tabs that were in front lately stay mounted too, so going back to one only shows it ([ADR-0111](../../../docs/adr/0111-switching-shows-what-is-already-there.md)).
 - **Files (`DeskRightRailHost`)**: a 264px card at the right of the panes, below the tabs, or over the panes in a narrow window. `Files` and `Changes` above it open it, change its view, and close it when pressed again ([decision 0195](../../../docs/design/decisions/0195-files-and-agents-read-at-a-glance.md)).
 - **Narrow window (`narrow-window.ts`, rule M15)**: from 1080px Files is beside the panes while they keep 480px. Under 1080px it lies over them, below the tabs, and a split shows only the pane with focus; the others are names in its title row. Under 820px the sidebar collapses by itself and opens over the page. What lies under a side panel is veiled (`PageVeil`): a press there closes the panel and does nothing else.
 - **Notice (`Notice` and `ToastViewport` of `src/ui`)**: one message of the window at the bottom center of the page (rule M8). A new one stands in for the last one. It stays above the message field while a chat is open.
+- **Device request (`account/DeviceRequestDialog.tsx`)**: a phone, browser or computer that waits for approval is asked about in the middle of the window.
 - **Settings (`settings/SettingsWindow.tsx`)**: a window of its own (decision 0167).
 - **Slots (`shell/slots.ts`)**: where features plug in, so the frame does not change with them.
 
@@ -41,6 +42,7 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `update`: none / downloading / ready / available
 - `workspaces`: off / solo / shared
 - `tabs`: several / one / many / list
+- `accountMenu`: true / false
 - `agentSort`: need / space
 - `tucked`: true / false
 - `width`: wide / medium / narrow
@@ -70,7 +72,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it while it is open      |
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`              |
 | `update`           | `FootUpdateButton`                                                        | The next version of Sigo at the foot, from the updater snapshot (decision 0260) |
-| `workspaces`       | `SidebarFooter`                                                           | Tasks at the left of the foot (decision 0239)                                   |
+| `workspaces`       | `SidebarFooter`                                                           | Tasks beside Settings in the foot (decision 0268)                               |
 | `workspacesActive` | `SidebarFooter`                                                           | Tasks is selected while the Web surface shows a Workspace                       |
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
@@ -94,6 +96,8 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `explainerEntry`   | `DeskSidebar`                                                             | No row is selected while the Web surface shows Explainers                       |
 | `paneProps`        | Board-only helper                                                         | Demo helper on board only                                                       |
 | `toast`            | `overlays.toasts`                                                         | `UndoCloseToast` and `ToastViewport`                                            |
+| `accountMenu`      | `SidebarFooter`, `accountMenu()`                                          | A native macOS menu (decision 0156)                                             |
+| `deviceWaiting`    | `SidebarFooter`                                                           | The same red dot, while a device waits for approval                             |
 | `computerNotice`   | `SidebarFooter`                                                           | Red dot, from `computerSnapshot().degradedCount`                                |
 | `tucked`           | `PaneTitleRow` (`tucked`)                                                 | Names of the panes that `Only this one` or a narrow window put away             |
 | `tabs`             | `DesktopShellProps.tabBar` / `TabStrip`                                   | From `SigoProjection.tabBar()`; the list of the others is a native macOS menu   |

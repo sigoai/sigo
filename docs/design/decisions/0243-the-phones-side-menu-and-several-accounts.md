@@ -9,6 +9,8 @@ date: 2026-12-30
 
 > 2026-12-30, decided by the owner after using the app of [0234](./0234-the-phone-starts-with-terminals.md) on an iPhone and seeing seven drafts. Replaces the sheet of the Spaces in 0234 and the first page of Settings in [0236](./0236-settings-on-the-phone-have-the-pages-of-desktop.md). Boards: [`IOSSpaces`](../IOSSpaces.dc.html) (the side menu), [`IOSSettings`](../IOSSettings.dc.html), [`IOSAccounts`](../IOSAccounts.dc.html), [`IOSStateEmpty`](../IOSStateEmpty.dc.html) (signing in), [`IOSPair`](../IOSPair.dc.html), the bar of [`PhoneTerminals`](../PhoneTerminals.dc.html), [`IOSBotsList`](../IOSBotsList.dc.html) and [`IOSTasks`](../IOSTasks.dc.html), and the hanging panel of [`IPadSplit`](../IPadSplit.dc.html) and [`DuoOpen`](../DuoOpen.dc.html).
 
+> Amended by [0268](./0268-a-device-that-waits-stands-in-the-middle.md) (2027-01-01): the first page is one line, `Scan to connect`, then the three ways to sign in as marks.
+
 ## Background
 
 - **The owner could not find where to sign out, switch or see who is signed in.** Settings was a gear at the foot of the sheet of the Spaces, the sheet opened from the title of one tab page, and the title said the name of a Space. Three steps, and none of them said `you`.

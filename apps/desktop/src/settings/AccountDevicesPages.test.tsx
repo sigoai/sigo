@@ -11,14 +11,14 @@ test("Account says who you are and what belongs to you, and its rows open pages"
   await app.waitFor("id:desktop-account-signed-in");
   expect(app.shows("zio-314")).toBe(true);
   expect(app.shows("GitHub")).toBe(true);
-  // Three computers and three phones or browsers.
-  await app.waitFor("label:Devices, 6");
+  // Devices is a page of its own, in the menu (decision 0268).
+  expect(app.shows("id:desk-settings-nav-devices")).toBe(true);
   await app.waitFor("label:Plan, Pro");
   await app.waitFor("label:Personal access tokens, 4");
   await app.press("id:desk-settings-account-methods");
   expect(app.openedUrls()).toContain("https://api.sigo.sh/v1/account/sign-in-methods/browser");
-  await app.press("id:desk-settings-account-devices");
-  await app.waitFor("Calls:  Opened: devices");
+  await app.press("id:desk-settings-account-plan");
+  await app.waitFor("Opened: plan");
   await app.press("id:desk-settings-account-more");
   expect(app.menu()?.map((item) => item.label)).toEqual(["Delete account…"]);
 });
@@ -29,15 +29,15 @@ test("Account names your own server", async () => {
 });
 
 test("a new device is answered in one press, either way", async () => {
-  const revoked = await open("./DeskAccount.fixture.tsx", at({ notice: "newDevice" }));
+  const revoked = await open("./DeskDevices.fixture.tsx", at({ view: "newDevice" }));
   await revoked.waitFor("Pixel 8 just connected. Was that you?");
-  await revoked.press("No, revoke");
+  await revoked.press("Disconnect it");
   await revoked.waitFor("Calls: revokeNow:pixel Opened: ");
   expect(revoked.shows("id:new-device-pixel")).toBe(false);
 
-  const kept = await open("./DeskAccount.fixture.tsx", at({ notice: "newDevice" }));
+  const kept = await open("./DeskDevices.fixture.tsx", at({ view: "newDevice" }));
   await kept.waitFor("id:new-device-pixel");
-  await kept.press("Yes");
+  await kept.press("It was me");
   await kept.waitFor("Calls: confirm:pixel Opened: ");
   expect(kept.shows("id:new-device-pixel")).toBe(false);
 });

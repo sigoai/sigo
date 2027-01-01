@@ -3,7 +3,7 @@
 # Desktop · Account (DeskAccount)
 
 - Source: [DeskAccount.dc.html](../DeskAccount.dc.html)
-- Source hash: `sha256:403f31bb8e62c792`
+- Source hash: `sha256:7a4744966d0600de`
 - Page title: Desktop · Account
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -20,7 +20,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `account` | enum | signedIn / signedOut / signingIn / failed / cliLinked | "signedIn" |
 | `selfHost` | boolean | true / false | false |
 | `menu` | boolean | true / false | false |
-| `notice` | enum | none / newDevice / environmentTaken / keyChanged | "none" |
+| `notice` | enum | none / environmentTaken / keyChanged | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,11 +28,10 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, account=signedIn / signedOut / signingIn / failed / cliLinked, selfHost=false | desktop | partial | 3 |
 | platform=desktop, account=signedOut / signedIn, selfHost=true | desktop | partial | 1 |
-| platform=desktop, notice=none / newDevice | desktop | partial | 0 |
+| platform=desktop, notice=none | desktop | partial | 0 |
 | platform=desktop, notice=environmentTaken / keyChanged | desktop | not-started | 0 |
 | platform=desktop, menu=true / false | desktop | partial | 1 |
 | platform=web, account=signedIn, notice=none | web | partial | 0 |
-| platform=web, notice=newDevice | web | partial | 1 |
 | platform=web, menu=true | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export/DeskAccount/`, 2×, not committed):
@@ -55,8 +54,6 @@ State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export
 | platform=desktop, account=signedIn, selfHost=true | light | `DeskAccount/platform-desktop__account-signedIn__selfHost-true.light.png` |
 | platform=desktop, notice=none | dark | `DeskAccount/platform-desktop__notice-none.dark.png` |
 | platform=desktop, notice=none | light | `DeskAccount/platform-desktop__notice-none.light.png` |
-| platform=desktop, notice=newDevice | dark | `DeskAccount/platform-desktop__notice-newDevice.dark.png` |
-| platform=desktop, notice=newDevice | light | `DeskAccount/platform-desktop__notice-newDevice.light.png` |
 | platform=desktop, notice=environmentTaken | dark | `DeskAccount/platform-desktop__notice-environmentTaken.dark.png` |
 | platform=desktop, notice=environmentTaken | light | `DeskAccount/platform-desktop__notice-environmentTaken.light.png` |
 | platform=desktop, notice=keyChanged | dark | `DeskAccount/platform-desktop__notice-keyChanged.dark.png` |
@@ -67,8 +64,6 @@ State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export
 | platform=desktop, menu=false | light | `DeskAccount/platform-desktop__menu-false.light.png` |
 | platform=web, account=signedIn, notice=none | dark | `DeskAccount/platform-web__account-signedIn__notice-none.dark.png` |
 | platform=web, account=signedIn, notice=none | light | `DeskAccount/platform-web__account-signedIn__notice-none.light.png` |
-| platform=web, notice=newDevice | dark | `DeskAccount/platform-web__notice-newDevice.dark.png` |
-| platform=web, notice=newDevice | light | `DeskAccount/platform-web__notice-newDevice.light.png` |
 | platform=web, menu=true | dark | `DeskAccount/platform-web__menu-true.dark.png` |
 | platform=web, menu=true | light | `DeskAccount/platform-web__menu-true.light.png` |
 
@@ -112,12 +107,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “zio-314”
       - “zio@example.com{{provider}}”
       - button type=“button” “Sign out”
-      - if `{{newDevice}}`
-        - div role=“status”
-          - “iPhone just connected. Was that you?”
-          - “It can open this computer now.”
-          - button type=“button” “It was me”
-          - button type=“button” “Disconnect it”
       - if `{{linkProblem}}`
         - div role=“alert”
           - “{{linkProblem}}”
@@ -126,10 +115,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - a → DeskPlanUsage
         - “Plan”
         - “Pro”
-        - svg
-      - a → DeskDevices
-        - “Devices”
-        - “6”
         - svg
       - a → DeskAccessTokens
         - “Personal access tokens”
@@ -170,14 +155,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “zio-314”
 - “zio@example.com{{provider}}”
 - “Sign out”
-- “iPhone just connected. Was that you?”
-- “It can open this computer now.”
-- “It was me”
-- “Disconnect it”
 - “Plan”
 - “Pro”
-- “Devices”
-- “6”
 - “Personal access tokens”
 - “4”
 - “Open browser again”

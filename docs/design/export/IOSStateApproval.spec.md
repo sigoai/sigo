@@ -3,7 +3,7 @@
 # State · Waiting for approval (IOSStateApproval)
 
 - Source: [IOSStateApproval.dc.html](../IOSStateApproval.dc.html)
-- Source hash: `sha256:30e03c644d8e48a9`
+- Source hash: `sha256:10f45aa7c14c13ed`
 - Page title: iOS · Approve this phone
 - Group: iOS states
 - Preview size: 390 × 844
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting | ios | partial | 1 |
-| state=notSeen / offline / declined / approved | ios | not-started | 0 |
+| state=waiting / notSeen | ios | partial | 2 |
+| state=offline / declined / approved | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSStateApproval` into `docs/design/export/IOSStateApproval/`, 2×, not committed):
 
@@ -46,7 +46,7 @@ State screenshots (run `pnpm design:render IOSStateApproval` into `docs/design/e
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-hair`, `--surface-card`, `--surface-grouped`
+`--elevation-floating`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-selected`, `--fill-strong`, `--line-hair`, `--surface-card`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
@@ -54,6 +54,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - main aria-label=“{{title}}”
   - if `{{showCode}}`
+    - div role=“img” aria-label=“{{picture}}”
+      - each `{{bars}}` as `b`
+      - if `{{inDialog}}`
+        - “iPhone wants to connect”
+        - “K7QM-2XFD”
+        - “Approve”
+      - if `{{inSettings}}`
+        - “Devices”
+        - “iPhone wants to connect”
+        - “K7QM-2XFD”
+        - “Approve”
     - span role=“img” aria-label=“Code K 7 Q M, 2 X F D” “K7QM-2XFD”
     - span role=“status”
       - svg
@@ -73,20 +84,23 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Code K 7 Q M, 2 X F D”
+- “iPhone wants to connect”
 - “K7QM-2XFD”
+- “Approve”
+- “Devices”
+- “Code K 7 Q M, 2 X F D”
 - “SIGO-13 wrap-up”
 - “now”
 - “Mark the Android items as unverified and move on to done?”
 
 ### Script (default data and state-switched copy)
 
-- “Approve on MacBook Pro”
-- “It shows the same code. Press Approve there, and this phone goes on by itself.”
+- “Press Approve on MacBook Pro”
+- “It shows the same code.”
 - “Waiting for MacBook Pro”
 - “Cancel”
 - “Nothing on MacBook Pro?”
-- “Open Sigo there and go to Settings, then Devices. The request waits there.”
+- “Open Sigo there. It also waits in Settings, under Devices.”
 - “MacBook Pro is offline”
 - “Wake it up. The request is there as soon as it is back.”
 - “Trying again”
@@ -97,3 +111,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Let your phone tell you when an agent needs you.”
 - “Turn on notifications”
 - “Not now”
+- “Settings of Sigo on the computer, open at Devices, with this phone and Approve”
+- “The computer, asleep”
+- “Sigo on the computer. In the middle: iPhone wants to connect, K7QM-2XFD, Approve”

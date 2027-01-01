@@ -32,7 +32,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## States
 
-- `page`: general / appearance / keyboard / models / connectors / account
+- `page`: general / appearance / keyboard / devices / models / connectors / account
 - `signedIn`: true / false
 - `platform`: desktop / web
 
@@ -47,6 +47,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 | `page`           | `section`                        | Renamed synonym; driven by `?settings=` query param                                                                |
 | `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not signed in` and no plan tag (decisions 0080 and 0164) |
 | `platform`       | `sections`                       | Code passes the visible section list (`settingsSections`) directly instead of platform                             |
+| `deviceWaiting`  | -                                | Not built: devices are inside Account on Web (decision 0268 changes Desktop first)                                 |
 | `computerNotice` | `computerNotice`                 | Attention dot on `This computer` on Desktop (decision 0152 & 0158) while a module of this computer is degraded     |
 
 ## Tokens

@@ -1,8 +1,8 @@
 import { mount, signal, Text } from "nsh";
 import { Window } from "nsh/desktop";
-import type { PhonePairingSnapshot } from "sigo-native";
+import type { InboxDeviceApproval, PhonePairingSnapshot } from "sigo-native";
 
-import type { PhonePairingActions } from "./add-phone-model.ts";
+import { type PhonePairingActions, withDeviceRequests } from "./add-phone-model.ts";
 import { AddPhonePage } from "./AddPhonePage.tsx";
 import { readFixtureBoot, SettingsFixtureFrame } from "./settings-fixture-frame.tsx";
 
@@ -50,6 +50,7 @@ const STATES: Readonly<Record<string, PhonePairingSnapshot>> = {
 };
 const snapshot = signal<PhonePairingSnapshot>(STATES[String(state["state"])] ?? waiting);
 const opened = signal("");
+let asks = 0;
 
 function answer(id: string, next: PhonePairingSnapshot): Promise<boolean> {
   if (snapshot().phase !== "pending" || id !== approval.deviceId) return Promise.resolve(false);
@@ -68,9 +69,30 @@ const pairing: PhonePairingActions = {
   denyPhone: (id) => answer(id, { phase: "denied", target }),
   refresh: () => snapshot.set(ready),
   retryStatus: () => snapshot.set(approval),
-  createCode: () => snapshot.set(waiting),
+  createCode: () => {
+    // The first question of macOS is answered with Cancel when asked to.
+    const cancelled = state["cancel"] === "true" && asks === 0;
+    asks += 1;
+    snapshot.set({ phase: "creating", target });
+    snapshot.set(cancelled ? ready : waiting);
+  },
   linkComputer: () => snapshot.set(ready),
 };
+
+// A phone that signed in by itself, without the code.
+const signedIn: InboxDeviceApproval = {
+  environmentId: "local",
+  deviceId: "signed-in-device",
+  name: "iPad Air",
+  code: "K7QM-2XFD",
+  expiresAtMs: approval.expiresAtMs,
+};
+const requests = signal<readonly InboxDeviceApproval[]>([]);
+if (state["asks"] === "true") setTimeout(() => requests.set([signedIn]), 300);
+const shown = withDeviceRequests(pairing, requests, {
+  approve: (id, code) => Promise.resolve(id === signedIn.deviceId && code === signedIn.code),
+  deny: (id) => Promise.resolve(id === signedIn.deviceId),
+});
 
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskAddPhone Fixture">
@@ -81,7 +103,7 @@ mount(() => (
           theme={theme}
           signedIn
           page={() => (
-            <AddPhonePage pairing={pairing} onNavigateSection={(section) => opened.set(section)} />
+            <AddPhonePage pairing={shown} onNavigateSection={(section) => opened.set(section)} />
           )}
         />
         <Text testID="fixture-opened" class="absolute left-4 bottom-4 text-fg-subtle">

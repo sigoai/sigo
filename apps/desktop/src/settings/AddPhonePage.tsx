@@ -1,6 +1,7 @@
-import { type Accessor, cleanup, computed, effect, signal, Text, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { type AccountSnapshot, type PhonePairingSnapshot, SigoAddPhone } from "sigo-native";
 
+import { ConnectSteps } from "../account/ConnectSteps.tsx";
 import { Icon, SettingsButton } from "../ui/index.ts";
 import { QrMatrix } from "../ui/QrMatrix.tsx";
 import { phonePairingCopy } from "./add-phone-copy.ts";
@@ -55,6 +56,16 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
     cleanup(() => clearInterval(ticker));
   });
 
+  // Opening this page is the choice, so the code comes without a press (decision 0268). macOS asks
+  // once before a code is made: after `Cancel` there only the button makes one, or it would ask forever.
+  const wanted = signal(true);
+  const ready = computed(() => pairing.snapshot().phase === "ready");
+  effect(() => {
+    if (!ready() || !untracked(wanted)) return;
+    wanted.set(false);
+    untracked(pairing.createCode);
+  });
+
   /** A code past its time is not shown, even before the Host daemon says so. */
   const pastTime = computed(() => {
     const snapshot = pairing.snapshot();
@@ -78,7 +89,7 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
     answering.set(true);
     problem.set({ step: "", text: "" });
     const failed = () =>
-      problem.set({ step: at, text: "That didn't go through. Try again, or look in Inbox" });
+      problem.set({ step: at, text: "That didn't go through. Try again, or look in Devices" });
     void decision()
       .then((done) => {
         if (!done) failed();
@@ -144,7 +155,7 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
       case "updateRequired":
         return main("Try again", "desk-add-phone-retry", pairing.refresh);
       case "ready":
-        return main("Create QR code", "desk-add-phone-create", pairing.createCode);
+        return main("Show QR code", "desk-add-phone-create", pairing.createCode);
       case "added":
         return (
           <>
@@ -153,7 +164,10 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
               testID="desk-add-phone-add-another"
               label="Add another"
               accessibilityLabel="Add another phone"
-              onPress={pairing.refresh}
+              onPress={() => {
+                wanted.set(true);
+                pairing.refresh();
+              }}
             />
             {main("Show devices", "desk-add-phone-devices", props.onDone)}
           </>
@@ -183,6 +197,14 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
                 <Text class="text-(--text-body) text-fg-subtle text-center">{detail}</Text>
               ) : null}
             </View>
+            {snapshot.phase === "pending" ? (
+              <Text
+                testID="desk-add-phone-approval-code"
+                class="mt-3 font-mono text-[40px] leading-[48px] font-semibold text-fg"
+              >
+                {snapshot.code}
+              </Text>
+            ) : null}
             {snapshot.phase === "waiting" ? (
               <>
                 <Text
@@ -208,6 +230,11 @@ function AddPhoneStep(props: AddPhonePageProps & { readonly onDone: () => void }
               ) : null
             }
             {buttons ? <View class="mt-3.5 flex-row items-center gap-2.5">{buttons}</View> : null}
+            {snapshot.phase === "pending" ? (
+              <View class="mt-6">
+                <ConnectSteps step={answering() ? "connect" : "approve"} />
+              </View>
+            ) : null}
           </>
         );
       }}
@@ -222,15 +249,6 @@ function picture(snapshot: PhonePairingSnapshot) {
         <View class="mb-2 rounded-(--radius-card) overflow-hidden border-[0.5px] border-line-hair">
           <QrMatrix modules={snapshot.modules} />
         </View>
-      );
-    case "pending":
-      return (
-        <Text
-          testID="desk-add-phone-approval-code"
-          class="mb-2 font-mono text-[28px] leading-[36px] font-medium text-fg"
-        >
-          {snapshot.code}
-        </Text>
       );
     case "added":
       return (

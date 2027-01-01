@@ -104,11 +104,11 @@ body{margin:0}
 .set-face{width:20px;height:20px;margin:0 -2px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);color:var(--fg);font-size:10px;font-weight:600}
 </style>
 </helmet>
-<!-- Settings sidebar (decision 0167): what the app does at the top, you at the bottom. One fill marks the open page. Plan, Devices and Personal access tokens are pages inside Account, so they keep Account selected.
+<!-- Settings sidebar (decision 0167): what the app does at the top, you at the bottom. One fill marks the open page. Devices is a page of its own, because adding a phone is looked for here and not behind a name (decision 0268). Plan and Personal access tokens are pages inside Account, so they keep Account selected.
      The window controls (macOS) or the Settings title (Web) belong to the frame, not to this component -->
 <nav aria-label="Settings" class="{{themeClass}} set-kit set-nav">
   <sc-for list="{{nav}}" as="n" hint-placeholder-count="3">
-    <a href="{{n.href}}" aria-current="{{n.current}}" class="set-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.icon}}"></path></svg>{{n.name}}<sc-if value="{{n.notice}}" hint-placeholder-val="{{ true }}"><span role="img" aria-label="This computer needs attention" class="set-dot"></span></sc-if></a>
+    <a href="{{n.href}}" aria-current="{{n.current}}" class="set-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.icon}}"></path></svg>{{n.name}}<sc-if value="{{n.notice}}" hint-placeholder-val="{{ true }}"><span role="img" aria-label="{{n.noticeLabel}}" class="set-dot"></span></sc-if></a>
   </sc-for>
   <span class="set-space"></span>
   <a href="DeskAccount.dc.html" aria-current="{{accountCurrent}}" class="set-item">
@@ -120,22 +120,23 @@ body{margin:0}
   </a>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","keyboard","models","connectors","account"],"default":"general"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"computerNotice":{"editor":null},"$preview":{"width":152,"height":494}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","keyboard","devices","models","connectors","account"],"default":"general"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"computerNotice":{"editor":null},"deviceWaiting":{"editor":null},"$preview":{"width":152,"height":494}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const page = this.props.page ?? 'general';
     const web = this.props.platform === 'web';
     const signedIn = this.props.signedIn ?? true;
-    // Lucide outlines, the names in apps/desktop/src/ui/icon-catalog.ts: sliders-horizontal, sun, keyboard, bot, plug
-    const item = (id, name, href, icon) => ({ id, name, href, icon, current: id === page ? 'page' : 'false', notice: id === 'general' && !!this.props.computerNotice });
+    // Lucide outlines, the names in apps/desktop/src/ui/icon-catalog.ts: sliders-horizontal, sun, keyboard, monitor-smartphone, bot, plug
+    const item = (id, name, href, icon) => ({ id, name, href, icon, current: id === page ? 'page' : 'false', notice: (id === 'general' && !!this.props.computerNotice) || (id === 'devices' && !!this.props.deviceWaiting), noticeLabel: id === 'devices' ? 'A device waits for you' : 'This computer needs attention' });
     const nav = [
       item('general', 'General', 'DeskSettingsGeneral.dc.html', 'M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3'),
       item('appearance', 'Appearance', 'DeskAppearance.dc.html', 'M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41'),
       item('keyboard', 'Keyboard', 'DeskKeyboardSettings.dc.html', 'M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z'),
+      item('devices', 'Devices', 'DeskDevices.dc.html', 'M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8M10 19v-4M7 19h5M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2z'),
       item('models', 'Models', 'DeskModels.dc.html', 'M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2'),
       item('connectors', 'Connectors', 'DeskConnectors.dc.html', 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4')
-    ].filter((n) => !web || n.id !== 'general'); // General sets up this computer, so Web has none
+    ].filter((n) => (!web || n.id !== 'general') && (signedIn || n.id !== 'devices')); // General sets up this computer, so Web has none. Devices needs an account
     return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', nav, signedIn, signedOut: !signedIn, accountName: signedIn ? 'zio-314' : 'Sign in', accountCurrent: page === 'account' ? 'page' : 'false' };
   }
 }

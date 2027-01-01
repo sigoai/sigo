@@ -1,7 +1,8 @@
 import { cleanup, computed, effect, signal, View } from "nsh";
 import { SigoShortcuts } from "sigo-native";
 
-import { watchDeviceApprovals } from "./account/device-approvals.ts";
+import { deviceRequests } from "./account/device-approvals.ts";
+import { DeviceRequests } from "./account/DeviceRequests.tsx";
 import { watchUnreachedComputers } from "./account/sign-out-notice.ts";
 import { describeService, hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
@@ -231,11 +232,8 @@ export function DesktopShell(props: DesktopShellProps) {
 
   watchUnreachedComputers(props.account);
 
-  // Devices are let in on the Devices page of Settings; the account row leads there.
-  const devices = watchDeviceApprovals(props.loadDeviceApprovals);
-  const deviceWaiting = computed(() => devices().length > 0);
   const someoneWaits = () => anyoneWaits(props.sidebarInbox?.(), props.sidebarBots?.());
-  const needsYou = computed(() => deviceWaiting() || someoneWaits());
+  const needsYou = computed(() => deviceRequests().length > 0 || someoneWaits());
 
   cleanup(
     registerComponentCommand("next-attention", () => {
@@ -325,7 +323,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={() => handleNewTerminalOpenChange(true)}
                   onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
-                  deviceWaiting={deviceWaiting}
+                  deviceWaiting={() => deviceRequests().length > 0}
                   {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
                   {...(props.computers ? { computers: props.computers } : {})}
@@ -437,6 +435,7 @@ export function DesktopShell(props: DesktopShellProps) {
         windowWidth={windowWidth}
         stageBounds={stageBounds}
       />
+      <DeviceRequests {...props} />
     </View>
   );
 }

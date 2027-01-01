@@ -135,7 +135,7 @@ export function PairScreen({
           <>
             <Viewfinder />
             <Text style={styles.hint} className="text-center text-body">
-              Open &quot;Add phone&quot; in Sigo on your computer
+              In Sigo on your computer, click your name at the bottom left, then Add phone.
             </Text>
           </>
         )}

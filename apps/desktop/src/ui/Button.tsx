@@ -122,6 +122,7 @@ const CAPSULE_TONES = {
 const CAPSULE_SIZES = {
   sm: { box: "h-[28px] px-3 gap-1.5", label: "text-(--text-label)", keys: "text-(--text-caption)" },
   lg: { box: "h-[32px] px-3.5 gap-2", label: "text-(--text-body)", keys: "text-(--text-label)" },
+  xl: { box: "h-[40px] px-5 gap-2", label: "text-[14px]", keys: "text-(--text-label)" },
 } as const;
 
 export interface CapsuleButtonProps {
@@ -131,7 +132,7 @@ export interface CapsuleButtonProps {
    * `quietDanger` what asks before it does that, and `waiting` the one that needs a field first.
    */
   readonly tone?: keyof typeof CAPSULE_TONES;
-  /** `sm` (28px) in a pane, a row and a notice, `lg` (32px) on an empty page and in a dialog. */
+  /** `sm` (28px) in a pane, a row and a notice, `lg` (32px) on an empty page and in a dialog, `xl` (40px) in the dialog of a device that waits. */
   readonly size?: keyof typeof CAPSULE_SIZES;
   readonly label: string;
   /** Key that does the same, shown after the label. */

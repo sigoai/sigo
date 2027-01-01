@@ -47,7 +47,7 @@ export interface DevicesSettingsPageProps {
 
 /**
  * Your computers, and the phones and browsers that can open this one (`DeskDevices.dc.html`,
- * Decision 0167). A page inside Account; what you revoked is a page inside this one.
+ * Decision 0268). What you revoked is a page inside this one.
  */
 export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
   const source = props.source ?? SigoDevices;
@@ -56,6 +56,7 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
   const linking = signal(false);
   const openedRevoked = signal(false);
   const revokedCount = computed(() => data()?.revoked.length ?? 0);
+  const unconfirmed = computed(() => (data()?.devices ?? []).filter((one) => !one.confirmed));
   const onRevoked = computed(() => openedRevoked() && revokedCount() > 0);
 
   return (
@@ -69,8 +70,6 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
     return (
       <SettingsPageFrame
         title="Devices"
-        backLabel="Back to Account"
-        onBack={() => props.onNavigateSection?.("account")}
         action={
           <View class="flex-row items-center gap-1.5">
             <SettingsButton
@@ -99,6 +98,9 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
           <OwnerDecisionFailed failed={actionFailed} />
           <Each of={data()?.approvals ?? []} key={(request) => request.deviceId}>
             {(request) => <ApprovalNotice request={request} />}
+          </Each>
+          <Each of={unconfirmed()} key={(device) => device.id}>
+            {(device) => <NewDeviceNotice device={device} />}
           </Each>
           {props.computers ? (
             <ComputersGroup
@@ -198,7 +200,7 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
         title={`${name()} wants to connect`}
         description={
           <>
-            {"Its screen should show "}
+            {"Approve only if its screen shows "}
             <Text class="font-mono">{notice.request().code}</Text>
           </>
         }
@@ -219,6 +221,34 @@ export function DevicesSettingsPage(props: DevicesSettingsPageProps) {
             const { deviceId, code, expiresAtMs } = notice.request();
             void decide(() => source.approve(deviceId, code, expiresAtMs));
           }}
+        />
+      </SettingsNotice>
+    );
+  }
+
+  /** It came in without being asked about. Sigo cannot know which answer is right, so none stands out. */
+  function NewDeviceNotice(notice: { readonly device: Accessor<OwnerDevice> }) {
+    const name = () => deviceName(notice.device());
+    return (
+      <SettingsNotice
+        testID={`new-device-${notice.device().id}`}
+        title={`${name()} just connected. Was that you?`}
+        description="It can open this computer now."
+      >
+        <SettingsButton
+          inset
+          label="It was me"
+          accessibilityLabel={`It was me, ${name()} is mine`}
+          disabled={busy()}
+          onPress={() => void decide(() => source.confirm(notice.device().id))}
+        />
+        {/* Acts at once. Revoked keeps the way back (owner, 2026-12-15). */}
+        <SettingsButton
+          inset
+          label="Disconnect it"
+          accessibilityLabel={`Disconnect ${name()}`}
+          disabled={busy()}
+          onPress={() => void decide(() => source.revokeNow(notice.device().id))}
         />
       </SettingsNotice>
     );

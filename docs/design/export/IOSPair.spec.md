@@ -3,7 +3,7 @@
 # iOS · Scan to connect (IOSPair)
 
 - Source: [IOSPair.dc.html](../IOSPair.dc.html)
-- Source hash: `sha256:d35c07e9af5a649f`
+- Source hash: `sha256:8f2b1eacccdac598`
 - Page title: iOS · Scan the code
 - Group: iOS
 - Preview size: 390 × 844
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=scan / signedOut / reuse / switch / retry / expired | ios | partial | 1 |
+| state=scan / signedOut / reuse / switch / retry / expired | ios | partial | 2 |
 | state=otherCode / noCamera / connecting | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSPair` into `docs/design/export/IOSPair/`, 2×, not committed):
@@ -129,5 +129,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sigo can’t use the camera”
 - “Scan the code on your computer”
 - “Turn on Camera for Sigo in iPhone Settings, then come back.”
-- “In Sigo there, open Settings, then Devices, and press Add phone.”
+- “In Sigo there, click your name at the bottom left, then Add phone.”
 - “That code is not from Sigo.”

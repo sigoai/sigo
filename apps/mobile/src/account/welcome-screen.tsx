@@ -18,7 +18,7 @@ function FirstPage({
   children,
 }: {
   readonly title: string;
-  readonly text: string;
+  readonly text?: string | undefined;
   readonly children: ReactNode;
 }) {
   return (
@@ -34,17 +34,19 @@ function FirstPage({
         <Text
           accessibilityRole="header"
           lineBreakStrategyIOS="push-out"
-          className="mx-auto max-w-[280px] text-center text-display-sm font-bold text-fg"
+          className="mx-auto max-w-[350px] text-center text-display-sm font-bold text-fg"
         >
           {title}
         </Text>
-        <Text
-          lineBreakStrategyIOS="push-out"
-          className="mx-auto max-w-[320px] pb-[24px] pt-[10px] text-center text-title text-fg-muted"
-        >
-          {text}
-        </Text>
-        {children}
+        {text !== undefined && (
+          <Text
+            lineBreakStrategyIOS="push-out"
+            className="mx-auto max-w-[320px] pt-[10px] text-center text-title text-fg-muted"
+          >
+            {text}
+          </Text>
+        )}
+        <View className="pt-[32px]">{children}</View>
       </View>
     </FormScrollView>
   );
@@ -77,7 +79,7 @@ export function UnreachableScreen({
   );
 }
 
-/** Signing in (board IOSStateEmpty, decision 0243): what Sigo is for, and the ways in. */
+/** Signing in (board IOSStateEmpty, decision 0268): what Sigo is for, and the ways in. */
 export function WelcomeScreen({
   service,
   providers,
@@ -115,12 +117,8 @@ export function WelcomeScreen({
   }
   return (
     <FirstPage
-      title="Your agents work while you are out"
-      text={
-        official
-          ? "They run on your own computers and ask you here when they need a decision."
-          : "To sign in to this server, open Add phone on a computer that is signed in to it, then scan the code."
-      }
+      title="Your agents, anywhere"
+      text={official ? undefined : "Scan the code of a computer that uses this server."}
     >
       <SignInWays
         service={service}

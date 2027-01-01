@@ -6,8 +6,8 @@ import { View } from "react-native";
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
-import { Callout, SkeletonList } from "../ui/index.ts";
-import { WaitingForApproval } from "./approval-views.tsx";
+import { Button, Callout, SkeletonList } from "../ui/index.ts";
+import { ApproveThere } from "./approve-there.tsx";
 import { ComputerRefused } from "./computer-refused.tsx";
 import { ComputerUpdateCallout } from "./computer-update-callout.tsx";
 import { useApprovalCancel } from "./use-approval-cancel.ts";
@@ -32,7 +32,7 @@ export function ComputerAccessBody({
   // A refused connection stays closed. A checked reconnect returns the one that replaces it.
   const [reopened, setReopened] = useState<EnvironmentConnection>();
   const connection = reopened ?? relayConnectionFor(service, id);
-  const { state, readAt, retry } = useComputerAccess(connection, active && online, networkEpoch);
+  const { state, retry } = useComputerAccess(connection, active && online, networkEpoch);
   const { kind } = state;
   const approval = useApprovalCancel(
     connection,
@@ -74,14 +74,21 @@ export function ComputerAccessBody({
       );
     if (state.kind === "waiting")
       return (
-        <WaitingForApproval
-          computerName={name}
-          deviceName={mobileDeviceLabel().name}
-          waiting={state.waiting}
-          now={readAt}
-          cancelling={approval.cancelling}
-          onCancel={() => void approval.cancel()}
-        />
+        <View className="gap-[24px] pt-[10px]">
+          <ApproveThere
+            computer={name}
+            device={mobileDeviceLabel().name}
+            code={state.waiting.code}
+          />
+          <Button
+            full
+            variant="ghost"
+            loading={approval.cancelling}
+            onPress={() => void approval.cancel()}
+          >
+            Cancel
+          </Button>
+        </View>
       );
     if (state.kind === "refused")
       return (

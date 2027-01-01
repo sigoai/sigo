@@ -14,6 +14,7 @@ import {
 } from "@sigo/bots/headless";
 import { FlatList, Text, View } from "react-native";
 
+import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { backItem } from "../page-header/page-header.ts";
 import { PageStack } from "../page-header/page-stack.tsx";
@@ -186,90 +187,92 @@ export function BotOutsideConversation({
   const messages = outsideMessages(transcript, bot.name).toReversed();
   return (
     <View className="flex-1 bg-surface-canvas" testID="bot-outside-conversation">
-      <FlatList
-        data={messages}
-        inverted
-        keyExtractor={(item) => item.id}
-        maintainVisibleContentPosition={TIMELINE_MVCP}
-        contentInsetAdjustmentBehavior="never"
-        scrollIndicatorInsets={{ bottom: barInset }}
-        removeClippedSubviews={false}
-        initialNumToRender={15}
-        maxToRenderPerBatch={6}
-        windowSize={9}
-        keyboardShouldPersistTaps="handled"
-        ItemSeparatorComponent={OutsideMessageGap}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingHorizontal: 16,
-          paddingTop: 16,
-          paddingBottom: 16 + barInset,
-        }}
-        renderItem={({ item }) =>
-          item.kind === "notice" ? (
-            <Text className="text-center text-label text-fg-subtle">{item.text}</Text>
-          ) : (
-            <View className="flex-row items-start gap-2.5">
-              {item.bot ? (
-                <View className="size-6 items-center justify-center">
-                  <BotAvatar {...bot.avatar} size="sm" />
-                </View>
-              ) : (
-                <View className="size-6 items-center justify-center rounded-full bg-fill-regular">
-                  <Text className="text-label font-semibold text-fg-muted">
-                    {Array.from(item.speaker)[0]?.toUpperCase()}
-                  </Text>
-                </View>
-              )}
-              <View className="min-w-0 flex-1 gap-0.5">
-                <View className="flex-row items-baseline gap-2">
-                  <Text className="min-h-6 shrink text-body font-semibold text-fg">
-                    {item.speaker}
-                  </Text>
-                  {!item.working && (
-                    <Text className="text-label text-fg-muted">
-                      {formatBotRelativeTime(item.createdAt, now)}
+      <InvertedListFrame>
+        <FlatList
+          data={messages}
+          inverted
+          keyExtractor={(item) => item.id}
+          maintainVisibleContentPosition={TIMELINE_MVCP}
+          contentInsetAdjustmentBehavior="never"
+          scrollIndicatorInsets={{ bottom: barInset }}
+          removeClippedSubviews={false}
+          initialNumToRender={15}
+          maxToRenderPerBatch={6}
+          windowSize={9}
+          keyboardShouldPersistTaps="handled"
+          ItemSeparatorComponent={OutsideMessageGap}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: 16,
+            paddingTop: 16,
+            paddingBottom: 16 + barInset,
+          }}
+          renderItem={({ item }) =>
+            item.kind === "notice" ? (
+              <Text className="text-center text-label text-fg-subtle">{item.text}</Text>
+            ) : (
+              <View className="flex-row items-start gap-2.5">
+                {item.bot ? (
+                  <View className="size-6 items-center justify-center">
+                    <BotAvatar {...bot.avatar} size="sm" />
+                  </View>
+                ) : (
+                  <View className="size-6 items-center justify-center rounded-full bg-fill-regular">
+                    <Text className="text-label font-semibold text-fg-muted">
+                      {Array.from(item.speaker)[0]?.toUpperCase()}
                     </Text>
+                  </View>
+                )}
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <View className="flex-row items-baseline gap-2">
+                    <Text className="min-h-6 shrink text-body font-semibold text-fg">
+                      {item.speaker}
+                    </Text>
+                    {!item.working && (
+                      <Text className="text-label text-fg-muted">
+                        {formatBotRelativeTime(item.createdAt, now)}
+                      </Text>
+                    )}
+                  </View>
+                  {item.activity.map((line) => (
+                    <Text key={line} className="text-body text-fg-muted">
+                      {line}
+                    </Text>
+                  ))}
+                  {item.attachments.length > 0 && (
+                    <View className="my-1.5">
+                      <BotAttachments
+                        attachments={item.attachments}
+                        botId={bot.id}
+                        conversationId={outside.id}
+                        side="start"
+                      />
+                    </View>
+                  )}
+                  {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
+                  <BotSkippedAttachments
+                    skipped={item.skippedAttachments}
+                    botName={bot.name}
+                    side="start"
+                  />
+                  {item.working && (
+                    <View className="flex-row items-center gap-1">
+                      {animateActivity ? (
+                        <WorkingText>{item.working}</WorkingText>
+                      ) : (
+                        <Text className="shrink text-body text-fg-muted">{item.working}</Text>
+                      )}
+                      <Text className="text-body text-fg-muted">
+                        {Math.max(0, Math.floor((now - item.createdAt) / 1000))}s
+                      </Text>
+                    </View>
                   )}
                 </View>
-                {item.activity.map((line) => (
-                  <Text key={line} className="text-body text-fg-muted">
-                    {line}
-                  </Text>
-                ))}
-                {item.attachments.length > 0 && (
-                  <View className="my-1.5">
-                    <BotAttachments
-                      attachments={item.attachments}
-                      botId={bot.id}
-                      conversationId={outside.id}
-                      side="start"
-                    />
-                  </View>
-                )}
-                {item.text !== "" && <Text className="text-title text-fg">{item.text}</Text>}
-                <BotSkippedAttachments
-                  skipped={item.skippedAttachments}
-                  botName={bot.name}
-                  side="start"
-                />
-                {item.working && (
-                  <View className="flex-row items-center gap-1">
-                    {animateActivity ? (
-                      <WorkingText>{item.working}</WorkingText>
-                    ) : (
-                      <Text className="shrink text-body text-fg-muted">{item.working}</Text>
-                    )}
-                    <Text className="text-body text-fg-muted">
-                      {Math.max(0, Math.floor((now - item.createdAt) / 1000))}s
-                    </Text>
-                  </View>
-                )}
               </View>
-            </View>
-          )
-        }
-      />
+            )
+          }
+        />
+      </InvertedListFrame>
       <View className="mx-4 mb-8 gap-3.5 rounded-[26px] bg-surface-card px-[18px] py-4">
         {offline ? (
           <>

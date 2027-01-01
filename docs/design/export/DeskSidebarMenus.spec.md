@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:972355b5bc298c7d`
+- Source hash: `sha256:1c1e54a21654bb21`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -56,6 +56,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
           - if `{{r.img}}`
             - img
+          - if `{{r.letter}}` “{{r.letter}}”
           - “{{r.name}}”
           - “{{r.count}}”
           - “{{r.extra}}”
@@ -141,6 +142,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z”
 - “M4 7h16M7 12h10M10 17h4”
 - “M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
@@ -272,6 +274,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Delete Iris?”
 - “Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.”
 - “Delete Bot”
+- “Name at the foot”
+- “Click. Signed out, Sign in stands there and has no menu”
+- “Z”
+- “zio@example.com”
+- “Add phone…”
+- “Account”
+- “Sign out”
 - “A computer that is too old”
 - “The footer says where to update; a click on the row tries again too”
 - “Needs an update”

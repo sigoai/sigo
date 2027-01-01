@@ -9,6 +9,8 @@ date: 2026-12-22
 
 > Partly superseded by [0180](./0180-settings-lines-between-rows.md) (2026-12-23): a hairline is back between the rows of a group and beside the pages, and rows are 40px. The rest stays.
 
+> Amended by [0268](./0268-a-device-that-waits-stands-in-the-middle.md) (2027-01-01): Devices is a page of its own in the menu, not a page inside Account.
+
 > Partly superseded by [0210](./0210-settings-leaves-the-main-window-sharp.md) (2026-12-26): on macOS the main window is no longer out of focus behind Settings. Web keeps it.
 
 > 2026-12-22. Revised the same day. The first version put S2 in an 880-wide window with nine sections; the owner found it heavy and asked for the ease of Claude's own app and Grok's. The owner approved the lighter version from a clickable page, and these boards follow it. The owner confirmed the boards the same day; code follows them. It goes with [0168](./0168-main-window-one-tree-one-sheet.md), which does the same for the main window.

@@ -3,7 +3,7 @@
 # iOS · Sign in (IOSStateEmpty)
 
 - Source: [IOSStateEmpty.dc.html](../IOSStateEmpty.dc.html)
-- Source hash: `sha256:286e533b1bd6f029`
+- Source hash: `sha256:31a88eea1e07d04c`
 - Page title: iOS · Welcome
 - Group: iOS
 - Preview size: 390 × 844
@@ -63,7 +63,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **EmptyArt**
   - if `{{page}}`
     - h1 “{{title}}”
-    - p “{{text}}”
+    - if `{{text}}`
+      - p “{{text}}”
   - if `{{problem}}`
     - p role=“alert” “{{problem}}”
   - if `{{hint}}`
@@ -71,24 +72,21 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{away}}`
     - button type=“button” “Try again”
   - if `{{here}}`
-    - if `{{official}}`
-      - button type=“button”
-        - if `{{busy}}`
-          - svg
-          - “Signing in…”
-        - if `{{idle}}`
-          - svg
-          - “Continue with Apple”
-      - div role=“group” aria-label=“Other ways to sign in”
-        - button type=“button”
-          - svg
-          - “GitHub”
-        - button type=“button”
-          - svg
-          - “Google”
     - button type=“button”
       - svg
-      - “Scan code on computer”
+      - “Scan to connect”
+    - if `{{official}}`
+      - p “{{or}}”
+      - div role=“group” aria-label=“Sign in”
+        - button aria-label=“Continue with Apple” type=“button”
+          - if `{{busy}}`
+            - svg
+          - if `{{idle}}`
+            - svg
+        - button aria-label=“Continue with GitHub” type=“button”
+          - svg
+        - button aria-label=“Continue with Google” type=“button”
+          - svg
   - if `{{remembered}}`
     - button type=“button” “Switch account…”
   - if `{{page}}`
@@ -100,23 +98,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Sign in”
 - “Try again”
-- “Signing in…”
+- “Scan to connect”
 - “Continue with Apple”
-- “Other ways to sign in”
-- “GitHub”
-- “Google”
-- “Scan code on computer”
+- “Continue with GitHub”
+- “Continue with Google”
 - “Switch account…”
 
 ### Script (default data and state-switched copy)
 
 - “Sigo cannot be reached”
-- “Your agents work while you are out”
+- “Your agents, anywhere”
 - “Check your connection. You are still signed in.”
-- “To sign in to this server, open Add phone on a computer that is signed in to it, then scan the code.”
-- “They run on your own computers and ask you here when they need a decision.”
+- “Scan the code of a computer that uses this server.”
 - “You used GitHub last time”
 - “GitHub did not sign you in. Try again.”
 - “No internet connection. Sigo needs one to sign you in.”
 - “Server · sigo.example.com”
-- “Use self-hosted server”
+- “Self-hosted”
+- “Signing in with Apple…”
+- “or sign in”

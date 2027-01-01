@@ -365,3 +365,27 @@ export function createInSpaceMenu(
     ...worktreeRows(target, actions),
   ];
 }
+
+/** What belongs to the person, from their name at the foot (decision 0268). */
+export function accountMenu(
+  actions: Pick<SidebarActions, "openSettings" | "signOut">,
+  email: string,
+): readonly DesktopMenuEntry[] {
+  return [
+    email ? { id: "account-email", label: email, disabled: true } : null,
+    {
+      id: "account-add-phone",
+      label: "Add phone…",
+      icon: "smartphone",
+      onSelect: () => actions.openSettings("add-phone"),
+    },
+    {
+      id: "account-settings",
+      label: "Account",
+      icon: "user-circle",
+      onSelect: () => actions.openSettings("account"),
+    },
+    { type: "separator" },
+    { id: "account-sign-out", label: "Sign out", icon: "log-out", onSelect: actions.signOut },
+  ];
+}

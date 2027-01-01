@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:40443b2fbbfa3809`
+- Source hash: `sha256:ddaa2e749bc6436c`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -36,6 +36,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `machines` | enum | none / online / opened / offline / empty | "none" |
 | `computerUpdate` | enum | none / computer / app | "none" |
 | `update` | enum | none / downloading / ready / available | "none" |
+| `accountMenu` | boolean | true / false | false |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
 | `current` | data | — | — |
@@ -60,6 +61,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `explainerEntry` | data | — | — |
 | `paneProps` | data | — | — |
 | `toast` | data | — | — |
+| `deviceWaiting` | data | — | — |
 | `computerNotice` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -81,6 +83,7 @@ Manifest records (`docs/design/manifest.json`):
 | machines=none / online / opened / offline / empty, platform=desktop | desktop | partial | 0 |
 | computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
+| accountMenu=true / false, platform=desktop | desktop | partial | 1 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
 | platform=web | web | partial | 13 |
@@ -187,6 +190,10 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
 | platform=desktop, bots=populated, workspaces=shared | light | `DeskShell/platform-desktop__bots-populated__workspaces-shared.light.png` |
+| platform=desktop, accountMenu=true | dark | `DeskShell/platform-desktop__accountMenu-true.dark.png` |
+| platform=desktop, accountMenu=true | light | `DeskShell/platform-desktop__accountMenu-true.light.png` |
+| platform=desktop, accountMenu=false | dark | `DeskShell/platform-desktop__accountMenu-false.dark.png` |
+| platform=desktop, accountMenu=false | light | `DeskShell/platform-desktop__accountMenu-false.light.png` |
 | platform=desktop, bots=signedOut | dark | `DeskShell/platform-desktop__bots-signedOut.dark.png` |
 | platform=desktop, bots=signedOut | light | `DeskShell/platform-desktop__bots-signedOut.light.png` |
 | platform=desktop, width=wide, sidebarOver=false, keys=none, tucked=true | dark | `DeskShell/platform-desktop__width-wide__sidebarOver-false__keys-none__tucked-true.dark.png` |
@@ -330,12 +337,22 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button type=“button”
         - svg
         - “Sign in”
+    - if `{{hasAccount}}`
+      - button aria-label=“zio-314, account” aria-expanded=“{{accountOpen}}” type=“button”
+        - “Z”
+        - “zio-314”
+      - if `{{accountMenu}}`
+        - div role=“menu” aria-label=“zio-314”
+          - p “zio@example.com”
+          - each `{{accountRows}}` as `r`
+            - button role=“menuitem” type=“button”
+              - svg
+              - “{{r.label}}”
     - if `{{tasksEntry}}`
       - a aria-label=“Tasks” aria-current=“{{tasksCurrent}}” title=“Tasks” → DeskTaskList
         - svg
         - if `{{tasksWait}}`
           - span role=“img” aria-label=“{{tasksWait}}”
-    - if `{{hasAccount}}`
     - if `{{updateDownloading}}`
       - button aria-label=“Downloading Sigo 0.2.0, 45%” type=“button” title=“Downloading Sigo 0.2.0, 45%”
         - svg
@@ -346,8 +363,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-label=“Restart to update to Sigo 0.2.0” type=“button” title=“Restart to update to Sigo 0.2.0. Your agents keep running” “Update”
     - button aria-label=“Settings” type=“button” title=“Settings ⌘,”
       - svg
-      - if `{{computerNotice}}`
-        - span role=“img” aria-label=“This computer needs attention”
+      - if `{{settingsDot}}`
+        - span role=“img” aria-label=“{{settingsDot}}”
 - if `{{sidebarOver}}`
 - main
   - if `{{hasTabs}}`
@@ -466,6 +483,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reminder set”
 - “Unread”
 - “Sign in”
+- “zio-314, account”
+- “Z”
+- “zio-314”
+- “zio@example.com”
 - “Tasks”
 - “Downloading Sigo 0.2.0, 45%”
 - “Download Sigo 0.2.0”
@@ -474,7 +495,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update”
 - “Settings”
 - “Settings ⌘,”
-- “This computer needs attention”
 - “Tabs of {{tabSpace}}”
 - “Close {{t.name}}”
 - “Close ⌘W”
@@ -646,6 +666,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Group by: Space”
 - “Group by: State”
 - “Pinned”
+- “Add phone…”
+- “Account”
+- “Sign out”
+- “M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9”
 - “Unpin”
 - “Pin”
 - “Mark as unread”
@@ -654,6 +678,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mute (push only)”
 - “thing needs you”
 - “things need you”
+- “A device waits for you”
+- “This computer needs attention”
 - “Left”
 - “Top”
 - “, smallest size”

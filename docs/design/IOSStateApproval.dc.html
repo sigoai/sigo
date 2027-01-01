@@ -19,8 +19,27 @@ body{margin:0}
      approved asks for notifications once, because being told is what the phone is for; then Terminals -->
 <main class="{{themeClass}}" aria-label="{{title}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
   <sc-if value="{{showCode}}" hint-placeholder-val="{{ true }}">
-    <div style="position: absolute; left: 16px; right: 16px; top: 236px; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 34px 16px 28px; border-radius: 26px; background: var(--surface-card)">
-      <span role="img" aria-label="Code K 7 Q M, 2 X F D" style="font-family: 'JetBrains Mono', monospace; font-size: 40px; line-height: 48px; font-weight: 600; letter-spacing: .05em; margin-right: -.05em">K7QM-2XFD</span>
+    <!-- Where to look, drawn: the computer as it is right now, with the request in the place where Sigo shows it. The same code stands under it, large enough to compare at arm's length -->
+    <div role="img" aria-label="{{picture}}" style="position: absolute; left: 46px; right: 46px; top: 118px; {{dim}}">
+      <div style="position: relative; height: 196px; display: flex; gap: 6px; box-sizing: border-box; padding: 8px; border-radius: 16px 16px 4px 4px; background: var(--fill-strong); overflow: hidden">
+        <div style="position: absolute; inset: 7px 7px 7px; display: flex; gap: 6px; padding: 8px; box-sizing: border-box; border-radius: 10px 10px 2px 2px; background: var(--surface-grouped)">
+          <div style="width: 54px; flex: none; display: flex; flex-direction: column; gap: 7px; padding-top: 3px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="5"><span style="{{b}}"></span></sc-for></div>
+          <div style="flex: 1; border-radius: 7px; background: var(--surface-card)"></div>
+        </div>
+        <sc-if value="{{inDialog}}" hint-placeholder-val="{{ false }}">
+          <div style="position: absolute; left: 34px; right: 34px; top: 26px; bottom: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; border-radius: 11px; background: var(--surface-modal); box-shadow: var(--elevation-floating), 0 0 0 .5px var(--line-hair)"><span style="font-size: 12px; line-height: 16px; font-weight: 600">iPhone wants to connect</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 22px; font-weight: 500">K7QM-2XFD</span><span style="margin-top: 6px; padding: 5px 13px; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font-size: 11px; line-height: 15px; font-weight: 600">Approve</span></div>
+        </sc-if>
+        <sc-if value="{{inSettings}}" hint-placeholder-val="{{ false }}">
+          <div style="position: absolute; left: 24px; right: 24px; top: 26px; bottom: 22px; display: flex; border-radius: 11px; background: var(--surface-modal); box-shadow: var(--elevation-floating), 0 0 0 .5px var(--line-hair); overflow: hidden">
+            <div style="width: 84px; flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: 9px; padding: 14px 8px; border-right: .5px solid var(--line-hair)"><span style="width: 42px; height: 5px; margin-left: 6px; border-radius: 9px; background: var(--fill-strong)"></span><span style="width: 52px; height: 5px; margin-left: 6px; border-radius: 9px; background: var(--fill-strong)"></span><span style="padding: 4px 6px; border-radius: 6px; background: var(--fill-selected); font-size: 11px; line-height: 15px; font-weight: 600">Devices</span><span style="width: 36px; height: 5px; margin-left: 6px; border-radius: 9px; background: var(--fill-strong)"></span></div>
+            <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; padding: 14px 10px 0 12px"><span style="font-size: 11px; line-height: 15px; font-weight: 600; white-space: nowrap">iPhone wants to connect</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 15px; color: var(--fg-muted)">K7QM-2XFD</span><span style="padding: 5px 11px; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font-size: 11px; line-height: 15px; font-weight: 600">Approve</span></div>
+          </div>
+        </sc-if>
+      </div>
+      <div style="height: 9px; margin: 0 -22px; border-radius: 2px 2px 12px 12px; background: var(--fill-strong)"></div>
+    </div>
+    <div style="position: absolute; left: 0; right: 0; top: 366px; display: flex; flex-direction: column; align-items: center; gap: 12px">
+      <span role="img" aria-label="Code K 7 Q M, 2 X F D" style="font-family: 'JetBrains Mono', monospace; font-size: 38px; line-height: 46px; font-weight: 600; letter-spacing: .05em; margin-right: -.05em">K7QM-2XFD</span>
       <span role="status" style="display: flex; align-items: center; gap: 10px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg>{{status}}</span>
     </div>
   </sc-if>
@@ -45,7 +64,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // notSeen: a minute without an answer, so say where the request is. offline: the computer went to sleep in between
+    // waiting: the picture is the dialog of the main window (DeskDeviceRequest), or Add phone when the code was scanned; both look like this. notSeen: a minute without an answer, so say where the request is. offline: the computer went to sleep in between
     const state = this.props.state ?? 'waiting';
     // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
     const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
@@ -53,15 +72,17 @@ class Component extends DCLogic {
     const second = big + ' background: var(--fill-strong); color: var(--fg);';
     const plain = big + ' background: transparent; color: var(--fg); font-weight: 500;';
     const [title, text, status, primary, quiet] = {
-      waiting: ['Approve on MacBook Pro', 'It shows the same code. Press Approve there, and this phone goes on by itself.', 'Waiting for MacBook Pro', '', 'Cancel'],
-      notSeen: ['Nothing on MacBook Pro?', 'Open Sigo there and go to Settings, then Devices. The request waits there.', 'Waiting for MacBook Pro', '', 'Cancel'],
+      waiting: ['Press Approve on MacBook Pro', 'It shows the same code.', 'Waiting for MacBook Pro', '', 'Cancel'],
+      notSeen: ['Nothing on MacBook Pro?', 'Open Sigo there. It also waits in Settings, under Devices.', 'Waiting for MacBook Pro', '', 'Cancel'],
       offline: ['MacBook Pro is offline', 'Wake it up. The request is there as soon as it is back.', 'Trying again', '', 'Cancel'],
       declined: ['MacBook Pro declined', 'If that was a mistake, ask again and compare the codes.', '', 'Ask again', 'Cancel'],
       approved: ['MacBook Pro is added', 'Let your phone tell you when an agent needs you.', '', 'Turn on notifications', 'Not now']
     }[state];
     return {
       theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', title, text, status, primary, quiet, filled, plain,
-      showCode: !!status, approved: state === 'approved'
+      showCode: !!status, inDialog: state === 'waiting', inSettings: state === 'notSeen', dim: state === 'offline' ? 'opacity: .45' : '',
+      picture: state === 'notSeen' ? 'Settings of Sigo on the computer, open at Devices, with this phone and Approve' : state === 'offline' ? 'The computer, asleep' : 'Sigo on the computer. In the middle: iPhone wants to connect, K7QM-2XFD, Approve',
+      bars: [34, 46, 40, 50, 30, 44].map((w) => 'width: ' + w + 'px; height: 5px; border-radius: 9px; background: var(--fill-strong);'), approved: state === 'approved'
     };
   }
 }

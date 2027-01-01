@@ -219,6 +219,7 @@ function DeskSidebarFixture() {
           createSpace: log("createSpace"),
           openPage: log("openPage"),
           openSettings: log("openSettings"),
+          signOut: log("signOut"),
           renameSpace: log("renameSpace"),
           renameAgent: log("renameAgent"),
           closeSpace: log("closeSpace"),
