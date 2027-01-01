@@ -32,7 +32,10 @@ export function createBotOutgoing(storage: BotOutgoingStorage): BotOutgoing {
       const messages = createOutgoingMessages({
         // A page that is still drawn after access ended keeps nothing on the phone.
         read: () => (isClosed(scope) ? null : read()),
-        write: (raw) => void (!isClosed(scope) && write(raw)),
+        write(raw) {
+          if (isClosed(scope)) throw new Error("This phone may no longer keep messages.");
+          write(raw);
+        },
         remove,
       });
       kept.set(key, { scope, messages });

@@ -3,11 +3,14 @@ import { expect, test } from "vitest";
 import type { BotConversationItem } from "./conversation-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 import {
+  asksWhetherWanted,
   isToldByMessage,
   messageDelivery,
   messageLook,
   outgoingDelivery,
+  stillWantedWords,
   withOutgoing,
+  type MessageWait,
   type NotSentReason,
   type OutgoingMessage,
 } from "./message-delivery.ts";
@@ -56,38 +59,108 @@ const message = (progress: OutgoingMessage["progress"], afterSeq = 1): OutgoingM
   text: "Hello",
   attachments: [],
   afterSeq,
+  wantedAt: 1,
   progress,
 });
-const PLACE = { botName: "Iris", computerName: "the Cloud computer", online: true, late: false };
+const PLACE = {
+  botName: "Iris",
+  computerName: "the Cloud computer",
+  online: true,
+  late: false,
+  device: "this iPhone",
+};
+const HERE = { for: { kind: "computer" }, saved: true } as const;
+const delivery = (progress: OutgoingMessage["progress"], more: Partial<typeof HERE> = {}) =>
+  outgoingDelivery(message(progress), { ...HERE, ...more });
 const notSent = (why: NotSentReason, online = true) =>
-  messageLook(outgoingDelivery(message({ state: "not_sent", why })), { ...PLACE, online });
+  messageLook(delivery({ state: "not_sent", why }), { ...PLACE, online });
 
 test("nothing is said of a message while all goes well", () => {
-  const sending = outgoingDelivery(message({ state: "sending", since: 1 }));
-  expect(messageLook(sending, PLACE)).toEqual({ filled: true });
+  expect(messageLook(delivery({ state: "sending", since: 1 }), PLACE)).toEqual({ filled: true });
   expect(messageLook({ state: "delivered" }, PLACE)).toEqual({ filled: true });
   expect(messageLook({ state: "answered" }, PLACE)).toEqual({ filled: true });
 });
 
-test("a message that the computer does not answer waits for it, and promises no more", () => {
-  const sending = outgoingDelivery(message({ state: "sending", since: 1 }));
-  expect(messageLook(sending, { ...PLACE, late: true, computerName: "Mac mini" })).toEqual({
+const waits = { ...PLACE, late: true, computerName: "Mac mini" };
+
+test("a message that waits says for what, where it is kept and when it goes", () => {
+  expect(messageLook(delivery({ state: "waiting" }), waits)).toEqual({
     filled: false,
-    line: { text: "Waits for Mac mini.", actions: [] },
+    change: ["edit", "cancel"],
+    line: {
+      text: "Waits for Mac mini. Kept on this iPhone and sent while Sigo is open.",
+      actions: ["edit", "cancel"],
+    },
+  });
+  const words = (wait: MessageWait, device: string) =>
+    messageLook(outgoingDelivery(message({ state: "waiting" }), { for: wait, saved: true }), {
+      ...waits,
+      device,
+    }).line?.text;
+  expect(words({ kind: "connection" }, "this browser")).toBe(
+    "Waits for a connection. Kept in this browser and sent while Sigo is open.",
+  );
+  expect(words({ kind: "cloud_time" }, "this Mac")).toBe(
+    "Waits for the Cloud computer. Kept on this Mac and sent while Sigo is open.",
+  );
+});
+
+test("a device without room does not promise to keep a message", () => {
+  const unsaved = outgoingDelivery(message({ state: "waiting" }), { ...HERE, saved: false });
+  expect(messageLook(unsaved, waits).line?.text).toBe(
+    "Waits for Mac mini. There is no room to keep it on this iPhone, so leave Sigo open.",
+  );
+});
+
+test("a message that may have arrived can neither be changed nor taken back", () => {
+  for (const progress of [{ state: "unsure" }, { state: "sending", since: 1 }] as const)
+    expect(messageLook(delivery(progress), waits)).toMatchObject({
+      change: [],
+      line: {
+        text: "Waits for Mac mini. Kept on this iPhone and sent while Sigo is open.",
+        actions: [],
+      },
+    });
+});
+
+test("of several that wait only the newest has the line", () => {
+  const waiting = delivery({ state: "waiting" });
+  expect(messageLook(waiting, { ...waits, shows: "beside" })).toEqual({
+    filled: false,
+    change: ["edit", "cancel"],
+  });
+  expect(messageLook(waiting, { ...waits, shows: "editing" })).toEqual({
+    filled: false,
+    editing: true,
+  });
+  expect(messageLook(delivery({ state: "canceled" }), waits)).toEqual({
+    filled: false,
+    canceled: true,
+    line: { text: "Canceled", actions: ["undo"] },
   });
 });
 
-test("a message that may have arrived can only go again as the same one", () => {
-  expect(notSent("no_reply")).toEqual({
-    filled: false,
-    line: {
-      problem: "Not sent.",
-      text: "The Cloud computer did not reply.",
-      actions: ["try_again"],
-    },
+test("only an old message asks whether it is still wanted, also when the clock jumped back", () => {
+  const hour = 3_600_000;
+  const written = 1_800_000_000_000;
+  expect(asksWhetherWanted(written, written + 5.9 * hour)).toBe(false);
+  expect(asksWhetherWanted(written, written + 6 * hour)).toBe(true);
+  // A clock that is set right by a few seconds says nothing.
+  expect(asksWhetherWanted(written, written - 20_000)).toBe(false);
+  expect(asksWhetherWanted(written, written - hour)).toBe(true);
+  expect(stillWantedWords(1, 7.5 * hour, "Mac mini")).toEqual({
+    title: "Do you still need this answered?",
+    text: "Your message waited 7 hours for Mac mini, which is back now.",
+    cancel: "Cancel message",
+    answer: "Answer it",
   });
-  expect(notSent("not_arrived").line?.actions).toEqual(["try_again", "edit", "cancel"]);
-  expect(notSent("not_arrived", false).line?.actions).toEqual(["edit", "cancel"]);
+  expect(stillWantedWords(3, 72 * hour, "Mac mini")).toMatchObject({
+    title: "Do you still need these 3 answered?",
+    text: "Your messages waited up to 3 days for Mac mini, which is back now.",
+  });
+  expect(stillWantedWords(1, undefined, "Mac mini").text).toBe(
+    "Your message waited for Mac mini, which is back now.",
+  );
 });
 
 test("a refusal says why, and offers another try only where one can help", () => {
@@ -109,8 +182,8 @@ test("a message is delivered until the reply to it is there", () => {
 
 test("a turn without an answer is told under its message, until it is tried again", () => {
   const first = asked(1);
-  const delivery = messageDelivery(first, [first], [failure()]);
-  expect(messageLook(delivery, PLACE)).toEqual({
+  const unanswered = messageDelivery(first, [first], [failure()]);
+  expect(messageLook(unanswered, PLACE)).toEqual({
     filled: true,
     line: {
       problem: "No answer.",
@@ -119,7 +192,7 @@ test("a turn without an answer is told under its message, until it is tried agai
     },
   });
   // While a later message is answered, the model is not asked about this one as well.
-  expect(messageLook(delivery, { ...PLACE, answering: true }).line?.actions).toEqual([
+  expect(messageLook(unanswered, { ...PLACE, answering: true }).line?.actions).toEqual([
     "use_another_model",
   ]);
   expect(messageDelivery(asked(3), [first], [failure()]).state).toBe("delivered");

@@ -31,7 +31,7 @@ import { giveTextRoom, scrollTextTo } from "../../ui/testing/text-room.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
-import { quietBottom } from "./testing/chat-bottom.ts";
+import { fieldWith, quietBottom } from "./testing/chat-bottom.ts";
 import { idleLivePreview } from "./testing/home-tasks.ts";
 import { iris } from "./testing/iris.ts";
 
@@ -256,8 +256,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
           tasks={{ ...tasks, hasTerminal: ({ terminalId }) => terminalId !== "gone" }}
           canReadLive={!offline}
           block={offline ? "offline" : undefined}
-          draft={draft}
-          onDraftChange={setDraft}
+          waiting={fieldWith(draft, { onDraftChange: setDraft })}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
           onSend={({ text }) => {

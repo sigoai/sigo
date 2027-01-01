@@ -2,8 +2,10 @@
 import {
   messageLook,
   type BotMessageDelivery,
+  type MessageWait,
   type NotSentReason,
   type UnansweredCard,
+  type WaitingPlace,
 } from "@sigo/bots/contract";
 import { View } from "react-native";
 
@@ -32,17 +34,36 @@ const notSent = (why: NotSentReason): BotMessageDelivery => ({
   failure: { kind: "not_sent", why },
 });
 
-const STATES: readonly (readonly [label: string, delivery: BotMessageDelivery])[] = [
+const waits = (wait: MessageWait, over: object = {}): BotMessageDelivery => ({
+  state: "waiting",
+  for: wait,
+  kept: "device",
+  changeable: true,
+  ...over,
+});
+const COMPUTER = { kind: "computer" } as const;
+
+const STATES: readonly (readonly [
+  label: string,
+  delivery: BotMessageDelivery,
+  shows?: WaitingPlace,
+])[] = [
   ["state=sent", { state: "delivered" }],
-  ["state=offline", { state: "waiting", for: { kind: "computer", since: 0 } }],
+  ["state=offline", waits(COMPUTER)],
+  ["state=noConnection", waits({ kind: "connection" })],
+  ["state=time", waits({ kind: "cloud_time" })],
+  ["state=offline, no room on this phone", waits(COMPUTER, { kept: "nowhere" })],
+  ["state=offline, it may have arrived", waits(COMPUTER, { changeable: false })],
+  ["state=earlier", waits(COMPUTER), "beside"],
+  ["state=editing", waits(COMPUTER), "editing"],
+  ["state=canceled", { state: "canceled" }],
   ["state=notSent", notSent("refused")],
-  ["state=notSent, it may have arrived", notSent("no_reply")],
   ["state=noAnswer", { state: "failed", failure: { kind: "no_answer", card } }],
 ];
 
 export const botMessageGalleryEntry: GalleryEntry = {
   component: "BotMessage",
-  states: STATES.map(([label, delivery]) => ({
+  states: STATES.map(([label, delivery, shows]) => ({
     label,
     render: () => (
       <View className="px-[20px]">
@@ -52,6 +73,8 @@ export const botMessageGalleryEntry: GalleryEntry = {
             computerName: "MacBook Pro",
             online: true,
             late: true,
+            shows,
+            device: "this iPhone",
           })}
           onAction={noop}
         >

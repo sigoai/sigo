@@ -60,7 +60,6 @@ export function BotChatScreen({
   onDeleted,
   onViewPlans,
   onMoveBackToLocal,
-  onMoveToCloud,
   next,
   onHome,
   voiceBackend,
@@ -91,16 +90,19 @@ export function BotChatScreen({
       botDrafts.move({ ...draftOf, conversationId: from }, { ...draftOf, conversationId: to }),
     onOpened: routes.opened,
     avoidWake: !online || quotaExhaustedProp,
+    quotaExhausted: quotaExhaustedProp,
     environmentName,
     now,
   });
   const live = online && conv.readOnlySource !== "snapshot";
-  const { draft, setDraft, pictures, voice, forget } = useBotField({
+  const { setDraft, waiting, pictures, voice, forget } = useBotField({
     bot: { ...draftOf, conversationId: conversation },
     conversation: conv,
     computerName: environmentName,
     live,
     voiceBackend,
+    onWrite: () => input.current?.focus(),
+    onProblem: (text) => say(text),
   });
   const handlers = useBotChatHandlers(conv, setDraft, pictures);
   const { problem, setProblem, answerCard, replyCard, send, stop } = handlers;
@@ -255,10 +257,7 @@ export function BotChatScreen({
             onOpenOutside={setOutsideId}
             onOpenMemory={() => home.open({ page: "memory" })}
             onUndoMemory={live ? (receipt) => void handlers.undoMemory(receipt) : undefined}
-            onEditMessage={(text) => {
-              handlers.giveBack(text);
-              write();
-            }}
+            waiting={waiting}
             onRetryCard={(card) => void answerCard(card, { decision: "retry" })}
             onOpenTask={openTask}
             taskCards={
@@ -302,7 +301,6 @@ export function BotChatScreen({
                 live,
                 offline: !online,
                 environmentName,
-                queuedEvents: conv.queuedEvents ?? 0,
                 resetTimeLabel,
                 // It applies once the Bot can run.
                 modelReadiness: quotaExhausted ? undefined : state.modelReadiness,
@@ -326,14 +324,14 @@ export function BotChatScreen({
                     .catch(() => say("Not resumed. Check your connection and try again.")),
                 onViewPlans,
                 onMoveBackToLocal,
-                onMoveToCloud,
               }
             }
             asks={asks}
             tasks={tasks}
             inputRef={input}
-            draft={draft}
-            onDraftChange={setDraft}
+            waiting={waiting}
+            waits={conv.outgoing.waiting.list.some((each) => each.for !== undefined)}
+            waitsFor={conv.waitsFor}
             pictures={pictures}
             target={conv.target}
             changesTo={changesTo}
@@ -347,8 +345,6 @@ export function BotChatScreen({
               setAnswered(true);
               void replyCard(cardId, words);
             }}
-            // The first message opens the conversation, and a second one waits for it.
-            sending={conv.open?.kind === "new" && conv.outgoing.sending}
             onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
             stopping={conv.stopping}
             voice={voice}

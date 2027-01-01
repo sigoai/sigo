@@ -11,6 +11,20 @@ const BOT_OUTGOING_PREFIX = "sigo:bot-outgoing:v1:";
 
 const stores = new Map<string, OutgoingMessages>();
 
+/** Runs `work` in one tab at a time. A tab that closes or crashes gives the name free. */
+async function aloneInBrowser(name: string, work: () => Promise<void>): Promise<boolean> {
+  // Without locks two tabs may send the same message, and the computer stores it once.
+  if (!navigator.locks) {
+    await work();
+    return true;
+  }
+  return navigator.locks.request(name, { ifAvailable: true }, async (lock) => {
+    if (!lock) return false;
+    await work();
+    return true;
+  });
+}
+
 /** The same store for as long as the document may keep it, so that a page that opens again finds what is on its way. */
 export function botOutgoing(
   origin: string,
@@ -27,6 +41,7 @@ export function botOutgoing(
     remove: () => localPreferenceStorage.removeItem(name),
     subscribe: (listener) =>
       localPreferenceStorage.subscribe?.(name, listener) ?? (() => undefined),
+    alone: (conversationId, work) => aloneInBrowser(`${name}:${conversationId}`, work),
   });
   stores.set(name, store);
   return store;

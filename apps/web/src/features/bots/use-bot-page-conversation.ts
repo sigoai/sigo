@@ -102,6 +102,7 @@ export function useBotPageConversation(
   const requested = named ?? (decision ? cardSide : undefined);
   const standing = useOpenConversation(controller.target, botId, controller, requested, {
     online,
+    waitsFor: controller.waitsFor,
     // The Routine conversation marks itself. Main and a Side conversation advance only their own sequence.
     reading: !failure && !routine && !unresolved,
     newOperationId,

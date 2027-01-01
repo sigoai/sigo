@@ -1,20 +1,21 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  beforeItWaits,
   isToldByMessage,
   lastPictureMessage,
   messageDelivery,
   messageKey,
-  outgoingDelivery,
   withOutgoing,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotMessageInput,
+  type MessageWait,
 } from "@sigo/bots/contract";
-import { messageAct, useOwnerConversation } from "@sigo/bots/headless";
+import { messageAct, useOwnerConversation, useWaitingMessages } from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { MessageComposer, toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
@@ -27,7 +28,9 @@ import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-im
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
+import { aboutEditing, INSTEAD_OF_OLD, StillWantedNotice } from "../bots/bot-waiting-field.tsx";
 import { newOperationId } from "../bots/bots-api.ts";
+import { useKeepingDevice } from "../bots/keeping-device.ts";
 import { MessageSight } from "../bots/message-sight.tsx";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
@@ -41,6 +44,7 @@ export function RoutineConversation({
   onShow,
   onChangeModel,
   computerName,
+  waitsFor,
   skills,
   onAnswer,
   block,
@@ -62,6 +66,8 @@ export function RoutineConversation({
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
   readonly computerName: string;
+  /** What keeps a message on this device while the computer is away. */
+  readonly waitsFor: MessageWait;
 }) {
   const { hit, name } = selection;
   const { conversationId } = hit;
@@ -71,8 +77,18 @@ export function RoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, newOperationId },
+    { online, waitsFor, newOperationId },
   );
+  const input = useRef<HTMLTextAreaElement>(null);
+  const waiting = useWaitingMessages(outgoing.waiting, {
+    conversation: conversationId,
+    computerName,
+    draft,
+    onDraftChange: setDraft,
+    onWrite: () => input.current?.focus(),
+    onProblem: (text) => toast.error(text),
+  });
+  const { question } = waiting;
   const blocked =
     block === "quota"
       ? "Wait for the allowance to reset."
@@ -81,6 +97,7 @@ export function RoutineConversation({
         : !modelReady
           ? "Choose a model in Settings first."
           : undefined;
+  const { device } = useKeepingDevice(bot.name);
   const now = useNow();
   const active = content?.activeTurn;
   const reason = hit.manual
@@ -118,7 +135,7 @@ export function RoutineConversation({
   const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
   const act = messageAct({
     outgoing,
-    onEdit: giveBack,
+    waiting: waiting.act,
     onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
     onChangeModel,
   });
@@ -161,7 +178,8 @@ export function RoutineConversation({
                   <BotUserMessage
                     key={item.id}
                     item={item.message}
-                    delivery={outgoingDelivery(item.message)}
+                    delivery={outgoing.deliveryOf(item.message)}
+                    shows={waiting.shows(item.id)}
                     onAction={(action) => act.outgoing(item.message, action)}
                     botId={bot.id}
                     botName={bot.name}
@@ -222,23 +240,42 @@ export function RoutineConversation({
             )}
           </BotTimeline>
           <div className="mx-auto box-border flex w-full max-w-180 flex-none flex-col gap-2 px-5 pt-1 pb-5">
-            {(!online || blocked) && (
-              <div role="status">{online ? blocked : "Computer offline"}</div>
+            {(online ? blocked : !outgoing.waiting.list.length || images.some) && (
+              <div role="status">
+                {online
+                  ? blocked
+                  : beforeItWaits(waitsFor, { computerName, device, files: images.some })}
+              </div>
             )}
             <MessageComposer
+              inputRef={input}
               name={bot.name}
-              placeholder={`Reply to ${bot.name} about this`}
-              actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={setDraft} />}
-              value={draft}
-              onValueChange={setDraft}
-              sendDisabled={!online || Boolean(blocked)}
-              images={messageFieldImages(images, {
-                botName: bot.name,
-                online,
-                answers: false,
-                onChangeModel,
-              })}
+              top={question && <StillWantedNotice question={question} />}
+              about={aboutEditing(waiting)}
+              placeholder={question ? INSTEAD_OF_OLD : `Reply to ${bot.name} about this`}
+              actions={
+                <BotSkillActions
+                  skills={skills}
+                  draft={waiting.draft}
+                  onDraftChange={waiting.onDraftChange}
+                />
+              }
+              value={waiting.draft}
+              onValueChange={waiting.onDraftChange}
+              sendDisabled={!waiting.editing && (online ? Boolean(blocked) : images.some)}
+              images={
+                waiting.editing
+                  ? undefined
+                  : messageFieldImages(images, {
+                      botName: bot.name,
+                      online,
+                      answers: false,
+                      onChangeModel,
+                    })
+              }
               onSend={(text) => {
+                const how = { asked: question !== undefined, withFiles: images.some };
+                if (waiting.take(text, how)) return "waits";
                 if (!images.some) return void say({ text });
                 void images.send(text, () => setDraft(""), say);
                 return "waits";

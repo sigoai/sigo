@@ -15,6 +15,7 @@ const message: OutgoingMessage = {
   text: "退款怎么算?",
   attachments: [],
   afterSeq: 0,
+  wantedAt: 1,
   progress: { state: "not_sent", why: "refused" },
 };
 
@@ -40,8 +41,8 @@ it("has a message again after the app was closed", () => {
   const { start } = phone();
   start().of(SERVICE, "env-mac", "iris").add(message);
   const again = start();
-  expect(again.of(`${SERVICE}/`, "env-mac", "iris").store.getState()).toEqual([message]);
-  expect(again.of(SERVICE, "env-mac", "nova").store.getState()).toEqual([]);
+  expect(again.of(`${SERVICE}/`, "env-mac", "iris").store.getState().messages).toEqual([message]);
+  expect(again.of(SERVICE, "env-mac", "nova").store.getState().messages).toEqual([]);
 });
 
 it("forgets the messages to a revoked computer, and all of them with the account", async () => {
@@ -52,12 +53,12 @@ it("forgets the messages to a revoked computer, and all of them with the account
   mac.add(message);
   studio.add(message);
   await access.clearEnvironment({ origin: SERVICE, environmentId: "env-mac" });
-  expect(mac.store.getState()).toEqual([]);
-  expect(studio.store.getState()).toEqual([message]);
+  expect(mac.store.getState().messages).toEqual([]);
+  expect(studio.store.getState().messages).toEqual([message]);
   expect(disk.size).toBe(1);
 
   await access.clearService(SERVICE);
-  expect(studio.store.getState()).toEqual([]);
+  expect(studio.store.getState().messages).toEqual([]);
   // A page that is still drawn keeps nothing on the phone.
   studio.add(message);
   outgoing.of(SERVICE, "env-studio", "iris").add(message);

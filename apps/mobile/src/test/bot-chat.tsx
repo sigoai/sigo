@@ -330,6 +330,7 @@ export function botConversation({
     failure: null,
     retry: vi.fn(),
     outgoing: { ...noOutgoing, say: vi.fn(noOutgoing.say) },
+    waitsFor: { kind: "computer" },
     stopping: false,
     stopTurn: vi.fn(async () => undefined),
     localTasks: noLocalTasks(),

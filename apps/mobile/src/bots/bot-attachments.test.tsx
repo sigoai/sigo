@@ -446,7 +446,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         onOpenMemory={vi.fn()}
         onUndoMemory={undefined}
         onChangeModel={onChangeModel}
-        onEditMessage={vi.fn()}
+        waiting={{ shows: () => "line", act: vi.fn() }}
         onRetryCard={vi.fn()}
       />
     </QueryClientProvider>,

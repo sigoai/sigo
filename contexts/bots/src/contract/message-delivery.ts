@@ -7,16 +7,15 @@ import type { BotConversationItem } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 
+/** The computer said no. Without an answer a message waits instead, and goes again by itself. */
 const NOT_SENT_REASONS = [
-  /** The request ended without an answer, so the message may have arrived all the same. */
-  "no_reply",
-  /** There was no answer, and the computer was read since: the message is not there. */
-  "not_arrived",
   "bot_paused",
   "no_model",
   "files_gone",
   "conversation_gone",
-  /** The computer said no for another reason. */
+  /** The computer no longer has the Bot. It was deleted, or it moved to another one. */
+  "bot_gone",
+  /** Another reason. */
   "refused",
 ] as const;
 export type NotSentReason = (typeof NOT_SENT_REASONS)[number];
@@ -35,9 +34,18 @@ export interface OutgoingMessage {
   readonly attachments: readonly BotAttachment[];
   /** The last item that was there when it was written: it stands below that one. */
   readonly afterSeq: number;
+  /** When its owner last said that they want it: wrote it, changed it, or answered that they still need it. */
+  readonly wantedAt: number;
   readonly progress:
+    /** It is not on the computer, and goes as soon as that can be reached. */
+    | { readonly state: "waiting" }
+    /** A try is under way. After the window that makes it is closed, this is the same as `unsure`. */
     | { readonly state: "sending"; readonly since: number }
-    | { readonly state: "not_sent"; readonly why: NotSentReason };
+    /** A try ended without an answer, so the message may have arrived. The computer is read before the next one. */
+    | { readonly state: "unsure" }
+    | { readonly state: "not_sent"; readonly why: NotSentReason }
+    /** Its owner took it back, and can still undo that. */
+    | { readonly state: "canceled" };
 }
 
 export const outgoingMessagesSchema: z.ZodType<readonly OutgoingMessage[]> = z.array(
@@ -48,9 +56,13 @@ export const outgoingMessagesSchema: z.ZodType<readonly OutgoingMessage[]> = z.a
     text: z.string(),
     attachments: z.array(botAttachmentSchema),
     afterSeq: z.number().int().nonnegative(),
+    wantedAt: z.number().int(),
     progress: z.discriminatedUnion("state", [
+      z.object({ state: z.literal("waiting") }),
       z.object({ state: z.literal("sending"), since: z.number().int() }),
+      z.object({ state: z.literal("unsure") }),
       z.object({ state: z.literal("not_sent"), why: z.enum(NOT_SENT_REASONS) }),
+      z.object({ state: z.literal("canceled") }),
     ]),
   }),
 );
@@ -60,8 +72,26 @@ export type UnansweredCard = Extract<BotDecisionCardView, { readonly kind: "erro
 
 /** What a message waits for. */
 export type MessageWait =
-  /** The computer has not answered since then. */
-  { readonly kind: "computer"; readonly since: number };
+  /** It is offline, or it does not answer. */
+  | { readonly kind: "computer" }
+  /** This device is offline. */
+  | { readonly kind: "connection" }
+  /** The time of the Cloud computer is used up for today. */
+  | { readonly kind: "cloud_time" };
+
+/** `device`: on the device that wrote it. `nowhere`: that had no room, so the message is gone when Sigo closes. */
+export type MessageKept = "device" | "nowhere" | "computer";
+
+/** Six hours. From then a message is old enough to ask whether it is still wanted. */
+export const STILL_WANTED_AFTER_MS = 21_600_000;
+/** What a clock that is set right may jump back. */
+const CLOCK_TOLERANCE_MS = 5 * 60 * 1000;
+
+/** Whether its owner is asked before it goes. A clock that jumped back says nothing about the age, so that asks too. */
+export function asksWhetherWanted(wantedAt: number, now: number): boolean {
+  const age = now - wantedAt;
+  return age >= STILL_WANTED_AFTER_MS || age < -CLOCK_TOLERANCE_MS;
+}
 
 export type MessageFailure =
   | { readonly kind: "not_sent"; readonly why: NotSentReason }
@@ -69,16 +99,37 @@ export type MessageFailure =
   | { readonly kind: "no_answer"; readonly card: UnansweredCard };
 
 export type BotMessageDelivery =
-  | { readonly state: "waiting"; readonly for: MessageWait }
+  | {
+      readonly state: "waiting";
+      readonly for: MessageWait;
+      readonly kept: MessageKept;
+      /** It is certain that the Bot does not have it, so it can be changed and taken back. */
+      readonly changeable: boolean;
+    }
+  | { readonly state: "canceled" }
   /** The computer has it. */
   | { readonly state: "delivered" }
   | { readonly state: "answered" }
   | { readonly state: "failed"; readonly failure: MessageFailure };
 
-export function outgoingDelivery({ progress }: OutgoingMessage): BotMessageDelivery {
-  return progress.state === "sending"
-    ? { state: "waiting", for: { kind: "computer", since: progress.since } }
-    : { state: "failed", failure: { kind: "not_sent", why: progress.why } };
+/** What became of a message that this device keeps. */
+export function outgoingDelivery(
+  { progress }: OutgoingMessage,
+  place: { readonly for: MessageWait; readonly saved: boolean },
+): BotMessageDelivery {
+  switch (progress.state) {
+    case "canceled":
+      return { state: "canceled" };
+    case "not_sent":
+      return { state: "failed", failure: { kind: "not_sent", why: progress.why } };
+    default:
+      return {
+        state: "waiting",
+        for: place.for,
+        kept: place.saved ? "device" : "nowhere",
+        changeable: progress.state === "waiting",
+      };
+  }
 }
 
 /** The message that the model left without an answer. A turn cut off by a restart is a decision, and keeps its card. */
@@ -119,13 +170,14 @@ export function messageDelivery(
   return { state: answered ? "answered" : "delivered" };
 }
 
-export type MessageAction = "try_again" | "use_another_model" | "edit" | "cancel";
+export type MessageAction = "try_again" | "use_another_model" | "edit" | "cancel" | "undo";
 
 export const MESSAGE_ACTIONS: Readonly<Record<MessageAction, string>> = {
   try_again: "Try again",
   use_another_model: "Use another model",
   edit: "Edit",
   cancel: "Cancel",
+  undo: "Undo",
 };
 
 export interface MessageLine {
@@ -138,9 +190,104 @@ export interface MessageLine {
 export interface MessageLook {
   /** The Bot has it, or it is on its way for a moment. Otherwise the bubble is outlined. */
   readonly filled: boolean;
-  /** Unset while all goes well. */
+  /** Unset while all goes well, and while the newest message that waits says it for all. */
   readonly line?: MessageLine;
+  /** What can be done with it while it waits: beside it when it has no line, and in its menu on a phone. */
+  readonly change?: readonly MessageAction[];
+  /** Its words are in the message field. */
+  readonly editing?: true;
+  /** Only the line is left of it. */
+  readonly canceled?: true;
 }
+
+/** Where a message that waits has its words: under it, under a later one, or in the message field. */
+export type WaitingPlace = "line" | "beside" | "editing";
+
+/** The device as its owner calls it, such as `this iPhone`, `this Mac` or `this browser`. */
+export function keptOn(device: string): string {
+  return `${device === "this browser" ? "in" : "on"} ${device}`;
+}
+
+/** What a message waits for, as it is called in a sentence. */
+export function waitedFor(wait: MessageWait, computerName: string): string {
+  switch (wait.kind) {
+    case "computer":
+      return computerName === "This computer" ? "this computer" : computerName;
+    case "connection":
+      return "a connection";
+    case "cloud_time":
+      return "the Cloud computer";
+  }
+}
+
+function keptWords(
+  kept: MessageKept,
+  { device, sentWhileOpen }: { readonly device: string; readonly sentWhileOpen: string },
+): string {
+  switch (kept) {
+    case "computer":
+      return "";
+    case "device":
+      // Neither a phone nor a closed browser sends it reliably in the background, so the line says when it goes.
+      return ` Kept ${keptOn(device)} and sent while ${sentWhileOpen} is open.`;
+    case "nowhere":
+      return ` There is no room to keep it ${keptOn(device)}, so leave ${sentWhileOpen} open.`;
+  }
+}
+
+/** What stands above the message field while nothing waits yet. `files`: some are in the field, and those need the computer. */
+export function beforeItWaits(
+  wait: MessageWait,
+  {
+    computerName,
+    device,
+    files,
+  }: { readonly computerName: string; readonly device: string; readonly files: boolean },
+): string {
+  const what =
+    wait.kind === "connection" ? "There is no connection." : `${computerName} is offline.`;
+  return files
+    ? `${what} Images and files can be sent when it is back.`
+    : `${what} What you send waits ${keptOn(device)}.`;
+}
+
+/** The question before old messages are answered after all. */
+export interface StillWanted {
+  readonly title: string;
+  readonly text: string;
+  readonly cancel: string;
+  readonly answer: string;
+}
+
+function longTime(ms: number): string {
+  const hours = Math.floor(ms / 3_600_000);
+  return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
+}
+
+/** `waited` is unset when the clock of the device does not tell. */
+export function stillWantedWords(
+  count: number,
+  waited: number | undefined,
+  what: string,
+): StillWanted {
+  const time = waited === undefined ? "" : `${longTime(waited)} `;
+  return count === 1
+    ? {
+        title: "Do you still need this answered?",
+        text: `Your message waited ${time}for ${what}, which is back now.`,
+        cancel: "Cancel message",
+        answer: "Answer it",
+      }
+    : {
+        title: `Do you still need these ${count} answered?`,
+        text: `Your messages waited ${time && `up to ${time}`}for ${what}, which is back now.`,
+        cancel: "Cancel all",
+        answer: "Answer them",
+      };
+}
+
+/** What can be done with a message that the Bot does not have. */
+const CHANGE: readonly MessageAction[] = ["edit", "cancel"];
 
 /** From when a message that the computer did not answer is said to wait. */
 export const MESSAGE_WAITS_AFTER_MS = 3000;
@@ -148,9 +295,6 @@ export const MESSAGE_WAITS_AFTER_MS = 3000;
 function notSentWords(why: NotSentReason, computerName: string, botName: string): string {
   const computer = computerName.charAt(0).toUpperCase() + computerName.slice(1);
   switch (why) {
-    case "no_reply":
-    case "not_arrived":
-      return `${computer} did not reply.`;
     case "bot_paused":
       return `${botName} is paused.`;
     case "no_model":
@@ -159,16 +303,16 @@ function notSentWords(why: NotSentReason, computerName: string, botName: string)
       return `${computer} no longer has its files.`;
     case "conversation_gone":
       return "This conversation was deleted.";
+    case "bot_gone":
+      return `${botName} is no longer on ${computerName}.`;
     case "refused":
       return `${computer} could not save it.`;
   }
 }
 
 function notSentActions(why: NotSentReason, online: boolean): readonly MessageAction[] {
-  // It may be there, so it can only go again as the same message: other words would be a second one.
-  if (why === "no_reply") return online ? ["try_again"] : [];
-  const again = online && why !== "files_gone" && why !== "conversation_gone";
-  return [...(again ? (["try_again"] as const) : []), "edit", "cancel"];
+  const again = online && !["files_gone", "conversation_gone", "bot_gone"].includes(why);
+  return [...(again ? (["try_again"] as const) : []), ...CHANGE];
 }
 
 export function messageLook(
@@ -179,6 +323,9 @@ export function messageLook(
     online,
     answering = false,
     late,
+    shows = "line",
+    device,
+    sentWhileOpen = "Sigo",
   }: {
     readonly botName: string;
     readonly computerName: string;
@@ -188,19 +335,32 @@ export function messageLook(
     readonly answering?: boolean;
     /** It waits for longer than `MESSAGE_WAITS_AFTER_MS`. */
     readonly late: boolean;
+    readonly shows?: WaitingPlace | undefined;
+    /** As in `this iPhone`. */
+    readonly device: string;
+    /** What has to be open for it to go, when that is not any page of Sigo. */
+    readonly sentWhileOpen?: string | undefined;
   },
 ): MessageLook {
   switch (delivery.state) {
     case "delivered":
     case "answered":
       return { filled: true };
-    case "waiting":
-      // Nothing sends it again by itself yet, so the line neither says where it is kept nor offers to change it (SIGO-1583).
-      return late
-        ? { filled: false, line: { text: `Waits for ${computerName}.`, actions: [] } }
-        : { filled: true };
+    case "canceled":
+      return { filled: false, canceled: true, line: { text: "Canceled", actions: ["undo"] } };
+    case "waiting": {
+      if (!late) return { filled: true };
+      if (shows === "editing") return { filled: false, editing: true };
+      const change = delivery.changeable ? CHANGE : [];
+      if (shows === "beside") return { filled: false, change };
+      const what = waitedFor(delivery.for, computerName);
+      const text = `Waits for ${what}.${keptWords(delivery.kept, { device, sentWhileOpen })}`;
+      return { filled: false, change, line: { text, actions: change } };
+    }
     case "failed": {
       const { failure } = delivery;
+      if (failure.kind === "not_sent" && shows === "editing")
+        return { filled: false, editing: true };
       if (failure.kind === "not_sent")
         return {
           filled: false,

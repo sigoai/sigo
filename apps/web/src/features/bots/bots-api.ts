@@ -1,4 +1,4 @@
-import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest, MessageWait } from "@sigo/bots/contract";
 import {
   botMutationPolicy,
   createBotOnEnvironment,
@@ -7,6 +7,7 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   useLocalTaskCards,
+  useMessageWait,
   type BotActionTarget,
   type BotsProblem,
   type LocalTaskReach,
@@ -235,7 +236,8 @@ export function useBotComputer(environmentId: string) {
     environmentId,
     cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
   );
-  return { cloudEnv, avoidWake, name: cloudEnv?.name ?? name };
+  const waitsFor = useMessageWait(cloudEnv !== undefined && Boolean(usage?.exhausted));
+  return { cloudEnv, avoidWake, name: cloudEnv?.name ?? name, waitsFor };
 }
 
 function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
@@ -253,7 +255,12 @@ function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
 
 export const newOperationId = () => `web_${crypto.randomUUID()}`;
 
-export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
+export function useBotConversation(
+  environmentId: string,
+  botId: string,
+  avoidWake: boolean,
+  waitsFor: MessageWait,
+) {
   const workbench = useEnvironmentContext();
   const desktopHost = useDesktopHost();
   const target = { ...webBotTarget(workbench, desktopHost, environmentId), avoidWake };
@@ -273,7 +280,8 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
-    offlineQueuedCount: snapshot?.presence?.queuedCount ?? 0,
+    /** What keeps a message on this device while the computer cannot be reached. */
+    waitsFor,
   };
 }
 

@@ -12,6 +12,7 @@ const message: OutgoingMessage = {
   text: "你好",
   attachments: [],
   afterSeq: 0,
+  wantedAt: 1,
   progress: { state: "not_sent", why: "refused" },
 };
 
@@ -27,14 +28,14 @@ test("revocation forgets the messages to one computer, and sign-out those of the
   two.add(message);
   expect(botOutgoing(origin, "env-1", "iris")).toBe(one);
   forgetBotOutgoing({ kind: "environment", origin, environmentId: "env-1" });
-  expect(one.store.getState()).toEqual([]);
-  expect(two.store.getState()).toEqual([message]);
+  expect(one.store.getState().messages).toEqual([]);
+  expect(two.store.getState().messages).toEqual([message]);
   // The answer to what was on its way comes after it, and stores nothing.
-  one.failed("op", "no_reply");
+  one.failed("op", "refused");
   one.add(message);
   expect(localStorage).toHaveLength(1);
   forgetBotOutgoing({ kind: "service", origin });
-  expect(two.store.getState()).toEqual([]);
+  expect(two.store.getState().messages).toEqual([]);
   expect(localStorage).toHaveLength(0);
 });
 
@@ -43,5 +44,5 @@ test("another window shows what this one sends", () => {
   const key = `sigo:bot-outgoing:v1:${encodeURIComponent(origin)}:env-1:iris`;
   localStorage.setItem(key, JSON.stringify([message]));
   window.dispatchEvent(new StorageEvent("storage", { key }));
-  expect(outgoing.store.getState()).toEqual([message]);
+  expect(outgoing.store.getState().messages).toEqual([message]);
 });

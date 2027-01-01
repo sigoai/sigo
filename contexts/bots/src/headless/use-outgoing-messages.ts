@@ -1,68 +1,54 @@
-import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { useStore } from "@sigo/state/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useState } from "react";
 
+import type { BotConversationContent, MessageOutcome, OutgoingMessages } from "../client.ts";
+import { isUnderWay } from "../client/outgoing-messages.ts";
 import {
-  getBotConversation,
-  sendBotMessage,
-  type BotConversationContent,
-  type BotConversationStore,
-  type MessageOutcome,
-} from "../client.ts";
-import { notSentReason } from "../client/bots-errors.ts";
-import {
+  asksWhetherWanted,
   MESSAGE_WAITS_AFTER_MS,
+  outgoingDelivery,
   type BotConversationItem,
-  type BotConversationTranscript,
   type BotMessageDelivery,
   type BotMessageInput,
   type MessageAction,
+  type MessageWait,
   type OutgoingMessage,
-  type SendBotMessageResponse,
   type UnansweredCard,
+  type WaitingMessage,
+  type WaitingMessages,
 } from "../contract.ts";
-import {
-  addBotItem,
-  addBotMessage,
-  applyBotWrite,
-  botMutationPolicy,
-  requireLiveBot,
-  type BotActionTarget,
-} from "./bot-actions.ts";
-import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
-import { botQueryKeys } from "./bot-query-options.ts";
-
-const ANSWER_WITHIN_MS = 25_000;
-/** A window that was closed while it sent a message says nothing of it after this. */
-const TRY_IS_OVER_MS = ANSWER_WITHIN_MS + 5_000;
-const LOOK_AGAIN_MS = 5_000;
+import type { BotActionTarget } from "./bot-actions.ts";
+import { deliverOutgoing, operationOf, useOutgoingDelivery } from "./outgoing-delivery.ts";
 
 const now = () => Date.now();
-const isOver = (since: number) => now() - since > TRY_IS_OVER_MS;
 
 export interface OutgoingConversation {
   /** What this device wrote here and the computer has not shown yet, in the order it was written. */
   readonly messages: readonly OutgoingMessage[];
+  readonly deliveryOf: (message: OutgoingMessage) => BotMessageDelivery;
+  /** Those of them that wait, and what can be done with them. */
+  readonly waiting: WaitingMessages;
   /** One of them is on its way. */
   readonly sending: boolean;
-  /** Never rejects. The message stands in `messages` before this returns. */
+  /**
+   * Never rejects. The message stands in `messages` before this returns, and the outcome is the one of the first try:
+   * after `not_sent` it waits or says why.
+   */
   readonly say: (message: BotMessageInput) => Promise<MessageOutcome>;
-  /** Sends one again that did not go, as the same message. */
+  /** Sends one again that the computer refused, as the same message. */
   readonly sendAgain: (operationId: string) => void;
-  /** Takes one out that did not go, to change it or to drop it. */
-  readonly takeBack: (operationId: string) => void;
 }
 
 /** What the owner writes in one conversation, from the moment it is sent until its computer shows it. */
 export function useOutgoingMessages(
   target: BotActionTarget,
   botId: string,
-  conversation: BotConversationStore,
   {
     id,
     opens,
     online,
+    waitsFor = { kind: "computer" },
     content,
     newOperationId,
     onOpened,
@@ -71,152 +57,128 @@ export function useOutgoingMessages(
     /** The conversation is stored with its first message. */
     readonly opens: boolean;
     readonly online: boolean;
+    /** What keeps a message here while the computer is not online. */
+    readonly waitsFor?: MessageWait | undefined;
     readonly content: BotConversationContent | undefined;
     readonly newOperationId: () => string;
     readonly onOpened?: ((conversationId: string) => void) | undefined;
   },
 ): OutgoingConversation {
   const cache = useQueryClient();
-  const { environmentKey, rpc, mutationSignal } = target;
   const outgoing = target.outgoing(botId);
-  const current = botMutationScope(cache, environmentKey);
-  const all = useStore(outgoing.store, (messages) => messages);
+  const { messages: all, unsaved } = useStore(outgoing.store, (state) => state);
   const mine = all.filter(({ conversationId }) => conversationId === id);
-  const key = botQueryKeys.conversation(environmentKey, botId, id ?? "");
+  const go = () => {
+    if (online) void deliverOutgoing(cache, target, botId);
+  };
+  useOutgoingDelivery(target, botId, { online, waits: all.some(isUnderWay) });
+  useOpenedConversation(outgoing, all, onOpened);
 
-  /** The computer has it: its item takes the place of what this device kept. */
-  function arrived(
-    message: OutgoingMessage,
-    item: BotConversationItem,
-    response?: SendBotMessageResponse,
-  ) {
-    const { conversationId } = item;
-    applyBotWrite(
-      cache,
-      environmentKey,
-      botId,
-      (state) => (response ? addBotMessage(state, response) : addBotItem(state, item)),
-      conversation,
-    );
-    // The conversation that this message opened shows it at once, and is read behind it.
-    cache.setQueryData<BotConversationTranscript>(
-      botQueryKeys.conversation(environmentKey, botId, conversationId),
-      (read) => {
-        if (!read)
-          return message.opensConversation
-            ? { items: [item], activeTurn: null, compactedThroughSeq: 0 }
-            : undefined;
-        return read.items.some((each) => each.id === item.id)
-          ? read
-          : { ...read, items: [...read.items, item] };
-      },
-    );
-    outgoing.arrived(message.operationId, item.seq);
-    if (message.opensConversation) onOpened?.(conversationId);
-  }
-
-  const send = useMutation({
-    ...botMutationPolicy,
-    mutationKey: key,
-    // One after the other, so that they arrive in the order in which they were written.
-    scope: { id: JSON.stringify(key) },
-    mutationFn(message: OutgoingMessage) {
-      requireLiveBot(target, conversation);
-      const { conversationId, text, operationId, opensConversation, attachments } = message;
-      return sendBotMessage(
-        rpc,
-        {
-          botId,
-          conversationId,
-          text,
-          operationId,
-          opensConversation,
-          ...(attachments.length > 0 && { attachmentIds: attachments.map((each) => each.id) }),
-        },
-        mutationSignal?.(ANSWER_WITHIN_MS),
-      );
+  useEffect(
+    () => () => {
+      // Who leaves a conversation can no longer undo what was canceled in it.
+      if (id !== undefined) outgoing.settle(id);
     },
-    onSuccess(response, message) {
-      if (!current()) return;
-      arrived(message, response.userItem, response);
-      patchBotCatalog(cache, environmentKey, response.bot);
-    },
-    onSettled: (_response, _error, { conversationId, opensConversation }) => {
-      if (!opensConversation)
-        void cache.invalidateQueries({
-          queryKey: botQueryKeys.conversation(environmentKey, botId, conversationId),
-        });
-    },
-  });
-
-  async function deliver(message: OutgoingMessage): Promise<MessageOutcome> {
-    outgoing.sending(message.operationId);
-    try {
-      await send.mutateAsync(message);
-      return "sent";
-    } catch (error) {
-      const why = notSentReason(error);
-      outgoing.failed(message.operationId, why);
-      return why === "files_gone" ? "attachments_gone" : "not_sent";
-    }
-  }
-
-  // Without an answer nobody knows whether the message arrived. The conversation itself tells.
-  const unsure = mine.filter(
-    ({ operationId, progress }) =>
-      (progress.state === "sending" && !outgoing.isSending(operationId)) ||
-      (progress.state === "not_sent" && progress.why === "no_reply"),
+    [outgoing, id],
   );
-  useQuery({
-    queryKey: [...key, "arrived"],
-    enabled: online && id !== undefined && unsure.length > 0,
-    retry: false,
-    staleTime: 0,
-    gcTime: 0,
-    refetchInterval: LOOK_AGAIN_MS,
-    async queryFn({ signal }) {
-      const items = await itemsThere(target, botId, id ?? "", signal);
-      if (!current()) return null;
-      for (const { operationId } of unsure) {
-        // Another try may have begun meanwhile, or the owner took it back.
-        const message = outgoing.store.getState().find((each) => each.operationId === operationId);
-        if (!message || outgoing.isSending(operationId)) continue;
-        const { progress } = message;
-        const item = items.find((each) => operationOf(each) === operationId);
-        if (item) arrived(message, item);
-        else if (progress.state === "not_sent" || isOver(progress.since))
-          outgoing.failed(operationId, "not_arrived");
-      }
-      return null;
+
+  /** What an action answers, and what it leads to. */
+  async function after(done: boolean): Promise<boolean> {
+    if (done) go();
+    return done;
+  }
+  const every = (ids: readonly string[], act: (one: string) => boolean) =>
+    after(ids.map(act).every(Boolean));
+  const waiting: WaitingMessages = {
+    list: mine.flatMap((message) => listed(message, online, waitsFor)),
+    hold: outgoing.hold,
+    release(operationId) {
+      outgoing.release(operationId);
+      go();
     },
-  });
+    change(operationId, text) {
+      const changed = outgoing.want(operationId, now(), text);
+      outgoing.release(operationId);
+      return after(changed);
+    },
+    cancel: (ids) => every(ids, outgoing.cancel),
+    restore: (operationId) => after(outgoing.restore(operationId)),
+    settle() {
+      if (id !== undefined) outgoing.settle(id);
+    },
+    confirm: (ids) => every(ids, (one) => outgoing.want(one, now())),
+  };
 
   return {
     messages: notShown(mine, content?.items ?? []),
-    sending: mine.some(({ operationId }) => outgoing.isSending(operationId)),
+    deliveryOf: (message) =>
+      outgoingDelivery(message, {
+        for: online ? { kind: "computer" } : waitsFor,
+        saved: !unsaved.has(message.operationId),
+      }),
+    waiting,
+    sending: mine.some(({ progress }) => progress.state === "sending"),
     async say({ text, attachments = [] }) {
       if (id === undefined) throw new Error("Open the Bot conversation first.");
-      const message: OutgoingMessage = {
-        operationId: newOperationId(),
+      const operationId = newOperationId();
+      outgoing.add({
+        operationId,
         conversationId: id,
         opensConversation: opens,
         text,
         attachments,
         afterSeq: content?.items.at(-1)?.seq ?? 0,
-        progress: { state: "sending", since: now() },
-      };
-      outgoing.add(message);
-      const outcome = await deliver(message);
+        wantedAt: now(),
+        progress: { state: "waiting" },
+      });
+      if (online) await deliverOutgoing(cache, target, botId);
+      const left = outgoing.store
+        .getState()
+        .messages.find((each) => each.operationId === operationId);
+      if (!left) return "sent";
+      if (left.progress.state !== "not_sent" || left.progress.why !== "files_gone")
+        return "not_sent";
       // The words and what came with them go back to the field, where they are uploaded again.
-      if (outcome === "attachments_gone") outgoing.remove(message.operationId);
-      return outcome;
+      outgoing.remove(operationId);
+      return "attachments_gone";
     },
     sendAgain(operationId) {
-      const message = mine.find((each) => each.operationId === operationId);
-      if (message?.progress.state === "not_sent") void deliver(message);
+      if (outgoing.want(operationId, now())) go();
     },
-    takeBack: outgoing.remove,
   };
+}
+
+function listed(
+  { operationId, text, wantedAt, progress }: OutgoingMessage,
+  online: boolean,
+  waitsFor: MessageWait,
+): readonly WaitingMessage[] {
+  if (progress.state === "canceled") return [];
+  if (progress.state === "not_sent") return [{ id: operationId, text }];
+  const at = now();
+  const asks = online && progress.state === "waiting" && asksWhetherWanted(wantedAt, at);
+  return [
+    {
+      id: operationId,
+      text,
+      for: waitsFor,
+      ...(asks && { asks: { waited: at > wantedAt ? at - wantedAt : undefined } }),
+    },
+  ];
+}
+
+/** Tells when the first message of a conversation arrived, also one that was written before the page opened. */
+function useOpenedConversation(
+  outgoing: OutgoingMessages,
+  messages: readonly OutgoingMessage[],
+  onOpened: ((conversationId: string) => void) | undefined,
+) {
+  const opened = useEffectEvent((conversationId: string) => onOpened?.(conversationId));
+  const opens = messages.some(({ opensConversation }) => opensConversation);
+  useEffect(
+    () => (opens ? outgoing.onOpened((conversationId) => opened(conversationId)) : undefined),
+    [outgoing, opens],
+  );
 }
 
 /** Those that the computer does not show yet, each below what was written before it. */
@@ -237,22 +199,22 @@ function notShown(
 /** What a press on the line of a message does, on every client. */
 export function messageAct({
   outgoing,
-  onEdit,
+  waiting,
   onRetryCard,
   onChangeModel,
 }: {
-  readonly outgoing: Pick<OutgoingConversation, "sendAgain" | "takeBack">;
-  /** Puts the words in the message field. */
-  readonly onEdit: (text: string) => void;
+  readonly outgoing: Pick<OutgoingConversation, "sendAgain">;
+  /** `Edit`, `Cancel` and `Undo`, from `useWaitingMessages`. */
+  readonly waiting: (id: string, action: "edit" | "cancel" | "undo") => void;
   /** Asks the model once more about a message that it did not answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
   readonly onChangeModel: () => void;
 }) {
   return {
-    outgoing({ operationId, text }: OutgoingMessage, action: MessageAction): void {
-      if (action === "try_again") return outgoing.sendAgain(operationId);
-      outgoing.takeBack(operationId);
-      if (action === "edit") onEdit(text);
+    outgoing({ operationId }: OutgoingMessage, action: MessageAction): void {
+      if (action === "try_again") outgoing.sendAgain(operationId);
+      else if (action === "use_another_model") onChangeModel();
+      else waiting(operationId, action);
     },
     delivered(delivery: BotMessageDelivery, action: MessageAction): void {
       if (action === "use_another_model") onChangeModel();
@@ -262,35 +224,25 @@ export function messageAct({
   };
 }
 
-const operationOf = (item: BotConversationItem) =>
-  item.kind === "user_message" ? item.operationId : undefined;
-
-/** A conversation that is not there has no messages. */
-async function itemsThere(
-  { rpc }: BotActionTarget,
-  botId: string,
-  id: string,
-  signal: AbortSignal,
-): Promise<readonly BotConversationItem[]> {
-  try {
-    return (await getBotConversation(rpc, botId, id, signal)).items;
-  } catch (error) {
-    if (isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND)
-      return [];
-    throw error;
-  }
-}
-
-/** Whether a message has waited for its computer so long that the owner is told. */
-export function useMessageLate(message: Pick<OutgoingMessage, "progress"> | undefined): boolean {
+/** Whether a message has waited so long that the owner is told. One that cannot go now says so at once. */
+export function useMessageLate(
+  message: Pick<OutgoingMessage, "progress" | "wantedAt"> | undefined,
+  online: boolean,
+): boolean {
   const progress = message?.progress;
-  const since = progress?.state === "sending" ? progress.since : undefined;
+  const since = progress?.state === "sending" ? progress.since : message?.wantedAt;
   const [late, setLate] = useState<number>();
+  const waits = progress?.state === "sending" || progress?.state === "waiting";
   useEffect(() => {
-    if (since === undefined) return;
-    const left = since + MESSAGE_WAITS_AFTER_MS - Date.now();
-    const timer = setTimeout(() => setLate(since), Math.max(0, left));
+    if (since === undefined || !waits) return;
+    const left = since + MESSAGE_WAITS_AFTER_MS - now();
+    // A clock that jumped back must not hide the line.
+    const timer = setTimeout(
+      () => setLate(since),
+      Math.min(Math.max(0, left), MESSAGE_WAITS_AFTER_MS),
+    );
     return () => clearTimeout(timer);
-  }, [since]);
-  return since !== undefined && late === since;
+  }, [since, waits]);
+  if (!message) return false;
+  return !online || progress?.state === "unsure" || (since !== undefined && late === since);
 }

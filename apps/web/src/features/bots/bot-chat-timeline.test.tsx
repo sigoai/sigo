@@ -8,6 +8,7 @@ import { expect, test, vi } from "vitest";
 
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import type { TimelineMemory } from "./bot-memory-lines.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { iris, irisDocuments } from "./testing/iris.ts";
 
 const receipt = {
@@ -27,7 +28,7 @@ function timeline(entries: readonly BotActivityEntry[], over: Partial<TimelineMe
   render(
     <BotChatTimeline
       outgoing={noOutgoing}
-      onEditMessage={vi.fn()}
+      waiting={fieldWith("")}
       onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}

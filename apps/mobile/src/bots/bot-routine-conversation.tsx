@@ -1,24 +1,30 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  beforeItWaits,
   botReplyText,
   formatBotRelativeTime,
   isToldByMessage,
   lastPictureMessage,
   messageDelivery,
   messageKey,
-  outgoingDelivery,
   withOutgoing,
   type BotDecisionCardView,
   type BotDecisionAnswer,
   type BotMessageInput,
+  type MessageWait,
 } from "@sigo/bots/contract";
-import { messageAct, useOwnerConversation, type BotActionTarget } from "@sigo/bots/headless";
+import {
+  messageAct,
+  useOwnerConversation,
+  useWaitingMessages,
+  type BotActionTarget,
+} from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
-import { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { useRef, useState } from "react";
+import { Pressable, ScrollView, Text, View, type TextInputInstance } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
@@ -36,6 +42,8 @@ import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
+import { EditingMessage, INSTEAD_OF_OLD, StillWantedNote } from "./bot-waiting-field.tsx";
+import { keepingDevice } from "./keeping-device.ts";
 import { ATTACHMENTS_GONE } from "./use-bot-chat-handlers.ts";
 import { useBotPictures } from "./use-bot-pictures.ts";
 
@@ -60,12 +68,15 @@ export function BotRoutineConversation({
   problem,
   conversation,
   draftTarget,
+  waitsFor,
   onChangeModel,
 }: RoutineSelection & {
   readonly target: BotActionTarget;
   /** The conversation state of the Bot's page. This conversation shows through it. */
   readonly conversation: BotConversationStore;
   readonly draftTarget: BotDraftTarget;
+  /** What keeps a message on this phone while the computer is away. */
+  readonly waitsFor: MessageWait;
   readonly onChangeModel: () => void;
   readonly bot: { name: string; id: string };
   readonly computer: string;
@@ -84,7 +95,7 @@ export function BotRoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, newOperationId: randomUUID },
+    { online, waitsFor, newOperationId: randomUUID },
   );
   const place = { ...draftTarget, conversationId, ofRoutine: true };
   const [draft, setDraft] = useBotDraft(place);
@@ -101,14 +112,25 @@ export function BotRoutineConversation({
     : hit.createdAt - hit.scheduledFor >= 60000
       ? "Was due at " + clockTime(hit.scheduledFor)
       : hit.triggerSummary;
-  const words = draft.trim();
-  const canSend =
-    online && !blocked && !!content && !pictures.waiting && (words !== "" || pictures.some);
+  const input = useRef<TextInputInstance>(null);
+  const waiting = useWaitingMessages(outgoing.waiting, {
+    conversation: conversationId,
+    computerName: computer,
+    draft,
+    onDraftChange: setDraft,
+    onWrite: () => input.current?.focus(),
+    onProblem: setNotSent,
+  });
+  const { editing, question } = waiting;
+  const words = waiting.draft.trim();
+  const some = pictures.some && !editing;
+  const ready = online ? !blocked && !!content && !pictures.waiting : !some;
+  const canSend = (editing || ready) && (words !== "" || some);
 
   const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
   const act = messageAct({
     outgoing,
-    onEdit: giveBack,
+    waiting: waiting.act,
     onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
     onChangeModel,
   });
@@ -186,7 +208,8 @@ export function BotRoutineConversation({
                 <BotOwnerMessage
                   key={item.id}
                   item={item.message}
-                  delivery={outgoingDelivery(item.message)}
+                  delivery={outgoing.deliveryOf(item.message)}
+                  shows={waiting.shows(item.id)}
                   onAction={(action) => act.outgoing(item.message, action)}
                   {...reach}
                 />
@@ -250,46 +273,66 @@ export function BotRoutineConversation({
           {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
         </ScrollView>
         <ChatBottomCard
-          upper={null}
+          upper={
+            editing ? (
+              <EditingMessage onClear={waiting.stopEditing} />
+            ) : question ? (
+              <StillWantedNote question={question} typing={false} />
+            ) : null
+          }
           problem={
-            !online
-              ? "Computer offline"
-              : (blocked ??
-                problem ??
-                (notSent || (stop.isError ? "Not stopped. Try again." : undefined)))
+            (online ? (blocked ?? problem) : undefined) ??
+            (notSent || (stop.isError ? "Not stopped. Try again." : undefined))
           }
         >
+          {!online && !editing && (outgoing.waiting.list.length === 0 || some) && (
+            <Text
+              accessibilityLiveRegion="polite"
+              className="px-[18px] pt-[14px] text-body text-fg-muted"
+            >
+              {beforeItWaits(waitsFor, {
+                computerName: computer,
+                device: keepingDevice(),
+                files: some,
+              })}
+            </Text>
+          )}
           <ChatField
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={"Reply to " + bot.name + " about this"}
+            inputRef={input}
+            value={waiting.draft}
+            onChangeText={waiting.onDraftChange}
+            placeholder={question ? INSTEAD_OF_OLD : "Reply to " + bot.name + " about this"}
             canSend={canSend}
             onSend={() => {
               if (!canSend) return;
               setNotSent("");
+              const how = { asked: question !== undefined, withFiles: some };
+              if (waiting.take(words, how)) return;
               void pictures.send(words, () => setDraft(""), say);
             }}
             locked={pictures.waiting}
-            leading={<ChatFieldAttach files onAdd={pictures.add} />}
+            leading={!editing && <ChatFieldAttach files onAdd={pictures.add} />}
             pictures={
-              <BotPictureTray
-                items={pictures.items}
-                live={online}
-                waiting={pictures.waiting}
-                problem={pictures.problem}
-                sight={
-                  <BotSight
-                    place="field"
-                    target={target}
-                    botId={bot.id}
-                    botName={bot.name}
-                    live={online}
-                    onChangeModel={onChangeModel}
-                  />
-                }
-                onRemove={pictures.remove}
-                onRetry={pictures.retry}
-              />
+              !editing && (
+                <BotPictureTray
+                  items={pictures.items}
+                  live={online}
+                  waiting={pictures.waiting}
+                  problem={pictures.problem}
+                  sight={
+                    <BotSight
+                      place="field"
+                      target={target}
+                      botId={bot.id}
+                      botName={bot.name}
+                      live={online}
+                      onChangeModel={onChangeModel}
+                    />
+                  }
+                  onRemove={pictures.remove}
+                  onRetry={pictures.retry}
+                />
+              )
             }
             onStop={
               online && active && !words && !pictures.some && !stop.isPending

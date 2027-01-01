@@ -8,7 +8,6 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
-  outgoingDelivery,
   toldActivity,
   waitingMessageId,
   withOutgoing,
@@ -19,7 +18,7 @@ import {
   type OutgoingRow,
   type UnansweredCard,
 } from "@sigo/bots/contract";
-import { messageAct } from "@sigo/bots/headless";
+import { messageAct, type WaitingMessagesView } from "@sigo/bots/headless";
 import { type ReactElement, type ReactNode, type RefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
@@ -81,7 +80,7 @@ export function BotChatTimeline({
   onOpenMemory,
   onUndoMemory,
   onChangeModel,
-  onEditMessage,
+  waiting,
   onRetryCard,
 }: {
   readonly scroll: {
@@ -108,8 +107,8 @@ export function BotChatTimeline({
   /** Undefined while its computer is away. */
   readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
-  /** Puts the words of a message that did not go in the message field. */
-  readonly onEditMessage: (text: string) => void;
+  /** Changing and canceling what the computer does not have. */
+  readonly waiting: Pick<WaitingMessagesView, "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
 }) {
@@ -124,7 +123,7 @@ export function BotChatTimeline({
 
   const act = messageAct({
     outgoing: conversation.outgoing,
-    onEdit: onEditMessage,
+    waiting: waiting.act,
     onRetryCard,
     onChangeModel,
   });
@@ -159,7 +158,8 @@ export function BotChatTimeline({
       return (
         <BotOwnerMessage
           item={item.message}
-          delivery={outgoingDelivery(item.message)}
+          delivery={conversation.outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
           onAction={(action) => act.outgoing(item.message, action)}
           botId={conversation.state.bot?.id ?? ""}
           botName={botName}

@@ -1,8 +1,10 @@
 import {
   messageLook,
   type BotMessageDelivery,
+  type MessageWait,
   type NotSentReason,
   type UnansweredCard,
+  type WaitingPlace,
 } from "@sigo/bots/contract";
 
 import { BotMessage } from "../../ui/index.ts";
@@ -33,28 +35,64 @@ const notSent = (why: NotSentReason): BotMessageDelivery => ({
   failure: { kind: "not_sent", why },
 });
 
+const waits = (wait: MessageWait, over: object = {}): BotMessageDelivery => ({
+  state: "waiting",
+  for: wait,
+  kept: "device",
+  changeable: true,
+  ...over,
+});
+
 interface State {
   readonly title: string;
   readonly code: string;
   readonly delivery: BotMessageDelivery;
-  readonly late?: boolean;
+  readonly shows?: WaitingPlace;
   readonly online?: boolean;
 }
 
+const COMPUTER = { kind: "computer" } as const;
 const STATES: readonly State[] = [
   { title: "With the Bot", code: "state=sent", delivery: { state: "delivered" } },
+  { title: "The computer is offline", code: "state=offline", delivery: waits(COMPUTER) },
   {
-    title: "The computer has not answered for three seconds",
-    code: "state=offline",
-    delivery: { state: "waiting", for: { kind: "computer", since: 0 } },
-    late: true,
+    title: "This device is offline",
+    code: "state=noConnection",
+    delivery: waits({ kind: "connection" }),
   },
+  {
+    title: "The Cloud computer is used up for today",
+    code: "state=time",
+    delivery: waits({ kind: "cloud_time" }),
+  },
+  {
+    title: "This device has no room for it",
+    code: "state=offline",
+    delivery: waits(COMPUTER, { kept: "nowhere" }),
+  },
+  {
+    title: "It may have arrived",
+    code: "state=offline",
+    delivery: waits(COMPUTER, { changeable: false }),
+  },
+  {
+    title: "One of several, under the pointer or with the focus",
+    code: "state=earlierPointed",
+    delivery: waits(COMPUTER),
+    shows: "beside",
+  },
+  {
+    title: "Its words are in the field",
+    code: "state=editing",
+    delivery: waits(COMPUTER),
+    shows: "editing",
+  },
+  { title: "Canceled", code: "state=canceled", delivery: { state: "canceled" } },
   { title: "The computer said no", code: "state=notSent", delivery: notSent("refused") },
-  { title: "It may have arrived", code: "state=notSent", delivery: notSent("no_reply") },
   {
     title: "Not sent, and the computer is away",
     code: "state=notSent",
-    delivery: notSent("not_arrived"),
+    delivery: notSent("refused"),
     online: false,
   },
   {
@@ -65,34 +103,25 @@ const STATES: readonly State[] = [
 ];
 
 function BotMessageGallery() {
-  return STATES.map(({ title, code, delivery, late = false, online = true }) => (
+  return STATES.map(({ title, code, delivery, shows, online = true }) => (
     <GalleryState key={title} title={title} code={code}>
-      <div className="box-border w-full max-w-170 bg-surface-pane p-5">
-        <BotMessage
-          look={messageLook(delivery, {
-            botName: "Iris",
-            computerName: "MacBook Pro",
-            online,
-            late,
-          })}
-          onAction={noop}
-        >
-          {WORDS}
-        </BotMessage>
-      </div>
-      <div className="box-border w-full max-w-90 bg-surface-pane p-5">
-        <BotMessage
-          look={messageLook(delivery, {
-            botName: "Iris",
-            computerName: "MacBook Pro",
-            online,
-            late,
-          })}
-          onAction={noop}
-        >
-          {WORDS}
-        </BotMessage>
-      </div>
+      {["max-w-170", "max-w-90"].map((width) => (
+        <div key={width} className={`box-border w-full ${width} bg-surface-pane p-5`}>
+          <BotMessage
+            look={messageLook(delivery, {
+              botName: "Iris",
+              computerName: "MacBook Pro",
+              online,
+              late: true,
+              shows,
+              device: "this browser",
+            })}
+            onAction={noop}
+          >
+            {WORDS}
+          </BotMessage>
+        </div>
+      ))}
     </GalleryState>
   ));
 }
