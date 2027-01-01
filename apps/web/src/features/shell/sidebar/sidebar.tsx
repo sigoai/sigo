@@ -1,7 +1,7 @@
 import { tailOf, type AgentTail } from "@sigo/commands/agent-groups";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { Link } from "@tanstack/react-router";
-import { Plus, Search, Settings } from "lucide-react";
+import { Laptop, Plus, Search } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -82,7 +82,10 @@ export function Sidebar({
       .filter(({ computer, connected }) => computer.online && connected)
       .map(({ computer }) => computer.id),
   );
-  const spaceMenu = useSpaceMenu(places, shown?.id);
+  const spaceMenu = useSpaceMenu(
+    places,
+    shown?.id ?? (inFront.kind === "computer" ? inFront.environmentId : places[0]?.environmentId),
+  );
   const firstUse = keyRead === "ready" && keyed.length === 0 && trusted.length === 0;
   const agents = sidebarAgents(view, places);
   const needs = new Map<string, number>();
@@ -142,7 +145,7 @@ export function Sidebar({
                     {spaceMenu}
                     <DropdownMenuItem asChild>
                       <Link {...settings} className="no-underline!">
-                        <Settings aria-hidden="true" />
+                        <Laptop aria-hidden="true" />
                         New computer…
                       </Link>
                     </DropdownMenuItem>

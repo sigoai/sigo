@@ -17,7 +17,13 @@ import {
   DialogTitle,
   Input,
 } from "../../ui/index.ts";
-import { NAMES } from "./agent-menu.tsx";
+export const NAMES: Record<AgentPreset, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  antigravity: "Antigravity",
+  pi: "Pi",
+};
 
 export function NewTerminal({
   found,

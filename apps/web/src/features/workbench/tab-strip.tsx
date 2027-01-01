@@ -22,6 +22,7 @@ import {
   StatusDot,
   statusLabel,
 } from "../../ui/index.ts";
+import { TabLight } from "../../ui/tab-light.tsx";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { FilesButtons } from "../files/files-buttons.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
@@ -114,6 +115,7 @@ function StripTab({
           onAuxClick={({ button: pressed }) => pressed === 1 && actions.close(tabId)}
           onDoubleClick={() => setRenaming(true)}
         >
+          {front && <TabLight />}
           <button
             ref={button}
             type="button"
@@ -266,7 +268,7 @@ export function TabStrip({
   return (
     <div
       data-slot="tab-strip"
-      className="relative flex h-11 flex-none items-center gap-1 ps-2 pe-(--tabs-end) in-data-[sidebar=folded]:ps-11 in-data-[sidebar=over]:ps-11"
+      className="relative flex h-11 flex-none items-center gap-1 ps-3.5 pe-(--tabs-end) in-data-[sidebar=folded]:ps-12.5 in-data-[sidebar=over]:ps-12.5"
     >
       <div ref={ref} className="flex min-w-0 flex-1 items-center gap-1">
         <div

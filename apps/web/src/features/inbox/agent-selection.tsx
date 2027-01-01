@@ -78,7 +78,7 @@ export function SelectionBar({
     <div
       role="toolbar"
       aria-label="Selected agents"
-      className="sticky bottom-2 z-1 mx-2 flex h-10 items-center gap-0.5 rounded-capsule border border-line-overlay bg-surface-popover pr-1.5 pl-3.5 text-body text-fg-on-popover shadow-overlay"
+      className="sticky bottom-2 z-1 mx-2 mt-auto flex h-10 items-center gap-0.5 rounded-capsule border border-line-overlay bg-surface-popover pr-1.5 pl-3.5 text-body text-fg-on-popover shadow-overlay"
     >
       <span aria-live="polite" className="min-w-0 flex-1 truncate font-semibold tabular-nums">
         {selected.length} selected

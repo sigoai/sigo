@@ -108,6 +108,13 @@ export function SpaceMenu({
   );
   const path = document && spacePlace(document, cwd);
   const unavailable = !watched || !layout;
+  const worktreeUnavailable = !watched
+    ? "Offline"
+    : space.machine
+      ? "Not available on a Remote machine"
+      : !document?.repository && !space.branch
+        ? "Not a Git repository"
+        : undefined;
   const close = () => {
     if (!layout || unavailable) return;
     void layout
@@ -143,18 +150,18 @@ export function SpaceMenu({
             <>
               <ContextMenuSeparator />
               <ContextMenuItem
-                disabled={unavailable || Boolean(space.machine)}
+                disabled={unavailable || Boolean(worktreeUnavailable)}
                 onSelect={() => setWorktree("new")}
               >
                 <Plus aria-hidden="true" />
-                New worktree…
+                New worktree…{worktreeUnavailable && ` (${worktreeUnavailable})`}
               </ContextMenuItem>
               <ContextMenuItem
-                disabled={unavailable || Boolean(space.machine)}
+                disabled={unavailable || Boolean(worktreeUnavailable)}
                 onSelect={() => setWorktree("open")}
               >
                 <GitBranch aria-hidden="true" />
-                Open worktree…
+                Open worktree…{worktreeUnavailable && ` (${worktreeUnavailable})`}
               </ContextMenuItem>
             </>
           )}

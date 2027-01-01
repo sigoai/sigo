@@ -264,7 +264,7 @@ export function useAgentsSection(
           }}
         >
           <div
-            className="flex flex-col gap-1"
+            className="flex min-h-full flex-col gap-1"
             onKeyDown={(event) => {
               if (!selection.selected.length || event.defaultPrevented) return;
               if (event.key === "Escape") {

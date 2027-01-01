@@ -166,10 +166,20 @@ test("the computer and Space menus act on the row that opened them", async ({ br
     .getByRole("link")
     .first()
     .click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText(["New Space"]);
   await expect(page.getByRole("menuitem", { name: "New Space" })).toBeEnabled();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "New Space or computer" }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["New Space", "New computer…"]);
+  await page.keyboard.press("Escape");
   await spaceRow(page, "alpha").click({ button: "right" });
-  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Rename",
+    "Copy path",
+    "New worktree… (Not a Git repository)",
+    "Open worktree… (Not a Git repository)",
+    "Close Space",
+  ]);
   await page.getByRole("menuitem", { name: "Rename" }).click();
   await page.getByRole("textbox", { name: "Rename" }).fill("Release");
   await page.keyboard.press("Enter");

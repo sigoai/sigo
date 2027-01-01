@@ -21,7 +21,7 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { CoreLayout, TabPlace } from "./core-layout.ts";
 import { PaneDropZone } from "./pane-drag-view.tsx";
 import type { PaneDragging } from "./pane-drag.ts";
-import { PaneMenu, PaneMenuButton, type PaneActions } from "./pane-menu.tsx";
+import { PaneMenu, type PaneActions } from "./pane-menu.tsx";
 import { SplitDividers } from "./split-dividers.tsx";
 import { withSizes } from "./split-sizes.ts";
 import { useStageSize } from "./use-stage-size.ts";
@@ -147,15 +147,16 @@ function PaneBody({
         ?.parentElement?.querySelector<HTMLElement>('[data-slot="split-divider"]')
         ?.focus(),
   };
-  const buttons = focused && (
-    <>
-      {extra}
-      <PaneMenuButton {...menu} onRename={() => setRenaming(true)} />
-    </>
-  );
+  const buttons = focused && extra;
   const wrapTitle = (children: React.ReactNode) => (
     <>
-      <PaneMenu {...menu} title={title} renaming={renaming} setRenaming={setRenaming}>
+      <PaneMenu
+        {...menu}
+        title={title}
+        renaming={renaming}
+        setRenaming={setRenaming}
+        agent={core.terminals.find(({ terminalId: id }) => id === terminalId)?.program?.key}
+      >
         {children}
       </PaneMenu>
       {picker && (
@@ -205,11 +206,11 @@ function PaneBody({
     );
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col text-fg">
-      <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5">
+      <div className="flex h-11 flex-none items-center gap-1 px-1.5">
         {wrapTitle(
-          <h1 data-slot="pane-title" className="m-0 min-w-0 truncate text-body font-semibold">
+          <span data-slot="pane-title" className="m-0 min-w-0 truncate text-body font-semibold">
             {title}
-          </h1>,
+          </span>,
         )}
         <div className="ms-auto flex flex-none items-center gap-1">{buttons}</div>
       </div>
@@ -326,7 +327,8 @@ export function TabStage({
                 }}
                 onFocusCapture={focus}
                 className={cn(
-                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card bg-surface-card ring-line transition-none outline-none [&[hidden]]:hidden",
+                  "ring-hairline absolute flex flex-col overflow-hidden rounded-card ring-line transition-none outline-none [&[hidden]]:hidden",
+                  isFront ? "bg-surface-pane" : "bg-surface-pane-dim",
                   !alone &&
                     "[&_[data-slot=pane-title]]:cursor-grab [&_[data-slot=pane-title]]:touch-none",
                 )}

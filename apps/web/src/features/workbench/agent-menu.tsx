@@ -22,16 +22,8 @@ import { environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useShortcutHint } from "../keyboard/shortcuts.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
-import { NewTerminal } from "./new-terminal.tsx";
+import { NewTerminal, NAMES } from "./new-terminal.tsx";
 import { WorktreeDialog } from "./worktree-dialog.tsx";
-
-export const NAMES: Record<AgentPreset, string> = {
-  claude: "Claude Code",
-  codex: "Codex",
-  opencode: "OpenCode",
-  antigravity: "Antigravity",
-  pi: "Pi",
-};
 
 /** The way to Scratch for the pointer, and what runs in it. */
 export interface ScratchEntry {

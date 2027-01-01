@@ -7,7 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   Columns2,
   Copy,
-  Ellipsis,
+  ChevronDown,
   GitBranch,
   Paperclip,
   Pencil,
@@ -18,6 +18,7 @@ import {
 import { use, type ReactNode } from "react";
 
 import {
+  AgentMark,
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
@@ -42,7 +43,6 @@ import { filesRailTab } from "../files/files-rail-store.ts";
 import { useTerminalLoanAction } from "../lending/terminal-lend-menu.tsx";
 import { TERMINAL_FONT_SIZE, useAppearance } from "../settings/appearance.ts";
 import { FilesRailContext } from "../shell/right-rail-context.ts";
-import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import type { PanePlace, TabPlace } from "./core-layout.ts";
 import { RenameField } from "./rename-field.tsx";
 import { copyText } from "./terminal-copy.ts";
@@ -243,12 +243,14 @@ function PaneItems({
 export function PaneMenu({
   children,
   title,
+  agent,
   renaming,
   setRenaming,
   ...props
 }: Omit<MenuProps, "loan" | "onRename" | "context"> & {
   children: ReactNode;
   title: string;
+  agent: string | undefined;
   renaming: boolean;
   setRenaming: (value: boolean) => void;
 }) {
@@ -258,11 +260,28 @@ export function PaneMenu({
     if (renaming) event.preventDefault();
   };
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
-      <ContextMenuContent onCloseAutoFocus={returnFocus}>
-        <PaneItems {...menu} context />
-      </ContextMenuContent>
+    <div className="relative min-w-0">
+      <ContextMenu>
+        <DropdownMenu>
+          <ContextMenuTrigger asChild>
+            <DropdownMenuTrigger
+              aria-label="Pane menu"
+              title={title}
+              className="flex h-7.5 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+            >
+              <AgentMark agent={agent} fallback="shell" aria-hidden="true" />
+              {children}
+              <ChevronDown className="size-3 flex-none text-fg-subtle" aria-hidden="true" />
+            </DropdownMenuTrigger>
+          </ContextMenuTrigger>
+          <DropdownMenuContent align="start" onCloseAutoFocus={returnFocus}>
+            <PaneItems {...menu} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ContextMenuContent onCloseAutoFocus={returnFocus}>
+          <PaneItems {...menu} context />
+        </ContextMenuContent>
+      </ContextMenu>
       {renaming && (
         <RenameField
           name={title}
@@ -273,20 +292,6 @@ export function PaneMenu({
           }}
         />
       )}
-    </ContextMenu>
-  );
-}
-
-export function PaneMenuButton(props: Omit<MenuProps, "loan" | "context">) {
-  const loan = useTerminalLoanAction(props.reference);
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger aria-label="Pane menu" title="Pane menu" className={iconButtonClass}>
-        <Ellipsis aria-hidden="true" className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <PaneItems {...props} loan={loan} />
-      </DropdownMenuContent>
-    </DropdownMenu>
+    </div>
   );
 }

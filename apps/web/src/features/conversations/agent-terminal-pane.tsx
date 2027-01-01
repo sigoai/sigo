@@ -1,6 +1,7 @@
 import { chatAgent } from "@sigo/conversations/contract";
 import { useChat } from "@sigo/conversations/headless";
 import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
+import { MessageCircle, SquareTerminal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { ChatThread } from "../../ui/chat-thread.tsx";
@@ -12,6 +13,7 @@ import { usePageVisible } from "../files/file-queries.ts";
 import { useNamedFiles } from "../files/terminal-files.ts";
 import { useTerminalInboxEntry } from "../inbox/use-terminal-inbox-entry.ts";
 import { PaneLoan } from "../lending/loan-mark.tsx";
+import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { TerminalPane, type TerminalPaneSlots } from "../workbench/terminal-pane.tsx";
 import { environmentChat } from "./environment-chat.ts";
 import { useChatView } from "./use-chat-view.ts";
@@ -95,6 +97,12 @@ export function AgentTerminalPane({
     reported === undefined ? undefined : (reported?.agent ?? null),
   );
   const [switched, setSwitched] = useState(false);
+  function show(next: "chat" | "terminal") {
+    setSwitched(true);
+    setView(next);
+  }
+  const label = view === "chat" ? "Show terminal" : "Show chat";
+  const SwitchIcon = view === "chat" ? SquareTerminal : MessageCircle;
   return (
     <TerminalPane
       {...slots}
@@ -104,15 +112,19 @@ export function AgentTerminalPane({
         available || actions || reported?.loan ? (
           <>
             {reported?.loan && <PaneLoan entry={reported} loan={reported.loan} />}
-            {available && (
-              <ViewSwitch
-                views={VIEWS}
-                view={view}
-                onView={(next) => {
-                  setSwitched(true);
-                  setView(next);
-                }}
-              />
+            {available && slots.wrapTitle && slots.focused && (
+              <button
+                type="button"
+                className={iconButtonClass}
+                aria-label={label}
+                title={label}
+                onClick={() => show(view === "chat" ? "terminal" : "chat")}
+              >
+                <SwitchIcon className="size-4" aria-hidden="true" />
+              </button>
+            )}
+            {available && !slots.wrapTitle && (
+              <ViewSwitch views={VIEWS} view={view} onView={show} />
             )}
             {actions}
           </>

@@ -72,17 +72,22 @@ export function TerminalPane({
       data-slot="terminal-page"
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
     >
-      <div className="flex h-8 flex-none items-center gap-2 border-b border-line-hair px-3.5 text-body">
+      <div
+        className={cn(
+          "flex flex-none items-center text-body",
+          wrapTitle ? "h-11 gap-1 ps-1.5 pe-2" : "h-8 gap-2 border-b border-line-hair px-3.5",
+        )}
+      >
         {renderTitle(
-          <h1
+          <span
             data-slot="pane-title"
             className={cn(
-              "m-0 min-w-0 truncate text-body font-semibold",
+              "m-0 min-w-0 truncate text-body font-medium",
               !focused && "text-fg-muted",
             )}
           >
             {title}
-          </h1>,
+          </span>,
         )}
         <TerminalStatus session={session} />
         {actions && <div className="ms-auto flex flex-none items-center gap-1">{actions}</div>}
