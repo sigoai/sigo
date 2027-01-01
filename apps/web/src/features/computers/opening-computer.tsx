@@ -21,7 +21,7 @@ export function OpeningComputer({
   onBack?: () => void;
 }) {
   const client = useAccountInbox().clientFor(computer.id);
-  const retry = useEnvironmentReconnect(client, "terminals");
+  const retry = useEnvironmentReconnect(client);
   const state = useEnvironmentTopology(client, false, true);
   const [request, setRequest] = useState(state.approval?.waiting);
   const now = useNow(Boolean(request), "second");
