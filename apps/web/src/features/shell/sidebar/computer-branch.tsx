@@ -10,6 +10,7 @@ import {
   type EnvironmentSession,
 } from "../../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../../environment/environment-projection.ts";
+import { useKnownPlaces } from "../../environment/known-places.ts";
 import { useFollowLayouts } from "../../environment/layout-watch.ts";
 import {
   isComputerLive,
@@ -18,6 +19,7 @@ import {
   type PlacedSpace,
   type SpaceAddress,
 } from "../../environment/use-computer-places.ts";
+import { useAccountInbox } from "../../inbox/account-inbox.ts";
 import { useWebAccessState } from "../../security/access-scopes.ts";
 import { computerNote, machineNote, spaceRowText } from "./places.ts";
 import {
@@ -65,19 +67,31 @@ interface BranchProps {
 
 function Branch({ computer, session, cloud, followed, open, inFront, onToggle }: BranchProps) {
   const { client } = session;
+  const { keyed, keyRead, inboxes, trusted } = useAccountInbox();
+  const inbox = inboxes.find((item) => item.computer.id === computer.id);
   const state = useEnvironmentTopology(client, false, followed);
   const directory = state.projection?.directory;
   useFollowLayouts(client, followed ? (directory?.cores ?? []).map(({ coreId }) => coreId) : []);
   const places = useComputerPlaces(client, directory);
+  const [saved] = useKnownPlaces(
+    session.service!,
+    cloud && !followed && open && trusted.includes(computer.id) ? [computer.id] : [],
+  );
   const note = computerNote({
     online: computer.online || isComputerLive(state),
-    status: state.status,
+    status: inbox?.refused === "revoked" ? "refused" : state.status,
+    notApproved:
+      !isComputerLive(state) &&
+      (inbox?.refused === "approval" ||
+        (keyRead === "ready" && !keyed.includes(computer.id) && !inbox?.connected)),
   });
   const offline = note !== undefined;
   const chosen =
     inFront?.space ?? (inFront?.terminal && spaceWithTerminal(places, inFront.terminal));
-  const spaces = places.spaces ?? [];
-  const machines = places.cores.filter(({ machine }) => machine);
+  const spaces = places.spaces ?? saved?.spaces ?? [];
+  const machines = (directory ? places.cores : (saved?.cores ?? [])).filter(
+    ({ machine }) => machine,
+  );
   const ComputerIcon = cloud ? Cloud : Laptop;
   const Chevron = open ? ChevronDown : ChevronRight;
 
@@ -137,7 +151,10 @@ function Branch({ computer, session, cloud, followed, open, inFront, onToggle }:
         })}
       {open &&
         machines
-          .filter(({ coreId }) => places.spaces && !spaces.some((space) => space.coreId === coreId))
+          .filter(
+            ({ coreId }) =>
+              (places.spaces || saved) && !spaces.some((space) => space.coreId === coreId),
+          )
           .map(({ coreId, machine }) => machine && <MachineRow key={coreId} machine={machine} />)}
       {open && !offline && places.unreadable && (
         <p

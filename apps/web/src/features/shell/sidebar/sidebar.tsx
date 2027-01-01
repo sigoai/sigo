@@ -145,6 +145,8 @@ function ComputerList({
         .map((computer) => {
           const { id } = computer;
           const opened = visited.includes(id);
+          const current = inFront.kind === "computer" && inFront.environmentId === id;
+          const cloud = computer.origin?.kind === "cloud";
           // Reading an untrusted computer waits until the person opens it.
           const readable = opened || trusted.includes(id);
           const open = readable && (folds.get(id) ?? (opened || computers.length === 1));
@@ -153,12 +155,10 @@ function ComputerList({
               key={id}
               service={service}
               computer={computer}
-              cloud={computer.origin?.kind === "cloud"}
-              followed={opened || open}
+              cloud={cloud}
+              followed={cloud ? current : opened || open}
               open={open}
-              inFront={
-                inFront.kind === "computer" && inFront.environmentId === id ? inFront : undefined
-              }
+              inFront={current ? inFront : undefined}
               onToggle={
                 readable ? () => setFolds((current) => new Map(current).set(id, !open)) : undefined
               }

@@ -1,4 +1,4 @@
-import { Link, Outlet, useSearch } from "@tanstack/react-router";
+import { Link, Outlet, useLocation, useSearch } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -10,6 +10,8 @@ import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { RemoteRefusal } from "../environment/remote-refusal.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
+import { useAccountInbox } from "../inbox/account-inbox.ts";
+import { useRestoredFallback } from "../shell/restore-location.ts";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
@@ -50,19 +52,31 @@ export function ComputerRouteBody() {
   const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
   const covered = Boolean(search.explainers || search.workspaces);
+  const restored = useLocation({ select: ({ state }) => state.restored === true });
+  const { inboxes } = useAccountInbox();
+  const refused = inboxes.find(({ computer }) => computer.id === environmentId)?.refused;
+  useRestoredFallback(!covered && refused === "approval" ? "gone" : undefined);
   // Opening the computer is what may ask it for approval; a page over it does not (ADR-0098).
   // Before the subscriptions of this page start, so that they use the same connection.
-  useLayoutEffect(() => (covered ? undefined : client.retainRoute?.()), [client, covered]);
-  const { environment: envQuery, authorize, logout } = useEnvironment("terminals");
+  useLayoutEffect(() => {
+    if (covered) return;
+    // Returning to a remembered address can use an existing key, but never enroll a device.
+    return restored ? client.retainCalls?.() : client.retainRoute?.();
+  }, [client, covered, restored]);
+  const { environment: envQuery, authorize, logout } = useEnvironment("terminals", !covered);
 
   const [cancelledFor, setCancelledFor] = useState<string>();
   const requestCancelled = cancelledFor === environmentId;
 
   const state = envQuery.data;
-  const connected = state?.kind === "directory";
+  const connected =
+    !covered &&
+    state?.kind === "directory" &&
+    !envQuery.isError &&
+    envQuery.offlineSnapshotAt === undefined;
   const newDevices = useNewDevices(connected);
   const deviceActions = useDeviceActions();
-  const approvals = newDevices.data?.approvals ?? [];
+  const approvals = connected ? (newDevices.data?.approvals ?? []) : [];
   const now = useNow(approvals.length > 0 || state?.kind === "approval");
 
   if (search.explainers) {

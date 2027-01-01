@@ -24,7 +24,7 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
-import { useTrustedComputers } from "../environment/trusted-computers.ts";
+import { useComputerKeys } from "../environment/trusted-computers.ts";
 import { useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ShellInbox } from "../lending/lending-host.tsx";
 import { PeekProvider } from "../peek/peek-slot.tsx";
@@ -166,8 +166,8 @@ function ShellFrame({
   });
   const inFront = pageInFront(params, search, environmentId, terminalInFront);
   const visited = useVisitedComputers(inFront);
-  const opened =
-    session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
+  const opened = session && inFront.kind === "computer" ? inFront.environmentId : undefined;
+  const restored = useLocation({ select: ({ state }) => state.restored === true });
   const list = useQuery(accountEnvironmentsQuery(service));
   const listed = list.data?.environments;
   // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
@@ -176,19 +176,17 @@ function ShellFrame({
     const offered = new Set(shownComputers(listed));
     return listed.filter((item) => offered.has(item) || visited.includes(item.id));
   }, [listed, visited]);
-  // One that this build does not offer may trust this browser from another build.
-  const trusted = useTrustedComputers(service, accountId, environmentId).filter(
-    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
-  );
+  const keys = useComputerKeys(service, accountId, environmentId);
   const known =
-    useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
+    useEnvironmentTopology(session?.client, false, opened !== undefined).projection !== undefined;
   useRecordedLocation(service, accountId, known);
   const inbox = useCreateAccountInbox({
     service,
     computers,
-    trusted,
-    answering: known ? environmentId : undefined,
+    keys,
+    answering: known || restored ? opened : undefined,
   });
+  const { trusted } = inbox;
 
   const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
     inFront.kind === "computer" && inFront.space !== undefined,
@@ -357,7 +355,9 @@ function useBotsOfAccount(
   const maker =
     computers?.find(({ id }) => id === creating?.on) ??
     computers?.find(({ id }) => id === opened) ??
-    computers?.find(({ id, online }) => online && trusted.includes(id));
+    computers?.find(
+      ({ id, online, origin }) => online && origin?.kind !== "cloud" && trusted.includes(id),
+    );
   const makerId = creating?.on ?? opened ?? maker?.id;
   const anyId = makerId ?? computers?.[0]?.id;
   const reach = useWebAccessState(() =>

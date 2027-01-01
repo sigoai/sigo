@@ -158,6 +158,48 @@ async function openBrowser(browser: Browser) {
   return page;
 }
 
+test("a browser away for eight days follows the computers that still trust its keys", async ({
+  browser,
+}) => {
+  const page = await openBrowser(browser);
+  // Age the display copies without moving the browser past the Service's fresh credential expiry.
+  await page.goto(new URL("/about.html", site.entry).href);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("sigo.offline-snapshots.v1");
+        request.addEventListener("error", () => reject(request.error));
+        request.addEventListener("success", () => {
+          const db = request.result;
+          const tx = db.transaction("snapshot", "readwrite");
+          const cursor = tx.objectStore("snapshot").openCursor();
+          cursor.addEventListener("success", () => {
+            const row = cursor.result;
+            if (!row) return;
+            const { encoded, ...snapshot } = row.value;
+            const savedAt = Date.now() - 8 * 24 * 60 * 60 * 1000;
+            row.update({
+              ...snapshot,
+              savedAt,
+              encoded: JSON.stringify({ ...JSON.parse(encoded), savedAt }),
+            });
+            row.continue();
+          });
+          tx.addEventListener("complete", () => resolve());
+          tx.addEventListener("abort", () => reject(tx.error));
+          db.close();
+        });
+      }),
+  );
+  await page.goto(site.entry);
+  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4, {
+    timeout: 20_000,
+  });
+  await expect(row(page, "alpha")).toBeVisible();
+  await expect(row(page, "delta")).toBeVisible();
+  await page.context().close();
+});
+
 test("agents of every trusted computer appear live, and one is answered on the first page", async ({
   browser,
 }) => {

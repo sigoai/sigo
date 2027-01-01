@@ -20,6 +20,7 @@ import { environmentChat } from "../conversations/environment-chat.ts";
 import { newDevicesQuery, noticeRefreshMs } from "../devices/use-devices.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
+import type { useComputerKeys } from "../environment/trusted-computers.ts";
 import {
   createHeldAnswers,
   requestKey,
@@ -52,6 +53,11 @@ interface DeviceRequests {
 
 export interface AccountInbox {
   readonly inboxes: readonly AccountComputerInbox[];
+  /** Listed computers with a browser key, including those still waiting for approval. */
+  readonly keyed: readonly string[];
+  /** Computers that answered, live or in an authorized offline copy. */
+  readonly trusted: readonly string[];
+  readonly keyRead: "loading" | "ready" | "failed";
   readonly view: AccountInboxView;
   readonly devices: readonly DeviceRequests[];
   readonly answers: HeldAnswers;
@@ -156,20 +162,20 @@ function useHeldAnswerGuards(answers: HeldAnswers) {
 export function useCreateAccountInbox({
   service,
   computers,
-  trusted,
+  keys,
   answering,
 }: {
   service: URL;
   computers: AccountEnvironments["environments"] | undefined;
-  /** Computers that this browser may read without asking them. */
-  trusted: readonly string[];
+  keys: ReturnType<typeof useComputerKeys>;
   /** The computer in front, once it has answered this browser. */
   answering: string | undefined;
 }): AccountInbox {
   const [{ feed, answers, questions }] = useState(() => createInbox(service));
   const now = useNow();
   const cloud = computers?.filter(({ origin }) => origin?.kind === "cloud").map(({ id }) => id);
-  const followed = followedComputers(trusted, cloud, answering);
+  const keyed = (computers ?? []).flatMap(({ id }) => (keys.data?.keys.includes(id) ? [id] : []));
+  const followed = followedComputers(keyed, cloud, answering);
   const followedKey = [...followed].sort().join(" ");
   useEffect(() => {
     if (computers) feed.sync(computers, new Set(followedKey.split(" ")));
@@ -190,6 +196,11 @@ export function useCreateAccountInbox({
   const leaving = useStore(answers.store, (state) => state.leaving);
 
   const inboxes = useInboxes(feed);
+  const trusted = inboxes.flatMap(({ computer: { id }, connected, refused, inbox }) =>
+    !refused && (connected || (keyed.includes(id) && (inbox || keys.data?.seen.includes(id))))
+      ? [id]
+      : [],
+  );
   const view = accountInboxView(inboxes, followed, now);
   const connected = inboxes
     .filter((inbox) => inbox.connected && inbox.computer.online)
@@ -215,6 +226,9 @@ export function useCreateAccountInbox({
   ).length;
   return {
     inboxes,
+    keyed,
+    trusted,
+    keyRead: keys.data ? "ready" : keys.isError ? "failed" : "loading",
     view,
     devices,
     answers,

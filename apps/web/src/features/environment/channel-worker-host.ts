@@ -210,7 +210,7 @@ export function createChannelWorkerHost(
         send(owner.port, { kind: "status", id: owner.id, state }),
       );
     }
-    if (owner.activity.signal.aborted) prewarm.delete(owner.id);
+    if (owner.activity.signal.aborted || owner.demand === "idle") prewarm.delete(owner.id);
     else prewarm.set(owner.id, binding.key, seatOf(owner.demand));
     // Another tab that only follows the Inbox reads through the one in front.
     for (const attachment of new Set([...binding.owners, owner])) {
