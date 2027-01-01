@@ -23,6 +23,8 @@ export interface TerminalSurface {
   focusObservedInput(): Promise<boolean>;
   /** Puts it away again. */
   blurObservedInput(): Promise<void>;
+  /** The key bar sent a key, together with the typed text that waited here (iOS). */
+  hostSentKey?(enter: boolean): Promise<void>;
   /** Leaves the history for the last line (iOS). */
   scrollToEnd?(): Promise<void>;
 }
@@ -44,6 +46,15 @@ export async function waitForParserGrid(
     if (Date.now() >= deadline) throw new Error("Device cannot display the current terminal size.");
     await new Promise((resolve) => setTimeout(resolve, 16));
   }
+}
+
+/**
+ * Text typed at a slow shell prompt that waits on this device until its line is sent: `typed` goes behind what waits,
+ * `deleted` comes off its end, and `release` sends it without a key.
+ */
+export interface HeldInput {
+  readonly kind: "typed" | "deleted" | "release";
+  readonly text: string;
 }
 
 /** In-flight operation: taking control, resizing, or sending. */
@@ -172,6 +183,10 @@ export const NativeTerminal = requireNativeView<{
   onTextSelection: (event: { nativeEvent: { text: string } }) => void;
   /** `scroll`: from a drag, while the view takes no keys (iOS). */
   onInput: (event: { nativeEvent: { data: string; scroll?: boolean } }) => void;
+  /** iOS only. Every `onInput` goes behind what waits. */
+  onHeldInput: (event: { nativeEvent: HeldInput }) => void;
+  /** Whether a shell reads the keys, so its line may wait on this device (iOS). Undefined changes nothing. */
+  holdsLines: boolean | undefined;
   /** Ctrl and Alt locked on the key bar; the native view applies them to the next key typed into it. */
   modifiers: { ctrl: boolean; alt: boolean };
   /** The next key was typed and carried the locked modifiers. */
@@ -198,4 +213,16 @@ export function adoptMovedPty(connection: Viewer, grid: TerminalGrid): void {
   if (movedPty?.cols !== grid.cols || movedPty.rows !== grid.rows) return;
   connection.targetGrid = grid;
   delete connection.movedPty;
+}
+
+/** Asks for `grid` as this holder's PTY size. */
+export async function resizePty(
+  channel: TerminalChannel,
+  connection: Viewer,
+  epoch: number,
+  grid: TerminalGrid,
+) {
+  delete connection.movedPty;
+  await channel.resize(epoch, grid);
+  connection.targetGrid = grid;
 }

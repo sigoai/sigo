@@ -3,12 +3,7 @@ import { markPhase } from "@sigo/relay/channel-client";
 import type { TerminalGrid } from "@sigo/terminals/contract";
 import type { MutableRefObject } from "react";
 
-import {
-  InputRejected,
-  TakeRefused,
-  type ChannelControl,
-  type TerminalChannel,
-} from "./terminal-channel.ts";
+import { InputRejected, TakeRefused, type ChannelControl } from "./terminal-channel.ts";
 import type { TerminalClipboardOperation } from "./terminal-clipboard-operation.ts";
 import { terminalHistory } from "./terminal-history.ts";
 import type { TerminalLink } from "./terminal-link.ts";
@@ -17,6 +12,7 @@ import { meterClock } from "./terminal-metrics.ts";
 import { createKeyQueue } from "./terminal-observer-key-queue.ts";
 import {
   fitsGrid,
+  resizePty,
   sameHolder,
   writable,
   type ChannelCommand,
@@ -29,22 +25,12 @@ import { terminalPictures } from "./terminal-pictures.ts";
 import { PictureNotSent, sendTerminalPictures } from "./terminal-send-pictures.ts";
 import type { TerminalModes } from "./ui/index.ts";
 
-/** Asks for `grid` as this holder's PTY size. */
-async function resizePty(
-  channel: TerminalChannel,
-  connection: Viewer,
-  epoch: number,
-  grid: TerminalGrid,
-) {
-  delete connection.movedPty;
-  await channel.resize(epoch, grid);
-  connection.targetGrid = grid;
-}
-
 export function useTerminalInput(ctx: {
   readonly viewer: MutableRefObject<Viewer | undefined>;
   readonly resumeState: MutableRefObject<MobileTerminalResume | undefined>;
   readonly clipboard: MutableRefObject<TerminalClipboardOperation | undefined>;
+  /** Text typed at a shell prompt that waits for the rest of its line. */
+  readonly heldText: MutableRefObject<string>;
   readonly latestModes: MutableRefObject<TerminalModes>;
   readonly draftTarget: ReturnType<
     (typeof import("./terminal-drafts.ts"))["terminalDraftTargetFromLink"]
@@ -81,6 +67,7 @@ export function useTerminalInput(ctx: {
     viewer,
     resumeState,
     clipboard,
+    heldText,
     latestModes,
     draftTarget,
     link,
@@ -149,6 +136,7 @@ export function useTerminalInput(ctx: {
       if (hadInput) {
         // Another device typed: invalidate stale send intent, keep draft in the composer, and switch back to this device on next send.
         delete connection.resend;
+        heldText.current = "";
         setLost({ holder: event.holder });
         setOperationError("");
       }
@@ -399,6 +387,7 @@ export function useTerminalInput(ctx: {
     viewer,
     resumeState,
     clipboard,
+    heldText,
     link,
     terminalTakesKeys,
     active,
@@ -441,6 +430,8 @@ export function useTerminalInput(ctx: {
     claimSize,
     runCommand,
     sendKeys: keyQueue.sendKeys,
+    holdInput: keyQueue.holdInput,
+    finishHeld: keyQueue.finishHeld,
     sendPanelKeys: keyQueue.sendPanelKeys,
     continueInput,
     sendText,

@@ -21,6 +21,8 @@ export interface TerminalObserverProps {
   computer?: string | undefined;
   /** The name of the agent in it; left out for a shell. */
   agent?: string | undefined;
+  /** Whether a shell waits for a command, so nothing else reads the keys. */
+  shell?: boolean | undefined;
   /** Why nothing arrives, when this device knows it by itself. */
   reach?: TerminalReach | undefined;
   /** What the agent asks and the way on after the answer, over the keys while nobody types. */

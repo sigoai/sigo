@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => ({
   computer: undefined as ChatComputer | undefined,
   online: true,
   preview: vi.fn(async (): Promise<unknown> => ({ status: "current", tail: ["Advance?"] })),
-  chooseView: vi.fn(),
+  visitChat: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({
@@ -45,10 +45,7 @@ vi.mock("../environment-api.ts", () => ({
   previewInboxRequest: fake.preview,
   subscribeTerminalPreviews: async () => undefined,
 }));
-vi.mock("../storage/preferences-storage.ts", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  chooseTerminalView: fake.chooseView,
-}));
+vi.mock("../terminal-chat-visit.ts", () => ({ visitChat: fake.visitChat }));
 vi.mock("@sigo/environment/headless", () => ({
   useAccountInbox: () => [
     { computer: { id: "env", name: "MacBook Pro", online: fake.online }, connected: fake.online },
@@ -200,7 +197,7 @@ test("opens the chat for what cannot be answered with one tap", async () => {
     expect(shows(renderer, "quick-reply-options")).toBe(false);
     expect(menu(renderer)[0]).toBe("Open chat");
     await press(renderer, "quick-reply-open-chat");
-    expect(fake.chooseView).toHaveBeenLastCalledWith(reference, "chat");
+    expect(fake.visitChat).toHaveBeenLastCalledWith(reference);
     expect(onOpenTerminal).toHaveBeenCalledOnce();
     act(() => renderer.unmount());
   }

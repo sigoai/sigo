@@ -5,7 +5,7 @@ public class ExpoLibghosttyModule: Module {
     Name("ExpoLibghostty")
 
     View(ExpoLibghosttyView.self) {
-      Events("onInput", "onResize", "onTextSelection", "onTerminalModes", "onContentRows", "onModifiersUsed", "onScrolledUp")
+      Events("onInput", "onHeldInput", "onResize", "onTextSelection", "onTerminalModes", "onContentRows", "onModifiersUsed", "onScrolledUp")
 
       Prop("readOnly") { (view: ExpoLibghosttyView, value: Bool?) in
         view.readOnly = value ?? false
@@ -22,6 +22,15 @@ public class ExpoLibghosttyModule: Module {
       Prop("scrollsProgram") { (view: ExpoLibghosttyView, value: Bool?) in
         view.scrollsProgram = value ?? false
       }
+
+      Prop("holdsLines") { (view: ExpoLibghosttyView, value: Bool?) in
+        // Unknown while the app is away: what waits stays as it is.
+        if let value { view.setHoldsLines(value) }
+      }
+
+      AsyncFunction("hostSentKey") { (view: ExpoLibghosttyView, enter: Bool) in
+        view.hostSentKey(enter: enter)
+      }.runOnQueue(.main)
 
       AsyncFunction("scrollToEnd") { (view: ExpoLibghosttyView) in
         view.scrollToEnd()

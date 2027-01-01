@@ -130,7 +130,7 @@
             }
 
             if action == GHOSTTY_ACTION_PRESS || action == GHOSTTY_ACTION_REPEAT {
-                predictHardwareKey(key)
+                if predictHardwareKey(key) { return }
             }
 
             if handleDirectInputIfNeeded(

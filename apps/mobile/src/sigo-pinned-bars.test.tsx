@@ -322,6 +322,7 @@ vi.mock("./terminal-observer.tsx", async () => {
   return {
     TerminalObserver: (props: Parameters<typeof useObserverControls>[0]) => {
       const { tools } = useObserverControls(props, {
+        finishHeld: async () => undefined,
         status: "observing",
         draft: "",
         canRead: true,

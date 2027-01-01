@@ -47,6 +47,7 @@ export function TerminalObserverTerminalView({
     terminalTakesKeys,
     modifierKeys,
     sendKeys,
+    holdInput,
     keysDuringReconnect,
     lastFrameAt,
     latestModes: latestModesRef,
@@ -119,6 +120,8 @@ export function TerminalObserverTerminalView({
                   // Core answers terminal queries on behalf of mobile clients.
                   allowTerminalReplies={false}
                   onInput={({ nativeEvent }) => sendKeys(nativeEvent.data, nativeEvent.scroll)}
+                  onHeldInput={({ nativeEvent }) => holdInput(nativeEvent)}
+                  holdsLines={props.shell}
                   scrollsProgram={controlling === true}
                   onScrolledUp={({ nativeEvent }) => setScrolledUp(nativeEvent.scrolledUp)}
                   modifiers={modifierKeys.modifiers}

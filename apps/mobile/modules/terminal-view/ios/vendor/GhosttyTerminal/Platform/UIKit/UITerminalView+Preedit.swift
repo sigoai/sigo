@@ -32,7 +32,10 @@
                 break
             }
             if let preedit {
-                preedit.typed(text)
+                if preedit.typed(text) {
+                    performBindingAction("scroll_to_bottom")
+                    return
+                }
             } else {
                 surface?.preedit("")
             }
@@ -44,19 +47,21 @@
             }
         }
 
-        func predictHardwareKey(_ key: UIKey) {
-            guard let preedit, !inputHandler.hasMarkedText else { return }
+        /// Returns whether the key waits on this device and must not be sent.
+        func predictHardwareKey(_ key: UIKey) -> Bool {
+            guard let preedit, !inputHandler.hasMarkedText else { return false }
             // A modifier on its own types nothing.
             if (UIKeyboardHIDUsage.keyboardLeftControl.rawValue ... UIKeyboardHIDUsage.keyboardRightGUI.rawValue)
                 .contains(key.keyCode.rawValue)
-            { return }
+            { return false }
             let plain = key.modifierFlags.intersection([.alternate, .control, .command]).isEmpty
             if plain, key.keyCode == .keyboardDeleteOrBackspace {
-                preedit.deletedBackward()
+                return preedit.deletedBackward()
             } else if plain, let text = TerminalInputText.filteredFunctionKeyText(key.characters), !text.isEmpty {
-                preedit.typed(text)
+                return preedit.typed(text)
             } else {
-                preedit.otherKey()
+                preedit.otherKey(enter: plain && (key.keyCode == .keyboardReturnOrEnter || key.keyCode == .keypadEnter))
+                return false
             }
         }
     }

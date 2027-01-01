@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const app = vi.hoisted(() => ({ currentState: "active" }));
 vi.mock("react-native", () => ({ AppState: app }));
 vi.mock("expo", () => ({ requireNativeView: () => "NativeTerminal" }));
-vi.mock("./terminal-observer-surface.ts", () => ({ writable: () => false }));
+vi.mock("./terminal-observer-surface.ts", () => ({ writable: () => true }));
 
 import { createKeyQueue } from "./terminal-observer-key-queue.ts";
 
@@ -17,6 +17,7 @@ function keyQueue(overrides: Record<string, unknown> = {}) {
     viewer: { current: undefined },
     resumeState: { current: { href: link.href, cursor: undefined, queue: { push } } },
     clipboard: { current: undefined },
+    heldText: { current: "" },
     link,
     terminalTakesKeys: true,
     active: true,
@@ -88,4 +89,52 @@ it("reports a full input buffer without sending the first bytes of a new key eve
   queue.sendKeys(btoa("ab"));
   expect(connection.keys).toHaveLength(MAX_TERMINAL_INPUT_CHUNK_BYTES - 1);
   expect(setOperationError).toHaveBeenCalledWith(expect.stringContaining("not sent"));
+});
+
+/** A terminal in control: every command gets there at once. */
+function connected() {
+  const sent: string[] = [];
+  const runCommand = vi.fn(async ({ bytes }: { bytes: Uint8Array }) => {
+    sent.push(new TextDecoder().decode(bytes));
+  });
+  const { queue } = keyQueue({
+    viewer: { current: { firstFrameReceived: true, signal: new AbortController().signal } },
+    inputBlocked: false,
+    runCommand,
+  });
+  return { queue, sent };
+}
+
+it("sends a line that waited in one piece with the Enter that ends it", () => {
+  const { queue, sent } = connected();
+  queue.sendKeys(btoa("g"));
+  for (const text of ["i", "t", " ", "你好"]) queue.holdInput({ kind: "typed", text });
+  queue.holdInput({ kind: "deleted", text: "好" });
+  expect(sent).toEqual(["g"]);
+  queue.sendKeys(btoa("\r"));
+  expect(sent).toEqual(["g", "it 你\r"]);
+});
+
+it("sends what waited in front of a key of the key bar, and only once", () => {
+  const { queue, sent } = connected();
+  queue.holdInput({ kind: "typed", text: "git st" });
+  queue.sendPanelKeys([0x09]);
+  queue.holdInput({ kind: "release", text: "" });
+  expect(sent).toEqual(["git st\t"]);
+});
+
+it("asks the program to delete a character that is no longer here", () => {
+  const { queue, sent } = connected();
+  queue.holdInput({ kind: "typed", text: "a" });
+  queue.sendPanelKeys([0x09]);
+  queue.holdInput({ kind: "deleted", text: "a" });
+  expect(sent).toEqual(["a\t", "\u007f"]);
+});
+
+it("sends what waited before Chat takes the place of the terminal", async () => {
+  const { queue, sent } = connected();
+  queue.holdInput({ kind: "typed", text: "git st" });
+  await queue.finishHeld();
+  await queue.finishHeld();
+  expect(sent).toEqual(["git st"]);
 });

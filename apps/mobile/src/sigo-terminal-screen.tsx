@@ -1,5 +1,6 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
 import { loanLabel } from "@sigo/commands/lending";
+import { chatAgent } from "@sigo/conversations/contract";
 import { useChat } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
@@ -31,6 +32,7 @@ import {
 } from "./storage/preferences-storage.ts";
 import { TerminalAsk } from "./terminal-ask.tsx";
 import { useTerminalChanges } from "./terminal-changes.tsx";
+import { closeChatVisit, chatVisits } from "./terminal-chat-visit.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDraftTargetFromLink } from "./terminal-drafts.ts";
 import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
@@ -95,17 +97,25 @@ export function TerminalScreen({
   const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
   const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
   const draftTarget = terminalDraftTargetFromLink(link);
-  // Remembered per terminal on this phone; Chat until a view is chosen.
-  const chosenView =
-    useStore(terminalViewsStore, (views) => views[terminalViewKey(link.reference)]) ?? "chat";
+  // Remembered per terminal on this phone; only the switch in More changes it. A visit shows Chat once.
+  const viewKey = terminalViewKey(link.reference);
+  const remembered = useStore(terminalViewsStore, (views) => views[viewKey]);
+  const visiting = useStore(chatVisits, (visits) => visits[viewKey] === true);
+  const chosenView = visiting ? "chat" : (remembered ?? "chat");
+  useEffect(() => () => closeChatVisit(viewKey), [viewKey]);
   const projection = useEnvironmentProjection(
     environment,
     active && !refusal,
     networkEpoch,
     link.reference,
   );
-  const chatAvailable =
-    projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
+  const entry = useTerminalEntry(link.reference);
+  // Until the computer answers, the last choice or the account's list says whether there is a Chat, so the page opens on
+  // the right view instead of changing under the person.
+  const chatAvailable = projection.terminal
+    ? projection.terminal.state === "live" && hasChatSource(projection.terminal.program)
+    : projection.state.phase === "loading" &&
+      (visiting || remembered === "chat" || chatAgent(entry?.agent) !== undefined);
   // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
   const folder = folderName(projection.terminal?.cwd ?? null);
   const [pasteNotice, setPasteNotice] = useState("");
@@ -125,7 +135,6 @@ export function TerminalScreen({
   const livePanes = livePaneSignature(directory);
   const menuEnabled =
     active && projection.state.phase === "ready" && projection.state.disconnectedAt === undefined;
-  const entry = useTerminalEntry(link.reference);
   const loan = useLoanAction(entry);
   const changes = useTerminalChanges(
     environment,
@@ -173,7 +182,10 @@ export function TerminalScreen({
 
   // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
   const view: TerminalView = !chatAvailable ? "terminal" : chosenView;
-  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
+  const selectView = (next: TerminalView) => {
+    chooseTerminalView(link.reference, next);
+    closeChatVisit(viewKey);
+  };
   const accessRefusal = refusal ?? projection.state.refusal;
   const settings = useSheet();
   const chat =
@@ -318,6 +330,7 @@ export function TerminalScreen({
         destinations={destinations}
         computer={computerName(environment)}
         agent={program?.agent ? program.name : undefined}
+        shell={program && program.key === "shell"}
         reach={!network.online ? "no-internet" : computerOff ? "computer-offline" : undefined}
         ask={
           <TerminalAsk

@@ -14,7 +14,7 @@ import { useTerminalPreviews } from "../account/use-terminal-previews.ts";
 import { chatClientFor } from "../chat-client.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { chooseTerminalView } from "../storage/preferences-storage.ts";
+import { visitChat } from "../terminal-chat-visit.ts";
 import { Callout, SkeletonList, StateMark } from "../ui/index.ts";
 import type { AccountInboxFeed } from "./account-inbox-feed.ts";
 import { isOffline } from "./inbox-view.ts";
@@ -177,7 +177,7 @@ function Asking({ request, ...props }: QuickReplyProps & { readonly request: Inb
               label="Open chat"
               icon="chatbubble-outline"
               onPress={() => {
-                chooseTerminalView(reference, "chat");
+                visitChat(reference);
                 onOpenTerminal();
               }}
             />
