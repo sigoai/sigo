@@ -36,7 +36,7 @@ async fn bench(root: &Root, answers: Vec<(u16, Value)>) -> (Bench, Arc<Mutex<Vec
 }
 
 impl Bench {
-    async fn send(&self, text: &str) {
+    async fn tell(&self, text: &str) {
         self.state
             .turns
             .send_message(SendBotMessageRequest {
@@ -56,9 +56,9 @@ impl Bench {
     /// needs a summary first. Each has `tokens`, more than stay as they are after a summary.
     async fn fill(&self, tokens: usize) {
         let long = "and ".repeat(tokens);
-        self.send(&format!("The launch is on Friday. {long}")).await;
+        self.tell(&format!("The launch is on Friday. {long}")).await;
         self.says("Noted the launch.").await;
-        self.send(&format!("The budget is 40. {long}")).await;
+        self.tell(&format!("The budget is 40. {long}")).await;
         self.says("Noted the budget.").await;
         self.state.wait_for_active_turns().await;
     }
@@ -113,7 +113,7 @@ async fn a_summary_that_fails_once_is_tried_again() {
     )
     .await;
     bench.fill(600).await;
-    bench.send("Are we ready?").await;
+    bench.tell("Are we ready?").await;
     bench.says("All set.").await;
     assert_eq!(
         asked(&requests, 2),
@@ -147,13 +147,13 @@ async fn a_summary_that_fails_twice_leaves_everything_as_it_was_and_says_so() {
     )
     .await;
     bench.fill(600).await;
-    bench.send("Are we ready?").await;
+    bench.tell("Are we ready?").await;
     bench.says("Ready.").await;
     bench.state.wait_for_active_turns().await;
     let before = bench.main().await.compacted_through_seq;
     assert!(before > 0);
 
-    bench.send("Really?").await;
+    bench.tell("Really?").await;
     bench.says("All set.").await;
     bench.state.wait_for_active_turns().await;
     let prompt = asked(&requests, 6);
@@ -194,7 +194,7 @@ async fn a_message_that_does_not_fit_waits_for_room_and_a_fresh_start_answers_it
     )
     .await;
     bench.fill(600).await;
-    bench.send(&"字".repeat(4_000)).await;
+    bench.tell(&"字".repeat(4_000)).await;
     let card = bench.full_card().await;
     assert_eq!(card["payload"]["title"], "This conversation is full");
     assert_eq!(
@@ -243,6 +243,8 @@ async fn a_model_that_refuses_a_long_context_makes_the_conversation_full() {
             used("Noted the budget.", 2_001, 4_000),
             broken(),
             broken(),
+            // A refused request goes once more without tools.
+            (400, refusal.clone()),
             (400, refusal),
             summary("The launch is on Friday."),
             replies(PROTOCOL, "All set."),
@@ -250,7 +252,7 @@ async fn a_model_that_refuses_a_long_context_makes_the_conversation_full() {
     )
     .await;
     bench.fill(600).await;
-    bench.send("Are we ready?").await;
+    bench.tell("Are we ready?").await;
     let card = bench.full_card().await;
     bench.state.wait_for_active_turns().await;
     bench
@@ -267,5 +269,26 @@ async fn a_model_that_refuses_a_long_context_makes_the_conversation_full() {
         .unwrap();
     bench.says("All set.").await;
     assert!(!bench.listed().await.summary_failed);
+    bench.state.shutdown();
+}
+
+#[tokio::test]
+async fn a_cli_that_stays_after_its_answer_does_not_hold_it_up() {
+    let root = Root::new();
+    let executable = root.0.join("claude");
+    fs::write(
+        &executable,
+        r#"#!/bin/sh
+cat >/dev/null
+echo '{"type":"result","session_id":"s","result":"Done at once."}'
+sleep 60
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let bench = Bench::create(&root.0, Arc::new(CliModelAccess { executable })).await;
+    bench.tell("Are you there?").await;
+    // `says` gives up after 20 seconds.
+    bench.says("Done at once.").await;
     bench.state.shutdown();
 }

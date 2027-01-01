@@ -75,6 +75,9 @@ pub(crate) const DISABLED_NATIVE_TOOLS: &str =
 pub(crate) const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
 pub(crate) const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
 
+/// How long a CLI may still write after the event that ends its turn.
+const LAST_WORDS_MS: u64 = 2_000;
+
 /// Environment overrides used by black-box supervision tests to exercise timeouts deterministically.
 pub(crate) const ENV_CLI_FIRST_EVENT_TIMEOUT_MS: &str = "SIGO_CLI_FIRST_EVENT_TIMEOUT_MS";
 pub(crate) const ENV_CLI_IDLE_TIMEOUT_MS: &str = "SIGO_CLI_IDLE_TIMEOUT_MS";
@@ -743,7 +746,9 @@ pub(crate) async fn invoke_coding_plan_cli(
         let mut line_buf = Vec::new();
         loop {
             line_buf.clear();
-            let wait_ms = if output.saw_first_content_event {
+            let wait_ms = if output.terminal_done {
+                LAST_WORDS_MS
+            } else if output.saw_first_content_event {
                 deadlines.idle_ms
             } else {
                 deadlines.first_event_ms
@@ -755,6 +760,10 @@ pub(crate) async fn invoke_coding_plan_cli(
                     break;
                 }
                 () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {
+                    // The answer is whole. Some CLIs stay for minutes to send reports of their own.
+                    if output.terminal_done {
+                        break;
+                    }
                     let is_idle = output.saw_first_content_event;
                     let code = if is_idle { "idle_timeout" } else { "first_event_timeout" };
                     timed_out = Some((code, deadline_message(is_idle, wait_ms)));
