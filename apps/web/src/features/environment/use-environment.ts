@@ -241,12 +241,11 @@ export function environmentQuery(
 }
 
 /** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
-export function useEnvironmentActions(view: "terminals" | "devices") {
+function useEnvironmentActions() {
   const client = useQueryClient();
   const router = useRouter();
   const { client: computer } = useEnvironmentContext();
   const identity = environmentKey(computer.target);
-  const queryKey = environmentViewKey(identity, view);
   const authorize = useMutation({
     mutationFn: () => reconnectRemoteEnvironment(computer),
     onSuccess: async (authorized) => {
@@ -254,7 +253,8 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
       await router.invalidate();
       client.removeQueries({ queryKey: environmentViewKey(identity, "terminals") });
       await reconnectEnvironmentProjection(authorized, { force: true });
-      await client.invalidateQueries({ queryKey });
+      // Sign-out also caches a disconnected device list, even when Settings is closed.
+      await client.invalidateQueries({ queryKey: environmentViewKey(identity, "devices") });
     },
   });
   const logout = useMutation({
@@ -282,5 +282,5 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
 }
 
 export function useEnvironment(view: "terminals" | "devices", enabled = true) {
-  return { environment: useEnvironmentQuery(view, enabled), ...useEnvironmentActions(view) };
+  return { environment: useEnvironmentQuery(view, enabled), ...useEnvironmentActions() };
 }
