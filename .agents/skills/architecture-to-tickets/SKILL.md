@@ -55,7 +55,7 @@ Write the descriptions under `.scratch/architecture-to-tickets/<timestamp>/` as 
 - **Acceptance Criteria**: `- [ ]` items that a command proves, with the expected result.
 - **Out of Scope**: adjacent findings explicitly excluded.
 
-File one Task with the label `feat` per approved candidate in Fix First or Worth Investing. Work of several slices becomes a parent with Sub-tasks in one `sigo task create --from` file, where `blockedBy` holds the order. Leave all of them unassigned and in `Backlog`.
+File one Task with the label `feat` per approved candidate in Fix First or Worth Investing. Work of several slices becomes a parent with Sub-tasks in one `sigo task create --from` file, where `blockedBy` holds the order. Leave all of them unassigned. Create them with `"status": "Backlog"` in the file, or `--status Backlog`, because a new Task is in `Todo` otherwise and an agent can take it.
 
 ## 4. Self-Check & Release
 

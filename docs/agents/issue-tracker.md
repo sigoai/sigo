@@ -43,7 +43,7 @@ Labels describe a Task (`feat`) and never say where it stands. Use the ones that
   sigo task edit SIGO-<p> --status Todo
   ```
 
-  The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
+  New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
 
 - **`/triage`** of one Task, and `triage-batch` for many: the table above.
 

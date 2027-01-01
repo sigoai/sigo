@@ -73,6 +73,6 @@ Each write prints the Task as it is now. Add `<ID>\t<verdict>\t<reason>` to `$RU
 
 ## 3. Report
 
-Give the count of each verdict, the `Todo` Tasks in the order of `sigo task list --ready`, what each `Blocked` one needs and from whom, the commit or Task behind each `Canceled` and `Duplicate`, what you saw besides, and what you could not check.
+Give the count of each verdict, the `Todo` Tasks that can start in the order of `sigo task list --ready`, the others with what each waits on, what each `Blocked` one needs and from whom, the commit or Task behind each `Canceled` and `Duplicate`, what you saw besides, and what you could not check.
 
 Try changes to this skill on an isolated Workspace, never on `SIGO`.

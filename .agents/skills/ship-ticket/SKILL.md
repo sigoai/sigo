@@ -12,16 +12,21 @@ You are the **implementer** of one Task: `/ship-ticket SIGO-<n>`. What the maint
 
 ```sh
 pnpm harness status --json
+sigo task view SIGO-<n>
+```
+
+Read the Task with its comments, where an orchestrator hands over, and check it against `HEAD` before you take it. Without an Acceptance checklist, or with a premise that no longer holds, stop and tell the maintainer.
+
+```sh
 sigo task start SIGO-<n>
 ```
 
 - Run `sigo task start` in the checkout where you will work, because Sigo compares that directory at the report. For a Task of its own, create that checkout first with the [worktree](../worktree/SKILL.md) skill, unless the maintainer wants it in the current one.
 - The command prints the requirements, feedback on an earlier result, and how to report. Follow it from here on. When it refuses, do what it says or stop and pass its message on.
-- Read the comments with `sigo task view SIGO-<n>`. An orchestrator hands over there.
 - Read [docs/domain-model.md](../../../docs/domain-model.md) and [acceptance.md](../../../docs/agents/acceptance.md), and load `coding-standards` before code.
 - For UI, find the boards in the [design index](../../../docs/design/README.md) and run `pnpm design:check <Board>...`. It fails when a spec is older than its board. Then render them with `pnpm design:render <Board>...`.
 
-Done when every checklist item has a way to verify it, or is known to be unverifiable here, with the `remedy` from `harness status`. A Task without a checklist, or with a premise that no longer holds, goes back to the maintainer first.
+Done when every checklist item has a way to verify it, or is known to be unverifiable here, with the `remedy` from `harness status`.
 
 ## 2. Implement
 
@@ -59,7 +64,7 @@ Fix each confirmed finding with its repro as the red test, then rerun the checks
 - Commit with the [commit](../commit/SKILL.md) skill, with `(SIGO-<n>)` at the end of the subject.
 - Work lands through a pull request. In a child session the orchestrator opens it. Otherwise ask once whether to push and open one, unless the maintainer has said so, and use the [push](../push/SKILL.md) skill.
 - A changed design board is published to the canvas after the merge ([design-board](../design-board/SKILL.md)).
-- Stop what you started, then run `bash .agents/skills/worktree/worktree-manager.sh processes` in a linked worktree until it finds nothing.
+- Stop what you started, then run `bash .agents/skills/worktree/worktree-manager.sh processes` in a linked worktree until it lists nothing that you started.
 
 ## 6. Report
 
@@ -77,4 +82,9 @@ The report ends your work. `Accept`, `Request changes` and merging are a person'
 - A design board or product decision that has to change.
 - The same check fails twice. Write down the premise that both fixes shared and test it. When the evidence disproves it, make one more fix from the corrected premise. Otherwise, or when that fix fails, stop with the premise and the evidence.
 
-When only a decision, a device or a credential is missing, give up with the report command, say what is missing, and set the Task to `Blocked`: `sigo task edit SIGO-<n> --status Blocked --reason '<what is missing>'`.
+Ask while you keep the Task. When the session ends without an answer, give up with the report command, or the Task stays yours and nobody else can take it. When a decision, a device or a credential is missing, also say in a comment what is needed from whom, and set the status:
+
+```sh
+sigo task comment SIGO-<n> --body-file <file>
+sigo task edit SIGO-<n> --status Blocked --reason '<what is missing>'
+```
