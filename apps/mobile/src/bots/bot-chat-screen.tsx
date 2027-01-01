@@ -5,6 +5,7 @@ import {
   asksInCard,
   decisionTarget,
   isTaskAsk,
+  useLiveReplyKept,
   type LocalTaskCard,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
@@ -109,6 +110,7 @@ export function BotChatScreen({
 
   const { liveConversation, localTasks, state } = conv;
   const { activeTurn, bot, decisionCards } = state;
+  const replyIsKept = useLiveReplyKept(liveConversation, activeTurn?.turnId);
   const tasks: typeof localTasks = {
     ...localTasks,
     answer: (...given) => {
@@ -241,7 +243,7 @@ export function BotChatScreen({
             items={botTimelineItems(
               state.items,
               cardsById,
-              activeTurn?.turnId,
+              replyIsKept ? undefined : activeTurn?.turnId,
               aside ? [] : routines.reports,
               conv.outgoing.messages,
             )}

@@ -96,6 +96,16 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
+/** The withdrawn answer says itself that it does not count, so the message above it does not say it again. */
+function hasWithdrawnAnswer({ payload }: UnansweredCard, items: readonly BotConversationItem[]) {
+  return items.some(
+    (item) =>
+      item.kind === "assistant_message" &&
+      item.turnId === payload.turnId &&
+      item.parts.some(({ kind }) => kind === "withdrawn"),
+  );
+}
+
 /** What became of a message that the computer has. `items` are those of its conversation. */
 export function messageDelivery(
   message: Extract<BotConversationItem, { readonly kind: "user_message" }>,
@@ -108,7 +118,9 @@ export function messageDelivery(
       card.status === "pending" &&
       unansweredMessage(card) === message.id
     )
-      return { state: "failed", failure: { kind: "no_answer", card } };
+      return hasWithdrawnAnswer(card, items)
+        ? { state: "delivered" }
+        : { state: "failed", failure: { kind: "no_answer", card } };
   const answered = items.some(
     ({ kind, seq, ...item }) =>
       kind === "assistant_message" &&

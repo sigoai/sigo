@@ -21662,11 +21662,39 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "thinking|step|stepLong|writing|stopped|withdrawn|summaryFailed"
+        "state": "thinking|step|stepLong|summaryFailed"
       },
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "writing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-live-reply.tsx#BotLiveReply"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-reply"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "stopped|withdrawn"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-reply-body.tsx#BotReplyBody"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-reply"
     },
     {
       "board": "BotReply",
@@ -21687,11 +21715,39 @@
       "state": {
         "platform": "desk",
         "width": "wide",
-        "state": "thinking|step|stepLong|writing|stopped|withdrawn|summaryFailed"
+        "state": "thinking|step|stepLong|summaryFailed"
       },
       "platform": "web",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "writing"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-live-reply.tsx#BotLiveReply"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-reply"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "desk",
+        "width": "wide",
+        "state": "stopped|withdrawn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/bot-reply-body.tsx#BotReplyBody"
+      },
+      "status": "partial",
+      "fixture": "gallery:bot-reply"
     },
     {
       "board": "BotReply",
@@ -21712,11 +21768,39 @@
       "state": {
         "platform": "ios",
         "width": "wide",
-        "state": "thinking|step|stepLong|writing|stopped|withdrawn|summaryFailed"
+        "state": "thinking|step|stepLong|summaryFailed"
       },
       "platform": "ios",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "ios",
+        "width": "wide",
+        "state": "writing"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-live-reply.tsx#BotLiveReply"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "ios",
+        "width": "wide",
+        "state": "stopped|withdrawn"
+      },
+      "platform": "ios",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-reply-bubble.tsx#BotReplyBubble"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotReply",
@@ -21737,11 +21821,39 @@
       "state": {
         "platform": "android",
         "width": "wide",
-        "state": "thinking|step|stepLong|writing|stopped|withdrawn|summaryFailed"
+        "state": "thinking|step|stepLong|summaryFailed"
       },
       "platform": "android",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "android",
+        "width": "wide",
+        "state": "writing"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-live-reply.tsx#BotLiveReply"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "BotReply",
+      "state": {
+        "platform": "android",
+        "width": "wide",
+        "state": "stopped|withdrawn"
+      },
+      "platform": "android",
+      "target": {
+        "component": "apps/mobile/src/bots/bot-reply-bubble.tsx#BotReplyBubble"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile"
     },
     {
       "board": "BotReply",

@@ -2,6 +2,8 @@ import { graphemeSegments } from "unicode-segmenter/grapheme";
 
 const GRAPHEME_INTERVAL_MS = 20;
 const MAX_REVEAL_DELAY_MS = 300;
+/** How long new text takes to reach its full color (BotReply board, design decision 0272). */
+const FRESH_MS = 300;
 
 interface RevealPoint {
   end: number;
@@ -23,6 +25,8 @@ export interface StreamingTextSmoother {
   finish(): void;
   append(delta: string, now: number): void;
   read(now: number): StreamingTextSnapshot;
+  /** How many code units at the end of what was read last came so lately that they are not in full color yet. */
+  fresh(now: number): number;
 }
 
 function completeCodeUnitEnd(text: string): number {
@@ -40,6 +44,8 @@ export function createStreamingTextSmoother(): StreamingTextSmoother {
   let text = "";
   let tailStart: number | undefined = 0;
   let visibleEnd = 0;
+  let settledEnd = 0;
+  let revealed: { readonly end: number; readonly at: number }[] = [];
   let queue: RevealPoint[] = [];
   let next = 0;
   let mode: StreamingTextMode = "live";
@@ -47,6 +53,8 @@ export function createStreamingTextSmoother(): StreamingTextSmoother {
 
   function flush(): void {
     visibleEnd = text.length;
+    settledEnd = visibleEnd;
+    revealed = [];
     queue = [];
     next = 0;
   }
@@ -55,6 +63,7 @@ export function createStreamingTextSmoother(): StreamingTextSmoother {
     let point = queue[next];
     while (point && point.dueAt <= now) {
       visibleEnd = point.end;
+      revealed.push({ end: point.end, at: point.dueAt });
       next++;
       point = queue[next];
     }
@@ -148,6 +157,13 @@ export function createStreamingTextSmoother(): StreamingTextSmoother {
     read(now) {
       advance(now);
       return { text: text.slice(0, visibleEnd), pending: next < queue.length };
+    },
+    fresh(now) {
+      const first = revealed.findIndex(({ at }) => at > now - FRESH_MS);
+      const settled = first < 0 ? revealed.length : first;
+      settledEnd = revealed[settled - 1]?.end ?? settledEnd;
+      revealed = revealed.slice(settled);
+      return visibleEnd - settledEnd;
     },
   };
 }

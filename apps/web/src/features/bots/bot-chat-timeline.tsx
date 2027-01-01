@@ -1,7 +1,9 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
+  isStoppedReply,
   isToldByMessage,
+  withdrawnCard,
   lastPictureMessage,
   messageDelivery,
   messageKey,
@@ -15,10 +17,10 @@ import {
   type BotTurnWait,
   type UnansweredCard,
 } from "@sigo/bots/contract";
-import { messageAct, type OutgoingConversation } from "@sigo/bots/headless";
+import { messageAct, useLiveReplyKept, type OutgoingConversation } from "@sigo/bots/headless";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
-import { Button, MessageActions, toast } from "../../ui/index.ts";
+import { BotReplyNote, Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { RoutineReportRow, type RoutineReports } from "../routines/routine-reports.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
@@ -68,6 +70,15 @@ interface BotChatTimelineProps {
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
 
+/** The item of the conversation in a row, when it is one. */
+function itemAt(
+  rows: readonly ({ readonly kind: string } | BotConversationItem)[],
+  index: number,
+): BotConversationItem | undefined {
+  const row = rows[index];
+  return row && "seq" in row ? row : undefined;
+}
+
 /** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
   timelineRef,
@@ -95,6 +106,7 @@ export function BotChatTimeline({
 }: BotChatTimelineProps) {
   const waitsUnder = waitingMessageId(items, activeTurn, waits);
   const withPicture = lastPictureMessage(items);
+  const replyIsKept = useLiveReplyKept(conversation, activeTurn?.turnId);
   const said = [
     ...items,
     ...(routines?.conversations ?? []).flatMap((selection) =>
@@ -134,7 +146,7 @@ export function BotChatTimeline({
           </Button>
         </div>
       )}
-      {timeline.map((item) => {
+      {timeline.map((item, index) => {
         if (item.kind === "outgoing")
           return (
             <BotUserMessage
@@ -159,14 +171,11 @@ export function BotChatTimeline({
           );
         if (item.kind === "system_notice") {
           if (item.code === "stopped") {
+            if (isStoppedReply(itemAt(timeline, index - 1), item)) return null;
             return (
-              <p
-                key={item.id}
-                data-slot="bot-turn-stopped"
-                className="m-0 text-label text-fg-subtle"
-              >
+              <BotReplyNote key={item.id} slot="bot-turn-stopped">
                 {item.text}
-              </p>
+              </BotReplyNote>
             );
           }
           return (
@@ -231,28 +240,33 @@ export function BotChatTimeline({
         }
         if (item.kind === "task_result")
           return <TaskResultMessage key={item.id} item={item} onOpenTask={onOpenTask} />;
+        const said = botReplyText(item.parts);
+        const again = reach.online ? withdrawnCard(item, cardsById.values()) : undefined;
         return (
           <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
-            <BotReplyBody item={item} botName={bot.name} reach={reach} />
-            {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
-            <MessageActions
-              onCopy={() => copyText(botReplyText(item.parts), "Could not copy the message.")}
+            <BotReplyBody
+              item={item}
+              botName={bot.name}
+              reach={reach}
+              stopped={isStoppedReply(item, itemAt(timeline, index + 1))}
+              onTryAgain={again && (() => onRetryCard(again))}
             />
+            {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
+            {said && (
+              <MessageActions onCopy={() => copyText(said, "Could not copy the message.")} />
+            )}
           </div>
         );
       })}
 
       {taskCards}
 
-      {activeTurn &&
-        !items.some(
-          (item) => item.kind === "assistant_message" && item.turnId === activeTurn.turnId,
-        ) && (
-          <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
-            <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
-            <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
-          </div>
-        )}
+      {activeTurn && !replyIsKept && (
+        <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
+          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
+          <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
+        </div>
+      )}
     </BotTimeline>
   );
 }

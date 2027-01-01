@@ -1,9 +1,10 @@
 import { botTurnConversation, type BotConversationStore } from "@sigo/bots/client";
 import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
+import { createFreshWords } from "../../ui/lib/fresh-words.ts";
 import {
   DESKTOP_SURFACE_VISIBILITY_EVENT,
   isDesktopSurfaceVisible,
@@ -14,6 +15,8 @@ function subscribeToPacedText(
   turnId: string,
   partId: string,
   onText: (text: string, completed: boolean) => void,
+  /** How many code units at the end are not in full color yet. */
+  onFresh: (count: number) => void,
 ) {
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   let smoother = createStreamingTextSmoother();
@@ -25,9 +28,12 @@ function subscribeToPacedText(
   let baseline: ReturnType<typeof readBaseline>;
 
   function reveal() {
-    const { text, pending } = smoother.read(performance.now());
+    const now = performance.now();
+    const { text, pending } = smoother.read(now);
+    const fresh = smoother.fresh(now);
     onText(text, completed);
-    frame = pending ? requestAnimationFrame(reveal) : 0;
+    onFresh(fresh);
+    frame = pending || fresh > 0 ? requestAnimationFrame(reveal) : 0;
   }
 
   function sync() {
@@ -82,17 +88,33 @@ function LiveTextPart({ conversation, turnId, partId }: LiveReplyProps & { partI
   );
   const [visible, setVisible] = useState(replay?.text ?? "");
   const [completed, setCompleted] = useState(replay?.completed ?? false);
+  const [fresh, setFresh] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const [words] = useState(createFreshWords);
 
   useEffect(
     () =>
-      subscribeToPacedText(conversation, turnId, partId, (text, settled) => {
-        setVisible(text);
-        setCompleted(settled);
-      }),
+      subscribeToPacedText(
+        conversation,
+        turnId,
+        partId,
+        (text, settled) => {
+          setVisible(text);
+          setCompleted(settled);
+        },
+        setFresh,
+      ),
     [conversation, turnId, partId],
   );
+  // Once the words are in the page, and before they are painted.
+  useLayoutEffect(() => words.show(root.current, fresh), [words, visible, fresh]);
+  useLayoutEffect(() => () => words.show(null, 0), [words]);
 
-  return visible ? <ReplyMarkdown text={visible} live={!completed} /> : null;
+  return visible ? (
+    <div ref={root}>
+      <ReplyMarkdown text={visible} live={!completed} />
+    </div>
+  ) : null;
 }
 
 export function BotLiveReply({ conversation, turnId }: LiveReplyProps) {

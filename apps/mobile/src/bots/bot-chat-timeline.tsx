@@ -4,6 +4,7 @@ import {
   botTurnWaitLine,
   formatBotRelativeTime,
   formatWorkedDuration,
+  isStoppedReply,
   isToldByMessage,
   lastPictureMessage,
   messageDelivery,
@@ -27,18 +28,15 @@ import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  BotSkippedAttachments,
-} from "./bot-attachments.tsx";
+import { BotAttachmentsProvider } from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotMemoryLines } from "./bot-memory-lines.tsx";
 import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
-import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { BotReplyBubble, BotStoppedNote } from "./bot-reply-bubble.tsx";
+import { BotReplyMessage } from "./bot-reply-message.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
@@ -208,22 +206,13 @@ export function BotChatTimeline({
     }
     if (item.kind === "assistant_message")
       return (
-        <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
-          <BotAttachments
-            attachments={item.attachments}
-            botId={item.botId}
-            conversationId={item.conversationId}
-            side="start"
-          />
-          <View className="gap-[8px]">
-            {item.parts.map(
-              (part) =>
-                part.kind === "text" &&
-                part.text && <BotReplyBubble key={part.id} text={part.text} />,
-            )}
-          </View>
-          <BotSkippedAttachments skipped={item.skippedAttachments} botName={botName} side="start" />
-        </View>
+        <BotReplyMessage
+          item={item}
+          items={state.items}
+          botName={botName}
+          cards={cardsById.values()}
+          onRetryCard={live ? onRetryCard : undefined}
+        />
       );
     if (item.kind === "task_result")
       return (
@@ -279,12 +268,7 @@ export function BotChatTimeline({
         />
       ) : null;
     }
-    if (item.code === "stopped")
-      return (
-        <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
-          {item.text}
-        </Text>
-      );
+    if (item.code === "stopped") return <BotStoppedNote />;
     return (
       <View
         accessibilityLabel={item.code === "created" ? "New" : "Notice"}
@@ -376,11 +360,14 @@ function timelineKey(item: BotTimelineItem): string {
 export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
+  /** The turn whose answer is being written and is not in `items` yet. */
   liveTurnId: string | undefined,
   reports: readonly RoutineSelection[] = [],
   outgoing: readonly OutgoingMessage[] = [],
 ): readonly BotTimelineItem[] {
-  const visible = items.filter((item) => {
+  const visible = items.filter((item, index) => {
+    // It stands under the answer.
+    if (isStoppedReply(items[index - 1], item)) return false;
     if (item.kind === "activity_summary") {
       const { steps, remembered } = toldActivity(item.entries);
       return steps.length + remembered.length > 0;
@@ -411,8 +398,7 @@ export function botTimelineItems(
     ),
   ].sort((a, b) => a.createdAt - b.createdAt);
   const shown: readonly BotTimelineItem[] = withOutgoing(said, outgoing);
-  return liveTurnId &&
-    !shown.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
+  return liveTurnId
     ? [...shown, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
     : shown;
 }

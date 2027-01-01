@@ -7,6 +7,11 @@ import {
 } from "@sigo/bots/contract";
 import { View } from "react-native";
 
+import {
+  BotReplyBubble,
+  BotStoppedNote,
+  BotWithdrawnReply,
+} from "../../../bots/bot-reply-bubble.tsx";
 import { BotMessage } from "../../../ui/index.ts";
 import { noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -60,4 +65,37 @@ export const botMessageGalleryEntry: GalleryEntry = {
       </View>
     ),
   })),
+};
+
+const NOTES = "Sigo 0.2.0 lets a Bot look after several conversations at once.";
+const NEWEST = " And a terminal opens the way you left it";
+
+/** An answer that is not a plain finished text (BotReply board, decision 0272). */
+export const botReplyGalleryEntry: GalleryEntry = {
+  component: "BotReplyBubble",
+  states: [
+    {
+      label: "state=writing",
+      render: () => <BotReplyBubble text={NOTES + NEWEST} streaming fresh={NEWEST.length} />,
+    },
+    {
+      label: "state=stopped",
+      render: () => (
+        <View className="gap-[8px]">
+          <BotReplyBubble text={NOTES} />
+          <BotStoppedNote />
+        </View>
+      ),
+    },
+    {
+      label: "state=withdrawn",
+      render: () => (
+        <BotWithdrawnReply
+          text="The release notes are done. I also posted them in #eng, so that the team can read along."
+          botName="Iris"
+          onTryAgain={noop}
+        />
+      ),
+    },
+  ],
 };

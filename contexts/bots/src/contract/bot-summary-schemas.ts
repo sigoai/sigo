@@ -207,6 +207,7 @@ export const botReplyPartSchema: z.ZodReadonly<
   z.ZodDiscriminatedUnion<
     [
       z.ZodObject<{ kind: z.ZodLiteral<"text">; id: z.ZodString; text: z.ZodString }>,
+      z.ZodObject<{ kind: z.ZodLiteral<"withdrawn">; id: z.ZodString; text: z.ZodString }>,
       z.ZodObject<{
         kind: z.ZodLiteral<"activity">;
         id: z.ZodString;
@@ -225,6 +226,13 @@ export const botReplyPartSchema: z.ZodReadonly<
   .discriminatedUnion("kind", [
     z.object({
       kind: z.literal("text"),
+      id: botReplyPartIdSchema,
+      text: z.string(),
+    }),
+    // Text that was shown and does not count, because the agent used something that it is not allowed to use. It is no
+    // text of the Bot: what reads, searches or copies an answer leaves it out.
+    z.object({
+      kind: z.literal("withdrawn"),
       id: botReplyPartIdSchema,
       text: z.string(),
     }),

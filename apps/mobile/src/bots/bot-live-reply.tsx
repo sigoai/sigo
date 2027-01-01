@@ -64,7 +64,7 @@ function LiveTextPart({
     replyBaselines.get(turnId)?.get(partId),
   );
   const immediate = !active || snapshot?.completed === true;
-  const [visible, setVisible] = useState({ text, snapshot });
+  const [visible, setVisible] = useState({ text, snapshot, fresh: 0 });
   const cursor = useRef<
     | {
         text: string;
@@ -92,12 +92,13 @@ function LiveTextPart({
     let frame: number | undefined;
     function reveal(at: number) {
       const next = smoother.read(at);
+      const fresh = smoother.fresh(at);
       setVisible((previous) =>
-        previous.text === next.text && previous.snapshot === snapshot
+        previous.text === next.text && previous.snapshot === snapshot && previous.fresh === fresh
           ? previous
-          : { text: next.text, snapshot },
+          : { text: next.text, snapshot, fresh },
       );
-      if (next.pending) frame = requestAnimationFrame(reveal);
+      if (next.pending || fresh > 0) frame = requestAnimationFrame(reveal);
     }
     reveal(now);
     return () => {
@@ -105,9 +106,13 @@ function LiveTextPart({
     };
   }, [text, snapshot, immediate]);
 
-  const rendered =
-    immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text)
-      ? text
-      : visible.text;
-  return rendered ? <BotReplyBubble text={rendered} streaming={!snapshot?.completed} /> : null;
+  const whole = immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text);
+  const rendered = whole ? text : visible.text;
+  return rendered ? (
+    <BotReplyBubble
+      text={rendered}
+      streaming={!snapshot?.completed}
+      fresh={whole ? 0 : visible.fresh}
+    />
+  ) : null;
 }

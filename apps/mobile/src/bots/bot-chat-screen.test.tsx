@@ -347,6 +347,42 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
+  it("keeps a withdrawn answer, says why it does not count and asks again", () => {
+    const withdrawn = {
+      kind: "assistant_message",
+      id: "reply-w",
+      botId: "iris",
+      conversationId: "iris",
+      seq: 4,
+      turnId: "t4",
+      parts: [{ kind: "withdrawn", id: "reply", text: "I posted it in #eng." }],
+      createdAt: 3000,
+    } as const;
+    const card = {
+      id: "card-w",
+      botId: "iris",
+      conversationId: "iris",
+      kind: "error",
+      status: "pending",
+      version: 1,
+      createdAt: 3000,
+      updatedAt: 3000,
+      payload: {
+        title: "Claude Code stopped before answering",
+        summary: "The agent used a tool outside this turn.",
+        cause: "model",
+        turnId: "t4",
+        retryItemId: "ask",
+      },
+    } as const;
+    const { root } = open({ state: { items: [history, withdrawn], decisionCards: [card] } });
+    const said = textOf(byTestID(root, "bot-reply-withdrawn"));
+    expect(said).toContain("I posted it in #eng.");
+    expect(said).toContain("Withdrawn. Iris used something it is not allowed to use");
+    expect(said).toContain("Try again");
+    act(() => root.unmount());
+  });
+
   it("says an answer that came while it was away once, and that a turn was stopped", () => {
     startLiveTurn();
     const { root } = open({

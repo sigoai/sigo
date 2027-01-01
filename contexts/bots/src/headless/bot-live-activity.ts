@@ -21,7 +21,7 @@ export function useBotLiveActivity(
       if (latest?.kind === "activity_summary" && latest.turnId === turnId) {
         return [];
       }
-      return turn.parts.filter((part) => part.kind !== "text");
+      return turn.parts.filter((part) => part.kind === "status" || part.kind === "activity");
     }),
   );
   const status = parts.find((part) => part.kind === "status");
@@ -31,9 +31,8 @@ export function useBotLiveActivity(
       : status?.status === "writing"
         ? "Writing\u2026"
         : "Thinking\u2026";
-  return {
-    visible: status !== undefined,
-    label,
-    entries: parts.flatMap((part) => (part.kind === "activity" ? part.entries : [])),
-  };
+  const entries = parts.flatMap((part) => (part.kind === "activity" ? part.entries : []));
+  // The text says itself that it is being written (BotReply board, design decision 0272).
+  const isText = status?.status === "writing" && entries.length === 0;
+  return { visible: status !== undefined && !isText, label, entries };
 }

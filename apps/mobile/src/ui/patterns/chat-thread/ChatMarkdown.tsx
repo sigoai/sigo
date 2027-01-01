@@ -8,6 +8,7 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
 import { updateChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
+import { fadeInlines, lastInlines, withStrength } from "./freshInlines.ts";
 import { useChatLook } from "./useChatLook.ts";
 
 const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
@@ -19,9 +20,17 @@ const INLINE_CLASS: Record<Exclude<ChatInline["kind"], "text">, string> = {
 /** Text inside text has no padding: a small space that does not break stands at both ends of code. */
 const CODE_EDGE = <Text className="text-[8px]">{"\u00a0"}</Text>;
 
-function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
-  return inlines.map((inline, index) =>
-    inline.kind === "text" && !inline.struck ? (
+function Inlines({
+  inlines,
+  fresh = 0,
+}: {
+  readonly inlines: readonly ChatInline[];
+  /** How many code units at the end are not in full color yet. */
+  readonly fresh?: number;
+}) {
+  const { fg, accent } = useThemeColors();
+  return fadeInlines(inlines, fresh).map((inline, index) =>
+    inline.kind === "text" && !inline.struck && inline.strength === undefined ? (
       inline.text
     ) : (
       <Text
@@ -35,6 +44,9 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
         ]
           .filter(Boolean)
           .join(" ")}
+        {...(inline.strength !== undefined && {
+          style: { color: withStrength(inline.kind === "link" ? accent : fg, inline.strength) },
+        })}
         {...(inline.href && {
           accessibilityRole: "link",
           onPress: () => void openLink(inline.href ?? ""),
@@ -52,10 +64,12 @@ function Block({
   block,
   bubble,
   onSheet,
+  fresh,
 }: {
   readonly block: ChatBlock;
   readonly bubble: boolean;
   readonly onSheet: boolean;
+  readonly fresh: number;
 }) {
   const look = useChatLook();
   const { reading } = look;
@@ -69,20 +83,20 @@ function Block({
     case "heading":
       return (
         <Text accessibilityRole="header" className={`text-title-lg text-fg ${look.strong}`}>
-          <Inlines inlines={block.inlines} />
+          <Inlines inlines={block.inlines} fresh={fresh} />
         </Text>
       );
     case "paragraph":
       return (
         <Text selectable={!bubble} className={`text-fg ${reading}`}>
-          <Inlines inlines={block.inlines} />
+          <Inlines inlines={block.inlines} fresh={fresh} />
         </Text>
       );
     case "quote":
       return (
         <View className="border-l-[2px] border-line pl-[10px]">
           <Text className={`text-fg-muted ${reading}`}>
-            <Inlines inlines={block.inlines} />
+            <Inlines inlines={block.inlines} fresh={fresh} />
           </Text>
         </View>
       );
@@ -105,7 +119,10 @@ function Block({
                 selectable={!bubble}
                 className={`${bubble ? "shrink" : "flex-1"} text-fg ${reading}`}
               >
-                <Inlines inlines={item.inlines} />
+                <Inlines
+                  inlines={item.inlines}
+                  fresh={index === block.items.length - 1 ? fresh : 0}
+                />
               </Text>
             </View>
           ))}
@@ -172,11 +189,14 @@ export function ChatMarkdown({
   streaming = false,
   bubble = false,
   onSheet = false,
+  fresh = 0,
 }: {
   readonly text: string;
   readonly streaming?: boolean;
   readonly bubble?: boolean;
   readonly onSheet?: boolean;
+  /** How many code units at the end came so lately that they are not in full color yet. */
+  readonly fresh?: number;
 }) {
   const source = text.replace(/\r\n?/g, "\n");
   const [cached, setCached] = useState(() => ({
@@ -193,12 +213,21 @@ export function ChatMarkdown({
     );
     setCached({ source, streaming, pieces });
   }
+  const last = pieces.at(-1)?.blocks.at(-1);
+  const length =
+    (last && lastInlines(last))?.reduce((sum, { text: words }) => sum + words.length, 0) ?? 0;
   return (
     <View className={bubble ? "gap-[12px]" : "gap-[14px]"}>
       {pieces.flatMap(({ start, blocks }) =>
         blocks.map((block, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- blocks of one piece are read in source order
-          <StableBlock key={`${start}.${index}`} block={block} bubble={bubble} onSheet={onSheet} />
+          <StableBlock
+            // oxlint-disable-next-line react/no-array-index-key -- blocks of one piece are read in source order
+            key={`${start}.${index}`}
+            block={block}
+            bubble={bubble}
+            onSheet={onSheet}
+            fresh={block === last ? Math.min(fresh, length) : 0}
+          />
         )),
       )}
     </View>

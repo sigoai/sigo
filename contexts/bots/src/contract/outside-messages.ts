@@ -1,6 +1,7 @@
 import type { BotAttachment, SkippedAttachment } from "./attachments.ts";
 import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
 import type { BotConversationTranscript } from "./bot-wire-schemas.ts";
+import { isLiveReplyKept } from "./reply-view.ts";
 
 export type OutsideMessage =
   | { readonly id: string; readonly kind: "notice"; readonly text: string }
@@ -67,12 +68,7 @@ export function outsideMessages(
     }
   }
   const active = transcript.activeTurn;
-  if (
-    active &&
-    !transcript.items.some(
-      (item) => item.kind === "assistant_message" && item.turnId === active.turnId,
-    )
-  ) {
+  if (active && !isLiveReplyKept(transcript.items, active)) {
     const status = active.parts.find((part) => part.kind === "status");
     const reads = active.parts.flatMap((part) =>
       part.kind === "activity" ? activityLines(part.entries) : [],

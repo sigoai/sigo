@@ -4,12 +4,12 @@ board: BotReply
 
 # BotReply
 
-What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are the lines about its memory: `BotReplyNote` in both libraries of components, and `BotMemoryLines` in the chat of Web and Mobile.
+What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are text that is written, a stopped and a withdrawn answer, and the lines about its memory. Web: `BotLiveReply`, `BotReplyBody` and `BotMemoryLines` over `BotReplyNote`. Mobile: `BotLiveReply`, `BotReplyBubble`, `BotStoppedNote`, `BotWithdrawnReply` and `BotMemoryLines`. Words and states are in `contexts/bots/src/contract/reply-view.ts`.
 
 ## Structure
 
 - What it does now: one `status` line, 14 / 20 (phone 15 / 20), words with the light that goes through them in two seconds, then the time in `fg-muted` from the fifth second. It changes in place.
-- Text that is written: the newest words fade from `fg` to 22% of it, and reach full color within 300ms. With reduced motion there is no fade.
+- Text that is written: the newest words fade from `fg` to 22% of it, and reach full color within 300ms. With reduced motion there is no fade. Web lays the color over the text with the CSS Custom Highlight API, in four steps, and a browser without it shows full color.
 - Withdrawn text: `fg-muted`, struck through; on the phone the bubble has a line in `line-control` and no ground.
 - Under the text, 13 / 20 (phone 15 / 20) in `fg-muted`: what happened, and one button in `fg` at 500 right after the last word, also on the second line.
 
