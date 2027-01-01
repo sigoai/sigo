@@ -99,6 +99,19 @@ function projectRevertPatch(project: WorkspaceProject, patch: ProjectPatch): Upd
   };
 }
 
+export function projectGoalError(summary: string) {
+  if (!summary) return;
+  if (/[\p{Cc}\p{Cf}]/u.test(summary)) {
+    return "Remove control or format characters, including those in joined emoji.";
+  }
+  if (!/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(summary)) {
+    return "Write a goal with visible characters.";
+  }
+  if ([...new Intl.Segmenter("en", { granularity: "sentence" }).segment(summary)].length > 2) {
+    return "Keep the goal to two sentences.";
+  }
+}
+
 export function useUpdateProject() {
   const { canMutate, session, recordWorkspaceUndo, showInfoToast } = useWorkspaceTasksSession();
   return (id: string, patch: ProjectPatch): boolean => {
@@ -108,11 +121,9 @@ export function useUpdateProject() {
       showInfoToast(deletedProjectMessage(current));
       return false;
     }
-    if (
-      patch.summary !== undefined &&
-      [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(patch.summary)].length > 2
-    ) {
-      showInfoToast("Keep the goal to two sentences.");
+    const goalError = patch.summary !== undefined && projectGoalError(patch.summary);
+    if (goalError) {
+      showInfoToast(goalError);
       return false;
     }
     const parsed = updateProjectInputSchema.safeParse({ id, ...patch });
