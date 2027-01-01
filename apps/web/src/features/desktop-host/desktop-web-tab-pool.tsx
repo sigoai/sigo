@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
+import { NewBotContext } from "../bots/new-bot-context.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WaitingReport } from "../workspaces/waiting-report.tsx";
@@ -60,6 +61,7 @@ function DesktopWebTabContent({
   readonly service: URL;
 }) {
   const target = parseDesktopWebRoute(tab.route);
+  const [newBot, setNewBot] = useState(false);
   // One for the life of the tab: a Bot page given another one says goodbye to the first.
   const [panelHost] = useState(() => createDesktopBotPanelHost(desktopHost, tab.tabId));
 
@@ -157,16 +159,29 @@ function DesktopWebTabContent({
         <DesktopAccountPage desktopHost={desktopHost} service={service}>
           {() => (
             <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
-              <WorkspacesView
-                requested={target.requested}
-                settings={target.settings}
-                resource={target.resource}
-                tab={target.tab}
-                sharedExplainer={target.sharedExplainer}
-                taskLabel={target.taskLabel}
-                taskStatus={target.taskStatus}
-                taskView={target.taskView}
-              />
+              <NewBotContext value={() => setNewBot(true)}>
+                <WorkspacesView
+                  requested={target.requested}
+                  settings={target.settings}
+                  resource={target.resource}
+                  tab={target.tab}
+                  sharedExplainer={target.sharedExplainer}
+                  taskLabel={target.taskLabel}
+                  taskStatus={target.taskStatus}
+                  taskView={target.taskView}
+                />
+              </NewBotContext>
+              {newBot && (
+                <DesktopNewBotSurface
+                  service={service}
+                  active={active}
+                  onClose={() => setNewBot(false)}
+                  onCreated={(bot) => {
+                    setNewBot(false);
+                    onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId));
+                  }}
+                />
+              )}
             </main>
           )}
         </DesktopAccountPage>

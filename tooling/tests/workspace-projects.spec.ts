@@ -156,17 +156,8 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await dialog.getByRole("button", { name: "Create Project" }).click();
     await expect(projectName(page, "Payments v2")).toBeVisible();
     await expect(page.getByRole("button", { name: "New Project" })).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    const documentsTab = page
-      .getByRole("tablist", { name: "Project tabs" })
-      .getByRole("tab", { name: /^Documents/ });
-    await documentsTab.click();
-    await expect(documentsTab).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("tab", { name: /^Tasks \d/ }).click();
-    await page.getByRole("tab", { name: "Overview" }).click();
+    await expect(page.getByRole("complementary", { name: "About this Project" })).toBeVisible();
+    await expect(page.getByText("No Documents in this Project yet.")).toBeVisible();
     expect(new URL(page.url()).pathname).toBe(ownerWorkbench.pathname);
     expect(await page.evaluate(() => Reflect.get(window, "projectTestWorkbenchMarker"))).toBe(true);
     const projectUrl = new URL(page.url());
@@ -210,8 +201,9 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), title: name, statusId, projectId },
       });
     }
-    await expect(page.getByRole("group", { name: "Project properties" })).toContainText("0 of 0");
-    await shot(page, "DeskProjectDetail", { state: "overview", width: "wide" });
+    await expect(page.getByRole("group", { name: "Project properties" })).toContainText(
+      "No outcomes yet",
+    );
     const outcome = { projectId, id: crypto.randomUUID() };
     await client.mutate({
       mutationId: crypto.randomUUID(),
@@ -234,7 +226,6 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     });
     await expect(page.getByText("All outcomes are met.", { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1100, height: 900 });
-    await shot(page, "DeskProjectDetail", { state: "overview", width: "narrow" });
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await memberPage.goto(page.url());
@@ -246,11 +237,9 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(projectName(memberPage, "Payments v2")).toBeVisible();
-    await page.getByRole("button", { name: "Edit summary" }).click();
-    await page
-      .getByRole("textbox", { name: "Summary", exact: true })
-      .fill("Shared billing migration");
-    await page.getByRole("textbox", { name: "Summary", exact: true }).press("Enter");
+    await page.getByRole("button", { name: /^Edit Goal/ }).click();
+    await page.getByRole("textbox", { name: "Goal", exact: true }).fill("Shared billing migration");
+    await page.getByRole("textbox", { name: "Goal", exact: true }).press("Enter");
     await expect(memberPage.getByText("Shared billing migration", { exact: true })).toBeVisible();
     await page.keyboard.press(`${MOD}+z`);
     await expect(
@@ -272,6 +261,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await page.getByRole("button", { name: "Target date", exact: true }).click();
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Target date:/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Edit repositories" }).click();
     await page.getByRole("button", { name: "Move github.com/acme/pay up" }).click();
     await page.keyboard.press("Escape");
@@ -293,7 +283,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), name, status, targetDate: date },
       });
     }
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "In progress", exact: true }).getByRole("listitem"),
     ).toHaveCount(3);
@@ -332,7 +322,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await memberPage.getByRole("button", { name: "New Project" }).click();
     const offlineDialog = memberPage.getByRole("dialog", { name: "New Project", exact: true });
     await offlineDialog
@@ -354,7 +344,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(memberPage.getByText("Payments v2", { exact: true })).toBeVisible();
     await memberPage.keyboard.press(OPEN_PALETTE);
     const search = memberPage
@@ -387,14 +377,12 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(
       memberPage.getByRole("group", { name: "Project properties" }).getByRole("button"),
     ).toHaveCount(0);
-    await expect(memberPage.getByRole("button", { name: "Edit summary" })).toHaveCount(0);
+    await expect(memberPage.getByRole("button", { name: /^Edit Goal/ })).toHaveCount(0);
     await expect(memberPage.getByRole("button", { name: "Project icon and color" })).toHaveCount(0);
     await expect(memberPage.getByRole("button", { name: "Undo" })).toHaveCount(0);
-    await shot(memberPage, "DeskProjectDetail", { state: "guest", width: "wide" });
     await memberPage.setViewportSize({ width: 1100, height: 900 });
-    await shot(memberPage, "DeskProjectDetail", { state: "guest", width: "narrow" });
     await memberPage.setViewportSize({ width: 1440, height: 900 });
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(memberPage.getByRole("button", { name: "New Project" })).toHaveCount(0);
     await shot(memberPage, "DeskProjectList", { state: "guest" });
     await projectBarShot(memberPage, true, true);

@@ -85,7 +85,7 @@ export function TaskActivityView({
           <StrandedTaskComments threads={threads} drafts={reader.drafts} taskId={task.id} />
         )}
         <div className="mt-3">
-          {fieldDrawn ? (
+          {reader.canPost && fieldDrawn ? (
             <TaskCommentField
               drafts={reader.drafts}
               target={`task:${task.id}`}

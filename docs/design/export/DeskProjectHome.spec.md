@@ -35,8 +35,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=activity, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
 | state=chinese / chineseWatch, pinned=true, width=wide, text=100 | desktop | not-started | 0 |
 | state=chinese, pinned=true, width=small, text=100 | desktop | not-started | 0 |
-| state=made / byHand / evidence / taskMenu / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
-| state=byHand / unsorted, pinned=false, width=small, text=100 | desktop | not-started | 0 |
+| state=made / byHand / evidence / taskMenu / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | partial | 6 |
+| state=byHand / unsorted, pinned=false, width=small, text=100 | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/export/DeskProjectHome/`, 2×, not committed):
 

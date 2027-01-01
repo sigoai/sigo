@@ -1,0 +1,126 @@
+import { useCallback, useRef, useState } from "react";
+
+import { Button, Textarea, cn } from "../../../ui/index.ts";
+import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
+
+export function ProjectTextField({
+  value,
+  label,
+  onCommit,
+  canMutate,
+}: {
+  value: string;
+  label: "Project name" | "Goal";
+  onCommit: (value: string) => boolean;
+  canMutate: boolean;
+}) {
+  const [draft, setDraft] = useState<{ original: string; value: string } | null>(null);
+  const restoreFocus = useRef(false);
+  const focusField = useCallback((node: HTMLTextAreaElement | null) => node?.focus(), []);
+  const isName = label === "Project name";
+  const placeholder = isName ? "Project name" : "Add a goal";
+  if (!canMutate) return value;
+
+  function commit() {
+    if (!draft) return;
+    const next = draft.value.trim();
+    if (next !== draft.original && next !== value && !onCommit(next)) return;
+    setDraft(null);
+  }
+
+  if (draft) {
+    return (
+      <Textarea
+        aria-label={label}
+        value={draft.value}
+        placeholder={placeholder}
+        rows={1}
+        className="leading-inherit min-h-7 resize-none rounded-inner bg-fill-faint px-1 py-0 text-inherit ring-2 ring-line-focus"
+        ref={focusField}
+        onChange={(event) => setDraft({ ...draft, value: event.target.value })}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (isTaskComposingKey(event)) return;
+          if (event.key === "Enter" || event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            restoreFocus.current = true;
+            if (event.key === "Escape") setDraft(null);
+            else commit();
+          }
+        }}
+      />
+    );
+  }
+  return (
+    <button
+      type="button"
+      ref={(button) => {
+        if (!button || !restoreFocus.current) return;
+        restoreFocus.current = false;
+        button.focus();
+      }}
+      aria-label={`Edit ${label}: ${value || placeholder}`}
+      className={cn(
+        "min-h-7 max-w-full cursor-text rounded-inner text-left wrap-anywhere hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus",
+        !value && "text-fg-muted",
+      )}
+      onClick={() => setDraft({ original: value, value })}
+    >
+      {value || placeholder}
+    </button>
+  );
+}
+
+export function ProjectDraft({
+  label,
+  initial = "",
+  onSave,
+  onCancel,
+}: {
+  label: "Outcome" | "Task title" | "What is missing?";
+  initial?: string;
+  onSave: (value: string) => boolean;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  const focusField = useCallback((node: HTMLTextAreaElement | null) => node?.focus(), []);
+  const note = label === "What is missing?";
+  const submit = () => {
+    if (draft.trim()) onSave(draft.trim());
+  };
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Textarea
+        data-project-draft=""
+        aria-label={label}
+        value={draft}
+        rows={1}
+        ref={focusField}
+        placeholder={note ? undefined : label === "Outcome" ? "What should be true?" : "Task title"}
+        className={cn(
+          "min-h-9 resize-none rounded-inner bg-fill-faint py-1.5 ring-2 ring-line-focus",
+          label === "Outcome" ? "text-title font-semibold" : "text-body-lg",
+        )}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if (isTaskComposingKey(event)) return;
+          if (event.key === "Escape" || event.key === "Enter") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (event.key === "Escape") onCancel();
+            else submit();
+          }
+        }}
+      />
+      <div className="flex justify-end gap-1.5">
+        <Button size="small" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="small" onClick={submit} disabled={!draft.trim()}>
+          {note ? "Add note" : initial ? "Save" : "Add"}
+        </Button>
+      </div>
+    </div>
+  );
+}

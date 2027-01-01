@@ -160,11 +160,7 @@ export function ProjectActivity({
   );
 
   return (
-    <aside
-      aria-label="Activity"
-      className="flex min-w-0 flex-col gap-3.5 @min-[68rem]:ml-auto @min-[68rem]:w-70 @min-[68rem]:shrink-0 @min-[68rem]:border-l @min-[68rem]:border-line-hair @min-[68rem]:pl-6"
-    >
-      <h2 className="m-0 text-label font-semibold text-fg-subtle">Activity</h2>
+    <div className="flex min-w-0 flex-col gap-3.5">
       {lines.length > 0 && (
         <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
           {lines.map((line) => (
@@ -186,6 +182,6 @@ export function ProjectActivity({
           ))}
         </ol>
       )}
-    </aside>
+    </div>
   );
 }

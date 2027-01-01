@@ -78,7 +78,7 @@ export function ProjectAppearancePicker({
           aria-label="Project icon and color"
           className="shrink-0 cursor-pointer rounded-tile focus-visible:ring-2 focus-visible:ring-line-focus"
         >
-          <ProjectIcon icon={icon} color={color} className="size-8" />
+          <ProjectIcon icon={icon} color={color} className="size-7" />
         </button>
       </PopoverTrigger>
       <PopoverContent

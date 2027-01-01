@@ -185,6 +185,7 @@ export function projectRow(page: Page, name: string) {
     .filter({ has: page.getByText(name, { exact: true }) });
 }
 
-export function projectTab(page: Page, name: string | RegExp) {
-  return page.getByRole("tablist", { name: "Project tabs" }).getByRole("tab", { name });
+export async function openProjectActivity(page: Page) {
+  await page.getByRole("button", { name: "Project actions" }).click();
+  await page.getByRole("menuitem", { name: "Activity" }).click();
 }

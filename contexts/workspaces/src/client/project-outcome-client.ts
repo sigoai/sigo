@@ -102,7 +102,14 @@ export function mutateOutcomeOptimistically(
     }
     case UPDATE_OUTCOME_MUTATION: {
       const payload = updateOutcomeInputSchema.parse(input);
-      return send(payload, patch(id, payload));
+      const { sentence, note } = payload;
+      return send(
+        payload,
+        patch(id, {
+          ...(sentence !== undefined && { sentence }),
+          ...(note !== undefined && { note }),
+        }),
+      );
     }
     case DELETE_OUTCOME_MUTATION:
       return send(outcomeIdentitySchema.parse(input), patch(id, { deletedAt: Date.now() }));

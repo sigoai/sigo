@@ -1,3 +1,4 @@
+import type { TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTasks } from "@sigo/tasks/headless";
 import {
   deleteProjectOptimistically,
@@ -47,27 +48,40 @@ export function useProjectTaskMetrics(session: WorkspaceSyncSession) {
     session,
     projectOutcomesCollectionDescriptor,
   );
-  const metrics = new Map<string, { taskCount: number; outcomes: ProjectOutcome[] }>();
+  const metrics = new Map<string, { tasks: TaskRow[]; outcomes: ProjectOutcome[] }>();
   for (const outcome of outcomes) {
+    if (outcome.deletedAt !== null) continue;
     const current = metrics.get(outcome.projectId);
     if (current) current.outcomes.push(outcome);
-    else metrics.set(outcome.projectId, { taskCount: 0, outcomes: [outcome] });
+    else metrics.set(outcome.projectId, { tasks: [], outcomes: [outcome] });
   }
   for (const task of tasks) {
     if (!task.projectId || task.deletedAt !== null) continue;
     const current = metrics.get(task.projectId);
-    if (current) current.taskCount += 1;
-    else metrics.set(task.projectId, { taskCount: 1, outcomes: [] });
+    if (current) current.tasks.push(task);
+    else metrics.set(task.projectId, { tasks: [task], outcomes: [] });
   }
   return new Map(
-    Array.from(metrics, ([id, { taskCount, outcomes }]) => [
+    Array.from(metrics, ([id, { tasks, outcomes }]) => [
       id,
-      { taskCount, progress: calculateProjectProgress(outcomes) },
+      {
+        taskCount: tasks.length,
+        tasks,
+        outcomes: outcomes.sort((a, b) =>
+          a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0,
+        ),
+        progress: calculateProjectProgress(outcomes),
+      },
     ]),
   );
 }
 
-export const emptyProjectMetrics = { taskCount: 0, progress: calculateProjectProgress([]) };
+export const emptyProjectMetrics = {
+  taskCount: 0,
+  tasks: [] as TaskRow[],
+  outcomes: [] as ProjectOutcome[],
+  progress: calculateProjectProgress([]),
+};
 
 export type ProjectPatch = Omit<UpdateProjectInput, "id">;
 
@@ -92,6 +106,13 @@ export function useUpdateProject() {
     if (!canMutate || !current) return false;
     if (!isActiveProject(current)) {
       showInfoToast(deletedProjectMessage(current));
+      return false;
+    }
+    if (
+      patch.summary !== undefined &&
+      [...new Intl.Segmenter("en", { granularity: "sentence" }).segment(patch.summary)].length > 2
+    ) {
+      showInfoToast("Keep the goal to two sentences.");
       return false;
     }
     const parsed = updateProjectInputSchema.safeParse({ id, ...patch });

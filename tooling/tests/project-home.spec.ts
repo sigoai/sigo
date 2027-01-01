@@ -1,0 +1,194 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import {
+  projectLinkReference,
+  projectMutationResultSchema,
+} from "../../contexts/workspaces/src/contract.ts";
+import { recordDesignShot } from "./design-shot.ts";
+import { startProjectAcceptance, openProjectActivity } from "./project-acceptance-fixture.ts";
+
+async function homeShot(page: Page, state: string, width = "wide") {
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme });
+    await expect(page.locator("html")).toHaveClass(
+      theme === "dark" ? /\bdark\b/ : /^(?!.*\bdark\b)/,
+    );
+    await recordDesignShot(page, {
+      board: "DeskProjectHome",
+      state: { state, width, pinned: "false", text: "100" },
+      theme,
+    });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+function button(page: Page, name: string) {
+  return page.getByRole("button", { name, exact: true });
+}
+
+async function enter(page: Page, label: string, value: string) {
+  const field = page.getByRole("textbox", { name: label, exact: true });
+  await field.fill(value);
+  await field.press("Enter");
+}
+
+async function outcomeAction(page: Page, sentence: string, action: string) {
+  await button(page, `Outcome actions: ${sentence}`).click();
+  await page.getByRole("menuitem", { name: action, exact: true }).click();
+}
+
+async function moveTask(page: Page, title: string, outcome: string) {
+  await button(page, `Task actions: ${title}`).click();
+  await page.getByRole("menuitem", { name: "Move to..." }).hover();
+  await page.getByRole("menuitem", { name: outcome, exact: true }).click();
+}
+
+test("Members write outcomes and Tasks where they stand and Guests see the same record", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const sentence = "A shop takes a card payment by holding the card to the iPhone";
+    const goal = "Shops can take card payments on an iPhone, without a reader.";
+    const result = await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.create",
+      payload: {
+        id: crypto.randomUUID(),
+        name: "Tap to Pay",
+        icon: "flag",
+        color: "tile-3",
+        summary: goal,
+        repositories: ["github.com/acme/pay"],
+        leadAccountId: fixture.member.accountId,
+      },
+    });
+    const project = projectMutationResultSchema.parse(result.result).project;
+    const page = await fixture.openMember();
+    await page.goto(fixture.workspaceUrl(page.url(), projectLinkReference(project)));
+    await expect(page.getByRole("heading", { name: project.name })).toBeVisible();
+    await expect(page.getByText("No outcomes yet", { exact: true })).toBeVisible();
+    await button(page, "Add outcome").click();
+    await enter(page, "Outcome", sentence);
+    await expect(page.getByText("0 of 1 outcomes met")).toBeVisible();
+    await expect(page.getByText("Not sorted yet")).toHaveCount(0);
+    await button(page, "Add Task").click();
+    await enter(page, "Task title", "Read a card on the iPhone");
+    await expect(button(page, "Read a card on the iPhone")).toBeVisible();
+    await expect(page.getByText("Not sorted yet")).toHaveCount(0);
+    await button(page, "Add Task").click();
+    await enter(page, "Task title", "Send the payment to the new ledger");
+    await button(page, "Add outcome").click();
+    await page
+      .getByRole("textbox", { name: "Outcome", exact: true })
+      .fill("A declined card says why, and can be tried again");
+    await homeShot(page, "byHand");
+    await page.keyboard.press("Escape");
+    const first = button(page, sentence);
+    await expect(button(page, "Add outcome")).toBeFocused();
+    await first.focus();
+    await page.keyboard.press("ArrowLeft");
+    await expect(button(page, "Read a card on the iPhone")).toHaveCount(0);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowDown");
+    const read = button(page, "Read a card on the iPhone");
+    await expect(read).toBeFocused();
+    const url = page.url();
+    await page.keyboard.press("Enter");
+    const card = page.getByRole("complementary", { name: "Task", exact: true });
+    await expect(card).toBeFocused();
+    await expect(card).toContainText("Read a card on the iPhone");
+    await expect(first).toBeVisible();
+    expect(page.url()).toBe(url);
+    await page.keyboard.press("Escape");
+    await expect(read).toBeFocused();
+    await expect(card).toHaveCount(0);
+
+    const second = "A declined card says why, and can be tried again";
+    await button(page, "Add outcome").click();
+    await enter(page, "Outcome", second);
+    await outcomeAction(page, second, "Move up");
+    await expect(
+      page.getByRole("group", { name: "Outcomes and Tasks" }).getByRole("heading").first(),
+    ).toHaveText(second);
+    await outcomeAction(page, second, "Edit");
+    const renamed = "A declined card can be tried again";
+    await enter(page, "Outcome", renamed);
+    await moveTask(page, "Read a card on the iPhone", renamed);
+    await expect(page.getByRole("region", { name: renamed })).toContainText(
+      "Read a card on the iPhone",
+    );
+    await moveTask(page, "Read a card on the iPhone", "Not sorted yet");
+    await expect(page.getByRole("region", { name: "Not sorted yet" })).toContainText(
+      "Read a card on the iPhone",
+    );
+    await homeShot(page, "unsorted");
+    await button(page, "Task actions: Read a card on the iPhone").click();
+    await homeShot(page, "taskMenu");
+    await page.keyboard.press("Escape");
+
+    await outcomeAction(page, renamed, "Mark as met");
+    await expect(page.getByText("1 of 2 outcomes met")).toBeVisible();
+    await expect(page.getByRole("region", { name: renamed })).toContainText("Met");
+    await button(page, `Outcome actions: ${renamed}`).click();
+    await homeShot(page, "outcomeMenu");
+    await page.getByRole("menuitem", { name: "Not met yet" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByText("0 of 2 outcomes met")).toBeVisible();
+    await expect(button(page, "Undo")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "What is missing?" })).toBeFocused();
+    await homeShot(page, "reopened");
+    await button(page, "Undo").click();
+    await expect(page.getByText("1 of 2 outcomes met")).toBeVisible();
+    await expect(button(page, `${renamed} Met`)).toBeFocused();
+    await outcomeAction(page, renamed, "Not met yet");
+    await expect(page.getByRole("textbox", { name: "What is missing?" })).toBeFocused();
+    await enter(page, "What is missing?", "The failure message still needs a reason.");
+    const guest = await fixture.openGuest();
+    await guest.goto(url);
+    await expect(guest.getByText("The failure message still needs a reason.")).toBeVisible();
+    await expect(guest.getByText("0 of 2 outcomes met")).toBeVisible();
+    await expect(
+      guest
+        .locator('[data-slot="project-detail"]')
+        .getByRole("button", { name: /Add|Edit|New Bot|Task actions|Outcome actions/ }),
+    ).toHaveCount(0);
+    await openProjectActivity(guest);
+    await expect(guest.getByRole("complementary", { name: "Activity" })).toContainText(
+      "Mei reopened",
+    );
+    await guest.keyboard.press("Escape");
+    await expect(guest.getByRole("complementary", { name: "About this Project" })).toBeVisible();
+    await outcomeAction(page, renamed, "Remove");
+    await expect(page.getByText("0 of 1 outcomes met")).toBeVisible();
+    await expect(page.getByRole("region", { name: renamed })).toHaveCount(0);
+
+    const longName = "商户当天收到货款，旧的结算页面在一月十六日关闭".repeat(4);
+    const longOutcome = "每笔支付只入账一次，退款时也能查到原始交易记录".repeat(5);
+    await button(page, `Edit Project name: ${project.name}`).click();
+    await enter(page, "Project name", longName);
+    await outcomeAction(page, sentence, "Edit");
+    await enter(page, "Outcome", longOutcome);
+    await page.setViewportSize({ width: 720, height: 900 });
+    for (const text of [longName, longOutcome]) {
+      const row = page.getByRole("heading", { name: text });
+      await expect(row).toBeVisible();
+      expect(
+        await row.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth && node.clientHeight > 40,
+        ),
+      ).toBe(true);
+    }
+    if ((await button(page, "About").getAttribute("aria-expanded")) === "true")
+      await button(page, "Close About").click();
+    await button(page, "About").click();
+    await expect(page.getByRole("complementary", { name: "About this Project" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(button(page, "About")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  } finally {
+    await fixture.dispose();
+  }
+});

@@ -128,7 +128,7 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
           }}
         />
       )}
-      {toastNotice && (
+      {toastNotice && (!project || project.deletedAt !== null) && (
         <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
       )}
     </>

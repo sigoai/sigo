@@ -15,6 +15,7 @@ import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
+import { NewBotContext } from "../bots/new-bot-context.ts";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { shownComputers } from "../computers/workbench-computers.ts";
 import {
@@ -280,7 +281,7 @@ function ShellFrame({
                 className="window-scene-slot outline-none"
                 inert={sidebar === "over"}
               >
-                {children}
+                <NewBotContext value={bots.onNewBot}>{children}</NewBotContext>
               </div>
               {rail.available && (
                 <BrowserRightRailChrome
