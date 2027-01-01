@@ -166,6 +166,7 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             "descriptionMarkdown": "",
             "descriptionSource": "client",
             "projectId": null,
+            "outcomeId": null,
             "parentTaskId": null,
             "subTaskOrderKey": null,
             "manualOrderKey": "aV",

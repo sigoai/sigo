@@ -293,6 +293,20 @@ test("compiled CLI projects Task outcome edits and deletion offline", async () =
         expect(task("view", child.id).task).toMatchObject({ outcomeId: next });
         task("edit", rootTask.id, "--outcome", first, "--no-wait");
         expect(task("view", child.id).task).toMatchObject({ outcomeId: first });
+        const leaf = queuedWrite.parse(
+          task("create", "Check line items", "--parent", child.id, "--no-wait"),
+        );
+        task("edit", child.id, "--parent", "none", "--no-wait");
+        expect(task("view", child.id).task).toMatchObject({
+          parentTaskId: null,
+          projectId: projectIdForOutcomes,
+          outcomeId: first,
+        });
+        expect(task("view", leaf.id).task).toMatchObject({
+          parentTaskId: child.id,
+          projectId: projectIdForOutcomes,
+          outcomeId: first,
+        });
         outcome("delete", first, "--no-wait");
         expect(task("view", child.id).task).toMatchObject({
           projectId: projectIdForOutcomes,

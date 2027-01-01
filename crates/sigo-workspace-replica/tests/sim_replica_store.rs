@@ -71,6 +71,7 @@ fn task_value(
         "descriptionMarkdown": format!("Details for {title}"),
         "descriptionSource": "client",
         "projectId": project,
+        "outcomeId": null,
         "parentTaskId": null,
         "subTaskOrderKey": format!("a{number:020}"),
         "manualOrderKey": "aV",

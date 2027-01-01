@@ -371,7 +371,19 @@ fn create_task(
 }
 
 fn apply_move(rows: &mut HashMap<TaskId, TaskRow>, mv: &MoveTaskPositionInput, queued_at: i64) {
-    let snapshot: Vec<TaskRow> = rows.values().cloned().collect();
+    // A queued root edit can leave a descendant's stored placement stale. Resolve the
+    // new parent's placement, or each detached Task's placement, before changing the tree.
+    let sources: HashSet<_> = match &mv.parent_task_id {
+        Some(parent) => HashSet::from([parent]),
+        None => mv.ids.iter().collect(),
+    };
+    let mut snapshot: Vec<TaskRow> = rows.values().cloned().collect();
+    for task in &mut snapshot {
+        if task.parent_task_id.is_some() && sources.contains(&task.id) {
+            (task.project_id, task.outcome_id) =
+                effective_task_placement(task, |id| rows.get(id).cloned());
+        }
+    }
     let patches = preview_task_move(&snapshot, mv, queued_at);
     for (id, patch) in patches {
         if let Some(task) = rows.get_mut(&id) {
