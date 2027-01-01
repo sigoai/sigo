@@ -292,3 +292,72 @@ it("tries again with more time when a Workspace does not fit in the short pause"
   expect(limits).toEqual([1_000, 10_000]);
   expect(result).toMatchObject({ state: "protected", ready: true });
 });
+
+it("publishes and checks several rooms at once and keeps the pages in order", async () => {
+  const env = await fixture();
+  const [room] = capture().rooms;
+  if (!room) throw new Error("Missing room");
+  const rooms = Array.from({ length: 30 }, (_, i) => ({ ...room, roomId: `document-body:d${i}` }));
+  let running = 0;
+  let most = 0;
+  const point = await publishWorkspacePoint(
+    env,
+    { ...capture(), rooms },
+    async (_name, _at, from) => {
+      most = Math.max(most, ++running);
+      // Later rooms answer first.
+      await new Promise((resolve) => setTimeout(resolve, 40 - Number(from?.split(":d")[1])));
+      running--;
+      return [{ seq: 1, from: from ?? "" }];
+    },
+  );
+  expect(most).toBe(6);
+  for (const { roomId } of rooms)
+    expect(await point.read("collab_update_log", 0, roomId)).toEqual([{ seq: 1, from: roomId }]);
+});
+
+it("finishes the reads of a failed attempt before it reports the failure", async () => {
+  const env = await fixture();
+  const [room] = capture().rooms;
+  if (!room) throw new Error("Missing room");
+  const rooms = Array.from({ length: 30 }, (_, i) => ({ ...room, roomId: `document-body:d${i}` }));
+  let started = 0;
+  let running = 0;
+  await expect(
+    publishWorkspacePoint(env, { ...capture(), rooms }, async (_name, _at, from) => {
+      started++;
+      if (from === "document-body:d0") throw new Error("Recovery slice unavailable");
+      running++;
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      running--;
+      return [{ seq: 1 }];
+    }),
+  ).rejects.toThrow("Recovery slice unavailable");
+  expect(running).toBe(0);
+  expect(started).toBe(6);
+});
+
+it("runs one sweep at a time and continues after one that died", async () => {
+  const { withSweepLease } = await import("../src/workspace-backup-lease.ts");
+  const { POINTS: bucket } = await fixture();
+  let finish = () => {};
+  const slow = withSweepLease(bucket, () => new Promise((resolve) => (finish = resolve)));
+  await expect.poll(async () => Boolean(await bucket.head("sweep.json"))).toBe(true);
+  let ran = 0;
+  const count = async () => void ran++;
+  expect(await withSweepLease(bucket, count)).toBe(false);
+  finish();
+  expect(await slow).toBe(true);
+  expect(await withSweepLease(bucket, count)).toBe(true);
+  await expect(
+    withSweepLease(bucket, async () => {
+      throw new Error("Sweep failed");
+    }),
+  ).rejects.toThrow("Sweep failed");
+  expect(await withSweepLease(bucket, count)).toBe(true);
+  await bucket.put("sweep.json", JSON.stringify({ holder: "dead", until: Date.now() + 60_000 }));
+  expect(await withSweepLease(bucket, count)).toBe(false);
+  await bucket.put("sweep.json", JSON.stringify({ holder: "dead", until: Date.now() - 1 }));
+  expect(await withSweepLease(bucket, count)).toBe(true);
+  expect(ran).toBe(3);
+});
