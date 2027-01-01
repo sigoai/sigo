@@ -370,7 +370,7 @@ async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) ->
 
 async fn read_request(stream: &mut TcpStream) -> Value {
     let mut received = Vec::new();
-    let mut chunk = [0u8; 8192];
+    let mut chunk = vec![0u8; 8192];
     loop {
         let read = stream.read(&mut chunk).await.unwrap();
         assert_ne!(read, 0, "the request ended early");

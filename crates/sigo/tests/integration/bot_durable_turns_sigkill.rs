@@ -1205,7 +1205,8 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1100,"output_tokens":1}}'
         assert_eq!(checkpoints_and_failures(&state_dir), (0, 0), "{stage}");
         let count = |kind: &str| after.items.iter().filter(|item| item.kind == kind).count();
         assert_eq!(count("user_message"), told.len(), "{stage}");
-        assert_eq!(count("assistant_message"), told.len(), "{stage}");
+        // And the words that a new Bot begins with.
+        assert_eq!(count("assistant_message"), told.len() + 1, "{stage}");
         assert_eq!(after.active_turn_json, "", "{stage}");
     }
 
