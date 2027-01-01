@@ -61,7 +61,7 @@ fn a_cursor_covers_the_attachments_that_the_session_has_seen() {
             ..test_msg("user", "Look")
         };
         let model = "claude-sonnet-4-5".parse().unwrap();
-        compute_cli_cursor_prefix_hash("claude-agent-sdk", &model, "", &[message])
+        compute_cli_cursor_prefix_hash(basis("claude-agent-sdk", &model, ""), &[message])
     };
     let sees = |id: &str| Sight::Sees(vec![id.parse().unwrap()]);
     let removed = AttachmentBytes::Removed {
@@ -78,6 +78,44 @@ fn a_cursor_covers_the_attachments_that_the_session_has_seen() {
     ] {
         assert_ne!(seen, other);
     }
+}
+
+fn basis<'a>(
+    adapter: &'a str,
+    model_id: &'a ModelId,
+    system_prompt: &'a str,
+) -> CliSessionBasis<'a> {
+    CliSessionBasis {
+        adapter,
+        model_id,
+        system_prompt,
+        tools: &[],
+    }
+}
+
+/// A session has the calls of its tools in it, and a CLI reads the tools once.
+#[test]
+fn a_session_does_not_go_on_with_other_tools() {
+    let tool = |name: &str, description: &str| BrainToolSpec {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        parameters: serde_json::json!({"type": "object"}),
+    };
+    let model = "default".parse().unwrap();
+    let hash = |tools: &[_]| {
+        let basis = CliSessionBasis {
+            tools,
+            ..basis("claude-agent-sdk", &model, "")
+        };
+        compute_cli_cursor_prefix_hash(basis, &[])
+    };
+    let both = [tool("read", "Reads"), tool("write", "Writes")];
+    assert_eq!(hash(&both), hash(&both.clone()));
+    assert_ne!(hash(&both), hash(&both[..1]));
+    assert_ne!(
+        hash(&both[..1]),
+        hash(&[tool("read", "Reads what you name")])
+    );
 }
 
 #[tokio::test]
@@ -98,9 +136,11 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
         let prefix_hash = compute_cli_cursor_prefix_hash(
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn1,
         );
         turn_store
@@ -133,10 +173,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let res = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
             0,
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn2,
         )
         .await
@@ -153,10 +195,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let model_changed = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-opus-4-5".parse().unwrap(),
             0,
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-opus-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn2,
         )
         .await
@@ -172,9 +216,11 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
     // Re-save cursor to test prompt-change invalidation.
     let prefix_hash = compute_cli_cursor_prefix_hash(
-        "claude-agent-sdk",
-        &"claude-sonnet-4-5".parse().unwrap(),
-        sys_v1,
+        basis(
+            "claude-agent-sdk",
+            &"claude-sonnet-4-5".parse().unwrap(),
+            sys_v1,
+        ),
         &messages_turn1,
     );
     turn_store
@@ -198,10 +244,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let prompt_changed = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
             0,
-            "<soul>\nUpdated soul.\n</soul>",
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                "<soul>\nUpdated soul.\n</soul>",
+            ),
             &messages_turn2,
         )
         .await
@@ -210,9 +258,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
     // 4. Compaction epoch bump deletes prior epoch cursors atomically.
     let prefix_hash = compute_cli_cursor_prefix_hash(
-        "codex-app-server",
-        &"gpt-5-codex".parse().unwrap(),
-        sys_v1,
+        basis("codex-app-server", &"gpt-5-codex".parse().unwrap(), sys_v1),
         &messages_turn1,
     );
     turn_store

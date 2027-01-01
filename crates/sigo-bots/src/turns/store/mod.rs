@@ -41,7 +41,7 @@ use sigo_types::id::ModelId;
 use crate::presets::truncate_preview;
 use crate::store::{map_item_row, query_bot_by_id};
 use crate::turns::compaction::CompactionMirrorRecord;
-use crate::turns::provider::BrainMessage;
+use crate::turns::provider::{BrainMessage, BrainToolSpec};
 use crate::turns::taint::{ToolEffect, compute_intent_hash, sha256_hex};
 
 /// Thread-safe durable turn state-machine store sharing `BotStore`'s `SqliteStore`.
@@ -60,25 +60,43 @@ impl TurnStore {
     }
 }
 
+/// What a session of a CLI was begun with. With any other value the next turn needs a new session.
+#[derive(Clone, Copy)]
+pub(crate) struct CliSessionBasis<'a> {
+    pub adapter: &'a str,
+    pub model_id: &'a ModelId,
+    pub system_prompt: &'a str,
+    pub tools: &'a [BrainToolSpec],
+}
+
 pub(crate) fn compute_cli_cursor_prefix_hash(
-    adapter: &str,
-    model_id: &ModelId,
-    system_prompt: &str,
+    basis: CliSessionBasis<'_>,
     messages: &[BrainMessage],
 ) -> String {
     use sha2::{Digest, Sha256};
+    let CliSessionBasis {
+        adapter,
+        model_id,
+        system_prompt,
+        tools,
+    } = basis;
     let mut hasher = Sha256::new();
     // Sessions started with the owner's configuration may already contain private
     // instructions and tool results, and those of Claude Code before SIGO-1513 files that a
     // message named. Those of Codex before SIGO-1496 may hold the text of a skill. Re-seed them
-    // under the restricted launch policy.
-    hasher.update(b"sigo-cli-cursor-v4\0");
+    // under the restricted launch policy. Before SIGO-1576 the tools were not part of it.
+    hasher.update(b"sigo-cli-cursor-v5\0");
     hasher.update(adapter.as_bytes());
     hasher.update(b"\0");
     hasher.update(model_id.as_str().trim().as_bytes());
     hasher.update(b"\0");
     hasher.update(sha256_hex(system_prompt.as_bytes()).as_bytes());
     hasher.update(b"\0");
+    for tool in tools {
+        let spec = serde_json::json!([tool.name, tool.description, tool.parameters]).to_string();
+        hasher.update(spec.as_bytes());
+        hasher.update(b"\0");
+    }
     for msg in messages {
         hasher.update(msg.role.as_bytes());
         hasher.update(b"|");

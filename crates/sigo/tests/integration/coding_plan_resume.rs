@@ -290,11 +290,12 @@ async fn poll_bot(state_dir: &Path, bot_id: &str, predicate: impl Fn(&BotRead) -
     }
 }
 
-/// Shell for a fake `claude`: prints the text of the one user message on stdin, and fails on any
-/// other input. Without the switch, Claude Code would send each file that the prompt names with `@path`.
+/// Shell for a fake `claude`: prints the text of the next user message on stdin, and fails on any
+/// other input. The input stays open for the turns after it. Without the switch, Claude Code would
+/// send each file that the prompt names with `@path`.
 const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, os, sys
 assert os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
-[block] = json.load(sys.stdin)["message"]["content"]
+[block] = json.loads(sys.stdin.readline())["message"]["content"]
 sys.stdout.write(block["text"])'"#;
 
 fn assistant_texts(resp: &BotRead) -> Vec<String> {
@@ -355,7 +356,9 @@ n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
 printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
-input=$(tee "$trace_dir/claude_$n.stdin" | {read_prompt})
+IFS= read -r line
+printf '%s\n' "$line" > "$trace_dir/claude_$n.stdin"
+input=$({read_prompt} < "$trace_dir/claude_$n.stdin")
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
 echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Claude reply '"$n"'"}}}}}}'
@@ -1671,6 +1674,123 @@ exit 1
     assert_eq!(overview.readiness.unwrap().state, "limit_reached");
 
     client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A process that waits for the next turn, and one that works, both end with a Runtime that gets no
+/// chance to end them (SIGO-1576). These do not end by themselves when their input does.
+#[tokio::test]
+async fn no_kept_process_outlives_a_killed_runtime() {
+    let root = temp_dir("sigo-kept-sigkill");
+    let state_dir = root.join("state");
+    let trace_dir = root.join("trace");
+    ensure_private_dir(&state_dir).unwrap();
+    ensure_private_dir(&trace_dir).unwrap();
+    let claude_script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "claude 2.1.358"; exit 0; fi
+if [ "$1" = "auth" ]; then exit 0; fi
+while IFS= read -r line; do
+  case "$line" in *Hang*) echo $$ > "{trace}/busy"; sleep 600 ;; esac
+  echo $$ > "{trace}/idle"
+  echo '{{"type":"system","subtype":"init","session_id":"sess_'$$'"}}'
+  echo '{{"type":"result","session_id":"sess_'$$'","result":"Done."}}'
+done
+sleep 600
+"#,
+        trace = trace_dir.display()
+    );
+    install_fake_cli(&root, "claude", &claude_script);
+    let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SHELL", "/bin/bash")]);
+    let client = connect_client(&state_dir).await;
+    let options = RpcCallOptions::default;
+    let _: DetectCliAgentsResponse = client
+        .rpc()
+        .unary(
+            model_access_service::methods::DETECT_CLI_AGENTS,
+            &DetectCliAgentsRequest {},
+            options(),
+        )
+        .await
+        .unwrap();
+    for (name, text) in [("Idle", "Hello"), ("Busy", "Hang")] {
+        let request = CreateBotRequest {
+            name: name.to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 3, tone: 3 }),
+            responsibility: "Process test".to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            imports: None,
+        };
+        let created: CreateBotResponse = client
+            .rpc()
+            .unary(bots_service::methods::CREATE_BOT, &request, options())
+            .await
+            .unwrap();
+        let bot_id = created.bot.unwrap().id;
+        let request = UpdateSlotsRequest {
+            bot_id: bot_id.clone(),
+            brain: Some(ModelSlotTarget {
+                mode: "subscription_cli".to_owned(),
+                provider: "claude-agent-sdk".to_owned(),
+                model_id: "claude-sonnet-4-5".to_owned(),
+                credential_id: String::new(),
+                cli_kind: "claude-code".to_owned(),
+                effort: String::new(),
+            }),
+        };
+        let _: UpdateSlotsResponse = client
+            .rpc()
+            .unary(
+                model_access_service::methods::UPDATE_SLOTS,
+                &request,
+                options(),
+            )
+            .await
+            .unwrap();
+        let request = SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
+            bot_id: bot_id.clone(),
+            operation_id: name.to_owned(),
+            text: text.to_owned(),
+            ..Default::default()
+        };
+        let _: SendBotMessageResponse = client
+            .rpc()
+            .unary(bots_service::methods::SEND_BOT_MESSAGE, &request, options())
+            .await
+            .unwrap();
+        if name == "Idle" {
+            poll_bot(&state_dir, &bot_id, |read| {
+                assistant_texts(read).iter().any(|text| text == "Done.")
+            })
+            .await;
+        }
+    }
+    let pid_of = async |name: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let written = fs::read_to_string(trace_dir.join(name)).unwrap_or_default();
+            if let Ok(pid) = written.trim().parse::<u32>() {
+                return pid;
+            }
+            assert!(Instant::now() < deadline, "no {name} process");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let pids = [pid_of("idle").await, pid_of("busy").await];
+    client.close();
+    for pid in pids {
+        assert!(sigo_platform::process::is_process_alive(pid));
+    }
+
+    let runtime = runtime_child_pids(daemon.pid)[0];
+    sigkill_pid(runtime);
+    for pid in pids {
+        wait_for_runtime_exit(pid).await;
+    }
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
 }

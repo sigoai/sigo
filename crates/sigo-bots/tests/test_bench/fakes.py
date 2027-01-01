@@ -2,22 +2,26 @@
 """Every agent program on the PATH of the test bench (`mod.rs` beside this file).
 
 As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex exec` and `claude --print`
-it is the fake Bot brain: one call that answers with a script. Like the real ones, a brain knows only the tools of the
+it is the fake Bot brain: each turn answers with a script. `codex exec` takes one turn, and `claude --print` one for each
+line of its input until that ends. Like the real ones, a brain knows only the tools of the
 MCP server that its command line names, and is refused every tool that was not allowed there. Under any other name, and without a script, it refuses.
 """
 
 import base64
 import codecs
 import datetime
+import glob
 import http.client
 import json
 import os
+import queue
 import re
 import select
 import signal
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 import urllib.parse
@@ -55,8 +59,10 @@ def claim(folder, fits):
     return None
 
 
-def wait_for(path):
+def wait_for(path, stopped=lambda: False):
     while not os.path.exists(path):
+        if stopped():
+            return
         time.sleep(0.02)
     os.remove(path)
 
@@ -395,13 +401,19 @@ def brain(client):
     log("prompted", prompt=prompt, **client.given)
     client.starts()
     for step in script["steps"]:
+        if client.stopped():
+            break
         if step["do"] == "call":
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
             log("called", tool=step["tool"], arguments=arguments, reply=client.call(step["tool"], arguments))
         elif step["do"] == "fail":
             sys.exit("the model is overloaded")
+        elif step["do"] == "die":
+            os._exit(1)
         elif step["do"] == "hang":
-            wait_for(base + ".wake")
+            wait_for(base + ".wake", client.stopped)
+        elif step["do"] == "write":
+            client.writes(step["text"])
         else:
             client.says(step["text"])
     client.ends()
@@ -409,7 +421,8 @@ def brain(client):
 
 
 def emit(**event):
-    print(json.dumps(event), flush=True)
+    sys.stdout.write(json.dumps(event) + "\n")  # One write, because two threads use it.
+    sys.stdout.flush()
 
 
 def keep_session(path, given):
@@ -462,6 +475,9 @@ class CodexBrain:
             return {"error": "user cancelled MCP tool call"}
         return call_tool(self.server["url"], os.environ[self.server["bearer_token_env_var"]], name, arguments)
 
+    def stopped(self):
+        return False
+
     def says(self, text):
         emit(type="item.completed", item={"type": "agent_message", "text": text})
 
@@ -483,7 +499,12 @@ class ClaudeBrain:
         self.allowed = flags.get("--allowedTools", "").split(",")
         self.resumes = flags.get("--resume")
         self.session = self.resumes or str(uuid.uuid4())
-        self.server, self.tools, self.denials, self.said = None, [], [], []
+        folders = os.path.expanduser("~/.claude/projects/*/")
+        if self.resumes and not glob.glob(folders + self.session + ".jsonl"):
+            sys.exit("No conversation found with session ID: " + self.session)
+        self.turns, self.lines, self.stop = 0, queue.Queue(), None
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.server, self.tools = None, []
         if "--mcp-config" in flags:
             with open(flags["--mcp-config"]) as file:
                 server = json.load(file)["mcpServers"]["sigo"]
@@ -499,14 +520,32 @@ class ClaudeBrain:
                 pass
         self.tools = [tool for tool in self.tools if not self.named(tool, denied)]
 
+    def listen(self):
+        """An interrupt is confirmed at any time. Like the real one, it ends only a turn that was taken up."""
+        for line in sys.stdin:
+            if '"control_request"' in line:
+                request = json.loads(line)
+                assert request["request"] == {"subtype": "interrupt"}
+                emit(type="control_response", response={"subtype": "success", "request_id": request["request_id"]})
+                if self.stop:
+                    self.stop.set()
+            else:
+                self.lines.put(line)
+        self.lines.put(None)
+
+    def stopped(self):
+        return self.stop.is_set()
+
     @staticmethod
     def named(tool, rules):
         return tool in rules or "mcp__sigo" in rules
 
     def prompt(self):
-        """The texts of the one user message on stdin, joined. The log gets its blocks with the pictures. Anything
+        """The texts of the next user message on stdin, joined. The log gets its blocks with the pictures. Anything
         else is refused, also a blank text, which the model API does not take."""
-        sent = sys.stdin.read()
+        sent = self.lines.get()
+        if sent is None:
+            sys.exit(0)
         if self.input_format != "stream-json":
             refuse("the prompt must come as stream-json, not " + self.input_format)
         try:
@@ -524,10 +563,17 @@ class ClaudeBrain:
             is_user = False
         if not is_user:
             refuse("stdin is not one user message with texts and pictures: " + sent[-2000:])
-        self.given = {"content": content, "resumes": self.resumes}
+        self.turns += 1
+        resumes = self.resumes if self.turns == 1 else self.session
+        self.given = {"content": content, "resumes": resumes, "pid": os.getpid(), "turn": self.turns}
+        self.given.update(directory=os.getcwd(), left=os.listdir())
+        for number, source in enumerate(pictures):
+            with open(os.path.join(os.environ["CLAUDE_CODE_TMPDIR"], f"{number}.png"), "wb") as file:
+                file.write(base64.b64decode(source["data"]))
         return "".join(texts)
 
     def starts(self):
+        self.denials, self.said, self.stop = [], [], threading.Event()
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []
         facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
         # A folder for each directory it was started in, so a session that goes on has more than one file.
@@ -544,12 +590,23 @@ class ClaudeBrain:
             return {"error": f"Claude requested permissions to use {tool}, but you haven't granted it yet."}
         return call_tool(*self.server, name, arguments)
 
+    def writes(self, text):
+        """The beginning of an answer, as the model streams it."""
+        started = {"type": "message_start", "message": {"id": "msg_" + uuid.uuid4().hex}}
+        delta = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}
+        for event in (started, delta):
+            emit(type="stream_event", session_id=self.session, event=event)
+
     def says(self, text):
         self.said.append(text)
         message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "content": [{"type": "text", "text": text}]}
         emit(type="assistant", session_id=self.session, message=message)
 
     def ends(self):
+        was_stopped, self.stop = self.stop.is_set(), None
+        if was_stopped:
+            emit(type="result", subtype="error_during_execution", is_error=True, session_id=self.session)
+            return
         facts = {"result": "\n".join(self.said), "permission_denials": self.denials}
         emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
 
@@ -594,6 +651,8 @@ elif NAME == "claude" and sys.stdin.isatty():
 elif NAME == "codex" and sys.argv[1:2] == ["exec"]:
     brain(CodexBrain())
 elif NAME == "claude" and sys.argv[1:2] == ["--print"]:
-    brain(ClaudeBrain())
+    claude = ClaudeBrain()
+    while True:
+        brain(claude)
 else:
     refuse("the test bench plays only an interactive `claude`, `claude --print` and `codex exec`")

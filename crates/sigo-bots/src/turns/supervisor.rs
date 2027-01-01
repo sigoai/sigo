@@ -856,6 +856,7 @@ mod tests {
             Arc::new(NoActivity),
             Arc::new(crate::attachments::ProgramPictures::new(None)),
             crate::cli_sessions::CliSessionFolders::default(),
+            crate::KeepCliProcesses::default(),
         );
         let supervisor = TurnSupervisor::new(core, &TaskTracker::new(), CancellationToken::new());
         let bot: BotId = "bot_1".parse().unwrap();

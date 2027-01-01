@@ -1,0 +1,165 @@
+//! The CLI sessions whose processes wait for the next turn of their conversation (ADR-0032).
+//!
+//! They are a cache. What a session holds is known by its cursor in `bots.sqlite` alone, so a process
+//! can end at any time: the next turn then resumes the session, or builds a new one from the record.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sigo_platform::memory::{MemoryPressure, memory_pressure};
+use sigo_types::id::{CliSessionId, ConversationId};
+use sigo_types::sync::MutexExt;
+use tokio::sync::Notify;
+use tokio::time::{Instant, sleep};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use super::session::CliSession;
+use crate::cli_sessions::InUse;
+use crate::config::{ActivityLease, ActivityPort};
+
+/// How long the process of a CLI waits for the next turn of its conversation.
+#[derive(Clone)]
+pub struct KeepCliProcesses {
+    pub idle: Duration,
+    pub memory: Arc<dyn Fn() -> MemoryPressure + Send + Sync>,
+}
+
+impl Default for KeepCliProcesses {
+    fn default() -> Self {
+        Self {
+            idle: Duration::from_mins(10),
+            memory: Arc::new(memory_pressure),
+        }
+    }
+}
+
+struct Kept {
+    session: CliSession,
+    in_use: InUse,
+    since: Instant,
+    /// The Runtime ends when it has nothing to do for a while, and its processes with it.
+    _lease: ActivityLease,
+}
+
+/// At most one for each conversation.
+pub(crate) struct KeptSessions {
+    /// `None` once the Runtime shuts down.
+    sessions: Mutex<Option<HashMap<ConversationId, Kept>>>,
+    keep: KeepCliProcesses,
+    activity: Arc<dyn ActivityPort>,
+    added: Arc<Notify>,
+    stop: CancellationToken,
+}
+
+impl KeptSessions {
+    pub(crate) fn new(keep: KeepCliProcesses, activity: Arc<dyn ActivityPort>) -> Self {
+        Self {
+            sessions: Mutex::new(Some(HashMap::new())),
+            keep,
+            activity,
+            added: Arc::default(),
+            stop: CancellationToken::new(),
+        }
+    }
+
+    /// Ends the processes that waited too long until the shutdown.
+    pub(crate) fn tend(self: &Arc<Self>, tracker: &TaskTracker) {
+        let kept = Arc::downgrade(self);
+        let (added, stop) = (Arc::clone(&self.added), self.stop.clone());
+        // Every 10 seconds for a wait of 10 minutes.
+        let every = self.keep.idle / 60;
+        tracker.spawn(stop.run_until_cancelled_owned(async move {
+            loop {
+                let Some(any) = kept.upgrade().map(|kept| kept.has_any()) else {
+                    return;
+                };
+                if any {
+                    sleep(every).await;
+                } else {
+                    added.notified().await;
+                }
+                if let Some(kept) = kept.upgrade() {
+                    kept.let_go();
+                }
+            }
+        }));
+    }
+
+    fn has_any(&self) -> bool {
+        let sessions = self.sessions.lock_unpoisoned();
+        sessions.as_ref().is_some_and(|all| !all.is_empty())
+    }
+
+    /// The session belongs to the caller until it is kept again.
+    pub(crate) fn take(&self, conversation: &ConversationId) -> Option<(CliSession, InUse)> {
+        let mut sessions = self.sessions.lock_unpoisoned();
+        let kept = sessions.as_mut()?.remove(conversation)?;
+        Some((kept.session, kept.in_use))
+    }
+
+    pub(crate) fn keep(&self, conversation: ConversationId, session: CliSession, in_use: InUse) {
+        let kept = Kept {
+            session,
+            in_use,
+            since: Instant::now(),
+            _lease: self.activity.acquire_lease(),
+        };
+        if let Some(sessions) = self.sessions.lock_unpoisoned().as_mut() {
+            sessions.insert(conversation, kept);
+        }
+        self.added.notify_one();
+    }
+
+    /// Ends the process that could still write to the file of `session`.
+    pub(crate) async fn close(&self, session: &CliSessionId) {
+        let found = {
+            let mut sessions = self.sessions.lock_unpoisoned();
+            sessions.as_mut().and_then(|all| {
+                let (conversation, _) = all.iter().find(|(_, kept)| kept.in_use.has(session))?;
+                let conversation = conversation.clone();
+                all.remove(&conversation)
+            })
+        };
+        if let Some(kept) = found {
+            kept.session.close().await;
+        }
+    }
+
+    /// Ends all of them, and every one that a last turn still wants to keep.
+    pub(crate) fn shutdown(&self) {
+        self.stop.cancel();
+        let all = self.sessions.lock_unpoisoned().take();
+        drop(all);
+    }
+
+    /// Those that ended by themselves, those that waited too long, and when memory is short one more:
+    /// the one that was not used for the longest time. A person most likely goes on with the last one,
+    /// so it stays until memory is critical.
+    fn let_go(&self) {
+        let pressure = (self.keep.memory)();
+        let mut gone = Vec::new();
+        {
+            let mut sessions = self.sessions.lock_unpoisoned();
+            let Some(all) = sessions.as_mut() else {
+                return;
+            };
+            gone.extend(all.extract_if(|_, kept| {
+                kept.since.elapsed() >= self.keep.idle || !kept.session.is_ready()
+            }));
+            let spared = match pressure {
+                MemoryPressure::Normal => usize::MAX,
+                MemoryPressure::Short => 1,
+                MemoryPressure::Critical => 0,
+            };
+            if all.len() > spared
+                && let Some(oldest) = all.iter().min_by_key(|(_, kept)| kept.since)
+            {
+                let oldest = oldest.0.clone();
+                gone.extend(all.remove_entry(&oldest));
+            }
+        }
+        // Outside of the lock, because each removes its directory.
+        drop(gone);
+    }
+}

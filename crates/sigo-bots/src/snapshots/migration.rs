@@ -872,10 +872,8 @@ pub(super) async fn import_bot_migration(
     if let Some(port) = &bots.migration {
         port.committed();
     }
-    // The next start does it otherwise.
-    if let Err(error) = bots.core.attachments.delete_unrecorded().await {
-        tracing::warn!(%error, %bot_id, "Files of the replaced Bot could not be deleted");
-    }
+    // Those of the Bot that this one replaced.
+    bots.core.forget_deleted_conversations().await;
     bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
     bots.core.emit_bots_updated().await;
     if let Some(routines) = bots.routines.as_ref() {

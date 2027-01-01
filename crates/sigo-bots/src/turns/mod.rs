@@ -274,6 +274,18 @@ struct FinishedCliSession<'a> {
     cli_session_id: CliSessionId,
     compaction_epoch: u32,
     pictures: crate::attachments::PicturesSeen,
+    tools: &'a [BrainToolSpec],
+}
+
+impl FinishedCliSession<'_> {
+    fn basis<'b>(&'b self, system_prompt: &'b str) -> store::CliSessionBasis<'b> {
+        store::CliSessionBasis {
+            adapter: self.adapter,
+            model_id: self.model_id,
+            system_prompt,
+            tools: self.tools,
+        }
+    }
 }
 
 /// What came of waking a Bot.
@@ -666,6 +678,9 @@ impl McpToolExecutor for TurnMcpToolExecutor {
 }
 
 fn is_session_resume_failure(failure: &ProviderFailure) -> bool {
+    if failure.failure_code == adapters::SESSION_LOST {
+        return true;
+    }
     if is_session_resume_error_text(&failure.summary) {
         return true;
     }

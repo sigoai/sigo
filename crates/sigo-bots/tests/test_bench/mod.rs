@@ -516,7 +516,19 @@ impl Reply {
         self
     }
 
-    /// Does nothing until [`Script::wake`], as a model that hangs.
+    /// The beginning of an answer, as a model streams it. Only for Claude Code.
+    pub(crate) fn write(mut self, text: &str) -> Self {
+        self.steps.push(json!({ "do": "write", "text": text }));
+        self
+    }
+
+    /// Ends the program without a word, as a crash.
+    pub(crate) fn die(mut self) -> Self {
+        self.steps.push(json!({ "do": "die" }));
+        self
+    }
+
+    /// Does nothing until [`Script::wake`] or a stop of the turn, as a model that hangs.
     pub(crate) fn hang(mut self) -> Self {
         self.steps.push(json!({ "do": "hang" }));
         self
