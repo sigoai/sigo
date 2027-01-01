@@ -663,6 +663,30 @@ mod tests {
 
     /// A client could otherwise read a message as given and as still waiting.
     #[tokio::test]
+    async fn an_attempt_keeps_the_conversation_its_agent_was_in_last() {
+        let (dir, _store, attempts, tasks) = open().await;
+        lend(&attempts, tasks, "t1").await;
+        let attempt = attempts.running().await.unwrap().remove(0).attempt;
+        let kept = async || {
+            let of = attempt.clone();
+            let read = attempts.snapshot(move |_, conn| Attempts::conversation_in(conn, &of));
+            read.await.unwrap()
+        };
+        assert_eq!(kept().await, None);
+        for id in ["c1", "c2"] {
+            let open = crate::agent_status::AgentConversation {
+                agent: "claude-code".to_owned(),
+                id: id.parse().unwrap(),
+            };
+            let noted = attempts.note_conversation(&attempt, open.clone()).await;
+            noted.unwrap();
+            assert_eq!(kept().await, Some(open));
+        }
+        drop(attempts);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn a_given_message_waits_no_longer_in_the_same_transaction() {
         let (dir, store, attempts, tasks) = open().await;
         let task = lend(&attempts, tasks, "t1").await;

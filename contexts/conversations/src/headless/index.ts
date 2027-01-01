@@ -2,7 +2,7 @@ import type { ChatDetail } from "@sigo/daemon-protocol";
 import { useStore } from "@sigo/state/react";
 import { useEffect, useState } from "react";
 
-import type { ChatSnapshot, ChatTerminal } from "../client/chat-terminal.ts";
+import type { ChatDetails, ChatSnapshot, ChatTerminal } from "../client/chat-terminal.ts";
 
 export { useChatCommandMenu, type ChatCommandMenu } from "./use-chat-command-menu.ts";
 
@@ -39,7 +39,7 @@ export interface ChatDetailState {
  * object after each change.
  */
 export function useChatDetail(
-  chat: ChatTerminal | undefined,
+  chat: ChatDetails | undefined,
   id: string,
   version: unknown,
 ): ChatDetailState {

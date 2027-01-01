@@ -104,6 +104,7 @@ export {
   type LocalTaskPage,
   type TaskMoment,
   type TaskMomentBy,
+  type TaskWorkRef,
 } from "./contract/local-task-page.ts";
 export {
   BOT_IDEAS,

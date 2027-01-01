@@ -3,7 +3,7 @@
 # Desktop · Workbench · Task work peek (TaskWorkPeek)
 
 - Source: [TaskWorkPeek.dc.html](../TaskWorkPeek.dc.html)
-- Source hash: `sha256:cf5f83b87895babf`
+- Source hash: `sha256:a72bbd8a12390255`
 - Page title: Desktop · Task work peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `peek` | enum | done / opened / loading / gone / offline | "done" |
+| `peek` | enum | done / opened / loading / gone / offline / error | "done" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| peek=done / opened / loading / gone / offline | web | not-started | 0 |
+| peek=done / opened / loading / gone / offline / error | web | partial | 0 |
 
 State screenshots (run `pnpm design:render TaskWorkPeek` into `docs/design/export/TaskWorkPeek/`, 2×, not committed):
 
@@ -38,6 +38,8 @@ State screenshots (run `pnpm design:render TaskWorkPeek` into `docs/design/expor
 | peek=gone | light | `TaskWorkPeek/peek-gone.light.png` |
 | peek=offline | dark | `TaskWorkPeek/peek-offline.dark.png` |
 | peek=offline | light | `TaskWorkPeek/peek-offline.light.png` |
+| peek=error | dark | `TaskWorkPeek/peek-error.dark.png` |
+| peek=error | light | `TaskWorkPeek/peek-error.light.png` |
 
 ## Shared components
 
@@ -102,9 +104,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Finished 12 minutes ago”
+- “Finished 12m ago”
 - “The details are no longer on MacBook Pro”
 - “Claude Code removes them after a while. The result is still on the Task.”
 - “MacBook Pro is offline”
-- “What Claude Code did is kept there. Wake or turn on the computer, then try again.”
+- “What Claude Code did is kept there. Wake or turn on the computer, and it shows here.”
+- “MacBook Pro did not answer”
+- “It may still have what you want to see.”
 - “Try again”

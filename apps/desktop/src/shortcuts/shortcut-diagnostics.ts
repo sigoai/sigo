@@ -177,6 +177,9 @@ export function previewKeyboardBackupImport(rawJson: string): BackupImportPrevie
     platform: "macos",
     autoCopy: parsed.value.autoCopy,
     ...(parsed.value.optionMode ? { optionMode: parsed.value.optionMode } : {}),
+    ...(parsed.value.doubleCommand !== undefined && {
+      doubleCommand: parsed.value.doubleCommand,
+    }),
     bindings: knownOverrides,
   };
   const resolved = resolveDesktopBindings(preferences);

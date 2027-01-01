@@ -9,7 +9,7 @@ use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT,
     METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult, TerminalInterruptParams,
-    TerminalKeysParams, TerminalSendParams, TerminalState,
+    TerminalKeysParams, TerminalReadParams, TerminalSendParams, TerminalState,
 };
 use herdr_client::viewer::{TerminalViewer, ViewerOptions};
 use sigo_conversations::{CallerContext, CallerConversation, ChatTerminal};
@@ -313,6 +313,18 @@ impl TerminalPort for ConversationsPort {
             tokio::time::timeout(PAINT_TIMEOUT, self.first_paint(terminal))
                 .await
                 .ok()?
+        })
+    }
+
+    fn text<'a>(&'a self, terminal: &'a ChatTerminal, lines: u32) -> BoxFuture<'a, Option<String>> {
+        Box::pin(async move {
+            let params = TerminalReadParams {
+                caller: None,
+                lines: Some(lines.into()),
+                terminal: terminal.terminal_id.to_string(),
+            };
+            let session = self.live(terminal).await.ok()?;
+            Some(session.terminal_read(params).await.ok()?.text)
         })
     }
 

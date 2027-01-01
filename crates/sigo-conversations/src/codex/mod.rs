@@ -12,13 +12,13 @@ use std::time::SystemTime;
 use crate::chat::ChatChoice;
 use serde_json::Value;
 
-use self::history::{codex_base_history, read_first_line};
+use self::history::{codex_base_history, find_rollout, read_first_line};
 use self::transcript::{
     CodexLineParser, codex_permission_entry, codex_permission_mode, codex_session_meta,
 };
 use crate::adapter::{
-    Adapter, AdapterPaths, Change, Choices, Conversation, Found, PermissionReport, Setting,
-    Settings, TerminalFacts, Unreadable, VersionRange,
+    Adapter, AdapterPaths, Change, Choices, Conversation, Found, Past, PermissionReport, Setting,
+    Settings, TerminalFacts, Unreadable, VersionRange, names_a_file,
 };
 use crate::claude::transcript::parse_todo_plan;
 use crate::hooks::{codex_permission_path, codex_plan_path, read_permission_report};
@@ -31,6 +31,7 @@ use crate::paint::Screen;
 use crate::proc_files::open_files_for_pid;
 use crate::words;
 use crate::{CODEX_APP, CODEX_CHAT_LABEL};
+use sigo_types::id::CliSessionId;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
 
 pub(crate) static ADAPTER: Adapter = Adapter {
@@ -57,6 +58,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Anything,
     },
     find,
+    past,
     commands: commands::list,
     places: commands::places,
     settings: |_, paths| {
@@ -67,6 +69,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: None,
+    folder: Some(|line| line.pointer("/payload/cwd")?.as_str()),
     permission_mode: codex_permission_mode,
     asks_silently: false,
 };
@@ -120,16 +123,7 @@ fn find(
     Found::Open(Box::new(Conversation {
         id: meta.id,
         started_at: 0,
-        source: Source {
-            path,
-            parser: Box::new(|| {
-                let mut parser = CodexLineParser::new();
-                Box::new(move |line| parser.parse(line))
-            }),
-            first_line_counts: true,
-            before: Some(|path| codex_base_history(path, 0)),
-            table: None,
-        },
+        source: source(path),
         permission: permission.map(|path| PermissionReport {
             path,
             read: |path, session, _| read_permission_report(path, session, codex_permission_entry),
@@ -138,6 +132,28 @@ fn find(
         subagents: None,
         watch,
     }))
+}
+
+fn source(path: PathBuf) -> Source {
+    Source {
+        path,
+        parser: Box::new(|| {
+            let mut parser = CodexLineParser::new();
+            Box::new(move |line| parser.parse(line))
+        }),
+        first_line_counts: true,
+        before: Some(|path| codex_base_history(path, 0)),
+        table: None,
+    }
+}
+
+fn past(paths: &AdapterPaths, id: &CliSessionId) -> Option<Past> {
+    names_a_file(id).then_some(())?;
+    let sessions = paths.codex_home.join("sessions");
+    Some(Past {
+        source: source(find_rollout(&sessions, id.as_str())?),
+        subagents: None,
+    })
 }
 
 /// The newest plan, when this conversation made it: after `/new` the file still has the one of the conversation before.

@@ -27,7 +27,6 @@ export function homeTasks(
       },
     },
     place: { environmentId: "env_local", computer: "Studio", live: true },
-    hasTerminal: () => true,
   };
 }
 

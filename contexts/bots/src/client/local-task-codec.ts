@@ -215,8 +215,10 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
       botTerminal: {
         coreId: proto.botTerminal.coreId,
         terminalId: proto.botTerminal.terminalId,
+        inUse: proto.botTerminal.inUse,
       },
     }),
+    ...(proto.workAgent && { workAgent: proto.workAgent }),
     requirementsVersion: proto.requirementsVersion,
     ...(proto.evidence && { evidence: decodeEvidence(proto.evidence) }),
     createdAt: proto.createdAt,

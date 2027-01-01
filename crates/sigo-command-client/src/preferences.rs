@@ -120,6 +120,9 @@ pub struct KeyboardPreferences {
     pub bindings: Vec<ShortcutOverride>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub option_mode: Option<TerminalOptionMode>,
+    /// Whether Command pressed twice shows all panes. Absent means it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub double_command: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_exit: Option<DesktopTerminalExit>,
 }
@@ -133,6 +136,7 @@ impl Default for KeyboardPreferences {
             auto_copy: false,
             bindings: Vec::new(),
             option_mode: None,
+            double_command: None,
             terminal_exit: None,
         }
     }

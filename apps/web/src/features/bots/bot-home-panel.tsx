@@ -41,6 +41,7 @@ import type { BotLocalTasks } from "./bots-api.ts";
 import { ChatAppsPage } from "./chat-apps-section.tsx";
 import { LocalTaskChangesDialog } from "./local-task-card.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
+import type { ShownTaskWork } from "./task-work-peek.tsx";
 import { useBotModel } from "./use-bot-model.ts";
 import type { useLivePreview } from "./use-live-preview.ts";
 
@@ -66,7 +67,7 @@ function useViewFocus(view: BotHomeView) {
 /** What the panel needs of the Local Tasks of a Bot. */
 export type BotHomeLocalTasks = Pick<
   BotLocalTasks,
-  "tasks" | "cards" | "answer" | "failed" | "retry" | "target" | "place" | "hasTerminal"
+  "tasks" | "cards" | "answer" | "failed" | "retry" | "target" | "place"
 >;
 
 export interface BotHomePanelProps
@@ -97,6 +98,8 @@ export interface BotHomePanelProps
   /** Shows what a Task asks, in the conversation. */
   readonly onShowTask: (taskId: string) => void;
   readonly onOpenTerminal: (terminal: CoreTerminalRef) => void;
+  /** Shows what the agent of a Task did, over the page. */
+  readonly onOpenWork: (work: ShownTaskWork) => void;
   readonly onTryAgain: () => void;
   readonly onSaveDocument: SaveBotDocumentFn;
   readonly onUpdateAutonomy: (level: BotAutonomyLevel) => void;
@@ -231,8 +234,8 @@ function BotHomePageOf({
             revealConversation();
             props.onShowTask(task.id);
           }}
-          hasTerminal={tasks.hasTerminal}
           onOpenTerminal={props.onOpenTerminal}
+          onOpenWork={(work) => props.onOpenWork({ ...work, title: task.title })}
           onOpenChanges={onOpenChanges}
         />
       );

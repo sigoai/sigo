@@ -4,13 +4,17 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_bots::{
-    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
-    AnsweredRequest, AttemptTerminalsPort, BotsTerminal, CommandOutcome, LendObstacle, LimitWindow,
-    PermissionMode, RanCommand, RefusalCode, RequestAnswer, RequestFile, RequestOption,
-    RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError, TerminalFacts,
+    AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
+    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, AttemptWorkPort, BotsTerminal,
+    CommandOutcome, LendObstacle, LimitWindow, PermissionMode, RanCommand, RefusalCode,
+    RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest, ShownRequestKind,
+    TerminalCallError, TerminalFacts,
 };
 use sigo_daemon_client::LocalDaemonClient;
-use sigo_protocol::bots::v1::{AgentPermissionMode, CannotLendReason, LentTerminalRef};
+use sigo_protocol::bots::v1::{
+    AgentPermissionMode, CannotLendReason, LentTerminalRef, ReadAttemptWorkDetailResponse,
+    ReadAttemptWorkResponse,
+};
 use sigo_protocol::chat::v1 as chat;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::runtime::v1 as wire;
@@ -121,7 +125,11 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
                         let Some(status) = next.status else {
                             continue;
                         };
-                        if seen.send(agent_status(status)).await.is_err() {
+                        let status = AgentStatus {
+                            conversation: next.conversation.and_then(agent_conversation),
+                            ..agent_status(status)
+                        };
+                        if seen.send(status).await.is_err() {
                             break;
                         }
                     }
@@ -255,6 +263,55 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
     }
 }
 
+impl AttemptWorkPort for DaemonAttemptTerminals {
+    fn rows(
+        &self,
+        conversation: AgentConversation,
+        before: String,
+        rows: u32,
+    ) -> BoxFuture<'_, Result<ReadAttemptWorkResponse, TerminalCallError>> {
+        Box::pin(async move {
+            let (daemon, service) = self.connect().await?;
+            let request = wire::ReadPastRequest {
+                conversation: Some(past(conversation)),
+                before,
+                rows,
+            };
+            let read = service.read_past(&request, within(RECORD_TIMEOUT_MS)).await;
+            daemon.close();
+            let wire::ReadPastResponse { rows, older } = read.map_err(read_failure)?;
+            Ok(ReadAttemptWorkResponse { rows, older })
+        })
+    }
+
+    fn detail(
+        &self,
+        conversation: AgentConversation,
+        id: String,
+    ) -> BoxFuture<'_, Result<ReadAttemptWorkDetailResponse, TerminalCallError>> {
+        Box::pin(async move {
+            let (daemon, service) = self.connect().await?;
+            let request = wire::ReadPastDetailRequest {
+                conversation: Some(past(conversation)),
+                id,
+            };
+            let read = service
+                .read_past_detail(&request, within(RECORD_TIMEOUT_MS))
+                .await;
+            daemon.close();
+            let detail = read.map_err(read_failure)?.detail;
+            Ok(ReadAttemptWorkDetailResponse { detail })
+        })
+    }
+}
+
+fn past(conversation: AgentConversation) -> chat::PastConversation {
+    chat::PastConversation {
+        agent: conversation.agent,
+        id: conversation.id.into_inner(),
+    }
+}
+
 fn lent(terminal: TerminalRef) -> LentTerminalRef {
     LentTerminalRef {
         core_id: terminal.core_id.into_inner(),
@@ -304,6 +361,7 @@ fn agent_status(mut status: chat::ChatStatus) -> AgentStatus {
     let everything_else = status.encode_to_vec();
     AgentStatus {
         limits,
+        conversation: None,
         everything_else,
         answered: status.answered.and_then(|answered| {
             Some(AnsweredRequest {
@@ -317,6 +375,13 @@ fn agent_status(mut status: chat::ChatStatus) -> AgentStatus {
             .and_then(|phase| agent_phase(phase).ok())
             .unwrap_or_default(),
     }
+}
+
+fn agent_conversation(open: chat::PastConversation) -> Option<AgentConversation> {
+    Some(AgentConversation {
+        id: open.id.parse().ok()?,
+        agent: open.agent,
+    })
 }
 
 fn agent_phase(phase: Phase) -> Result<AgentPhase, IdError> {

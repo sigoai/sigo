@@ -1295,6 +1295,20 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 .bot-page-veil[hidden] {
   display: none;
 }
+/* One card over both, for a peek of the page (TaskWorkPeek board). */
+.bot-page-over {
+  position: absolute;
+  inset: 8px;
+  z-index: 3;
+}
+.bot-page-over > [role="dialog"] {
+  background: var(--surface-pane);
+  box-shadow: var(--elevation-overlay);
+}
+/* As the title of the page, its header leaves room for the window controls while the Desktop sidebar is folded. */
+[data-host="desktop"] .bot-page-over > [role="dialog"] > [data-slot="peek-header"] {
+  padding-left: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+}
 .bot-page-resize {
   position: absolute;
   inset: 0 auto 0 0;

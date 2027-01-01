@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::attachments::ProgramPictures;
 use crate::attempt_machine::AttemptId;
 use crate::attempts::{AttemptExecutor, AttemptsError};
+use crate::bots_rpc::AttemptWorkPort;
 use crate::config::{ActivityPort, Config, RoutinesPort, SkillsPort};
 use crate::core::BotCore;
 use crate::earlier_tasks::soul_without_time_limit;
@@ -78,6 +79,7 @@ pub struct BotsServiceState {
     attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Ends the background work on Attempts.
     attempts_token: CancellationToken,
+    pub(crate) attempt_work: Option<Arc<dyn AttemptWorkPort>>,
     pub(crate) skills: Option<Arc<dyn SkillsPort>>,
     pub(crate) routines: Option<Arc<dyn RoutinesPort>>,
     pub(crate) migration_blocked: Option<DomainError>,
@@ -155,6 +157,7 @@ impl BotsServiceState {
             evidence,
             attempt_executor,
             attempts_token: config.attempts_token,
+            attempt_work: config.attempt_work,
             skills: config.skills,
             routines: config.routines,
             migration_blocked: config.migration_blocked,

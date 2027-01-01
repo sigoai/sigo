@@ -16,7 +16,7 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, sleep, sleep_until, timeout};
 use tokio_util::sync::CancellationToken;
 
-use super::agent_status::{AgentPhase, AgentStatus};
+use super::agent_status::{AgentConversation, AgentPhase, AgentStatus};
 use super::intake::{NextStop, RequestIntake, Sight, next_stop};
 use super::lender::agent_is;
 use super::terminals::{AttemptTerminalsPort, BotsTerminal, TerminalCallError};
@@ -177,6 +177,20 @@ impl TerminalWatcher {
         }
     }
 
+    async fn note_conversation(&self, it: &RunningAttempt, open: &AgentConversation) -> bool {
+        match self
+            .attempts
+            .note_conversation(&it.attempt, open.clone())
+            .await
+        {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::error!(%error, "The conversation of an Attempt could not be noted");
+                false
+            }
+        }
+    }
+
     /// Stores whether a lent agent can take its Task now. What waits for that is tried again then.
     async fn note_agent(&self, it: &RunningAttempt, agent: AgentIs) -> bool {
         match self.attempts.note_agent(&it.task, agent).await {
@@ -211,6 +225,7 @@ impl TerminalWatcher {
         let mut still_at: Option<Instant> = None;
         let mut away_at: Option<Instant> = None;
         let mut noted: Option<AgentIs> = None;
+        let mut conversation: Option<AgentConversation> = None;
         let mut clock_runs = false;
         let mut clock = interval(look_every);
         clock.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -219,6 +234,12 @@ impl TerminalWatcher {
                 biased;
                 status = statuses.recv() => {
                     let Some(status) = status else { return seen.is_some() };
+                    if let Some(open) = &status.conversation
+                        && conversation.as_ref() != Some(open)
+                        && self.note_conversation(it, open).await
+                    {
+                        conversation = Some(open.clone());
+                    }
                     if !personal {
                         sight.see(&status);
                     }

@@ -25,6 +25,12 @@ export {
   lendTerminal,
   takeBackTerminal,
 } from "./client/lending-rpc.ts";
+export {
+  readAttemptWork,
+  readAttemptWorkDetail,
+  type AttemptRef,
+  type AttemptWorkPage,
+} from "./client/attempt-work-rpc.ts";
 export { openLivePreview, wakeLivePreview } from "./client/live-preview-rpc.ts";
 export {
   exportBotMigration,

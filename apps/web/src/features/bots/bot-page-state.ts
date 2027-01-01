@@ -25,3 +25,12 @@ export function answerProblemOf(
   if (variables?.cardId === cardId && data?.ok === false) return data.detail;
   return isError ? "Not sent. Try again." : undefined;
 }
+
+/** Whether a Bot that has been read is there. Undefined when that is not known. */
+export function botPresence(
+  failure: string | undefined,
+  read: boolean,
+): "there" | "gone" | undefined {
+  if (failure === "not_found") return "gone";
+  return failure === undefined && read ? "there" : undefined;
+}

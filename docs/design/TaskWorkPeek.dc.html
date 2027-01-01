@@ -76,17 +76,17 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["done","opened","loading","gone","offline"],"default":"done"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["done","opened","loading","gone","offline","error"],"default":"done"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // done = as it opens; opened = two steps show what they printed or changed; loading = after 300ms; gone = the agent removed what it wrote down; offline = the computer that has it cannot be reached
+    // done = as it opens; opened = two steps show what they printed or changed; loading = after 300ms; gone = the agent removed what it wrote down; offline = the computer that has it cannot be reached, and it loads by itself once it can; error = the computer did not answer
     const state = this.props.peek ?? 'done';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       work: state === 'done' || state === 'opened', open: state === 'opened', loading: state === 'loading',
-      status: 'Finished 12 minutes ago',
-      none: { gone: { title: 'The details are no longer on MacBook Pro', text: 'Claude Code removes them after a while. The result is still on the Task.', button: '' }, offline: { title: 'MacBook Pro is offline', text: 'What Claude Code did is kept there. Wake or turn on the computer, then try again.', button: 'Try again' } }[state] ?? null
+      status: 'Finished 12m ago',
+      none: { gone: { title: 'The details are no longer on MacBook Pro', text: 'Claude Code removes them after a while. The result is still on the Task.', button: '' }, offline: { title: 'MacBook Pro is offline', text: 'What Claude Code did is kept there. Wake or turn on the computer, and it shows here.', button: '' }, error: { title: 'MacBook Pro did not answer', text: 'It may still have what you want to see.', button: 'Try again' } }[state] ?? null
     };
   }
 }

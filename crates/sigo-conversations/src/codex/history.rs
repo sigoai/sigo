@@ -35,6 +35,11 @@ fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> 
     None
 }
 
+/// Rollouts live at `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
+pub(super) fn find_rollout(sessions: &Path, id: &str) -> Option<PathBuf> {
+    find_file_with_suffix_recursive(sessions, &format!("-{id}.jsonl"))
+}
+
 /// Reads the paginated fork's parent base history recursively up to `MAX_BASE_DEPTH`.
 pub(super) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Entry> {
     if depth >= MAX_BASE_DEPTH {
@@ -46,7 +51,6 @@ pub(super) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<En
     let Some(base) = codex_session_meta(&head).and_then(|m| m.base) else {
         return Vec::new();
     };
-    // Rollouts live at `sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`.
     let Some(sessions_dir) = transcript_path
         .parent()
         .and_then(Path::parent)
@@ -55,8 +59,7 @@ pub(super) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<En
     else {
         return Vec::new();
     };
-    let suffix = format!("-{}.jsonl", base.thread_id);
-    let Some(parent_path) = find_file_with_suffix_recursive(sessions_dir, &suffix) else {
+    let Some(parent_path) = find_rollout(sessions_dir, base.thread_id.as_str()) else {
         return Vec::new();
     };
     let mut entries = codex_base_history(&parent_path, depth + 1);

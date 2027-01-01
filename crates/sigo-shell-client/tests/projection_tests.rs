@@ -15,15 +15,16 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::{
     CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, PaneResizeStop,
-    RepositoryCheckoutInfo, SpaceModel, SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode,
-    VersionedLayoutDocument, WindowChromeMetrics,
+    RepositoryCheckoutInfo, RepositoryWorktreeInfo, SpaceModel, SpaceRepositoryInfo, SplitNode,
+    TabModel, ThemeMode, VersionedLayoutDocument, WindowChromeMetrics,
 };
 use sigo_service_client::AccountEnvironment;
 use sigo_shell_client::{
     BotAvatarSlice, ComputerMetadataInput, ComputerOfflineState, FRAME_COALESCE_INTERVAL_MS,
     INBOX_GROUP_ORDER, InboxEntrySlice, InboxTarget, LocalTaskTarget, PaletteQueryRequest,
-    PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort, TITLE_COALESCE_INTERVAL_MS,
-    TabBarSlice, TerminalTarget, WorkbenchProjection, parse_last_seen_at_ms, query_palette,
+    PaneRest, PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort,
+    TITLE_COALESCE_INTERVAL_MS, TabBarSlice, TerminalTarget, WorkbenchProjection,
+    parse_last_seen_at_ms, query_palette,
 };
 use sigo_types::BoxFuture;
 use tokio_util::sync::CancellationToken;
@@ -874,6 +875,45 @@ fn tab(id: &str, name: Option<&str>, panes: Vec<PaneNode>) -> TabModel {
 }
 
 /// One Space with a mixed tab (shell, then two agents), a named shell tab and a file tab.
+fn scene_with_tabs() -> LayoutSceneView {
+    let file = PaneNode {
+        id: String::from("pane-file").parse().unwrap(),
+        title: None,
+        weight: 1.0,
+        content: PaneContent::File {
+            path: String::from("/Users/dev/sigo/README.md"),
+        },
+    };
+    empty_layout_scene(
+        "core-1",
+        vec![SpaceModel {
+            id: String::from("sp-1").parse().unwrap(),
+            name: Some(String::from("Sigo")),
+            folder: None,
+            tabs: vec![
+                tab(
+                    "tab-mixed",
+                    None,
+                    vec![
+                        terminal_pane("pane-shell", "term-shell"),
+                        terminal_pane("pane-a", "term-a"),
+                        PaneNode {
+                            title: Some(String::from("Tests")),
+                            ..terminal_pane("pane-b", "term-b")
+                        },
+                    ],
+                ),
+                tab(
+                    "tab-named",
+                    Some("Deploy"),
+                    vec![terminal_pane("pane-deploy", "term-deploy")],
+                ),
+                tab("tab-file", None, vec![file]),
+            ],
+        }],
+    )
+}
+
 fn projection_with_tabs() -> WorkbenchProjection {
     let projection = WorkbenchProjection::new();
     projection.upsert_computer(ComputerMetadataInput {
@@ -884,45 +924,7 @@ fn projection_with_tabs() -> WorkbenchProjection {
         online: true,
         ..ComputerMetadataInput::new(("env-1").parse().unwrap())
     });
-    let file = PaneNode {
-        id: String::from("pane-file").parse().unwrap(),
-        title: None,
-        weight: 1.0,
-        content: PaneContent::File {
-            path: String::from("/Users/dev/sigo/README.md"),
-        },
-    };
-    projection.set_active_scene(
-        &"env-1".parse().unwrap(),
-        empty_layout_scene(
-            "core-1",
-            vec![SpaceModel {
-                id: String::from("sp-1").parse().unwrap(),
-                name: Some(String::from("Sigo")),
-                folder: None,
-                tabs: vec![
-                    tab(
-                        "tab-mixed",
-                        None,
-                        vec![
-                            terminal_pane("pane-shell", "term-shell"),
-                            terminal_pane("pane-a", "term-a"),
-                            PaneNode {
-                                title: Some(String::from("Tests")),
-                                ..terminal_pane("pane-b", "term-b")
-                            },
-                        ],
-                    ),
-                    tab(
-                        "tab-named",
-                        Some("Deploy"),
-                        vec![terminal_pane("pane-deploy", "term-deploy")],
-                    ),
-                    tab("tab-file", None, vec![file]),
-                ],
-            }],
-        ),
-    );
+    projection.set_active_scene(&"env-1".parse().unwrap(), scene_with_tabs());
     projection.set_directory(
         &"env-1".parse().unwrap(),
         EnvironmentDirectoryInfo {
@@ -1000,6 +1002,120 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(file.program_key, None);
     assert!(file.available);
     assert_eq!(file.terminal_ids, []);
+}
+
+#[test]
+fn pane_overview_lists_every_pane_of_the_space_in_tab_order() {
+    let projection = projection_with_tabs();
+    set_agent_states(
+        &projection,
+        &[("term-a", "Needs you", true), ("term-b", "Done", false)],
+    );
+    let overview = projection.pane_overview();
+    assert_eq!(overview.space_id.as_ref().unwrap().as_str(), "sp-1");
+    assert_eq!(overview.space_name, "Sigo");
+    assert!(overview.online);
+    let ids: Vec<_> = overview
+        .panes
+        .iter()
+        .map(|pane| (pane.tab_id.as_str(), pane.pane_id.as_str()))
+        .collect();
+    assert_eq!(
+        ids,
+        [
+            ("tab-mixed", "pane-shell"),
+            ("tab-mixed", "pane-a"),
+            ("tab-mixed", "pane-b"),
+            ("tab-named", "pane-deploy"),
+            ("tab-file", "pane-file"),
+        ]
+    );
+
+    let [_, agent, named, alone, file] = overview.panes.as_slice() else {
+        panic!("expected five panes, got {:?}", overview.panes);
+    };
+    assert_eq!(agent.title, "Fix the layout");
+    assert_eq!(agent.given_name, None);
+    assert_eq!(agent.agent_state.as_deref(), Some("Needs you"));
+    assert_eq!(agent.since, Some(1));
+    assert!(agent.is_agent && agent.rest == PaneRest::Busy);
+    assert_eq!(named.given_name.as_deref(), Some("Tests"));
+    assert_eq!(named.agent_state.as_deref(), Some("Done"));
+    // The name of a tab is that of its only pane.
+    assert_eq!(alone.given_name.as_deref(), Some("Deploy"));
+    assert_eq!(file.title, "README.md");
+    assert_eq!(file.file_path.as_deref(), Some("/Users/dev/sigo/README.md"));
+    assert_eq!(file.terminal_id, None);
+}
+
+#[test]
+fn pane_overview_says_which_terminal_rests_and_the_branch_of_its_checkout() {
+    let projection = projection_with_tabs();
+    let environment = "env-1".parse().unwrap();
+    let terminal = |id: &str, title: &str, key: &str, cwd: &str| ProjectedTerminalInfo {
+        cwd: Some(cwd.to_owned()),
+        ..directory_terminal(id, title, key, key == "claude")
+    };
+    projection.set_directory(
+        &environment,
+        EnvironmentDirectoryInfo {
+            environment_id: environment.clone(),
+            name: String::from("Workstation"),
+            freshness: DirectoryFreshnessKind::Fresh,
+            core_status: None,
+            cores: vec![ProjectedCoreDirectoryInfo {
+                core_id: String::from("core-1").parse().unwrap(),
+                name: String::from("local"),
+                machine: None,
+                freshness: DirectoryFreshnessKind::Fresh,
+                terminals: vec![
+                    terminal("term-shell", "~/sigo", "shell", "/Users/dev/sigo/apps"),
+                    terminal(
+                        "term-a",
+                        "Fix it",
+                        "claude",
+                        "/Users/dev/sigo/.worktrees/fix",
+                    ),
+                    terminal("term-b", "pnpm dev", "node", "/Users/dev/sigo-notes"),
+                    terminal("term-deploy", "", "shell", "/Users/dev/sigo"),
+                ],
+            }],
+        },
+    );
+    let mut scene = scene_with_tabs();
+    scene.repositories.insert(
+        "sp-1".parse().unwrap(),
+        SpaceRepositoryInfo {
+            common_dir: String::from("/Users/dev/sigo/.git"),
+            branch: Some(String::from("main")),
+            head: None,
+            behind: None,
+            checkout: RepositoryCheckoutInfo {
+                path: String::from("/Users/dev/sigo"),
+                branch: Some(String::from("main")),
+                head: None,
+                behind: None,
+                linked: false,
+            },
+            worktrees: vec![RepositoryWorktreeInfo {
+                path: String::from("/Users/dev/sigo/.worktrees/fix"),
+                branch: Some(String::from("fix/relay")),
+                head: None,
+            }],
+        },
+    );
+    projection.set_active_scene(&environment, scene);
+    let panes = projection.pane_overview().panes;
+    let rests: Vec<_> = panes
+        .iter()
+        .map(|pane| pane.rest != PaneRest::Busy)
+        .collect();
+    assert_eq!(rests, [true, false, false, true, false]);
+    let branches: Vec<_> = panes.iter().map(|pane| pane.branch.as_deref()).collect();
+    assert_eq!(
+        branches,
+        [Some("main"), Some("fix/relay"), None, Some("main"), None]
+    );
 }
 
 #[test]

@@ -19,9 +19,9 @@ mod wake;
 use sigo_attempts::watcher;
 
 pub use self::agent_status::{
-    AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus, AgentTerminal,
-    AnsweredRequest, LendObstacle, LimitWindow, RefusalCode, RequestAnswer, RequestFile,
-    RequestOption, RequestQuestion, ShownRequest, ShownRequestKind, TerminalFacts,
+    AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
+    AgentTerminal, AnsweredRequest, LendObstacle, LimitWindow, RefusalCode, RequestAnswer,
+    RequestFile, RequestOption, RequestQuestion, ShownRequest, ShownRequestKind, TerminalFacts,
 };
 pub(crate) use self::lender::Lender;
 pub(crate) use self::messenger::Messenger;

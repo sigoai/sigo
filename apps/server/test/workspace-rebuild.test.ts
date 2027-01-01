@@ -179,7 +179,7 @@ async function prepare(
     recoveryGeneration: 1,
     operationId: crypto.randomUUID(),
   };
-  let grantHash;
+  let grantHash: string | undefined;
   if (member) {
     if (pause) {
       await grantRpc(d1, id, "setMemberPaused", { subject: member.accountId, applied: true });

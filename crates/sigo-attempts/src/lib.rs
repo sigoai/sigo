@@ -24,7 +24,8 @@ pub const SCHEMA: &str = concat!(
     include_str!("workspace_recovery.sql"),
     include_str!("answer_reason.sql"),
     include_str!("outside.sql"),
-    include_str!("published.sql")
+    include_str!("published.sql"),
+    include_str!("attempt_conversations.sql")
 );
 
 /// RAII lease guard keeping the owning Runtime process from idle-exiting during Attempt work.

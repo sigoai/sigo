@@ -8,6 +8,7 @@ mod bots;
 mod chrome;
 mod derive;
 mod inputs;
+mod overview;
 mod records;
 mod spaces;
 mod streams;
@@ -15,7 +16,10 @@ mod subscriptions;
 use bots::project_sidebar_bots;
 pub use bots::{bot_route, local_task_route};
 use chrome::project_active_tab_and_panes;
-use spaces::{chosen_name, non_empty_title, project_computer_spaces, project_remote_machines};
+use overview::project_pane_overview;
+use spaces::{
+    chosen_name, given_name, non_empty_title, project_computer_spaces, project_remote_machines,
+};
 mod time;
 
 mod inbox;
@@ -33,8 +37,8 @@ use sigo_environment_client::{
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
-    TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, group_spaces_by_worktree,
-    is_telling_agent_title, tab_display_title,
+    TabLabelPane, TabLabelTerminalInfo, TabModel, TabTerminalProgramInfo, agent_title,
+    group_spaces_by_worktree, is_telling_agent_title, tab_display_title,
 };
 use sigo_service_client::AccountEnvironment;
 use sigo_types::id::{BotId, CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
@@ -52,10 +56,10 @@ use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiv
 use crate::slices::{
     ComputerFilter, ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem,
     PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
-    ThemePreference, WindowChromeSlice,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneCardSlice, PaneChromeSlice, PaneOverviewSlice,
+    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
+    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };
 
 /// Program table keys of the agents with a Chat view, as `CHAT_AGENTS` lists them for Web and phones.
@@ -297,6 +301,7 @@ struct ProjectionInner {
     sidebar_bots: SliceSlot<SidebarBotsSlice>,
     sidebar_inbox: SliceSlot<SidebarInboxSlice>,
     tab_bar: SliceSlot<TabBarSlice>,
+    pane_overview: SliceSlot<PaneOverviewSlice>,
     pane_chromes: Mutex<BTreeMap<PaneId, SliceSlot<PaneChromeSlice>>>,
     palette_index: SliceSlot<PaletteIndexSlice>,
 }
@@ -326,6 +331,7 @@ impl WorkbenchProjection {
                 sidebar_bots: SliceSlot::new(SidebarBotsSlice::default()),
                 sidebar_inbox: SliceSlot::new(SidebarInboxSlice::default()),
                 tab_bar: SliceSlot::new(TabBarSlice::default()),
+                pane_overview: SliceSlot::new(PaneOverviewSlice::default()),
                 pane_chromes: Mutex::new(BTreeMap::new()),
                 palette_index: SliceSlot::new(PaletteIndexSlice::default()),
             }),
@@ -354,6 +360,7 @@ impl WorkbenchProjection {
             sidebar_bots_slice,
             inbox_slice,
             tab_bar_slice,
+            pane_overview_slice,
             palette_slice,
             pane_slices,
         } = slices;
@@ -362,6 +369,7 @@ impl WorkbenchProjection {
         self.inner.sidebar_bots.publish(sidebar_bots_slice);
         self.inner.sidebar_inbox.publish(inbox_slice);
         self.inner.tab_bar.publish(tab_bar_slice);
+        self.inner.pane_overview.publish(pane_overview_slice);
         self.inner.palette_index.publish(palette_slice);
 
         let mut pane_slots = self

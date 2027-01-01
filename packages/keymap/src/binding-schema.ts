@@ -41,6 +41,8 @@ type PreferencesFields<Action extends string = ShortcutId> = {
   autoCopy: boolean;
   bindings: OverrideFor<Action>[];
   optionMode?: TerminalOptionMode | undefined;
+  /** Whether Command pressed twice shows all panes on Desktop. Absent means it does. */
+  doubleCommand?: boolean | undefined;
 };
 const terminalOptionModes = {
   native: "native",
@@ -142,6 +144,7 @@ const preferencesFields = {
   autoCopy: z.boolean(),
   bindings: shortcutOverridesSchema,
   optionMode: terminalOptionModeSchema.optional(),
+  doubleCommand: z.boolean().optional(),
 };
 
 export const keyboardPreferencesSchema: z.ZodType<KeyboardPreferences> = z.discriminatedUnion(

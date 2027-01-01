@@ -41,9 +41,21 @@ export interface LocalTaskPage {
   readonly checked?: string;
   /** From now back to the start. */
   readonly moments: readonly TaskMoment[];
-  /** Where its agent works. It may be gone; the terminal list of its core says so. */
+  /** Where its agent works, for as long as Sigo has the terminal. */
   readonly terminal?: CoreTerminalRef;
+  /** What its last agent did, once there is no terminal to look at. */
+  readonly work?: TaskWorkRef;
   readonly result?: LocalTaskResultRow;
+}
+
+/** What an agent did whose terminal is gone, to be read. */
+export interface TaskWorkRef {
+  readonly taskId: string;
+  readonly attemptId: string;
+  /** The app id of the agent. */
+  readonly agent: string;
+  readonly agentName: string;
+  readonly endedAt?: number;
 }
 
 export function localTaskPage(
@@ -60,7 +72,8 @@ export function localTaskPage(
     ? items.map(({ text, verdict }) => ({ text, met: verdict === "met" }))
     : task.checklist.map((text) => ({ text, met: false }));
   const over = task.state === "done" || task.state === "canceled";
-  const terminal = over ? undefined : (last?.lentTerminal ?? last?.botTerminal);
+  const terminal = over ? undefined : last && heldTerminal(last);
+  const work = terminal ? undefined : lastWork(task, context.agent);
   const result = localTaskResult(task);
   const past = [
     ...task.attempts.flatMap((attempt, place) => attemptMoments(task, attempt, place, context)),
@@ -83,7 +96,26 @@ export function localTaskPage(
       ...past,
     ],
     ...(terminal && { terminal }),
+    ...(work && { work }),
     ...(result && { result }),
+  };
+}
+
+function heldTerminal({ lentTerminal, botTerminal }: TaskAttempt): CoreTerminalRef | undefined {
+  if (lentTerminal) return lentTerminal;
+  if (!botTerminal?.inUse) return undefined;
+  return { coreId: botTerminal.coreId, terminalId: botTerminal.terminalId };
+}
+
+function lastWork({ id, attempts }: LocalTask, driver: BotAgentDriver): TaskWorkRef | undefined {
+  const attempt = attempts.findLast(({ workAgent }) => workAgent);
+  if (!attempt?.workAgent) return undefined;
+  return {
+    taskId: id,
+    attemptId: attempt.id,
+    agent: attempt.workAgent,
+    agentName: agentLabel(agentOf(attempt, driver)),
+    ...(attempt.endedAt !== undefined && { endedAt: attempt.endedAt }),
   };
 }
 

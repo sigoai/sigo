@@ -125,6 +125,9 @@ pub struct KeyboardPreferences {
     pub bindings: Vec<ShortcutOverride>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub option_mode: Option<TerminalOptionMode>,
+    /// Whether Command pressed twice shows all panes. Absent means it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub double_command: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal_exit: Option<DesktopTerminalExit>,
 }
@@ -310,6 +313,7 @@ impl From<KeyboardPreferences> for client::KeyboardPreferences {
             auto_copy: value.auto_copy,
             bindings: value.bindings.into_iter().map(Into::into).collect(),
             option_mode: value.option_mode.map(Into::into),
+            double_command: value.double_command,
             terminal_exit: value.terminal_exit.map(Into::into),
         }
     }
@@ -324,6 +328,7 @@ impl From<client::KeyboardPreferences> for KeyboardPreferences {
             auto_copy: value.auto_copy,
             bindings: value.bindings.into_iter().map(Into::into).collect(),
             option_mode: value.option_mode.map(Into::into),
+            double_command: value.double_command,
             terminal_exit: value.terminal_exit.map(Into::into),
         }
     }

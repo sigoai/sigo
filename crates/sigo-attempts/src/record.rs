@@ -436,8 +436,8 @@ impl Records<'_> {
         Ok(())
     }
 
-    /// Says why the Bot does not answer `request` itself.
-    pub fn passed_on(&self, request: &RequestId, reason: &str) -> Result<(), AttemptsError> {
+    /// Records why the Bot passed the Request to the owner or chose to wait.
+    pub fn record_reason(&self, request: &RequestId, reason: &str) -> Result<(), AttemptsError> {
         self.conn.execute(
             "UPDATE attempt_asked SET reason = ?3 WHERE task_id = ?1 AND request_id = ?2",
             [self.task.as_str(), request.as_str(), reason],

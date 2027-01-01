@@ -103,6 +103,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Nothing,
     },
     find,
+    past: |_, _| None,
     commands: commands::list,
     places: commands::places,
     settings: |terminal, paths| {
@@ -115,6 +116,7 @@ pub(crate) static ADAPTER: Adapter = Adapter {
     },
     limits,
     limits_every: Some(Duration::from_mins(5)),
+    folder: None,
     permission_mode: |_| None,
     asks_silently: true,
 };

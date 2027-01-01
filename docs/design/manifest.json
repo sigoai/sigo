@@ -3151,6 +3151,18 @@
       "status": "partial"
     },
     {
+      "board": "DeskPaneOverview",
+      "state": {
+        "view": "few|many|search|nothing|loading|offline|narrow|pointer"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/overview/PaneOverview.tsx#PaneOverview"
+      },
+      "fixture": "desktop-native:apps/desktop/src/overview/PaneOverview.fixture.tsx",
+      "status": "partial"
+    },
+    {
       "board": "DeskPaneResize",
       "state": {
         "state": "menu|menuOff|ready|column|row|limit|changed"
@@ -13874,13 +13886,14 @@
     {
       "board": "TaskWorkPeek",
       "state": {
-        "peek": "done|opened|loading|gone|offline"
+        "peek": "done|opened|loading|gone|offline|error"
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+        "component": "apps/web/src/features/bots/task-work-peek.tsx#TaskWorkPeek"
       },
-      "status": "not-started"
+      "fixture": "gallery:bot-materials",
+      "status": "partial"
     },
     {
       "board": "DeskBotMaterials",
@@ -13891,7 +13904,8 @@
       "target": {
         "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
       },
-      "status": "not-started"
+      "fixture": "gallery:bot-materials",
+      "status": "partial"
     },
     {
       "board": "TerminalPeek",

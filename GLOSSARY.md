@@ -148,6 +148,10 @@ A layout slot displaying content. Multiple panes may display the same terminal. 
 An optional name a person gives a pane, shared with Herdr App. It replaces the automatic title in that pane's header, need not be unique, and belongs to the pane rather than its terminal, so another pane showing the same terminal does not inherit it. Clearing it restores the automatic title.
 _Avoid_: Terminal name (fixed when a terminal is created), pane title (the text currently shown, whether named or automatic)
 
+**Pane overview**:
+A temporary view over the Desktop window that shows every pane of the current Space as one card each, in tab order, so that a person can find a pane and go to it. Two panes that show the same terminal are two cards. UI copy: `Show All Panes`.
+_Avoid_: Overview alone, tab list, Mission Control
+
 **Terminal ID**:
 The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a remote machine. People and agents use it to point at one exact terminal wherever it is displayed.
 _Avoid_: Terminal address (in UI copy), pane ID
@@ -251,7 +255,7 @@ The folder the Files rail shows: the Git top level of a terminal's working direc
 _Avoid_: Workspace folder, project root
 
 **Peek**:
-The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid. Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+The single transient overlay that shows one file, one terminal, or one **Explainer** over the workbench pane grid, or what an agent did on a Task over the page of its Bot ([Design Decision 0267](./docs/design/decisions/0267-what-an-agent-did-can-be-seen-after-its-terminal.md)). Opening it leaves every terminal's PTY size unchanged ([Design Decision 0081](./docs/design/decisions/0081-files-rail-peek-and-file-pane.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
 _Avoid_: Preview tab, quick look, popup
 
 **Changes sheet**:

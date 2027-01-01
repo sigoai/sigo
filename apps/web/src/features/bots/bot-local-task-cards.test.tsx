@@ -242,7 +242,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
             onBack={vi.fn()}
             onTell={vi.fn()}
             onShowInChat={vi.fn()}
-            hasTerminal={() => true}
+            onOpenWork={() => undefined}
             onOpenTerminal={vi.fn()}
             onOpenChanges={vi.fn()}
           />

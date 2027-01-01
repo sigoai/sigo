@@ -26,6 +26,7 @@ import {
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
+import { usePrefill } from "./palette-prefill.ts";
 import { paletteRange, SEARCH_ALL_KIND } from "./palette-range.ts";
 import {
   actionsForPaletteRow,
@@ -107,9 +108,6 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const range = computed(() =>
     activeStack().length > 0 ? null : paletteRange(props.sidebarSpaces?.(), everywhere()),
   );
-  effect(() => {
-    if (!isOpen()) everywhere.set(false);
-  });
 
   const currentIds = computed(() => currentRowIds(props, signedIn()));
 
@@ -181,6 +179,8 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       );
     return filterPaletteActions(base, actionsQuery());
   });
+
+  usePrefill(isOpen, everywhere, query);
 
   function resetLocalState() {
     query.set("");

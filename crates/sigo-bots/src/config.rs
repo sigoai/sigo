@@ -32,6 +32,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::attachments::PicturePort;
 use crate::attempts::AttemptExecutor;
+use crate::bots_rpc::AttemptWorkPort;
 use crate::cli_sessions::CliSessionFolders;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
@@ -306,6 +307,8 @@ pub struct Config {
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    /// Reads what an agent wrote down, once it has no terminal.
+    pub attempt_work: Option<Arc<dyn AttemptWorkPort>>,
     pub workspace_work: Option<Arc<dyn sigo_attempts::WorkspaceWorkObserver>>,
     pub patience: Patience,
     pub active_turns_token: CancellationToken,
@@ -348,6 +351,7 @@ impl Config {
             cli_session_folders: CliSessionFolders::default(),
             attempt_executor: None,
             attempt_terminals: None,
+            attempt_work: None,
             workspace_work: None,
             patience: Patience::default(),
             active_turns_token,
@@ -413,6 +417,12 @@ impl Config {
     #[must_use]
     pub fn with_attempt_terminals(mut self, terminals: Arc<dyn AttemptTerminalsPort>) -> Self {
         self.attempt_terminals = Some(terminals);
+        self
+    }
+
+    #[must_use]
+    pub fn with_attempt_work(mut self, work: Arc<dyn AttemptWorkPort>) -> Self {
+        self.attempt_work = Some(work);
         self
     }
 

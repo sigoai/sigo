@@ -32,7 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=connectorsEmpty / connectorsMenu / connectorsOff / connectorsBroken / connectorsOffline / connectorsLoading / connectorsSlow / connectorsTurnedOff / connectorsReplaced / connectorsAdded | web | partial | 3 |
 | view=asks | web | partial | 0 |
 | view=limits | web | partial | 0 |
-| view=taskDone | web | not-started | 0 |
+| view=taskDone | web | partial | 0 |
 | view=outside / outsideOffline / oneOutside / oneOutsideWorking / oneOutsideEnded / oneOutsideOffline | web | partial | 0 |
 | view=task / taskFiles / taskFilesAwaited / taskFilesGone / tasksDetails | web | partial | 0 |
 | view=settingsNew / settingsOn / settingsWith | web | partial | 0 |

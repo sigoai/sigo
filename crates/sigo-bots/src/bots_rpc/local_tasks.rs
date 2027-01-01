@@ -486,8 +486,10 @@ fn show_attempt(
             })
         }
     };
+    let conversation = Attempts::conversation_in(conn, &attempt.id)?;
     Ok(TaskAttempt {
         message_waits: None,
+        work_agent: conversation.map_or_else(String::new, |conversation| conversation.agent),
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),

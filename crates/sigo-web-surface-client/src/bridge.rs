@@ -6,7 +6,7 @@ use sigo_account_client::{
 };
 use sigo_types::{
     BoxFuture,
-    id::{AttemptId, BotId, EnvironmentId, TerminalId},
+    id::{AttemptId, BotId, CoreId, EnvironmentId, TerminalId},
 };
 
 use crate::{CarrierBridge, Command, WebSurface};
@@ -17,6 +17,15 @@ pub struct Preview {
     pub attempt_id: AttemptId,
     pub title: String,
     pub wake: bool,
+}
+
+/// A terminal that a page asks for.
+pub struct RequestedTerminal {
+    /// Where it runs. Without one it is looked for in the layout in front.
+    pub place: Option<(EnvironmentId, CoreId)>,
+    pub terminal_id: TerminalId,
+    /// Over the page, also when it has a pane.
+    pub peek: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -36,7 +45,7 @@ pub trait BridgePort: Send + Sync {
     fn account_request<'a>(&'a self, frame: &'a str) -> BoxFuture<'a, Result<String, BridgeError>>;
     fn account_jwt(&self) -> BoxFuture<'_, Option<String>>;
     fn open_preview(&self, preview: Preview);
-    fn open_terminal(&self, terminal: TerminalId, peek: bool) -> BoxFuture<'_, ()>;
+    fn open_terminal(&self, terminal: RequestedTerminal) -> BoxFuture<'_, ()>;
     fn focus_reported_page(&self) -> BoxFuture<'_, ()>;
     fn update_preferences(&self, preferences: BridgePreferences) -> BoxFuture<'_, ()>;
     fn save_shortcuts(&self, preferences: String) -> BoxFuture<'_, ()>;
@@ -206,8 +215,19 @@ impl BridgeRouter {
                 });
             }
             BridgeIncoming::OpenTerminalPane {
-                terminal_id, peek, ..
-            } => port.open_terminal(terminal_id, peek).await,
+                environment_id,
+                core_id,
+                terminal_id,
+                peek,
+                ..
+            } => {
+                port.open_terminal(RequestedTerminal {
+                    place: environment_id.zip(core_id),
+                    terminal_id,
+                    peek,
+                })
+                .await;
+            }
             BridgeIncoming::ReportWebRoute {
                 request_id,
                 tab_id,

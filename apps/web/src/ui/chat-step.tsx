@@ -1,4 +1,4 @@
-import type { ChatTerminal } from "@sigo/conversations/client";
+import type { ChatDetails } from "@sigo/conversations/client";
 import { elapsed } from "@sigo/conversations/client";
 import { useChatDetail } from "@sigo/conversations/headless";
 import { ChatStepKind, ChatWorkState, type ChatDetail, type ChatStep } from "@sigo/daemon-protocol";
@@ -79,7 +79,7 @@ export function ChatStepLine({
   step,
   onOpenFile,
 }: {
-  readonly chat: ChatTerminal;
+  readonly chat: ChatDetails;
   readonly step: ChatStep;
   readonly onOpenFile?: OpenChatFile | undefined;
 }) {
@@ -136,7 +136,7 @@ export function ChatDetailBody({
   className,
   onOpenFile,
 }: {
-  readonly chat: ChatTerminal;
+  readonly chat: ChatDetails;
   readonly id: string;
   readonly version: unknown;
   readonly label: string;

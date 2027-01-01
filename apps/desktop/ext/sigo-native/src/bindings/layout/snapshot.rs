@@ -369,6 +369,13 @@ pub struct LayoutShellSnapshot {
     pub last_copied_terminal_id: OptionalJsId<TerminalId>,
 }
 
+impl LayoutShellSnapshot {
+    pub(crate) fn focuses(&self, terminal: &TerminalId) -> bool {
+        let mut panes = self.panes.iter();
+        panes.any(|pane| pane.focused && pane.terminal_id.as_ref() == Some(terminal))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum DividerAxis {

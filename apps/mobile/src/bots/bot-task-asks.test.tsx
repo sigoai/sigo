@@ -364,7 +364,7 @@ it("offers the terminal of an agent that can only be answered there, when this p
           origin: "dispatched",
           requirementsVersion: 1,
           createdAt: 1000,
-          botTerminal: { coreId: "core", terminalId },
+          botTerminal: { coreId: "core", terminalId, inUse: true },
         },
       ],
       agentRequests: [{ ...request, kind: "screen", questions: [] }],

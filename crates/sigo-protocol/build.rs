@@ -53,7 +53,8 @@ fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<()
     // The native Desktop hands the Chat state to its views as JSON in the shape protobuf-es gives
     // it (ADR-0102). Requests name a terminal and never go there.
     for message in pool.all_messages().filter(|message| {
-        message.package_name() == "sigo.chat.v1" && message.get_field_by_name("terminal").is_none()
+        let names = |field| message.get_field_by_name(field).is_some();
+        message.package_name() == "sigo.chat.v1" && !names("terminal") && !names("terminals")
     }) {
         let name = format!(".{}", message.full_name());
         config.type_attribute(

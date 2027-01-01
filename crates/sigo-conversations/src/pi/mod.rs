@@ -53,11 +53,13 @@ pub(crate) static ADAPTER: Adapter = Adapter {
         completes: Completes::Nothing,
     },
     find,
+    past: |_, _| None,
     commands: commands::list,
     places: |_, paths| vec![paths.reports.clone()],
     settings: |terminal, paths| Box::new(PiSettings(report_path(terminal, paths))),
     limits: |_, _, _, _| None,
     limits_every: None,
+    folder: None,
     permission_mode: |_| None,
     asks_silently: false,
 };

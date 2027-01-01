@@ -24,11 +24,12 @@ import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotPageConversation } from "./bot-page-conversation.tsx";
 import { BotPageGate } from "./bot-page-gate.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
-import { answerProblemOf, isFirstPage } from "./bot-page-state.ts";
+import { answerProblemOf, botPresence, isFirstPage } from "./bot-page-state.ts";
 import type { BotPanelHost } from "./bot-panel-host.ts";
 import { botStanding } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
+import { useTaskWorkPeek } from "./task-work-peek.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import {
@@ -138,6 +139,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     openPreview: controller.openPreview,
   });
 
+  const work = useTaskWorkPeek(controller.target, computerName, !canReadLive);
   const isPaused = bot?.status === "paused";
 
   const handlers = useBotChatHandlers({
@@ -154,10 +156,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     setClaimedWebhookUrl,
   });
 
-  let target: "there" | "gone" | undefined;
-  if (!isLoading && failure?.kind === "not_found") target = "gone";
-  else if (!isLoading && !failure && bot) target = "there";
-  useRestoredFallback(target);
+  useRestoredFallback(isLoading ? undefined : botPresence(failure?.kind, bot !== undefined));
 
   const page = {
     open: home.open,
@@ -229,6 +228,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
       <BotPageLayout
         {...page}
         label={`${bot.name} session`}
+        over={work.peek}
         title={{
           bot,
           hindrance: block === "quota" ? "paused" : block,
@@ -279,6 +279,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               deletingBot={deleteBot.isPending}
               onWrite={write}
               onOpenTerminal={(terminal) => openTerminal({ environmentId, ...terminal })}
+              onOpenWork={work.open}
               onOpenTask={openTask}
               onShowTask={handlers.handleShowTask}
               onSaveDocument={handlers.handleSaveDocument}

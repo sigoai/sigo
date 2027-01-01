@@ -5,6 +5,7 @@ export type ComponentCommandId =
   | "next-attention"
   | "toggle-sidebar"
   | "toggle-files"
+  | "show-all-panes"
   | "toggle-right-panel"
   | "rename-pane"
   | "rename-tab";

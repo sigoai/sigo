@@ -23,7 +23,6 @@ mod bindings;
 use sigo_desktop_supervisor::bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
-mod command_hold;
 mod composition;
 mod computer_watch;
 pub mod computers;
@@ -128,11 +127,11 @@ pub use crate::projection::{
     InboxHandoffSliceVm, InboxLoanSliceVm, InboxPermissionOptionSliceVm,
     InboxPermissionPromptSliceVm, InboxTargetVm, OperationApprovalSliceVm, PaletteBotItemVm,
     PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm, PaletteSpaceItemVm,
-    PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm, PaneChromeSliceVm,
-    RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
-    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
-    SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm,
-    TerminalTargetVm, WindowChromeSliceVm,
+    PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm, PaneCardSliceVm,
+    PaneChromeSliceVm, PaneOverviewSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController,
+    SidebarBotItemSliceVm, SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm,
+    SidebarSpacesSliceVm, SidebarTerminalSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm,
+    TabItemSliceVm, TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
