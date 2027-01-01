@@ -57,7 +57,7 @@ export async function cleanUp(...steps: (() => unknown)[]) {
 }
 
 /**
- * Default destination for acceptance screenshots: `.scratch/ticket/<ticket>/` in the main checkout (gitignored), avoiding temp roots deleted by `finally`.
+ * Default destination for acceptance screenshots: `.scratch/evidence/<ticket>/` in the main checkout (gitignored), avoiding temp roots deleted by `finally`.
  * `SIGO_EVIDENCE_DIR` overrides this verbatim. When running in a worktree, resolves back to the main checkout via `git rev-parse --git-common-dir`
  * so evidence does not disappear when the worktree is removed.
  */
@@ -77,7 +77,7 @@ export function evidenceDir(ticket: string): string {
   } catch {
     // Not inside a git checkout (e.g. an unpacked evaluation environment): fall back to current directory.
   }
-  const directory = join(root, ".scratch", "ticket", ticket);
+  const directory = join(root, ".scratch", "evidence", ticket);
   mkdirSync(directory, { recursive: true });
   return directory;
 }

@@ -35,7 +35,7 @@ const LINTABLE_FILE = /\.[cm]?[jt]sx?$/;
 const SHARED_CONFIG_INPUT =
   /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json|patches\/|tooling\/typescript-config\/|tooling\/[^/]+\.mjs$|tooling\/state-test-setup\.ts$)/;
 
-const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|ticket|harness|tests)\/|[^/]+\.mjs$)/;
+const ROOT_TOOLING_INPUT = /^tooling\/(?:(?:check|harness|tests)\/|[^/]+\.mjs$)/;
 const DOCS_INPUT = /^(?:docs\/.*\.md|[^/]+\.md)$/;
 
 const DESIGN_BOARD_FILE = /^docs\/design\/([^/]+)\.dc\.html$/;

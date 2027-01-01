@@ -1,16 +1,14 @@
-// Quality-gate lock, recording, and decoupling tests (run against temporary git repos).
+// Quality-gate lock and stage order tests (run against temporary git repos).
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import process from "node:process";
 
 import { afterEach, beforeEach, test } from "vitest";
 
-import { checkLock, readRecord, runCheck } from "./check.mjs";
-import { workingTree } from "./git.mjs";
-import { summarizePlaywright } from "./playwright-summary.mjs";
+import { checkLock, runCheck } from "./check.mjs";
 
 let repo;
 let lockFile;
@@ -24,20 +22,6 @@ beforeEach(() => {
 afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
 const silent = () => {};
-
-test("public check and check:full scripts do not depend on tooling/ticket", () => {
-  const root = process.cwd();
-  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  assert.doesNotMatch(pkg.scripts.check, /tooling\/ticket/);
-  assert.doesNotMatch(pkg.scripts["check:full"], /tooling\/ticket/);
-
-  const checkDir = resolve(root, "tooling/check");
-  for (const file of readdirSync(checkDir)) {
-    if (!file.endsWith(".mjs") || file.endsWith(".test.mjs")) continue;
-    const content = readFileSync(join(checkDir, file), "utf8");
-    assert.doesNotMatch(content, /tooling\/ticket|\.\.\/ticket\//, file);
-  }
-});
 
 test("acquiring the lock writes current pid and releasing removes the lock file", () => {
   const release = checkLock(repo, { log: silent });
@@ -86,62 +70,23 @@ test("does not delete lock file on release if another process took it over", () 
   assert.equal(readFileSync(lockFile, "utf8").trim(), "424242");
 });
 
-test("full check records actual workers, max project retries, and flaky test paths", () => {
-  const playwright = summarizePlaywright({
-    config: {
-      workers: 8,
-      metadata: { actualWorkers: 1 },
-      projects: [{ retries: 0 }, { retries: 2 }],
+test("full check stops at the first stage that fails and releases the lock", () => {
+  const ran = [];
+  const stages = (failing) => ({
+    quick: () => {
+      ran.push("quick");
+      return failing === "quick" ? 2 : 0;
     },
-    suites: [
-      {
-        title: "resize.spec.ts",
-        suites: [
-          {
-            title: "grid",
-            specs: [
-              { title: "keeps old screen", tests: [{ projectName: "desktop", status: "flaky" }] },
-              { title: "takeover", tests: [{ projectName: "web", status: "expected" }] },
-            ],
-          },
-        ],
-      },
-    ],
-    stats: { flaky: 1 },
+    script: (_cwd, name) => {
+      ran.push(name);
+      return failing === name ? 3 : 0;
+    },
   });
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=Sigo",
-      "-c",
-      "user.email=sigo@example.test",
-      "-c",
-      "commit.gpgSign=false",
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "init test repo",
-    ],
-    { cwd: repo },
-  );
-  assert.equal(runCheck(repo, { run: () => ({ status: 0, playwright }) }), 0);
-  assert.deepEqual(readRecord(repo, workingTree(repo)).playwright, {
-    workers: 1,
-    retries: 2,
-    flaky: ["desktop › resize.spec.ts › grid › keeps old screen"],
-  });
-});
-
-test("summarizePlaywright throws when flaky test count disagrees with stats", () => {
-  assert.throws(
-    () =>
-      summarizePlaywright({
-        config: { workers: 1, projects: [{ retries: 1 }] },
-        suites: [],
-        stats: { flaky: 1 },
-      }),
-    /flaky|不一致/,
-  );
+  assert.equal(runCheck(repo, stages()), 0);
+  assert.deepEqual(ran.splice(0), ["quick", "build:e2e", "test:e2e", "test:gallery"]);
+  assert.equal(runCheck(repo, stages("quick")), 2);
+  assert.deepEqual(ran.splice(0), ["quick"]);
+  assert.equal(runCheck(repo, stages("test:e2e")), 3);
+  assert.deepEqual(ran, ["quick", "build:e2e", "test:e2e"]);
+  assert.equal(existsSync(lockFile), false);
 });

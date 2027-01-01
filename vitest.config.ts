@@ -71,7 +71,6 @@ export default defineConfig({
             "tooling/ghostty/**/*.test.ts",
             "tooling/harness/**/*.test.mjs",
             "tooling/tests/**/*.test.mjs",
-            "tooling/ticket/**/*.test.mjs",
             "tooling/bench/**/*.test.ts",
             ".agents/skills/**/*.test.mjs",
           ],

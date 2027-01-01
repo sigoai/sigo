@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
 import { test } from "vitest";
 
-import { checkProof, quickCheckProof, readQuickRecord } from "./check.mjs";
-import { workingTree } from "./git.mjs";
 import { quickCheckSteps, runQuickCheck } from "./quick-check.mjs";
+
+const PASSED = { ok: true, status: 0, durationMs: 0 };
+const FAILED = { ok: false, status: 1, failedStep: "lint", diagnostics: [], durationMs: 0 };
 
 test("quick check acquires and releases shared lock even when failing", () => {
   const calls = [];
@@ -21,7 +22,7 @@ test("quick check acquires and releases shared lock even when failing", () => {
     },
     run: () => {
       calls.push("check");
-      return 1;
+      return FAILED;
     },
   });
   assert.equal(result, 1);
@@ -35,7 +36,7 @@ test("quick check skips acquiring lock when outer check already holds it", () =>
       lock: () => {
         throw new Error("should not acquire lock recursively");
       },
-      run: () => 0,
+      run: () => PASSED,
     }),
     0,
   );
@@ -57,7 +58,7 @@ process.exitCode = runQuickCheck(cwd, { held: false, lock, run() {
   appendFileSync(log, id + ":start\\n");
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   appendFileSync(log, id + ":end\\n");
-  return 0;
+  return { ok: true, status: 0, durationMs: 0 };
 } });`;
     const run = (id) =>
       new Promise((resolve, reject) => {
@@ -70,58 +71,6 @@ process.exitCode = runQuickCheck(cwd, { held: false, lock, run() {
     assert.equal(lines[0].replace(":start", ""), lines[1].replace(":end", ""));
     assert.equal(lines[2].replace(":start", ""), lines[3].replace(":end", ""));
     assert.notEqual(lines[0], lines[2]);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-function initGitRepo() {
-  const root = mkdtempSync(join(tmpdir(), "sigo-quick-proof-"));
-  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
-  execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
-  execFileSync("git", ["config", "user.name", "test"], { cwd: root });
-  execFileSync("git", ["config", "commit.gpgsign", "false"], { cwd: root });
-  writeFileSync(join(root, "README.md"), "hello\n");
-  execFileSync("git", ["add", "-A"], { cwd: root });
-  execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: root });
-  return root;
-}
-
-test("passing quick check records quick proof by tree hash without counting as full check:full proof", () => {
-  const root = initGitRepo();
-  try {
-    const tree = workingTree(root);
-    assert.equal(runQuickCheck(root, { held: false, run: () => 0 }), 0);
-    const record = readQuickRecord(root, tree);
-    assert.equal(record?.ok, true);
-    assert.equal(record?.tree, tree);
-    assert.equal(quickCheckProof(root).ok, true);
-    assert.equal(checkProof(root).ok, false);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test("failing quick check records failure and skips recording when working tree drifts", () => {
-  const root = initGitRepo();
-  try {
-    const tree = workingTree(root);
-    assert.equal(
-      runQuickCheck(root, {
-        held: false,
-        run: (cwd) => {
-          writeFileSync(join(cwd, "drifted.txt"), "x\n");
-          return 0;
-        },
-      }),
-      0,
-    );
-    assert.equal(readQuickRecord(root, tree), null);
-
-    rmSync(join(root, "drifted.txt"));
-    assert.equal(runQuickCheck(root, { held: false, run: () => 1 }), 1);
-    assert.equal(readQuickRecord(root, tree)?.ok, false);
-    assert.equal(quickCheckProof(root).ok, false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

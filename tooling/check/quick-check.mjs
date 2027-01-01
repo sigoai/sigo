@@ -1,19 +1,17 @@
 // Public quick quality-gate entrypoint (`pnpm check`) and owner of its ordered step list.
 // `pnpm check:full` runs these steps before Playwright, `pnpm test:unit` runs the `unit` subset,
 // and `pnpm check:affected` reuses the steps whose `affected` field names their inputs.
-// Runs under the cross-worktree lock shared with `pnpm check:full` and records the result by tree hash.
+// Runs under the cross-worktree lock shared with `pnpm check:full`.
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { checkLock, writeQuickRecord } from "./check.mjs";
+import { checkLock } from "./check.mjs";
 import {
   emitDiagnosticResult,
   executeDiagnosticSteps,
-  formatSuccessSummary,
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
-import { workingTree } from "./git.mjs";
 import { lintSteps, typesCheckSteps } from "./run-check.mjs";
 import { loadWorkspaceGraph } from "./workspace-graph.mjs";
 
@@ -129,15 +127,6 @@ export function quickCheckSteps(cwd) {
   ];
 }
 
-function tryWorkingTree(cwd) {
-  try {
-    return workingTree(cwd);
-  } catch {
-    // Non-git directory or empty repo without HEAD: run checks without writing a record.
-    return null;
-  }
-}
-
 /** Runs `steps` with captured diagnostics and returns the diagnostic-runner result. */
 export function runSteps(cwd, steps, name = "check") {
   return executeDiagnosticSteps({
@@ -148,10 +137,7 @@ export function runSteps(cwd, steps, name = "check") {
   });
 }
 
-/**
- * Runs the quick gate. `held` skips the lock and the quick record: `pnpm check:full` already holds
- * the lock and records the full result itself.
- */
+/** Runs the quick gate. `held` skips the lock, because `pnpm check:full` already holds it. */
 export function runQuickCheck(
   cwd,
   {
@@ -162,51 +148,19 @@ export function runQuickCheck(
         dir,
         quickCheckSteps(dir).filter((step) => step.quick !== false),
       ),
-    now = () => new Date(),
   } = {},
 ) {
   const release = held ? () => {} : lock(cwd);
   try {
-    const tree = held ? null : tryWorkingTree(cwd);
-    const startedAt = now();
-    const rawResult = run(cwd);
-    const finishedAt = now();
-    const durationMs = finishedAt.getTime() - startedAt.getTime();
-    const isStructured = typeof rawResult === "object" && rawResult !== null;
-    const status = isStructured ? rawResult.status : rawResult;
-
-    let treeDetail;
-    if (tree !== null) {
-      if (tryWorkingTree(cwd) !== tree) {
-        process.stderr.write(
-          "Working tree changed during pnpm check; skipping record. Confirm changes and re-run pnpm check.\n",
-        );
-      } else {
-        writeQuickRecord(cwd, {
-          tree,
-          ok: status === 0,
-          exitCode: status,
-          startedAt: startedAt.toISOString(),
-          finishedAt: finishedAt.toISOString(),
-          durationMs,
-        });
-        treeDetail = `tree ${tree.slice(0, 10)}`;
-      }
-    }
-
-    if (isStructured) {
-      for (const notice of rawResult.notices ?? []) process.stdout.write(`${notice}\n`);
-      emitDiagnosticResult(rawResult, { name: "check", detail: treeDetail });
-    } else if (status === 0) {
-      process.stdout.write(formatSuccessSummary("check", durationMs, treeDetail));
-    }
-    return status;
+    const result = run(cwd);
+    for (const notice of result.notices ?? []) process.stdout.write(`${notice}\n`);
+    return emitDiagnosticResult(result, { name: "check" });
   } finally {
     release();
   }
 }
 
-/** `pnpm test:unit`: the unit subset without the lock or a record, as before it joined the step list. */
+/** `pnpm test:unit`: the unit subset without the lock. */
 export function runUnitSteps(cwd) {
   const result = runSteps(
     cwd,

@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 
 import { test } from "vitest";
 
-import { summarizePlaywright } from "../check/playwright-summary.mjs";
 import FailureEvidenceReporter from "./failure-evidence-reporter.ts";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -115,7 +114,7 @@ test("FailureEvidenceReporter prints assertion file:line, trace path, and screen
 });
 
 test(
-  "SIGO_CHECK_PLAYWRIGHT_REPORT keeps JSON report compatible with summarizePlaywright",
+  "SIGO_CHECK_PLAYWRIGHT_REPORT writes the JSON report that the Desktop workflows read",
   {
     timeout: 30_000,
   },
@@ -137,8 +136,8 @@ test(
       });
       assert.notEqual(run.status, 0);
       assert.ok(existsSync(reportFile), `expected JSON report at ${reportFile}`);
-      const summary = summarizePlaywright(JSON.parse(readFileSync(reportFile, "utf8")));
-      assert.equal(typeof summary.workers, "number");
+      const { stats } = JSON.parse(readFileSync(reportFile, "utf8"));
+      assert.equal(stats.unexpected, 1);
       assert.match(run.output, /assertion:.*always-fail\.spec\.ts:3\b/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
