@@ -59,6 +59,7 @@ impl Script {
 async fn say(runtime: &Runtime, bot: &str, conversation: &str, text: &str, source: &str) {
     let opens = conversation.starts_with("side_");
     let request = SendBotMessageRequest {
+        wanted_at: None,
         bot_id: bot.to_owned(),
         text: text.to_owned(),
         operation_id: format!("op-{}", Uuid::new_v4()),

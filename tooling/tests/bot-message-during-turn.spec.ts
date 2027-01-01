@@ -126,7 +126,7 @@ test.describe("A message during a turn", () => {
 
     await write(page, "A short one.");
     await write(page, "And a funny one.");
-    await expect(line(page)).toHaveText("Iris answers this next");
+    await expect(line(page)).toHaveText("Iris answers this nextEditCancel");
     await expect(mine(page).nth(1)).toHaveAttribute("data-with-bot", "false");
     await expect(mine(page).nth(2)).toHaveAttribute("data-with-bot", "false");
     const order = ["Tell me a story.", "Once upon a time", "A short one.", "And a funny one."];
@@ -146,6 +146,36 @@ test.describe("A message during a turn", () => {
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByText("A fox fell in a pond.")).toBeVisible({ timeout: 20_000 });
     expect(await texts(page, [...order, "A fox fell"])).toEqual([...order, "A fox fell"]);
+  });
+
+  test("what comes next can be changed and taken back while the answer is written", async ({
+    page,
+  }) => {
+    await openBot(page);
+    const before = replies.length;
+    await write(page, "Tell me a story.");
+    const story = await asked(before, 1);
+    story.reply.send("Once upon a time");
+    await expect(page.getByText("Once upon a time")).toBeVisible();
+    await write(page, "A short one.");
+    await line(page).getByRole("button", { name: "Edit" }).click();
+    await expect(page.getByLabel("Message Iris")).toHaveValue("A short one.");
+    await write(page, "A long one.");
+    await expect(mine(page)).toHaveText(["Tell me a story.", "A long one."]);
+    await write(page, "With a dog.");
+    await expect(mine(page)).toHaveCount(3);
+    await line(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByText("Canceled", { exact: true })).toBeVisible();
+
+    story.reply.finish();
+    const next = await asked(before, 2);
+    expect(next.body).toContain("A long one.");
+    expect(next.body).not.toContain("A short one.");
+    expect(next.body).not.toContain("With a dog.");
+    next.reply.send("It was a long winter.");
+    next.reply.finish();
+    await expect(page.getByText("It was a long winter.")).toBeVisible();
+    expect(replies).toHaveLength(before + 2);
   });
 
   test("a message that goes into the work says Seen until the next word", async ({ page }) => {

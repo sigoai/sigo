@@ -28,11 +28,11 @@ import {
   type BotDocumentKind,
   type BotRuntimeTarget,
 } from "./core-schemas.ts";
+// ---- Request & Response Wire Schemas ----
+import { botMessageWaitSchema, type BotMessageWait } from "./message-waits.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import { type BotAvatar, type BotPresetId } from "./presets.ts";
 import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
-
-// ---- Request & Response Wire Schemas ----
 
 export interface CreateBotRequest {
   readonly name: string;
@@ -146,12 +146,15 @@ export interface BotConversationTranscript {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
   readonly compactedThroughSeq: number;
+  /** What waits for a model or for the owner. */
+  readonly waits?: readonly BotMessageWait[] | undefined;
 }
 
 export const botConversationTranscriptSchema: z.ZodType<BotConversationTranscript> = z.object({
   items: z.array(botConversationItemSchema),
   activeTurn: activeBotTurnSchema.nullable(),
   compactedThroughSeq: z.number().int().nonnegative(),
+  waits: z.array(botMessageWaitSchema).optional(),
 });
 
 export interface RoutineWindow {
@@ -248,6 +251,8 @@ export interface SendBotMessageRequest {
   readonly opensConversation?: boolean | undefined;
   /** Staged with `putBotAttachment` for this conversation, in the order of the message. */
   readonly attachmentIds?: readonly string[] | undefined;
+  /** When the owner last said that they want it, for one that waited on this device. */
+  readonly wantedAt?: number | undefined;
 }
 
 /** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
@@ -265,6 +270,7 @@ export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
     untrustedSource: z.string().trim().min(1).max(160).optional(),
     opensConversation: z.boolean().optional(),
     attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+    wantedAt: z.number().int().optional(),
   })
   .refine(({ text, attachmentIds }) => text.length > 0 || (attachmentIds?.length ?? 0) > 0);
 

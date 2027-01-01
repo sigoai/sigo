@@ -305,7 +305,9 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   turn that runs takes it in or its own turn starts. The part `seen` of a running turn names the
 ///   messages that its model took in since it wrote last.
 ///   A part of the kind `withdrawn` is text that was shown and does not count (ADR-0032).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 15;
+///   A message that no model can answer waits: `waits` and `message_waits_updated` say for what,
+///   `ChangeWaitingMessages` changes it, and a `canceled_message` item is one that is no longer wanted.
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 14;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

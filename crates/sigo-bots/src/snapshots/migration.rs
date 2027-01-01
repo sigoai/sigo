@@ -46,7 +46,7 @@ use sigo_routines::{
 /// version 14 the topics of the owner's direct chat in a chat app: which conversation each one is, where
 /// a reply goes, and which conversation every delivered part came from (ADR-0116). Any other version is
 /// refused with the computer to update, because a part that nobody reads would be lost without a word.
-const BUNDLE_VERSION: u32 = 17;
+const BUNDLE_VERSION: u32 = 16;
 
 /// How long a move waits for the turns at work before it asks the owner.
 const TURN_WAIT: Duration = Duration::from_secs(5);
@@ -712,7 +712,7 @@ fn validate_attachments(core: &BotCoreMigrationData) -> Result<(), MigrationErro
         }
         if matches!(
             item["kind"].as_str(),
-            Some("user_message" | "assistant_message")
+            Some("user_message" | "assistant_message" | crate::turns::store::CANCELED_MESSAGE)
         ) {
             messages.insert((item["conversationId"].as_str(), item["id"].as_str()));
         }

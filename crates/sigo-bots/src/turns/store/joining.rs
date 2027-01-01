@@ -13,6 +13,10 @@ use crate::store::{item_columns, map_item_row};
 /// another reason has no message that could go anywhere else.
 const WAITS: &str = "w.conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
     AND w.status = 'queued' AND w.during_turn_id IS NOT NULL AND w.joined IS NULL
+    AND NOT EXISTS (SELECT 1 FROM bot_turn_waits b
+        WHERE b.turn_id = w.id AND b.state IN ('blocked', 'asks'))
+    AND NOT EXISTS (SELECT 1 FROM bot_turn_messages e
+        WHERE e.turn_id = w.id AND e.editing_until IS NOT NULL)
     AND EXISTS (SELECT 1 FROM bot_turns r WHERE r.id = ?1 AND r.status = 'running')";
 
 fn first_waiting(conn: &Connection, turn: &TurnId) -> Result<Option<TurnId>, StoreError> {
@@ -25,8 +29,15 @@ fn first_waiting(conn: &Connection, turn: &TurnId) -> Result<Option<TurnId>, Sto
         .optional()?)
 }
 
-/// Moves the messages that waited in `from` into `turn`, behind everything that it read.
-fn take_tx(conn: &Connection, turn: &TurnId, from: &TurnId, now: i64) -> Result<(), StoreError> {
+/// Moves the messages that waited in `from` into `turn`, behind everything that it read. `is_read`: the
+/// model of `turn` has them or gets them now, so they can change no more.
+fn take_tx(
+    conn: &Connection,
+    turn: &TurnId,
+    from: &TurnId,
+    is_read: bool,
+    now: i64,
+) -> Result<(), StoreError> {
     let (Some(running), Some(waiting)) =
         (query_turn_by_id(conn, turn)?, query_turn_by_id(conn, from)?)
     else {
@@ -38,9 +49,10 @@ fn take_tx(conn: &Connection, turn: &TurnId, from: &TurnId, now: i64) -> Result<
     let (turn, from) = (turn.as_str(), from.as_str());
     conn.execute(
         "UPDATE bot_turn_messages SET turn_id = ?1, seq = seq +
-             (SELECT COALESCE(MAX(seq), 0) FROM bot_turn_messages WHERE turn_id = ?1)
+             (SELECT COALESCE(MAX(seq), 0) FROM bot_turn_messages WHERE turn_id = ?1),
+             is_read = ?3, editing_until = CASE WHEN ?3 THEN NULL ELSE editing_until END
          WHERE turn_id = ?2",
-        [turn, from],
+        params![turn, from, is_read],
     )?;
     conn.execute(
         "UPDATE bot_conversation_items SET turn_id = ?1,
@@ -82,9 +94,46 @@ pub(super) fn keep_sent_in_cut_off_turns_tx(conn: &Connection, now: i64) -> Resu
         .query_map([], |row| Ok((row_id(row, 0)?, row_id(row, 1)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (turn, from) in sent {
-        take_tx(conn, &turn, &from, now)?;
+        take_tx(conn, &turn, &from, true, now)?;
     }
     Ok(())
+}
+
+/// The turns of the messages that came while `turn` ran, in order.
+fn came_during(conn: &Connection, turn: &TurnId, sent: bool) -> Result<Vec<TurnId>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM bot_turns
+         WHERE conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
+           AND status = 'queued' AND during_turn_id IS NOT NULL AND (joined IS 'sent') = ?2
+           AND id <> ?1
+         ORDER BY rowid",
+    )?;
+    let turns = stmt.query_map(params![turn.as_str(), sent], |row| row_id(row, 0))?;
+    Ok(turns.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Puts the messages that no model has read below what `turn` wrote before it has to wait.
+pub(super) fn place_unread_last_tx(conn: &Connection, turn: &TurnId) -> Result<(), StoreError> {
+    for from in came_during(conn, turn, false)? {
+        place_last_tx(conn, &from)?;
+    }
+    Ok(())
+}
+
+/// Takes the messages that came while `turn` ran into it, now that it waits. Those that its model may have
+/// read (`joined = 'sent'`) go first, and the others can still change. Returns all of them.
+pub(super) fn take_along_waiting_tx(
+    conn: &Connection,
+    turn: &TurnId,
+    sent: bool,
+    now: i64,
+) -> Result<Vec<BotConversationItem>, StoreError> {
+    let mut ids = Vec::new();
+    for from in came_during(conn, turn, sent)? {
+        ids.extend(messages_conn(conn, &from)?.into_iter().map(|item| item.id));
+        take_tx(conn, turn, &from, sent, now)?;
+    }
+    taken_conn(conn, turn, &ids)
 }
 
 fn messages_conn(conn: &Connection, turn: &TurnId) -> Result<Vec<BotConversationItem>, StoreError> {
@@ -104,6 +153,15 @@ pub(super) fn place_last_tx(conn: &Connection, turn: &TurnId) -> Result<(), Stor
     let Some(first) = messages.first() else {
         return Ok(());
     };
+    // What the Bot wrote already stays below the messages that it wrote it for.
+    let has_begun: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_turn_messages WHERE turn_id = ?1 AND role <> 'user')",
+        [turn.as_str()],
+        |row| row.get(0),
+    )?;
+    if has_begun {
+        return Ok(());
+    }
     let conversation = first.conversation_id.as_str();
     let (last, is_behind): (u32, bool) = conn.query_row(
         "SELECT MAX(seq), COALESCE(MAX(seq) FILTER (WHERE turn_id IS NOT ?3), 0) > ?2
@@ -186,7 +244,7 @@ impl TurnStore {
                     .into_iter()
                     .map(|item| item.id)
                     .collect();
-                take_tx(&tx, &turn, &from, now)?;
+                take_tx(&tx, &turn, &from, true, now)?;
                 let items = taken_conn(&tx, &turn, &ids)?;
                 tx.commit()?;
                 Ok(items)
@@ -207,7 +265,7 @@ impl TurnStore {
                 let mut ids = Vec::new();
                 while let Some(from) = first_waiting(&tx, &turn)? {
                     ids.extend(messages_conn(&tx, &from)?.into_iter().map(|item| item.id));
-                    take_tx(&tx, &turn, &from, now)?;
+                    take_tx(&tx, &turn, &from, true, now)?;
                 }
                 let items = taken_conn(&tx, &turn, &ids)?;
                 tx.commit()?;

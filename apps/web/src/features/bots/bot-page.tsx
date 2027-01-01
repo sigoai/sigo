@@ -297,7 +297,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             onAnswer={handlers.handleAnswerCard}
             answering={answerDecision.isPending}
             block={block}
-            modelReady={!view.modelReadiness || view.modelReadiness.state === "ready"}
             cards={decisionCards}
             computerName={computerName}
             waitsFor={controller.waitsFor}

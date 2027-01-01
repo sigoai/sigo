@@ -1,6 +1,8 @@
 export * from "./contract/decision-link.ts";
 export * from "./contract/message-delivery.ts";
 export * from "./contract/reply-view.ts";
+export * from "./contract/message-waits.ts";
+export * from "./contract/still-wanted.ts";
 export * from "./contract/message-rows.ts";
 export type { WaitingMessage, WaitingMessages } from "./contract/waiting-messages.ts";
 export {
@@ -280,6 +282,7 @@ export {
   type BotActivityEntry,
   type BotAgentDriver,
   type BotConversationItem,
+  type OwnerMessageItem,
   type BotDocument,
   type BotDocumentKind,
   type BotInboxResponse,

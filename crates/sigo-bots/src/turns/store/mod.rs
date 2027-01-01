@@ -3,6 +3,7 @@
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
 
 mod cards;
+mod cli_cursors;
 mod connections;
 mod helpers;
 mod joining;
@@ -20,6 +21,7 @@ mod task_conversations;
 mod tools;
 mod turns;
 mod types;
+mod waits;
 
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
@@ -36,6 +38,8 @@ pub(crate) use task_conversations::{
 pub(super) use turns::insert_quiet_turn_tx;
 pub(crate) use turns::{UnansweredMessage, context_tainted_conn, wake_turn};
 pub use types::*;
+pub(crate) use waits::CANCELED_MESSAGE;
+pub(super) use waits::{NextLook, PreparedPrompt, WaitingChange};
 
 use crate::records::{BotConversationItem, BotSummary};
 use serde_json::Value;
@@ -133,3 +137,5 @@ mod side_tests;
 mod slots_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod waits_tests;

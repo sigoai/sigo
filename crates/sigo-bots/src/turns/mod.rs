@@ -370,6 +370,10 @@ pub struct TurnEngine {
     arrivals:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<tokio::sync::Notify>>>>,
     overheard: Arc<reply::OverheardLines>,
+    /// Held while the turns of a Bot are brought in line with what holds it back.
+    settling: Arc<Mutex<HashMap<BotId, std::sync::Weak<AsyncMutex<()>>>>>,
+    /// Something that Sigo looks after by itself may wait now.
+    look: Arc<tokio::sync::Notify>,
 }
 
 fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
@@ -403,6 +407,8 @@ impl TurnEngine {
             going_on: Arc::default(),
             arrivals: Arc::default(),
             overheard: Arc::default(),
+            settling: Arc::default(),
+            look: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
             prompt_usage: Arc::default(),
@@ -418,14 +424,9 @@ impl TurnEngine {
                 "Reconciled durable Bot turn state on Runtime startup"
             );
         }
-        match engine.core.turn_store.waiting_bots().await {
-            Ok(bots) => {
-                for bot in bots {
-                    engine.start_waiting(&bot).await;
-                }
-            }
-            Err(error) => tracing::error!(%error, "Could not load waiting turns"),
-        }
+        engine.start_all_waiting().await;
+        let looks = Box::pin(engine.clone().look_after_waits());
+        let _ = engine.supervisor.spawn_task(looks).await;
         engine
     }
 
@@ -554,6 +555,9 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
         }
         if item.waits {
             map.insert("waits".to_owned(), Value::Bool(true));
+        }
+        if item.joining {
+            map.insert("joining".to_owned(), Value::Bool(true));
         }
         if !item.attachments.is_empty() {
             map.insert(

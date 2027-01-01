@@ -8,13 +8,16 @@ import {
   messageDelivery,
   messageLook,
   outgoingDelivery,
-  stillWantedWords,
   turnProgress,
+  waitedFor,
   type MessageWait,
   type NotSentReason,
   type OutgoingMessage,
+  type WaitingPlace,
 } from "./message-delivery.ts";
 import { aroundAnswer, withOutgoing, withTimed } from "./message-rows.ts";
+import { stillWantedWords } from "./still-wanted.ts";
+import type { WaitingMessage } from "./waiting-messages.ts";
 
 const at = { botId: "iris", conversationId: "main", createdAt: 1, turnId: "t1" } as const;
 const asked = (seq: number, turnId = "t1") =>
@@ -149,17 +152,17 @@ test("only an old message asks whether it is still wanted, also when the clock j
   // A clock that is set right by a few seconds says nothing.
   expect(asksWhetherWanted(written, written - 20_000)).toBe(false);
   expect(asksWhetherWanted(written, written - hour)).toBe(true);
-  expect(stillWantedWords(1, 7.5 * hour, "Mac mini")).toEqual({
+  expect(stillWantedWords(1, 7.5 * hour, "Mac mini, which is back now")).toEqual({
     title: "Do you still need this answered?",
     text: "Your message waited 7 hours for Mac mini, which is back now.",
     cancel: "Cancel message",
     answer: "Answer it",
   });
-  expect(stillWantedWords(3, 72 * hour, "Mac mini")).toMatchObject({
+  expect(stillWantedWords(3, 72 * hour, "Mac mini, which is back now")).toMatchObject({
     title: "Do you still need these 3 answered?",
     text: "Your messages waited up to 3 days for Mac mini, which is back now.",
   });
-  expect(stillWantedWords(1, undefined, "Mac mini").text).toBe(
+  expect(stillWantedWords(1, undefined, "Mac mini, which is back now").text).toBe(
     "Your message waited for Mac mini, which is back now.",
   );
 });
@@ -226,19 +229,53 @@ test("a message that has no room is not with the Bot, and only the newest says w
   const items = [asked(1), asked(2, "t2")];
   const full = (seq: number) =>
     failure({ id: `full-${seq}` }, { cause: "context_full", retryItemId: `ask-${seq}` });
-  const look = (seq: 1 | 2, changeable = false) =>
-    messageLook(messageDelivery(asked(seq), items, [full(2), full(1)], changeable), PLACE);
-  expect(look(1)).toEqual({ filled: false, change: [] });
-  expect(look(2)).toEqual({
+  const look = (seq: 1 | 2, shows: WaitingPlace) => {
+    const waiting = { id: `ask-${seq}`, text: "", for: { kind: "room" } } as const;
+    const delivery = messageDelivery(asked(seq), items, [full(2), full(1)], waiting);
+    return messageLook(delivery, { ...PLACE, shows });
+  };
+  expect(look(1, "beside")).toEqual({ filled: false, change: ["edit", "cancel"] });
+  expect(look(2, "line")).toEqual({
     filled: false,
-    change: [],
-    line: { text: "Waits until there is room", actions: [] },
+    change: ["edit", "cancel"],
+    line: { text: "Waits until there is room", actions: ["edit", "cancel"] },
   });
-  // It can be changed as soon as the computer takes changes of what it keeps.
-  expect(look(1, true)).toEqual({ filled: false, change: ["edit", "cancel"] });
-  expect(look(2, true).line?.actions).toEqual(["edit", "cancel"]);
   // The card at the bottom has what can be done about it.
   expect(isToldByMessage(full(1))).toBe(false);
+});
+
+test("a message on the computer says what it waits for and what can be done", () => {
+  const look = (waiting: Omit<WaitingMessage, "id" | "text">, place: object = {}) =>
+    messageLook(messageDelivery(asked(1), [asked(1)], [], { id: "ask-1", text: "", ...waiting }), {
+      ...PLACE,
+      online: true,
+      ...place,
+    });
+  const limit = { kind: "limit", codingPlan: "codex" } as const;
+  expect(look({ for: limit })).toEqual({
+    filled: false,
+    change: ["edit", "cancel"],
+    line: {
+      text: "Waits for your Codex plan",
+      actions: ["use_another_model", "edit", "cancel"],
+    },
+  });
+  // A card at the bottom has the way out of these.
+  expect(look({ for: { kind: "sign_in", codingPlan: "codex" } }).line).toEqual({
+    text: "Waits until you sign in to Codex",
+    actions: ["edit", "cancel"],
+  });
+  // Its words were acted on, so it is with the Bot and can only be stopped.
+  expect(look({ for: limit, begun: true })).toMatchObject({ filled: true, change: ["cancel"] });
+  // Nothing on the computer changes while it is away.
+  expect(look({ for: limit }, { online: false }).line?.actions).toEqual([]);
+
+  expect(stillWantedWords(1, 7 * 3_600_000, waitedFor(limit, "Mac mini")).text).toBe(
+    "Your message waited 7 hours for your Codex plan, which is back now.",
+  );
+  expect(stillWantedWords(1, 7 * 3_600_000, waitedFor({ kind: "paused" }, "Mac mini")).text).toBe(
+    "Your message waited 7 hours for you to resume the Bot.",
+  );
 });
 
 const waiting = (seq: number) => ({ ...asked(seq, "t2"), waits: true });
@@ -254,7 +291,7 @@ const tool = { kind: "status", id: "status", status: "tool" } as const;
 test("a message sent while an answer is written is next, and the newest of several says so", () => {
   const items = [asked(1), waiting(2), waiting(3)];
   const look = (seq: number, active: ActiveBotTurn | null) =>
-    messageLook(messageDelivery(waiting(seq), items, [], false, turnProgress(active)), PLACE);
+    messageLook(messageDelivery(waiting(seq), items, [], undefined, turnProgress(active)), PLACE);
   expect(look(2, turn(text))).toEqual({ filled: false, change: [] });
   expect(look(3, turn(text))).toEqual({
     filled: false,
@@ -271,9 +308,11 @@ test("a message sent while an answer is written is next, and the newest of sever
 test("a message that the model took in says Seen, under the newest one", () => {
   const items = [asked(1), asked(2), asked(3)];
   const active = turn(tool, { kind: "seen", id: "seen", messageIds: ["ask-2", "ask-3"] });
-  expect(messageDelivery(asked(2), items, [], false, turnProgress(active)).state).toBe("delivered");
+  expect(messageDelivery(asked(2), items, [], undefined, turnProgress(active)).state).toBe(
+    "delivered",
+  );
   expect(
-    messageLook(messageDelivery(asked(3), items, [], false, turnProgress(active)), PLACE),
+    messageLook(messageDelivery(asked(3), items, [], undefined, turnProgress(active)), PLACE),
   ).toEqual({
     filled: true,
     line: { text: "Seen", actions: [] },
@@ -303,4 +342,27 @@ test("a message that waited stays below the answer, and a report stands at its t
     { id: "report", createdAt: 7 },
   ]);
   expect(placed.map(({ id }) => id)).toEqual(["ask", "answer", "waited", "report", "late", "last"]);
+});
+
+test("a message that comes next can change until the model has it", () => {
+  const items = [asked(1), waiting(2)];
+  const next = { id: "ask-2", text: "", for: { kind: "answer", newest: true } } as const;
+  const look = (writes: boolean, place: object = {}) =>
+    messageLook(messageDelivery(waiting(2), items, [], next, { writes, seen: [] }), {
+      ...PLACE,
+      shows: "line",
+      ...place,
+    });
+  expect(look(true).line).toEqual({
+    text: "Iris answers this next",
+    actions: ["edit", "cancel"],
+  });
+  expect(look(false)).toEqual({ filled: true });
+  expect(look(false, { shows: "editing" })).toEqual({ filled: false, editing: true });
+  // Read by the model before its limit came, it stays as it is.
+  const held = { ...next, for: { kind: "limit" }, begun: true, isRead: true } as const;
+  expect(messageLook(messageDelivery(waiting(2), items, [], held), PLACE)).toMatchObject({
+    filled: true,
+    change: [],
+  });
 });

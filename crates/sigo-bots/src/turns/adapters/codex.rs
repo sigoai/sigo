@@ -377,10 +377,25 @@ impl CliOutput {
 
 fn failure(error: &Value) -> (&'static str, String, bool, Option<i64>) {
     let message = error["message"].as_str().unwrap_or("Codex turn failed");
-    let (code, is_quota) = match error["codexErrorInfo"].as_str() {
-        Some("usageLimitExceeded") => ("limit_reached", true),
+    let info = &error["codexErrorInfo"];
+    // Inside an object, which has the kind as its only key.
+    let status = info.as_object().and_then(|kind| kind.values().next());
+    let status = status.and_then(|kind| kind["httpStatusCode"].as_u64());
+    let (code, is_quota) = match info.as_str() {
+        Some(
+            "usageLimitExceeded"
+            | "apiKeySpendLimitExceeded"
+            | "projectSpendLimitExceeded"
+            | "organizationSpendLimitExceeded"
+            | "gatewaySpendLimitExceeded",
+        ) => ("limit_reached", true),
         Some("unauthorized") => ("auth_failed", false),
-        _ => classify_error_code(message),
+        None if status == Some(401) => ("auth_failed", false),
+        // Only without a kind do the words decide. A limit or a sign-out holds every conversation back,
+        // and the other kinds are about this one or pass by themselves.
+        Some("other") => classify_error_code(message),
+        None if info.is_null() => classify_error_code(message),
+        _ => ("model_error", false),
     };
     (code, message.to_owned(), is_quota, None)
 }
@@ -555,6 +570,21 @@ mod tests {
             (json!("usageLimitExceeded"), "You are out.", "limit_reached"),
             (json!("unauthorized"), "Sign in.", "auth_failed"),
             (json!("other"), "401 Unauthorized", "auth_failed"),
+            (Value::Null, "Your usage limit", "limit_reached"),
+            (
+                json!("organizationSpendLimitExceeded"),
+                "No.",
+                "limit_reached",
+            ),
+            (
+                json!({ "responseStreamConnectionFailed": { "httpStatusCode": 401 } }),
+                "No way.",
+                "auth_failed",
+            ),
+            // These hold no other conversation back, whatever their words are.
+            (json!("rateLimitExceeded"), "usage limit", "model_error"),
+            (json!("serverOverloaded"), "usage limit", "model_error"),
+            (json!("modelNotFound"), "unauthorized", "model_error"),
             (
                 json!({ "httpConnectionFailed": {} }),
                 "No way.",

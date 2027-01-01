@@ -172,8 +172,8 @@ async function readLiveBot(
   early?.catch(() => undefined);
   const conversation = await getBot(client.rpc, botId, signal);
   const mainId = conversation.bot.ownerConversationId;
-  const { items, activeTurn } = await (early && listed === mainId ? early : read(mainId));
-  return { source: "live", conversation, main: { items, activeTurn } };
+  const { items, activeTurn, waits } = await (early && listed === mainId ? early : read(mainId));
+  return { source: "live", conversation, main: { items, activeTurn, waits } };
 }
 
 export function botDetailQueryOptions(

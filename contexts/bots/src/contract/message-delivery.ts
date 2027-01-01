@@ -5,9 +5,20 @@ import { z } from "zod";
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { messagesWithoutRoom } from "./conversation-cards.ts";
 import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
-import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
+import type {
+  ActiveBotTurn,
+  BotConversationItem,
+  OwnerMessageItem,
+} from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
+import {
+  CODING_PLAN_NAMES,
+  limitedPlan,
+  waitReasonWords,
+  type WaitReason,
+} from "./message-waits.ts";
+import type { WaitingMessage } from "./waiting-messages.ts";
 
 /** The computer said no. Without an answer a message waits instead, and goes again by itself. */
 const NOT_SENT_REASONS = [
@@ -80,10 +91,12 @@ export type MessageWait =
   | { readonly kind: "connection" }
   /** The time of the Cloud computer is used up for today. */
   | { readonly kind: "cloud_time" }
-  /** The conversation is full. Only the newest of several says so. */
-  | { readonly kind: "room"; readonly newest: boolean }
+  /** The conversation is full. */
+  | { readonly kind: "room" }
   /** The answer that is being written. Only the newest of several says so. */
-  | { readonly kind: "answer"; readonly newest: boolean };
+  | { readonly kind: "answer"; readonly newest: boolean }
+  /** The computer has it, and no model can answer it now. */
+  | WaitReason;
 
 /** `device`: on the device that wrote it. `nowhere`: that had no room, so the message is gone when Sigo closes. */
 export type MessageKept = "device" | "nowhere" | "computer";
@@ -111,6 +124,8 @@ export type BotMessageDelivery =
       readonly kept: MessageKept;
       /** It is certain that the Bot does not have it, so it can be changed and taken back. */
       readonly changeable: boolean;
+      /** The Bot worked on it before it had to wait, so its words stay, and `Cancel` stops the work. */
+      readonly begun?: boolean | undefined;
     }
   | { readonly state: "canceled" }
   /** The computer has it. */
@@ -190,33 +205,37 @@ export function turnProgress(turn: ActiveBotTurn | null | undefined): TurnProgre
 
 /** What became of a message that the computer has. `items` are those of its conversation. */
 export function messageDelivery(
-  message: Extract<BotConversationItem, { readonly kind: "user_message" }>,
+  message: OwnerMessageItem,
   items: readonly BotConversationItem[],
   cards: Iterable<BotDecisionCardView>,
-  /** It is one of the `WaitingMessages`, so its owner can change it and take it back. */
-  changeable = false,
+  /** What is known of it among the `WaitingMessages`. */
+  waiting?: WaitingMessage,
   { writes, seen }: TurnProgress = turnProgress(undefined),
 ): BotMessageDelivery {
-  if (message.waits === true && writes) {
-    const waiting = items.filter((item) => item.kind === "user_message" && item.waits === true);
+  if (message.kind === "canceled_message") return { state: "canceled" };
+  const reason = waiting?.for?.kind === "answer" ? undefined : waiting?.for;
+  if (reason)
     return {
       state: "waiting",
-      for: { kind: "answer", newest: waiting.at(-1)?.id === message.id },
+      for: reason,
       kept: "computer",
-      changeable,
+      changeable: !waiting?.isRead,
+      begun: waiting?.begun,
+    };
+  if (message.waits === true && writes) {
+    const next = items.filter((item) => item.kind === "user_message" && item.waits === true);
+    return {
+      state: "waiting",
+      for: { kind: "answer", newest: next.at(-1)?.id === message.id },
+      kept: "computer",
+      changeable: waiting !== undefined,
     };
   }
   // Under the newest one only, like the line of those that wait.
   if (seen.at(-1) === message.id) return { state: "seen" };
   const known = [...cards];
-  const noRoom = messagesWithoutRoom(items, known);
-  if (noRoom.includes(message.id))
-    return {
-      state: "waiting",
-      for: { kind: "room", newest: message.id === noRoom.at(-1) },
-      kept: "computer",
-      changeable,
-    };
+  if (messagesWithoutRoom(items, known).includes(message.id))
+    return { state: "waiting", for: { kind: "room" }, kept: "computer", changeable: false };
   for (const card of known)
     if (
       card.kind === "error" &&
@@ -274,8 +293,37 @@ export function keptOn(device: string): string {
   return `${device === "this browser" ? "in" : "on"} ${device}`;
 }
 
-/** What a message waits for, as it is called in a sentence. */
+/** What a message waits for, after `waited for`. What comes back by itself says that it is there again. */
 export function waitedFor(wait: MessageWait, computerName: string): string {
+  const back = ", which is back now";
+  switch (wait.kind) {
+    case "limit":
+      return limitedPlan(wait) + back;
+    case "sign_in":
+      return `you to sign in to ${CODING_PLAN_NAMES[wait.codingPlan]}`;
+    case "not_installed":
+    case "no_model":
+    case "key_rejected":
+    case "no_credit":
+      return "a model";
+    case "paused":
+      return "you to resume the Bot";
+    case "room":
+      return "room in this conversation";
+    case "answer":
+      return "the answer before it";
+    case "computer":
+    case "connection":
+    case "cloud_time":
+      return keptFor(wait, computerName) + back;
+  }
+}
+
+/** What keeps a message on a device. */
+function keptFor(
+  wait: Extract<MessageWait, { readonly kind: "computer" | "connection" | "cloud_time" }>,
+  computerName: string,
+): string {
   switch (wait.kind) {
     case "computer":
       return computerName === "This computer" ? "this computer" : computerName;
@@ -283,10 +331,6 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
       return "a connection";
     case "cloud_time":
       return "the Cloud computer";
-    case "room":
-      return "room in this conversation";
-    case "answer":
-      return "the answer before it";
   }
 }
 
@@ -329,41 +373,6 @@ export function signOutDeletes(count: number, device: string): string | undefine
     : `${count} messages that wait ${keptOn(device)} are deleted.`;
 }
 
-/** The question before old messages are answered after all. */
-export interface StillWanted {
-  readonly title: string;
-  readonly text: string;
-  readonly cancel: string;
-  readonly answer: string;
-}
-
-function longTime(ms: number): string {
-  const hours = Math.floor(ms / 3_600_000);
-  return hours < 48 ? `${hours} hours` : `${Math.floor(hours / 24)} days`;
-}
-
-/** `waited` is unset when the clock of the device does not tell. */
-export function stillWantedWords(
-  count: number,
-  waited: number | undefined,
-  what: string,
-): StillWanted {
-  const time = waited === undefined ? "" : `${longTime(waited)} `;
-  return count === 1
-    ? {
-        title: "Do you still need this answered?",
-        text: `Your message waited ${time}for ${what}, which is back now.`,
-        cancel: "Cancel message",
-        answer: "Answer it",
-      }
-    : {
-        title: `Do you still need these ${count} answered?`,
-        text: `Your messages waited ${time && `up to ${time}`}for ${what}, which is back now.`,
-        cancel: "Cancel all",
-        answer: "Answer them",
-      };
-}
-
 /** What can be done with a message that the Bot does not have. */
 const CHANGE: readonly MessageAction[] = ["edit", "cancel"];
 
@@ -391,6 +400,35 @@ function notSentWords(why: NotSentReason, computerName: string, botName: string)
 function notSentActions(why: NotSentReason, online: boolean): readonly MessageAction[] {
   const again = online && !["files_gone", "conversation_gone", "bot_gone"].includes(why);
   return [...(again ? (["try_again"] as const) : []), ...CHANGE];
+}
+
+function waitWords(
+  wait: MessageWait,
+  {
+    botName,
+    computerName,
+    kept,
+    ...place
+  }: {
+    readonly botName: string;
+    readonly computerName: string;
+    readonly kept: MessageKept;
+    readonly device: string;
+    readonly sentWhileOpen: string;
+  },
+): string {
+  switch (wait.kind) {
+    case "computer":
+    case "connection":
+    case "cloud_time":
+      return `Waits for ${keptFor(wait, computerName)}.${keptWords(kept, place)}`;
+    case "room":
+      return WAITS_FOR_ROOM_LINE;
+    case "answer":
+      return `${botName} answers this next`;
+    default:
+      return waitReasonWords(wait, botName, Date.now());
+  }
 }
 
 export function messageLook(
@@ -423,7 +461,8 @@ export function messageLook(
   switch (delivery.state) {
     case "delivered":
     case "answered":
-      return { filled: true };
+      // While it is changed it does not go into the work of the Bot.
+      return shows === "editing" ? { filled: false, editing: true } : { filled: true };
     case "seen":
       return { filled: true, line: { text: "Seen", actions: [] } };
     case "canceled":
@@ -432,22 +471,19 @@ export function messageLook(
       // The computer itself says that it waits there. Without its word it may only be slow.
       if (!late && delivery.kept !== "computer") return { filled: true };
       if (shows === "editing") return { filled: false, editing: true };
-      const change = delivery.changeable ? CHANGE : [];
-      const { for: wait, kept } = delivery;
-      if (shows === "beside" || ("newest" in wait && !wait.newest))
-        return { filled: false, change };
-      if (wait.kind === "answer")
-        return {
-          filled: false,
-          change,
-          line: { text: `${botName} answers this next`, actions: change },
-        };
-      // The card of a full conversation has the ways on.
-      const text =
-        wait.kind === "room"
-          ? WAITS_FOR_ROOM_LINE
-          : `Waits for ${waitedFor(wait, computerName)}.${keptWords(kept, { device, sentWhileOpen })}`;
-      return { filled: false, change, line: { text, actions: change } };
+      const { for: wait, kept, begun = false } = delivery;
+      // What the computer keeps is changed there.
+      const can = delivery.changeable && (online || kept !== "computer");
+      const change = can ? (begun ? (["cancel"] as const) : CHANGE) : [];
+      // What the Bot worked on is with it, and only goes on later.
+      if (shows === "beside" || (wait.kind === "answer" && !wait.newest))
+        return { filled: begun, change };
+      // Another model answers at once. What else a message waits for has a card with the ways on.
+      const actions = wait.kind === "limit" ? (["use_another_model", ...change] as const) : change;
+      const line = {
+        text: waitWords(wait, { botName, computerName, kept, device, sentWhileOpen }),
+      };
+      return { filled: begun, change, line: { ...line, actions: online ? actions : change } };
     }
     case "failed": {
       const { failure } = delivery;

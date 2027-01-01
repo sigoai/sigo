@@ -142,7 +142,7 @@ Migration 36 adds the records of Attachments ([ADR-0124](./adr/0124-a-bot-conver
   - `running`: Model invocation or tool loop is actively executing.
   - `compacting`: Context compaction is computing and committing a checkpoint before/after a model step.
 - **Suspended states** (release the execution slot):
-  - `queued`: Waiting for a slot. A paused Bot keeps these turns until it resumes. Among the turns that wait for a shared slot, one that a message of the owner started goes before a turn of an Outside conversation and before a Routine first turn that a restart queued again. Each of the two groups starts in the insertion order in SQLite, including ties on the clock. Main turns wait only for the owner slot, in insertion order.
+  - `queued`: Waiting for a slot, or for a model ([3.5](#35-waiting-for-a-model)). A paused Bot keeps these turns until it resumes. Among the turns that wait for a shared slot, one that a message of the owner started goes before a turn of an Outside conversation and before a Routine first turn that a restart queued again. Each of the two groups starts in the insertion order in SQLite, including ties on the clock. Main turns wait only for the owner slot, in insertion order.
   - `parked_decision`: Waiting for its card to settle or for the owner slot after settlement.
 - **Terminal states** (immutable; `finished_at IS NOT NULL`; never transition to any other state):
   - `done`: Assistant reply (and optional activity summary) durably appended.
@@ -273,6 +273,25 @@ What the owner says while a turn of the conversation runs is stored first, in a 
 **Nothing is sent twice.** When a turn ends and its program did not confirm a message, the process is closed and its session is not resumed. The message goes to the next turn, which builds a new session from the record. When the Runtime dies between `sent` and `taken`, nobody knows what the program read: recovery moves the message into the turn that was cut off, and the next turn finds it in the conversation. A message that was not sent yet still gets its own turn.
 
 An item has `waits` while its turn is `queued`. The active turn has the part `seen` with the messages that its model took in, until it writes again.
+
+### 3.6 Waiting for a Model
+
+A message that a device of the owner sends to Main, a Side or a Task conversation is stored also while nothing can answer it ([ADR-0133](./adr/0133-a-bot-is-a-personal-agent-with-hands.md)). Its turn is `queued` with a row in `bot_turn_waits`.
+
+- **Reasons**: `limit` (with `resetsAt` only when the provider said it), `sign_in`, `not_installed`, `no_model`, `key_rejected`, `no_credit`, `paused`. Model Access owns the state of the model, and the Bot its pause. The row says what holds the turn back now and follows each change.
+- **States**: `blocked` waits for the end of the reason. `asks` waits for the owner, because the reason is over and the oldest message is more than six hours old. `released` may start. `started` was given to a model.
+- **One way out**: `settle_waits` reads the reason and releases, `claim_waiting` starts. Each is one transaction, and a lock per Bot puts them in order. Everything that may end a wait (a limit, a sign-in, a key, a resume, an edit, the start of the Runtime) only calls these two, so several at once start a turn once.
+- **Place**: messages of a turn that starts after it waited get a new `seq` below what was said meanwhile, so each stands next to its answer. A turn that began its work before keeps them above it.
+- **Crash**: a turn that was started and not yet given to a model goes back to `queued` and is settled again. `record_model_step` marks it `started` before the first request. After that the rules for an interrupted turn hold.
+- **Halfway**: a turn that meets a limit, a sign-out or a rejected key while it runs goes back to `queued`. Text that the owner has read stays as an `assistant_message`. Committed results stay in `bot_turn_messages`. A call in flight becomes `uncertain` and is not repeated. The model then reads all of it with a note to go on from there.
+- **Limits without a time**: Model Access ends the limit after 1, 2, 4 and up to 60 minutes. The turn that goes on then is the probe.
+- **Changes**: `ChangeWaitingMessages` edits, cancels, restores or confirms messages while their turn is `queued`. In SQLite it either comes before the start or finds the turn started and changes nothing (`applied = false`). A device that edits holds the message for two minutes at a time. Words that a model acted on cannot change; canceling them stops the turn, and later messages wait on in a turn of their own.
+- **Age**: it counts from when the owner last wanted the message, also on the device that kept it before (`wantedAt`, never later than now), and leaves out the time that a model worked on it.
+- **No room**: a message whose card says `context_full` is in no queue, because its turn is over. It can be edited and canceled too, and the card sends it again with its words of then.
+- **Others**: a turn that waits holds up no other conversation, no wake-up and no Task review, and its messages are in no prompt but its own. New messages join a `blocked` turn and never one that `asks`.
+- **Not waiting here**: Routines ask again by themselves. A chat app and an Outside conversation are refused at admission as before. A message from a chat app to the owner's conversation whose turn meets a limit halfway does wait, and its answer goes to the chat app.
+- **With a running turn** (Section 3.5): a message that came while a turn ran can be edited and canceled until it is `sent`. A message that is being edited, or that waits for a model, does not go into that turn. A turn that meets a limit takes along what came meanwhile, so the conversation has one wait and one resume. What its model has read (`is_read`, set with `sent` and `taken`) can neither be edited nor canceled by itself. Canceling the message that the work began with stops all of it.
+
 
 ## 4. Tool Call Idempotency and Write-Ahead Protocol
 
