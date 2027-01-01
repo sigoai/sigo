@@ -409,6 +409,7 @@ impl TurnEngine {
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
+                        joining: None,
                         attachments: Arc::clone(&self.core.attachments),
                         state_dir: self.core.state_dir.clone(),
                         sessions: Some(self.core.sessions_of_turn(

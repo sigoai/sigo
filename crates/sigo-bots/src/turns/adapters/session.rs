@@ -2,7 +2,8 @@
 //!
 //! A [`CliSession`] takes one turn after another: [`start_turn`](CliSession::start_turn), and then
 //! [`next_event`](CliSession::next_event) until [`SessionEvent::Ended`]. [`stop`](CliSession::stop)
-//! ends the turn early, and the session goes on. To close the session is to drop it, or to await
+//! ends the turn early, and the session goes on. While [`takes_messages`](CliSession::takes_messages),
+//! a message can be [sent](CliSession::send) into the turn that runs. To close the session is to drop it, or to await
 //! [`close`](CliSession::close) when its process has to be gone.
 //!
 //! Callers do not see what runs behind it. Claude Code keeps one process for all turns and reads
@@ -14,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::Value;
-use sigo_types::id::{CliSessionId, ModelId};
+use sigo_types::id::{CliSessionId, ModelId, TurnId};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
@@ -34,6 +35,8 @@ use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamE
 
 /// How long a CLI may take to end a turn that was stopped, or to exit after its last output.
 const END_LIMIT: Duration = Duration::from_secs(3);
+/// How long a CLI that answered may take to turn to a message that it has not taken yet.
+const TAKE_LIMIT: Duration = Duration::from_secs(10);
 
 /// What a process of a CLI is started with. Another value needs another process.
 #[derive(Debug, Clone, PartialEq)]
@@ -64,6 +67,9 @@ impl Launch {
 pub(crate) enum SessionEvent {
     /// The CLI writes to this session from now on.
     Session(CliSessionId),
+    /// The CLI confirmed what was [sent](CliSession::send) under this name: the model reads it in this
+    /// turn. What it writes from now on can answer it.
+    Taken(TurnId),
     Progress(ProviderStreamEvent),
     Ended(ProviderStepOutcome),
 }
@@ -129,7 +135,7 @@ impl CliSession {
             begun?;
         }
         process.say(match self.launch.adapter.as_str() {
-            "claude-agent-sdk" => claude::user_message(prompt),
+            "claude-agent-sdk" => claude::user_message(prompt, uuid::Uuid::new_v4()),
             "codex-app-server" => codex::prompt_text(prompt),
             _ => String::new(),
         });
@@ -137,6 +143,33 @@ impl CliSession {
             process.input = None;
         }
         Ok(())
+    }
+
+    /// Whether a message that is sent now most likely reaches the model before it writes its answer:
+    /// the CLI can take one, and a tool runs. While an answer is being written it is `false`, because
+    /// both CLIs then write the answer again. Always `false` for a CLI that takes no message in a turn.
+    pub(crate) fn takes_messages(&self) -> bool {
+        self.process.is_some()
+            && self.turn.over.is_none()
+            && self.turn.stopped_at.is_none()
+            && self.launch.is_claude()
+            && self.turn.phase == Phase::TakenUp
+            && self.turn.output.claude.has_open_tool()
+    }
+
+    /// Sends a message into the turn that runs, once. `from` names it until [`SessionEvent::Taken`].
+    ///
+    /// The tool can end before the CLI reads the message. The CLI then takes it right after the answer,
+    /// and the turn goes on until that is done: both texts are in its outcome, in their order. When the
+    /// turn ends without `Taken`, the model never read the message in it, and the session is closed, so
+    /// that it cannot do so later. The caller then gives it to another turn.
+    pub(super) fn send(&mut self, from: TurnId, message: &Prompt) {
+        let Some(process) = &self.process else {
+            return;
+        };
+        let id = uuid::Uuid::new_v4();
+        self.turn.sent.push((id, from));
+        process.say(claude::user_message(message, id));
     }
 
     /// Asks the CLI to end the turn now. Events still come until `Ended`.
@@ -167,6 +200,9 @@ impl CliSession {
         loop {
             if let Some(id) = self.turn.began.take() {
                 return SessionEvent::Session(id);
+            }
+            if let Some(from) = self.turn.taken.pop_front() {
+                return SessionEvent::Taken(from);
             }
             if let Some(event) = self.turn.output.events.pop_front() {
                 self.turn.saw_tool |= matches!(event, ProviderStreamEvent::ToolStarted { .. });
@@ -228,6 +264,7 @@ impl CliSession {
             }
             let stays = matches!(self.turn.over, Some(Over::Answered))
                 && self.launch.streams_input()
+                && self.turn.sent.is_empty()
                 && self.turn.output.can_go_on(self.turn.stopped_at.is_some())
                 && process.directory.clear().is_ok();
             if stays {
@@ -244,7 +281,11 @@ impl CliSession {
         exit.timed_out = self.turn.timed_out.take();
         exit.stopped = self.turn.stopped_at.is_some();
         exit.session_stays = self.process.is_some();
-        let output = std::mem::take(&mut self.turn.output);
+        let mut output = std::mem::take(&mut self.turn.output);
+        if !self.turn.sent.is_empty() {
+            // Its file can hold what the model did not read.
+            output.captured_session_id = None;
+        }
         self.id.clone_from(&output.captured_session_id);
         output.finish(&self.launch, exit)
     }
@@ -281,6 +322,9 @@ struct Turn {
     /// The ID of the request to interrupt the turn, until the CLI answered it.
     interrupt: Option<String>,
     over: Option<Over>,
+    /// What the CLI has not confirmed, in order, with the ID that its event has.
+    sent: Vec<(uuid::Uuid, TurnId)>,
+    taken: VecDeque<TurnId>,
 }
 
 impl Turn {
@@ -299,6 +343,8 @@ impl Turn {
             stopped_at: None,
             interrupt: None,
             over: None,
+            sent: Vec::new(),
+            taken: VecDeque::new(),
         }
     }
 
@@ -306,6 +352,9 @@ impl Turn {
     fn deadline(&self) -> (Instant, Option<(&'static str, String)>) {
         if let Some(at) = self.stopped_at {
             return (at + END_LIMIT, None);
+        }
+        if self.phase == Phase::Done {
+            return (self.heard_at + TAKE_LIMIT, None);
         }
         let deadlines = CliTurnDeadlines::from_env();
         let is_idle = self.output.saw_first_content_event;
@@ -386,6 +435,16 @@ impl Turn {
             self.over = Some(Over::Broken);
             return;
         }
+        if is_claude
+            && let Some(id) = claude::taken_up(&event)
+            && let Some(at) = self.sent.iter().position(|(sent, _)| *sent == id)
+        {
+            self.taken.push_back(self.sent.remove(at).1);
+            if !self.output.accumulated_text.is_empty() {
+                self.output.before_next_text = "\n\n";
+            }
+            self.output.terminal_done = false;
+        }
         let subtype = event.get("subtype").and_then(Value::as_str);
         if claude_event == Some("system") && subtype == Some("init") {
             self.phase = Phase::TakenUp;
@@ -401,7 +460,11 @@ impl Turn {
 
     /// An answer to an interrupt that is still to come would be read in the next turn.
     fn ends_with_its_result(&mut self) {
-        if self.phase == Phase::Done && self.interrupt.is_none() {
+        // Without an error Claude Code goes on with the messages that came too late for the answer.
+        let goes_on = !self.sent.is_empty()
+            && self.stopped_at.is_none()
+            && self.output.terminal_error.is_none();
+        if self.phase == Phase::Done && self.interrupt.is_none() && !goes_on {
             self.over = Some(Over::Answered);
         }
     }
@@ -451,7 +514,8 @@ impl Process {
         let stdin = child.stdin.take().ok_or_else(missing)?;
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
-        // Unbounded: a turn has at most two lines, its prompt and its stop, and one turn runs at a time.
+        // Unbounded: a turn has its prompt, its stop and what the owner says meanwhile, and one turn
+        // runs at a time.
         let (input, lines) = mpsc::unbounded_channel();
         let mut writer = JoinSet::new();
         writer.spawn(write_input(stdin, lines));

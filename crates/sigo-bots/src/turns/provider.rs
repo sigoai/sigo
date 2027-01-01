@@ -20,6 +20,7 @@ use crate::cli_sessions::SessionsOfTurn;
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
+use super::joining::Joining;
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -219,6 +220,8 @@ pub(crate) struct ProviderInvokeRequest {
     pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
+    /// `None` when nothing may join the turn.
+    pub joining: Option<Arc<dyn Joining>>,
     pub attachments: Arc<Attachments>,
     pub state_dir: PathBuf,
     /// `None` when the CLI must keep no session.

@@ -22,6 +22,7 @@ pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
 mod attachment_text;
 mod execution;
 mod http_tools;
+pub(crate) mod joining;
 mod lifecycle;
 mod memory_tool;
 mod messaging;
