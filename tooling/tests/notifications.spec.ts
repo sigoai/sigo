@@ -415,20 +415,13 @@ test("提醒按状态分级、带末尾几行，新一轮请求照常推送", as
     });
     const blocked = decrypt(0);
     const firstRequest = (await proved("/api/inbox", "inbox")).body.entries[0].request;
-    // Push payloads keep the legacy `address` reference shape at the Swift NSE boundary.
-    const pushRequest = {
-      ...firstRequest,
-      reference: {
-        environmentId: firstRequest.reference.environmentId,
-        coreId: firstRequest.reference.coreId,
-        address: firstRequest.reference.terminalId,
-      },
-    };
+    // The push and the inbox use the same terminal reference on the wire.
+    expect(firstRequest.reference.terminalId).toBe(address);
     expect(blocked).toMatchObject({
       state: "blocked",
       title: "alert-agent",
       message: question,
-      request: pushRequest,
+      request: firstRequest,
       collapse: asked.collapseId,
     });
     expect(blocked.tail).toContain("screen-line: private-diff +42");
@@ -449,7 +442,7 @@ test("提醒按状态分级、带末尾几行，新一轮请求照常推送", as
     });
     expect(withdrawn.categoryId).toBeUndefined();
     expect(decrypt(byState("handled"))).toMatchObject({
-      request: pushRequest,
+      request: firstRequest,
       title: "alert-agent",
     });
     expect(JSON.parse(raw[byState("error")]!).interruptionLevel).toBe("active");
