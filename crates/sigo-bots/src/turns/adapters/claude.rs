@@ -56,6 +56,8 @@ pub(crate) fn build_claude_args(
         "stream-json".to_owned(),
         "--verbose".to_owned(),
         "--include-partial-messages".to_owned(),
+        // The only sign of when it takes up a message that came during a turn.
+        "--replay-user-messages".to_owned(),
         "--setting-sources".to_owned(),
         String::new(),
         "--disable-slash-commands".to_owned(),
@@ -89,8 +91,8 @@ pub(crate) fn build_claude_args(
 }
 
 /// The line that Claude Code reads from stdin for a turn: a `stream-json` user message that holds the
-/// whole prompt, each picture where it came.
-pub(super) fn user_message(prompt: &Prompt) -> String {
+/// whole prompt, each picture where it came. Claude Code repeats it with `id` when it takes it up.
+pub(super) fn user_message(prompt: &Prompt, id: uuid::Uuid) -> String {
     let blocks = prompt.parts().iter().map(|part| match part {
         PromptPart::Text(text) => serde_json::json!({ "type": "text", "text": text }),
         PromptPart::Picture(picture) => HttpApi::AnthropicMessages.picture(picture),
@@ -98,9 +100,17 @@ pub(super) fn user_message(prompt: &Prompt) -> String {
     let content: Vec<Value> = blocks.collect();
     let message = serde_json::json!({
         "type": "user",
+        "uuid": id.to_string(),
         "message": { "role": "user", "content": content },
     });
     format!("{message}\n")
+}
+
+/// The ID of the user message that Claude Code takes up with this event.
+pub(super) fn taken_up(event: &Value) -> Option<uuid::Uuid> {
+    let is_replay = event["type"] == "user" && event["isReplay"] == true;
+    let id = event["uuid"].as_str().filter(|_| is_replay)?;
+    uuid::Uuid::try_parse(id).ok()
 }
 
 /// The line that makes Claude Code end the turn it works on and wait for the next one. It answers with
@@ -377,6 +387,10 @@ impl ClaudeStreamDecoder {
         out
     }
 
+    pub(crate) fn has_open_tool(&self) -> bool {
+        !self.open_tools.is_empty()
+    }
+
     pub(crate) fn finish_tools(&mut self) -> Vec<ProviderStreamEvent> {
         self.open_tools
             .drain()
@@ -440,12 +454,14 @@ mod tests {
     #[test]
     fn the_prompt_is_one_line_with_one_user_message() {
         let prompt = "<system>\nBe \"brief\".\n</system>\n\n[User]: \u{4f60}\u{597d}\n";
-        let line = user_message(&Prompt::from(prompt));
+        let id = uuid::Uuid::from_u128(7);
+        let line = user_message(&Prompt::from(prompt), id);
         assert_eq!(line.find('\n'), Some(line.len() - 1));
         assert_eq!(
             serde_json::from_str::<Value>(&line).unwrap(),
             serde_json::json!({
                 "type": "user",
+                "uuid": id.to_string(),
                 "message": { "role": "user", "content": [{ "type": "text", "text": prompt }] },
             })
         );

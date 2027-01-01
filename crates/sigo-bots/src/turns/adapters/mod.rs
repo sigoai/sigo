@@ -304,12 +304,15 @@ struct CliOutput {
     /// What nobody has read yet.
     events: VecDeque<ProviderStreamEvent>,
     claude: ClaudeStreamDecoder,
+    /// What sets the next text apart, when it answers another message than the text before it.
+    before_next_text: &'static str,
 }
 
 impl CliOutput {
     fn say(&mut self, text: &str) {
-        self.accumulated_text.push_str(text);
-        let event = ProviderStreamEvent::TextDelta(text.to_owned());
+        let text = format!("{}{text}", std::mem::take(&mut self.before_next_text));
+        self.accumulated_text.push_str(&text);
+        let event = ProviderStreamEvent::TextDelta(text);
         self.events.push_back(event);
     }
 
@@ -645,7 +648,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     let mut session = kept.unwrap_or_else(|| CliSession::new(launch));
     let started = session.start_turn(resume, &prompt, req.mcp_executor.clone());
     if let Err(err) = started.await {
-        sessions.end(session).await;
+        Box::pin(sessions.end(session)).await;
         let (agent_name, agent_label) = agent_names(adapter, executable_path);
         return ProviderStepOutcome::Failed(ProviderFailure {
             failure_code: "model_error".to_owned(),
@@ -658,16 +661,46 @@ pub(crate) async fn invoke_coding_plan_cli(
         });
     }
     let mut stopped = false;
+    // One can have come before the first tool.
+    let mut may_wait = true;
     let outcome = loop {
+        if let Some(joining) = &req.joining
+            && may_wait
+            && session.takes_messages()
+        {
+            match joining.send_next().await {
+                Some(waiting) => {
+                    let prompt = Prompt::joining(req, &waiting.messages).await;
+                    session.send(waiting.from, &prompt);
+                }
+                None => may_wait = false,
+            }
+            continue;
+        }
+        let arrived = async {
+            match &req.joining {
+                Some(joining) => joining.arrived().await,
+                None => std::future::pending().await,
+            }
+        };
         let event = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v), if !stopped => {
                 stopped = true;
                 session.stop();
                 continue;
             }
+            () = arrived => {
+                may_wait = true;
+                continue;
+            }
             event = session.next_event() => event,
         };
         match event {
+            SessionEvent::Taken(from) => {
+                if let Some(joining) = &req.joining {
+                    joining.taken(&from).await;
+                }
+            }
             SessionEvent::Session(id) => sessions.note(Some(&id)).await,
             // A later tool event can invalidate the whole answer. Keep text private until finish_done
             // publishes the verified reply. Other progress reaches the owner immediately.
@@ -678,7 +711,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             SessionEvent::Ended(outcome) => break outcome,
         }
     };
-    sessions.end(session).await;
+    Box::pin(sessions.end(session)).await;
     outcome
 }
 
