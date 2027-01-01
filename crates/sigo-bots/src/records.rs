@@ -125,6 +125,9 @@ pub struct BotDocument {
     pub content: String,
     pub updated_at: i64,
     pub updated_by: String,
+    /// Changes by the Bot that can be undone, and those that were. Only Memory has any.
+    pub undoable_changes: Vec<String>,
+    pub undone_changes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -705,7 +705,7 @@ A bot's role, responsibilities, and communication rules stored in `SOUL.md` and 
 _Avoid_: Persona, system prompt
 
 **Bot memory**:
-Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, where each change can be undone, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:

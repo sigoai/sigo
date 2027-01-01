@@ -193,6 +193,8 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
+    crate::memory::insert_changes(tx, bot_id, &core.memory_changes)?;
+
     if let Some(owner) = b.get("ownerConversationId").and_then(Value::as_str) {
         tx.execute(
             "UPDATE bot_conversations SET id = ?1 WHERE bot_id = ?2 AND scope = 'main'",

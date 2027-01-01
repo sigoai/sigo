@@ -359,6 +359,8 @@ describe("BotHome (IOSBotChat), its pages", () => {
           content: "# Iris\n\nCheckout in acme-app\n",
           updatedAt: 1,
           updatedBy: "user",
+          undoableChanges: [],
+          undoneChanges: [],
         },
       ],
     });

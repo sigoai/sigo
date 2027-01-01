@@ -1,5 +1,5 @@
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry } from "@sigo/bots/contract";
+import { memoryReceiptText, type BotActivityEntry } from "@sigo/bots/contract";
 import { useBotLiveActivity } from "@sigo/bots/headless";
 import {
   ArrowRightLeft,
@@ -125,12 +125,9 @@ export function ActivitySummaryRow({
                 ) : (
                   <Wrench aria-hidden="true" className="mt-0.5 size-3.5 flex-none text-fg-subtle" />
                 )}
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-fg">{entry.summary}</span>
-                  {entry.kind === "memory_receipt" && (
-                    <span className="font-mono text-label text-fg-subtle">{entry.addedLine}</span>
-                  )}
-                </div>
+                <span className="min-w-0 flex-1 text-fg">
+                  {entry.kind === "memory_receipt" ? memoryReceiptText(entry) : entry.summary}
+                </span>
               </div>
             );
           })}
