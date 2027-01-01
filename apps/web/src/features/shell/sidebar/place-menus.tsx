@@ -23,22 +23,6 @@ import { RenameField } from "../../workbench/rename-field.tsx";
 import { useCoreLayout } from "../../workbench/use-core-layout.ts";
 import { WorktreeDialog } from "../../workbench/worktree-dialog.tsx";
 
-interface LiveCore {
-  client: EnvironmentClient;
-  coreId: string;
-  layout: VersionedLayout;
-}
-
-function NewSpaceItem({ client, coreId, layout }: LiveCore) {
-  const { create, creating } = useNewSpace(client, coreId, layout);
-  return (
-    <ContextMenuItem disabled={creating} onSelect={create}>
-      <Plus aria-hidden="true" />
-      New Space
-    </ContextMenuItem>
-  );
-}
-
 export function ComputerMenu({
   name,
   note,
@@ -58,12 +42,17 @@ export function ComputerMenu({
   shownAlone: boolean;
   children: ReactNode;
 }) {
+  // The menu closes before the computer publishes the new Space. The row stays mounted.
+  const { create, creating } = useNewSpace(client, coreId, layout);
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent aria-label={name}>
         {layout && coreId ? (
-          <NewSpaceItem {...{ client, coreId, layout }} />
+          <ContextMenuItem disabled={creating} onSelect={create}>
+            <Plus aria-hidden="true" />
+            New Space
+          </ContextMenuItem>
         ) : (
           <ContextMenuItem disabled>
             <Plus aria-hidden="true" />
@@ -119,7 +108,11 @@ export function SpaceMenu({
   const close = () => {
     if (!layout || unavailable) return;
     void layout
-      .closeSpace(space.spaceId, { space: space.name, terminals: {} })
+      .closeSpace(
+        space.spaceId,
+        { space: space.name, terminals: {} },
+        core?.terminals.filter(({ program }) => program?.agent).map(({ terminalId }) => terminalId),
+      )
       .catch((error: unknown) => toast.error(layoutFailure(error)));
   };
   const ask = () => {

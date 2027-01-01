@@ -14,16 +14,20 @@ import { layoutFailure } from "./layout-failure.ts";
 import { engineQuery } from "./use-core-layout.ts";
 
 /** Opens a Space with a terminal in the home folder. */
-export function useNewSpace(client: EnvironmentClient, coreId: string, watched: VersionedLayout) {
+export function useNewSpace(
+  client: EnvironmentClient,
+  coreId: string | undefined,
+  watched: VersionedLayout | undefined,
+) {
   const { environmentId } = client.target;
   const navigate = useNavigate();
   const queries = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<TabPlace>();
-  const published = watched.value?.spaces.some(({ id }) => id === created?.spaceId) ?? false;
+  const published = watched?.value?.spaces.some(({ id }) => id === created?.spaceId) ?? false;
   useEffect(() => {
     // The page of a Space that the computer did not publish yet would call it closed.
-    if (!created || !published) return;
+    if (!created || !published || !coreId) return;
     const { spaceId, tabId } = created;
     void navigate(
       computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }),
@@ -33,7 +37,7 @@ export function useNewSpace(client: EnvironmentClient, coreId: string, watched: 
     });
   }, [created, published, environmentId, coreId, navigate]);
   function create() {
-    if (creating) return;
+    if (creating || !coreId || !watched) return;
     setCreating(true);
     // Merely listing computers must not load the terminal engine, even for a missing terminal link.
     void queries

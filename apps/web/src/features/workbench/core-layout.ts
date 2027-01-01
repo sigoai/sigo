@@ -277,7 +277,11 @@ export class CoreLayout {
     });
 
   /** The front tab closes last, so that undo brings it back first. Keep partial closes undoable. */
-  readonly closeSpace = (spaceId: string, names: ClosedNames): Promise<void> =>
+  readonly closeSpace = (
+    spaceId: string,
+    names: ClosedNames,
+    agents: string[] = [],
+  ): Promise<void> =>
     this.#serial(async () => {
       const space = this.#layout.value?.spaces.find(({ id }) => id === spaceId);
       if (!space) return;
@@ -285,7 +289,7 @@ export class CoreLayout {
       const tabs = space.tabs.filter(({ id }) => id !== front);
       const active = space.tabs.find(({ id }) => id === front);
       if (active) tabs.push(active);
-      let count = 0;
+      const entries: ClosedPlace[] = [];
       try {
         for (const { id: tabId } of tabs) {
           const closed = this.#capture({ spaceId, tabId }, names.terminals);
@@ -297,11 +301,10 @@ export class CoreLayout {
             disposition: "keep",
           });
           if (receipt.obsolete) continue;
-          this.#scene.recordClosed(closed, spaceId, names.space);
-          count++;
+          entries.push(closed);
         }
       } finally {
-        this.#history.recordSpace(count);
+        if (entries.length) this.#scene.recordClosedSpace(entries, names.space, agents);
         this.#publish();
       }
     });
