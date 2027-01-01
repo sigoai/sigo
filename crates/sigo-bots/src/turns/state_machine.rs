@@ -144,8 +144,8 @@ impl TurnEngine {
         {
             self.emit_documents_updated(bot_id, &bot, &docs);
         }
-        if let Some(receipt) = executed.memory_receipt {
-            self.push_live_activity(bot_id, turn_id, receipt).await;
+        for entry in executed.activity {
+            self.push_live_activity(bot_id, turn_id, entry).await;
         }
         Ok(())
     }

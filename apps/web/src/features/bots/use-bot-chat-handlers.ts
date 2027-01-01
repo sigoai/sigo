@@ -1,14 +1,18 @@
-import { isModelNotReady, messageOutcome, type MessageOutcome } from "@sigo/bots/client";
 import {
-  memoryWithout,
-  type BotAutonomyLevel,
-  type BotAvatar,
-  type BotDecisionAnswer,
-  type BotDecisionCardView,
-  type BotDocumentKind,
-  type BotMessageInput,
-  type BotSummary,
-  type MemoryReceipt,
+  isModelNotReady,
+  memoryUndoProblem,
+  messageOutcome,
+  type MessageOutcome,
+} from "@sigo/bots/client";
+import type {
+  BotAutonomyLevel,
+  BotAvatar,
+  BotDecisionAnswer,
+  BotDecisionCardView,
+  BotDocumentKind,
+  BotMessageInput,
+  BotSummary,
+  MemoryReceipt,
 } from "@sigo/bots/contract";
 import type { OwnerConversation } from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
@@ -62,8 +66,10 @@ export interface BotChatHandlers {
   readonly handleUpdateAutonomy: (autonomyLevel: BotAutonomyLevel) => void;
   readonly handleShowTask: (taskId: string) => void;
   readonly handleSaveDocument: SaveBotDocumentFn;
-  /** Takes a line that the Bot wrote out of Memory again. */
-  readonly handleForget: (receipt: MemoryReceipt) => void;
+  /** Takes back a change that the Bot made in Memory. */
+  readonly handleUndoMemory: (receipt: MemoryReceipt) => void;
+  /** The receipt whose change is taken back now. */
+  readonly undoing: string | undefined;
   readonly handleRename: (name: string) => void;
   readonly handleChangeAvatar: (avatar: BotAvatar) => void;
   readonly handleTogglePause: () => void;
@@ -190,17 +196,11 @@ export function useBotChatHandlers({
     await conversation.saveDocument.mutateAsync({ kind, content });
   }
 
-  function handleForget(receipt: MemoryReceipt) {
-    // From what Memory says now: a save puts the whole text in its place.
-    const content = memoryWithout(conversation.view.documents, receipt);
-    if (content === undefined || conversation.saveDocument.isPending) return;
-    conversation.saveDocument.mutate(
-      { kind: "memory", content },
-      {
-        onSuccess: () => toast.success("Forgotten"),
-        onError: () => toast.error("Could not undo it. The line is still in Memory. Try again."),
-      },
-    );
+  function handleUndoMemory(receipt: MemoryReceipt) {
+    if (conversation.undoMemory.isPending) return;
+    conversation.undoMemory.mutate(receipt.id, {
+      onError: (error) => toast.error(memoryUndoProblem(error)),
+    });
   }
 
   function handleRename(name: string) {
@@ -249,7 +249,8 @@ export function useBotChatHandlers({
     handleUpdateAutonomy,
     handleShowTask,
     handleSaveDocument,
-    handleForget,
+    handleUndoMemory,
+    undoing: conversation.undoMemory.isPending ? conversation.undoMemory.variables : undefined,
     handleRename,
     handleChangeAvatar,
     handleTogglePause,

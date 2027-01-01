@@ -3,15 +3,15 @@
 import {
   isAttachmentGone,
   isModelNotReady,
+  memoryUndoProblem,
   messageOutcome,
   type MessageOutcome,
 } from "@sigo/bots/client";
-import {
-  memoryWithout,
-  type BotDecisionAnswer,
-  type BotDecisionCardView,
-  type BotMessageInput,
-  type MemoryReceipt,
+import type {
+  BotDecisionAnswer,
+  BotDecisionCardView,
+  BotMessageInput,
+  MemoryReceipt,
 } from "@sigo/bots/contract";
 import { withTextBack } from "@sigo/conversations/client";
 import { useRef, useState } from "react";
@@ -32,7 +32,7 @@ export function useBotChatHandlers(
   pictures: Pick<BotPictures, "send">,
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
-  const forgetting = useRef(false);
+  const undoing = useRef(false);
 
   function giveBack(words: string | undefined) {
     if (words) setDraft((current) => withTextBack(current, words));
@@ -89,22 +89,20 @@ export function useBotChatHandlers(
     }
   }
 
-  /** Takes a line that the Bot wrote out of Memory again. */
-  async function forget(receipt: MemoryReceipt): Promise<void> {
-    // A save puts the whole text in its place, so the next one starts from what this one left.
-    const content = memoryWithout(conversation.state.documents, receipt);
-    if (content === undefined || forgetting.current) return;
-    forgetting.current = true;
+  /** Takes back a change that the Bot made in Memory. */
+  async function undoMemory(receipt: MemoryReceipt): Promise<void> {
+    if (undoing.current) return;
+    undoing.current = true;
     setProblem(null);
     try {
-      await conversation.saveDocument("memory", content);
-    } catch {
-      setProblem({ text: "Could not undo it. The line is still in Memory. Try again." });
+      await conversation.undoMemory(receipt.id);
+    } catch (error) {
+      setProblem({ text: memoryUndoProblem(error) });
     }
-    forgetting.current = false;
+    undoing.current = false;
   }
 
-  return { problem, setProblem, answerCard, replyCard, send, stop, forget };
+  return { problem, setProblem, answerCard, replyCard, send, stop, undoMemory };
 }
 
 /** The connection is no part of it when the computer answered that it has lost what was uploaded. */

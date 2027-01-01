@@ -19,6 +19,7 @@ use crate::attachments::{
 use crate::cli_sessions::{CliSessionFolders, CliSessions, Left, SessionsOfTurn};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
+use crate::memory::BotMemory;
 use crate::store::{BotStore, BotsStore};
 use crate::turns::adapters::kept::{KeepCliProcesses, KeptSessions};
 use crate::turns::store::TurnStore;
@@ -33,6 +34,7 @@ pub(crate) struct BotCore {
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
     pub files: BotFileStore,
+    pub memory: BotMemory,
     pub attachments: Arc<Attachments>,
     pub cli_sessions: Arc<CliSessions>,
     pub kept_sessions: Arc<KeptSessions>,
@@ -71,6 +73,7 @@ impl BotCore {
             Arc::clone(&kept_sessions),
         );
         let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
+        let memory = BotMemory::new(files.clone(), bot_store.clone());
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
             environment_id,
@@ -79,6 +82,7 @@ impl BotCore {
             bot_store,
             turn_store,
             files,
+            memory,
             attachments,
             cli_sessions: Arc::new(cli_sessions),
             kept_sessions,

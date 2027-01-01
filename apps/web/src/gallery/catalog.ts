@@ -35,6 +35,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-decision-card", title: "BotDecisionCard" },
   { id: "bot-lend-card", title: "BotLendCard" },
   { id: "bot-proposal-card", title: "BotProposalCard" },
+  { id: "bot-reply", title: "BotReply" },
   { id: "agent-request-card", title: "AgentRequestCard" },
   { id: "agent-request-card-answers", title: "AgentRequestCard: Answers" },
   { id: "delegated-answers", title: "DelegatedAnswers" },

@@ -22,8 +22,8 @@ use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS, MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS,
     build_initial_memory_markdown, build_initial_soul_markdown, build_opening_assistant_message,
-    count_memory_notes, document_file_name, format_bot_created_notice, is_valid_agent_driver,
-    is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
+    count_memory_notes, format_bot_created_notice, is_valid_agent_driver, is_valid_document_kind,
+    is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use crate::store::{BotStore, InsertBotRecord};
@@ -115,6 +115,7 @@ impl BotsServiceState {
         let runtime = config.active_turns_token.clone();
         core.kept_sessions.tend(&config.tracker, runtime);
         drop_time_limit_from_souls(&core).await;
+        take_in_memories(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -454,18 +455,42 @@ impl BotsServiceState {
         }
 
         let now_ms = self.core.now_ms();
-        self.core
-            .files
-            .write_document(bot_id, &kind, &content)
-            .await?;
+        let updated = if kind == "memory" {
+            self.core.memory.save(bot_id, &content, now_ms).await?
+        } else {
+            self.core
+                .files
+                .write_document(bot_id, &kind, &content)
+                .await?;
+            self.core
+                .bot_store
+                .record_soul_saved(bot_id, now_ms)
+                .await?
+        };
+        self.document_saved(bot_id, &kind, updated).await
+    }
 
-        let note_count = (kind == "memory").then(|| count_memory_notes(&content));
-        let Some(updated) = self
-            .core
-            .bot_store
-            .record_document_saved(bot_id, &kind, "user", now_ms, note_count)
-            .await?
-        else {
+    /// Takes back a change that the Bot made in its memory.
+    pub(crate) async fn undo_memory_change(
+        &self,
+        bot_id: &BotId,
+        change: &str,
+    ) -> Result<(BotDocument, BotSummary), BotError> {
+        let now_ms = self.core.now_ms();
+        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+            return Err(BotError::NotFound);
+        }
+        let updated = self.core.memory.undo(bot_id, change, now_ms).await?;
+        self.document_saved(bot_id, "memory", updated).await
+    }
+
+    async fn document_saved(
+        &self,
+        bot_id: &BotId,
+        kind: &str,
+        updated: Option<BotSummary>,
+    ) -> Result<(BotDocument, BotSummary), BotError> {
+        let Some(updated) = updated else {
             return Err(BotError::NotFound);
         };
         let all_docs = self.build_documents(bot_id, &updated).await?;
@@ -473,23 +498,8 @@ impl BotsServiceState {
             .emit_documents_updated(bot_id, &updated, &all_docs);
         self.turns.emit_bots_updated().await;
 
-        let file_name = document_file_name(&kind).unwrap_or("SOUL.md").to_owned();
-        let (updated_at, updated_by) = if kind == "soul" {
-            (updated.soul_updated_at, updated.soul_updated_by.clone())
-        } else {
-            (updated.memory_updated_at, updated.memory_updated_by.clone())
-        };
-
-        Ok((
-            BotDocument {
-                kind,
-                file_name,
-                content,
-                updated_at,
-                updated_by,
-            },
-            updated,
-        ))
+        let document = all_docs.into_iter().find(|doc| doc.kind == kind);
+        Ok((document.ok_or(BotError::NotFound)?, updated))
     }
 }
 
@@ -683,6 +693,24 @@ async fn drop_time_limit_from_souls(core: &BotCore) {
     for bot in bots {
         if let Err(error) = drop_time_limit(core, &bot.id).await {
             tracing::warn!(bot_id = %bot.id, %error, "The time limit in SOUL.md could not be dropped");
+        }
+    }
+}
+
+/// Every note of a `MEMORY.md` gets its place in the history of the memory: once for the files from
+/// before that history, and after an edit by hand. A file that cannot be read now is taken in before
+/// its next change.
+async fn take_in_memories(core: &BotCore) {
+    let bots = match core.bot_store.list_bots().await {
+        Ok(bots) => bots,
+        Err(error) => {
+            tracing::warn!(%error, "The MEMORY.md files could not be looked at");
+            return;
+        }
+    };
+    for bot in bots {
+        if let Err(error) = core.memory.take_in(&bot.id, core.now_ms()).await {
+            tracing::warn!(bot_id = %bot.id, %error, "The notes in MEMORY.md could not be taken in");
         }
     }
 }

@@ -71,6 +71,8 @@ const DOCUMENTS: readonly BotDocument[] = [
     content: SOUL,
     updatedAt: NOW - 2 * HOUR,
     updatedBy: "user",
+    undoableChanges: [],
+    undoneChanges: [],
   },
   {
     kind: "memory",
@@ -78,6 +80,8 @@ const DOCUMENTS: readonly BotDocument[] = [
     content: MEMORY,
     updatedAt: NOW - 5 * MIN,
     updatedBy: "bot",
+    undoableChanges: [],
+    undoneChanges: [],
   },
 ];
 

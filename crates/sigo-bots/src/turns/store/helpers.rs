@@ -4,9 +4,11 @@
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::attachments::{MessageAttachments, card_attachments_column, read_attachments_column};
+use crate::memory::changes_of_turn;
 use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id, sync_bot_task_counts_tx};
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
+use crate::turns::memory_tool::receipt;
 use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
@@ -39,6 +41,29 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
             format!("Worked for {mins}m {secs}s")
         }
     }
+}
+
+/// What a turn leaves in the conversation beside its text. What it changed in the memory comes from
+/// the record of those changes, because a turn that waited for its owner or was cut off has lost
+/// what it held in RAM.
+pub(super) fn activity_of_turn(
+    conn: &Connection,
+    bot_id: &BotId,
+    turn_id: &TurnId,
+    live: &[Value],
+    duration_ms: i64,
+) -> Result<Value, StoreError> {
+    let changes = changes_of_turn(conn, bot_id, turn_id)?;
+    let mut entries: Vec<Value> = changes.iter().map(receipt).collect();
+    let others = live.iter().filter(|it| it["kind"] != "memory_receipt");
+    entries.extend(others.cloned());
+    Ok(serde_json::json!({
+        "kind": "activity_summary",
+        "turnId": turn_id,
+        "label": format_worked_duration(duration_ms),
+        "durationMs": duration_ms.max(0),
+        "entries": entries,
+    }))
 }
 
 /// Only a visible message advances the unread position, and with it the time by which the owner's

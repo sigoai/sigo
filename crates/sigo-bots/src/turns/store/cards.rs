@@ -1,9 +1,9 @@
 use super::machine::expire_card_tx;
 use super::{
     AnswerCardOutcome, FailedTurnTuple, SettledTurnTuple, StoreError, TurnStore, Value,
-    append_conversation_item_tx, compute_intent_hash, create_or_dedupe_card_tx,
-    expire_stale_turn_error_cards_tx, format_worked_duration, query_bot_by_id, query_card_by_id,
-    query_turn_by_id, recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
+    activity_of_turn, append_conversation_item_tx, compute_intent_hash, create_or_dedupe_card_tx,
+    expire_stale_turn_error_cards_tx, query_bot_by_id, query_card_by_id, query_turn_by_id,
+    recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
 };
 use rusqlite::{Connection, params};
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
@@ -283,13 +283,8 @@ impl TurnStore {
                     tx.commit()?;
                     return Ok(Some((appended, Vec::new(), bot)));
                 }
-                let activity_payload = serde_json::json!({
-                    "kind": "activity_summary",
-                    "turnId": turn_id,
-                    "label": format_worked_duration(duration_ms),
-                    "durationMs": duration_ms.max(0),
-                    "entries": activity_entries,
-                });
+                let activity_payload =
+                    activity_of_turn(&tx, &bot_id, &turn_id, &activity_entries, duration_ms)?;
                 let (act_item, _) = append_conversation_item_tx(
                     &tx,
                     &bot_id,
@@ -420,13 +415,8 @@ impl TurnStore {
                 }
 
                 let mut appended = Vec::new();
-                let activity_payload = serde_json::json!({
-                    "kind": "activity_summary",
-                    "turnId": turn_id,
-                    "label": format_worked_duration(duration_ms),
-                    "durationMs": duration_ms.max(0),
-                    "entries": activity_entries,
-                });
+                let activity_payload =
+                    activity_of_turn(&tx, &bot_id, &turn_id, &activity_entries, duration_ms)?;
                 let (act_item, _) = append_conversation_item_tx(
                     &tx,
                     &bot_id,
@@ -521,13 +511,8 @@ impl TurnStore {
 
                 let mut appended = Vec::new();
                 if !is_unseen_tx(&tx, &turn_id)? {
-                    let activity_payload = serde_json::json!({
-                        "kind": "activity_summary",
-                        "turnId": turn_id,
-                        "label": format_worked_duration(duration_ms),
-                        "durationMs": duration_ms.max(0),
-                        "entries": activity_entries,
-                    });
+                    let activity_payload =
+                        activity_of_turn(&tx, &bot_id, &turn_id, &activity_entries, duration_ms)?;
                     let (act_item, _) = append_conversation_item_tx(
                         &tx,
                         &bot_id,

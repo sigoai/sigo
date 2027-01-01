@@ -182,7 +182,7 @@ Before anything waits, one line above the field: `Your Codex plan is used up unt
 | Prepares something to send                    | `Preparing a message`                                      |
 | Waits for a service for more than ten seconds | `Waiting for Linear`                                       |
 
-**What it did** stands under its text: `Stopped`; `Withdrawn.` and why; `Remembered:`, `Corrected:`, `Forgot:` with `Undo`, then `Undone:`; `Remembered 5 things` with `Show`.
+**What it did** stands under its text: `Stopped`; `Withdrawn.` and why; `Remembered:`, `Corrected:`, `Forgot:` with `Undo`, then `Undone:`; `Remembered 5 things` with `Show`, or `Corrected`, `Forgot`, and `Changed 5 things` when they are not all the same.
 
 ## Rules
 

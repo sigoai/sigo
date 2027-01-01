@@ -4,6 +4,7 @@ import {
   type BotConversationItem,
   type BotDocument,
 } from "./conversation-schemas.ts";
+import type { MemoryReceipt } from "./memory-receipts.ts";
 
 // ---- Pure Domain Helpers ----
 
@@ -144,8 +145,6 @@ export function botPurpose(documents: readonly DocumentText[]): string | undefin
   return undefined;
 }
 
-export type MemoryReceipt = Extract<BotActivityEntry, { kind: "memory_receipt" }>;
-
 const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
   "delegated_answer",
   "migration_receipt",
@@ -154,7 +153,7 @@ const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
 
 /**
  * What finished work leaves in the conversation. What it read or ran is not told; what it changed or answered for its
- * owner is (decision 0225), and what it remembered has a line of its own (decision 0255).
+ * owner is (decision 0225), and what it changed in Memory has a line of its own (decision 0272).
  */
 export function toldActivity(entries: readonly BotActivityEntry[]): {
   readonly steps: readonly BotActivityEntry[];
@@ -166,19 +165,4 @@ export function toldActivity(entries: readonly BotActivityEntry[]): {
       : [],
     remembered: entries.filter((entry) => entry.kind === "memory_receipt"),
   };
-}
-
-/** The words of a line that the Bot wrote into Memory, without the mark of the list. */
-export function rememberedWords({ addedLine }: Pick<MemoryReceipt, "addedLine">): string {
-  return addedLine.replace(/^- /, "");
-}
-
-/** Memory without this line, or `undefined` when it is not there as the Bot wrote it. */
-export function memoryWithout(
-  documents: readonly DocumentText[],
-  { addedLine }: Pick<MemoryReceipt, "addedLine">,
-): string | undefined {
-  const lines = textOf(documents, "memory").split("\n");
-  const at = lines.map((line) => line.trimEnd()).lastIndexOf(addedLine);
-  return at === -1 ? undefined : lines.filter((_, index) => index !== at).join("\n");
 }
