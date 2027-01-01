@@ -7,6 +7,7 @@ use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
 use super::store::CliSessionBasis;
+use super::system_prompt::{GoingOn, SystemPrompt};
 use super::{
     Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, CliCursorResolution,
     FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
@@ -16,11 +17,14 @@ use super::{
     compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
     is_session_resume_failure, mpsc, request_images, tool_effect_for_name, wait_at_barrier,
 };
+use crate::memory::HeldMemory;
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
     step as machine_step,
 };
-use sigo_types::id::{BotId, CliSessionId, ConversationId, ConversationItemId, ToolCallId, TurnId};
+use sigo_types::id::{
+    BotId, CliSessionId, ConversationId, ConversationItemId, ModelId, ToolCallId, TurnId,
+};
 
 /// How the tool calls of one step ended.
 enum StepCalls {
@@ -183,13 +187,14 @@ impl TurnEngine {
         &self,
         turn: &TurnRecord,
         session: Option<FinishedCliSession<'_>>,
-        system_prompt: &str,
+        system_prompt: &SystemPrompt,
         messages: &[BrainMessage],
     ) {
         let Some(session) = session else {
             return;
         };
-        let prefix_hash = compute_cli_cursor_prefix_hash(session.basis(system_prompt), messages);
+        let prompt = system_prompt.with_memory(&session.memory.begun_with);
+        let prefix_hash = compute_cli_cursor_prefix_hash(session.basis(&prompt), messages);
         let cursor = CliCursorRecord {
             bot_id: turn.bot_id.clone(),
             conversation_id: turn.conversation_id.clone(),
@@ -199,6 +204,7 @@ impl TurnEngine {
             synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
             prefix_hash,
             updated_at: self.core.now_ms(),
+            memory: session.memory,
         };
         let store = &self.core.turn_store;
         let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
@@ -383,7 +389,7 @@ impl TurnEngine {
             };
 
             let tools = self.step_tools(kind, &turn, &target).await;
-            let session = |id| finished_session(&target, id, epoch, &pictures, &tools);
+            let mut memory = system_prompt.memory();
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -402,7 +408,7 @@ impl TurnEngine {
                     ProviderInvokeRequest {
                         bot_id: bot_id.clone(),
                         target: target.clone(),
-                        system_prompt: system_prompt.clone(),
+                        system_prompt: system_prompt.to_string(),
                         messages: messages.clone(),
                         tools: tools.clone(),
                         cli_session_id: None,
@@ -419,12 +425,15 @@ impl TurnEngine {
                         codex: Arc::clone(&self.core.codex),
                     },
                     epoch,
+                    (&system_prompt, &mut memory),
                     (&turn, kind),
                     &turn_token,
                     &cancel_tx,
                     &cancel_rx,
                 )
                 .await;
+
+            let session = |id| finished_session(&target, id, (epoch, &memory), &pictures, &tools);
 
             if initial_turn.kind == "routine"
                 && matches!(step_outcome, ProviderStepOutcome::Completed { .. })
@@ -691,7 +700,7 @@ impl TurnEngine {
         kind: crate::ConversationKind,
         turn: &TurnRecord,
         stop: Option<impl Future<Output = ()> + Send>,
-    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+    ) -> Result<(SystemPrompt, Vec<BrainMessage>, u32), TurnContextError> {
         let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
         let images = &self.core.attachments;
         let (mut system_prompt, mut messages, mut epoch) = self
@@ -705,7 +714,7 @@ impl TurnEngine {
                 .make_room(
                     conversation,
                     turn_id,
-                    (&system_prompt, &messages, epoch),
+                    (&system_prompt.to_string(), &messages, epoch),
                     stop,
                 )
                 .await?
@@ -716,17 +725,18 @@ impl TurnEngine {
             request_images::choose(images, bot_id, target, &mut messages).await;
         }
         if turn.reply == TurnReply::Undecided && !kind.owner_talks() {
-            system_prompt.push_str("\n\n");
-            system_prompt.push_str(super::reply::INSTRUCTIONS);
+            system_prompt.push(super::reply::INSTRUCTIONS);
         }
 
         Ok((system_prompt, messages, epoch))
     }
 
+    /// Leaves in `memory` what the session of the step knows of the memory.
     async fn invoke_step(
         &self,
         mut request: ProviderInvokeRequest,
         epoch: u32,
+        (system_prompt, memory): (&SystemPrompt, &mut HeldMemory),
         (turn, kind): (&TurnRecord, crate::ConversationKind),
         turn_token: &tokio_util::sync::CancellationToken,
         cancel_tx: &tokio::sync::watch::Sender<bool>,
@@ -764,7 +774,6 @@ impl TurnEngine {
         {
             return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
         }
-        let system_prompt = &request.system_prompt;
         let messages = request.messages.clone();
         // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
         let (mode_delta, resume_session_id, send_messages) = match target {
@@ -774,25 +783,18 @@ impl TurnEngine {
             ResolvedBrainTarget::SubscriptionCli {
                 adapter, model_id, ..
             } => match self
-                .core
-                .turn_store
-                .resolve_cli_cursor(
+                .session_to_go_on(
                     conversation,
                     epoch,
-                    CliSessionBasis {
-                        adapter,
-                        model_id,
-                        system_prompt,
-                        tools: &request.tools,
-                    },
+                    system_prompt,
+                    (adapter, model_id, &request.tools),
                     &messages,
                 )
                 .await
             {
-                Ok(CliCursorResolution::Resume {
-                    cli_session_id,
-                    delta_start_index,
-                }) if let Some(delta) = messages.get(delta_start_index..) => {
+                Some((cli_session_id, delta_start_index, going_on))
+                    if let Some(delta) = messages.get(delta_start_index..) =>
+                {
                     // A resumed CLI mutates its session before we can validate its events.
                     // Consume the cursor first so a crash or rejected call cannot replay it.
                     if self
@@ -807,7 +809,10 @@ impl TurnEngine {
                             "Sigo could not reset the agent session. Try again.".to_owned(),
                         ));
                     }
-                    (true, Some(cli_session_id), delta.to_vec())
+                    request.system_prompt = going_on.prompt;
+                    *memory = going_on.memory;
+                    let new = going_on.update.into_iter().chain(delta.iter().cloned());
+                    (true, Some(cli_session_id), new.collect())
                 }
                 _ => (false, None, messages.clone()),
             },
@@ -888,6 +893,8 @@ impl TurnEngine {
                 request.mode_delta = false;
                 request.cli_session_id = None;
                 request.messages.clone_from(&messages);
+                request.system_prompt = system_prompt.to_string();
+                *memory = system_prompt.memory();
                 retried_after_resume_error = true;
                 continue;
             }
@@ -897,6 +904,35 @@ impl TurnEngine {
                     .insert(conversation.clone(), (epoch, *usage));
             }
             return step_outcome;
+        }
+    }
+
+    /// The session that holds the conversation, and from which message on it does not. `None` when
+    /// the turn needs a new one.
+    async fn session_to_go_on(
+        &self,
+        conversation: &ConversationId,
+        epoch: u32,
+        system_prompt: &SystemPrompt,
+        (adapter, model_id, tools): (&str, &ModelId, &[BrainToolSpec]),
+        messages: &[BrainMessage],
+    ) -> Option<(CliSessionId, usize, GoingOn)> {
+        let store = &self.core.turn_store;
+        let cursor = store.get_cli_cursor(conversation, adapter, epoch).await;
+        let going_on = system_prompt.going_on(&cursor.ok()??.memory, conversation)?;
+        let basis = CliSessionBasis {
+            adapter,
+            model_id,
+            system_prompt: &going_on.prompt,
+            tools,
+        };
+        let resolved = store.resolve_cli_cursor(conversation, epoch, basis, messages);
+        match resolved.await {
+            Ok(CliCursorResolution::Resume {
+                cli_session_id,
+                delta_start_index,
+            }) => Some((cli_session_id, delta_start_index, going_on)),
+            _ => None,
         }
     }
 
@@ -986,7 +1022,7 @@ async fn stopped(
 fn finished_session<'a>(
     target: &'a ResolvedBrainTarget,
     session: Option<CliSessionId>,
-    compaction_epoch: u32,
+    (compaction_epoch, memory): (u32, &HeldMemory),
     pictures: &PicturesSeen,
     tools: &'a [BrainToolSpec],
 ) -> Option<FinishedCliSession<'a>> {
@@ -1005,6 +1041,7 @@ fn finished_session<'a>(
         compaction_epoch,
         pictures: pictures.clone(),
         tools,
+        memory: memory.clone(),
     })
 }
 

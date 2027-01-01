@@ -1,11 +1,13 @@
 //! The memory of a Bot (ADR-0133). `MEMORY.md` is what counts: its owner reads and edits it, and the
 //! model reads it. `bot_memory_changes` is the history of its notes: where each came from, what can
-//! be undone, and what was forgotten. No model reads that history.
+//! be undone, and what was forgotten. Of that history a model reads only what changed since its session
+//! began (`held`).
 //!
 //! A change is written to the file first and then recorded as the difference between the two. What a
 //! crash or an edit by hand left unrecorded is a difference too, and is taken in before the next
 //! change. So a note that left the file counts as forgotten, whoever took it out.
 
+mod held;
 mod likeness;
 mod log;
 mod notes;
@@ -18,7 +20,8 @@ use sigo_types::id::{BotId, ConversationId, MemoryNoteId, TurnId};
 use thiserror::Error;
 use uuid::Uuid;
 
-use self::log::{Log, asks_for};
+pub(crate) use self::held::{HeldMemory, MemoryNow, MemoryUpdate};
+use self::log::{Log, asks_for, differs};
 pub(crate) use self::log::{MemoryChange, UndoState};
 use self::notes::Removed;
 pub(crate) use self::store::{changes_of_turn, insert_changes, read_changes};
@@ -129,6 +132,18 @@ impl BotMemory {
     pub(crate) async fn take_in(&self, bot: &BotId, now_ms: i64) -> Result<(), MemoryError> {
         let _writing = self.files.lock_writes(bot).await;
         self.read_current(bot, now_ms).await.map(|_| ())
+    }
+
+    /// The memory as a turn reads it, with what was edited by hand until now.
+    pub(crate) async fn now(&self, bot: &BotId, now_ms: i64) -> Result<MemoryNow, MemoryError> {
+        let _writing = self.files.lock_writes(bot).await;
+        let text = self.files.read_document(bot, "memory").await?;
+        let mut changes = self.store.memory_changes(bot).await?;
+        if text.as_ref().is_some_and(|text| differs(&changes, text)) {
+            self.read_current(bot, now_ms).await?;
+            changes = self.store.memory_changes(bot).await?;
+        }
+        Ok(MemoryNow { text, changes })
     }
 
     /// The caller holds the lock. Returns the text of the file with the history up to it.

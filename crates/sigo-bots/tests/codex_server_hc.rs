@@ -14,8 +14,8 @@ use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
 use sigo_platform::process::{Signal, is_process_alive, signal_process};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CreateBotRequest, GetBotConversationRequest, SendBotMessageRequest,
-    StopBotTurnRequest,
+    BotAvatar, CreateBotRequest, GetBotConversationRequest, SaveBotDocumentRequest,
+    SendBotMessageRequest, StopBotTurnRequest,
 };
 use test_bench::{Reply, Script, TestBench, eventually, isolated};
 
@@ -190,6 +190,52 @@ fn conversations_share_the_server_and_not_the_thread() {
                 (!is_process_alive(pid(&first))).then_some(())
             })
             .await;
+        },
+    );
+}
+
+#[test]
+fn a_memory_that_changes_elsewhere_reaches_the_thread_that_waits() {
+    isolated(
+        a_memory_that_changes_elsewhere_reaches_the_thread_that_waits,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let remembers = async |memory: &str| {
+                let request = SaveBotDocumentRequest {
+                    bot_id: bot.clone(),
+                    kind: "memory".to_owned(),
+                    content: memory.to_owned(),
+                };
+                chat.state.save_document(request).await.unwrap();
+            };
+            remembers("# Memory\n\n- Ken is away\n").await;
+            let first = chat.say(&bot, "First").await;
+            assert!(is_rebuilt(&first));
+            remembers("# Memory\n\n- Ada reviews\n").await;
+            // To open the conversation gets nothing ready that the next turn cannot use.
+            chat.reads(&bot).await;
+            let second = chat.say(&bot, "Second").await;
+            assert_eq!(second["thread"], first["thread"]);
+            assert_eq!(chat.threads().len(), 1);
+            let prompt = second["prompt"].as_str().unwrap();
+            assert!(!prompt.contains("<system>") && !prompt.contains("First"));
+            let (gone, new) = prompt.split_once("new or corrected").unwrap();
+            assert!(gone.contains("no longer hold") && gone.contains("- Ken is away\n"));
+            assert!(new.contains("- Ada reviews\n"), "{prompt}");
+            let third = chat.say(&bot, "Third").await;
+            assert_eq!(third["thread"], first["thread"]);
+            assert!(!third["prompt"].as_str().unwrap().contains("memory_update"));
+
+            // A lost server: the thread is resumed with the prompt that it began with.
+            signal_process(pid(&third), Signal::Kill).unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            remembers("# Memory\n\n- Ken is back\n").await;
+            let fourth = chat.say(&bot, "Fourth").await;
+            assert_eq!(fourth["resumes"], first["thread"]);
+            let prompt = fourth["prompt"].as_str().unwrap();
+            assert!(prompt.contains("- Ada reviews\n") && prompt.contains("- Ken is back\n"));
+            chat.close().await;
         },
     );
 }

@@ -297,6 +297,8 @@ pub struct CliCursorRecord {
     pub synced_message_count: u32,
     pub prefix_hash: String,
     pub updated_at: i64,
+    /// What the session was told of the memory.
+    pub(crate) memory: crate::memory::HeldMemory,
 }
 
 /// Resolution returned when checking whether a persisted Coding plan session cursor can resume.

@@ -735,8 +735,8 @@ impl TurnEngine {
         {
             let images = &self.core.attachments;
             request_images::choose(images, bot_id, session.target, &mut history).await;
-            let prefix_hash =
-                compute_cli_cursor_prefix_hash(session.basis(&system_prompt), &history);
+            let prompt = system_prompt.with_memory(&session.memory.begun_with);
+            let prefix_hash = compute_cli_cursor_prefix_hash(session.basis(&prompt), &history);
             let cursor = CliCursorRecord {
                 conversation_id: conversation.clone(),
                 bot_id: bot_id.to_owned(),
@@ -746,6 +746,7 @@ impl TurnEngine {
                 synced_message_count: u32::try_from(history.len()).unwrap_or(u32::MAX),
                 prefix_hash,
                 updated_at: now_ms,
+                memory: session.memory,
             };
             let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
         }

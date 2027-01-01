@@ -12,6 +12,7 @@ use super::{
 use crate::attachments::{
     PicturesSeen, attach_tx, named_attachments, preview_of_names, take_along_tx,
 };
+use crate::memory::HeldMemory;
 use crate::turns::{
     reply::TurnReply,
     taint::{QUOTED_MESSAGE, sha256_hex},
@@ -928,7 +929,8 @@ impl TurnStore {
             .read_async(move |conn| {
                 conn.query_row(
                     "SELECT bot_id, adapter, compaction_epoch, cli_session_id,
-                        synced_message_count, prefix_hash, updated_at
+                        synced_message_count, prefix_hash, updated_at, memory_begun_with,
+                        memory_told_through
                  FROM bot_cli_cursors
                  WHERE conversation_id = ?1 AND adapter = ?2 AND compaction_epoch = ?3",
                     params![conversation.as_str(), adapter, compaction_epoch],
@@ -942,6 +944,10 @@ impl TurnStore {
                             synced_message_count: r.get(4)?,
                             prefix_hash: r.get(5)?,
                             updated_at: r.get(6)?,
+                            memory: HeldMemory {
+                                begun_with: r.get(7)?,
+                                told_through: r.get(8)?,
+                            },
                         })
                     },
                 )
@@ -1010,13 +1016,16 @@ impl TurnStore {
                 tx.execute(
                     "INSERT INTO bot_cli_cursors (
                     bot_id, conversation_id, adapter, compaction_epoch, cli_session_id,
-                    synced_message_count, prefix_hash, updated_at
-                 ) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)
+                    synced_message_count, prefix_hash, updated_at, memory_begun_with,
+                    memory_told_through
+                 ) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7, ?9, ?10)
                  ON CONFLICT (conversation_id, adapter, compaction_epoch) DO UPDATE SET
                     cli_session_id = excluded.cli_session_id,
                     synced_message_count = excluded.synced_message_count,
                     prefix_hash = excluded.prefix_hash,
-                    updated_at = excluded.updated_at",
+                    updated_at = excluded.updated_at,
+                    memory_begun_with = excluded.memory_begun_with,
+                    memory_told_through = excluded.memory_told_through",
                     params![
                         cursor.bot_id.as_str(),
                         cursor.adapter,
@@ -1026,6 +1035,8 @@ impl TurnStore {
                         cursor.prefix_hash,
                         cursor.updated_at,
                         cursor.conversation_id.as_str(),
+                        cursor.memory.begun_with,
+                        cursor.memory.told_through,
                     ],
                 )?;
                 tx.commit()?;

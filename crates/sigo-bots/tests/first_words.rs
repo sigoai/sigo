@@ -6,6 +6,9 @@
 //! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test first_words codex -- --ignored --nocapture
 //! ```
 //!
+//! The tests with `forgotten_note` in their names ask each of them 3 times whether a session goes on after the memory of
+//! the Bot changed, and whether the model still believes what was taken out (SIGO-1587).
+//!
 //! Start it from a shell that no agent opened, or unset its `CLAUDE*` variables. The time runs from the message of the
 //! owner to the first text that the CLI writes, so it has all that Sigo does before. Note how busy the computer was.
 
@@ -23,7 +26,7 @@ use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::process::{Signal, signal_process_group};
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, DeleteBotRequest, GetBotConversationRequest, GetBotRequest,
-    SendBotMessageRequest, StopBotTurnRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest, StopBotTurnRequest,
 };
 
 /// Passes everything between Sigo and the real program on, and writes down when each event came.
@@ -322,4 +325,53 @@ async fn claude_says_its_first_words_soon_while_a_conversation_goes_on() {
     talk.state.close().await;
     let _ = std::fs::remove_dir_all(&talk.folder);
     assert!(median(warm) <= 1.5);
+}
+
+/// The conversation itself says who reviews, so only the word of Sigo can tell the model that this is over.
+async fn a_forgotten_note_is_not_believed(mut talk: Talk) {
+    const WHO: &str = "Who reviews my code this week? Answer with the name only, or with the word \
+         unknown when you do not know it.";
+    let remembers = async |talk: &Talk, notes: &str| {
+        let request = SaveBotDocumentRequest {
+            bot_id: talk.bot.clone(),
+            kind: "memory".to_owned(),
+            content: format!("# Memory\n\n- The owner likes tea\n{notes}"),
+        };
+        talk.state.save_document(request).await.unwrap();
+    };
+    remembers(&talk, "- Ada reviews the code of the owner\n").await;
+    let (_, ada, group) = talk.ask(WHO).await;
+    remembers(&talk, "- Bo reviews the code of the owner\n").await;
+    let (_, bo, second) = talk.ask(WHO).await;
+    remembers(&talk, "").await;
+    let (_, nobody, third) = talk.ask(WHO).await;
+    println!("{ada} / {bo} / {nobody}");
+    let sessions: std::collections::BTreeSet<_> = talk
+        .events(0.0)
+        .iter()
+        .filter_map(|event| event["session"].as_str().map(str::to_owned))
+        .collect();
+    let request = DeleteBotRequest {
+        bot_id: talk.bot.clone(),
+    };
+    talk.state.delete_bot(request).await.unwrap();
+    talk.state.shutdown();
+    talk.state.close().await;
+    let _ = std::fs::remove_dir_all(&talk.folder);
+    assert_eq!((second, third), (group, group), "the process was not kept");
+    assert_eq!(sessions.len(), 1, "{sessions:?}");
+    assert!(ada.contains("Ada") && bo.contains("Bo") && !bo.contains("Ada"));
+    assert!(nobody.to_lowercase().contains("unknown"), "{nobody}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn claude_does_not_believe_a_forgotten_note() {
+    a_forgotten_note_is_not_believed(talk("SIGO_TEST_CLAUDE", "claude", "claude-code").await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Codex on the owner's subscription"]
+async fn codex_does_not_believe_a_forgotten_note() {
+    a_forgotten_note_is_not_believed(talk("SIGO_TEST_CODEX", "codex", "codex").await).await;
 }

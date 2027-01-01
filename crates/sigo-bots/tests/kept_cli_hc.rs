@@ -115,6 +115,34 @@ impl Chat {
         prompted(&script).await
     }
 
+    /// The owner saves `MEMORY.md`.
+    async fn remembers(&self, bot: &str, memory: &str) {
+        let request = SaveBotDocumentRequest {
+            bot_id: bot.to_owned(),
+            kind: "memory".to_owned(),
+            content: memory.to_owned(),
+        };
+        let saved = self
+            .bots
+            .save_bot_document(&request, RpcCallOptions::default());
+        saved.await.unwrap();
+    }
+
+    /// Another conversation in which the Bot changes its memory.
+    async fn side(&self, bot: &str, text: &str, change: Value) {
+        let reply = Reply::when(text).call("bot_update_memory", change);
+        self.bench.brain_replies(&reply.say("Noted."));
+        let mut finished = self.state.turns.owner_messages().subscribe();
+        let request = SendBotMessageRequest {
+            conversation_id: format!("side_{text}"),
+            opens_conversation: true,
+            ..message(bot, text, Vec::new())
+        };
+        self.send(request).await;
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, "Noted.");
+    }
+
     /// The items of the Main conversation as the owner reads them.
     async fn transcript(&self, bot: &str) -> String {
         let request = GetBotConversationRequest {
@@ -360,6 +388,140 @@ fn another_model_or_prompt_gets_another_session() {
             assert!(third.is_rebuilt() && third.prompt().contains("Answer in verse."));
             assert!(!is_process_alive(second.pid()));
             assert_eq!(chat.say(&bot, "Fourth").await.pid(), third.pid());
+            chat.close().await;
+        },
+    );
+}
+
+#[test]
+fn a_memory_that_changes_elsewhere_reaches_the_process_that_waits() {
+    isolated(
+        a_memory_that_changes_elsewhere_reaches_the_process_that_waits,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            chat.remembers(&bot, "# Memory\n\n- Ken is away\n- Release on Fridays\n")
+                .await;
+            let first = chat.say(&bot, "First").await;
+            assert!(first.is_rebuilt() && first.prompt().contains("- Ken is away"));
+
+            chat.side(&bot, "Forget", json!({ "note": "Ken is away" }))
+                .await;
+            let correct = json!({ "note": "Release on Fridays", "entry": "Release on Mondays" });
+            chat.side(&bot, "Correct", correct).await;
+            let second = chat.say(&bot, "Second").await;
+            assert_eq!((second.pid(), second.number()), (first.pid(), 2));
+            let prompt = second.prompt();
+            assert!(!prompt.contains("<system>") && !prompt.contains("First"));
+            let (gone, new) = prompt.split_once("new or corrected").unwrap();
+            assert!(gone.contains("no longer hold"), "{prompt}");
+            assert!(gone.contains("- Ken is away\n- Release on Fridays\n"));
+            assert!(new.contains("- Release on Mondays\n"), "{prompt}");
+            assert!(prompt.ends_with("Second"), "{prompt}");
+
+            // It is told once, and the owner does not read it.
+            let third = chat.say(&bot, "Third").await;
+            assert_eq!((third.pid(), third.number()), (first.pid(), 3));
+            assert!(!third.prompt().contains("memory_update"));
+            assert!(!chat.transcript(&bot).await.contains("memory_update"));
+
+            // What was edited by hand, and a session whose process is gone.
+            let file = chat.bench.state_dir().join("bots").join(&bot);
+            std::fs::write(file.join("MEMORY.md"), "# Memory\n\n- Ada reviews\n").unwrap();
+            signal_process(third.pid(), Signal::Kill).unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            let fourth = chat.say(&bot, "Fourth").await;
+            assert!(fourth.resumes().is_some() && !fourth.prompt().contains("Third"));
+            assert!(fourth.prompt().contains("- Ada reviews\n"));
+            chat.close().await;
+        },
+    );
+}
+
+#[test]
+fn a_session_that_is_rebuilt_begins_with_the_newest_memory() {
+    isolated(
+        a_session_that_is_rebuilt_begins_with_the_newest_memory,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            chat.remembers(&bot, "# Memory\n\n- Ken is away\n").await;
+            let first = chat.say(&bot, "First").await;
+            let is_newest = |turn: &Turn, newest: &str| {
+                let prompt = turn.prompt();
+                assert!(
+                    turn.is_rebuilt() && prompt.contains("Re: First"),
+                    "{prompt}"
+                );
+                assert!(prompt.contains(newest), "{prompt}");
+                assert!(!prompt.contains("Ken") && !prompt.contains("memory_update"));
+            };
+
+            // The process is lost with the change in it.
+            chat.remembers(&bot, "# Memory\n\n- Ada reviews\n").await;
+            let dies = chat.bench.brain_replies(&Reply::when("Second").die());
+            let second = chat.say(&bot, "Second").await;
+            let lost = prompted(&dies).await;
+            assert_eq!(lost.pid(), first.pid());
+            assert!(lost.prompt().contains("no longer hold"));
+            is_newest(&second, "<memory>\n# Memory\n\n- Ada reviews\n</memory>");
+            let third = chat.say(&bot, "Third").await;
+            assert_eq!(third.pid(), second.pid());
+            assert!(!third.prompt().contains("memory_update"));
+
+            // More changed than an update tells.
+            let long = format!("- {}\n", "word ".repeat(2000).trim_end());
+            chat.remembers(&bot, &long).await;
+            let fourth = chat.say(&bot, "Fourth").await;
+            is_newest(&fourth, &long);
+            assert_eq!(chat.say(&bot, "Fifth").await.pid(), fourth.pid());
+            chat.close().await;
+        },
+    );
+}
+
+/// The Runtime dies after the session got the change and before that is recorded. The cursor is
+/// consumed by then, so nobody takes the session for one that knows it, or for one that does not.
+#[test]
+fn a_crash_while_a_change_is_told_loses_nothing() {
+    isolated(
+        a_crash_while_a_change_is_told_loses_nothing,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            chat.remembers(&bot, "# Memory\n\n- Ken is away\n").await;
+            chat.say(&bot, "First").await;
+            chat.remembers(&bot, "# Memory\n\n- Ada reviews\n").await;
+            let hangs = Reply::when("Second").hang().say("Re: Second");
+            let script = chat.bench.brain_replies(&hangs);
+            chat.send(message(&bot, "Second", Vec::new())).await;
+            assert!(prompted(&script).await.prompt().contains("no longer hold"));
+
+            // What the disk holds at this moment.
+            let (state, left) = (chat.bench.state_dir(), chat.bench.root().join("left"));
+            let copied = std::process::Command::new("/bin/cp")
+                .arg("-R")
+                .args([&state, &left])
+                .status();
+            assert!(copied.unwrap().success());
+            let program = chat.bench.claude_brain_program();
+            let keep = KeepCliProcesses::default();
+            let activity = FakeActivity::new();
+            let after = open_state_keeping(&left, &activity, program, keep).await;
+            let script = chat
+                .bench
+                .brain_replies(&Reply::when("Third").say("Re: Third"));
+            let sent = after
+                .turns
+                .send_message(message(&bot, "Third", Vec::new()))
+                .await;
+            sent.unwrap();
+            let third = prompted(&script).await;
+            assert!(third.is_rebuilt(), "{}", third.prompt());
+            assert!(third.prompt().contains("- Ada reviews"));
+            assert!(!third.prompt().contains("Ken"), "{}", third.prompt());
+            after.shutdown();
+            after.close().await;
             chat.close().await;
         },
     );

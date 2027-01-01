@@ -3,6 +3,7 @@ use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
 use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, RECALL, read_tool};
 use super::memory_tool::UPDATE_MEMORY;
+use super::system_prompt::SystemPrompt;
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -12,6 +13,7 @@ use super::{
 };
 use crate::attachments::Sight;
 use crate::foreman;
+use crate::memory::MemoryNow;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
 use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
@@ -503,7 +505,7 @@ impl TurnEngine {
         conversation: &ConversationId,
         kind: ConversationKind,
         through_seq: u32,
-    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+    ) -> Result<(SystemPrompt, Vec<BrainMessage>, u32), TurnContextError> {
         let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
@@ -617,7 +619,7 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation: &ConversationId,
         kind: ConversationKind,
-    ) -> Result<(String, u32, u32, Vec<BrainMessage>), TurnContextError> {
+    ) -> Result<(SystemPrompt, u32, u32, Vec<BrainMessage>), TurnContextError> {
         let soul = self
             .core
             .files
@@ -625,13 +627,9 @@ impl TurnEngine {
             .await?
             .unwrap_or_default();
         let memory = if kind.read_or_propose() {
-            String::new()
+            MemoryNow::default()
         } else {
-            self.core
-                .files
-                .read_document(bot_id, "memory")
-                .await?
-                .unwrap_or_default()
+            self.core.memory.now(bot_id, self.core.now_ms()).await?
         };
         let mirror = self
             .core
@@ -663,9 +661,7 @@ impl TurnEngine {
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
         }
-        if !memory.trim().is_empty() {
-            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
-        }
+        let above = std::mem::take(&mut sys_sections);
         if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
@@ -704,7 +700,7 @@ impl TurnEngine {
             )
         });
         Ok((
-            sys_sections.join("\n\n"),
+            SystemPrompt::new(above, memory, sys_sections),
             epoch,
             after_seq,
             history.into_iter().collect(),
@@ -799,7 +795,7 @@ impl TurnEngine {
         conversation: &ConversationId,
         kind: ConversationKind,
         turn_id: &TurnId,
-    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+    ) -> Result<(SystemPrompt, Vec<BrainMessage>, u32), TurnContextError> {
         let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
