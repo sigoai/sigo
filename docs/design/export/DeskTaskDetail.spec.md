@@ -24,50 +24,50 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 2 |
-| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 2 |
-| state=deleted / guest, platform=desktop, width=wide | desktop | partial | 2 |
-| state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 2 |
-| state=history, platform=desktop, width=wide | desktop | implemented | 2 |
-| state=deleted / guest, platform=web, width=wide | web | partial | 2 |
-| state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 2 |
-| state=history, platform=web, width=wide | web | implemented | 2 |
-| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 2 |
-| state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 3 |
-| state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
+| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
+| state=deleted / guest, platform=desktop, width=wide | desktop | partial | 1 |
+| state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
+| state=history, platform=desktop, width=wide | desktop | implemented | 1 |
+| state=deleted / guest, platform=web, width=wide | web | partial | 1 |
+| state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 1 |
+| state=history, platform=web, width=wide | web | implemented | 1 |
+| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
+| state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
+| state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=sub-tasks / composer, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=all-done / closed, width=wide / narrow, platform=web | web | partial | 1 |
-| state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 3 |
-| state=drag-nest, width=wide / narrow, platform=web | web | partial | 2 |
-| state=parent-picker, width=wide / narrow, platform=web | web | partial | 1 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 2 |
-| state=undo-conflict, width=wide / narrow, platform=web | web | partial | 1 |
-| state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 1 |
+| state=sub-tasks / composer, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=all-done / closed, width=wide / narrow, platform=web | web | partial | 0 |
+| state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
+| state=drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
+| state=parent-picker, width=wide / narrow, platform=web | web | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 1 |
+| state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
+| state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
-| state=sub-tasks / composer, width=wide / narrow, platform=web | web | partial | 1 |
+| state=sub-tasks / composer, width=wide / narrow, platform=web | web | partial | 0 |
 | state=label-picker, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
-| state=status-menu, width=wide / narrow, platform=desktop | desktop | partial | 2 |
+| state=status-menu, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=label-picker, width=wide / narrow, platform=web | web | not-started | 0 |
-| state=status-menu, width=wide / narrow, platform=web | web | partial | 2 |
-| state=label-picker, platform=web, width=wide | web | partial | 1 |
-| state=label-picker, platform=desktop, width=wide | desktop | partial | 1 |
+| state=status-menu, width=wide / narrow, platform=web | web | partial | 1 |
+| state=label-picker, platform=web, width=wide | web | partial | 0 |
+| state=label-picker, platform=desktop, width=wide | desktop | partial | 0 |
 | state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=web, width=wide | web | not-started | 0 |
 | state=convert, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
-| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 2 |
+| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 1 |
 | state=deleted-comment, platform=desktop, width=wide | desktop | partial | 0 |
-| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 3 |
-| state=comments-unread, platform=desktop, width=wide | desktop | partial | 2 |
-| state=comments / comment-writing, platform=web, width=wide | web | partial | 2 |
+| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 2 |
+| state=comments-unread, platform=desktop, width=wide | desktop | partial | 1 |
+| state=comments / comment-writing, platform=web, width=wide | web | partial | 1 |
 | state=deleted-comment, platform=web, width=wide | web | partial | 0 |
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
@@ -87,6 +87,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=review, platform=web, width=narrow | web | partial | 0 |
 | state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=web, width=wide | web | not-started | 0 |
+| state=title-edit, platform=desktop, width=wide | desktop | partial | 0 |
+| state=title-edit, platform=web, width=wide | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -520,8 +522,6 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=review-list-changed, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-list-changed__width-wide.light.png` |
 | platform=desktop, state=review-picture, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-picture__width-wide.dark.png` |
 | platform=desktop, state=review-picture, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-picture__width-wide.light.png` |
-| platform=desktop, state=title-edit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.dark.png` |
-| platform=desktop, state=title-edit, width=wide | light | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.light.png` |
 | platform=web, state=review-accepted-last, width=wide | dark | `DeskTaskDetail/platform-web__state-review-accepted-last__width-wide.dark.png` |
 | platform=web, state=review-accepted-last, width=wide | light | `DeskTaskDetail/platform-web__state-review-accepted-last__width-wide.light.png` |
 | platform=web, state=review-risks, width=wide | dark | `DeskTaskDetail/platform-web__state-review-risks__width-wide.dark.png` |
@@ -532,6 +532,8 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=review-list-changed, width=wide | light | `DeskTaskDetail/platform-web__state-review-list-changed__width-wide.light.png` |
 | platform=web, state=review-picture, width=wide | dark | `DeskTaskDetail/platform-web__state-review-picture__width-wide.dark.png` |
 | platform=web, state=review-picture, width=wide | light | `DeskTaskDetail/platform-web__state-review-picture__width-wide.light.png` |
+| platform=desktop, state=title-edit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.dark.png` |
+| platform=desktop, state=title-edit, width=wide | light | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.light.png` |
 | platform=web, state=title-edit, width=wide | dark | `DeskTaskDetail/platform-web__state-title-edit__width-wide.dark.png` |
 | platform=web, state=title-edit, width=wide | light | `DeskTaskDetail/platform-web__state-title-edit__width-wide.light.png` |
 
