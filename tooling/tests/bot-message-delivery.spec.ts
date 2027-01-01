@@ -252,13 +252,14 @@ test.describe("A message to a Bot", () => {
     await expect(line(page)).toHaveCount(0);
     // The computer has it, and the browser does not know.
     await expect.poll(() => bot.asked()).toEqual(["First question", "Write the release notes."]);
-    await expect(line(page)).toHaveText(/^Waits for .+\.$/, { timeout: 5_000 });
+    // It may have arrived, so it can neither be changed nor canceled.
+    await expect(line(page)).toHaveText(
+      /^Waits for .+\. Kept in this browser and sent while Sigo is open\.$/,
+      { timeout: 5_000 },
+    );
     await expect(mine(page).last()).toHaveAttribute("data-with-bot", "false");
-    await expect(line(page)).toContainText("Not sent.", { timeout: 40_000 });
-    await expect(line(page).getByRole("button", { name: "Edit" })).toHaveCount(0);
 
-    // The same message goes again, and nothing stands there twice.
-    await line(page).getByRole("button", { name: "Try again" }).click();
+    // Nobody presses anything, and nothing stands there twice.
     await link.restore();
     await expect(line(page)).toHaveCount(0, { timeout: 60_000 });
     await expect.poll(() => kept(page), { timeout: 60_000 }).toEqual([]);
@@ -289,5 +290,105 @@ test.describe("A message to a Bot", () => {
     await expect.poll(() => kept(page), { timeout: 20_000 }).toEqual([]);
     await expect(line(page)).toHaveCount(0);
     expect(await bot.asked()).toHaveLength(2);
+  });
+
+  test("messages to a computer that is off go in order once it is back, also from two tabs", async ({
+    page,
+    context,
+  }) => {
+    await env.signIn(page);
+    const bot = await newBot();
+    await ready(page, bot.href);
+    await write(page, "First question");
+    await expect(said(page).last()).toHaveText("Noted.", { timeout: 20_000 });
+    const other = await context.newPage();
+    await ready(other, bot.href);
+    await expect(mine(other)).toHaveCount(1);
+
+    await env.linked.hostDaemon.stop();
+    const note = page.locator('[data-slot="message-composer-note"]');
+    await expect(note).toContainText("is offline. What you send waits in this browser.", {
+      timeout: 60_000,
+    });
+    await write(page, "One");
+    await expect(line(page)).toHaveText(/^Waits for .+EditCancel$/);
+    await expect(note).toHaveCount(0);
+    await write(page, "Two");
+    await write(page, "Three");
+    await expect(line(page)).toHaveCount(1);
+    await expect(mine(other)).toHaveText(["First question", "One", "Two", "Three"]);
+    await write(other, "Four");
+    await expect(mine(page)).toHaveCount(5);
+
+    // An earlier one has its actions at its side.
+    const two = page.locator('[data-slot="bot-message-beside"]').nth(1);
+    await mine(page).filter({ hasText: "Two" }).hover();
+    await two.getByRole("button", { name: "Edit" }).click();
+    await expect(field(page)).toHaveValue("Two");
+    await write(page, "Two, but shorter");
+    await mine(page).filter({ hasText: "Three" }).hover();
+    await page
+      .locator('[data-slot="bot-message-beside"]')
+      .nth(2)
+      .getByRole("button", { name: "Cancel" })
+      .click();
+    await expect(page.getByText("Canceled")).toBeVisible();
+
+    await env.linked.restartHostDaemon();
+    const all = ["First question", "One", "Two, but shorter", "Four"];
+    await expect.poll(() => bot.asked(), { timeout: 90_000 }).toEqual(all);
+    await expect.poll(() => kept(page), { timeout: 30_000 }).toEqual([]);
+    await expect(mine(page)).toHaveText(all);
+    await expect(mine(other)).toHaveText(all);
+    await expect(line(page)).toHaveCount(0);
+  });
+
+  test("a message outlives its tab, and an old one asks before it goes", async ({
+    page,
+    context,
+  }) => {
+    await env.signIn(page);
+    const bot = await newBot();
+    await ready(page, bot.href);
+    await write(page, "First question");
+    await expect(said(page).last()).toHaveText("Noted.", { timeout: 20_000 });
+    await env.linked.hostDaemon.stop();
+    await expect(page.locator('[data-slot="message-composer-note"]')).toContainText("is offline", {
+      timeout: 60_000,
+    });
+    await write(page, "Write the release notes.");
+    await expect(line(page)).toContainText("Kept in this browser");
+    // The same message, as if it had been written seven hours ago.
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage).filter((each) => each.includes("bot-outgoing"))) {
+        const stored = localStorage.getItem(key) ?? "";
+        localStorage.setItem(
+          key,
+          stored.replace(
+            /"wantedAt":(\d+)/,
+            (_all, at) => `"wantedAt":${Number(at) - 7 * 3_600_000}`,
+          ),
+        );
+      }
+    });
+    await page.close();
+
+    await env.linked.restartHostDaemon();
+    const again = await context.newPage();
+    await ready(again, bot.href);
+    const question = again.getByRole("status", { name: "Do you still need this answered?" });
+    await expect(question).toContainText(
+      /Your message waited 7 hours for .+, which is back now\./,
+      {
+        timeout: 60_000,
+      },
+    );
+    expect(await bot.asked()).toEqual(["First question"]);
+    await question.getByRole("button", { name: "Answer it" }).click();
+    await expect
+      .poll(() => bot.asked(), { timeout: 30_000 })
+      .toEqual(["First question", "Write the release notes."]);
+    await expect(question).toHaveCount(0);
+    await expect.poll(() => kept(again)).toEqual([]);
   });
 });
