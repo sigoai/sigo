@@ -607,7 +607,10 @@ pub async fn run_view(
         };
         sections.push(format!("Project: {name}"));
         if let Some(outcome_id) = &result.task.outcome_id {
-            sections.push(format!("Outcome: {}", sanitize_display(outcome_id)));
+            sections.push(format!(
+                "Outcome: {}",
+                sanitize_display(outcome_id.as_str())
+            ));
         }
     }
     if let Some(id) = &result.task.parent_task_id {

@@ -1,5 +1,5 @@
 use crate::short_id::DocumentShortId;
-use sigo_types::id::{DocumentId, ProjectId, TaskId};
+use sigo_types::id::{DocumentId, ProjectId, ProjectOutcomeId, TaskId};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -344,7 +344,7 @@ pub struct TaskMovePatch {
     pub parent_task_id: Option<Option<TaskId>>,
     pub sub_task_order_key: Option<Option<String>>,
     pub project_id: Option<Option<ProjectId>>,
-    pub outcome_id: Option<Option<String>>,
+    pub outcome_id: Option<Option<ProjectOutcomeId>>,
     pub updated_at: Option<i64>,
 }
 

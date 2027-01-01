@@ -8,7 +8,9 @@ use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 use sigo_types::id::ReceiptId;
-use sigo_types::id::{DocumentId, ProjectId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId};
+use sigo_types::id::{
+    DocumentId, ProjectId, ProjectOutcomeId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId,
+};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
@@ -827,7 +829,7 @@ pub struct TaskRow {
     pub description_markdown: String,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
-    pub outcome_id: Option<String>,
+    pub outcome_id: Option<ProjectOutcomeId>,
     pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
@@ -859,7 +861,7 @@ pub struct TaskListRow {
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
-    pub outcome_id: Option<String>,
+    pub outcome_id: Option<ProjectOutcomeId>,
     pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
