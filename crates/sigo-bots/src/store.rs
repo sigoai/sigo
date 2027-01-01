@@ -596,7 +596,15 @@ impl BotStore {
                     &format!(
                         "SELECT EXISTS (
                             SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting')
-                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})"
+                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})
+                         OR EXISTS (
+                            SELECT 1 FROM bot_turn_messages WHERE editing_until IS NOT NULL
+                         ) OR EXISTS (
+                            SELECT 1 FROM bot_turn_waits w JOIN bot_turns t ON t.id = w.turn_id
+                            WHERE t.status = 'queued' AND (w.state = 'released'
+                                OR (w.state = 'blocked' AND json_extract(w.reason, '$.kind')
+                                    IN ('limit', 'sign_in', 'not_installed')))
+                         )"
                     ),
                     [],
                     |row| row.get(0),
@@ -818,7 +826,12 @@ pub(crate) fn item_columns() -> String {
     format!(
         "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {},
          kind = 'user_message' AND EXISTS (
-             SELECT 1 FROM bot_turns w WHERE w.id = turn_id AND w.status = 'queued')",
+             SELECT 1 FROM bot_turns w WHERE w.id = turn_id AND w.status = 'queued'
+               AND NOT EXISTS (SELECT 1 FROM bot_turn_messages b
+                   WHERE b.turn_id = w.id AND b.role <> 'user')),
+         kind = 'user_message' AND EXISTS (
+             SELECT 1 FROM bot_turns w
+             WHERE w.id = turn_id AND w.status = 'queued' AND w.joined = 'sent')",
         crate::attachments::item_attachments_column()
     )
 }
@@ -868,6 +881,7 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         skipped_attachments,
         created_at,
         waits: row.get(9)?,
+        joining: row.get(10)?,
         payload_json,
     })
 }

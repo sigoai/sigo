@@ -1,17 +1,14 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
 use super::machine::load_main_state;
 use super::slots::{SlotGroup, StartedBy, must_wait};
+use super::waits::{held, mark_asked_tx, name_item_tx, wait_tx};
 use super::{
-    BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CliSessionBasis, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
+    BotConversationItem, BotSummary, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
     InsertUserTurnInput, InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord,
-    TurnRecord, TurnStore, Value, append_turn_message_tx, compute_cli_cursor_prefix_hash,
-    map_item_row, map_turn_row, query_bot_by_id, query_compaction_mirror, query_turn_by_id,
-    query_turn_by_op, truncate_preview,
+    TurnRecord, TurnStore, Value, append_turn_message_tx, map_item_row, map_turn_row,
+    query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use crate::attachments::{
-    PicturesSeen, attach_tx, named_attachments, preview_of_names, take_along_tx,
-};
+use crate::attachments::{attach_tx, named_attachments, preview_of_names, take_along_tx};
 use crate::turns::{
     reply::TurnReply,
     taint::{QUOTED_MESSAGE, sha256_hex},
@@ -60,8 +57,8 @@ fn replay(
     let item_id = message_id(conversation, op)?;
     let turn = query_turn_by_op(conn, conversation, op)?;
     let item = conn.query_row(
-        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind = 'user_message'
-           AND (id = ?3 OR turn_id = ?4) ORDER BY seq LIMIT 1", crate::store::item_columns()),
+        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', 'canceled_message')
+           AND (id = ?3 OR turn_id = ?4) ORDER BY id = ?3 DESC, seq LIMIT 1", crate::store::item_columns()),
         params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str())], map_item_row,
     ).optional()?;
     let Some(item) = item else {
@@ -130,6 +127,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         operation_id,
         kind,
         prompt_text,
+        item,
         attachments,
         tainted,
         reply,
@@ -171,6 +169,9 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         now_ms,
     )?;
     name_attachments_tx(tx, &turn_id, &attachments)?;
+    if let Some(item) = &item {
+        name_item_tx(tx, &turn_id, item, now_ms)?;
+    }
     query_turn_by_id(tx, &turn_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))
 }
@@ -178,20 +179,19 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
 impl TurnStore {
     /// A CLI can have side effects of its own. Once disabled or consumed, the retry
     /// stays disabled even if a later step uses HTTP.
-    pub(crate) async fn record_model_step(
-        &self,
-        turn: &TurnId,
-        http: bool,
-    ) -> Result<(), StoreError> {
+    pub async fn record_model_step(&self, turn: &TurnId, http: bool) -> Result<(), StoreError> {
         let turn = turn.clone();
         self.sqlite
             .write_async(move |db| {
-                db.execute(
+                let tx = db.transaction()?;
+                mark_asked_tx(&tx, &turn)?;
+                tx.execute(
                     "UPDATE bot_turns SET model_retry = ?2
                  WHERE id = ?1 AND status = 'running'
                    AND (model_retry IS NULL OR (model_retry = 1 AND ?2 = 0))",
                     params![turn.as_str(), http],
                 )?;
+                tx.commit()?;
                 Ok(())
             })
             .await
@@ -489,9 +489,16 @@ impl TurnStore {
                     return Ok(super::UserTurnAdmission::Accepted(Box::new(outcome)));
                 }
 
-                if bot.status != "active" {
-                    return Ok(super::UserTurnAdmission::Paused(bot.name));
-                }
+                let blocked = match input.unanswerable {
+                    super::Unanswerable::Refuse if bot.status != "active" => {
+                        return Ok(super::UserTurnAdmission::Paused(bot.name));
+                    }
+                    super::Unanswerable::Refuse => None,
+                    super::Unanswerable::Wait(_) if bot.status != "active" => {
+                        Some(crate::records::WaitReason::Paused)
+                    }
+                    super::Unanswerable::Wait(reason) => reason,
+                };
                 let routine = input.opens.as_ref().and_then(super::OpenedConversation::routine);
                 if let Some(context) = routine {
                     tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
@@ -525,21 +532,27 @@ impl TurnStore {
                     [conversation.as_str()], |row| row_id(row, 0),
                 ).optional()?;
                 // Other people read nothing before the answer is complete, and get one for all that they
-                // said. What the owner says while a turn runs waits for the moment when it can go in.
-                let active: Option<TurnId> = if outside && running.is_some() {
-                    running.clone()
+                // said. What the owner says while a turn runs waits for the moment when it can go in. A turn
+                // that asks the owner about old messages takes no new one, which would wait with them.
+                let active: Option<(TurnId, bool)> = if let Some(running) = running.as_ref().filter(|_| outside) {
+                    Some((running.clone(), false))
                 } else {
                     tx.query_row(
-                        "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status = 'queued'
-                           AND (?2 IS NULL OR (during_turn_id IS NOT NULL AND joined IS NULL))
-                         ORDER BY rowid LIMIT 1",
+                        concat!("SELECT t.id, ", held!("t"), " FROM bot_turns t
+                         WHERE t.conversation_id = ?1 AND t.status = 'queued'
+                           AND (?2 IS NULL OR (t.during_turn_id IS NOT NULL AND t.joined IS NULL))
+                           AND NOT EXISTS (SELECT 1 FROM bot_turn_waits a
+                               WHERE a.turn_id = t.id AND a.state = 'asks')
+                         ORDER BY t.rowid LIMIT 1"),
                         params![conversation.as_str(), running.as_ref().map(TurnId::as_str)],
-                        |row| row_id(row, 0),
+                        |row| Ok((row_id(row, 0)?, row.get(1)?)),
                     ).optional()?
                 };
-                let during = running.filter(|_| active.is_none());
-                let steered = active.is_some();
-                let turn_id = active.unwrap_or(input.turn_id);
+                let joined = active.is_some();
+                let joins_wait = active.as_ref().is_some_and(|(_, held)| *held);
+                let steered = joined && !joins_wait;
+                let during = running.filter(|_| !joined);
+                let turn_id = active.map_or(input.turn_id, |(id, _)| id);
                 if let Some(main) = &input.staged_in && !outside {
                     take_along_tx(&tx, main, &conversation, &input.attachments.ids)?;
                 }
@@ -556,7 +569,7 @@ impl TurnStore {
                     super::machine::load_conversation_state_conn(&tx, &conversation, "")?
                         .is_some_and(|state| state.context_tainted());
 
-                if steered {
+                if joined {
                     let now: TurnReply = tx.query_row(
                         "SELECT reply FROM bot_turns WHERE id = ?1", [turn_id.as_str()], |row| row.get(0),
                     )?;
@@ -569,7 +582,7 @@ impl TurnStore {
                 } else {
                     // A Routine hit is refused while any turn waits, and asks again.
                     let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
-                    let queued = during.is_some() || match SlotGroup::of(kind) {
+                    let queued = blocked.is_some() || during.is_some() || match SlotGroup::of(kind) {
                         Some(group) => must_wait(&tx, &input.bot_id, group, by)?,
                         None => false,
                     };
@@ -600,6 +613,9 @@ impl TurnStore {
                         during.as_ref().map(TurnId::as_str),
                     ],
                 )?;
+                    if let Some(reason) = &blocked {
+                        wait_tx(&tx, &turn_id, reason, input.now_ms)?;
+                    }
 
                 }
                 let item_id = message_id(&conversation, &input.operation_id)?;
@@ -680,6 +696,8 @@ impl TurnStore {
                     input.now_ms,
                 )?;
                 name_attachments_tx(&tx, &turn_id, &input.attachments)?;
+                let wanted_at = input.wanted_at.map_or(input.now_ms, |at| at.min(input.now_ms));
+                name_item_tx(&tx, &turn_id, &item_id, wanted_at)?;
 
                 let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
                     StoreError::Io(std::io::Error::other("turn missing after insert"))
@@ -709,7 +727,10 @@ impl TurnStore {
                 Ok(conn.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
                          WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)
-                           AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
+                           AND status IN ('running', 'compacting', 'parked_decision', 'queued')
+                           AND NOT EXISTS (SELECT 1 FROM bot_turn_waits w
+                               WHERE w.turn_id = bot_turns.id AND w.state IN ('blocked', 'asks')
+                                 AND bot_turns.status = 'queued'))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
                          WHERE scope_id = ?1 AND status = 'pending'
                            AND (json_extract(payload_json, '$.taskId') = ?2 OR conversation_id =
@@ -762,8 +783,13 @@ impl TurnStore {
                 ));
             }
             let busy: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM bot_turns
-                     WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued'))",
+                concat!(
+                    "SELECT EXISTS (SELECT 1 FROM bot_turns t
+                         WHERE t.conversation_id = ?1 AND (t.status IN ('running', 'compacting')
+                             OR (t.status = 'queued' AND NOT ",
+                    held!("t"),
+                    ")))"
+                ),
                 [conversation.as_str()],
                 |row| row.get(0),
             )?;
@@ -929,154 +955,5 @@ impl TurnStore {
             }
             Ok(out)
         }).await
-    }
-
-    pub async fn get_cli_cursor(
-        &self,
-        conversation: &ConversationId,
-        adapter: &str,
-        compaction_epoch: u32,
-    ) -> Result<Option<CliCursorRecord>, StoreError> {
-        let conversation = conversation.clone();
-        let adapter = adapter.to_owned();
-        self.sqlite
-            .read_async(move |conn| {
-                conn.query_row(
-                    "SELECT bot_id, adapter, compaction_epoch, cli_session_id,
-                        synced_message_count, prefix_hash, updated_at
-                 FROM bot_cli_cursors
-                 WHERE conversation_id = ?1 AND adapter = ?2 AND compaction_epoch = ?3",
-                    params![conversation.as_str(), adapter, compaction_epoch],
-                    |r| {
-                        Ok(CliCursorRecord {
-                            conversation_id: conversation.clone(),
-                            bot_id: row_id(r, 0)?,
-                            adapter: r.get(1)?,
-                            compaction_epoch: r.get(2)?,
-                            cli_session_id: row_id(r, 3)?,
-                            synced_message_count: r.get(4)?,
-                            prefix_hash: r.get(5)?,
-                            updated_at: r.get(6)?,
-                        })
-                    },
-                )
-                .optional()
-                .map_err(StoreError::from)
-            })
-            .await
-    }
-
-    /// Resolves whether a durable SQLite CLI session cursor exists for `(conversation_id, adapter,
-    /// compaction_epoch)` and matches `(basis, messages[..synced_message_count])`.
-    /// Stale or mismatched cursors are deleted so the caller cleanly re-seeds a fresh session.
-    pub(crate) async fn resolve_cli_cursor(
-        &self,
-        conversation: &ConversationId,
-        compaction_epoch: u32,
-        basis: CliSessionBasis<'_>,
-        messages: &[BrainMessage],
-    ) -> Result<CliCursorResolution, StoreError> {
-        let Some(cursor) = self
-            .get_cli_cursor(conversation, basis.adapter, compaction_epoch)
-            .await?
-        else {
-            return Ok(CliCursorResolution::Seed);
-        };
-        let synced = cursor.synced_message_count as usize;
-        if synced > 0
-            && let Some(synced_messages) = messages.get(..synced)
-        {
-            let expected = compute_cli_cursor_prefix_hash(basis, synced_messages);
-            if expected == cursor.prefix_hash {
-                return Ok(CliCursorResolution::Resume {
-                    cli_session_id: cursor.cli_session_id,
-                    delta_start_index: synced,
-                });
-            }
-        }
-        // Model or tools changed, system prompt edited, or transcript rewound/diverged: purge stale cursor.
-        self.delete_cli_cursor(conversation, basis.adapter).await?;
-        Ok(CliCursorResolution::Seed)
-    }
-
-    /// Does nothing when a picture that the session may hold was removed meanwhile. The next turn
-    /// then starts a new session.
-    pub(crate) async fn upsert_cli_cursor(
-        &self,
-        cursor: CliCursorRecord,
-        pictures: PicturesSeen,
-    ) -> Result<(), StoreError> {
-        self.sqlite
-            .write_async(move |conn| {
-                if !pictures.still_there() {
-                    return Ok(());
-                }
-                let tx = conn.transaction()?;
-                // Purge cursors belonging to other adapters or superseded compaction epochs for this conversation.
-                tx.execute(
-                    "DELETE FROM bot_cli_cursors
-                 WHERE conversation_id = ?1 AND (adapter != ?2 OR compaction_epoch != ?3)",
-                    params![
-                        cursor.conversation_id.as_str(),
-                        cursor.adapter,
-                        cursor.compaction_epoch
-                    ],
-                )?;
-                tx.execute(
-                    "INSERT INTO bot_cli_cursors (
-                    bot_id, conversation_id, adapter, compaction_epoch, cli_session_id,
-                    synced_message_count, prefix_hash, updated_at
-                 ) VALUES (?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT (conversation_id, adapter, compaction_epoch) DO UPDATE SET
-                    cli_session_id = excluded.cli_session_id,
-                    synced_message_count = excluded.synced_message_count,
-                    prefix_hash = excluded.prefix_hash,
-                    updated_at = excluded.updated_at",
-                    params![
-                        cursor.bot_id.as_str(),
-                        cursor.adapter,
-                        cursor.compaction_epoch,
-                        cursor.cli_session_id.as_str(),
-                        cursor.synced_message_count,
-                        cursor.prefix_hash,
-                        cursor.updated_at,
-                        cursor.conversation_id.as_str(),
-                    ],
-                )?;
-                tx.commit()?;
-                Ok(())
-            })
-            .await
-    }
-
-    pub async fn delete_cli_cursor(
-        &self,
-        conversation: &ConversationId,
-        adapter: &str,
-    ) -> Result<(), StoreError> {
-        let conversation = conversation.clone();
-        let adapter = adapter.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                conn.execute(
-                    "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1 AND adapter = ?2",
-                    params![conversation.as_str(), adapter],
-                )?;
-                Ok(())
-            })
-            .await
-    }
-
-    pub async fn delete_all_cli_cursors_for_bot(&self, bot_id: &BotId) -> Result<(), StoreError> {
-        let bot_id = bot_id.to_owned();
-        self.sqlite
-            .write_async(move |conn| {
-                conn.execute(
-                    "DELETE FROM bot_cli_cursors WHERE bot_id = ?1",
-                    params![bot_id.as_str()],
-                )?;
-                Ok(())
-            })
-            .await
     }
 }

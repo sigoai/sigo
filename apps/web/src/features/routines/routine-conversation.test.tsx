@@ -67,7 +67,6 @@ test("a private Routine shows the reply and its question with a scoped reply fie
         online
         onAnswer={vi.fn()}
         block={undefined}
-        modelReady
         answering={false}
         cards={[card]}
         selection={{

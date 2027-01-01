@@ -93,7 +93,7 @@ test("words can be sent while the computer is offline, and one line says where t
   expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 });
 
-test("a paused Bot takes no message but still an answer, and resumes from here", () => {
+test("a paused Bot takes a message, which waits, and an answer, and resumes from here", () => {
   const onTogglePause = vi.fn();
   const onReplyCard = vi.fn();
   const onSend = vi.fn();
@@ -106,7 +106,7 @@ test("a paused Bot takes no message but still an answer, and resumes from here",
   } as const;
   const { rerender } = render(bottom(paused));
   expect(screen.getByRole("status", { name: "Iris is paused" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
   press("Resume");
   expect(onTogglePause).toHaveBeenCalledOnce();
   rerender(bottom({ ...paused, updatingBot: true }));
@@ -119,10 +119,31 @@ test("a paused Bot takes no message but still an answer, and resumes from here",
   expect(onSend).not.toHaveBeenCalled();
 });
 
-test("without a model the Bot takes no message, and the card leads to one", () => {
+test("without a model a message waits, and the card leads to one", () => {
   render(bottom({ modelReadiness: signIn, waiting: fieldWith("Hello") }));
   expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+});
+
+test("a limit that ends by itself is one line with the way around it, until a message waits", () => {
+  const onOpenModelSettings = vi.fn();
+  const limited = {
+    modelReadiness: {
+      state: "limit_reached",
+      codingPlan: "codex",
+      fix: { kind: "wait_for_reset", resetsAt: null },
+      checkedAt: null,
+    },
+    onOpenModelSettings,
+    waiting: fieldWith("Hello"),
+  } as const;
+  const { rerender } = render(bottom(limited));
+  expect(screen.getByText("Your Codex plan is used up. What you send waits.")).toBeVisible();
+  press("Use another model");
+  expect(onOpenModelSettings).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+  rerender(bottom({ ...limited, waits: true }));
+  expect(screen.queryByText(/is used up/u)).toBeNull();
 });
 
 test("an address that is shown once comes first, and stays when it cannot be copied", async () => {

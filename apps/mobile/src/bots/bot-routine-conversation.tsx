@@ -216,12 +216,14 @@ export function BotRoutineConversation({
                   {...reach}
                 />
               );
-            if (item.kind === "user_message") {
+            if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item)))
+              return null;
+            if (item.kind === "user_message" || item.kind === "canceled_message") {
               const delivery = messageDelivery(
                 item,
                 items,
                 thread,
-                waiting.has(messageKey(item)),
+                waiting.find(messageKey(item)),
                 progress,
               );
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
@@ -231,7 +233,7 @@ export function BotRoutineConversation({
                   delivery={delivery}
                   onAction={(action) => act.delivered(item, delivery, action)}
                   shows={
-                    waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined
+                    waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined
                   }
                   answering={Boolean(active)}
                   {...reach}

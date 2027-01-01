@@ -11,6 +11,7 @@ import {
   applyBotConversationEvent,
   botConversationContent,
   initialBotConversationsState,
+  isNewerItem,
   type BotConversationContent,
   type BotConversationsState,
   type BotConversationViewState,
@@ -93,6 +94,7 @@ export function projectBotConversation(
   return {
     items: streamed.items.length ? mergeBotItems(read.items, streamed.items) : read.items,
     activeTurn: streamed.activeTurn,
+    waits: streamed.waits ?? read.waits,
   };
 }
 
@@ -138,6 +140,7 @@ function project(updates: ConversationProjection, read: BotConversationRead | un
       ...bot,
       items: earlier.length ? mergeBotItems(earlier, main.items) : main.items,
       activeTurn: main.activeTurn,
+      waits: main.waits,
     },
     read,
     online,
@@ -333,9 +336,9 @@ const removedOf = (item: BotConversationItem) =>
     : 0;
 
 /**
- * Later collections take precedence for overlapping sequence numbers or item IDs. Only the bytes of
- * an Attachment change after that, and one that was removed stays so: a client that was away has
- * the item from before, and reads that it is gone.
+ * Later collections take precedence for overlapping sequence numbers or item IDs, unless the owner
+ * changed a message that waited, or the bytes of an Attachment were removed: a client that was away has
+ * the item from before, and reads what it is now.
  */
 export function mergeBotItems(
   earlier: readonly BotConversationItem[],
@@ -351,7 +354,9 @@ export function mergeBotItems(
       sequences.add(item.seq);
       ids.add(item.id);
       const read = known.get(item.id);
-      merged.push(read && removedOf(read) > removedOf(item) ? read : item);
+      merged.push(
+        read && (isNewerItem(read, item) || removedOf(read) > removedOf(item)) ? read : item,
+      );
     }
   }
   return merged.sort((left, right) => left.seq - right.seq);

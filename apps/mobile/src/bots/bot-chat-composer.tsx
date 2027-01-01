@@ -1,7 +1,13 @@
 // The bottom of a Bot's chat (IOSBotChat board, decision 0225): one card with what waits and the message field, as in
 // the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
 // field and never sends (decision 0053).
-import { ARCHIVED_CONVERSATION_LINE, beforeItWaits, type MessageWait } from "@sigo/bots/contract";
+import {
+  ARCHIVED_CONVERSATION_LINE,
+  beforeItWaits,
+  limitBeforeItWaits,
+  MESSAGE_ACTIONS,
+  type MessageWait,
+} from "@sigo/bots/contract";
 import {
   useBotReply,
   type BotActionTarget,
@@ -119,18 +125,12 @@ export function BotChatComposer({
   const { answers, ticked } = reply;
   const proposing = ask?.from === "bot" && ask.card.kind === "new_bot" && !top?.proposal;
   const away = !top?.live || top.block === "quota" || top.block === "offline";
-  // An answer needs no model of the Bot; a message does.
-  // Words wait on this phone while the computer is away. An answer and a file need it.
-  const held = editing
-    ? false
-    : !top
-      ? true
-      : away
-        ? answers || pictures.some
-        : top.busy ||
-          (!answers &&
-            (top.block === "paused" ||
-              (top.modelReadiness !== undefined && top.modelReadiness.state !== "ready")));
+  // Words wait on this phone while the computer is away. An answer and a file need it. Without a model, or while the
+  // Bot is paused, a message waits on the computer.
+  const held = !editing && (!top || (away ? answers || pictures.some : top.busy));
+  // A limit ends by itself, so it is a line and no card (0272).
+  const limit = away ? undefined : limitBeforeItWaits(top?.modelReadiness);
+  const limited = limit !== undefined && !waits && !editing && !answers ? limit : undefined;
   const recording = voice.phase === "recording";
   const { waiting } = pictures;
   const some = pictures.some && !answers && !editing;
@@ -197,7 +197,12 @@ export function BotChatComposer({
             onClear={() => onChangesTo(undefined)}
           />
         ) : (
-          top && botChatTop({ ...top, ask, question }, reply, typing)
+          top &&
+          botChatTop(
+            { ...top, ask, question, ...(limit && { modelReadiness: undefined }) },
+            reply,
+            typing,
+          )
         )
       }
       problem={problem}
@@ -216,6 +221,25 @@ export function BotChatComposer({
         >
           {ahead}
         </Text>
+      )}
+      {limited !== undefined && (
+        <View className="flex-row flex-wrap items-center px-[18px] pt-[14px]">
+          <Text
+            testID="bot-chat-limit"
+            accessibilityLiveRegion="polite"
+            className="text-body text-fg-muted"
+          >
+            {limited}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            testID="bot-chat-other-model"
+            onPress={top?.onOpenModel}
+            className="min-h-12 justify-center active:opacity-70"
+          >
+            <Text className="text-body text-fg">{MESSAGE_ACTIONS.use_another_model}</Text>
+          </Pressable>
+        </View>
       )}
       <ChatField
         inputRef={inputRef}

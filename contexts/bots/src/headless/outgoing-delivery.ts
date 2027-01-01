@@ -110,6 +110,7 @@ async function deliverConversation(
           text,
           operationId,
           opensConversation,
+          wantedAt: message.wantedAt,
           ...(attachments.length > 0 && { attachmentIds: attachments.map((each) => each.id) }),
         },
         target.mutationSignal?.(ANSWER_WITHIN_MS),

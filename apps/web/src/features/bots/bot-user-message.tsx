@@ -1,7 +1,7 @@
 import {
   messageLook,
   skippedAttachmentLines,
-  type BotConversationItem,
+  type OwnerMessageItem,
   type BotMessageDelivery,
   type MessageAction,
   type OutgoingMessage,
@@ -15,7 +15,7 @@ import { BotMessage, SkippedAttachmentNotes } from "../../ui/index.ts";
 import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
 import { useKeepingDevice } from "./keeping-device.ts";
 
-type UserMessage = Extract<BotConversationItem, { readonly kind: "user_message" }>;
+type UserMessage = OwnerMessageItem;
 
 /**
  * What the owner said: what came with it, the words in their bubble, what became of it, and where it came from. The

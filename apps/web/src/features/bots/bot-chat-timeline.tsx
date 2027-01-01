@@ -56,7 +56,7 @@ interface BotChatTimelineProps {
   /** What this device wrote and the computer has not confirmed. */
   readonly outgoing: OutgoingConversation;
   /** Changing and canceling what the computer does not have. */
-  readonly waiting: Pick<WaitingMessagesView, "has" | "shows" | "act">;
+  readonly waiting: Pick<WaitingMessagesView, "find" | "isCanceled" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
   readonly routines?: RoutineReports;
@@ -191,17 +191,18 @@ export function BotChatTimeline({
         />
       );
     }
-    if (item.kind === "user_message") {
+    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
+    if (item.kind === "user_message" || item.kind === "canceled_message") {
       const key = messageKey(item);
-      const isWaiting = waiting.has(key);
-      const delivery = messageDelivery(item, items, cardsById.values(), isWaiting, progress);
+      const entry = waiting.find(key);
+      const delivery = messageDelivery(item, items, cardsById.values(), entry, progress);
       const message = (
         <BotUserMessage
           key={key}
           item={item}
           delivery={delivery}
           onAction={(action) => act.delivered(item, delivery, action)}
-          shows={isWaiting ? waiting.shows(key) : undefined}
+          shows={entry && waiting.shows(key)}
           answering={activeTurn !== null}
           botId={bot.id}
           botName={bot.name}

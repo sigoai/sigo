@@ -523,6 +523,11 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
     db.execute_batch(
         "DROP TABLE bot_memory_changes;
          ALTER TABLE bot_conversations DROP COLUMN summary_failed_at;
+         DROP TABLE bot_turn_waits;
+         ALTER TABLE bot_turn_messages DROP COLUMN item_id;
+         ALTER TABLE bot_turn_messages DROP COLUMN wanted_at;
+         ALTER TABLE bot_turn_messages DROP COLUMN editing_until;
+         ALTER TABLE bot_turn_messages DROP COLUMN is_read;
          ALTER TABLE bot_turns DROP COLUMN during_turn_id;
          ALTER TABLE bot_turns DROP COLUMN joined;
          DELETE FROM schema_migrations WHERE namespace = 'bots' AND version >= 45;",

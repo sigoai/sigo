@@ -94,7 +94,7 @@ export function BotChatTimeline({
   readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
   /** Changing and canceling what the computer does not have. */
-  readonly waiting: Pick<WaitingMessagesView, "has" | "shows" | "act">;
+  readonly waiting: Pick<WaitingMessagesView, "find" | "isCanceled" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
 }) {
@@ -154,12 +154,13 @@ export function BotChatTimeline({
           online={live}
         />
       );
-    if (item.kind === "user_message") {
+    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
+    if (item.kind === "user_message" || item.kind === "canceled_message") {
       const delivery = messageDelivery(
         item,
         state.items,
         cardsById.values(),
-        waiting.has(messageKey(item)),
+        waiting.find(messageKey(item)),
         progress,
       );
       return (
@@ -168,7 +169,7 @@ export function BotChatTimeline({
             item={item}
             delivery={delivery}
             onAction={(action) => act.delivered(item, delivery, action)}
-            shows={waiting.has(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
+            shows={waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
             answering={state.activeTurn !== null}
             botId={item.botId}
             botName={botName}
