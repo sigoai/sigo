@@ -46,6 +46,8 @@ export interface OutgoingMessages {
   readonly restore: (operationId: string) => boolean;
   /** Forgets what was canceled in a conversation. */
   readonly settle: (conversationId: string) => void;
+  /** Its owner left the conversation: nothing is changed or undone there any more, and everything may go. */
+  readonly leave: (conversationId: string) => void;
   /** The next message of a conversation that goes or is looked for. None while the one whose turn it is is changed. */
   readonly next: (conversationId: string) => OutgoingMessage | undefined;
   /**
@@ -226,6 +228,12 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
     free(conversationId);
   }
 
+  function settle(conversationId: string) {
+    const isOver = (message: OutgoingMessage) =>
+      message.conversationId === conversationId && isCanceled(message);
+    if (all().some(isOver)) change((messages) => messages.filter((message) => !isOver(message)));
+  }
+
   return {
     store,
     add: (message) => change((messages) => [...messages, message]),
@@ -277,10 +285,10 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
         // Its age stays: an old one still asks.
         (message) => ({ ...message, progress: { state: "waiting" } }),
       ),
-    settle(conversationId) {
-      const isOver = (message: OutgoingMessage) =>
-        message.conversationId === conversationId && isCanceled(message);
-      if (all().some(isOver)) change((messages) => messages.filter((message) => !isOver(message)));
+    settle,
+    leave(conversationId) {
+      settle(conversationId);
+      for (const [operationId, where] of held) if (where === conversationId) release(operationId);
     },
     next(conversationId) {
       const message = all().find(
