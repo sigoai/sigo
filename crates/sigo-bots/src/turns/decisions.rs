@@ -112,6 +112,7 @@ impl TurnEngine {
                 .map_err(io::Error::other)?,
             kind,
             prompt_text,
+            item: item_id.clone(),
             attachments,
             // What is sent again keeps its taint even after a clean context start.
             tainted: original.is_none_or(|original| original.tainted),
@@ -498,6 +499,7 @@ impl TurnEngine {
             reply_to_card_id: Some(card.id.clone()),
             reply_to_title: Some(title),
             reply: crate::turns::TurnReply::Always,
+            unanswerable: super::store::Unanswerable::Wait(None),
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;
@@ -520,10 +522,7 @@ impl TurnEngine {
             self.emit_conversation_updated(&bot_id, &outcome.user_item.conversation_id)
                 .await;
 
-            if !outcome.steered {
-                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
-                    .await;
-            }
+            self.start_sent(&outcome).await;
         }
 
         Ok(CardReply {

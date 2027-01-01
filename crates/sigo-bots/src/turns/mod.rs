@@ -356,6 +356,10 @@ pub struct TurnEngine {
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
     overheard: Arc<reply::OverheardLines>,
+    /// Held while the turns of a Bot are brought in line with what holds it back.
+    settling: Arc<Mutex<HashMap<BotId, std::sync::Weak<AsyncMutex<()>>>>>,
+    /// Something that Sigo looks after by itself may wait now.
+    look: Arc<tokio::sync::Notify>,
 }
 
 fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
@@ -388,6 +392,8 @@ impl TurnEngine {
             active_turns_token,
             going_on: Arc::default(),
             overheard: Arc::default(),
+            settling: Arc::default(),
+            look: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
             prompt_usage: Arc::default(),
@@ -403,14 +409,9 @@ impl TurnEngine {
                 "Reconciled durable Bot turn state on Runtime startup"
             );
         }
-        match engine.core.turn_store.waiting_bots().await {
-            Ok(bots) => {
-                for bot in bots {
-                    engine.start_waiting(&bot).await;
-                }
-            }
-            Err(error) => tracing::error!(%error, "Could not load waiting turns"),
-        }
+        engine.start_all_waiting().await;
+        let looks = Box::pin(engine.clone().look_after_waits());
+        let _ = engine.supervisor.spawn_task(looks).await;
         engine
     }
 

@@ -1,23 +1,30 @@
 use serde_json::Value;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, ArchiveBotConversationRequest,
-    ArchiveBotConversationResponse, CompactBotContextRequest, CompactBotContextResponse,
-    DeleteBotConversationRequest, DeleteBotConversationResponse, MarkBotReadRequest,
-    MarkBotReadResponse, RenameBotConversationRequest, RenameBotConversationResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SendBotMessageRequest,
-    SendBotMessageResponse, StartCleanBotContextRequest, StartCleanBotContextResponse,
-    StopBotTurnRequest, StopBotTurnResponse,
+    ArchiveBotConversationResponse, ChangeWaitingMessagesRequest, ChangeWaitingMessagesResponse,
+    CompactBotContextRequest, CompactBotContextResponse, DeleteBotConversationRequest,
+    DeleteBotConversationResponse, MarkBotReadRequest, MarkBotReadResponse,
+    RenameBotConversationRequest, RenameBotConversationResponse, ReplyDecisionCardRequest,
+    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
+    StopBotTurnResponse, change_waiting_messages_request::Change,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::{IntoDomainError, codes};
-use sigo_types::id::{BotId, ConversationId, DecisionCardId, OperationId, TurnId};
+use sigo_types::id::{
+    BotId, ConversationId, ConversationItemId, DecisionCardId, OperationId, TurnId,
+};
 
 use super::{
     TurnEngine,
     decisions::CardAnswer,
     messaging::{Said, StopOutcome},
+    waiting::WaitingMessageChange,
 };
 use crate::attachments::MessageAttachments;
+
+/// More than a person sends while they wait.
+const MAX_CHANGED_MESSAGES: usize = 200;
 
 pub(super) fn invalid_request(message: &'static str) -> Trailer {
     Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
@@ -97,6 +104,46 @@ impl TurnEngine {
             turn_id: sent.turn_id.into_inner(),
             user_item: Some(sent.user_item.into()),
             steered: sent.steered,
+        })
+    }
+
+    pub async fn change_waiting(
+        &self,
+        req: ChangeWaitingMessagesRequest,
+    ) -> Result<ChangeWaitingMessagesResponse, Trailer> {
+        let invalid = || invalid_request("Invalid ChangeWaitingMessagesRequest.");
+        let (bot, conversation) = conversation_of(&req.bot_id, &req.conversation_id)?;
+        let items: Vec<ConversationItemId> = req
+            .item_ids
+            .iter()
+            .map(|id| id.parse())
+            .collect::<Result<_, _>>()
+            .map_err(|_| invalid())?;
+        if items.is_empty() || items.len() > MAX_CHANGED_MESSAGES {
+            return Err(invalid());
+        }
+        let change = match req.change.ok_or_else(invalid)? {
+            Change::StartEdit(_) => WaitingMessageChange::StartEdit,
+            Change::EndEdit(_) => WaitingMessageChange::EndEdit,
+            Change::Edit(edit) => {
+                let text = edit.text.trim();
+                if text.chars().count() > 32_000 {
+                    return Err(invalid());
+                }
+                WaitingMessageChange::Edit(text.to_owned())
+            }
+            Change::Cancel(_) => WaitingMessageChange::Cancel,
+            Change::UndoCancel(_) => WaitingMessageChange::UndoCancel,
+            Change::StillWanted(_) => WaitingMessageChange::StillWanted,
+        };
+        let changed = self
+            .change_waiting_messages(&bot, &conversation, items, change)
+            .await
+            .map_err(|error| Trailer::from(error.into_domain_error()))?;
+        Ok(ChangeWaitingMessagesResponse {
+            applied: changed.applied,
+            items: changed.items.into_iter().map(Into::into).collect(),
+            waits: changed.waits.into_iter().map(Into::into).collect(),
         })
     }
 

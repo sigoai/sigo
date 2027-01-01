@@ -512,8 +512,13 @@ impl TurnEngine {
             .bot_store
             .list_conversation_items(conversation)
             .await?;
+        let unanswered = self
+            .core
+            .turn_store
+            .unanswered_items(conversation, None)
+            .await?;
         for item in items {
-            if item.seq <= after_seq || item.seq > through_seq {
+            if item.seq <= after_seq || item.seq > through_seq || unanswered.contains(&item.id) {
                 continue;
             }
             match item.kind.as_str() {
@@ -808,12 +813,19 @@ impl TurnEngine {
             .bot_store
             .list_conversation_items(conversation)
             .await?;
+        // A message that waits for its owner is not answered with another one.
+        let unanswered = self
+            .core
+            .turn_store
+            .unanswered_items(conversation, Some(turn_id))
+            .await?;
         for item in items {
-            if item.seq <= after_seq {
+            if item.seq <= after_seq || unanswered.contains(&item.id) {
                 continue;
             }
-            if item.turn_id.as_ref() == Some(turn_id) && item.kind == "user_message" {
-                // Current turn messages come from `bot_turn_messages` (preserving untrusted fences!).
+            if item.turn_id.as_ref() == Some(turn_id) {
+                // What the current turn heard and wrote so far comes from `bot_turn_messages`
+                // (preserving untrusted fences!).
                 continue;
             }
             match item.kind.as_str() {

@@ -8,7 +8,8 @@ use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerAgentRequestRequest,
     AnswerAgentRequestResponse, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
     AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
-    CancelLocalTaskResponse, CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
+    CancelLocalTaskResponse, ChangeWaitingMessagesRequest, ChangeWaitingMessagesResponse,
+    CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
     CompactBotContextResponse, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse,
     CreateBotRequest, CreateBotResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
     DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
@@ -290,6 +291,15 @@ where
     ) -> Result<RemoveBotAttachmentResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.remove_attachment(request).await
+    }
+
+    async fn change_waiting_messages(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ChangeWaitingMessagesRequest,
+    ) -> Result<ChangeWaitingMessagesResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.change_waiting(request).await
     }
 
     async fn stop_bot_turn(

@@ -233,6 +233,7 @@ impl Bench {
     /// turn that repeats it.
     async fn retries(&self, side: &str, turn: &str) -> String {
         let input = InsertQuietTurnInput {
+            item: None,
             attachments: crate::attachments::MessageAttachments::default(),
             bot_id: self.bot.clone(),
             place: QuietPlace::There(side.parse().unwrap()),

@@ -444,6 +444,20 @@ impl ModelAccessPort for CliModelAccess {
         Box::pin(async {})
     }
 
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
@@ -541,6 +555,20 @@ impl ModelAccessPort for HttpModelAccess {
         _status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
+    }
+
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {

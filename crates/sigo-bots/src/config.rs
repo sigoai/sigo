@@ -97,6 +97,16 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         credential_id: &'a CredentialId,
         status: &'a str,
     ) -> BoxFuture<'a, ()>;
+    /// The provider of an API key refuses more requests for now.
+    fn report_credential_limit<'a>(
+        &'a self,
+        credential_id: &'a CredentialId,
+        summary: &'a str,
+        resets_at: Option<UnixMs>,
+        affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()>;
+    /// A turn found the CLI signed out.
+    fn report_cli_signed_out<'a>(&'a self, cli_kind: &'a str) -> BoxFuture<'a, ()>;
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()>;
 }
 

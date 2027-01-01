@@ -120,6 +120,7 @@ impl TurnStore {
     /// this method only loads each conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
+    /// 0. Puts a turn of the owner that waited and was asked of no model since back into its wait.
     /// 2. Requeues active Outside turns and eligible owner HTTP turns with chat input once.
     ///    Interrupts other active owner turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
@@ -137,6 +138,7 @@ impl TurnStore {
                 let tx = conn.transaction()?;
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
+                super::waits::take_back_unasked_tx(&tx, now_ms)?;
 
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(

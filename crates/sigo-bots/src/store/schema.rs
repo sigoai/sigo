@@ -572,6 +572,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "memory_changes",
         sql: include_str!("memory_changes.sql"),
     },
+    Migration {
+        version: 46,
+        name: "turn_waits",
+        sql: include_str!("turn_waits.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

@@ -596,7 +596,15 @@ impl BotStore {
                     &format!(
                         "SELECT EXISTS (
                             SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting')
-                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})"
+                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})
+                         OR EXISTS (
+                            SELECT 1 FROM bot_turn_messages WHERE editing_until IS NOT NULL
+                         ) OR EXISTS (
+                            SELECT 1 FROM bot_turn_waits w JOIN bot_turns t ON t.id = w.turn_id
+                            WHERE t.status = 'queued' AND (w.state = 'released'
+                                OR (w.state = 'blocked' AND json_extract(w.reason, '$.kind')
+                                    IN ('limit', 'sign_in', 'not_installed')))
+                         )"
                     ),
                     [],
                     |row| row.get(0),

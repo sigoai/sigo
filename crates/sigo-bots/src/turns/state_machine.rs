@@ -363,12 +363,14 @@ impl TurnEngine {
             let (turn, (system_prompt, messages, epoch)) = match prepared.await {
                 Ok(prepared) => prepared,
                 Err(err) => {
+                    let failure = err.into();
+                    self.report_model_failure(&bot_id, &target, &failure).await;
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
                         started_at,
                         retry_item_id.as_ref(),
-                        err.into(),
+                        failure,
                     )
                     .await;
                     return;
@@ -631,6 +633,22 @@ impl TurnEngine {
                 if let Some(ref ma) = self.ports.model_access {
                     ma.report_cli_quota_exhausted(
                         cli_kind,
+                        &failure.summary,
+                        failure.resets_at.map(UnixMs),
+                        vec![bot_id.clone()],
+                    )
+                    .await;
+                }
+            }
+            ResolvedBrainTarget::SubscriptionCli { .. }
+                if failure.failure_code == "auth_failed" =>
+            {
+                self.report_signed_out(target).await;
+            }
+            ResolvedBrainTarget::HttpApi { credential_id, .. } if failure.is_quota_exhausted => {
+                if let Some(ref ma) = self.ports.model_access {
+                    ma.report_credential_limit(
+                        credential_id,
                         &failure.summary,
                         failure.resets_at.map(UnixMs),
                         vec![bot_id.clone()],

@@ -108,6 +108,55 @@ impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
     }
 }
 
+impl From<domain::MessageWait> for wire::BotMessageWait {
+    fn from(value: domain::MessageWait) -> Self {
+        use domain::WaitReason as Reason;
+        let mut wait = Self {
+            turn_id: value.turn_id.into_inner(),
+            asks: value.asks,
+            since: value.since,
+            messages: value
+                .messages
+                .into_iter()
+                .map(|message| wire::WaitingBotMessage {
+                    item_id: message.id.into_inner(),
+                    can_edit: message.can_edit,
+                })
+                .collect(),
+            ..Self::default()
+        };
+        let reason = match value.reason {
+            Reason::Limit {
+                coding_plan,
+                resets_at,
+            } => {
+                wait.coding_plan = coding_plan.unwrap_or_default();
+                wait.resets_at = resets_at;
+                "limit"
+            }
+            Reason::SignIn { coding_plan } => {
+                wait.coding_plan = coding_plan;
+                "sign_in"
+            }
+            Reason::NotInstalled { coding_plan } => {
+                wait.coding_plan = coding_plan;
+                "not_installed"
+            }
+            Reason::NoModel => "no_model",
+            Reason::KeyRejected => "key_rejected",
+            Reason::NoCredit { provider_name } => {
+                wait.provider_name = provider_name;
+                "no_credit"
+            }
+            Reason::Paused => "paused",
+        };
+        Self {
+            reason: reason.to_owned(),
+            ..wait
+        }
+    }
+}
+
 impl From<domain::BotDocument> for wire::BotDocument {
     fn from(value: domain::BotDocument) -> Self {
         Self {

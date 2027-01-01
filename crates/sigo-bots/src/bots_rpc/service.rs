@@ -122,7 +122,15 @@ impl BotsServiceState {
             .map_err(BotError::from)
             .map_err(trailer)?
             .ok_or_else(|| trailer(BotError::ConversationNotFound))?;
+        let waits = self
+            .core
+            .turn_store
+            .message_waits(&conversation_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?;
         Ok(GetBotConversationResponse {
+            waits: waits.into_iter().map(Into::into).collect(),
             items: items.into_iter().map(Into::into).collect(),
             compacted_through_seq,
             active_turn_json: self

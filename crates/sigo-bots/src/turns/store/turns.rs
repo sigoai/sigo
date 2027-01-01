@@ -1,6 +1,7 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
 use super::machine::load_main_state;
 use super::slots::{SlotGroup, StartedBy, must_wait};
+use super::waits::{held, name_item_tx, wait_tx};
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
     CliSessionBasis, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
@@ -60,8 +61,8 @@ fn replay(
     let item_id = message_id(conversation, op)?;
     let turn = query_turn_by_op(conn, conversation, op)?;
     let item = conn.query_row(
-        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind = 'user_message'
-           AND (id = ?3 OR turn_id = ?4) ORDER BY seq LIMIT 1", crate::store::item_columns()),
+        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', 'canceled_message')
+           AND (id = ?3 OR turn_id = ?4) ORDER BY id = ?3 DESC, seq LIMIT 1", crate::store::item_columns()),
         params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str())], map_item_row,
     ).optional()?;
     let Some(item) = item else {
@@ -130,6 +131,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         operation_id,
         kind,
         prompt_text,
+        item,
         attachments,
         tainted,
         reply,
@@ -171,6 +173,9 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         now_ms,
     )?;
     name_attachments_tx(tx, &turn_id, &attachments)?;
+    if let Some(item) = &item {
+        name_item_tx(tx, &turn_id, item, now_ms)?;
+    }
     query_turn_by_id(tx, &turn_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))
 }
@@ -186,12 +191,19 @@ impl TurnStore {
         let turn = turn.clone();
         self.sqlite
             .write_async(move |db| {
-                db.execute(
+                let tx = db.transaction()?;
+                // From here on the work of the turn can have begun, and a crash no longer undoes its start.
+                tx.execute(
+                    "UPDATE bot_turn_waits SET state = 'started' WHERE turn_id = ?1",
+                    [turn.as_str()],
+                )?;
+                tx.execute(
                     "UPDATE bot_turns SET model_retry = ?2
                  WHERE id = ?1 AND status = 'running'
                    AND (model_retry IS NULL OR (model_retry = 1 AND ?2 = 0))",
                     params![turn.as_str(), http],
                 )?;
+                tx.commit()?;
                 Ok(())
             })
             .await
@@ -489,9 +501,16 @@ impl TurnStore {
                     return Ok(super::UserTurnAdmission::Accepted(Box::new(outcome)));
                 }
 
-                if bot.status != "active" {
-                    return Ok(super::UserTurnAdmission::Paused(bot.name));
-                }
+                let blocked = match input.unanswerable {
+                    super::Unanswerable::Refuse if bot.status != "active" => {
+                        return Ok(super::UserTurnAdmission::Paused(bot.name));
+                    }
+                    super::Unanswerable::Refuse => None,
+                    super::Unanswerable::Wait(_) if bot.status != "active" => {
+                        Some(crate::records::WaitReason::Paused)
+                    }
+                    super::Unanswerable::Wait(reason) => reason,
+                };
                 let routine = input.opens.as_ref().and_then(super::OpenedConversation::routine);
                 if let Some(context) = routine {
                     tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
@@ -519,13 +538,19 @@ impl TurnStore {
                 let reset = if outside {
                     super::outside::expire_idle_tx(&tx, &input.bot_id, &conversation, input.now_ms)?
                 } else { None };
-                let active: Option<TurnId> = tx.query_row(
-                    "SELECT id FROM bot_turns WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued')
-                     ORDER BY status = 'queued', rowid LIMIT 1",
-                    [conversation.as_str()], |row| row_id(row, 0),
+                // A turn that asks the owner about old messages takes no new one, which would wait with them.
+                let active: Option<(TurnId, bool)> = tx.query_row(
+                    concat!("SELECT t.id, t.status = 'queued' AND ", held!("t"), " FROM bot_turns t
+                     WHERE t.conversation_id = ?1 AND t.status IN ('running', 'compacting', 'queued')
+                       AND NOT EXISTS (SELECT 1 FROM bot_turn_waits a
+                           WHERE a.turn_id = t.id AND a.state = 'asks' AND t.status = 'queued')
+                     ORDER BY t.status = 'queued', t.rowid LIMIT 1"),
+                    [conversation.as_str()], |row| Ok((row_id(row, 0)?, row.get(1)?)),
                 ).optional()?;
-                let steered = active.is_some();
-                let turn_id = active.unwrap_or(input.turn_id);
+                let joined = active.is_some();
+                let joins_wait = active.as_ref().is_some_and(|(_, held)| *held);
+                let steered = joined && !joins_wait;
+                let turn_id = active.map_or(input.turn_id, |(id, _)| id);
                 if let Some(main) = &input.staged_in && !outside {
                     take_along_tx(&tx, main, &conversation, &input.attachments.ids)?;
                 }
@@ -542,7 +567,7 @@ impl TurnStore {
                     super::machine::load_conversation_state_conn(&tx, &conversation, "")?
                         .is_some_and(|state| state.context_tainted());
 
-                if steered {
+                if joined {
                     let now: TurnReply = tx.query_row(
                         "SELECT reply FROM bot_turns WHERE id = ?1", [turn_id.as_str()], |row| row.get(0),
                     )?;
@@ -555,7 +580,7 @@ impl TurnStore {
                 } else {
                     // A Routine hit is refused while any turn waits, and asks again.
                     let by = if outside || routine.is_some() { StartedBy::Others } else { StartedBy::Owner };
-                    let queued = match SlotGroup::of(kind) {
+                    let queued = blocked.is_some() || match SlotGroup::of(kind) {
                         Some(group) => must_wait(&tx, &input.bot_id, group, by)?,
                         None => false,
                     };
@@ -585,6 +610,9 @@ impl TurnStore {
                         if routine.is_some() { "routine" } else { "user" },
                     ],
                 )?;
+                    if let Some(reason) = &blocked {
+                        wait_tx(&tx, &turn_id, reason, input.now_ms)?;
+                    }
 
                 }
                 let item_id = message_id(&conversation, &input.operation_id)?;
@@ -665,6 +693,7 @@ impl TurnStore {
                     input.now_ms,
                 )?;
                 name_attachments_tx(&tx, &turn_id, &input.attachments)?;
+                name_item_tx(&tx, &turn_id, &item_id, input.now_ms)?;
 
                 let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
                     StoreError::Io(std::io::Error::other("turn missing after insert"))
@@ -694,7 +723,10 @@ impl TurnStore {
                 Ok(conn.query_row(
                     "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
                          WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)
-                           AND status IN ('running', 'compacting', 'parked_decision', 'queued'))
+                           AND status IN ('running', 'compacting', 'parked_decision', 'queued')
+                           AND NOT EXISTS (SELECT 1 FROM bot_turn_waits w
+                               WHERE w.turn_id = bot_turns.id AND w.state IN ('blocked', 'asks')
+                                 AND bot_turns.status = 'queued'))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
                          WHERE scope_id = ?1 AND status = 'pending'
                            AND (json_extract(payload_json, '$.taskId') = ?2 OR conversation_id =
@@ -747,8 +779,13 @@ impl TurnStore {
                 ));
             }
             let busy: bool = tx.query_row(
-                "SELECT EXISTS (SELECT 1 FROM bot_turns
-                     WHERE conversation_id = ?1 AND status IN ('running', 'compacting', 'queued'))",
+                concat!(
+                    "SELECT EXISTS (SELECT 1 FROM bot_turns t
+                         WHERE t.conversation_id = ?1 AND (t.status IN ('running', 'compacting')
+                             OR (t.status = 'queued' AND NOT ",
+                    held!("t"),
+                    ")))"
+                ),
                 [conversation.as_str()],
                 |row| row.get(0),
             )?;

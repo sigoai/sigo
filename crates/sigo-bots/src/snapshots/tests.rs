@@ -287,6 +287,7 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: crate::turns::store::Unanswerable::Refuse,
                 opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
@@ -1849,6 +1850,7 @@ impl Computer {
         let turn_id: TurnId = turn_id.parse().unwrap();
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: crate::turns::store::Unanswerable::Refuse,
                 opens: Some(crate::turns::store::OpenedConversation::Side),
                 conversation_id: id.parse().unwrap(),
                 speaker: None,

@@ -137,6 +137,7 @@ impl TurnEngine {
             operation_id: operation_id.to_owned(),
             kind: kind.to_owned(),
             prompt_text: prompt,
+            item: None,
             attachments: MessageAttachments::default(),
             tainted: true,
             reply,
