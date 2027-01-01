@@ -217,6 +217,7 @@ impl TurnEngine {
             cli_session_id: None,
             mode_delta: false,
             mcp_executor: None,
+            joining: None,
             attachments: std::sync::Arc::clone(&self.core.attachments),
             state_dir: self.core.state_dir.clone(),
             sessions: None,
