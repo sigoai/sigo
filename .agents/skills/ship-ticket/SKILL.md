@@ -1,113 +1,80 @@
 ---
 name: ship-ticket
-description: Maintainer-only skill. Single entrypoint to ship a Multica SIGO ticket end-to-end (`harness status --json`, `start`, TDD implementation with `check:affected`, diff-selected verification, standards, spec, and risk-selected correctness review, `commit`, evidence, `close --in-review`). Defaults to `--on-main` on `main`, and also serves as the child-session prompt for `ticket-pipeline`. External open-source contributors use GitHub Issues / PRs instead.
+description: Maintainer-only skill. Work one SIGO Task from `sigo task start` to its checked report, with the verification and reviews that the change needs. Also the prompt of a child session of `ticket-pipeline`.
 disable-model-invocation: true
 ---
 
-> **Maintainer-only**: This skill operates on Sigo's internal Multica tracker via `tooling/ticket/cli.mjs`. External open-source contributors use **GitHub Issues and Pull Requests** (see [CONTRIBUTING.md](../../../CONTRIBUTING.md)) and do not need this workflow.
+> **Maintainer-only**: needs the `SIGO` Workspace. External contributors use GitHub Issues and pull requests ([CONTRIBUTING.md](../../../CONTRIBUTING.md)).
 
-You are the **implementer** for a single ticket. Invocation format: `/ship-ticket SIGO-<n> [Queue: ...] [Closing: ...]`; explicit prompt constraints override defaults. Implement strictly within the ticket's scope.
-
-Before starting, read [AGENTS.md](../../../AGENTS.md), [docs/domain-model.md](../../../docs/domain-model.md), [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and [docs/agents/multica.md](../../../docs/agents/multica.md). Load `coding-standards` before editing TypeScript or React.
-
-Set `T="node tooling/ticket/cli.mjs"`. All tracker writes, checkbox updates, evidence comments, status transitions, and pipeline releases go through `$T` -- never run manual `multica issue status/update/comment add`. When `$T` exits 1, follow the guidance on stderr and rerun (every step is idempotent).
-
-## 0. Queue (Only When Instructed)
-
-If the prompt specifies queuing (for example, when launched by `ticket-pipeline`), run this before reading or editing any code:
-
-```sh
-until $T pipeline ready SIGO-<p> <ID>; do sleep 60; done
-```
-
-Run in the background and wait for exit or an explicit release message from the orchestrator.
+You are the **implementer** of one Task: `/ship-ticket SIGO-<n>`. What the maintainer or orchestrator writes after it overrides the defaults here.
 
 ## 1. Start
 
-Inspect local verification capabilities first, then choose the start mode from the current branch and maintainer instructions:
-
 ```sh
 pnpm harness status --json
-$T start <ID> --on-main  # default on main: transitions to in_progress and creates evidence without a worktree
-$T start <ID>            # isolated worktree: creates/reuses .worktrees/feat-sigo-<n> and prints path
-$T start <ID> --here     # existing ticket branch or pipeline child ticket: works in current checkout
-multica issue comment list <ID> --output json --compact
+sigo task start SIGO-<n>
 ```
 
-- Run `pnpm harness status --json` to check local verification capabilities (`gui`, `hc`, `devCore`, `multica`, `playwright`, `canvasSync`, `designRender`, `rust`) and remedies for any unavailable items before writing code. `canvasSync` shows how many board files are pending publish to the canvas and the base version; `designRender` shows whether Chromium and the bundled fonts for `pnpm design:render` are present.
-- On `main`, default to `$T start <ID> --on-main` unless the maintainer asks for an isolated worktree (`$T start <ID>`). On any non-`main` branch, `--on-main` exits 1; use `--here` or omit both flags to use a dedicated worktree.
-- `start` verifies preconditions (`backlog`/`todo`/`in_progress`, `ready-for-agent` label, `- [ ]` acceptance criteria, satisfied blockers), transitions the ticket to `in_progress`, queries `harness status --json`, and creates `.scratch/ticket/<ID>/evidence.md` with a `Verification Plan` listing available vs unavailable platforms and pre-populated `Unverified` items carrying each unavailable item's `remedy` command. If blocked, stop without writing code and report back.
-- For UI or native app comparisons, locate affected boards in the design index and pass `start --board <Board>` (repeatable) to run preflight checks; record verification ownership and constraints in the starting evidence template. Read any upstream handoff comments posted by the orchestrator and handle items assigned to this ticket.
+- Run `sigo task start` in the checkout where you will work, because Sigo compares that directory at the report. For a Task of its own, create that checkout first with the [worktree](../worktree/SKILL.md) skill, unless the maintainer wants it in the current one.
+- The command prints the requirements, feedback on an earlier result, and how to report. Follow it from here on. When it refuses, do what it says or stop and pass its message on.
+- Read the comments with `sigo task view SIGO-<n>`. An orchestrator hands over there.
+- Read [docs/domain-model.md](../../../docs/domain-model.md) and [acceptance.md](../../../docs/agents/acceptance.md), and load `coding-standards` before code.
+- For UI, find the boards in the [design index](../../../docs/design/README.md) and run `pnpm design:check <Board>...`. It fails when a spec is older than its board. Then render them with `pnpm design:render <Board>...`.
 
-## 2. Implement (TDD)
+Done when every checklist item has a way to verify it, or is known to be unverifiable here, with the `remedy` from `harness status`. A Task without a checklist, or with a premise that no longer holds, goes back to the maintainer first.
 
-Follow [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and [docs/domain-model.md](../../../docs/domain-model.md) strictly within the ticket's scope:
+## 2. Implement
 
-- **Test-driven slices**: work in red -> green vertical slices through public seams (CLI entrypoints, HTTP/protocol boundaries, public exports) rather than testing internal helpers.
-- **Iterative checks**: run `pnpm check:affected` between slices for fast feedback on affected packages (format, lint, types, unit tests, and affected design checks).
-- **Single-session implementation**: do not spawn subagents or `hc` child terminals to write code.
-- **Device/display lock**: use `tooling/accept/device-lock.sh` with per-device/display locks per [docs/agents/acceptance.md#code--device-ownership](../../../docs/agents/acceptance.md#code--device-ownership). Unattended flows acquire with `--wait 1800`; on timeout stop and follow the holder/recovery guidance. Close only your own `agent-device` session before releasing your token; never delete a live lock or close another agent's session.
-- **Transitional artifacts**: temporary workarounds bridging sibling tickets must name the downstream sibling ticket (`removed by SIGO-x`). If no parent/sibling exists, remove them immediately.
+- Work in red -> green slices through public seams, and run `pnpm check:affected` between them.
+- Write the code yourself. Reviewers in step 4 may be subagents.
+- Take the lock of a shared device or display with `--wait 1800` ([ownership](../../../docs/agents/acceptance.md#code--device-ownership)).
+- A temporary workaround names the Task that removes it, a sibling that exists. Without one, remove it now.
 
-## 3. Verify (Select by Diff)
+## 3. Verify
 
-Select verification scope from the actual diff, acceptance criteria, and the available platforms reported by `pnpm harness status --json`:
+Choose by the diff, the checklist, and what `harness status` offers:
 
-- Iterate with `pnpm check:affected` (and targeted Vitest files if narrower feedback is needed) while implementing.
-- Use targeted checks during development. Scheduled CI runs the full matrix. `close --in-review` records any pending verification without launching a local gate.
-- For UI, protocol, or native changes, run the matching verification skill (`verify`, `verify-web`, `verify-mobile`, `verify-desktop`, `design-review`) and affected Playwright specs for every available platform.
-- If a platform required by the diff or acceptance criteria is unavailable in `harness status --json`, mark it explicitly as Unverified in `.scratch/ticket/<ID>/evidence.md` and include the exact `remedy` command from `harness status --json` (and leave any affected acceptance criterion unchecked `[ ]`).
-- For live or terminal-protocol verification, use an isolated `herdr-core` (temporary `HOME`/XDG and explicit `HC_SOCKET`) per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md), and clean up only resources started by this session. Never interact with the developer's daily `HC_SOCKET`.
+| The change touches            | Run                                                                              |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| Anything                      | `pnpm check:affected`                                                            |
+| Web, mobile or desktop        | the affected Playwright specs, and [verify](../verify/SKILL.md) on each platform |
+| A design board or a component | [design-review](../design-review/SKILL.md)                                       |
+| Terminal protocol or the core | an isolated core ([acceptance.md](../../../docs/agents/acceptance.md))           |
+
+CI runs the full matrix. What cannot run here is `not verified` in the report, with the remedy as its note.
 
 ## 4. Review
 
-Before committing, review the complete working diff:
+Review the whole working diff before the commit:
 
-1. **Standards review**: check `coding-standards`, English-only code/comments/docs with ASCII punctuation, `GLOSSARY.md` terminology, cross-package `exports` boundaries, Zod validation at external boundaries, error handling, and design decisions.
-2. **Spec review**: check every requirement and acceptance criterion in the ticket against the diff and test assertions to confirm completeness, edge cases, and absence of out-of-scope edits.
-3. **Blast radius**: run [blast-radius](../blast-radius/SKILL.md) when the diff touches persisted data, a protocol or sync contract, a trust boundary, a cross-context export, or shared terminal behavior. `UNPROVEN` on a contract change blocks the commit.
-4. **Correctness review**: run [interrogate](../interrogate/SKILL.md) when the diff changes runtime behavior. Skip it for docs, copy, or styling-only diffs, and when `ticket-pipeline` launched this session (the orchestrator runs it after `close`). Its adversaries write only repros in their own worktrees, so the single-session rule in Step 2 still holds.
+1. **Standards**: `coding-standards`, `GLOSSARY.md`, design decisions.
+2. **Spec**: each requirement and checklist item against the diff and its tests. Nothing outside of the Task.
+3. **[Blast radius](../blast-radius/SKILL.md)**: when the diff touches persisted data, a protocol or sync contract, a trust boundary, a cross-context export, or shared terminal behavior. `UNPROVEN` on a contract stops the commit.
+4. **[Interrogate](../interrogate/SKILL.md)**: when the diff changes runtime behavior. Skip it in a child session of `ticket-pipeline`, whose orchestrator runs it.
 
-Fix each confirmed finding with its repro as the red test, and rerun affected checks before committing. Record the blast-radius safety fact and the interrogate verdict, or the reason each was skipped, under `Commands & Results` in the evidence.
+Fix each confirmed finding with its repro as the red test, then rerun the checks of step 3.
 
-## 5. Commit
+## 5. Commit and Hand Over
 
-Commit via the [commit](../commit/SKILL.md) skill: explicit file paths only, `scan-staged.sh` secret scan passed, Conventional Commit subject ending in `(SIGO-<n>)`. Never push automatically or pass `--no-verify`.
+- Commit with the [commit](../commit/SKILL.md) skill, with `(SIGO-<n>)` at the end of the subject.
+- Work lands through a pull request. In a child session the orchestrator opens it. Otherwise ask once whether to push and open one, unless the maintainer has said so, and use the [push](../push/SKILL.md) skill.
+- A changed design board is published to the canvas after the merge ([design-board](../design-board/SKILL.md)).
+- Stop what you started, then run `bash .agents/skills/worktree/worktree-manager.sh processes` in a linked worktree until it finds nothing.
 
-- A final `close` needs a passing record for the committed tree or a green `ci-ok` on the exact commit. Use `close --in-review` while verification is pending. Neither command starts a local quality gate.
+## 6. Report
 
-## 6. Evidence & Close
+Send the report that step 1 printed:
 
-Fill `.scratch/ticket/<ID>/evidence.md` (place screenshots/logs under the same directory with relative paths so `cleanup` archives them). `close` fills commits, branch, and quality-gate facts automatically. Validate format before closing with `$T evidence <ID>` (or `--blocked`):
+- Its checks are the commands of step 3 and each review of step 4, with the reason for a skipped one in the summary.
+- Its summary names deviations, temporary workarounds with the Task that removes them, and what a person still has to check.
+- Its files are the pictures or recordings that show a visible change.
 
-- **Verification Plan**: pre-filled by `start` from `pnpm harness status --json`, listing available platforms and unavailable platforms (marked unverified with each item's exact `remedy` command). Keep it accurate if environment capabilities change.
-- **Commands & Results**: actual commands run (including any targeted tests and affected checks) and observed output summaries.
-- **Acceptance Criteria**: keep verbatim ticket wording; mark `[x]` verified, `[~]` partial with `(deviation N)` after the arrow, or `[ ]` unverified, followed by result and evidence paths.
-- **Deviations**: numbered items explaining partial or missed behaviors (or `None`).
-- **Transitional Artifacts**: each item naming `removed by SIGO-x` (or `None`).
-- **Unverified**: unavailable platforms from `harness status --json` with their exact `remedy` command, plus missing devices, credentials, external services, or unrun real-core checks (or `None`).
+The report ends your work. `Accept`, `Request changes` and merging are a person's decisions. After `Request changes`, start again at step 1.
 
-If the ticket changed design boards (`docs/design/*.dc.html` or `canvas.json`), publish the canvas after the change merges: follow the [design-board](../design-board/SKILL.md) skill's "Publish to the Canvas" steps, run `pnpm design:sync:record <version>`, and record the published canvas version in evidence (or mark it **Unverified (no canvas access)** when `canvasSync` reports `SIGO_DESIGN_CANVAS_URL` unset or the Artifact tool is unavailable).
+## Stop and Ask
 
-Stop all background shells, Metro, Host daemon, NSH Desktop, and isolated cores started by this session first (leftover processes fail closing audit and stall `hc wait`).
+- An irreversible action, or a real credential, device or external service.
+- A design board or product decision that has to change.
+- The same check fails twice. Write down the premise that both fixes shared and test it. When the evidence disproves it, make one more fix from the corrected premise. Otherwise, or when that fix fails, stop with the premise and the evidence.
 
-```sh
-$T close <ID> --in-review          # default standalone close -> in_review with evidence
-$T close <ID>                      # every acceptance criterion verified -> done
-$T close <ID> --blocked "<reason>" # blocked externally (does not require commits or check)
-```
-
-`close` checks working tree cleanliness, leftover processes, ticket commits (including `--on-main` commits since the recorded start base), check proof, evidence syntax, and transitional artifact ownership, then updates checkboxes, posts the evidence comment, advances status, updates pipeline state, and runs a read-only audit. Fix any failed items and rerun `close` until exit code is 0.
-
-## 7. Report
-
-Report commit SHA(s), quality-gate and verification results, review outcomes (standards, spec, blast radius, correctness), deviations, transitional artifacts, unverified scope, and remaining manual checks. If the ticket was implemented in a separate worktree branch (not `--on-main`), ask for confirmation before landing (`$T land <ID>` then `$T cleanup <ID>` from the primary checkout).
-
-## Pause & Escalate
-
-Stop and ask the orchestrator/maintainer if:
-
-- `start` is blocked (missing label, unmet blocker, wrong branch for `--on-main`, or invalidated premise)
-- Irreversible actions or real credentials/devices/external services are required
-- The same check fails twice in a row. First write down the one premise both fixes shared and test it directly. If the evidence disproves it, make one more fix from the corrected premise; otherwise, or if that fix fails, stop and report the premise and evidence
-- Design boards or product decisions need to change
+When only a decision, a device or a credential is missing, give up with the report command, say what is missing, and set the Task to `Blocked`: `sigo task edit SIGO-<n> --status Blocked --reason '<what is missing>'`.

@@ -1,57 +1,44 @@
 # Dispatching Sessions on Desktop (`start_session`)
 
-> **Maintainer-only**: Reference for `ticket-pipeline` when running in a desktop app that exposes `start_session` and `SendMessage`.
+Only a turn of the user can start sessions without a card. So start the sessions of all open Sub-tasks, and the one for review fixes, in the turn that confirms the plan. Each waits for its blockers.
 
-Three platform constraints shape this workflow:
+| Parameter        | Value                                                                  |
+| ---------------- | ---------------------------------------------------------------------- |
+| `initiation`     | `user_asked`                                                           |
+| `context`        | `fresh`                                                                |
+| `cwd`            | Absolute path of the integration worktree                              |
+| `use_worktree`   | `false`, or `true` for a Sub-task that runs beside another (see below) |
+| `name`           | `sigo-<n>`                                                             |
+| `wake_when_done` | `true`                                                                 |
+| `title`          | `SIGO-<n> <title>`                                                     |
+| `background`     | Goal of the parent, place in the order, worktree path                  |
 
-- **Only user turns can spawn sessions**: `start_session` is rejected during wakeups from other sessions, so pre-launch all pending ticket sessions and the unified review-fix session during Step 2 (confirmation).
-- **`/ship-ticket` must start the first prompt** because it sets `disable-model-invocation: true`.
-- **Background polling loops may drop on app restart/idle**: always send an explicit `SendMessage` wake-up upon release.
+Leave `model` out, so that the session inherits yours.
 
-## Pre-Launch Parameters
+## Prompts
 
-Start one fresh session per pending ticket. Omit the `model` parameter so the child session inherits the orchestrator's model.
+`/ship-ticket` has to come first, because the skill cannot be invoked by a model.
 
-| Parameter        | Value                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------- |
-| `initiation`     | `user_asked`                                                                          |
-| `context`        | `fresh`                                                                               |
-| `cwd`            | Absolute path to the implementation worktree (shared across tickets on the same line) |
-| `use_worktree`   | `false` (true only for an explicit parallel line; see below)                          |
-| `name`           | Lowercase ticket ID, e.g., `sigo-57` (used as `SendMessage` recipient)                |
-| `wake_when_done` | `true`                                                                                |
-| `title`          | `SIGO-<n> <ticket title>`                                                             |
-| `background`     | Parent goal, ticket position, worktree path, and upstream ticket (>= 80 chars)        |
-
-## Prompt Templates
-
-First ticket on a line:
+Ready now:
 
 ```text
-/ship-ticket SIGO-<n> Start with `start SIGO-<n> --here`. Closing: stay strictly in scope; commit per commit skill without pushing; run pnpm check on the final tree; stop and report once `close` passes with all ✓.
+/ship-ticket SIGO-<n> Child session of SIGO-<p>. Work in the current checkout, commit without pushing, and stop after the report.
 ```
 
-Queued downstream ticket:
+Waiting:
 
 ```text
-/ship-ticket SIGO-<n> Queue: before reading or editing code, run `until node tooling/ticket/cli.mjs pipeline ready SIGO-<p> SIGO-<n>; do sleep 60; done` in background and wait for it to exit or for the orchestrator's release message. Start with `start SIGO-<n> --here`. Closing: (same as above).
+/ship-ticket SIGO-<n> Child session of SIGO-<p>. Wait for the message "SIGO-<n> can start" before you read or change anything. Then work in the current checkout, commit without pushing, and stop after the report.
 ```
 
-Unified review-fix session (`name`: `sigo-<p>-review`):
+Review fixes (`sigo-<p>-review`):
 
 ```text
-Wait for `.scratch/ticket-pipeline/SIGO-<p>/review.md` (`until test -f ...; do sleep 60; done` in background) or the orchestrator's "review ready" message, then fix every item marked `Fix`: tag commits with `(SIGO-<p>)`, do not push, pass `pnpm check` on the final tree, and report each item's resolution.
+Wait for the message "Review ready". Then fix every item marked `Fix` in .scratch/ticket-pipeline/SIGO-<p>/review.md, commit with (SIGO-<p>) without pushing, run pnpm check:affected, and report what became of each item.
 ```
 
-## Release Sequence
+Send the message with `SendMessage` once `sigo task next` lists the Sub-task as ready, the handover comments are posted, and no other session uses the worktree.
 
-1. Confirm prior ticket passed `audit` with all `✓` and all handoff comments are posted on downstream tickets.
-2. Confirm prior ticket is marked `done`/`review` in pipeline state (backfill via `pipeline set` if needed).
-3. Call `SendMessage` to the next session starting with `SIGO-<prev> released; start now`.
+## Running Beside Another
 
-## Parallel Lines
-
-Only open a separate line for same-stage tickets with disjoint files justified in the confirmation table:
-
-- Launch with `use_worktree: true` and `source_branch` set to the implementation branch (omit `cwd`), instructing the session to install dependencies (`pnpm install --frozen-lockfile`) and warm up the worktree per [failure-modes.md](failure-modes.md).
-- After the parallel ticket closes, merge/rebase it back into the implementation worktree and run `pnpm check` before releasing the next stage.
+Start with `use_worktree: true` and `source_branch` set to the integration branch, without `cwd`. The session installs dependencies itself. Bring its branch into the integration branch and run `pnpm check:affected` before anything that builds on it starts.

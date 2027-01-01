@@ -2,7 +2,7 @@
 
 Thank you for your interest in contributing to Sigo! Sigo is an AI workbench for coding agents: run and supervise agents in `herdr-core` terminals on your own computers, and continue that work from the desktop app or mobile app.
 
-External contributors use standard **GitHub Issues and Pull Requests**. You do **not** need access to or knowledge of any maintainer-only Multica ticket tooling (`tooling/ticket/`).
+External contributors use standard **GitHub Issues and Pull Requests**. You do **not** need a Sigo account or Workspace: maintainers track their own work in Sigo Tasks (`SIGO-<n>` in commits), and nothing in the repository depends on them.
 
 ## Prerequisites
 
@@ -98,9 +98,9 @@ External contributors submit changes through PRs. Maintainers can also push dire
 5. **Verify locally**: Run `pnpm check` and any affected Playwright specs. Note in your PR description which checks ran and whether any platform-specific checks (such as real iOS/Android hardware or isolated `herdr-core`) were not run.
 6. **Keep PRs focused**: Avoid bundling unrelated refactors or formatting churn with functional changes.
 
-## Maintainer-only tooling
+## Maintainer-only skills
 
-The repository contains `tooling/ticket/` and related Multica workflow documentation for project maintainers. External contributors should ignore those tools and use standard GitHub Issues, Pull Requests, and `pnpm check`.
+`ship-ticket`, `ticket-pipeline`, `triage-batch`, and `architecture-to-tickets` under `.agents/skills/` work on the Tasks of the maintainers. Ignore them, and the `sigo` line of `pnpm harness status`, when you contribute from outside.
 
 ## Security
 
