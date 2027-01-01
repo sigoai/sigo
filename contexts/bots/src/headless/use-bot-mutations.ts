@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 
 import {
+  compactBotContext,
   deleteBot,
   saveBotDocument,
   startCleanBotContext,
@@ -29,6 +30,9 @@ import {
 import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 
+/** Two tries of two minutes, and the wait for an answer that the same model is writing. */
+const SUMMARY_WAIT_MS = 600_000;
+
 interface SaveDocumentInput {
   readonly kind: BotDocumentKind;
   readonly content: string;
@@ -46,6 +50,8 @@ export interface BotMutations {
   readonly undoMemory: ActionMutation<typeof undoBotMemoryChange, string>;
   readonly deleteBot: ActionMutation<typeof deleteBot, void>;
   readonly startFresh: ActionMutation<typeof startCleanBotContext, string | undefined>;
+  /** Sums up the older messages of the conversation with this ID. The list says when it worked. */
+  readonly sumUp: ActionMutation<typeof compactBotContext, string>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
   readonly replyDecision: ActionMutation<
     BotActions["reply"],
@@ -150,6 +156,13 @@ export function useBotMutations(
         requireLive();
         const conversationId = side ?? ownerConversationId();
         return startCleanBotContext(rpc, botId, conversationId, mutationSignal?.(20_000));
+      },
+    }),
+    sumUp: useMutation({
+      ...policy,
+      mutationFn(conversationId: string) {
+        requireLive();
+        return compactBotContext(rpc, botId, conversationId, mutationSignal?.(SUMMARY_WAIT_MS));
       },
     }),
     answerDecision: useMutation({

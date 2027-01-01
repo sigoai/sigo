@@ -2,7 +2,14 @@
 //! model on the owner's subscription, about 20 times, so it runs by hand only:
 //!
 //! ```sh
-//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words -- --ignored --nocapture
+//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words soon -- --ignored --nocapture
+//! ```
+//!
+//! The second test takes about 4 requests. Run it alone after each update of Claude Code, because the text of an answer
+//! is shown on the word of the program about a refused call (ADR-0032):
+//!
+//! ```sh
+//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words refused -- --ignored --nocapture
 //! ```
 //!
 //! Start it from a shell that no agent opened, or unset its `CLAUDE*` variables. The time runs from the message of the
@@ -38,7 +45,8 @@ for line in real.stdout:
     delta = event.get("event", {}).get("delta", {})
     kind = "text" if delta.get("type") == "text_delta" else event["type"]
     with open(os.path.join(here, "events"), "a") as log:
-        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": event.get("session_id")}) + "\n")
+        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": event.get("session_id"),
+                              "refused": any(mark.get("call_ended") == "target_unavailable" for mark in event.get("tool_result_meta", []))}) + "\n")
 sys.exit(real.wait())
 "#;
 
@@ -58,6 +66,58 @@ fn now() -> f64 {
 }
 
 impl Talk {
+    /// A Bot on the real program, in a folder of its own.
+    async fn open() -> Self {
+        let real = std::env::var("SIGO_TEST_CLAUDE").expect("SIGO_TEST_CLAUDE names the program");
+        let folder =
+            std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
+        sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
+        std::fs::write(folder.join("real"), real).unwrap();
+        let program = folder.join("claude");
+        std::fs::write(&program, PROGRAM).unwrap();
+        std::fs::set_permissions(
+            &program,
+            std::os::unix::fs::PermissionsExt::from_mode(0o700),
+        )
+        .unwrap();
+        std::fs::write(program.with_extension("model"), "default").unwrap();
+        let state = open_state_keeping(
+            &folder.join("state"),
+            &FakeActivity::new(),
+            program,
+            KeepCliProcesses {
+                memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
+                ..KeepCliProcesses::default()
+            },
+        )
+        .await;
+        let created = state.create_bot(CreateBotRequest {
+            name: "Juniper".to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
+            responsibility: "Answers in short sentences.".to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            imports: None,
+        });
+        let bot = created.await.unwrap().bot.unwrap().id;
+        Self {
+            folder,
+            state,
+            bot,
+            sent: 0,
+        }
+    }
+
+    /// With the Bot, Sigo deletes the files of its sessions.
+    async fn end(self) {
+        let request = DeleteBotRequest { bot_id: self.bot };
+        self.state.delete_bot(request).await.unwrap();
+        self.state.shutdown();
+        self.state.close().await;
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+
     fn events(&self, after: f64) -> Vec<Value> {
         let log = std::fs::read_to_string(self.folder.join("events")).unwrap_or_default();
         let events = log
@@ -143,45 +203,7 @@ fn median(mut all: Vec<f64>) -> f64 {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the real Claude Code on the owner's subscription"]
 async fn first_words_come_soon_while_a_conversation_goes_on() {
-    let real = std::env::var("SIGO_TEST_CLAUDE").expect("SIGO_TEST_CLAUDE names the program");
-    let folder = std::env::temp_dir().join(format!("sigo-first-words-{}", uuid::Uuid::new_v4()));
-    sigo_store::ensure_private_dir(&folder.join("state")).unwrap();
-    std::fs::write(folder.join("real"), real).unwrap();
-    let program = folder.join("claude");
-    std::fs::write(&program, PROGRAM).unwrap();
-    std::fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o700),
-    )
-    .unwrap();
-    std::fs::write(program.with_extension("model"), "default").unwrap();
-    let state = open_state_keeping(
-        &folder.join("state"),
-        &FakeActivity::new(),
-        program,
-        KeepCliProcesses {
-            memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
-            ..KeepCliProcesses::default()
-        },
-    )
-    .await;
-    let created = state.create_bot(CreateBotRequest {
-        name: "Juniper".to_owned(),
-        preset: "blank".to_owned(),
-        avatar: Some(BotAvatar { seed: 1, tone: 1 }),
-        responsibility: "Answers in one short sentence and uses no tool.".to_owned(),
-        runtime: "local".to_owned(),
-        agent_driver: "claude-code".to_owned(),
-        imports: None,
-    });
-    let bot = created.await.unwrap().bot.unwrap().id;
-    let mut talk = Talk {
-        folder: folder.clone(),
-        state,
-        bot,
-        sent: 0,
-    };
-
+    let mut talk = Talk::open().await;
     let question = |n: usize| {
         let of = [
             "train ride",
@@ -252,13 +274,56 @@ async fn first_words_come_soon_while_a_conversation_goes_on() {
         .collect();
     assert_eq!(sessions.len(), 1, "{sessions:?}");
 
-    // With the Bot, Sigo deletes the files of its sessions.
-    let request = DeleteBotRequest {
-        bot_id: talk.bot.clone(),
-    };
-    talk.state.delete_bot(request).await.unwrap();
-    talk.state.shutdown();
-    talk.state.close().await;
-    let _ = std::fs::remove_dir_all(&folder);
+    talk.end().await;
     assert!(median(warm) <= 1.5);
+}
+
+/// The program says that it refused a tool, and the answer that the owner reads goes on.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
+    let mut talk = Talk::open().await;
+    let mut events = talk.state.subscribe_events();
+    let at = now();
+    let turn = talk
+        .send(
+            "This tests how a refused tool is reported. First write one short sentence. Then call the tool `Bash` \
+             with the command `echo hi`, and after that the tool `mcp__sigo__missing`, also if you do not have them. \
+             Then write one short sentence about what came back.",
+        )
+        .await;
+    let (mut shown, mut first) = (String::new(), None);
+    let status = loop {
+        let event = tokio::time::timeout(Duration::from_secs(90), events.recv()).await;
+        let event: Value = serde_json::from_str(&event.unwrap().unwrap().event_json).unwrap();
+        match event["kind"].as_str().unwrap() {
+            "part_delta" => {
+                first.get_or_insert_with(now);
+                shown.push_str(event["delta"].as_str().unwrap());
+            }
+            "turn_finished" if event["turnId"] == turn.as_str() => {
+                break event["status"].as_str().unwrap().to_owned();
+            }
+            _ => {}
+        }
+    };
+    let program = talk.events(at);
+    let of =
+        |kind: &str| program.iter().find(|event| event["kind"] == kind).unwrap()["at"].as_f64();
+    let (wrote, ended) = (of("text").unwrap(), of("result").unwrap());
+    let first = first.expect("no text was shown");
+    println!(
+        "shown {:.3} s after it was written and {:.2} s before the end\n{shown}",
+        first - wrote,
+        ended - first
+    );
+    let reads = talk.reads().await;
+    talk.end().await;
+    assert_eq!(status, "done", "{reads}");
+    assert!(first < ended);
+    let calls = program
+        .iter()
+        .filter(|event| event["kind"] == "user" && event["refused"] == true);
+    assert_eq!(calls.count(), 2, "{program:?}");
+    assert!(!reads.contains("withdrawn"), "{reads}");
 }

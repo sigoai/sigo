@@ -15,11 +15,12 @@ import { settingsLink } from "../settings/settings-links.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
 import { BotChatFailed, BotChatLoading } from "./bot-chat-gate.tsx";
-import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
+import { BotChatDialogs } from "./bot-chat-overlays.tsx";
 import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { BotConversationsPage } from "./bot-conversations-page.tsx";
 import { useBotDraft, useBotDrafts } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
+import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BOT_HOME_TITLES, botHomeTab } from "./bot-home-view.ts";
 import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotPageConversation } from "./bot-page-conversation.tsx";
@@ -224,7 +225,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         homeLabel={`${bot.name}: ${BOT_HOME_TITLES[botHomeTab(home.view)]}`}
         home={
           home.mounted ? (
-            <BotChatHome
+            <BotHomePanel
               routineContext={routineContext}
               conversations={
                 <BotConversationsPage
@@ -273,8 +274,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               onUpdateAutonomy={handlers.handleUpdateAutonomy}
               onDelete={handlers.handleDelete}
               onOpenMigration={(direction) => setMigrationDirection(direction)}
-              freshStart={standing.freshStart}
-              freshStartPlace={standing.freshStartPlace}
+              onStartFresh={() => standing.askFreshStart()}
             />
           ) : (
             home.open && <BotHomeSkeleton />
@@ -327,7 +327,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               },
               onRetryCard: handlers.handleRetry,
               activeTurn,
-              waits: standing.waits,
+              ...standing.hindered,
               conversation,
               cardsById,
               memory: {
@@ -390,6 +390,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               onTogglePause: handlers.handleTogglePause,
               onOpenSettings: () => home.show({ page: "settings" }),
               onOpenModelSettings: () => home.show({ page: "model" }),
+              onStartFresh: standing.askFreshStart,
               onOpenOutside: openOutside,
               onReplaceKey: setReplaceCredentialId,
               onViewPlans: () => void navigate(settingsLink("plan")),
@@ -409,10 +410,9 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         replaceCredentialId={replaceCredentialId}
         migrationDirection={migrationDirection}
         changes={standing.changes}
+        freshStart={standing.freshStart}
         onReplaceCredentialClose={() => setReplaceCredentialId(null)}
-        onMigrationOpenChange={(open) => {
-          if (!open) setMigrationDirection(null);
-        }}
+        onMigrationClose={() => setMigrationDirection(null)}
       />
     </>
   );

@@ -12,11 +12,11 @@ use super::types::{
     DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
-    extract_constraint_candidates, format_compaction_summary, join_recap, split_recap,
-    verify_constraint_candidates,
+    extract_constraint_candidates, join_recap, split_recap, verify_constraint_candidates,
 };
 use crate::turns::taint::compute_intent_hash;
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct CompactionInput<'a> {
     pub transcript: String,
     pub owner: Vec<&'a str>,
@@ -138,9 +138,8 @@ pub(crate) fn compaction_input(
 pub(crate) fn decide_compaction_commit(
     state: &BotDurableState,
     turn_id: Option<&TurnId>,
-    instructions: Option<&str>,
     candidates: &[ConstraintCandidate],
-    summary: Option<String>,
+    summary: &str,
     retain_tokens: usize,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
@@ -167,19 +166,11 @@ pub(crate) fn decide_compaction_commit(
         now,
         prev_mirror.map_or(&[], |mirror| mirror.constraints.as_slice()),
     );
-    let previous = prev_mirror.map(|mirror| split_recap(&mirror.summary));
-    let words = match summary {
-        Some(s) => s
-            .chars()
-            .take(crate::turns::compaction::SUMMARY_LIMIT)
-            .collect(),
-        None => format_compaction_summary(
-            previous.as_ref().map(|(words, _)| *words),
-            &input.transcript,
-            instructions,
-        ),
-    };
-    let listed = previous.map(|(_, listed)| listed).unwrap_or_default();
+    let words = summary
+        .chars()
+        .take(crate::turns::compaction::SUMMARY_LIMIT)
+        .collect();
+    let listed = prev_mirror.map_or_else(Vec::new, |mirror| split_recap(&mirror.summary).1);
     let summary = join_recap(words, listed, &input.attachments);
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
     let tainted = state.context_tainted();
@@ -352,7 +343,7 @@ pub(crate) fn decide_model_completed(
                 return false;
             }
             let cause = card.payload.get("cause").and_then(Value::as_str);
-            if !matches!(cause, Some("model" | "interrupted")) {
+            if !matches!(cause, Some("model" | "interrupted" | "context_full")) {
                 return false;
             }
             card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id.as_str())

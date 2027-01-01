@@ -638,13 +638,16 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
                     let stdin = stdin.unwrap();
                     assert_eq!(stdin.lines().count(), 1, "{stdin}");
-                    let message: Value = serde_json::from_str(&stdin).unwrap();
+                    let mut message: Value = serde_json::from_str(&stdin).unwrap();
+                    // Claude Code names the message with it when it takes it up.
+                    assert!(message["uuid"].take().is_string());
                     let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
                     let prompt = prompt.strip_suffix('\n').unwrap();
                     assert_eq!(
                         message,
                         json!({
                             "type": "user",
+                            "uuid": null,
                             "message": {
                                 "role": "user",
                                 "content": [{ "type": "text", "text": prompt }],
@@ -726,8 +729,11 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
-# The model writes no recap, so the checkpoint falls back to the deterministic one.
-case "$*" in *--no-session-persistence*) exit 1 ;; esac
+case "$*" in *--no-session-persistence*)
+  read -r prompt
+  echo '{{"type":"result","result":"{{\"summary\":\"They talked about latency.\",\"constraints\":[]}}"}}'
+  exit 0 ;;
+esac
 trace_dir="{trace}"
 n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
@@ -1287,12 +1293,12 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 .any(|c| c["kind"] == "guardrail" && c["status"] == "pending")
     })
     .await;
-    assert!(
-        !assistant_texts(&after_t1)
-            .iter()
-            .any(|t| t.contains("MCP bridge turn 1 complete.")),
-        "a turn waiting for approval must not post its answer"
-    );
+    // The owner read this while it was written, so it stays although the turn goes on later.
+    let said = assistant_texts(&after_t1);
+    let shown = said
+        .iter()
+        .filter(|t| t.contains("MCP bridge turn 1 complete."));
+    assert_eq!(shown.count(), 1, "{said:?}");
 
     assert_eq!(
         fs::read_to_string(trace_dir.join("bad_auth_1.txt"))

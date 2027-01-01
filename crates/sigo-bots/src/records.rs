@@ -103,6 +103,8 @@ pub struct BotConversationSummary {
     /// The turn of this conversation that waits for a shared slot. A stored summary names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_turn: Option<TurnWait>,
+    /// The older messages could not be summed up, and they are all still in the context.
+    pub summary_failed: bool,
 }
 
 /// What a turn waits for while the three slots that every conversation but Main shares are

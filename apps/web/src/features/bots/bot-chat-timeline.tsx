@@ -7,7 +7,9 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  messagesWithoutRoom,
   outgoingDelivery,
+  summaryFailedLine,
   toldActivity,
   waitingMessageId,
   withOutgoing,
@@ -35,6 +37,13 @@ import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 import { TaskResultMessage } from "./task-result-message.tsx";
 
+/** The older messages could not be summed up. */
+export interface FailedSummary {
+  readonly trying: boolean;
+  /** Undefined while its computer is away. */
+  readonly onTryAgain: (() => void) | undefined;
+}
+
 interface BotChatTimelineProps {
   /** The result that a link led to. */
   readonly linked?: string | undefined;
@@ -52,6 +61,7 @@ interface BotChatTimelineProps {
   readonly activeTurn: ActiveBotTurn | null;
   /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
   readonly waits?: BotTurnWait | undefined;
+  readonly failedSummary?: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -91,6 +101,7 @@ export function BotChatTimeline({
   routines,
   activeTurn,
   waits,
+  failedSummary,
   conversation,
   bot,
   cardsById,
@@ -105,6 +116,7 @@ export function BotChatTimeline({
   onChangeModel,
 }: BotChatTimelineProps) {
   const waitsUnder = waitingMessageId(items, activeTurn, waits);
+  const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
   const replyIsKept = useLiveReplyKept(conversation, activeTurn?.turnId);
   const said = [
@@ -260,6 +272,22 @@ export function BotChatTimeline({
       })}
 
       {taskCards}
+
+      {/* A turn that runs has tried it again, and the card of a full conversation says it itself. */}
+      {failedSummary && !activeTurn && !noRoom && (
+        <BotReplyNote
+          slot="bot-summary-failed"
+          action={
+            failedSummary.onTryAgain && {
+              label: "Try again",
+              pending: failedSummary.trying,
+              run: failedSummary.onTryAgain,
+            }
+          }
+        >
+          {summaryFailedLine(bot.name)}
+        </BotReplyNote>
+      )}
 
       {activeTurn && !replyIsKept && (
         <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">

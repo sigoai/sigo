@@ -4,8 +4,11 @@ import { NEW_BOT_CONVERSATION, type BotSummary } from "@sigo/bots/contract";
 import { useLeaveGoneConversation } from "@sigo/bots/headless";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
+import { useSheet } from "../ui/index.ts";
 import { useBotChatHeader } from "./bot-chat-title.tsx";
+import type { BotChatTopProps } from "./bot-chat-top.tsx";
 import { useBotConversationMenu } from "./bot-conversation-changes.tsx";
+import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { BotHomeController } from "./use-bot-home.ts";
 
@@ -55,6 +58,8 @@ export function useBotConversationPage({
   readonly unknown: boolean;
   /** The next message brings this conversation back to the list. */
   readonly archived: boolean;
+  /** Where the card at the bottom leads to. */
+  readonly ways: Pick<BotChatTopProps, "onOpenSettings" | "onOpenModel" | "onStartFresh">;
   readonly sheets: ReactNode;
 } {
   const { open, cardSide, conversations, state } = conv;
@@ -69,6 +74,9 @@ export function useBotConversationPage({
     onDeleted: routes.leave,
     onProblem,
   });
+  const freshSheet = useSheet();
+  const [askedOf, setAskedOf] = useState<string>();
+  const freshIn = askedOf ?? state.bot?.ownerConversationId ?? botId;
   let heading = name ?? "Bot";
   // Until the list names it, a conversation reads as the one that was just begun.
   if (open?.kind === "side" || open?.kind === "new" || conversation === NEW_BOT_CONVERSATION)
@@ -103,7 +111,32 @@ export function useBotConversationPage({
     if (cardSide) follow(cardSide);
   }, [cardSide]);
   const unknown = open?.kind === "unknown" || open?.kind === "gone";
-  return { barInset, unknown, archived, sheets: menu.sheets };
+  return {
+    barInset,
+    unknown,
+    archived,
+    ways: {
+      onOpenSettings: () => home.open({ page: "settings" }),
+      onOpenModel: () => home.open({ page: "model" }),
+      onStartFresh({ conversationId }) {
+        conv.freshStartIn(conversationId).reset();
+        setAskedOf(conversationId);
+        void freshSheet.present();
+      },
+    },
+    sheets: (
+      <>
+        {menu.sheets}
+        <BotFreshStartSheet
+          controller={freshSheet}
+          botName={name ?? "The Bot"}
+          place={freshIn === state.bot?.ownerConversationId ? "main" : "side"}
+          freshStart={conv.freshStartIn(freshIn)}
+          onDone={() => freshSheet.cancel()}
+        />
+      </>
+    ),
+  };
 }
 
 /** The Task that the person went to, here or with `Show in chat` on another page of the Bot. */

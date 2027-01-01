@@ -4,7 +4,7 @@ board: BotReply
 
 # BotReply
 
-What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are text that is written, a stopped and a withdrawn answer, and the lines about its memory. Web: `BotLiveReply`, `BotReplyBody` and `BotMemoryLines` over `BotReplyNote`. Mobile: `BotLiveReply`, `BotReplyBubble`, `BotStoppedNote`, `BotWithdrawnReply` and `BotMemoryLines`. Words and states are in `contexts/bots/src/contract/reply-view.ts`.
+What a Bot does now, text that is not a plain finished answer, and what it did with its memory. Board [BotReply](../../design/BotReply.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). A finished answer is [ChatBlocks](./ChatBlocks.spec.md). In code are text that is written, a stopped and a withdrawn answer, and the lines about its memory. Web: `BotLiveReply`, `BotReplyBody` and `BotMemoryLines`. Mobile: `BotLiveReply`, `BotReplyBubble`, `BotWithdrawnReply` and `BotMemoryLines`. The lines under a text are `BotReplyNote` in both libraries of components. Words and states are in `contexts/bots/src/contract/reply-view.ts`. `summaryFailed` is a `BotReplyNote` at the end of the conversation.
 
 ## Structure
 

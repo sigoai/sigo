@@ -18,7 +18,7 @@ use crate::files::BotFileStore;
 /// Environment variable pointing to a local temporary directory used exclusively by
 /// crash-injection integration tests to synchronize real `SIGKILL` delivery at exact durable
 /// state-machine boundaries (`before_tool_exec`, `after_tool_exec_before_commit`,
-/// `during_compaction`). When unset (all production runs), `wait_at_barrier` is a zero-cost no-op.
+/// `generating_summary`, `retrying_summary`, `during_compaction`). When unset (all production runs), `wait_at_barrier` is a zero-cost no-op.
 pub(crate) const ENV_TURN_BARRIER_DIR: &str = "SIGO_RUNTIME_BARRIER_DIR";
 
 pub(super) const MAX_TOOL_OUTPUT_BYTES: usize = 32_768;

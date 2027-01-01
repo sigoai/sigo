@@ -48,10 +48,7 @@ export function canRetryTurn(payload: ErrorDecisionPayload): boolean {
 
 /** Whether an `Error` card is about a turn of the Bot, and not an old one about a task. */
 export function isTurnErrorCard(card: BotDecisionCardView): boolean {
-  return (
-    card.kind === "error" &&
-    (card.payload.cause === "model" || card.payload.cause === "interrupted")
-  );
+  return card.kind === "error" && card.payload.cause !== undefined && card.payload.cause !== "task";
 }
 
 /** What a person can answer. A card about a result only has the answer that it got. */

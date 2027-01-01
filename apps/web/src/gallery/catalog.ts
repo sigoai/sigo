@@ -33,6 +33,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-avatar", title: "BotAvatar" },
   { id: "bot-blocks", title: "LocalTaskRows" },
   { id: "bot-message", title: "BotMessage" },
+  { id: "bot-reply-summary", title: "BotReply: Summary failed" },
   { id: "bot-decision-card", title: "BotDecisionCard" },
   { id: "bot-lend-card", title: "BotLendCard" },
   { id: "bot-proposal-card", title: "BotProposalCard" },

@@ -12,6 +12,8 @@ mod concurrency;
 mod proposal_files;
 #[path = "connector_drivers/proposal_starts.rs"]
 mod proposal_starts;
+#[path = "connector_drivers/summaries.rs"]
+mod summaries;
 mod test_bench;
 
 use std::collections::VecDeque;
@@ -2403,7 +2405,8 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
         let mut answers = vec![replies(protocol, "Saved."); 2];
         answers[0].1["usage"] = json!({"prompt_tokens":100,"context_window":200});
         answers[1].1["usage"] = json!({"prompt_tokens":101,"context_window":200});
-        answers.push((status, json!({"error":{"message":"Provider unavailable"}})));
+        let unavailable = (status, json!({"error":{"message":"Provider unavailable"}}));
+        answers.extend([unavailable.clone(), unavailable]);
         answers.push(replies(protocol, "Still here."));
         let (base_url, requests) = model_endpoint(answers).await;
         let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
@@ -2465,13 +2468,12 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
             assert_eq!(requests.len(), 3);
         } else {
             assert!(
-                requests[3]["messages"][0]["content"]
-                    .as_str()
-                    .unwrap()
+                requests[4]["messages"]
+                    .to_string()
                     .contains("Keep backups.")
             );
             assert!(
-                requests[3]["messages"]
+                requests[4]["messages"]
                     .to_string()
                     .contains("A recent message")
             );

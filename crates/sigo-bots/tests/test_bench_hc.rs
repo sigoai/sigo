@@ -583,10 +583,10 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     (bot.decision_cards_json
                         .iter()
                         .any(|card| card.contains("stopped before answering"))
-                        || main
-                            .items
-                            .iter()
-                            .any(|item| item.payload_json.contains("discard this answer")))
+                        || main.items.iter().any(|item| {
+                            item.payload_json.contains("discard this answer")
+                                && !item.payload_json.contains(r#""kind":"withdrawn""#)
+                        }))
                     .then_some((bot, main))
                 })
                 .await;

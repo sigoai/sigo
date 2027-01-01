@@ -230,7 +230,8 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
     await expect.poll(bot.model.disconnected).toBe(true);
     for (const viewer of [page, other]) {
       await expect(live(viewer)).toHaveCount(0);
-      await expect(settled(viewer)).toHaveText("Kept exactly once.");
+      // `Stopped` stands right under the answer.
+      await expect(settled(viewer).locator("p")).toHaveText(["Kept exactly once.", "Stopped"]);
       await expect(settled(viewer).locator("strong")).toHaveText("Kept");
       await expect(viewer.getByText("Stopped", { exact: true })).toBeVisible();
       await expect(stop(viewer)).toBeHidden();

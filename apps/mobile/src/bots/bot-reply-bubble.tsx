@@ -1,7 +1,8 @@
 // What a Bot says, on a light ground beside the owner's black one (IOSBotChat board, decision 0249).
 import { WITHDRAWN_LEAD, withdrawnReason } from "@sigo/bots/contract";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
+import { BotReplyNote } from "../ui/index.ts";
 import { ChatMarkdown } from "../ui/patterns/chat-thread/ChatMarkdown.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 
@@ -24,11 +25,7 @@ export function BotReplyBubble({
 
 /** Under an answer that the owner stopped (BotReply board, decision 0272). */
 export function BotStoppedNote() {
-  return (
-    <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
-      Stopped
-    </Text>
-  );
+  return <BotReplyNote testID="bot-turn-stopped" text="Stopped" />;
 }
 
 /**
@@ -57,20 +54,12 @@ export function BotWithdrawnReply({
           {text}
         </Text>
       </View>
-      <View className="flex-row flex-wrap items-center gap-x-1 px-[16px]">
-        <Text accessibilityLiveRegion="polite" className="text-body text-fg-muted">
-          <Text className="font-medium text-fg">{WITHDRAWN_LEAD}</Text> {withdrawnReason(botName)}
-        </Text>
-        {onTryAgain && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={onTryAgain}
-            className="-my-[14px] min-h-[48px] min-w-[48px] justify-center"
-          >
-            <Text className="text-body font-medium text-fg">Try again</Text>
-          </Pressable>
-        )}
-      </View>
+      <BotReplyNote
+        testID="bot-withdrawn-note"
+        lead={WITHDRAWN_LEAD}
+        text={withdrawnReason(botName)}
+        action={onTryAgain && { label: "Try again", run: onTryAgain }}
+      />
     </View>
   );
 }

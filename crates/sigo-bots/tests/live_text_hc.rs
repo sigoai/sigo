@@ -295,7 +295,7 @@ fn a_turn_that_waits_for_the_owner_keeps_its_text() {
             let (_, turn) = ask(&chat, &bot, "Post it", reply).await;
             assert_eq!(watcher.end(&turn).await, "stopped");
             let before = part("text", "I will post it.\n\nPlease allow it.");
-            assert_eq!(said(&chat, &bot).await, [before.clone()]);
+            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&before));
 
             let request = GetBotRequest {
                 bot_id: bot.clone(),

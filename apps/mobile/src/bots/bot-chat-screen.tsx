@@ -20,13 +20,14 @@ import { BotChatHome } from "./bot-chat-home.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatNotice, BotChatOverlays } from "./bot-chat-overlays.tsx";
 import { isFirstPage, type BotChatScreenProps } from "./bot-chat-props.ts";
-import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { botBlock } from "./bot-chat-top.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-page.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
+import { botTimelineItems, type BotTimelineItem } from "./bot-timeline-items.ts";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotConversationPage, useShownTask } from "./use-bot-conversation-page.tsx";
@@ -318,8 +319,7 @@ export function BotChatScreen({
                 },
                 onOpenTerminal: (terminal, title) =>
                   onOpenTerminal({ environmentId, ...terminal }, title),
-                onOpenSettings: () => home.open({ page: "settings" }),
-                onOpenModel: () => home.open({ page: "model" }),
+                ...page.ways,
                 onOpenOutside: setOutsideId,
                 onSignIn: codingPlanSignIn.start,
                 onResume: () =>

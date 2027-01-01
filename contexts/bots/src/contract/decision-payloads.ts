@@ -177,7 +177,13 @@ export const guardrailDecisionAnswerSchema: z.ZodType<GuardrailDecisionAnswer> =
  * or no output for too long); `interrupted` = the turn was cut off by a Host daemon or computer restart. Any other
  * card is an old one about a task, and it is settled.
  */
-export const ERROR_DECISION_CAUSES = ["task", "model", "interrupted"] as const;
+export const ERROR_DECISION_CAUSES = [
+  "task",
+  "model",
+  "interrupted",
+  // The older messages could not be summed up, and the next one has no room (decision 0272).
+  "context_full",
+] as const;
 export type ErrorDecisionCause = (typeof ERROR_DECISION_CAUSES)[number];
 
 /** Machine-readable reason a Bot turn failed, shown as the card's cause sentence and recorded in the turn log. */
@@ -193,6 +199,7 @@ export const BOT_TURN_FAILURE_CODES = [
   "out_of_credit",
   "limit_reached",
   "interrupted",
+  "context_full",
 ] as const;
 export type BotTurnFailureCode = (typeof BOT_TURN_FAILURE_CODES)[number];
 

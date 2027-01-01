@@ -6,7 +6,9 @@ import {
   cardsOfConversation,
   conversationOfCard,
   conversationOfTask,
+  messagesWithoutRoom,
 } from "./conversation-cards.ts";
+import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 
 const places = {
   bot: { ownerConversationId: "main" },
@@ -56,4 +58,49 @@ test("a Task is shown where the owner asked for it, while that conversation is i
   const archived = { ...sideConversation("side_refunds"), archivedAt: 5 };
   const view = { ...places, conversationList: [archived] };
   expect(conversationOfTask({ askedIn: "side_refunds" }, view)).toBe("main");
+});
+
+const full = (id: string, createdAt: number) =>
+  ({
+    id,
+    botId: "bot_1",
+    conversationId: "bot_1",
+    kind: "error",
+    status: "pending",
+    version: 1,
+    payload: {
+      title: "This conversation is full",
+      summary: "No room.",
+      cause: "context_full",
+      retryItemId: `message_of_${id}`,
+    },
+    createdAt,
+    updatedAt: createdAt,
+  }) satisfies BotDecisionCardView;
+
+test("the messages of this conversation that have no room wait, the newest last", () => {
+  const said = ["older", "no_answer", "settled", "newer"].map(
+    (id, seq) =>
+      ({
+        kind: "user_message",
+        id: `message_of_${id}`,
+        botId: "bot_1",
+        conversationId: "bot_1",
+        seq,
+        turnId: id,
+        text: "Hi",
+        source: { kind: "trusted_device" },
+        createdAt: seq,
+      }) as const,
+  );
+  const noAnswer = full("no_answer", 3);
+  expect(
+    messagesWithoutRoom(said, [
+      full("newer", 2),
+      full("older", 1),
+      full("elsewhere", 5),
+      { ...full("settled", 4), status: "expired" },
+      { ...noAnswer, payload: { ...noAnswer.payload, cause: "model" } },
+    ]),
+  ).toEqual(["message_of_older", "message_of_newer"]);
 });
