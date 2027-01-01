@@ -57,6 +57,8 @@ body{margin:0}
     <h3 style="{{s.title}}">{{card.title}}</h3>
     <!-- It came from an Outside conversation: who asked and where, whole, and a press opens that conversation (decision 0219). Names are other people's text -->
     <sc-if value="{{card.origin}}" hint-placeholder-val="{{ false }}"><button type="button" class="bdc-quiet" style="{{s.origin}}"><span style="min-width: 0; overflow-wrap: anywhere">Asked by <bdi>{{card.origin.who}}</bdi> in <bdi>{{card.origin.where}}</bdi></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+    <!-- The text scrolls as one part between the title and the buttons, which stay (decision 0264) -->
+    <div style="{{s.read}}">
     <sc-if value="{{card.about}}" hint-placeholder-val="{{ true }}"><p style="{{s.about}}">{{card.about}}</p></sc-if>
 
     <!-- A proposed Task: what makes it done, before anybody works on it -->
@@ -66,11 +68,11 @@ body{margin:0}
     <!-- The action, or the program's last words, exactly as they are -->
     <sc-if value="{{card.codeHead}}" hint-placeholder-val="{{ false }}"><p style="{{s.codeHead}}">{{card.codeHead}}</p></sc-if>
     <sc-if value="{{card.code}}" hint-placeholder-val="{{ false }}">
-      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}">{{card.code}}<sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><strong style="{{s.cut}}">{{cut}}</strong></sc-if></pre>
+      <pre aria-label="{{card.codeLabel}}" style="{{s.code}}{{s.readCode}}">{{card.code}}</pre>
     </sc-if>
-    <sc-if value="{{taskCut}}" hint-placeholder-val="{{ false }}"><p style="{{s.about}} margin-top: 6px; color: var(--fg); font-weight: 500">{{cut}}</p></sc-if>
-    <!-- Approve and Start wait until the whole text was shown -->
-    <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.small}} align-self: flex-start; margin-top: 10px">Show full text</button></sc-if>
+    </div>
+    <!-- Approve and Start wait until the end of the text was on the screen; this goes there. On the desk it is beside the buttons -->
+    <sc-if value="{{readOnBelow}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="{{readOnBelow}}. Go to the end" style="{{s.small}} align-self: flex-start; margin-top: 10px">{{readOnBelow}} ↓</button></sc-if>
     <sc-if value="{{card.facts}}" hint-placeholder-val="{{ false }}"><p style="{{s.facts}}">{{card.facts}}</p></sc-if>
     <sc-if value="{{card.message}}" hint-placeholder-val="{{ false }}"><p aria-label="Your message" style="{{s.message}}">{{card.message}}</p></sc-if>
 
@@ -108,7 +110,6 @@ body{margin:0}
     <!-- Signing in happens in the browser; the card stays, says what it waits for, and goes on by itself -->
     <sc-if value="{{waits}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.waits}}">{{waits}}</p></sc-if>
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
-    <sc-if value="{{cut}}" hint-placeholder-val="{{ false }}"><p id="approve-reason" style="{{s.effect}}">{{waitsFor}}</p></sc-if>
     <sc-if value="{{effect}}" hint-placeholder-val="{{ false }}"><p style="{{s.effect}}">{{effect}}</p></sc-if>
 
     <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
@@ -116,6 +117,7 @@ body{margin:0}
         <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
           <span role="group" aria-label="{{group}}" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
         </sc-if>
+        <sc-if value="{{readOn}}" hint-placeholder-val="{{ false }}"><button type="button" class="bdc-quiet" style="{{s.quiet}} display: flex; align-items: center; gap: 5px; margin: 0 auto 0 -10px;">{{readOn}}<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"></path></svg></button></sc-if>
         <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="{{s.quiets}}"><sc-for list="{{quiet}}" as="q" hint-placeholder-count="1"><button type="button" class="bdc-quiet" style="{{s.quiet}}">{{q}}</button></sc-for></span></sc-if>
       </footer>
     </sc-if>
@@ -140,7 +142,7 @@ class Component extends DCLogic {
     const place = this.props.place ?? 'chat';
     // bare: it stands in the one card at the bottom of the conversation, above the message field (decision 0225). It has no frame of its own, says only what the page does not say yet, and has no button for words: they go in the field below
     const bare = this.props.bare === true || this.props.bare === 'true';
-    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; the cut is marked and Approve waits for the whole text. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note was pressed, or the button of a failure that needs words. confirm: Cancel Task was pressed. offline: the computer that keeps the Task cannot be reached. notSent: the answer did not leave (rule A14). signingIn and notSignedIn: a connector card while its page is open in the browser, and when that ended without a sign-in. resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
+    // longOptions: a question whose options do not fit on buttons. longText: a guardrail whose action does not fit; it scrolls, and Approve waits for its end. outsideText: a guardrail that asks only because the Bot received text from outside; a fresh start of the Bot ends that. note: Decline with note was pressed, or the button of a failure that needs words. confirm: Cancel Task was pressed. offline: the computer that keeps the Task cannot be reached. notSent: the answer did not leave (rule A14). signingIn and notSignedIn: a connector card while its page is open in the browser, and when that ended without a sign-in. resolved and resolvedElsewhere: answered here or on another device. stale: what it asked about has changed
     const state = this.props.state ?? 'open';
     // when: how long ago it was settled, so the line fits what is around it. Setting card: repo or connect, set by the first messages of a new Bot
     const item = this.props.item ?? 'repo';
@@ -180,7 +182,6 @@ class Component extends DCLogic {
       origin: 'align-self: flex-start; max-width: 100%; box-sizing: border-box; display: flex; align-items: center; gap: 5px; min-height: ' + (ios ? 44 : phone ? 48 : 24) + 'px; margin: ' + (phone ? '-4px -8px -8px' : '-2px -6px 4px') + '; padding: 0 ' + (phone ? 8 : 6) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.mid + ' text-align: left;',
       done: 'margin: 2px 0 0; padding: 0 0 0 18px; ' + z.body + ' text-wrap: pretty;',
       code: 'margin: 12px 0 0; padding: ' + (phone ? '11px 14px' : '9px 12px') + '; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line-hair); color: var(--fg-terminal); font-family: ' + mono + '; font-size: ' + (phone ? '13px; line-height: 19px' : '12px; line-height: 18px') + '; white-space: pre-wrap; overflow-wrap: anywhere;',
-      cut: 'display: block; margin-top: 6px; font-family: ' + font + '; font-weight: ' + strong + ';',
       facts: 'margin: 8px 0 0; ' + z.small + ' color: ' + quietText + ';',
       message: 'align-self: flex-start; margin: 12px 0 0; padding: ' + (phone ? '10px 16px' : '8px 14px') + '; border-radius: 18px; background: var(--fill-regular); ' + z.body,
       checks: 'margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column;',
@@ -250,11 +251,11 @@ class Component extends DCLogic {
     if (waiting) Object.assign(c, { actions: ['Open ' + service + ' again'], quiet: 'Cancel' });
     if (ended) c.actions = ['Try again'];
     const longText = state === 'longText' && (kind === 'guardrail' || kind === 'agentGuardrail');
-    if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: bare && phone ? 4 : 11 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
+    if (longText) c.code = 'psql "$PROD_DATABASE_URL" <<\'SQL\'\n' + Array.from({ length: 48 }, (_, i) => 'UPDATE orders SET region = \'eu-' + (i + 1) + '\' WHERE shard = ' + (i + 1) + ';').join('\n');
 
     // What will be handed over is read whole before it is started, like the action of a guardrail
     const longTask = state === 'longText' && proposal;
-    if (longTask) Object.assign(c, { about: c.about + ' ' + 'Keep the button where it is and show how far the download is. Merchants with fewer than 1,000 payouts should not notice a change. The month report is made at night and is not part of this.', done: null, effect: '' });
+    if (longTask) Object.assign(c, { about: c.about + ' ' + 'Keep the button where it is and show how far the download is. Merchants with fewer than 1,000 payouts should not notice a change. The month report is made at night and is not part of this.', done: [...c.done, 'The button shows how far the download is', 'A small export takes no longer than today', 'A download that broke off can be started again'], effect: '' });
 
     if (state === 'files' && proposal) c.files = [{ name: 'export-timeout.png', fact: '412 KB' }, { name: 'payouts-november.csv', fact: '1.2 MB' }, { name: 'merchants.csv', fact: 'Removed by you' }];
 
@@ -322,14 +323,19 @@ class Component extends DCLogic {
     // On the desk the filled button is at the right end, as in every dialog
     if (buttons && bare && !phone) buttons.reverse();
     const quiet = noting || confirming ? null : place === 'home' ? ['Later', 'Open chat'] : place === 'needsYou' ? ['Open chat'] : c.quiet ? [c.quiet] : null;
+    // The start of the text, with its lower edge faded on the desk. The numbers are those of the example
+    const more = longText ? '38 more lines' : longTask ? '6 more lines' : '';
+    const part = 'flex: none; overflow: hidden; max-height: ' + (phone ? 260 : longTask ? 150 : 270) + 'px;';
+    const fade = ' -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, currentColor calc(100% - 24px), transparent);';
+    s.read = more && (!phone || longTask) ? part + (phone ? '' : fade) : 'display: contents';
+    s.readCode = longText && phone ? ' ' + part : '';
     return {
       s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Question, failed: ' : '') + c.title,
       head: !bare || !!(c.what || c.of), line: kind === 'agentAnswers' ? null : line, card: settled || kind === 'agentAnswers' ? null : c,
       answers: kind !== 'agentAnswers' ? null : noting || state === 'note' ? { result: 'You corrected Iris', note: 'The agent does not have it yet', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: 'Use the runner that is there.', corrects: false } : { result: 'Iris approved', note: '2m', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: '', corrects: true }, rows, buttons, group: c.options && !noting && !rows ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
-      cut: longText ? 'Cut here. ' + (bare && phone ? '1,426' : '1,083') + ' more characters' : longTask ? 'Cut here. 640 more characters and 3 checks' : '', waitsFor: longTask ? 'Show the full text to start it.' : 'Show the full text to approve.',
-      taskCut: longTask,
+      readOn: phone ? '' : more, readOnBelow: phone ? more : '',
       problem: ended ? 'Not signed in. Nothing was changed.' : state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',
       waits: waiting ? 'Waiting for ' + service + '… Finish the sign-in in your browser.' : '',
       effect: noting ? '' : c.effect,

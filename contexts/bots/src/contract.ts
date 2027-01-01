@@ -129,6 +129,7 @@ export {
   approvalCause,
   reviewApproval,
   reviewFields,
+  wholeFields,
   type ApprovalCause,
   type ApprovalField,
   type ApprovalReview,

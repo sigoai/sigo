@@ -9,6 +9,8 @@ date: 2026-12-25
 
 > 2026-12-25, for SIGO-1266. It makes A8 of the [answering rules](../rules/answering.md) exact.
 
+> 2026-12-31: on the cards of a Bot and its agents, a long text is no longer cut. It scrolls inside the card, and `Approve` waits for its end ([0264](./0264-a-long-request-scrolls-inside-its-card.md)). The cut and `Show full text` stay for the job of a proposed Bot and the tools of a connector.
+
 ## Background
 
 A guardrail card showed the first 400 characters of a tool call as one line of JSON, without a mark. A long value in front could push the command out of the text that the user approved.
