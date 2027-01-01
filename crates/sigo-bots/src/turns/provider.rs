@@ -111,6 +111,8 @@ pub(crate) struct ProviderFailure {
 pub(crate) struct PromptUsage {
     pub input: Option<usize>,
     pub window: Option<usize>,
+    /// `input` is the sum over the requests of a run, not the last one.
+    pub sums_requests: bool,
 }
 
 impl PromptUsage {

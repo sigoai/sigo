@@ -19,7 +19,9 @@
 //! 11. a turn that waits for a slot still waits after a crash, and the line starts in the same
 //!     order: the turns of the owner first, then the others, each as they arrived. The oracle is
 //!     the machine of one conversation and knows no slots, so the random traces have no line;
-//!     the waiting boundaries check this on a fixed one.
+//!     the waiting boundaries check this on a fixed one;
+//! 12. a summary that is made behind a turn covers what it covered when it began: no message that came
+//!     meanwhile, and no turn that has not ended. Before it is in place a crash leaves no trace of it.
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -37,8 +39,8 @@ use sigo_bots::{
     Attachment, AttachmentBytes, AttachmentKind, BotDurableState, CardStatus, CliCursorState,
     ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent,
-    TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
-    sorted_tool_calls, sorted_turns, step,
+    TurnStatus, apply_effect, compaction_cut, pending_intent_counts, reconcile_on_startup,
+    sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
 use sigo_bots::{BotStore, InsertBotRecord, OwnerChange, TurnStore};
 use sigo_store::ensure_private_dir;
@@ -100,6 +102,10 @@ enum SimOp {
     },
     /// Both tries of a summary failed. What ends the Runtime before or between them leaves no effect.
     SummaryFailed,
+    /// A summary is asked for behind a turn. It is kept in memory alone.
+    SummaryBegins,
+    /// It is done, and goes in place unless an answer is being written.
+    SummaryGoesInPlace,
     StartCleanContext,
     ModelCompleted,
     StopTurn,
@@ -144,6 +150,8 @@ fn op_strategy() -> impl Strategy<Value = SimOp> {
         1 => Just(SimOp::CompactionRequired),
         2 => any::<bool>().prop_map(|unquoted_candidate| SimOp::CompactionCommit { unquoted_candidate }),
         2 => Just(SimOp::SummaryFailed),
+        2 => Just(SimOp::SummaryBegins),
+        3 => Just(SimOp::SummaryGoesInPlace),
         1 => Just(SimOp::StartCleanContext),
         2 => Just(SimOp::ModelCompleted),
         1 => Just(SimOp::StopTurn),
@@ -182,6 +190,8 @@ struct SimDriver {
     sink: HashMap<(ConversationId, ToolCallId), u32>,
     /// Whether any turn became tainted since the last clean context start.
     untrusted_since_clean_start: bool,
+    /// The checkpoint that the summary in the making follows, and the last message it covers.
+    summary: Option<(Option<u32>, u32)>,
     next_turn: u32,
     next_call: u32,
     next_op: u32,
@@ -272,6 +282,7 @@ impl SimDriver {
             clock,
             sink: HashMap::new(),
             untrusted_since_clean_start: false,
+            summary: None,
             next_turn: 1,
             next_call: 1,
             next_op: 1,
@@ -693,6 +704,7 @@ impl SimDriver {
     }
 
     async fn crash_and_reconcile(&mut self) {
+        self.summary = None;
         let now = self.clock.now();
         let parked_before: Vec<(TurnId, DecisionCardId, u32, Option<i64>)> = self
             .oracle
@@ -1279,11 +1291,19 @@ impl SimDriver {
                 let event = TurnEvent::CompactionCommit {
                     turn_id,
                     summary: "Summary of the simulation".to_owned(),
-                    retain_tokens: SIM_RETAINED_TOKENS,
+                    through: compaction_cut(&self.oracle, SIM_RETAINED_TOKENS),
                     candidates,
                 };
                 self.execute_event(event, crash_pick).await
             }
+            SimOp::SummaryBegins => {
+                if self.summary.is_none() {
+                    let through = compaction_cut(&self.oracle, SIM_RETAINED_TOKENS);
+                    self.summary = Some((self.compaction_epoch(), through));
+                }
+                StepOutcome::Applied
+            }
+            SimOp::SummaryGoesInPlace => self.put_summary_in_place(crash_pick).await,
             SimOp::SummaryFailed => {
                 self.execute_event(TurnEvent::SummaryFailed, crash_pick)
                     .await
@@ -1441,7 +1461,7 @@ impl SimDriver {
                     turn_id: Some(turn_id.clone()),
                     candidates: Vec::new(),
                     summary: "late".to_owned(),
-                    retain_tokens: SIM_RETAINED_TOKENS,
+                    through: compaction_cut(&self.oracle, SIM_RETAINED_TOKENS),
                 },
                 TurnEvent::ModelCompleted {
                     turn_id: turn_id.clone(),
@@ -2311,6 +2331,8 @@ async fn outside_crash_boundaries_reconcile_independently_with_equal_call_ids() 
     }
 }
 
+#[path = "sim_turn_crash/background.rs"]
+mod background;
 #[path = "sim_turn_crash/routine.rs"]
 mod routine;
 /// Runs `future` for `polls` polls and drops it there, as a crash cuts it off.

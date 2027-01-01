@@ -51,6 +51,7 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
+        self.summaries.give_up(|_, one| one == conversation_id);
         let guard = self.admission(conversation_id).lock_owned().await;
         let started = self
             .core
@@ -102,20 +103,8 @@ impl TurnEngine {
         {
             return Err(super::TurnCommandError::BotNotFound);
         }
-        let _lease = self.core.activity.acquire_lease();
-        let window = self
-            .prompt_usage
-            .lock_unpoisoned()
-            .get(conversation_id)
-            .and_then(|(_, usage)| usage.window);
         Ok(self
-            .run_compaction_checkpoint(
-                conversation_id,
-                None,
-                instructions,
-                super::compaction_trigger_tokens(window),
-                std::future::pending(),
-            )
+            .compact_now(bot_id, conversation_id, instructions)
             .await?)
     }
 
@@ -344,6 +333,7 @@ impl TurnEngine {
     }
 
     pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
+        self.give_up_summaries(bot_id);
         self.supervisor.cancel_bot(bot_id).await;
         self.core.emit_bot_deleted(bot_id).await;
     }

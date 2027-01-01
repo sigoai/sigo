@@ -367,6 +367,7 @@ impl CliOutput {
                             self.say(resp_text);
                         }
                         self.usage.observe(res);
+                        self.usage.sums_requests = true;
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
                             self.captured_usage = Some(usage);
                         }
@@ -408,8 +409,15 @@ impl CliOutput {
         is_claude: bool,
         allowed_tool_names: &HashSet<&str>,
     ) -> bool {
-        self.usage.observe(obj);
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let last_request = self
+            .usage
+            .input
+            .filter(|_| is_claude && ev_type == "result");
+        self.usage.observe(obj);
+        // The messages of Claude tell what each request had, and its result the sum of them.
+        self.usage.sums_requests = !is_claude || ev_type == "result" && last_request.is_none();
+        self.usage.input = last_request.or(self.usage.input);
         if is_claude && ev_type == "system" {
             let denied = denied_at_start(obj, allowed_tool_names);
             self.refuse_denied(&denied);

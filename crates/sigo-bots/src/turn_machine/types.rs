@@ -526,7 +526,8 @@ pub enum TurnEvent {
         candidates: Vec<ConstraintCandidate>,
         /// The words of the model. Nothing else ever takes their place.
         summary: String,
-        retain_tokens: usize,
+        /// The last message that the summary covers.
+        through: u32,
     },
     /// The model could not sum up the older messages, also not on the second try.
     SummaryFailed,

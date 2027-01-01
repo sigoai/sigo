@@ -5,6 +5,7 @@ use crate::turns::provider::{BrainMessage, ProviderInvokeRequest};
 
 /// The texts joined are the whole prompt as text. Each picture stands right after the message that
 /// it came with.
+#[derive(Default)]
 pub(super) struct Prompt(Vec<PromptPart>);
 
 pub(super) enum PromptPart {

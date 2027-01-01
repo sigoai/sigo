@@ -366,6 +366,7 @@ pub struct TurnEngine {
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
     overheard: Arc<reply::OverheardLines>,
+    summaries: Arc<state_machine::Summaries>,
 }
 
 fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
@@ -398,6 +399,7 @@ impl TurnEngine {
             active_turns_token,
             going_on: Arc::default(),
             overheard: Arc::default(),
+            summaries: Arc::default(),
             admissions: Arc::default(),
             model_slots: Arc::default(),
             prompt_usage: Arc::default(),
@@ -433,7 +435,13 @@ impl TurnEngine {
     }
 
     pub(crate) fn shutdown(&self) {
+        self.summaries.give_up(|_, _| true);
         self.supervisor.shutdown();
+    }
+
+    /// The Bot moves or is gone, so its summaries are of no use.
+    pub(crate) fn give_up_summaries(&self, bot: &BotId) {
+        self.summaries.give_up(|of, _| of == bot);
     }
 
     pub async fn wait_for_active_turns(&self) {

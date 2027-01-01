@@ -1,7 +1,9 @@
+mod background;
 mod parked;
 mod room;
 mod summary;
 use crate::attachments::PicturesSeen;
+pub(super) use background::Summaries;
 pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
@@ -237,6 +239,7 @@ impl TurnEngine {
             let bot = initial_turn.bot_id.clone();
             let conversation = initial_turn.conversation_id.clone();
             let turn = initial_turn.id.clone();
+            let ended = initial_turn.clone();
             Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
             if self
                 .turn_progress(&turn)
@@ -245,6 +248,7 @@ impl TurnEngine {
             {
                 self.overheard.forget(&turn);
             }
+            self.tidy_up_after(&ended).await;
             self.release_slot(&bot, &conversation).await;
             if let Ok(work) = &self.ports.local_tasks {
                 work.attempts.look_again();
@@ -702,12 +706,7 @@ impl TurnEngine {
         // invalidated.
         if let Some(stop) = stop
             && self
-                .make_room(
-                    conversation,
-                    turn_id,
-                    (&system_prompt, &messages, epoch),
-                    stop,
-                )
+                .make_room(turn, (&system_prompt, &messages, epoch), stop)
                 .await?
         {
             (system_prompt, messages, epoch) = self
@@ -871,9 +870,10 @@ impl TurnEngine {
 
             // If a resumed delta session failed because the provider's CLI session is missing
             // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
-            if request.mode_delta
-                && !retried_after_resume_error
+            // A process that was started ahead of its first turn can be lost too.
+            if !retried_after_resume_error
                 && let ProviderStepOutcome::Failed(ref failure) = step_outcome
+                && (request.mode_delta || failure.failure_code == super::adapters::SESSION_LOST)
                 && !failure.is_quota_exhausted
                 && failure.failure_code != "auth_failed"
                 && is_session_resume_failure(failure)

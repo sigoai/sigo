@@ -9,7 +9,7 @@
 //! Callers do not see what runs behind it. Claude Code keeps one process for all turns and reads
 //! them from its input. Codex and Antigravity get a process for each turn, which resumes the session.
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -31,7 +31,9 @@ use super::{
     UNEXPECTED_TOOL, build_cli_args, claude, codex, deadline_message, denied_message,
     keep_no_session, kill_child_group, signal_child, unexpected_tool,
 };
-use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent};
+use crate::turns::provider::{
+    BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
+};
 
 /// How long a CLI may take to end a turn that was stopped, or to exit after its last output.
 const END_LIMIT: Duration = Duration::from_secs(3);
@@ -53,6 +55,34 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
+    /// `None` for a model that no CLI runs.
+    pub(crate) fn of(
+        target: &ResolvedBrainTarget,
+        tools: Vec<BrainToolSpec>,
+        persists: bool,
+        state_dir: &Path,
+    ) -> Option<Self> {
+        let ResolvedBrainTarget::SubscriptionCli {
+            adapter,
+            executable_path,
+            model_id,
+            effort,
+            ..
+        } = target
+        else {
+            return None;
+        };
+        Some(Self {
+            adapter: adapter.clone(),
+            executable_path: executable_path.clone(),
+            model_id: model_id.clone(),
+            effort: effort.clone(),
+            tools,
+            persists,
+            state_dir: state_dir.to_owned(),
+        })
+    }
+
     fn is_claude(&self) -> bool {
         self.adapter == "claude-agent-sdk"
     }
@@ -93,9 +123,22 @@ impl CliSession {
         }
     }
 
-    /// Whether the next turn of the session `id` can go on in the process that runs.
+    /// Starts the process before there is a turn for it. Without one that takes all turns of a session
+    /// nothing is started.
+    pub(crate) async fn start_ahead(launch: Launch) -> std::io::Result<Option<Self>> {
+        if !launch.streams_input() {
+            return Ok(None);
+        }
+        let mut session = Self::new(launch);
+        let process = Process::start(&session.launch, None, &Prompt::default()).await?;
+        session.process = Some(process);
+        Ok(Some(session))
+    }
+
+    /// Whether the next turn of the session `id` can go on in the process that runs. One that was
+    /// started ahead has none yet and takes the first turn of a new session.
     pub(crate) fn goes_on(&mut self, launch: &Launch, id: Option<&CliSessionId>) -> bool {
-        self.launch == *launch && id.is_some() && self.id.as_ref() == id && self.is_ready()
+        self.launch == *launch && self.id.as_ref() == id && self.is_ready()
     }
 
     /// Whether a process waits for another turn.

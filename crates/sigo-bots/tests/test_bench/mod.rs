@@ -528,6 +528,14 @@ impl Reply {
         self
     }
 
+    /// How many tokens the last request of this turn had, and the window of the model. Only for Claude
+    /// Code.
+    pub(crate) fn fill(mut self, input: u32, window: u32) -> Self {
+        self.steps
+            .push(json!({ "do": "fill", "input": input, "window": window }));
+        self
+    }
+
     /// Does nothing until [`Script::wake`] or a stop of the turn, as a model that hangs.
     pub(crate) fn hang(mut self) -> Self {
         self.steps.push(json!({ "do": "hang" }));
@@ -562,6 +570,12 @@ impl TestBench {
     /// The same for Claude Code.
     pub(crate) fn claude_brain_program(&self) -> PathBuf {
         self.root.join("bin/claude")
+    }
+
+    /// The process IDs of `claude --print`, in the order they started.
+    pub(crate) fn started_brains(&self) -> Vec<u32> {
+        let started = fs::read_to_string(self.root.join("started")).unwrap_or_default();
+        started.lines().map(|pid| pid.parse().unwrap()).collect()
     }
 
     /// Scripts the next `claude` that starts and has no script yet. Several take their scripts in this order.

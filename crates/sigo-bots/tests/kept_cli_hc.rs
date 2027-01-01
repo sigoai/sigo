@@ -140,7 +140,7 @@ fn message(bot: &str, text: &str, attachment_ids: Vec<String>) -> SendBotMessage
         conversation_id: bot.to_owned(),
         bot_id: bot.to_owned(),
         text: text.to_owned(),
-        operation_id: text.to_owned(),
+        operation_id: text.chars().take(64).collect(),
         attachment_ids,
         ..Default::default()
     }
@@ -329,6 +329,181 @@ fn a_process_that_is_lost_after_a_tool_ends_the_turn() {
                 None
             })
             .await;
+            chat.close().await;
+        },
+    );
+}
+
+/// A message long enough that it does not stay as it is once it is summed up.
+fn long(text: &str) -> String {
+    format!("{text}{}", " and".repeat(600))
+}
+
+fn summary(words: &str) -> Reply {
+    let json = json!({ "summary": words, "constraints": [] });
+    Reply::when("Summarize conversation history").say(&json.to_string())
+}
+
+impl Chat {
+    /// Two turns, the second of which leaves the context more than half full.
+    async fn fill(&self, bot: &str) -> Turn {
+        let first = long("First");
+        self.turn(bot, &first, Reply::when("First"), Vec::new())
+            .await;
+        let second = long("Second");
+        let fills = Reply::when("Second").fill(2_500, 4_000);
+        self.turn(bot, &second, fills, Vec::new()).await
+    }
+
+    async fn compacted_through(&self, bot: &str) -> u32 {
+        let request = GetBotConversationRequest {
+            bot_id: bot.to_owned(),
+            conversation_id: bot.to_owned(),
+        };
+        let read = self
+            .bots
+            .get_bot_conversation(&request, RpcCallOptions::default());
+        read.await.unwrap().compacted_through_seq
+    }
+
+    async fn compacted(&self, bot: &str) {
+        eventually("the checkpoint", async || {
+            (self.compacted_through(bot).await > 0).then_some(())
+        })
+        .await;
+    }
+}
+
+/// The memory of the computer that runs the test is not what it is about.
+fn with_memory() -> KeepCliProcesses {
+    KeepCliProcesses {
+        memory: Arc::new(|| MemoryPressure::Normal),
+        ..KeepCliProcesses::default()
+    }
+}
+
+#[test]
+fn a_summary_is_made_beside_the_answers() {
+    isolated(a_summary_is_made_beside_the_answers, async |bench| {
+        let chat = Chat::open_with(bench, with_memory()).await;
+        let bot = chat.bot().await;
+        let hangs = Reply::when("Summarize conversation history").hang();
+        let json = json!({ "summary": "They said First.", "constraints": [] });
+        let hanging = chat.bench.brain_replies(&hangs.say(&json.to_string()));
+        let second = chat.fill(&bot).await;
+        prompted(&hanging).await;
+
+        // Neither this conversation nor another one of the Bot waits for it.
+        let third = chat.say(&bot, "Third").await;
+        assert_eq!((third.pid(), third.number()), (second.pid(), 3));
+        let script = chat
+            .bench
+            .brain_replies(&Reply::when("Beside").say("Re: Beside"));
+        let mut finished = chat.state.turns.owner_messages().subscribe();
+        let side = SendBotMessageRequest {
+            conversation_id: "side_1".to_owned(),
+            opens_conversation: true,
+            ..message(&bot, "Beside", Vec::new())
+        };
+        chat.send(side).await;
+        prompted(&script).await;
+        let answered = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(answered.unwrap().unwrap().reply, "Re: Beside");
+
+        // The summary comes in the middle of an answer, which ends in the session it began in.
+        let writes = Reply::when("Fourth").hang().say("Re: Fourth");
+        let writing = chat.bench.brain_replies(&writes);
+        let mut finished = chat.state.turns.owner_messages().subscribe();
+        chat.send(message(&bot, "Fourth", Vec::new())).await;
+        assert_eq!(prompted(&writing).await.pid(), second.pid());
+        hanging.wake();
+        hanging.event("replied").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(chat.compacted_through(&bot).await, 0);
+        assert!(is_process_alive(second.pid()));
+        writing.wake();
+        assert_eq!(finished.recv().await.unwrap().reply, "Re: Fourth");
+
+        // Then the conversation goes on from the summary, in a process that is there already.
+        chat.compacted(&bot).await;
+        gone(second.pid()).await;
+        // Those of both conversations, of the summary, and this one.
+        let ahead = eventually("a process before its turn", async || {
+            let started = chat.bench.started_brains();
+            (started.len() == 4).then(|| started[3])
+        })
+        .await;
+        let fifth = chat.say(&bot, "Fifth").await;
+        assert_eq!((fifth.pid(), fifth.number()), (ahead, 1));
+        assert!(fifth.is_rebuilt() && fifth.prompt().contains("They said First."));
+        assert!(!fifth.prompt().contains("First and"));
+        for kept in ["Second and", "Third", "Re: Fourth"] {
+            assert!(fifth.prompt().contains(kept), "{kept}");
+        }
+        let sixth = chat.say(&bot, "Sixth").await;
+        assert_eq!((sixth.pid(), sixth.number()), (fifth.pid(), 2));
+        chat.close().await;
+    });
+}
+
+#[test]
+fn a_process_that_was_started_ahead_goes_with_its_bot() {
+    isolated(
+        a_process_that_was_started_ahead_goes_with_its_bot,
+        async |bench| {
+            let chat = Chat::open_with(bench, with_memory()).await;
+            let bot = chat.bot().await;
+            chat.bench.brain_replies(&summary("They said First."));
+            chat.fill(&bot).await;
+            // The one of the conversation, of the summary, and this one.
+            let ahead = eventually("a process before its turn", async || {
+                let started = chat.bench.started_brains();
+                (started.len() == 3).then(|| started[2])
+            })
+            .await;
+            let request = DeleteBotRequest { bot_id: bot };
+            let deleted = chat.bots.delete_bot(&request, RpcCallOptions::default());
+            deleted.await.unwrap();
+            gone(ahead).await;
+            chat.close().await;
+        },
+    );
+}
+
+/// Claude Code reports all requests of a turn together, and each of them repeats the whole context.
+#[test]
+fn many_requests_in_a_turn_do_not_make_a_context_full() {
+    isolated(
+        many_requests_in_a_turn_do_not_make_a_context_full,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            chat.say(&bot, &long("First")).await;
+            let fills = Reply::when("Second").fill(1_500, 4_000);
+            chat.turn(&bot, &long("Second"), fills, Vec::new()).await;
+            // The bench refuses a request for a summary, because none is scripted.
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            chat.say(&bot, "Third").await;
+            assert_eq!(chat.compacted_through(&bot).await, 0);
+            chat.close().await;
+        },
+    );
+}
+
+#[test]
+fn a_process_that_was_started_ahead_and_is_lost_is_not_noticed() {
+    isolated(
+        a_process_that_was_started_ahead_and_is_lost_is_not_noticed,
+        async |bench| {
+            let chat = Chat::open_with(bench, with_memory()).await;
+            let bot = chat.bot().await;
+            chat.bench.brain_replies(&summary("They said First."));
+            chat.fill(&bot).await;
+            chat.compacted(&bot).await;
+            let dies = chat.bench.brain_replies(&Reply::when("Third").die());
+            let third = chat.say(&bot, "Third").await;
+            assert_ne!(prompted(&dies).await.pid(), third.pid());
+            assert!(third.is_rebuilt() && third.prompt().contains("They said First."));
             chat.close().await;
         },
     );

@@ -204,6 +204,29 @@ pub(crate) struct Sweeper<'a> {
 }
 
 impl Sweeper<'_> {
+    /// Ends the processes that wait for the first turn of a conversation that is gone. No session names
+    /// them.
+    async fn end_started_ahead(&self) -> Result<(), StoreError> {
+        for conversation in self.sessions.kept.without_session() {
+            let id = conversation.clone();
+            let is_there: bool = self
+                .sessions
+                .sqlite
+                .read_async(move |conn| {
+                    Ok(conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1)",
+                        [id.as_str()],
+                        |row| row.get(0),
+                    )?)
+                })
+                .await?;
+            if !is_there && let Some((session, _in_use)) = self.sessions.kept.take(&conversation) {
+                session.close().await;
+            }
+        }
+        Ok(())
+    }
+
     /// What it returns was not found or could not be deleted. The first is forgotten, and the second
     /// is tried again with the next one.
     pub(crate) async fn sweep(self) -> Result<Vec<Left>, StoreError> {
@@ -222,6 +245,7 @@ impl Sweeper<'_> {
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
             .await?;
+        self.end_started_ahead().await?;
         let mut left = Vec::new();
         for (adapter, session, conversation) in unneeded {
             self.sessions.kept.close(&session).await;
@@ -281,6 +305,33 @@ impl SessionsOfTurn {
     }
 }
 
+impl SessionsOfTurn {
+    /// Replaces the process that the conversation kept with a new one for a new session. Only while
+    /// no turn of the conversation runs.
+    pub(crate) async fn start_ahead(&self, launch: Launch) {
+        let kept = &self.sessions.kept;
+        if let Some((session, in_use)) = kept.take(&self.conversation) {
+            session.close().await;
+            drop(in_use);
+        }
+        if !kept.has_room() {
+            return;
+        }
+        match CliSession::start_ahead(launch).await {
+            Ok(Some(session)) => {
+                let in_use = InUse {
+                    all: Arc::clone(&self.sessions.in_use),
+                    mine: Vec::new(),
+                };
+                kept.keep(self.conversation.clone(), session, in_use);
+            }
+            Ok(None) => {}
+            // The turn starts its own and tells what is wrong.
+            Err(error) => tracing::info!(%error, "A CLI was not started ahead of its turn"),
+        }
+    }
+}
+
 /// Holds off the deletion of the files of sessions that a CLI writes to.
 pub(crate) struct InUse {
     all: Arc<Mutex<HashSet<CliSessionId>>>,
@@ -290,6 +341,10 @@ pub(crate) struct InUse {
 impl InUse {
     pub(crate) fn has(&self, session: &CliSessionId) -> bool {
         self.mine.contains(session)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.mine.is_empty()
     }
 
     fn add(&mut self, session: &CliSessionId) {

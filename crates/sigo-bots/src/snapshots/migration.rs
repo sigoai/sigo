@@ -550,6 +550,7 @@ pub(super) async fn export_bot_migration(
     let pending_acceptance_preserved_count = waiting.for_owner;
 
     let exported_at = bots.core.now_ms();
+    bots.turns.give_up_summaries(&bot_id);
 
     let bundle = build_migration_bundle(bots, &bot_id, exported_at)
         .await?

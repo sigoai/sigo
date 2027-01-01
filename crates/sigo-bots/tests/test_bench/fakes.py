@@ -412,6 +412,8 @@ def brain(client):
             os._exit(1)
         elif step["do"] == "hang":
             wait_for(base + ".wake", client.stopped)
+        elif step["do"] == "fill":
+            client.usage = step["input"], step["window"]
         elif step["do"] == "write":
             client.writes(step["text"])
         else:
@@ -503,6 +505,9 @@ class ClaudeBrain:
         if self.resumes and not glob.glob(folders + self.session + ".jsonl"):
             sys.exit("No conversation found with session ID: " + self.session)
         self.turns, self.lines, self.stop = 0, queue.Queue(), None
+        self.usage = None
+        with open(os.path.join(BENCH, "started"), "a") as log:
+            log.write(f"{os.getpid()}\n")
         threading.Thread(target=self.listen, daemon=True).start()
         self.server, self.tools = None, []
         if "--mcp-config" in flags:
@@ -600,6 +605,8 @@ class ClaudeBrain:
     def says(self, text):
         self.said.append(text)
         message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "content": [{"type": "text", "text": text}]}
+        if self.usage:
+            message["usage"] = {"input_tokens": 1, "cache_read_input_tokens": self.usage[0] - 1}
         emit(type="assistant", session_id=self.session, message=message)
 
     def ends(self):
@@ -608,6 +615,11 @@ class ClaudeBrain:
             emit(type="result", subtype="error_during_execution", is_error=True, session_id=self.session)
             return
         facts = {"result": "\n".join(self.said), "permission_denials": self.denials}
+        if self.usage:
+            # Like the real one: the sum of all requests of the turn.
+            facts["usage"] = {"input_tokens": 3, "cache_read_input_tokens": 3 * self.usage[0]}
+            facts["modelUsage"] = {"claude": {"contextWindow": self.usage[1]}}
+            self.usage = None
         emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
 
 
@@ -641,7 +653,7 @@ if sys.argv[1:] == ["--version"]:
     print(VERSIONS[NAME]) if NAME in VERSIONS else sys.exit(1)
 elif sys.argv[1:2] in (["login"], ["auth"]):
     sys.exit(0 if NAME == "codex" else 1)
-elif NAME == "claude" and "--no-session-persistence" in sys.argv:
+elif NAME == "claude" and "--no-session-persistence" in sys.argv and "--print" != sys.argv[1]:
     sys.exit(1)  # Chat asks for the commands and limits, and goes on without them.
 elif NAME == "claude" and sys.stdin.isatty():
     found = claim("agent", lambda _: True)

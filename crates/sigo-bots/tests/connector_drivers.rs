@@ -41,7 +41,7 @@ use sigo_protocol::bots::v1::{
 use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -368,6 +368,32 @@ async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) ->
     }
 }
 
+async fn read_request(stream: &mut TcpStream) -> Value {
+    let mut received = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(read, 0, "the request ended early");
+        received.extend_from_slice(&chunk[..read]);
+        let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") else {
+            continue;
+        };
+        if let Ok(body) = serde_json::from_slice::<Value>(&received[end + 4..]) {
+            return body;
+        }
+    }
+}
+
+async fn write_answer(stream: &mut TcpStream, status: u16, answer: &Value) {
+    let answer = answer.to_string();
+    let head = format!(
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        answer.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(answer.as_bytes()).await.unwrap();
+}
+
 /// A model endpoint that gives `answers` in turn and keeps every request.
 async fn model_endpoint(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<Value>>>) {
     model_endpoint_with_stream(answers, None).await
@@ -394,19 +420,7 @@ async fn model_endpoint_gated(
     tokio::spawn(async move {
         while !answers.is_empty() || unfinished.is_some() {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut received = Vec::new();
-            let mut chunk = [0u8; 8192];
-            let body = loop {
-                let read = stream.read(&mut chunk).await.unwrap();
-                assert_ne!(read, 0, "the request ended early");
-                received.extend_from_slice(&chunk[..read]);
-                let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") else {
-                    continue;
-                };
-                if let Ok(body) = serde_json::from_slice::<Value>(&received[end + 4..]) {
-                    break body;
-                }
-            };
+            let body = read_request(&mut stream).await;
             kept.lock().unwrap().push(body);
             if let Some(release) = first_reply.take() {
                 release.notified().await;
@@ -455,13 +469,7 @@ async fn model_endpoint_gated(
                 }
                 *args = json!(text);
             }
-            let answer = answer.to_string();
-            let head = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                answer.len()
-            );
-            stream.write_all(head.as_bytes()).await.unwrap();
-            stream.write_all(answer.as_bytes()).await.unwrap();
+            write_answer(&mut stream, status, &answer).await;
         }
     });
     (url, requests)
@@ -2357,6 +2365,13 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
     let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
     let mut finished = bench.state.turns.owner_messages().subscribe();
     for i in 0..17 {
+        if i == 16 {
+            // It is made behind the turn before.
+            eventually("checkpoint", async || {
+                (bench.main().await.compacted_through_seq > 0).then_some(())
+            })
+            .await;
+        }
         bench
             .state
             .turns
@@ -2438,6 +2453,14 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
             if i < 2 {
                 finished.recv().await.unwrap();
             }
+            if i == 1 {
+                // Behind the turn. A used up plan is not asked twice.
+                let tries = if status == 429 { 3 } else { 4 };
+                eventually("end of the summary", async || {
+                    (requests.lock().unwrap().len() == tries).then_some(())
+                })
+                .await;
+            }
         }
         if status == 429 {
             eventually("quota failure", async || {
@@ -2465,7 +2488,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
         let requests = requests.lock().unwrap();
         assert!(requests[2].get("tools").is_none());
         if status == 429 {
-            assert_eq!(requests.len(), 3);
+            assert_eq!(requests.len(), 4);
         } else {
             assert!(
                 requests[4]["messages"]
