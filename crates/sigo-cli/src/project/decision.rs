@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    ADD_DECISION_MUTATION, CliError, ErrorCode, Map, OutputWriter, ProjectDecision,
+    TAKE_BACK_DECISION_MUTATION, UPDATE_DECISION_MUTATION, Value, assert_can_write, cli_state_dir,
+    format_iso_utc_ms, read_project, sanitize_display, send_project_change,
+};
 
 #[derive(Debug, clap::Args)]
 pub struct DecisionArgs {
@@ -82,15 +86,18 @@ pub async fn run_decision(
         return Ok(());
     };
     assert_can_write(&view.workspace)?;
-    let mut payload = serde_json::json!({"projectId": project_id, "id": id});
+    let mut payload = Map::from_iter([
+        ("projectId".to_owned(), project_id.as_str().into()),
+        ("id".to_owned(), id.as_str().into()),
+    ]);
     if let Some(text) = text {
-        payload["text"] = Value::String(text);
+        payload.insert("text".to_owned(), Value::String(text));
     }
     let (mutation_id, result) = send_project_change(
         &state_dir,
         view.workspace.id,
         kind,
-        payload,
+        Value::Object(payload),
         !args.no_wait,
         "sigo project decision --help",
     )
@@ -104,8 +111,8 @@ pub async fn run_decision(
     };
     let decision = result
         .map(|mut result| {
-            let row = serde_json::from_value::<ProjectDecision>(result["decision"].take())
-                .map_err(|_| failed())?;
+            let value = result.get_mut("decision").ok_or_else(failed)?.take();
+            let row = serde_json::from_value::<ProjectDecision>(value).map_err(|_| failed())?;
             if !row.valid()
                 || row.id != id
                 || row.project_id != project_id
