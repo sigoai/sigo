@@ -85,6 +85,9 @@ test("each computer manages its own devices, policy, approvals and sign-out", as
       const code = second.getByLabel("Verification code");
       await expect(code).toBeVisible({ timeout: 20_000 });
       const shown = (await code.textContent())?.trim() ?? "";
+      const incoming = page.getByRole("dialog", { name: /wants to connect to Studio$/ });
+      await expect(incoming).toContainText(shown, { timeout: 20_000 });
+      await incoming.getByRole("button", { name: "Close" }).click();
       const request = dialog.getByRole("status").filter({ hasText: shown });
       await expect(request).toBeVisible({ timeout: 20_000 });
       const waiting = dialog

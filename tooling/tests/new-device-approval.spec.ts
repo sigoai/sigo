@@ -8,6 +8,7 @@ import { z } from "zod";
 import { exchangeProtoEnvironmentHello } from "../../contexts/environment/src/client/proto-hello.ts";
 import { environmentHello } from "../../contexts/environment/src/protocol.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { recordDesignShot } from "./design-shot.ts";
 import { createDevice, environmentRequest, proveGrant } from "./environment-client.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -42,6 +43,7 @@ test.beforeAll(async ({ browser }) => {
     root,
     coreSocket: core.socketPath,
     newDevices: "default",
+    env: { SIGO_COMPUTER_NAME: "Studio" },
   });
 });
 
@@ -71,7 +73,9 @@ async function decide(action: "approve" | "deny" | "restore", id: string) {
 
 /** A browser that never opened this computer. The marker shows whether the page reloaded. */
 async function openBrowser(browser: Browser, prepare?: (page: Page) => Promise<void>) {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (
+    await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  ).newPage();
   pages.push(page);
   await prepare?.(page);
   await linked.signIn(page);
@@ -137,6 +141,7 @@ test("without a stored choice a browser reads nothing until the computer approve
   // The same state over the protocol: a pending device gets no terminal, directory or device data.
   const waiting = await askForAccess(linked);
   expect(waiting.status).toBe(202);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   for (const path of ["/api/terminals", "/api/devices"]) {
     const refused = await environmentRequest(linked.target, path, undefined, waiting.session);
     expect(refused.status, path).toBe(401);
@@ -203,23 +208,85 @@ test("a waiting device learns only the protocol, and the computer's details afte
   }
 });
 
-test("another browser shows the same code, stays usable, and approves without a reload", async ({
-  browser,
-}) => {
+test("a trusted browser compares the code and approves without a reload", async ({ browser }) => {
   const trusted = await openBrowser(browser);
   await decide("approve", pendingWith(await shownCode(trusted)).deviceId);
   await expect(connected(trusted)).toBeVisible({ timeout: 15_000 });
 
   const page = await openBrowser(browser);
   const code = await shownCode(page);
-  const banner = trusted.getByRole("status").filter({ hasText: code });
-  await expect(banner).toContainText("requests access", { timeout: 15_000 });
+  const dialog = trusted.getByRole("dialog", { name: /wants to connect to Studio$/ });
+  await expect(dialog).toContainText(code, { timeout: 15_000 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect(pendingWith(code).code).toBe(code);
   await expect(connected(trusted)).toBeVisible();
+  await expect(connected(trusted)).not.toContainText(code);
+  await expect(dialog.getByRole("heading")).toBeFocused();
+  for (const key of ["Enter", "Meta+Enter", "Space", "a"]) await trusted.keyboard.press(key);
+  await expect(dialog.getByRole("heading")).toBeFocused();
+  expect(pendingWith(code).code).toBe(code);
+  for (const theme of ["light", "dark"] as const) {
+    await trusted.emulateMedia({ colorScheme: theme });
+    await expect(trusted.locator("html.dark")).toHaveCount(theme === "dark" ? 1 : 0);
+    await recordDesignShot(
+      trusted,
+      {
+        board: "DeskDeviceRequest",
+        state: { platform: "web", computer: "mac", state: "waiting" },
+        theme,
+      },
+      { mask: [dialog.getByRole("img", { name: /^Code / })] },
+    );
+  }
 
-  await banner.getByRole("button", { name: "Approve", exact: true }).click();
+  await dialog.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(connected(page)).toBeVisible({ timeout: 15_000 });
   await expectSameDocument(page);
+  await expect(trusted.getByRole("dialog", { name: /is connected to Studio$/ })).toBeVisible();
+  await recordDesignShot(trusted, {
+    board: "DeskDeviceRequest",
+    state: { platform: "web", computer: "mac", state: "connected" },
+    theme: "dark",
+  });
+  await trusted.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(trusted.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Escape leaves Settings marked while another trusted browser can still answer", async ({
+  browser,
+}) => {
+  const trusted = await openBrowser(browser);
+  await decide("approve", pendingWith(await shownCode(trusted)).deviceId);
+  await expect(connected(trusted)).toBeVisible({ timeout: 15_000 });
+  const other = await trusted.context().newPage();
+  await other.goto(linked.remoteHref);
+  await expect(connected(other)).toBeVisible({ timeout: 15_000 });
+
+  const waiting = await openBrowser(browser);
+  const code = await shownCode(waiting);
+  const request = trusted.getByRole("dialog", { name: /wants to connect to Studio$/ });
+  const same = other.getByRole("dialog", { name: /wants to connect to Studio$/ });
+  await expect(request).toContainText(code, { timeout: 15_000 });
+  await expect(same).toContainText(code, { timeout: 15_000 });
+  await expect(waiting.getByRole("dialog")).toHaveCount(0);
+  await trusted.keyboard.press("Escape");
+  await expect(request).toHaveCount(0);
+  const dot = trusted.locator('[data-slot="settings-needs-you"]');
+  await expect(dot).toBeVisible();
+  const settings = trusted.getByRole("link", { name: "Settings" });
+  await expect(settings).toHaveAttribute("href", /settings=devices/);
+  await settings.click();
+  const panel = trusted.getByRole("dialog", { name: "Settings" });
+  await panel.getByRole("button", { name: "Studio", exact: true }).click();
+  await expect(panel).toContainText(code, { timeout: 15_000 });
+  await panel.getByRole("button", { name: "Close Settings" }).click();
+  await expect(request).toHaveCount(0);
+  await expect(dot).toBeVisible();
+
+  await decide("deny", pendingWith(code).deviceId);
+  await expect(same).toHaveCount(0, { timeout: 15_000 });
+  await expect(dot).toHaveCount(0, { timeout: 15_000 });
+  await expect(waiting.getByRole("heading", { name: "Access request denied" })).toBeVisible();
 });
 
 test("a denied browser learns how to be restored and can ask again", async ({ browser }) => {

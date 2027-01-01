@@ -421,14 +421,16 @@ test("a fresh self-host package links a Computer, approves a separate browser an
     const shown = viewer.getByLabel("Verification code");
     await expect(shown).toHaveText(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/);
     const code = (await shown.textContent())?.trim() ?? "";
-    const banner = page.getByRole("status").filter({ hasText: code });
-    await expect(banner).toContainText("wants to connect", { timeout: 15_000 });
+    const incoming = page.getByRole("dialog", { name: /wants to connect to / });
+    await expect(incoming).toContainText(code, { timeout: 15_000 });
     expect(runDevices(install.env).output).toContain(`Verification code ${code}`);
     await expect(
       viewer.locator('[data-slot="computer-surface"][data-connected="true"]'),
     ).toHaveCount(0);
-    await banner.getByRole("button", { name: "Approve", exact: true }).click();
+    await incoming.getByRole("button", { name: "Approve", exact: true }).click();
     await waitForConnectedComputer(viewer);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await settings.getByRole("button", { name: "Close Settings" }).click();
     const active = relay.flights.filter(({ browser }) => !browser.destroyed);
     expect(active.length).toBeGreaterThan(0);
     const monitor = install.core.monitor;

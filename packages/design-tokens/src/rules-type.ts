@@ -71,6 +71,11 @@ export const WEB_TYPE_RAMP = {
     lineHeight: 44,
     usage: "The single primary figure of a screen.",
   },
+  "verification-code": {
+    size: 40,
+    lineHeight: 48,
+    usage: "The code compared across devices in DeskDeviceRequest (decision 0268).",
+  },
 } as const;
 
 /**
