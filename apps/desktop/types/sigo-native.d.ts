@@ -2485,7 +2485,8 @@ export interface SidebarBotsSliceVm {
   hiddenBotIds: (string)[];
   newBotRoute: string;
   mentionWaiting: boolean;
-  workspaces: (SidebarWorkspaceItemSliceVm)[];
+  /** Absent until the Service answered, which is not the same as an account without one. */
+  workspaces?: (SidebarWorkspaceItemSliceVm)[] | null;
   footerAttentionDot: boolean;
   explainer: SidebarExplainerVm;
 }

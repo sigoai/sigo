@@ -44,8 +44,9 @@ export function SidebarFooter(props: SidebarFooterProps) {
         ? "This computer needs attention"
         : "Account and devices needs attention";
   const mentionWaits = computed(() => Boolean(props.bots()?.mentionWaiting));
-  // The list is read at sign-in. A mention proves a Workspace that was joined since.
-  const tasks = computed(() => mentionWaits() || (props.bots()?.workspaces.length ?? 0) > 0);
+  // The list is read at sign-in. Until the Service answers it is absent, and Tasks stays: only an
+  // account that is known to have no Workspace goes without. A mention proves one joined since.
+  const tasks = computed(() => mentionWaits() || props.bots()?.workspaces?.length !== 0);
   const tasksInFront = computed(() => props.route().startsWith("/?workspaces"));
 
   const openSettings = () =>

@@ -250,7 +250,8 @@ struct ProjectionState {
     coalescer: MetadataCoalescer,
     hidden_bot_ids: BTreeSet<BotId>,
     computer_filter: ComputerFilter,
-    workspaces: Vec<SidebarWorkspaceItemSlice>,
+    /// `None` until the Service answered for this sign-in.
+    workspaces: Option<Vec<SidebarWorkspaceItemSlice>>,
     mention_waiting: bool,
     explainer_available: bool,
     explainer_count: u32,
@@ -281,7 +282,7 @@ impl Default for ProjectionState {
             coalescer: MetadataCoalescer::new(),
             hidden_bot_ids: BTreeSet::new(),
             computer_filter: ComputerFilter::default(),
-            workspaces: Vec::new(),
+            workspaces: None,
             mention_waiting: false,
             explainer_available: false,
             explainer_count: 0,
