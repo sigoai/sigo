@@ -6,7 +6,7 @@ import {
   toldActivity,
   withOutgoing,
   withTimed,
-  type ActiveBotTurn,
+  type TurnProgress,
   type BotConversationItem,
   type BotDecisionCardView,
   type OutgoingMessage,
@@ -36,7 +36,8 @@ export function timelineKey(item: BotTimelineItem): string {
 export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
-  activeTurn: ActiveBotTurn | null,
+  turnId: string | undefined,
+  progress: TurnProgress,
   reports: readonly RoutineSelection[] = [],
   outgoing: readonly OutgoingMessage[] = [],
 ): readonly BotTimelineItem[] {
@@ -70,8 +71,7 @@ export function botTimelineItems(
         : [],
     ),
   );
-  const turnId = activeTurn?.turnId;
-  const { above, below } = aroundAnswer(withOutgoing(said, outgoing), activeTurn);
+  const { above, below } = aroundAnswer(withOutgoing(said, outgoing), progress);
   const isAnswered = items.some(
     (item) => item.kind === "assistant_message" && item.turnId === turnId,
   );

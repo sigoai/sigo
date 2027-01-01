@@ -641,10 +641,12 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     let message: Value = serde_json::from_str(&stdin).unwrap();
                     let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
                     let prompt = prompt.strip_suffix('\n').unwrap();
+                    assert!(message["uuid"].is_string());
                     assert_eq!(
                         message,
                         json!({
                             "type": "user",
+                            "uuid": message["uuid"],
                             "message": {
                                 "role": "user",
                                 "content": [{ "type": "text", "text": prompt }],

@@ -3,19 +3,18 @@ import { expect, test } from "vitest";
 import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
 import {
-  aroundAnswer,
   asksWhetherWanted,
   isToldByMessage,
   messageDelivery,
   messageLook,
   outgoingDelivery,
   stillWantedWords,
-  withOutgoing,
-  withTimed,
+  turnProgress,
   type MessageWait,
   type NotSentReason,
   type OutgoingMessage,
 } from "./message-delivery.ts";
+import { aroundAnswer, withOutgoing, withTimed } from "./message-rows.ts";
 
 const at = { botId: "iris", conversationId: "main", createdAt: 1, turnId: "t1" } as const;
 const asked = (seq: number, turnId = "t1") =>
@@ -255,7 +254,7 @@ const tool = { kind: "status", id: "status", status: "tool" } as const;
 test("a message sent while an answer is written is next, and the newest of several says so", () => {
   const items = [asked(1), waiting(2), waiting(3)];
   const look = (seq: number, active: ActiveBotTurn | null) =>
-    messageLook(messageDelivery(waiting(seq), items, [], false, active), PLACE);
+    messageLook(messageDelivery(waiting(seq), items, [], false, turnProgress(active)), PLACE);
   expect(look(2, turn(text))).toEqual({ filled: false, change: [] });
   expect(look(3, turn(text))).toEqual({
     filled: false,
@@ -270,8 +269,10 @@ test("a message sent while an answer is written is next, and the newest of sever
 test("a message that the model took in says Seen, under the newest one", () => {
   const items = [asked(1), asked(2), asked(3)];
   const active = turn(tool, { kind: "seen", id: "seen", messageIds: ["ask-2", "ask-3"] });
-  expect(messageDelivery(asked(2), items, [], false, active).state).toBe("delivered");
-  expect(messageLook(messageDelivery(asked(3), items, [], false, active), PLACE)).toEqual({
+  expect(messageDelivery(asked(2), items, [], false, turnProgress(active)).state).toBe("delivered");
+  expect(
+    messageLook(messageDelivery(asked(3), items, [], false, turnProgress(active)), PLACE),
+  ).toEqual({
     filled: true,
     line: { text: "Seen", actions: [] },
   });
@@ -280,11 +281,11 @@ test("a message that the model took in says Seen, under the newest one", () => {
 test("what is answered next stands below the answer that is being written", () => {
   const rows = withOutgoing([asked(1), waiting(2)], [message({ state: "sending", since: 1 }, 2)]);
   const ids = (list: readonly { readonly id: string }[]) => list.map(({ id }) => id);
-  const split = aroundAnswer(rows, turn(text));
+  const split = aroundAnswer(rows, turnProgress(turn(text)));
   expect([ids(split.above), ids(split.below)]).toEqual([["ask-1"], ["ask-2", "op"]]);
-  expect(aroundAnswer(rows, turn(tool)).below).toEqual([]);
+  expect(aroundAnswer(rows, turnProgress(turn(tool))).below).toEqual([]);
   // Before its turn starts, the answer above it can be there already.
-  const answered = aroundAnswer([asked(1), waiting(2), reply(3)], null);
+  const answered = aroundAnswer([asked(1), waiting(2), reply(3)], turnProgress(null));
   expect(ids(answered.above)).toEqual(["ask-1", "reply-3", "ask-2"]);
 });
 

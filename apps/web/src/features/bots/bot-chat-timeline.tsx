@@ -22,6 +22,7 @@ import {
   messageAct,
   type OutgoingConversation,
   type WaitingMessagesView,
+  useTurnProgress,
 } from "@sigo/bots/headless";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
@@ -127,7 +128,8 @@ export function BotChatTimeline({
     ),
   );
   const act = messageAct({ outgoing, waiting: waiting.act, onRetryCard, onChangeModel });
-  const { above, below } = aroundAnswer(withOutgoing(said, outgoing.messages), activeTurn);
+  const progress = useTurnProgress(conversation, activeTurn?.turnId);
+  const { above, below } = aroundAnswer(withOutgoing(said, outgoing.messages), progress);
   const row = (item: (typeof above)[number]) => {
     if (item.kind === "outgoing")
       return (
@@ -192,7 +194,7 @@ export function BotChatTimeline({
     if (item.kind === "user_message") {
       const key = messageKey(item);
       const isWaiting = waiting.has(key);
-      const delivery = messageDelivery(item, items, cardsById.values(), isWaiting, activeTurn);
+      const delivery = messageDelivery(item, items, cardsById.values(), isWaiting, progress);
       const message = (
         <BotUserMessage
           key={key}

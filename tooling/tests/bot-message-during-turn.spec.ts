@@ -11,6 +11,7 @@ import {
   type AnthropicReply,
   type FakeModelProvider,
 } from "./fake-model-provider.ts";
+import type { LocalOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // What the owner says while the Bot works (SIGO-1580, decision 0272), with a real Host daemon behind the Relay and a
@@ -23,6 +24,7 @@ let root: string;
 let core: Awaited<ReturnType<typeof startCore>>;
 let model: FakeModelProvider;
 let env: BrowserBotEnvironment;
+let owner: LocalOwnerFetch;
 /** The answers that the model was asked for, oldest first. */
 const replies: { readonly reply: AnthropicReply; readonly body: string }[] = [];
 
@@ -30,7 +32,7 @@ const mine = (page: Page) => page.locator('[data-slot="bot-user-message"]');
 const line = (page: Page) => page.locator('[data-slot="bot-message-line"]');
 
 async function openBot(page: Page) {
-  const owner = await env.owner();
+  await env.signIn(page);
   const created = await owner(BOT_API_PATHS.create, {
     name: "Iris",
     preset: "blank",
@@ -48,7 +50,6 @@ async function openBot(page: Page) {
       })
     : await owner("/api/models/credentials/connect", { botId: bot.id, ...MODEL, apiKey: API_KEY });
   expect(answered.ok).toBe(true);
-  await env.signIn(page);
   await page.goto(env.botHref(bot.id), { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible({ timeout: 20_000 });
 }
@@ -101,6 +102,7 @@ test.describe("A message during a turn", () => {
         SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: model.baseUrl }),
       },
     });
+    owner = await env.owner();
   });
 
   test.afterAll(async () => {

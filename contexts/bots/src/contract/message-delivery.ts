@@ -155,9 +155,22 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
-/** Whether an answer is being written in the turn. What comes now is answered after it. */
-function isWriting(turn: ActiveBotTurn | null | undefined): boolean {
-  return turn?.parts.some((part) => part.kind === "text" && part.text !== "") === true;
+/** What the turn that runs says about the messages that came during it. */
+export interface TurnProgress {
+  /** Its answer is being written. What comes now is answered after it. */
+  readonly writes: boolean;
+  /** The messages that the model took in since it wrote last. */
+  readonly seen: readonly string[];
+}
+
+const NONE: readonly string[] = [];
+
+export function turnProgress(turn: ActiveBotTurn | null | undefined): TurnProgress {
+  const parts = turn?.parts ?? [];
+  return {
+    writes: parts.some((part) => part.kind === "text" && part.text !== ""),
+    seen: parts.find((part) => part.kind === "seen")?.messageIds ?? NONE,
+  };
 }
 
 /** What became of a message that the computer has. `items` are those of its conversation. */
@@ -167,9 +180,9 @@ export function messageDelivery(
   cards: Iterable<BotDecisionCardView>,
   /** It is one of the `WaitingMessages`, so its owner can change it and take it back. */
   changeable = false,
-  activeTurn?: ActiveBotTurn | null,
+  { writes, seen }: TurnProgress = turnProgress(undefined),
 ): BotMessageDelivery {
-  if (message.waits === true && isWriting(activeTurn)) {
+  if (message.waits === true && writes) {
     const waiting = items.filter((item) => item.kind === "user_message" && item.waits === true);
     return {
       state: "waiting",
@@ -179,8 +192,7 @@ export function messageDelivery(
     };
   }
   // Under the newest one only, like the line of those that wait.
-  const seen = activeTurn?.parts.find((part) => part.kind === "seen")?.messageIds;
-  if (seen?.at(-1) === message.id) return { state: "seen" };
+  if (seen.at(-1) === message.id) return { state: "seen" };
   const known = [...cards];
   const noRoom = messagesWithoutRoom(items, known);
   if (noRoom.includes(message.id))
@@ -445,66 +457,4 @@ export function messageLook(
       };
     }
   }
-}
-
-export interface OutgoingRow {
-  readonly kind: "outgoing";
-  /** The key of the message before and after it arrived, so that its bubble stays. */
-  readonly id: string;
-  readonly message: OutgoingMessage;
-}
-
-/**
- * Puts what has only a time, such as the report of a Routine, among the items of a conversation. Those keep the order
- * of the computer: a message that waited for an answer stands below it, although it was sent before.
- */
-export function withTimed<
-  Item extends { readonly createdAt: number },
-  Row extends { readonly createdAt: number },
->(items: readonly Item[], timed: readonly Row[]): readonly (Item | Row)[] {
-  const placed: (Item | Row)[] = [...items];
-  for (const row of [...timed].sort((a, b) => a.createdAt - b.createdAt)) {
-    const before = placed.map(({ createdAt }) => createdAt <= row.createdAt).lastIndexOf(true);
-    placed.splice(before + 1, 0, row);
-  }
-  return placed;
-}
-
-/**
- * Splits the rows where the answer that is being written stands: what is answered after it comes below. A message that
- * waits stands last in any case, because it gets its place only when its turn starts.
- */
-export function aroundAnswer<
-  Row extends BotConversationItem | OutgoingRow | { readonly kind: "report" },
->(
-  rows: readonly Row[],
-  activeTurn: ActiveBotTurn | null,
-): { readonly above: readonly Row[]; readonly below: readonly Row[] } {
-  const waits = (row: Row) => row.kind === "user_message" && row.waits === true;
-  const last = rows.findLastIndex((row) => row.kind !== "outgoing" && !waits(row));
-  const isNext = (row: Row, at: number) => waits(row) || at > last;
-  const above = rows.filter((row, at) => !isNext(row, at));
-  const below = rows.filter(isNext);
-  return isWriting(activeTurn) ? { above, below } : { above: [...above, ...below], below: [] };
-}
-
-/** The same for what this device wrote and for what the computer has of it. */
-export function messageKey(item: BotConversationItem): string {
-  return (item.kind === "user_message" ? item.operationId : undefined) ?? item.id;
-}
-
-/** Puts each message where it was written: above everything that came later. */
-export function withOutgoing<Row extends object>(
-  rows: readonly Row[],
-  outgoing: readonly OutgoingMessage[],
-): readonly (Row | OutgoingRow)[] {
-  const placed: (Row | OutgoingRow)[] = [...rows];
-  for (const message of outgoing) {
-    const row: OutgoingRow = { kind: "outgoing", id: message.operationId, message };
-    const later = placed.findIndex(
-      (each) => "seq" in each && typeof each.seq === "number" && each.seq > message.afterSeq,
-    );
-    placed.splice(later < 0 ? placed.length : later, 0, row);
-  }
-  return placed;
 }
