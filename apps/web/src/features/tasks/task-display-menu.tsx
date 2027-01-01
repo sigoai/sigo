@@ -63,6 +63,8 @@ export function TaskDisplayMenu({
   onGroupingChange,
   subTasks,
   onSubTasksChange,
+  showLastChange,
+  onShowLastChangeChange,
 }: {
   readonly grouping?: TaskGrouping | undefined;
   readonly ordering: TaskOrdering;
@@ -79,6 +81,8 @@ export function TaskDisplayMenu({
   readonly onGroupingChange: (grouping: TaskGrouping) => void;
   readonly subTasks: SubTaskDisplayMode;
   readonly onSubTasksChange: (mode: SubTaskDisplayMode) => void;
+  readonly showLastChange?: boolean | undefined;
+  readonly onShowLastChangeChange?: ((next: boolean) => void) | undefined;
 }) {
   const disabledDimension = layout === "kanban" ? swimlanes : undefined;
   return (
@@ -244,6 +248,14 @@ export function TaskDisplayMenu({
         ) : (
           <DropdownMenuCheckboxItem checked={showCompleted} onCheckedChange={onShowCompletedChange}>
             Show completed
+          </DropdownMenuCheckboxItem>
+        )}
+        {layout === "list" && showLastChange !== undefined && (
+          <DropdownMenuCheckboxItem
+            checked={showLastChange}
+            onCheckedChange={onShowLastChangeChange}
+          >
+            Last change
           </DropdownMenuCheckboxItem>
         )}
       </DropdownMenuContent>
