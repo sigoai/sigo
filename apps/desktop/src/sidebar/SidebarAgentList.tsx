@@ -29,8 +29,6 @@ export interface SidebarAgentListProps {
   readonly agents: Accessor<readonly SidebarAgent[]>;
   readonly groups: Accessor<readonly SidebarAgentGroup[]>;
   readonly folds: Accessor<SidebarFolds>;
-  /** Row key of the agent in front, or empty. */
-  readonly front: Accessor<string>;
   readonly sort: Accessor<SidebarSort>;
   readonly onGroupBy: () => void;
   readonly onFold: (key: string, open: boolean) => void;
@@ -41,7 +39,7 @@ export interface SidebarAgentListProps {
 }
 
 function AgentGroup(
-  props: Pick<SidebarAgentListProps, "folds" | "front" | "rows" | "onFold" | "onGroupMenu"> & {
+  props: Pick<SidebarAgentListProps, "folds" | "rows" | "onFold" | "onGroupMenu"> & {
     readonly group: Accessor<SidebarAgentGroup>;
   },
 ) {
@@ -60,7 +58,7 @@ function AgentGroup(
         onFold={props.onFold}
         onMenu={props.onGroupMenu}
       />
-      {props.rows(() => (open() ? groupRows(group(), props.front()) : []))}
+      {props.rows(() => (open() ? groupRows(group(), props.folds()) : []))}
     </View>
   );
 }
@@ -137,7 +135,6 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
                 <AgentGroup
                   group={group}
                   folds={props.folds}
-                  front={props.front}
                   rows={props.rows}
                   onFold={props.onFold}
                   onGroupMenu={props.onGroupMenu}

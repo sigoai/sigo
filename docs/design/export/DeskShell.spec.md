@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:ddaa2e749bc6436c`
+- Source hash: `sha256:b790dbe10f4e3de5`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -309,6 +309,8 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - span role=“img” aria-label=“{{r.lentLabel}}” title=“{{r.lentLabel}}”
                     - component **MarkIcon**
                 - if `{{r.hover}}` “{{r.hover}}”
+                - if `{{r.helpersIcon}}`
+                  - svg
                 - if `{{r.extra}}` “{{r.extra}}”
                 - if `{{r.tail}}`
                   - span role=“img” aria-label=“{{r.tailLabel}}”
@@ -588,6 +590,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Make the sidebar remember which folders are open”
 - “Lent to”
 - “PR acceptance”
+- “Hide helpers”
+- “Show helpers”
 - “tree-add tree-add-on”
 - “MacBook Pro”
 - “Offline for 12 minutes”

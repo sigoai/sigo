@@ -94,6 +94,7 @@ body{margin:0}
                 <!-- A Lent terminal stays here as the agent it is, with the face of the Bot that looks after it (decision 0209) -->
                 <sc-if value="{{r.lent}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.lentLabel}}" title="{{r.lentLabel}}" style="flex: none; width: 14px; height: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{r.lent}}" size="14" hint-size="14px,14px"></dc-import></span></sc-if>
                 <sc-if value="{{r.hover}}" hint-placeholder-val="{{ false }}"><span class="tree-hover" style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.hover}}</span></sc-if>
+                <sc-if value="{{r.helpersIcon}}" hint-placeholder-val="{{ false }}"><span title="{{r.helpersLabel}}" style="flex: none; width: 24px; height: 24px; margin: 0 -6px; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.helpersIcon}}"></path></svg></span></sc-if>
                 <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="{{r.extraClass}}" style="flex: none; max-width: {{r.extraMax}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
                 <sc-if value="{{r.tail}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="{{r.tailLabel}}" style="flex: none; {{r.tailColor}}"><svg width="50" height="14" viewBox="0 0 50 14" fill="currentColor" aria-hidden="true" style="display: block"><path d="{{r.tail}}"></path></svg></span></sc-if>
                 <sc-if value="{{r.chevron}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: 20px"><path d="{{r.chevronIcon}}"></path></svg></sc-if>
@@ -330,7 +331,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark';
     const focus = this.state.focus ?? this.props.focus ?? 'claude';
     const views = this.state.views ?? (this.props.claudeView ? { claude: this.props.claudeView } : {});
-    // inbox adds states to the list: { pins: [titles], snoozed: [titles], folded: [computers or agent groups], unfolded: [the same], menu: title, menuOn: item key,
+    // inbox adds states to the list: { pins: [titles], snoozed: [titles], folded: [computers, agent groups or agents with helpers], unfolded: [the same], menu: title, menuOn: item key,
     // peek: helper title, waiting: how many Workspace items wait besides the agents,
     // asking = [titles] that ask now, running = [titles, Bots] that work now instead of waiting, calm: nothing waits, answered: [titles] whose answer is on its way,
     // lent: { title: who } = agents in terminals lent to that Bot, lendItem = the menu row that lends or takes back, lendOff: it is off,
@@ -508,6 +509,7 @@ class Component extends DCLogic {
         rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
         lent: inbox.lent?.[name] ?? '', lentLabel: inbox.lent?.[name] ? 'Lent to ' + (inbox.lentTo ?? 'PR acceptance') : '', extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', extraClass: o.state ? '' : 'tree-rest', chevron: !!o.computer && !o.off && !o.bare, chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
+        helpersIcon: o.helpersShown == null ? '' : o.helpersShown ? icons.chevronDown : icons.chevron, helpersLabel: o.helpersShown ? 'Hide helpers' : 'Show helpers',
         state: o.waiting ? 'needs' : o.state ? { needs: 'needs', work: 'working', done: 'done', idle: 'idle' }[kind] ?? '' : '', isSnoozed: kind === 'snoozed',
         hasMenu: inbox.menu === name, menuAt: o.menuUp ? 'bottom: 26px' : 'top: 26px',
         retry: o.retry ?? '', hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: o.computer ? 'tree-add tree-add-on' : 'tree-add', addRight: o.computer && !o.bare ? '24px' : '4px', addIcon: icons.plus, addPopup: null, addExpanded: null, addClick: null
@@ -540,7 +542,7 @@ class Component extends DCLogic {
         ['Checkout error 8F21', { at: 'Sentry on-call', kind: 'work', time: '2m' }]
       ] : [])
     ].filter(([name, o]) => tabsMode !== 'one' || o.at !== 'sigo' || name === leadName || o.agent === 'shell').filter(([, o]) => !o.agent || ((!blank || computerOf(o.at) !== 'MacBook Pro') && computerOf(o.at))).map(([name, o]) => [name, { ...o, ...((inbox.asking ?? []).includes(name) ? { kind: 'needs', unread: false } : {}), ...((inbox.running ?? []).some((n) => n === name || n === o.at) ? { kind: 'work', unread: false } : {}), ...((inbox.calm || (inbox.answered ?? []).includes(name)) && o.kind === 'needs' ? { kind: 'idle' } : {}), ...(o.agent && computerOf(o.at) === offlineMachine ? { kind: 'idle', unread: false, off: true } : {}), hover: o.time, tip: [name, [agentIcons[o.agent]?.name, o.at, o.branch, o.time + ' ago'].filter(Boolean).join(', ')].join('\n') }]);
-    // Helpers (decision 0083) show only while their parent or one of them is open
+    // Helpers (decision 0083) show below their parent until a person folds them with the button of its row: inbox.folded holds its title (decision 0270)
     const helpers = { 'Review MR 769': [['Run e2e regression', 'work'], ['e2e shard 2', 'work'], ['Compare API docs', 'done']] };
     // One tab is one page of panes: the agent leads it, its terminals are inside. A Bot, Workspaces and an empty page are not in a Space, so they have none
     const titles = allPanes.map((p) => (this.props.paneProps ?? {})[p.id]?.title ?? p.title);
@@ -651,10 +653,10 @@ class Component extends DCLogic {
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
     // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. A group shows only while an agent is in it (decision 0254). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
     const agentRow = ([name, o]) => {
-      const kids = (helpers[name] ?? []).filter(() => current === name || helpers[name].some(([h]) => h === current));
+      const team = helpers[name] ?? [], kids = folded.has(name) ? [] : team;
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: bot[1] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: bot[1] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name, helpersShown: team.length ? kids.length > 0 : null }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';

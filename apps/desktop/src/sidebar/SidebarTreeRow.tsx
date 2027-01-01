@@ -242,6 +242,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const selected = computed(() => props.picked() ?? props.front());
   const level = computed(() => row().level);
   const computer = computed(() => isComputer(row()));
+  /** A click on an agent opens it, so its helpers fold with a button of their own. */
+  const foldsHelpers = computed(() => row().target.kind === "agent" && row().expanded !== null);
+  const foldLabel = computed(() => (row().expanded ? "Hide helpers" : "Show helpers"));
   const lead = computed(() => row().lead);
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
@@ -325,6 +328,22 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </View>
         )
       }
+      {() =>
+        foldsHelpers() && !props.renaming() ? (
+          <View class="-mx-1.5">
+            <IconButton
+              testID={`sidebar-fold-${row().key}`}
+              icon={row().expanded ? "chevron-down" : "chevron-right"}
+              size="sm"
+              iconSize="xs"
+              tone="subtle"
+              accessibilityLabel={foldLabel()}
+              tooltip={<Tooltip>{() => foldLabel()}</Tooltip>}
+              onPress={() => props.onFold(row(), row().expanded !== true)}
+            />
+          </View>
+        ) : null
+      }
       {() => (covered() ? null : <RowEnd row={row} front={props.front} />)}
       {() =>
         showRetry() ? (
@@ -359,7 +378,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </View>
         ) : null
       }
-      <If when={row().expanded !== null}>
+      <If when={row().expanded !== null && !foldsHelpers()}>
         <Icon name={row().expanded ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
       </If>
     </View>

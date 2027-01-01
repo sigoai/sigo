@@ -30,7 +30,7 @@ export interface SidebarAgentGroup {
   readonly families: readonly SidebarAgentFamily[];
 }
 
-/** An agent and the ones that work for it, which show while one of them is in front. */
+/** An agent and the ones that work for it, which show below it until a person folds them. */
 export interface SidebarAgentFamily {
   readonly row: SidebarRow;
   readonly helpers: readonly SidebarRow[];
@@ -55,21 +55,21 @@ const STATE_GROUPS: readonly (readonly [SidebarRowState, string])[] = [
   ["idle", AGENT_STATE_WORDS.idle],
 ];
 
-/** `front` is the row key of the agent in front, or empty. */
-function familyInFront({ row, helpers }: SidebarAgentFamily, front: string): boolean {
-  return front !== "" && [row, ...helpers].some(({ key }) => key === front);
-}
-
 /** Idle starts folded. Only a person changes that, never what is in front (decision 0231). */
 export function isGroupOpen({ key, state }: SidebarAgentGroup, folds: SidebarFolds): boolean {
   return isOpen(folds, key, state !== "idle");
 }
 
-/** The rows of an open group. */
-export function groupRows({ families }: SidebarAgentGroup, front: string): readonly SidebarRow[] {
-  return families.flatMap((family) =>
-    familyInFront(family, front) ? [family.row, ...family.helpers] : [family.row],
-  );
+/** The rows of an open group. Helpers show until a person folds them (decision 0270). */
+export function groupRows(
+  { families }: SidebarAgentGroup,
+  folds: SidebarFolds,
+): readonly SidebarRow[] {
+  return families.flatMap(({ row, helpers }) => {
+    if (helpers.length === 0) return [row];
+    const expanded = isOpen(folds, row.key, true);
+    return [{ ...row, expanded }, ...(expanded ? helpers : [])];
+  });
 }
 
 function agentRow(agent: SidebarAgent, options: SidebarAgentsOptions, withPlace: boolean) {

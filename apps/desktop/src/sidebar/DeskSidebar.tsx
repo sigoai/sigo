@@ -156,7 +156,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     () =>
       groups()
         .filter((group) => isGroupOpen(group, folds()))
-        .flatMap((group) => groupRows(group, front.agent())),
+        .flatMap((group) => groupRows(group, folds())),
     front.has,
   );
   const botRows = computed<readonly SidebarRow[]>((previous) => {
@@ -201,6 +201,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
     if (target.kind === "machine") {
       actions.setMachineOpen(target.machine.environmentId, target.machine.id, open);
     }
+    if (target.kind === "agent") setFold(row.key, open);
   };
   const newBot = () => {
     const bots = props.bots?.();
@@ -378,7 +379,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
               agents={listedAgents}
               groups={groups}
               folds={folds}
-              front={front.agent}
               sort={sort}
               onGroupBy={() => menus.groupBy(sort(), (next) => sort.set(next))}
               onFold={setFold}

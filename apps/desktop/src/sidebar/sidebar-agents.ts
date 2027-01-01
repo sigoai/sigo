@@ -166,7 +166,13 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     );
     // A helper is out of sight until its agent is open, so its agent asks for it.
     const needs = waits !== undefined || helpers.some((helper) => helper.state === "needs");
-    const calm = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
+    const resting = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
+    // An idle agent waits for its helpers, so it works while one of them does. One that is done
+    // stays done until it is read, as in `arrange_inbox` of `sigo-inbox`.
+    const calm =
+      resting === "idle" && helpers.some((helper) => helper.state === "working")
+        ? "working"
+        : resting;
     return {
       target,
       title: own.given || entry?.title || own.title || waits?.name || idOf(target.target),

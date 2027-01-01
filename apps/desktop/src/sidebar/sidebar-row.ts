@@ -93,7 +93,7 @@ export interface SidebarRow {
   readonly state: SidebarRowState | null;
   readonly tail: SidebarTail | null;
   readonly extra: string;
-  /** `null` when the row cannot be folded. */
+  /** Whether the rows that belong to it show; `null` when it has none to fold. */
   readonly expanded: boolean | null;
   /** Name of the `+` button; empty when the row has none. */
   readonly addLabel: string;

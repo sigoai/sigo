@@ -50,11 +50,16 @@ test("sidebar rendered: the button of Agents groups them by State or by Space", 
   await app.waitFor("id:sidebar-group:needs");
 });
 
-test("sidebar rendered: a click opens the agent and shows its helpers", async () => {
+test("sidebar rendered: helpers show below their agent, whose button folds them without opening it", async () => {
   const app = await openSidebar();
-  expect(app.shows(agent("e2e"))).toBe(false);
-  await app.press(agent("review"));
+  expect(app.shows(agent("e2e"))).toBe(true);
+  const fold = "id:sidebar-fold-agent:terminal:local:core:review";
+  await app.press(fold);
+  await app.waitUntil(() => !app.shows(agent("e2e")));
+  expect(app.shows("label:Last action: openTarget local:core:review")).toBe(false);
+  await app.press(fold);
   await app.waitFor(agent("e2e"));
+  await app.press(agent("review"));
   expect(app.shows("label:Last action: openTarget local:core:review")).toBe(true);
   await app.press(space("edgex-web"));
   await app.waitFor("label:Last action: openSpace local:core-fixture:edgex-web");

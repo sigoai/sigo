@@ -129,7 +129,6 @@ function makeSpaces(
 }
 
 interface GroupsOptions extends SidebarAgentsOptions {
-  readonly front: SidebarFront;
   readonly folds: SidebarFolds;
 }
 
@@ -158,7 +157,7 @@ function groups(
   over: Partial<GroupsOptions> = {},
   bots = makeFixtureBotsSlice("populated", "off", false, false, false),
 ) {
-  const { front = NOWHERE, folds = NO_FOLDS, ...options } = over;
+  const { folds = NO_FOLDS, ...options } = over;
   const agents = collectAgents({ computers: spaces.computers, inbox, bots });
   // As the list draws them.
   return buildAgentGroups(agents, { sort: "need", nowMs: 0, ...options }).map((group) => {
@@ -166,7 +165,7 @@ function groups(
     return Object.assign({}, group, {
       open,
       tail: open ? null : group.tail,
-      rows: open ? groupRows(group, front.agent) : [],
+      rows: open ? groupRows(group, folds) : [],
     });
   });
 }
@@ -435,7 +434,7 @@ test("sidebar agents: the same terminal ID on two computers is two rows, and one
     entry("t7", "Needs you", { title: "There", environmentId: "tokyo" }),
   ]);
   const front = at("t7", "tokyo");
-  const rows = groups(spaces, inbox, { front }).flatMap((one) => one.rows);
+  const rows = groups(spaces, inbox).flatMap((one) => one.rows);
   expect(rows.map((row) => [says(row), isInFront(row, front)])).toEqual([
     ["api · There (needs)", true],
     ["sigo · Here (working)", false],
@@ -518,11 +517,8 @@ test("sidebar agents: a folded group has the tail, and only a person opens Idle"
   const idle = (over: Partial<GroupsOptions>) =>
     groups(spaces, inbox, over).find((one) => one.state === "idle");
   expect(idle({})?.open).toBe(false);
-  expect(idle({ front: at("t4") })?.open).toBe(false);
   const opened = { unfolded: new Set(["group:idle"]), folded: new Set<string>() };
-  for (const front of [NOWHERE, at("t2"), at("t4")]) {
-    expect(idle({ front, folds: opened })?.rows.map((row) => row.name)).toEqual(["t4"]);
-  }
+  expect(idle({ folds: opened })?.rows.map((row) => row.name)).toEqual(["t4"]);
 });
 
 test("sidebar agents: a state shows only while an agent is in it", () => {
@@ -558,7 +554,6 @@ test("sidebar agents: what a closed tab left over is the last group, folded and 
   expect(listed().at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
   expect(listed().at(-1)?.open).toBe(false);
   expect(listed({ sort: "space" }).at(-1)?.key).toBe(WITHOUT_TAB_GROUP);
-  expect(listed({ front: at("idle") }).at(-1)?.open).toBe(false);
 });
 
 test("sidebar agents: one is left over only where the tabs are listed", () => {
@@ -577,7 +572,7 @@ test("sidebar agents: one whose tab was just closed is not listed", () => {
   expect(agents.map((agent) => agent.title)).toEqual(["t2"]);
 });
 
-test("sidebar agents: helpers show below the open agent, which asks for them", () => {
+test("sidebar agents: helpers show below their agent, which asks for them, until they are folded", () => {
   const spaces = makeSpaces({ "space-1": [terminal("t1")] });
   const parent = { parentCoreId: "core", parentTerminalId: "t1" };
   const inbox = inboxOf([
@@ -585,12 +580,41 @@ test("sidebar agents: helpers show below the open agent, which asks for them", (
     entry("h1", "Needs you", parent),
     entry("h2", "In progress", parent),
   ]);
-  const rows = (front: SidebarFront) =>
-    groups(spaces, inbox, { front }).flatMap((group) => group.rows.map(says));
-  expect(rows(NOWHERE)).toEqual(["sigo · t1 (needs)"]);
-  const open = ["sigo · t1 (needs)", "      h1 (needs)", "      h2 (working)"];
-  expect(rows(at("t1"))).toEqual(open);
-  expect(rows(at("h2"))).toEqual(open);
+  const rows = (folds = NO_FOLDS) =>
+    groups(spaces, inbox, { folds }).flatMap((group) =>
+      group.rows.map((row) => [says(row), row.expanded]),
+    );
+  expect(rows()).toEqual([
+    ["sigo · t1 (needs)", true],
+    ["      h1 (needs)", null],
+    ["      h2 (working)", null],
+  ]);
+  const folded = new Set(["agent:terminal:local:core:t1"]);
+  expect(rows({ ...NO_FOLDS, folded })).toEqual([["sigo · t1 (needs)", false]]);
+});
+
+test("sidebar agents: an idle agent works while a helper of it works, and a finished one stays done", () => {
+  const spaces = makeSpaces({ "space-1": [terminal("t1"), terminal("t2"), terminal("t3")] });
+  const under = (parentTerminalId: string) => ({ parentCoreId: "core", parentTerminalId });
+  const inbox = inboxOf([
+    entry("t1", "Idle"),
+    entry("h1", "Idle", under("t1")),
+    entry("h2", "In progress", under("h1")),
+    entry("t2", "Done"),
+    entry("h3", "In progress", under("t2")),
+    entry("t3", "Idle"),
+    entry("h4", "Done", under("t3")),
+  ]);
+  const shown = groups(spaces, inbox).map(({ label, count, families }) => [
+    label,
+    count,
+    families.map(({ row }) => says(row)),
+  ]);
+  expect(shown).toEqual([
+    ["Done", 1, ["sigo · t2 (done)"]],
+    ["Working", 1, ["sigo · t1 (working)"]],
+    ["Idle", 1, ["sigo · t3 (idle)"]],
+  ]);
 });
 
 test("sidebar agents: an operation to approve needs you, once and while it is pending", () => {
