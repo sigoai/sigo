@@ -14,10 +14,8 @@ async fn a_coding_plan_names_a_side_conversation_after_its_first_turn_and_only_o
     ensure_private_dir(&state_dir).unwrap();
     // The first turn names nothing. The second and the third each ask for a name.
     let script = r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 input=$(cat)
-say() { echo '{"type":"item.completed","item":{"type":"agent_message","text":"'"$1"'"}}'; }
+say() { echo '{"type":"text_delta","delta":"'"$1"'"}'; }
 name() { echo '{"type":"tool_call","id":"'"$1"'","name":"bot_name_conversation","arguments":{"title":"'"$2"'"}}'; }
 case "$input" in
   *"ToolResult bot_name_conversation"*) say "Named." ;;
@@ -25,14 +23,14 @@ case "$input" in
   *"And the weekend"*) name call_name_1 "Week plan" ;;
   *) say "Planned." ;;
 esac
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+echo '{"event":"result","result":{"status":"SUCCESS"}}'
 "#;
-    install_fake_codex(&root, script);
+    install_fake_agy(&root, script);
     let daemon = SpawnedDaemon::start(&root, &state_dir, &root.join("absent-core.sock"), &[]);
     let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
         .await
         .unwrap();
-    let bot_id = setup_bot_with_codex(&client).await;
+    let bot_id = setup_bot_with_agy(&client).await;
     let side_id = format!("side_{}", Uuid::new_v4());
     let title = async || -> (String, String) {
         let listed: ListBotConversationsResponse = client

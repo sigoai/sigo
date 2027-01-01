@@ -59,6 +59,7 @@ class Turn:
 
     def ends(self, status="completed", error=None):
         status = "interrupted" if self.stop.is_set() else status
+        self.emit("thread/tokenUsage/updated", tokenUsage={"last": {"inputTokens": 1}, "modelContextWindow": None})
         self.thread.turn = None
         turn = {"id": self.id, "items": [], "status": status, "error": error}
         self.server.write(method="turn/completed", params={"threadId": self.thread.id, "turn": turn})

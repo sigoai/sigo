@@ -5,28 +5,19 @@ import { expect, test } from "@playwright/test";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { installFakeCodex, says } from "./fake-codex.ts";
 
 // SIGO-635 (ADR-0057, decision 0272): a Bot turn whose coding plan fails ends without an assistant message. The line
 // under the message of the owner says so, and `Try again` asks about the same message once more.
 // A fake `codex`, put on PATH by the login shell profiles in the test HOME (host runtime discovery,
-// SIGO-634), exits 1 on its first turn and answers on the second.
+// SIGO-634), ends in the middle of each turn until the test repairs it.
 
-const FAKE_CODEX = `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-cat >/dev/null
-count_file="$(dirname "$0")/turns"
-count=$(cat "$count_file" 2>/dev/null || echo 0)
-count=$((count + 1))
-echo "$count" > "$count_file"
-if [ "$count" -eq 1 ]; then
+const TURN = `cat >/dev/null
+if [ ! -e "$(dirname "$0")/works" ]; then
   echo "error: stream disconnected" >&2
-  echo "error: Codex exited (code 1)" >&2
   exit 1
 fi
-echo '{"type":"thread.started","thread_id":"thread_e2e"}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Second try worked."}}'
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+${says("Second try worked.")}
 `;
 
 test.describe("Bot turns without an answer (SIGO-635)", () => {
@@ -39,7 +30,7 @@ test.describe("Bot turns without an answer (SIGO-635)", () => {
     const root = mkdtempSync("/tmp/sigo-turn-errors-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    writeFileSync(join(fakeBin, "codex"), FAKE_CODEX, { mode: 0o755 });
+    installFakeCodex(fakeBin, TURN);
     // Host daemon's HOME is `root`; each login shell reads one of these profiles.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
@@ -94,6 +85,7 @@ test.describe("Bot turns without an answer (SIGO-635)", () => {
       // A reload reads the same state from the computer.
       await page.reload({ waitUntil: "domcontentloaded" });
       await expect(line).toContainText("No answer.", { timeout: 20_000 });
+      writeFileSync(join(fakeBin, "works"), "");
       await line.getByRole("button", { name: "Try again" }).click();
 
       await expect(page.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
