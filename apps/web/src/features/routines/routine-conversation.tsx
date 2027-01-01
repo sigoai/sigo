@@ -48,7 +48,6 @@ export function RoutineConversation({
   skills,
   onAnswer,
   block,
-  modelReady,
   answering,
 }: {
   readonly skills: readonly SkillSummary[];
@@ -61,7 +60,6 @@ export function RoutineConversation({
   readonly cards: readonly BotDecisionCardView[];
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly block: BotBlock | undefined;
-  readonly modelReady: boolean;
   readonly answering: boolean;
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
@@ -89,14 +87,8 @@ export function RoutineConversation({
     onProblem: (text) => toast.error(text),
   });
   const { question } = waiting;
-  const blocked =
-    block === "quota"
-      ? "Wait for the allowance to reset."
-      : block === "paused"
-        ? "Resume " + bot.name + " first."
-        : !modelReady
-          ? "Choose a model in Settings first."
-          : undefined;
+  // A paused Bot, or one without a model, keeps the message until it can answer.
+  const blocked = block === "quota" ? "Wait for the allowance to reset." : undefined;
   const { device } = useKeepingDevice(bot.name);
   const now = useNow();
   const active = content?.activeTurn;
@@ -203,11 +195,12 @@ export function RoutineConversation({
                   </p>
                 );
               if (
-                item.kind === "user_message" &&
+                (item.kind === "user_message" ||
+                  (item.kind === "canceled_message" && waiting.isCanceled(messageKey(item)))) &&
                 !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
               ) {
                 const key = messageKey(item);
-                const delivery = messageDelivery(item, items, thread, waiting.has(key));
+                const delivery = messageDelivery(item, items, thread, waiting.find(key));
                 return (
                   <BotUserMessage
                     key={key}
@@ -215,7 +208,7 @@ export function RoutineConversation({
                     delivery={delivery}
                     botName={bot.name}
                     onAction={(action) => act.delivered(item, delivery, action)}
-                    shows={waiting.has(key) ? waiting.shows(key) : undefined}
+                    shows={waiting.find(key) ? waiting.shows(key) : undefined}
                     answering={Boolean(active)}
                     botId={bot.id}
                     reach={reach}

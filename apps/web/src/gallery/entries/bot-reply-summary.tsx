@@ -43,7 +43,7 @@ function BotReplySummaryGallery() {
             reach={GALLERY_REACH}
             delivery={{
               state: "waiting",
-              for: { kind: "room", newest: true },
+              for: { kind: "room" },
               kept: "computer",
               changeable: true,
             }}

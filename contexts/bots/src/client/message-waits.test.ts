@@ -2,7 +2,12 @@ import { BotsService } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { expect, test } from "vitest";
 
-import { waitOfMessage, waitReasonWords, type BotConversationItem } from "../contract.ts";
+import {
+  limitBeforeItWaits,
+  waitReasonWords,
+  type BotConversationItem,
+  type WaitReason,
+} from "../contract.ts";
 import { createBotConversationStore } from "./bot-conversation.client.ts";
 import { getBotConversation } from "./bots-rpc.ts";
 import { changeWaitingMessages } from "./message-waits-rpc.ts";
@@ -56,8 +61,6 @@ test("a conversation says what its messages wait for, and a change goes to all o
   });
   const read = await getBotConversation(rpc, BOT, BOT);
   expect(read.waits).toEqual(waits);
-  expect(waitOfMessage(read.waits, "item_1")).toEqual(waits[0]);
-  expect(waitOfMessage(read.waits, "item_2")).toBeUndefined();
 
   const target = { botId: BOT, conversationId: BOT };
   const edited = await changeWaitingMessages(rpc, target, {
@@ -98,20 +101,32 @@ test("the stream says what waits, and a read replaces only what the owner change
   expect(content()?.items).toMatchObject([{ text: "Better words" }]);
 });
 
-test("the line names what a message waits for", () => {
-  const words = (reason: Parameters<typeof waitReasonWords>[0], back = "14:30") =>
-    waitReasonWords(reason, {
-      botName: "Iris",
-      planName: () => "Codex",
-      backAt: () => back,
-    });
-  const limit = { kind: "limit", codingPlan: "codex", resetsAt: 1 } as const;
-  expect(words(limit)).toBe("Waits for your Codex plan, back at 14:30");
-  expect(words(limit, "on Thursday at 9:00")).toBe(
-    "Waits for your Codex plan, back on Thursday at 9:00",
-  );
+test("the words name what messages wait for, and the time when it is known", () => {
+  const now = new Date(2027, 0, 5, 9, 0).getTime();
+  const at = (day: number, hour: number, minute = 0) =>
+    new Date(2027, 0, day, hour, minute).getTime();
+  const words = (reason: WaitReason) => waitReasonWords(reason, "Iris", now);
+  const limit = (resetsAt: number) => words({ kind: "limit", codingPlan: "codex", resetsAt });
+  expect(limit(at(5, 14, 30))).toBe("Waits for your Codex plan, back at 14:30");
+  expect(limit(at(7, 9))).toBe("Waits for your Codex plan, back on Thursday at 9:00");
+  expect(limit(at(20, 9))).toBe("Waits for your Codex plan, back on Jan 20 at 9:00");
   expect(words({ kind: "limit", codingPlan: "codex" })).toBe("Waits for your Codex plan");
   expect(words({ kind: "sign_in", codingPlan: "codex" })).toBe("Waits until you sign in to Codex");
   expect(words({ kind: "key_rejected" })).toBe("Waits until Iris has a model");
   expect(words({ kind: "paused" })).toBe("Waits until you resume Iris");
+
+  const before = (resetsAt: number | null) =>
+    limitBeforeItWaits(
+      {
+        state: "limit_reached",
+        codingPlan: "codex",
+        fix: { kind: "wait_for_reset", resetsAt },
+        checkedAt: null,
+      },
+      now,
+    );
+  expect(before(at(5, 14, 30))).toBe(
+    "Your Codex plan is used up until 14:30. What you send waits.",
+  );
+  expect(before(null)).toBe("Your Codex plan is used up. What you send waits.");
 });

@@ -2,7 +2,11 @@
 // owns what they wait for, and goes on with them once when it is over.
 import { z } from "zod";
 
-import { BOT_CODING_PLANS, type BotCodingPlan } from "./model-readiness-schemas.ts";
+import {
+  BOT_CODING_PLANS,
+  type BotCodingPlan,
+  type BotModelReadiness,
+} from "./model-readiness-schemas.ts";
 
 export type WaitReason =
   /** The coding plan is used up. Without one, the provider of the API key limits requests. */
@@ -75,29 +79,40 @@ export type WaitingMessageChange =
   | { readonly kind: "undo_cancel"; readonly itemIds: readonly [string] }
   | { readonly kind: "still_wanted"; readonly itemIds: readonly string[] };
 
-/** What the messages wait for, in the words of the line under them (design decision 0272). */
-export function waitReasonWords(
-  reason: WaitReason,
-  {
-    botName,
-    planName,
-    backAt,
-  }: {
-    readonly botName: string;
-    readonly planName: (codingPlan: BotCodingPlan) => string;
-    /** `14:30`, or on another day `on Thursday at 9:00`. */
-    readonly backAt: (resetsAt: number) => string;
-  },
-): string {
+export const CODING_PLAN_NAMES: Readonly<Record<BotCodingPlan, string>> = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  antigravity: "Antigravity",
+};
+
+/** `at 14:30`, or on another day `on Thursday at 9:00`. */
+export function backAt(time: number, now: number): string {
+  const [then, today] = [new Date(time), new Date(now)];
+  const clock = then.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" });
+  if (then.toDateString() === today.toDateString()) return `at ${clock}`;
+  const isThisWeek = time - now < 6 * 86_400_000;
+  const day = isThisWeek
+    ? then.toLocaleDateString("en-US", { weekday: "long" })
+    : then.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `on ${day} at ${clock}`;
+}
+
+/** Whose limit it is, in a sentence. */
+export function limitedPlan({
+  codingPlan,
+}: Extract<WaitReason, { readonly kind: "limit" }>): string {
+  return codingPlan ? `your ${CODING_PLAN_NAMES[codingPlan]} plan` : "the provider of its model";
+}
+
+/** The line under messages that wait on the computer of the Bot (design decision 0272). */
+export function waitReasonWords(reason: WaitReason, botName: string, now: number): string {
   switch (reason.kind) {
     case "limit": {
-      const whose = reason.codingPlan ? `your ${planName(reason.codingPlan)} plan` : "its provider";
-      if (reason.resetsAt === undefined) return `Waits for ${whose}`;
-      const back = backAt(reason.resetsAt);
-      return `Waits for ${whose}, back ${back.startsWith("on ") ? back : `at ${back}`}`;
+      const back = reason.resetsAt === undefined ? "" : `, back ${backAt(reason.resetsAt, now)}`;
+      return `Waits for ${limitedPlan(reason)}${back}`;
     }
     case "sign_in":
-      return `Waits until you sign in to ${planName(reason.codingPlan)}`;
+      return `Waits until you sign in to ${CODING_PLAN_NAMES[reason.codingPlan]}`;
     case "not_installed":
     case "no_model":
     case "key_rejected":
@@ -108,10 +123,17 @@ export function waitReasonWords(
   }
 }
 
-/** The wait of a message, or none when the Bot has it. */
-export function waitOfMessage(
-  waits: readonly BotMessageWait[] | undefined,
-  itemId: string,
-): BotMessageWait | undefined {
-  return waits?.find(({ messages }) => messages.some(({ id }) => id === itemId));
+/** The quiet line above the message field while a limit holds and nothing waits yet. */
+export function limitBeforeItWaits(
+  readiness: BotModelReadiness | undefined,
+  now: number = Date.now(),
+): string | undefined {
+  if (readiness?.state !== "limit_reached" || readiness.fix?.kind !== "wait_for_reset")
+    return undefined;
+  const { resetsAt } = readiness.fix;
+  const until =
+    resetsAt === null ? "" : ` until ${backAt(resetsAt, now).replace(/^(at|on) /u, "")}`;
+  const plan =
+    readiness.codingPlan && `Your ${CODING_PLAN_NAMES[readiness.codingPlan]} plan is used up`;
+  return `${plan ?? "The provider of its model limits requests"}${until}. What you send waits.`;
 }

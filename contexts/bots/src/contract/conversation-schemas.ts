@@ -51,8 +51,16 @@ export type BotConversationItem =
       readonly botId: string;
       readonly conversationId: string;
       readonly seq: number;
+      readonly turnId: string;
       readonly operationId?: string | undefined;
       readonly text: string;
+      readonly source: MessageSource;
+      readonly quote?: string | undefined;
+      readonly attachments?: readonly BotAttachment[] | undefined;
+      readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
+      readonly steered?: boolean | undefined;
+      readonly replyToCardId?: string | undefined;
+      readonly replyToTitle?: string | undefined;
       readonly changedAt?: number | undefined;
       readonly createdAt: number;
     }
@@ -114,6 +122,12 @@ export type BotConversationItem =
       readonly createdAt: number;
     };
 
+/** What the owner said, also when they took it back while it waited. */
+export type OwnerMessageItem = Extract<
+  BotConversationItem,
+  { readonly kind: "user_message" | "canceled_message" }
+>;
+
 export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discriminatedUnion(
   "kind",
   [
@@ -143,8 +157,16 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       botId: botIdSchema,
       conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
+      turnId: z.string().min(1).max(128),
       operationId: z.string().min(1).max(128).optional(),
       text: z.string(),
+      source: messageSourceSchema,
+      quote: z.string().optional(),
+      attachments: z.array(botAttachmentSchema).optional(),
+      skippedAttachments: z.array(skippedAttachmentSchema).optional(),
+      steered: z.boolean().optional(),
+      replyToCardId: z.string().min(1).max(128).optional(),
+      replyToTitle: z.string().max(200).optional(),
       changedAt: z.number().int().optional(),
       createdAt: z.number().int(),
     }),

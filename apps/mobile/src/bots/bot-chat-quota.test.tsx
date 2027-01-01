@@ -269,13 +269,13 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => root.unmount());
   });
 
-  it("resumes a paused Bot, which takes no message but still an answer", async () => {
+  it("resumes a paused Bot, which keeps a message until then and still takes an answer", async () => {
     const paused = { bot: sampleBot({ status: "paused" }), items: [reply] };
     const { root } = await open({ state: paused });
     await press(root, "Resume");
     expect(conversation.current.updateBotAction).toHaveBeenCalledExactlyOnceWith("resume");
     type(root, "Go on");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
     act(() => root.unmount());
 
     const asks = await open({ state: { ...paused, decisionCards: [approvalCard("card-a")] } });
@@ -288,17 +288,37 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => asks.root.unmount());
   });
 
-  it("holds a message for a Bot without a model, and still takes an answer in words", async () => {
+  it("takes a message for a Bot without a model, which waits, and an answer in words", async () => {
     const state = { items: [reply], modelReadiness: noModel };
     const { root } = await open({ state });
     type(root, "Hello");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
     act(() => root.unmount());
 
     const asks = await open({ state: { ...state, decisionCards: [approvalCard("card-a")] } });
     type(asks.root, "Not today");
     expect(canSend(asks.root)).toBe(true);
     act(() => asks.root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), at a limit that ends by itself", () => {
+  it("says it in one line with the way around it, and has no card", async () => {
+    const limited = {
+      state: "limit_reached",
+      codingPlan: "codex",
+      fix: { kind: "wait_for_reset", resetsAt: null },
+      checkedAt: null,
+    } as const;
+    const { root } = await open({ state: { items: [reply], modelReadiness: limited } });
+    expect(textOf(byTestID(root, "bot-chat-limit"))).toBe(
+      "Your Codex plan is used up. What you send waits.",
+    );
+    expect(shows(root, "bot-chat-other-model")).toBe(true);
+    expect(shows(root, "bot-chat-model-fix")).toBe(false);
+    type(root, "Hello");
+    expect(canSend(root)).toBe(true);
+    act(() => root.unmount());
   });
 });
 

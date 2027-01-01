@@ -5,6 +5,7 @@ import {
   waitedFor,
   type MessageAction,
   type StillWanted,
+  type WaitingMessage,
   type WaitingMessages,
   type WaitingPlace,
 } from "../contract.ts";
@@ -22,7 +23,9 @@ export interface WaitingMessagesView {
   /** Leaves the message as it was. */
   readonly stopEditing: () => void;
   /** Whether it is one of the messages that wait, so that it can be changed. */
-  readonly has: (id: string) => boolean;
+  readonly find: (id: string) => WaitingMessage | undefined;
+  /** It was canceled here, and its row says so. */
+  readonly isCanceled: (id: string) => boolean;
   /** Where a message that waits has its words. */
   readonly shows: (id: string) => WaitingPlace;
   /** `Edit`, `Cancel` or `Undo` was pressed. */
@@ -128,7 +131,8 @@ export function useWaitingMessages(
     onDraftChange: (text) => (editing ? setEdit({ ...editing, text }) : onDraftChange(text)),
     editing: editing !== undefined,
     stopEditing,
-    has: (id) => order.has(id),
+    find: (id) => list.find((message) => message.id === id),
+    isCanceled: (id) => waiting.canceled?.has(id) ?? false,
     shows(id) {
       if (id === editing?.id) return "editing";
       // What is behind a question or a message that is changed waits for that, and the field says it.

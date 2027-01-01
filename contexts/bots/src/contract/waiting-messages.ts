@@ -11,6 +11,8 @@ export interface WaitingMessage {
   readonly for?: MessageWait;
   /** It could go now, and is so old that its owner is asked first. `waited` is unset when no clock tells. */
   readonly asks?: { readonly waited: number | undefined };
+  /** The Bot worked on it before it had to wait, so it can only be canceled. */
+  readonly begun?: true;
 }
 
 /**
@@ -19,6 +21,8 @@ export interface WaitingMessage {
  */
 export interface WaitingMessages {
   readonly list: readonly WaitingMessage[];
+  /** Those on the computer of the Bot that were canceled here, until `restore` or `settle`. */
+  readonly canceled?: ReadonlySet<string> | undefined;
   /** It is being changed, so neither it nor what was written after it goes until `release`. */
   readonly hold: (id: string) => Promise<boolean>;
   readonly release: (id: string) => void;

@@ -1,0 +1,79 @@
+import { expect, test, vi } from "vitest";
+
+import type { BotConversationItem, WaitingMessages } from "../contract.ts";
+import { heldMessages, joinWaiting } from "./use-held-messages.ts";
+
+const said = (seq: number, operationId?: string): BotConversationItem => ({
+  kind: "user_message",
+  id: `item_${seq}`,
+  botId: "iris",
+  conversationId: "iris",
+  seq,
+  turnId: "turn_1",
+  ...(operationId && { operationId }),
+  text: `Message ${seq}`,
+  source: { kind: "trusted_device" },
+  createdAt: seq,
+});
+
+test("the messages that wait on the computer keep the order of the conversation and the key of their row", () => {
+  const limit = { kind: "limit", codingPlan: "codex" } as const;
+  const wait = { turnId: "turn_1", reason: limit, since: 1_000 };
+  const held = heldMessages(
+    {
+      items: [said(1, "op_1"), said(2), said(3)],
+      activeTurn: null,
+      waits: [
+        {
+          ...wait,
+          asks: true,
+          messages: [
+            { id: "item_2", canEdit: true },
+            { id: "item_1", canEdit: false },
+          ],
+        },
+      ],
+    },
+    [],
+    5_000,
+  );
+  expect(held).toEqual([
+    { id: "op_1", text: "Message 1", for: limit, asks: { waited: 4_000 }, begun: true },
+    { id: "item_2", text: "Message 2", for: limit, asks: { waited: 4_000 } },
+  ]);
+  expect(heldMessages(undefined, [], 5_000)).toEqual([]);
+});
+
+function place(ids: readonly string[], inTime = true) {
+  const answers = () => vi.fn(async () => inTime);
+  return {
+    list: ids.map((id) => ({ id, text: id, for: { kind: "computer" } as const })),
+    hold: answers(),
+    release: vi.fn(),
+    change: answers(),
+    cancel: answers(),
+    restore: answers(),
+    settle: vi.fn(),
+    confirm: answers(),
+  } satisfies WaitingMessages;
+}
+
+test("each message is changed where it is kept, and one that came too late is told", async () => {
+  const computer = place(["a", "b"]);
+  const device = place(["c"]);
+  const all = joinWaiting({ ...computer, canceled: new Set(["gone"]) }, device);
+  expect(all.list.map(({ id }) => id)).toEqual(["a", "b", "c"]);
+
+  await all.hold("c");
+  await all.restore("gone");
+  expect(device.hold).toHaveBeenCalledWith("c");
+  expect(computer.restore).toHaveBeenCalledWith("gone");
+  expect(await all.cancel(["a", "b", "c"])).toBe(true);
+  expect(computer.cancel).toHaveBeenCalledWith(["a", "b"]);
+  expect(device.cancel).toHaveBeenCalledWith(["c"]);
+  await all.confirm(["b"]);
+  expect(computer.confirm).toHaveBeenCalledWith(["b"]);
+  expect(device.confirm).not.toHaveBeenCalled();
+
+  expect(await joinWaiting(place(["a"], false), device).cancel(["a", "c"])).toBe(false);
+});

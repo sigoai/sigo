@@ -106,7 +106,8 @@ function BotRoutinePage({
             {...page.selection}
             key={page.selection.hit.conversationId}
             conversation={conversation}
-            blocked={routineStartBlock(bot.name, blocked, []) ?? undefined}
+            // A paused Bot, or one without a model, keeps the message until it can answer.
+            blocked={(blocked === "quota" && routineStartBlock(bot.name, blocked, [])) || undefined}
             answering={answering}
             onAnswer={onAnswer}
             problem={problem}

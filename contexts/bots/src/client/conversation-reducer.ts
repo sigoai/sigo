@@ -24,10 +24,11 @@ export interface BotConversationContent {
 
 /** Whether `next` is a later copy of an item: its owner changed it, or took it back, in between. */
 export function isNewerItem(next: BotConversationItem, known: BotConversationItem): boolean {
-  const changed = (item: BotConversationItem) =>
-    ("changedAt" in item ? item.changedAt : undefined) ?? 0;
-  return changed(next) > changed(known);
+  return changedAt(next) > changedAt(known);
 }
+
+const changedAt = (item: BotConversationItem) =>
+  ("changedAt" in item ? item.changedAt : undefined) ?? 0;
 
 interface BotState {
   readonly bot: BotSummary | undefined;
@@ -123,6 +124,18 @@ export function addBotConversationItems(
       ...current.items.filter(({ id }) => !added.some((item) => item.id === id)),
       ...added,
     ].sort((a, b) => a.seq - b.seq),
+  });
+}
+
+/** Says what waits in one conversation now. */
+export function withMessageWaits(
+  state: BotConversationsState,
+  conversationId: string,
+  waits: readonly BotMessageWait[],
+): BotConversationsState {
+  return withContent(state, conversationId, {
+    ...botConversationContent(state, conversationId),
+    waits,
   });
 }
 
@@ -242,10 +255,7 @@ export function applyBotConversationEvent(
     }
     case "message_waits_updated": {
       if (event.botId !== botId) return state;
-      return withContent(state, event.conversationId, {
-        ...botConversationContent(state, event.conversationId),
-        waits: event.waits,
-      });
+      return withMessageWaits(state, event.conversationId, event.waits);
     }
     case "conversation_deleted": {
       if (event.botId !== botId) return state;

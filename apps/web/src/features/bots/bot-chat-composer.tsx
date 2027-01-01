@@ -2,6 +2,8 @@ import type { MessageOutcome } from "@sigo/bots/client";
 import {
   ARCHIVED_CONVERSATION_LINE,
   beforeItWaits,
+  limitBeforeItWaits,
+  MESSAGE_ACTIONS,
   type BotMessageInput,
   type MessageWait,
 } from "@sigo/bots/contract";
@@ -100,17 +102,12 @@ export function BotChatComposer({
     onAnswerCard: top.onAnswerCard,
   });
   const away = !canReadLive || block === "quota" || block === "offline";
-  // Words wait on this device while the computer is away. An answer and a file need it. A message that the computer
-  // takes needs a model too, and an answer does not.
-  const held = editing
-    ? false
-    : away
-      ? answers || images.some
-      : top.answerPending ||
-        (!answers &&
-          (block === "paused" ||
-            (modelReadiness !== undefined && modelReadiness.state !== "ready")));
-  const shown = { ...top, ask, question };
+  // Words wait on this device while the computer is away. An answer and a file need it. Without a model, or while the
+  // Bot is paused, a message waits on the computer.
+  const held = !editing && (away ? answers || images.some : top.answerPending);
+  // A limit ends by itself, so it is a line and no card (0272).
+  const limit = away ? undefined : limitBeforeItWaits(modelReadiness);
+  const shown = { ...top, ask, question, ...(limit && { modelReadiness: undefined }) };
   // Once something waits, the line under it says so, and the time of the Cloud computer has a card.
   const ahead = away && block !== "quota" && !editing && !answers && (!waits || images.some);
   let note = archived ? ARCHIVED_CONVERSATION_LINE : undefined;
@@ -120,6 +117,8 @@ export function BotChatComposer({
       device,
       files: images.some,
     });
+  const limited = limit !== undefined && !waits && !editing && !answers;
+  if (limited) note = limit;
 
   return (
     // The session Chat's reading column (DeskBotChat board). What waits scrolls inside, so the field stays on the screen.
@@ -160,7 +159,9 @@ export function BotChatComposer({
         noteAction={
           ahead && block === "offline" && waitsFor.kind === "computer" && !images.some
             ? { label: "Move to the cloud\u2026", run: top.onMoveToCloud }
-            : undefined
+            : limited
+              ? { label: MESSAGE_ACTIONS.use_another_model, run: top.onOpenModelSettings }
+              : undefined
         }
         ticked={ticked}
         actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={onDraftChange} />}
