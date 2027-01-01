@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:b71b261fb4d58edd`
+- Source hash: `sha256:b148d70e0b9c8214`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -98,7 +98,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{r.state}}`
                   - component **StateMark**
                   - “{{r.says}}”
-                - “{{r.done}}”
+                - “{{r.progress}}”
                 - “{{r.due}}”
                 - component **MarkIcon**
                 - if `{{r.pin}}`
@@ -119,7 +119,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - section aria-label=“No Projects yet”
       - component **EmptyArt**
       - h2 “What are you working toward?”
-      - p “A Project gathers the Tasks for one goal, with a brief Bots read first.”
+      - p “Write a goal, then add what has to be true when it is met.”
       - button type=“button” “New Project”
 
 ## Copy
@@ -130,7 +130,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Lead: {{r.lead.name}}”
 - “No Projects yet”
 - “What are you working toward?”
-- “A Project gathers the Tasks for one goal, with a brief Bots read first.”
+- “Write a goal, then add what has to be true when it is met.”
 - “New Project”
 
 ### Script (default data and state-switched copy)
@@ -140,7 +140,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M8 8L8”
 - “A”
 - “Z”
-- “Backlog”
 - “Todo”
 - “Next up”
 - “In progress”
@@ -153,8 +152,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5.2 8.3l1.9 1.9 3.7-4.1”
 - “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
 - “You”
-- “Sentry on-call”
-- “PR acceptance”
 - “M2.500 4.500h11v7h-11zM2.500 7h11”
 - “M9 1.750L4 9h4l-1 5.250L12 7H8z”
 - “M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z”
@@ -173,20 +170,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M7 17L17 7M8 7h9v9”
 - “Copy link”
 - “M10 13a5 5 0 0 0 7.500.500l3-3a5 5 0 0 0-7-7l-1.700 1.700M14 11a5 5 0 0 0-7.500-.500l-3 3a5 5 0 0 0 7 7l1.700-1.700”
-- “Delete”
-- “M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2”
 - “Overdue”
 - “Merchants get their money the same day”
 - “Mei”
 - “Dec 18”
-- “All card payments run on the new ledger”
+- “All card payments settle through the new ledger”
 - “Jan 16”
 - “Planned”
 - “Fraud rules”
 - “Risk analysts change a rule without a release”
 - “Leen”
 - “Feb 27”
-- “No Tasks”
+- “No outcomes yet”
 - “Invoice archive”
 - “Paused”
 - “Merchant onboarding”
