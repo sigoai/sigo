@@ -9,6 +9,7 @@ import { expect, test, vi } from "vitest";
 
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import type { TimelineMemory } from "./bot-memory-lines.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { iris, irisDocuments } from "./testing/iris.ts";
 
 const receipt = {
@@ -32,7 +33,7 @@ function timeline(
   render(
     <BotChatTimeline
       outgoing={noOutgoing}
-      onEditMessage={vi.fn()}
+      waiting={fieldWith("")}
       onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
@@ -187,7 +188,7 @@ test("messages without room are outlined, and only the newest says what it waits
   ]);
   const lines = screen.getAllByText("Waits until there is room");
   expect(lines).toHaveLength(1);
-  expect(bubbles[2]?.nextElementSibling).toContainElement(lines[0]!);
+  expect(bubbles[2]?.parentElement?.nextElementSibling).toContainElement(lines[0]!);
   // The card at the bottom says the rest.
   expect(screen.queryByText(SUMMARY_FAILED)).toBeNull();
 });

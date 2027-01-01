@@ -31,7 +31,7 @@ export function BotPageStream({
   linked,
   items,
   outgoing,
-  onEditMessage,
+  waiting,
   onRetryCard,
   activeTurn,
   waits,
@@ -80,7 +80,7 @@ export function BotPageStream({
   readonly onPick: (idea: string) => void;
   readonly reach: AttachmentReach;
   readonly onChangeModel: () => void;
-} & Pick<ComponentProps<typeof BotChatTimeline>, "outgoing" | "onEditMessage" | "onRetryCard"> &
+} & Pick<ComponentProps<typeof BotChatTimeline>, "outgoing" | "waiting" | "onRetryCard"> &
   Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
   const wrote = outgoing.messages.length > 0;
   if (shows === "new" && !wrote) return <BotNewConversationPage bot={bot} />;
@@ -101,7 +101,7 @@ export function BotPageStream({
           linked={linked}
           items={items}
           outgoing={outgoing}
-          onEditMessage={onEditMessage}
+          waiting={waiting}
           onRetryCard={onRetryCard}
           {...(main && { routines })}
           // A Local Task is told in the conversation in which the owner asked for it.

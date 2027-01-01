@@ -7,7 +7,6 @@ import {
   messageDelivery,
   messageKey,
   messagesWithoutRoom,
-  outgoingDelivery,
   summaryFailedLine,
   toldActivity,
   waitingMessageId,
@@ -19,7 +18,11 @@ import {
   type BotTurnWait,
   type UnansweredCard,
 } from "@sigo/bots/contract";
-import { messageAct, type OutgoingConversation } from "@sigo/bots/headless";
+import {
+  messageAct,
+  type OutgoingConversation,
+  type WaitingMessagesView,
+} from "@sigo/bots/headless";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
 import { BotReplyNote, Button, MessageActions, toast } from "../../ui/index.ts";
@@ -51,8 +54,8 @@ interface BotChatTimelineProps {
   readonly items: readonly BotConversationItem[];
   /** What this device wrote and the computer has not confirmed. */
   readonly outgoing: OutgoingConversation;
-  /** Puts the words of a message that did not go in the message field. */
-  readonly onEditMessage: (text: string) => void;
+  /** Changing and canceling what the computer does not have. */
+  readonly waiting: Pick<WaitingMessagesView, "has" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
   readonly routines?: RoutineReports;
@@ -86,7 +89,7 @@ export function BotChatTimeline({
   linked,
   items,
   outgoing,
-  onEditMessage,
+  waiting,
   onRetryCard,
   taskCards,
   routines,
@@ -123,7 +126,7 @@ export function BotChatTimeline({
         : [],
     ),
   );
-  const act = messageAct({ outgoing, onEdit: onEditMessage, onRetryCard, onChangeModel });
+  const act = messageAct({ outgoing, waiting: waiting.act, onRetryCard, onChangeModel });
   const { above, below } = aroundAnswer(withOutgoing(said, outgoing.messages), activeTurn);
   const row = (item: (typeof above)[number]) => {
     if (item.kind === "outgoing")
@@ -131,7 +134,8 @@ export function BotChatTimeline({
         <BotUserMessage
           key={item.id}
           item={item.message}
-          delivery={outgoingDelivery(item.message)}
+          delivery={outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
           onAction={(action) => act.outgoing(item.message, action)}
           botId={bot.id}
           botName={bot.name}
@@ -186,13 +190,16 @@ export function BotChatTimeline({
       );
     }
     if (item.kind === "user_message") {
-      const delivery = messageDelivery(item, items, cardsById.values(), activeTurn);
+      const key = messageKey(item);
+      const isWaiting = waiting.has(key);
+      const delivery = messageDelivery(item, items, cardsById.values(), isWaiting, activeTurn);
       const message = (
         <BotUserMessage
-          key={messageKey(item)}
+          key={key}
           item={item}
           delivery={delivery}
-          onAction={(action) => act.delivered(delivery, action)}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          shows={isWaiting ? waiting.shows(key) : undefined}
           answering={activeTurn !== null}
           botId={bot.id}
           botName={bot.name}
