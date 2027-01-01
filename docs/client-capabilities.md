@@ -31,6 +31,22 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 | Workspace Tasks and their comments   | Yes              | Not yet           | Yes, the Web page | Mobile has no page for a Workspace Task ([ADR-0112](./adr/0112-task-comments-threads-and-per-person-updates.md)).                                             |
 | Mentions in a Task: red dot and card | Yes              | Not yet           | Yes               | A mention lights `Workspaces` on every page. The card and `Updates` belong to the Workspace pages, which Desktop shows from the Web and Mobile does not have. |
 
+## The window on Web and Desktop
+
+Accepted on 2027-01-01 and **not built yet**: Web gets the window of Desktop ([decision 0272](./design/decisions/0272-the-browser-has-the-desktop-window.md)). Today Web still opens `My computers` at `/`, its sidebar has `Inbox` and an account row, it has no filter by computer, and it lists only computers that answered in the last seven days. After the change these differences stay on purpose:
+
+| What                                                 | Web                                       | Desktop                        | Reason                                        |
+| ---------------------------------------------------- | ----------------------------------------- | ------------------------------ | --------------------------------------------- |
+| Where the filter by computer starts                  | All computers                             | The computer that it runs on   | A browser sits at none of the computers.      |
+| Names of computers                                   | Always the real name                      | `This computer` for its own    | The same.                                     |
+| `General` in Settings                                | No                                        | Yes                            | It sets up the computer that Desktop runs on. |
+| Devices in Settings                                  | A page for each computer                  | The computer that it runs on   | Access belongs to one computer.               |
+| The dialog for a device that waits                   | Names the computer that is asked          | Is for the computer it runs on | A browser sits at none of the computers.      |
+| `Add phone…` in the menu of the person               | No                                        | Yes                            | A computer makes the code.                    |
+| Window controls, menu bar, app updates, native menus | No; the same menu entries are in the page | Yes                            | A page has none of them.                      |
+
+The color and shape that a person picks for a Space are kept on that Mac today, so Web shows another one. [ADR-0134](./adr/0134-the-computer-owns-the-space-icon.md) gives them to the computer of the Space and is not built yet either.
+
 ## Bots
 
 A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them through the relay. A `Review` card and a failed `Question` have the same content and actions on every client, and an answer on one settles them on the others ([decision 0208](./design/decisions/0208-one-review-card-and-the-failed-question.md)). A question or a Guardrail of an agent that works for a Bot is answered in the Bot conversation on every client, and what the Bot answered itself can be corrected there. Mobile has no card for it elsewhere: `Bots` marks the Bot in red, and after an answer the row `Next` leads to a Bot that waits, once no agent does. Of a computer that this client has not read since it started, Web and Mobile show no Local Tasks at all.

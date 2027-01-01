@@ -11,6 +11,8 @@ date: 2026-12-29
 
 > Amended by [0268](./0268-a-device-that-waits-stands-in-the-middle.md) (2027-01-01): the name stands at the left again and opens a menu, and Tasks is beside Settings.
 
+> Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): the browser has Tasks and Settings at the foot too.
+
 ## Background
 
 - **The name of the person took the whole row.** It says what the person already knows, and stood in front of a menu whose parts are all in Settings.
@@ -38,7 +40,7 @@ The foot is the only part of the sidebar that never scrolls. Two icons that are 
 
 ## Not covered
 
-- **The browser** keeps its account row for now.
+- Nothing. The browser was left open here and is settled by [0272](./0272-the-browser-has-the-desktop-window.md).
 
 ## Superseded old decisions
 

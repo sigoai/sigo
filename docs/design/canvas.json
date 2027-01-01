@@ -1440,6 +1440,14 @@
       "title": "Desktop · Project home (draft)",
       "expand": "fill",
       "is_interactive": true
+    },
+    "WebFirstUse.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Web · First use",
+      "w": 1440,
+      "x": 4560,
+      "y": 4688
     }
   },
   "createdOnFiles": {
@@ -1555,6 +1563,7 @@
     "DeskWorktrees.dc.html",
     "DeskDevices.dc.html",
     "WebEnvironments.dc.html",
+    "WebFirstUse.dc.html",
     "DeskStateEmptyWork.dc.html",
     "DeskStatePanes.dc.html",
     "DeskStateCoreLost.dc.html",

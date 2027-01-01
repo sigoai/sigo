@@ -8,17 +8,28 @@ Date: 2026-12-23. The owner set the goal and delegated the remaining choices und
 
 ADR-0087 removed the browser workbench because a browser is slower than native and needs a second shell, input path, and test matrix. The owner now wants to sign in from any browser and work with agents on their own computers, as Mobile allows, and accepts those costs. We restore a **Web workbench** that connects only through the Relay, looks and behaves like the last Electron-era workbench, and shares the Rust terminal engine with Desktop.
 
+> Amended on 2027-01-01 by [Design Decision 0272](../design/decisions/0272-the-browser-has-the-desktop-window.md), accepted by the owner and not implemented yet: the shell follows the current Desktop window instead of the Electron-era one, and the landing order below replaces the first-use page.
+
 ## Decision
 
 ### Product
 
 - **Core parity (P1, P5).** Six capabilities must work on Web, Mobile, and Desktop: Inbox, viewing a terminal, taking control and typing, Chat, reviewing code changes, and recovering from a lost connection. A feature that changes one of them is done when all three clients have it. Other differences are allowed when registered in [client-capabilities.md](../client-capabilities.md).
-- **One browser shell (P2, P3).** The Electron-era layout returns: left sidebar, tabs, splits, and right rail. Its colors, type, and components come from the current design tokens and boards. The sidebar also carries the existing Workspaces, Bots, and Settings, and `BrowserShell` is deleted. Sign-in opens the last location, or Inbox and the computer list on first use.
+- **One browser shell (P2, P3).** The Electron-era layout returns: left sidebar, tabs, splits, and right rail. Its colors, type, and components come from the current design tokens and boards. The sidebar also carries the existing Workspaces, Bots, and Settings, and `BrowserShell` is deleted. Sign-in opens the last location, or Inbox and the computer list on first use. (_Amended 2027-01-01, see below._)
 - **One launch (P1, P4).** Splits, Files, Scratch, and Peek ship with the first public version. Stages below are engineering order on an integration branch, not reduced releases.
 - **Narrow windows** show one pane at a time with viewing, replying, and typing, and no splits. The Mobile app remains the primary phone experience.
 - **Browsers.** Current Chrome and Edge are supported and tested, including Chinese input on Chrome. Safari is not supported (owner decision, 2026-12-23). Firefox is best effort. Rendering uses WebGPU and falls back to WebGL2.
 - **Shortcuts.** `@sigo/keymap` keeps owning the browser bindings and never claims a key the browser reserves. Closing the browser tab loses nothing: terminals live in the core, and reopening restores the location.
 - **Links.** CLI open commands use Desktop when it is installed and Web otherwise; `--web` forces Web. A terminal link opened in a browser stays there.
+
+#### The Desktop window and the way in (amended 2027-01-01)
+
+- **The current Desktop window is the model (P1, P3).** The whole signed-in interface matches it, and the board `DeskShell` rules both clients. What a browser cannot have is left out: window controls, the menu bar, app updates, native menus and reserved keys.
+- **There is no home page.** After sign-in the first that holds opens: the last location; a Space on the trusted computer that was online most recently; the Tasks of a Workspace, for people without a computer; the first-use page.
+- **First use** keeps the shell and shows one next step: get Sigo for Mac when no computer is linked, or choose a computer when none has approved this browser. Trusted computers that are all offline are not first use.
+- **An approval request is sent only when a person chooses a computer (P4 over P1).** Web connects in the background to every computer for which it holds a device key, and such an attempt never enrolls. A Cloud computer connects only when opened.
+- **One pure TypeScript module groups, orders, folds and words `Agents` for Desktop and Web (P2, P3).** Components stay separate, NSH and React DOM.
+- **Two releases, each whole.** The window comes first and needs no protocol change. Space icons follow ([ADR-0134](./0134-the-computer-owns-the-space-icon.md)). Each is built on one integration branch, with no old and new side by side.
 
 ### Connection and trust
 

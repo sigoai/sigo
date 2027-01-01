@@ -138,6 +138,10 @@ An interactive program session owned and kept alive by core. Closing a pane show
 The local workbench: a unit of tabs on a single core, private to its environment and never shared. A space records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar spaces are grouped by computer (regardless of how many cores run on that computer), with linked-worktree spaces nested under their repository's primary checkout space when present. A Space is herdr-core's own unit and is unrelated to a Workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md)).
 _Avoid_: Project (a Workspace goal that groups Tasks), workspace (Herdr App's UI name for a Space)
 
+**Space icon**:
+The color and shape that tell one Space from another. The Environment of the Space assigns it when the Space is made and keeps what a person picks, so it is the same on every client ([ADR-0134](./docs/adr/0134-the-computer-owns-the-space-icon.md), not implemented yet).
+_Avoid_: Space mark, Space avatar
+
 **Tab**:
 A set of panes split into rows or columns inside a space. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
 
@@ -326,7 +330,7 @@ A named product operation the user can invoke on its own, registered once and re
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Computer filter**:
-The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+The one Computer whose Spaces, agents and Bots the sidebar lists, and where Search starts, or all of them. On Desktop it starts at the Computer that Desktop runs on. On Web it starts at all Computers, because a browser sits at none of them ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md), not implemented yet). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
 _Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
 
 **Command palette**:

@@ -915,7 +915,17 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "bots": "localOffline",
+            "platform": "desktop"
+          },
+          "what": "An offline computer that is in use is folded",
+          "reason": "Design Decision 0272 keeps it open, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskShell",
@@ -1102,14 +1112,14 @@
             "platform": "web"
           },
           "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
-          "reason": "Decisions 0239 and 0268 change Desktop first. In the browser Add phone is on the computer, and Explainers has no other entry."
+          "reason": "Design Decision 0272 settles it and is not built yet. The foot becomes the one of Desktop: the person, then Tasks and Settings."
         },
         {
           "state": {
             "platform": "web"
           },
           "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
-          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
+          "reason": "Design Decision 0272 settles it and is not built yet. Until then everything that waits on any computer comes together in this section.",
           "ticket": "SIGO-1281"
         },
         {
@@ -1124,8 +1134,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
-          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
+          "what": "The address / opens My computers, and the logo in the sidebar leads to it",
+          "reason": "Design Decision 0272 settles it and is not built yet. It has no home page: first use is the board WebFirstUse.",
           "ticket": "SIGO-1276"
         },
         {
@@ -1149,7 +1159,7 @@
             "platform": "web"
           },
           "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
-          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons), so no other client can read them.",
+          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons). ADR-0134 gives them to the computer of the Space and is not built yet.",
           "ticket": "SIGO-1276"
         },
         {
@@ -1174,8 +1184,66 @@
           },
           "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
           "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "Spaces has no filter by computer, and a computer that did not answer in the last seven days is not listed",
+          "reason": "Design Decision 0272 settles it and is not built yet."
         }
       ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "reach": "online|offline|notApproved|noneApproved|allOffline",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "computers": "other|all",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "width": "narrow",
+        "sidebarOver": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "accountMenu": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "deviceWaiting": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainUndoClose",
@@ -2420,6 +2488,15 @@
       "status": "implemented"
     },
     {
+      "board": "WebFirstUse",
+      "state": {
+        "state": "noComputer|choose|waiting|declined|expired"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskAddPhone",
       "state": {
         "state": "waiting|approval|connected|problem"
@@ -2466,7 +2543,8 @@
     {
       "board": "DeskDeviceRequest",
       "state": {
-        "state": "waiting|connecting|connected"
+        "state": "waiting|connecting|connected",
+        "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
@@ -2474,6 +2552,17 @@
       },
       "fixture": "desktop-native:apps/desktop/src/account/DeskDeviceRequest.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskDeviceRequest",
+      "state": {
+        "state": "waiting|connecting|connected",
+        "platform": "web",
+        "computer": "mac|server"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskAccount",
@@ -2512,7 +2601,7 @@
             "platform": "desktop",
             "account": "signedIn"
           },
-          "what": "Account includes a Sign-in methods row.",
+          "what": "Sign-in methods opens in the system browser instead of a page here",
           "reason": "Desktop opens sign-in settings in the system browser.",
           "ticket": "SIGO-1565"
         }
@@ -2537,7 +2626,7 @@
             "platform": "desktop",
             "account": "signedIn"
           },
-          "what": "Account includes a Sign-in methods row.",
+          "what": "Sign-in methods opens in the system browser instead of a page here",
           "reason": "Desktop opens sign-in settings in the system browser.",
           "ticket": "SIGO-1565"
         }
@@ -2603,7 +2692,17 @@
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "account": "signedIn"
+          },
+          "what": "Delete account is at the bottom of My computers",
+          "reason": "Design Decision 0272 moves it to the menu of this page, as on Desktop, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskAccount",
@@ -2735,7 +2834,17 @@
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true|false"
+          },
+          "what": "The devices, requests and policy of the computer in front share one page with the list of computers",
+          "reason": "Design Decision 0272 gives each computer a page of its own, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskDevices",
@@ -2813,6 +2922,16 @@
       "state": {
         "platform": "web",
         "view": "devices|offline|linkTyped|linkWrong"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
+        "view": "computer|computerOffline|waiting"
       },
       "platform": "web",
       "target": {},
@@ -2910,7 +3029,7 @@
             "view": "empty|results"
           },
           "what": "The search field has no choice of computers, and no row searches the others",
-          "reason": "The browser runs on none of the computers and its sidebar has no filter, so a search covers all of them (decision 0212)."
+          "reason": "The sidebar of the browser has no filter yet. Design Decision 0272 adds it, starting at all computers."
         }
       ]
     },

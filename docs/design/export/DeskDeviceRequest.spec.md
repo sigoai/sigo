@@ -3,7 +3,7 @@
 # Desktop · A device wants to connect (DeskDeviceRequest)
 
 - Source: [DeskDeviceRequest.dc.html](../DeskDeviceRequest.dc.html)
-- Source hash: `sha256:eac6c4b684c8e005`
+- Source hash: `sha256:1e6b5092251d9e5a`
 - Page title: Desktop · A device wants to connect
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,27 +17,42 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `state` | enum | waiting / connecting / connected | "waiting" |
+| `platform` | enum | desktop / web | "desktop" |
+| `computer` | enum | mac / server | "mac" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / connecting / connected | desktop | partial | 0 |
+| state=waiting / connecting / connected, platform=desktop | desktop | partial | 0 |
+| state=waiting / connecting / connected, platform=web, computer=mac / server | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDeviceRequest` into `docs/design/export/DeskDeviceRequest/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=waiting | dark | `DeskDeviceRequest/state-waiting.dark.png` |
-| state=waiting | light | `DeskDeviceRequest/state-waiting.light.png` |
-| state=connecting | dark | `DeskDeviceRequest/state-connecting.dark.png` |
-| state=connecting | light | `DeskDeviceRequest/state-connecting.light.png` |
-| state=connected | dark | `DeskDeviceRequest/state-connected.dark.png` |
-| state=connected | light | `DeskDeviceRequest/state-connected.light.png` |
+| state=waiting, platform=desktop | dark | `DeskDeviceRequest/state-waiting__platform-desktop.dark.png` |
+| state=waiting, platform=desktop | light | `DeskDeviceRequest/state-waiting__platform-desktop.light.png` |
+| state=connecting, platform=desktop | dark | `DeskDeviceRequest/state-connecting__platform-desktop.dark.png` |
+| state=connecting, platform=desktop | light | `DeskDeviceRequest/state-connecting__platform-desktop.light.png` |
+| state=connected, platform=desktop | dark | `DeskDeviceRequest/state-connected__platform-desktop.dark.png` |
+| state=connected, platform=desktop | light | `DeskDeviceRequest/state-connected__platform-desktop.light.png` |
+| state=waiting, platform=web, computer=mac | dark | `DeskDeviceRequest/state-waiting__platform-web__computer-mac.dark.png` |
+| state=waiting, platform=web, computer=mac | light | `DeskDeviceRequest/state-waiting__platform-web__computer-mac.light.png` |
+| state=waiting, platform=web, computer=server | dark | `DeskDeviceRequest/state-waiting__platform-web__computer-server.dark.png` |
+| state=waiting, platform=web, computer=server | light | `DeskDeviceRequest/state-waiting__platform-web__computer-server.light.png` |
+| state=connecting, platform=web, computer=mac | dark | `DeskDeviceRequest/state-connecting__platform-web__computer-mac.dark.png` |
+| state=connecting, platform=web, computer=mac | light | `DeskDeviceRequest/state-connecting__platform-web__computer-mac.light.png` |
+| state=connecting, platform=web, computer=server | dark | `DeskDeviceRequest/state-connecting__platform-web__computer-server.dark.png` |
+| state=connecting, platform=web, computer=server | light | `DeskDeviceRequest/state-connecting__platform-web__computer-server.light.png` |
+| state=connected, platform=web, computer=mac | dark | `DeskDeviceRequest/state-connected__platform-web__computer-mac.dark.png` |
+| state=connected, platform=web, computer=mac | light | `DeskDeviceRequest/state-connected__platform-web__computer-mac.light.png` |
+| state=connected, platform=web, computer=server | dark | `DeskDeviceRequest/state-connected__platform-web__computer-server.dark.png` |
+| state=connected, platform=web, computer=server | light | `DeskDeviceRequest/state-connected__platform-web__computer-server.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, device-waiting={{waits}})
+- **DeskShell** (theme={{theme}}, platform={{platform}}, device-waiting={{waits}})
 
 ## Token
 
@@ -56,7 +71,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{open}}`
   - if `{{connected}}`
     - svg
-  - svg
+  - if `{{server}}`
+    - svg
+  - if `{{laptop}}`
+    - svg
   - h2 “{{title}}”
   - p “{{text}}”
   - if `{{open}}`
@@ -89,6 +107,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “MacBook Pro”
 - “Connecting…”
 - “Approve”
 - “iPhone is connected”
