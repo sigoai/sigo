@@ -8,6 +8,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   type DurableObjectSqliteStorage,
   type DurableObjectSqlValue,
+  migrationSetsAt,
   type NamespaceMigrationSet,
   openDurableObjectSqliteStore,
   openNodeSqliteStore,
@@ -567,5 +568,33 @@ describe("SQLite reader", () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+describe("migrationSetsAt", () => {
+  const set = (namespace: string, ...names: string[]): NamespaceMigrationSet => ({
+    namespace,
+    prefix: `${namespace}_`,
+    migrations: names.map((name, index) => ({ version: (index + 1) * 2, name, sql: "SELECT 1;" })),
+  });
+  const sets = [set("books", "create", "rename", "index"), set("genres", "create")];
+  const row = (namespace: string, version: number, name: string) => ({ namespace, version, name });
+
+  test("keeps what had run and leaves out the later migrations and sets", () => {
+    const earlier = migrationSetsAt(sets, [row("books", 4, "rename"), row("books", 2, "create")]);
+    expect(earlier.map((it) => it.migrations.map(({ name }) => name))).toEqual([
+      ["create", "rename"],
+      [],
+    ]);
+  });
+
+  test.each([
+    ["an unknown name", [row("books", 2, "other")]],
+    ["an unknown set", [row("authors", 2, "create")]],
+    ["a gap", [row("books", 2, "create"), row("books", 6, "index")]],
+    ["a newer migration", [row("genres", 2, "create"), row("genres", 4, "later")]],
+    ["the same migration twice", [row("books", 2, "create"), row("books", 2, "create")]],
+  ])("refuses %s", (_, applied) => {
+    expect(() => migrationSetsAt(sets, applied)).toThrow(SqliteMigrationError);
   });
 });

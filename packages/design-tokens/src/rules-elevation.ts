@@ -54,8 +54,8 @@ export const ELEVATION: {
     readonly "android-light": Absent;
   };
   readonly floating: {
-    readonly "web-dark": Absent;
-    readonly "web-light": Absent;
+    readonly "web-dark": "0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14)";
+    readonly "web-light": "0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.1)";
     readonly "ios-dark": "0px 8px 30px rgba(0,0,0,0.25)";
     readonly "ios-light": "0px 8px 30px rgba(0,0,0,0.25)";
     readonly "android-dark": Absent;
@@ -135,8 +135,9 @@ export const ELEVATION: {
     "android-light": absent("Android has no floating sidebar"),
   },
   floating: {
-    "web-dark": absent("Web has no floating glass controls"),
-    "web-light": absent("Web has no floating glass controls"),
+    "web-dark":
+      "0 0 0 0.5px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.42), inset 0 0 0 0.5px rgba(255, 255, 255, 0.14)",
+    "web-light": "0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 6px 20px rgba(0, 0, 0, 0.1)",
     "ios-dark": "0px 8px 30px rgba(0,0,0,0.25)",
     "ios-light": "0px 8px 30px rgba(0,0,0,0.25)",
     "android-dark": absent(
@@ -172,7 +173,8 @@ export const ELEVATION_USAGE: Readonly<Record<keyof typeof ELEVATION, string>> =
   rest: "Unfocused pane card and grouped settings cards: a neutral 1px ring, no drop shadow.",
   sidebar:
     "Floating panel inside the window (desktop sidebar, home panel): a line-hair 0.5px edge plus the lift shadow (decision 0055).",
-  floating: "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox).",
+  floating:
+    "Floating glass that hovers over content: the iOS floating tab bar (IOSInbox), and the small glass surfaces of Desktop (decision 0261), whose dark light line is an inset because glass refracts an outer one.",
   composer:
     "Chat composer box at rest: a hairline ring and a soft, wide, faint shadow instead of an outline (decision 0148).",
   "composer-focus":

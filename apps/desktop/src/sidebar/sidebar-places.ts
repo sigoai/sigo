@@ -9,6 +9,7 @@ import type {
 
 import { spaceRefKey } from "../shell/space-ref.ts";
 import { menuLabel } from "../ui/index.ts";
+import type { SpaceIcon } from "../ui/index.ts";
 import type { SidebarAgent } from "./sidebar-agents.ts";
 import { isListed } from "./sidebar-filter.ts";
 import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
@@ -97,6 +98,22 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
     const end = rows.pop() ?? head;
     return [...rows, { ...end, last: true }];
   });
+}
+
+/** The mark each Space has in the sidebar, by `spaceRefKey`; null for a worktree, which has none. */
+export function spaceMarks(
+  { computers }: SidebarSpacesSliceVm,
+  icons: SpaceIcons,
+): ReadonlyMap<string, SpaceIcon | null> {
+  const groups = computers.flatMap((computer) => groupSpaces(computer.spaces));
+  return new Map(
+    groups.flatMap(({ space, members }, index) =>
+      members.map((member) => [
+        spaceRefKey(member),
+        member === space ? spaceIconOf(icons, spaceKey(space), index) : null,
+      ]),
+    ),
+  );
 }
 
 /** The Remote machine that a Space, by row key, stands under. */

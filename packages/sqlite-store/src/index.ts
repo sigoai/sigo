@@ -3,6 +3,7 @@ export {
   assertNamespacePrefixes,
   listAppliedMigrations,
   listSchemaObjects,
+  migrationSetsAt,
   runNamespaceMigrations,
 } from "./migrations.ts";
 export {

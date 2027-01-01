@@ -6,20 +6,20 @@ platform: desktop
 
 # CommandPaletteOverlay (DeskPalette)
 
-Native 680px Command palette (`⌘K`) and bottom-right 300px Actions overlay built on NSH `List` and `sigo-shell-client`'s Rust palette index (`SIGO-1109`, `DU-010`, `DP-104`..`DP-106`, `DP-116`).
+The Command palette (`⌘K`): one sheet of Liquid Glass over the window ([decision 0262](../../../../docs/design/decisions/0262-the-palette-is-one-sheet-of-glass.md)), with an Actions overlay, built on NSH `List` and the Rust palette index of `sigo-shell-client`.
 
 ## Structure
 
-- Full-window scrim (`fill-scrim`, `testID="command-palette-backdrop"`) holding a centered `top-[120px]` modal panel (`w-[680px] max-w-[92%]`, `surface-popover`, `radius-panel`, `line-hair`).
-- 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), search `Input`, and which computers are searched (`PaletteRangeButton`, [decision 0212](../../../../docs/design/decisions/0212-the-sidebar-lists-one-computer.md)).
+- A backdrop without color that closes the palette, and beside it the panel: 750 by 474, `radius-bubble`, `glassStyle("panel")`, or opaque `surface-popover` before macOS 26. It never changes its size with the results.
+- 56px search field (`PaletteHeader`): search icon, Scope pills with an `x` (`Backspace` on an empty query pops one), the `Input`, and which computers are searched (`PaletteRangeButton`, [decision 0212](../../../../docs/design/decisions/0212-the-sidebar-lists-one-computer.md)). No line under it.
 - A search starts as the filter of the sidebar. The button, or the last row `Search all computers`, widens this one search and keeps what was typed. A Scope searches every computer and has no button.
-- Virtualized results list (`PaletteResultsList`): NSH `<List>` (`estimatedItemSize={40}`) rendering section headers and 40px `PaletteRow` rows (22x22 letter tile / vector icon / 8px label dot, matched-character `accent` highlights, open-task count, 6px status dot, right-aligned kind label, 20px shortcut capsule) plus centered `No results found` empty state.
+- Virtualized results list (`PaletteResultsList`): NSH `<List>` with section headers and 40px `PaletteRow` rows, which goes out before the foot. A row has its mark (`SpaceMark`, `AgentMark`, `BotMark`, the icon of its Command from `palette-icons.ts`, or a label dot), the title with what was typed in semibold, its place, the state mark, and its kind or its keys as `KeyCaps`. Nothing found is a centered `No results found`.
 - A Command that cannot run now stays listed: title in `fg-disabled`, and what it needs (the condition of `SHORTCUT_COMMAND_COPY`) in place of its target. It is never the first selection and `Enter` does nothing on it. Commands the app does not implement are not listed.
-- 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 28px action rows with the 14px muted icon, the order and the lines of the menus (M11), and 40px `Search actions` input. A row lists only what it can do now: `palette-row-actions.ts` has one handler for each action, and `Enter` is the only key shown because it is the only one that works there.
+- 300px Actions overlay (`PaletteActionsOverlay`): opaque, at the right above the foot, with item header, 28px action rows with the 14px muted icon, the order and the lines of the menus (M11), and a 40px `Search actions` field. A row lists only what it can do now: `palette-row-actions.ts` has one handler for each action, and `Enter` is the only key shown because it is the only one that works there.
 - Choosing a Computer lists it in the sidebar when the filter hides it, unfolds its row, brings it into view and gives it the keyboard. A Computer that cannot be reached is tried again.
 - A Bot conversation is a row of its own, found by its latest message or by the name of its Bot, and opens the page of the Bot. A Project opens its page in the Workspace.
 - `PaletteVisitRecorder` is the only writer of Recent. It watches the Space, terminal, page and Settings page in front, so every way to go somewhere counts; the palette itself records nothing.
-- 38px footer (`PaletteFooter`): dynamic left and right keyboard hints.
+- The foot (`PaletteFoot`): a capsule at the bottom right with the `hints` of the projection. What Return does and `Actions` are buttons; the keyboard stays in the field.
 
 ### NSH `Command` Spike Decision
 
@@ -46,11 +46,11 @@ Inspected NSH v0.10.1 `Command` (`apps/desktop/types/nsh/base.d.ts`). Although `
 
 ## Tokens
 
-- `surface-popover`, `surface-ground`, `fill-scrim`, `fill-selected`, `fill-hover`, `fill-regular`
+- `surface-glass-tint-field`, `surface-popover`, `fill-selected`, `fill-hover`, `fill-regular`
 - `fg`, `fg-muted`, `fg-subtle`, `fg-disabled`, `accent`, `line-hair`
-- `radius-panel`, `radius-card`, `radius-row`, `radius-capsule`
+- `radius-bubble`, `radius-card`, `radius-row`, `radius-inner`, `radius-capsule`
 - `status-attention`, `status-active`, `status-done`
-- `tile-1`, `fg-on-tile-1`, `label-blue`, `label-red`, `label-yellow`
+- `label-blue`, `label-red`, `label-yellow`
 
 ## Accessibility
 

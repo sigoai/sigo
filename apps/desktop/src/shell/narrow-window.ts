@@ -25,10 +25,22 @@ export const MIN_STAGE_WIDTH_FOR_PUSH = 480;
 export const RIGHT_RAIL_INLINE_BREAKPOINT = 1080;
 export const ONE_PANE_BREAKPOINT = 1080;
 export const SIDEBAR_AUTO_COLLAPSE_BREAKPOINT = 820;
-/** The tabs of the Space in front, above its cards and level with the window controls. */
+/** The tabs of the Space in front, from the top of the window to its cards (decision 0263). */
 export const TAB_STRIP_HEIGHT = 44;
 /** Where the cards of a Space start. It does not change while a page is in front of them. */
-export const PANES_TOP = CARD_GAP + TAB_STRIP_HEIGHT;
+export const PANES_TOP = TAB_STRIP_HEIGHT;
+/** The title row that a card starts with, and the middle of the one of a card at the top. */
+export const TITLE_ROW_HEIGHT = 44;
+const TITLE_ROW_LINE = CARD_GAP + TITLE_ROW_HEIGHT / 2;
+
+/**
+ * Middle of what is at the top of the window: its controls, the sidebar button and `Search`. They
+ * are level with the tabs. Only where a page has no tabs and no sidebar beside it do they stand
+ * in the title row of its card.
+ */
+export function resolveBarLine(sidebarInline: boolean, tabsShown: boolean): number {
+  return sidebarInline || tabsShown ? TAB_STRIP_HEIGHT / 2 : TITLE_ROW_LINE;
+}
 
 export type SidebarPresentation = "inline" | "overlay" | "collapsed";
 export type RightRailPresentation = "inline" | "overlay" | "closed";

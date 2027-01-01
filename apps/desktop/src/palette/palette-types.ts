@@ -28,7 +28,7 @@ export const paletteTextSpanSchema = z.object({
 export type PaletteTextSpanVm = z.infer<typeof paletteTextSpanSchema>;
 
 export const paletteRowLeadSchema = z.object({
-  kind: z.string(),
+  kind: z.enum(["space", "program", "bot", "icon", "page", "label-dot"]),
   value: z.string(),
   tone: z.number(),
 });
@@ -82,14 +82,22 @@ export const paletteScopeChipSchema = z.object({
 
 export type PaletteScopeChipVm = z.infer<typeof paletteScopeChipSchema>;
 
+/** One thing the palette can do now, at its foot. `action` is what a press on it does. */
+export const paletteHintSchema = z.object({
+  label: z.string(),
+  keys: z.array(z.string()),
+  action: z.enum(["choose", "actions"]).nullable(),
+});
+
+export type PaletteHintVm = z.infer<typeof paletteHintSchema>;
+
 export const paletteQueryResultSchema = z.object({
   placeholder: z.string(),
   listLabel: z.string(),
   chips: z.array(paletteScopeChipSchema),
   groups: z.array(paletteResultGroupSchema),
   defaultSelectedId: z.string(),
-  hintsLeft: z.array(z.string()),
-  hintsRight: z.array(z.string()),
+  hints: z.array(paletteHintSchema),
 });
 
 export type PaletteQueryResultVm = z.infer<typeof paletteQueryResultSchema>;

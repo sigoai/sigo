@@ -3,6 +3,8 @@ import { type Accessor, computed, View } from "nsh";
 import { AttentionDot, IconButton } from "../ui/index.ts";
 import type { DeskShellChromeContext } from "./slots.ts";
 
+const BUTTON_SIZE = 28;
+
 /** Room at the left of the title row of a page when the sidebar is hidden (`DeskShell.dc.html`). */
 export function resolveLeadInset(sidebarInline: boolean, fullScreen: boolean): number {
   if (sidebarInline) return 0;
@@ -33,7 +35,11 @@ export function DeskSidebarToggle(props: {
     return props.context.fullScreen() ? 14 : 86;
   };
   return (
-    <View class="absolute top-[16px] z-30" style={{ left: left() }} desktop={{ windowDrag: false }}>
+    <View
+      class="absolute z-30"
+      style={{ top: props.context.barLine() - BUTTON_SIZE / 2, left: left() }}
+      desktop={{ windowDrag: false }}
+    >
       <IconButton
         testID="workbench-sidebar-toggle"
         icon="panel-left"

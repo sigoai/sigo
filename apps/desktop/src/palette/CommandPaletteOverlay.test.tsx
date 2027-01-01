@@ -4,7 +4,7 @@ import { QUESTION_PROJECTION } from "./palette-fixture-data.ts";
 import { loadPaletteFavorites } from "./palette-model.ts";
 import { actionsForPaletteRow } from "./palette-row-actions.ts";
 
-test("renders DeskPalette empty view with Recent, Needs you, Favorites, and footer hints", async () => {
+test("renders DeskPalette empty view with Recent, Needs you, Favorites, and what can be done", async () => {
   const app = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
     height: 900,
@@ -14,14 +14,13 @@ test("renders DeskPalette empty view with Recent, Needs you, Favorites, and foot
       sigo_fixture_theme: "dark",
     },
   });
-  await app.waitFor("esc Close");
+  await app.waitFor("Open Space");
   expect(app.shows("Recent")).toBe(true);
   expect(app.shows("Needs you")).toBe(true);
   expect(app.shows("Favorites")).toBe(true);
   expect(app.shows("sigo")).toBe(true);
   expect(app.shows("Reviewer")).toBe(true);
-  expect(app.shows("⌘K Actions")).toBe(true);
-  expect(app.shows("↑↓ Select")).toBe(true);
+  expect(app.shows("id:palette-foot-actions")).toBe(true);
 });
 
 test("renders spaces-switching, inside, actions, and labels-empty views", async () => {
@@ -34,9 +33,8 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
       sigo_fixture_theme: "dark",
     },
   });
-  await switching.waitFor("Release ⌘ Open");
-  expect(switching.shows("⌘P Next")).toBe(true);
-  expect(switching.shows("esc Cancel")).toBe(true);
+  await switching.waitFor("Let go to open");
+  expect(switching.shows("Next")).toBe(true);
 
   const inside = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
@@ -49,9 +47,7 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
   });
   await inside.waitFor("Tab 1 · main");
   expect(inside.shows("Tab 2 · web")).toBe(true);
-  expect(inside.shows("⌘1")).toBe(true);
-  expect(inside.shows("⌘2")).toBe(true);
-  expect(inside.shows("esc Back")).toBe(true);
+  expect(inside.shows("On the right")).toBe(true);
 
   const actions = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
@@ -67,7 +63,7 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
   expect(actions.shows("Open in new window")).toBe(false);
   expect(actions.shows("Close Space")).toBe(false);
   expect(actions.shows("Add to Favorites")).toBe(true);
-  expect(actions.shows("↵ Choose")).toBe(true);
+  expect(actions.shows("Choose")).toBe(true);
 
   const emptyLabels = await open("./CommandPaletteOverlay.fixture.tsx", {
     width: 1440,
@@ -79,7 +75,7 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
     },
   });
   await emptyLabels.waitFor("No results found");
-  expect(emptyLabels.shows("esc Clear")).toBe(true);
+  expect(emptyLabels.shows("id:command-palette-foot")).toBe(false);
 });
 
 test("typing query and moving selection highlight keeps list container stable without rebuild", async () => {
@@ -92,7 +88,7 @@ test("typing query and moving selection highlight keeps list container stable wi
       sigo_fixture_theme: "dark",
     },
   });
-  await app.waitFor("esc Clear");
+  await app.waitFor("id:palette-foot-choose");
 
   const beforeTyping = app.workCounts();
   await app.type("id:command-palette-input", "o");
@@ -107,6 +103,36 @@ test("typing query and moving selection highlight keeps list container stable wi
   // Each step updates style, hover tracking and accessibility on the two affected rows.
   expect(after.mountItems - beforeNavigation.mountItems).toBeLessThanOrEqual(18);
   expect(after.layouts).toBe(beforeNavigation.layouts);
+});
+
+test("the panel keeps its size, whatever is found, and a press inside it does not close it", async () => {
+  const closed: unknown[] = [];
+  const openView = (view: string) =>
+    open("./CommandPaletteOverlay.fixture.tsx", {
+      platform: "macos",
+      width: 1440,
+      height: 900,
+      storage: { sigo_fixture_state: JSON.stringify({ view }) },
+      modules: { "sigo-native": { "SigoShortcuts.closePalette": () => void closed.push(view) } },
+    });
+  const full = await openView("empty");
+  await full.waitFor("id:command-palette-panel");
+  const nothing = await openView("labels-empty");
+  await nothing.waitFor("No results found");
+  expect(nothing.layout("id:command-palette-panel")).toEqual(
+    full.layout("id:command-palette-panel"),
+  );
+
+  // Nothing there takes the press, so it cannot reach what closes the palette.
+  const taken = await full.press("text:Recent").then(
+    () => true,
+    () => false,
+  );
+  expect([taken, closed.length]).toEqual([false, 0]);
+  await full.press("id:palette-foot-actions");
+  await full.waitFor("id:command-palette-actions");
+  await full.press("id:command-palette-backdrop", { position: { x: 10, y: 10 } });
+  await full.waitUntil(() => closed.length === 1);
 });
 
 test("moves the selected Space in both directions from the search input", async () => {

@@ -136,12 +136,68 @@ pub struct PaletteScopeChip {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteRowLead {
-    /// `"tile"` | `"icon"` | `"page"` | `"label-dot"`.
+    /// `"space"` | `"program"` | `"bot"` | `"icon"` | `"page"` | `"label-dot"`.
     pub kind: String,
-    /// Single uppercase letter (`tile`), vector icon name (`icon`), or label color key (`label-dot`).
+    /// Program key (`program`, empty for a plain shell), avatar seed (`bot`), vector icon name
+    /// (`icon`, `page`), or label color key (`label-dot`). Empty for a `space`, whose mark the
+    /// client keeps.
     pub value: String,
-    /// Deterministic tile tone `1..=4` when `kind == "tile"`.
-    pub tone: u8,
+    /// Avatar tone when `kind == "bot"`.
+    pub tone: u32,
+}
+
+impl PaletteRowLead {
+    pub(super) fn space() -> Self {
+        Self {
+            kind: String::from("space"),
+            value: String::new(),
+            tone: 0,
+        }
+    }
+
+    pub(super) fn program(key: Option<&str>) -> Self {
+        Self {
+            kind: String::from("program"),
+            value: key.unwrap_or_default().to_owned(),
+            tone: 0,
+        }
+    }
+
+    pub(super) fn bot(seed: u32, tone: u32) -> Self {
+        Self {
+            kind: String::from("bot"),
+            value: seed.to_string(),
+            tone,
+        }
+    }
+
+    pub(super) fn icon(name: &str) -> Self {
+        Self {
+            kind: String::from("icon"),
+            value: name.to_owned(),
+            tone: 0,
+        }
+    }
+}
+
+/// What a press on a hint does. The others only name a key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PaletteHintAction {
+    /// What Return does with the selected row.
+    Choose,
+    /// Opens the actions of the selected row.
+    Actions,
+}
+
+/// One thing the palette can do now, with its keys, at the foot of the panel.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteHint {
+    pub label: String,
+    /// One key cap each.
+    pub keys: Vec<String>,
+    pub action: Option<PaletteHintAction>,
 }
 
 /// Highlighted text split (`pre`, matched `hit`, `post`).
@@ -227,6 +283,5 @@ pub struct PaletteQueryResult {
     pub groups: Vec<PaletteResultGroup>,
     #[serde(default, with = "optional_id")]
     pub default_selected_id: Option<PaletteItemId>,
-    pub hints_left: Vec<String>,
-    pub hints_right: Vec<String>,
+    pub hints: Vec<PaletteHint>,
 }
