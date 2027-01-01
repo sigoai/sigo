@@ -87,8 +87,8 @@ export function BotChatComposer({
   const shown = { ...top, ask };
 
   return (
-    // The session Chat's reading column (DeskBotChat board)
-    <div className="mx-auto box-border flex min-h-0 w-full max-w-180 flex-none flex-col gap-2 px-5 pt-1 pb-5">
+    // The session Chat's reading column (DeskBotChat board). What waits scrolls inside, so the field stays on the screen.
+    <div className="mx-auto box-border flex max-h-[85%] min-h-0 w-full max-w-180 flex-col gap-2 px-5 pt-1 pb-5">
       {!answers && (
         <SlashSkillMenu
           suggestions={slashSuggestionsForDraft(draft, skills)}

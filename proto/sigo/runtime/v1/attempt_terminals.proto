@@ -21,6 +21,11 @@ service AttemptTerminalService {
   rpc LookAtAttempt(LookAtAttemptRequest) returns (LookAtAttemptResponse);
   // Reads what the agent did since a moment from its own conversation. Runs none of the commands.
   rpc ReadAttemptRecord(ReadAttemptRecordRequest) returns (ReadAttemptRecordResponse);
+  // Reads a conversation that an agent wrote down on this computer, also after its terminal has ended. `not_found` when
+  // the agent has removed it, or `before` is not in it.
+  rpc ReadPast(ReadPastRequest) returns (ReadPastResponse);
+  // What a row or a step of ReadPast opens to.
+  rpc ReadPastDetail(ReadPastDetailRequest) returns (ReadPastDetailResponse);
   // Never replaces what a person has typed: the refusal is `CHAT_REFUSAL_CODE_DRAFT` then. In
   // another conversation than the lent one it is `CHAT_REFUSAL_CODE_STALE`, as for an answer.
   rpc SendToAttempt(SendToAttemptRequest) returns (SendToAttemptResponse) {
@@ -123,6 +128,27 @@ message AttemptCommand {
   string output = 4;
   bool output_cut = 5;
   int64 started_at = 6;
+}
+
+message ReadPastRequest {
+  sigo.chat.v1.PastConversation conversation = 1;
+  // Rows before this one; empty for the newest.
+  string before = 2;
+  uint32 rows = 3;
+}
+
+message ReadPastResponse {
+  repeated sigo.chat.v1.ChatRow rows = 1;
+  bool older = 2;
+}
+
+message ReadPastDetailRequest {
+  sigo.chat.v1.PastConversation conversation = 1;
+  string id = 2;
+}
+
+message ReadPastDetailResponse {
+  sigo.chat.v1.ChatDetail detail = 1;
 }
 
 message SendToAttemptRequest {

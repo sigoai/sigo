@@ -233,17 +233,18 @@ impl AnswerSender {
             .snapshot(move |attempts, conn| {
                 let (state, _) = attempts.read_in(conn, &task)?;
                 // One that was taken back is not the Bot's to type in any more.
-                let Some(attempt) = state
+                let Some(terminal) = state
                     .attempt(&attempt)
-                    .filter(|it| state.holds(&it.terminal))
+                    .and_then(|it| it.terminal())
+                    .filter(|it| state.holds(it))
                 else {
                     return Ok(None);
                 };
                 let terminal = BotsTerminal::for_assignee(
                     &assignee,
                     &bot_name,
-                    &attempt.terminal,
-                    Attempts::lent_conversation(conn, &task, &attempt.terminal)?,
+                    terminal,
+                    Attempts::lent_conversation(conn, &task, terminal)?,
                 );
                 let record = Records { conn, task: &task }.find(&request)?;
                 Ok(Some((terminal, record)))

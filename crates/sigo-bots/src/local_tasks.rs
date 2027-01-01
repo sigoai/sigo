@@ -14,6 +14,7 @@ use crate::attempt_machine::{
 };
 use crate::attempts::{Attempts, AttemptsError};
 use crate::evidence::Changes;
+use sigo_attempts::agent_status::AgentConversation;
 
 pub(crate) const MAX_FEEDBACK_CHARS: usize = 20_000;
 
@@ -213,6 +214,23 @@ impl LocalTaskWork {
                 };
                 let kept = LocalTasks::kept_patch(conn, &attempt, &path)?;
                 Ok(Some((evidence.changes, kept)))
+            })
+            .await
+    }
+
+    /// Where the agent of an Attempt wrote down what it did. `None` before Sigo saw it.
+    pub(crate) async fn conversation_of(
+        &self,
+        task: TaskId,
+        attempt: AttemptId,
+    ) -> Result<Option<AgentConversation>, AttemptsError> {
+        self.attempts
+            .snapshot(move |attempts, conn| {
+                let (work, _) = attempts.read_in(conn, &task)?;
+                if work.attempt(&attempt).is_none() {
+                    return Ok(None);
+                }
+                Attempts::conversation_in(conn, &attempt)
             })
             .await
     }

@@ -11,7 +11,7 @@ use sigo_attempts::{
     AttemptId, AttemptInput as Input, AttemptRefused as Refused, AttemptStatus as Status,
     AttemptTerminal, CannotLend, DeliveryRevision, EventId, EvidenceId, Feedback,
     GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner, OwnerDecision, RequestClass,
-    RequestId, RequestStatus, ReviewStatus, RevisionNumber, SupervisorAnswer,
+    RequestId, RequestStatus, ReviewStatus, RevisionNumber, StartPlace, SupervisorAnswer,
     SupervisorCommand as Bot, SystemEvent as System, TaskDisplay, TaskOutcome, TaskWork,
     WorkDirectory, step_attempt,
 };
@@ -39,6 +39,9 @@ enum Op {
     Accept,
     RequestChanges,
     ReleaseTerminal,
+    StartOutside,
+    TakeOver,
+    EndWork,
     CancelTask,
     Started,
     StartFailed,
@@ -91,6 +94,9 @@ fn trace() -> impl Strategy<Value = Vec<Step>> {
             (4, Just(Op::WentQuiet)),
             (4, Just(Op::SupervisorTurnOver)),
             (4, Just(Op::RestartFailed)),
+            (2, Just(Op::StartOutside)),
+            (2, Just(Op::TakeOver)),
+            (2, Just(Op::EndWork)),
         ]),
         6 => Just(Op::Started),
         1 => Just(Op::StartFailed),
@@ -216,7 +222,8 @@ impl Walk {
             }),
             Op::Stop => {
                 // A Lent terminal has no stop command to send.
-                let AttemptTerminal::Bot(terminal) = &pick(&self.work.attempts, target)?.terminal
+                let Some(AttemptTerminal::Bot(terminal)) =
+                    pick(&self.work.attempts, target)?.terminal()
                 else {
                     return None;
                 };
@@ -280,6 +287,14 @@ impl Walk {
             Op::ReleaseTerminal => Input::Owner(Owner::ReleaseTerminal {
                 terminal: lent_terminal(target),
             }),
+            Op::StartOutside => Input::Owner(Owner::Start {
+                attempt: new(self),
+                place: StartPlace::Outside {
+                    directory: "/repo".into(),
+                },
+            }),
+            Op::TakeOver => Input::Owner(Owner::TakeOver { attempt: old }),
+            Op::EndWork => Input::Owner(Owner::EndWork { attempt: old }),
             Op::CancelTask => Input::Owner(Owner::CancelTask),
             Op::Started => Input::System(System::Started { attempt: old }),
             Op::StartFailed => Input::System(System::StartFailed {
@@ -409,7 +424,7 @@ impl Ledger {
             Some(End::Canceled) => before
                 .attempts
                 .last()
-                .is_some_and(|attempt| matches!(attempt.terminal, AttemptTerminal::Bot(_))),
+                .is_some_and(|attempt| matches!(attempt.terminal(), Some(AttemptTerminal::Bot(_)))),
             Some(End::Delivered(_)) | None => false,
         };
         match input {
@@ -444,7 +459,7 @@ impl Ledger {
             }
             Input::System(System::TerminalLost { attempt }) => {
                 if let Some(AttemptTerminal::Lent(terminal)) =
-                    before.attempt(attempt).map(|a| &a.terminal)
+                    before.attempt(attempt).and_then(Attempt::terminal)
                 {
                     self.lent.remove(terminal);
                 }
@@ -478,7 +493,7 @@ impl Ledger {
                     before
                         .attempts
                         .iter()
-                        .any(|a| a.terminal == AttemptTerminal::Bot(terminal.clone())),
+                        .any(|a| a.terminal() == Some(&AttemptTerminal::Bot(terminal.clone()))),
                     "stopped a terminal the Bot never had"
                 ),
                 Effect::ReturnTerminal(terminal) => {
@@ -496,7 +511,8 @@ impl Ledger {
                         .attempt(attempt)
                         .expect("typed for an unknown Attempt");
                     assert!(attempt.is_unfinished(), "typed for an ended Attempt");
-                    if let AttemptTerminal::Lent(terminal) = &attempt.terminal {
+                    assert!(!attempt.is_outside(), "typed for an agent outside");
+                    if let Some(AttemptTerminal::Lent(terminal)) = attempt.terminal() {
                         assert!(
                             self.lent.contains(terminal),
                             "typed into a terminal that was taken back"
@@ -506,7 +522,7 @@ impl Ledger {
                 Effect::KeepResult { attempt } => {
                     let attempt = after.attempt(attempt).expect("kept an unknown result");
                     assert!(
-                        matches!(attempt.terminal, AttemptTerminal::Bot(_)),
+                        matches!(attempt.terminal(), Some(AttemptTerminal::Bot(_))),
                         "touched the owner's own directory"
                     );
                 }
@@ -577,8 +593,16 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
         .iter()
         .filter(|attempt| !matches!(attempt.status, Status::Ended(_)))
         .collect();
-    let terminals: BTreeSet<_> = unfinished.iter().map(|attempt| &attempt.terminal).collect();
-    assert_eq!(terminals.len(), unfinished.len(), "a terminal is shared");
+    let terminals: BTreeSet<_> = unfinished
+        .iter()
+        .filter_map(|attempt| attempt.terminal())
+        .collect();
+    let outside = unfinished.iter().filter(|attempt| attempt.is_outside());
+    assert_eq!(
+        terminals.len() + outside.count(),
+        unfinished.len(),
+        "a terminal is shared"
+    );
     assert!(unfinished.len() <= 1, "two agents work one Task");
     let ids: BTreeSet<_> = after.attempts.iter().map(|attempt| &attempt.id).collect();
     assert_eq!(ids.len(), after.attempts.len(), "an Attempt ID is shared");
@@ -666,7 +690,10 @@ fn check_state(before: &TaskWork, after: &TaskWork, input: &Input) {
         assert!(unfinished.is_empty(), "a closed Task is still worked on");
         assert!(!asks_owner, "a closed Task still asks");
         assert!(
-            after.attempts.iter().all(|a| !after.holds(&a.terminal)),
+            after
+                .attempts
+                .iter()
+                .all(|a| a.terminal().is_none_or(|it| !after.holds(it))),
             "a closed Task kept a terminal"
         );
     }
@@ -688,8 +715,11 @@ proptest! {
         let mut walk = Walk::default();
         let start = Input::Owner(Owner::Start {
             attempt: AttemptId::from_static("a0"),
-            terminal: lent_terminal(1),
-            conversation: "session".parse().unwrap(),
+            place: StartPlace::Terminal {
+                terminal: lent_terminal(1),
+                conversation: "session".parse().unwrap(),
+                directory: "/repo".into(),
+            },
         });
         walk.work = step_attempt(&walk.work, EventId::new("start"), start, sigo_attempts::Supervision::Person).unwrap().0;
         for step in trace {
@@ -699,6 +729,10 @@ proptest! {
             assert!(!matches!(input, Input::Supervisor(_)));
             assert_eq!(next.requests, []);
             assert_eq!(next.failure_questions, []);
+            let about_outside = |effect: &Effect| {
+                effect.attempt().and_then(|id| next.attempt(id)).is_some_and(Attempt::is_outside)
+            };
+            assert!(!effects.iter().any(about_outside));
             assert!(next.attempts.iter().filter(|it| it.is_unfinished()).count() <= 1);
             assert_eq!(next.revisions.len(), next.attempts.iter().filter(|it| matches!(it.status, Status::Ended(End::Delivered(_)))).count());
             assert!(effects.iter().all(|effect| matches!(effect, Effect::ReturnTerminal(_) | Effect::AskOwner(OwnerDecision::Review(_)) | Effect::SendFeedback { .. })));

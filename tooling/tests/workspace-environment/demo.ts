@@ -13,6 +13,7 @@ import {
 import {
   ARCHIVE_TASK_LABEL_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
+  CHANGE_TASK_RELATIONS_MUTATION,
   CREATE_TASK_MUTATION,
   CREATE_TASK_STATUS_MUTATION,
   DELETE_TASK_MUTATION,
@@ -197,11 +198,24 @@ class DemoSeeder {
 
   async tasks() {
     for (const task of DEMO_TASKS) await this.#task(task);
+    await this.#relations();
     for (const label of DEMO_LABELS)
       if ("archived" in label)
         await this.#mutate("ada", ARCHIVE_TASK_LABEL_MUTATION, {
           id: lookup(this.#ids, `label:${label.key}`),
         });
+  }
+
+  async #relations() {
+    const id = (key: string) => lookup(this.#ids, `task:${key}`);
+    const add = DEMO_TASKS.flatMap((task) =>
+      [
+        ...(task.blockedBy ?? []).map((key) => ["blocked_by", key] as const),
+        ...(task.relatedTo ?? []).map((key) => ["related_to", key] as const),
+        ...(task.duplicateOf ? [["duplicate_of", task.duplicateOf] as const] : []),
+      ].map(([kind, key]) => ({ kind, taskId: id(task.key), relatedTaskId: id(key) })),
+    );
+    await this.#mutate("ada", CHANGE_TASK_RELATIONS_MUTATION, { add });
   }
 
   async #task(task: DemoTask) {

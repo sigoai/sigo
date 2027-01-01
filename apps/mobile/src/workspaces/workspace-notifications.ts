@@ -4,7 +4,7 @@ import {
   type WorkspacePushPayload,
   type WorkspacePushTarget,
 } from "@sigo/notifications/contract";
-import type { WorkspaceInboxOutput } from "@sigo/workspaces/contract";
+import { readWorkspaceInboxWaiting, type WorkspaceInboxOutput } from "@sigo/workspaces/contract";
 import { dismissNotificationAsync, getPresentedNotificationsAsync } from "expo-notifications";
 
 import { decodePush, findEnvelope, readAccountPushDevice } from "../push-notifications.ts";
@@ -59,7 +59,9 @@ export async function clearStaleWorkspacePresented(
   inbox: WorkspaceInboxOutput | undefined,
 ): Promise<void> {
   if (!inbox) return;
-  const groups = new Map(inbox.waiting?.map((group) => [group.workspace.id, group]));
+  const groups = new Map(
+    readWorkspaceInboxWaiting(inbox).map((group) => [group.workspace.id, group]),
+  );
   await dismissWorkspacePresented(
     service,
     ({ workspaceId, taskId, documentId }) => {

@@ -4,23 +4,40 @@ package sigo.workspaces.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 
-// Native callers supply only a Task reference. The Host authenticates the agent
-// from the Unix peer and resolves the requirements in its own replica.
+// The Host finds the terminal and the conversation of the agent from the Unix peer, and resolves
+// the requirements in its own replica. An agent outside of a terminal has only what it says.
 service WorkspaceTaskService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
   rpc StartTask(StartTaskRequest) returns (StartTaskResponse);
+}
+
+message RequestedChangesEntry {
+  int64 revision = 1 [jstype = JS_NUMBER];
+  optional string by_name = 2;
+  string feedback = 3;
 }
 
 message StartTaskRequest {
   ReplicaScopeCredential credential = 1;
   string workspace_id = 2;
   string task_id = 3;
+  // Where the command ran. An absolute path.
+  string directory = 4;
+  // How the environment of the agent, or the agent itself, names it. Never verified, and not used
+  // for an agent that the Host finds in a terminal.
+  optional string agent_name = 5;
+  // Ends the unfinished work that another agent of this Account has on this computer.
+  bool take_over = 6;
 }
 
 message StartTaskResponse {
   string title = 1;
   string description = 2;
   string report_token = 3;
+  // The items that the report has to answer.
+  repeated string checklist = 4;
+  // What a person asked for when they sent the last result back.
+  RequestedChangesEntry changes = 5;
 }
 
 service WorkspaceReplicaService {
@@ -51,6 +68,8 @@ message ReplicaScopeCredential {
 message ReplicaCacheInfo {
   int64 synced_at_ms = 1 [jstype = JS_NUMBER];
   int64 age_ms = 2 [jstype = JS_NUMBER];
+  // The Service confirmed the rows for this answer. Never true after a failed pull.
+  bool current = 3;
 }
 
 message WorkspaceEntry {
@@ -129,6 +148,15 @@ message TaskEntry {
   repeated string label_ids = 29;
   TaskAssignee assignee = 30;
   TaskWorkEntry work = 31;
+  // Absent when no agent delivered a result.
+  TaskDeliverySummaryEntry delivery = 32;
+}
+
+// The newest Delivery revision of a Task.
+message TaskDeliverySummaryEntry {
+  int64 revision = 1 [jstype = JS_NUMBER];
+  // open, accepted, or changes_requested.
+  string state = 2;
 }
 
 message TaskWorkEntry {
@@ -206,18 +234,44 @@ message TaskListFilters {
   string owner = 3 [deprecated = true];
   string search = 4;
   string assignee = 5;
+  // Only the direct Sub-tasks of this Task.
+  string parent_task_id = 6;
+  // A name or an ID.
+  string label = 7;
+  // Only what an agent can take now.
+  bool ready = 8;
 }
 
 message ListTasksRequest {
   ReplicaScopeCredential credential = 1;
   string workspace_id = 2;
   TaskListFilters filters = 3;
+  // Ask the Service first, and refuse when it does not answer: the caller decides from the rows.
+  bool confirm = 4;
 }
 
 message TaskLabelEntry {
   string id = 1;
   string name = 2;
   bool archived = 3;
+  optional string merged_into_id = 4;
+}
+
+// A relation as one of its Tasks reads it, with the other Task.
+message TaskRelationEntry {
+  // blocked_by, blocking, related_to, duplicate_of, or duplicates.
+  string side = 1;
+  string task_id = 2;
+  optional string identifier = 3;
+  string title = 4;
+  string status_id = 5;
+  // The other Task is a blocker that has not let go.
+  bool holds = 6;
+}
+
+message TaskRelationsEntry {
+  string task_id = 1;
+  repeated TaskRelationEntry relations = 2;
 }
 
 message ListTasksResponse {
@@ -226,6 +280,8 @@ message ListTasksResponse {
   repeated TaskStatusEntry statuses = 3;
   ReplicaCacheInfo cache = 4;
   repeated TaskLabelEntry labels = 5;
+  // One for each listed Task that has any.
+  repeated TaskRelationsEntry relations = 6;
 }
 
 message GetTaskRequest {
@@ -247,6 +303,10 @@ message GetTaskResponse {
   string content_trust = 6;
   ReplicaCacheInfo cache = 7;
   repeated TaskCommentThreadEntry comment_threads = 8;
+  repeated TaskRelationEntry relations = 9;
+  // The Delivery revisions, the newest first, each as the JSON of its row in the sync contract
+  // (`taskDeliveryRowSchema`). One that waits on this computer has `queued` as well.
+  repeated string deliveries_json = 10;
 }
 
 message MutateRequest {
@@ -284,6 +344,8 @@ message UnsentChangeEntry {
   int64 queued_at = 7 [jstype = JS_NUMBER];
   string state = 8;
   int64 recovery_generation = 9 [jstype = JS_NUMBER];
+  // What the Service said when it refused the change.
+  optional string refusal = 10;
 }
 
 message ListUnsentChangesRequest {

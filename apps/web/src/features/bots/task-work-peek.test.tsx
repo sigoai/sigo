@@ -10,7 +10,9 @@ import { TaskWorkPeek, type ShownTaskWork } from "./task-work-peek.tsx";
 const work: ShownTaskWork = {
   title: "Fix Safari pay click",
   agentName: "Claude Code",
-  conversation: { agent: "claude-code", id: "c1" },
+  taskId: "t1",
+  attemptId: "a1",
+  agent: "claude-code",
   endedAt: Date.now() - 12 * 60_000,
 };
 
@@ -51,7 +53,7 @@ test("shows what the agent did, opens a step, and has no field to write in", asy
   fireEvent.click(screen.getByRole("button", { name: /Ran 2 commands/ }));
   expect(await screen.findByText("412 passed")).toBeVisible();
   expect(answer).toHaveBeenLastCalledWith(
-    expect.objectContaining({ input: { conversation: work.conversation, id: "r2" } }),
+    expect.objectContaining({ input: { taskId: "t1", attemptId: "a1", id: "r2" } }),
   );
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(onClose).toHaveBeenCalledOnce();

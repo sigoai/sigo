@@ -124,6 +124,7 @@
     "store_permissions_invalid",
     "sync_contract_mismatch",
     "sync_pending",
+    "task_already_worked",
     "task_closed",
     "task_not_found",
     "terminal_not_found",

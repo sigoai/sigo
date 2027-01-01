@@ -19,15 +19,17 @@ use sigo_protocol::bots::v1::{
     ListBotsResponse, ListLocalTasksRequest, ListLocalTasksResponse, LocalTaskInbox,
     MarkBotReadRequest, MarkBotReadResponse, NoPatchReason, OpenFollowUpTaskRequest,
     OpenFollowUpTaskResponse, PutBotAttachmentRequest, PutBotAttachmentResponse,
-    ReadBotAttachmentRequest, ReadBotAttachmentResponse, ReadDeliveryChangeRequest,
-    ReadDeliveryChangeResponse, RemoveBotAttachmentRequest, RemoveBotAttachmentResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, ReportAttemptRequest,
-    ReportAttemptResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
-    StartCleanBotContextRequest, StartCleanBotContextResponse, StopBotTurnRequest,
-    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, TakeBackTerminalRequest,
-    TakeBackTerminalResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
-    UpdateBotResponse, read_delivery_change_response::Result as ShownChange,
+    ReadAttemptWorkDetailRequest, ReadAttemptWorkDetailResponse, ReadAttemptWorkRequest,
+    ReadAttemptWorkResponse, ReadBotAttachmentRequest, ReadBotAttachmentResponse,
+    ReadDeliveryChangeRequest, ReadDeliveryChangeResponse, RemoveBotAttachmentRequest,
+    RemoveBotAttachmentResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    ReportAttemptRequest, ReportAttemptResponse, RequestDeliveryChangesRequest,
+    RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
+    SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
+    StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
+    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
+    read_delivery_change_response::Result as ShownChange,
 };
 use sigo_protocol::tasks::v1::TasksService;
 use sigo_rpc::{ResponseSink, RpcAuthorizer, StatusCode, Trailer, WorkbenchCall};
@@ -35,6 +37,8 @@ use sigo_types::error::{DomainError, IntoDomainError, codes};
 use tokio::sync::broadcast::error::RecvError;
 
 mod agent_requests;
+mod attempt_report;
+mod attempt_work;
 mod leftovers;
 mod lending;
 mod local_task_inbox;
@@ -43,7 +47,10 @@ mod policy;
 mod service;
 mod stream_inbox;
 
-use self::local_tasks::{read_report, task_id};
+use self::attempt_report::{read_handed, read_report};
+pub use self::attempt_work::AttemptWorkPort;
+use self::attempt_work::unread;
+use self::local_tasks::task_id;
 use self::stream_inbox::{SentInbox, changes_inbox};
 use crate::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::attempts::AttemptsError;
@@ -585,13 +592,17 @@ where
         request: ReportAttemptRequest,
     ) -> Result<ReportAttemptResponse, Trailer> {
         let (outcome, summary) = read_report(&request)?;
+        let handed = request.details.map(read_handed).transpose()?;
         let _lease = self.state.activity.acquire_lease();
-        self.state
+        let reported = self
+            .state
             .evidence_capture()?
-            .report(request.token, outcome, summary)
+            .report(request.token, outcome, summary, handed)
             .await
             .map_err(DomainError::from)?;
-        Ok(ReportAttemptResponse {})
+        Ok(ReportAttemptResponse {
+            workspace: reported.workspace,
+        })
     }
 
     async fn open_follow_up_task(
@@ -614,6 +625,26 @@ where
         let state_dir = &self.state.evidence_capture()?.state_dir;
         let task = Box::pin(tasks.discard_kept(state_dir, request)).await?;
         Ok(DiscardKeptWorktreeResponse { task: Some(task) })
+    }
+
+    async fn read_attempt_work(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReadAttemptWorkRequest,
+    ) -> Result<ReadAttemptWorkResponse, Trailer> {
+        let (port, conversation) = self.work_of(request.task_id, &request.attempt_id).await?;
+        let rows = port.rows(conversation, request.before, request.rows);
+        rows.await.map_err(unread)
+    }
+
+    async fn read_attempt_work_detail(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ReadAttemptWorkDetailRequest,
+    ) -> Result<ReadAttemptWorkDetailResponse, Trailer> {
+        let (port, conversation) = self.work_of(request.task_id, &request.attempt_id).await?;
+        let detail = port.detail(conversation, request.id);
+        detail.await.map_err(unread)
     }
 
     async fn read_delivery_change(

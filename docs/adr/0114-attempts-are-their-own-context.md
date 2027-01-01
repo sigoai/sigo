@@ -4,6 +4,8 @@ status: proposed
 
 # Attempts Are Their Own Context, and the Assignee of the Task Supervises
 
+> Amended 2026-12-31 by [ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md): an Attempt may run outside of a terminal. Then only a person supervises it.
+
 Date: 2026-12-28. The owner set the direction below and chose the owning context. The rest was decided by the agent on delegation from the owner under the brief "the best user experience, no legacy constraints, no technical debt, no over-design, large changes are fine, sound architecture, best practice", and the owner has not reviewed it yet. One point of the direction was replaced on 2026-12-28 with the owner's confirmation and is marked below. Amends [ADR-0033](./0033-personal-accounts-and-boards.md) (the Task owner and the delegated Bot become one Assignee), [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (who owns Attempts, lending and taking back), [ADR-0103](./0103-one-task-kept-on-a-computer-or-a-workspace.md) (a Local Task has an Assignee; who keeps a Delivery revision) and [ADR-0031](./0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md) (what the `bots` context owns). Companions: [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md), [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md), [ADR-0117](./0117-after-accept-the-result-is-landed.md) and [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md).
 
 ## Direction

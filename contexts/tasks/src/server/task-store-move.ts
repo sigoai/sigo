@@ -10,6 +10,7 @@ import {
   type MoveTaskPositionInput,
   type MoveTaskResult,
 } from "../contract.ts";
+import { assertNoRelationInTree } from "./task-relation-records.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   buildDeletedTaskConflictError,
@@ -188,6 +189,7 @@ function applyPositions(
     );
     recordParentChange(ctx, id, previous.parentTaskId, next.parentTaskId);
   }
+  for (const { id } of positions) assertNoRelationInTree(ctx, id);
   const tasks = positions.map(({ id, previous, next }) => {
     const task = toTaskRow(readLiveTask(ctx, id), ctx.workspaceKey, next.projectId);
     emitTask(ctx, task);

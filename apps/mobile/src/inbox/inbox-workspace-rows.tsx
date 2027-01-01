@@ -61,21 +61,26 @@ export function WorkspaceWaitingRows({
       {waiting.rows.map(
         ({ workspace, subject, commentId, reason, actorName, via, excerpt, since }) => {
           const name = actorName ?? "Former member";
-          const author = via ? `${name} via ${via}` : name;
+          const review = reason === "review";
+          const author = via ? (review ? via : `${name} via ${via}`) : name;
           const assignment = reason === "assignment";
           const place = subject.kind === "task" ? subject.key : subject.title;
-          const title = assignment ? `${author} gave you ${place}` : `${author} in ${place}`;
+          const title = review
+            ? `${author} delivered ${place}`
+            : assignment
+              ? `${author} gave you ${place}`
+              : `${author} in ${place}`;
           const time = elapsed(since, now);
           return (
             <RowShape
               key={JSON.stringify([workspace.id, subject.kind, subject.id])}
               mark={<PersonMark name={name} />}
               name={title}
-              line={assignment ? subject.title : (excerpt ?? undefined)}
+              line={assignment || review ? subject.title : (excerpt ?? undefined)}
               needs
               strong
               right={time}
-              accessibilityLabel={`${assignment ? title : author + " mentioned you in " + place}${subject.kind === "task" ? ", " + subject.title : ""}, ${excerpt ? excerpt + ", " : ""}${time} ago`}
+              accessibilityLabel={`${assignment || review ? title : author + " mentioned you in " + place}${subject.kind === "task" ? ", " + subject.title : ""}, ${excerpt ? excerpt + ", " : ""}${time} ago`}
               onPress={() =>
                 onOpen({
                   service: service.origin,
@@ -86,7 +91,7 @@ export function WorkspaceWaitingRows({
                   commentId,
                   reason,
                   title,
-                  message: assignment ? subject.title : excerpt,
+                  message: assignment || review ? subject.title : excerpt,
                 })
               }
             />

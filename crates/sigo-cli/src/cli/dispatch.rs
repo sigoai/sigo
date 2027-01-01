@@ -238,62 +238,35 @@ fn open_flags(open: bool, web: bool) -> Option<OpenFlags> {
 impl TaskCommand {
     async fn run(self, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         match self {
-            TaskCommand::List {
-                workspace,
-                status,
-                priority,
-                assignee,
-                search,
-            } => {
-                task::run_list(
-                    task::TaskListOptions {
-                        workspace,
-                        status,
-                        priority,
-                        assignee,
-                        search,
-                    },
-                    output,
-                )
-                .await
-            }
+            TaskCommand::List { options } => task::run_list(options, output).await,
             TaskCommand::View {
                 task: selector,
                 workspace,
                 web,
             } => task::run_view(selector.as_deref(), workspace.as_deref(), web, output).await,
-            TaskCommand::Start { task, workspace } => {
-                task::run_start(&task, workspace.as_deref(), output).await
+            TaskCommand::Next { task, workspace } => {
+                task::run_next(&task, workspace.as_deref(), output).await
             }
-            TaskCommand::Create { title, fields } => task::run_create(title, fields, output).await,
-            TaskCommand::Edit {
-                task: selector,
-                title,
-                remove_label,
-                fields,
-            } => task::run_edit(selector, title, remove_label, fields, output).await,
-            TaskCommand::Done {
-                task: selector,
+            TaskCommand::Start {
+                task,
                 workspace,
-                no_wait,
-            } => task::run_done(selector, workspace.as_deref(), no_wait, output).await,
+                via,
+                take_over,
+            } => {
+                let options = task::TaskStartOptions {
+                    workspace,
+                    via,
+                    take_over,
+                };
+                task::run_start(&task, &options, output).await
+            }
+            TaskCommand::Create { options } => task::run_create(*options, output).await,
+            TaskCommand::Edit { task, options } => task::run_edit(task, *options, output).await,
+            TaskCommand::Done { task, options } => task::run_done(task, options, output).await,
             TaskCommand::Comment {
                 task: selector,
-                text,
-                thread,
-                workspace,
-                no_wait,
-            } => {
-                task::run_comment(
-                    selector,
-                    text,
-                    thread.as_deref(),
-                    workspace.as_deref(),
-                    no_wait,
-                    output,
-                )
-                .await
-            }
+                options,
+            } => task::run_comment(selector, options, output).await,
         }
     }
 }

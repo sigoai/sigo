@@ -10,7 +10,11 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
-import { taskGroupingPreferences, useCollapsedTasks } from "./task-display-preferences.ts";
+import {
+  taskGroupingPreferences,
+  useCollapsedTasks,
+  useShowLastChange,
+} from "./task-display-preferences.ts";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
@@ -21,6 +25,7 @@ import { hasActiveTaskFilters, TaskListToolbar } from "./task-list-toolbar.tsx";
 import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
+import { widestTaskNumber } from "./task-row-number.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
@@ -71,6 +76,7 @@ export function TaskListLoaded({
   const groupingPreferences = taskGroupingPreferences(definition, labels.groups);
   const { grouping, swimlanes, groupByLabel, showCompleted } = groupingPreferences;
   const { collapsedTaskIds, toggleTask } = useCollapsedTasks();
+  const { showLastChange } = useShowLastChange();
   const { projects, projectsById } = useTaskListProjects(session);
   const isProjectList = fixedProjectId !== undefined;
   // The filtered collection reads filter identity to retain its projection on row focus.
@@ -121,7 +127,7 @@ export function TaskListLoaded({
     filters,
     now,
   });
-  const { tasksById, progressByParent, statusById } = filtered;
+  const { tasksById, progressByParent, waitingByTask, statusById } = filtered;
   const confirmation = useTaskWorkConfirmation(members, (id) => tasksById.get(id));
   function onBoardMove(positions: readonly TaskBoardPosition[], message?: string) {
     const changes = positions.filter((position) => position.assignee !== undefined);
@@ -287,6 +293,7 @@ export function TaskListLoaded({
           tasksById={tasksById}
           updates={updates}
           progressByParent={progressByParent}
+          waitingByTask={waitingByTask}
           statuses={filtered.statuses}
           memberNameById={memberNameById}
           now={now}
@@ -349,6 +356,7 @@ export function TaskListLoaded({
             tasksById,
             projectsById,
             progressByParent,
+            waitingByTask,
             statusById,
             isProjectList,
             updates,
@@ -356,6 +364,8 @@ export function TaskListLoaded({
           }}
           shared={{
             workspaceKey,
+            widestNumber: widestTaskNumber(workspaceKey, tasksById.values()),
+            showLastChange,
             statuses: filtered.statuses,
             members,
             onOpenProject,

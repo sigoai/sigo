@@ -218,9 +218,7 @@ function decodeAttempt(proto: ProtoTaskAttempt): TaskAttempt {
         inUse: proto.botTerminal.inUse,
       },
     }),
-    ...(proto.conversation && {
-      conversation: { agent: proto.conversation.agent, id: proto.conversation.id },
-    }),
+    ...(proto.workAgent && { workAgent: proto.workAgent }),
     requirementsVersion: proto.requirementsVersion,
     ...(proto.evidence && { evidence: decodeEvidence(proto.evidence) }),
     createdAt: proto.createdAt,

@@ -25,6 +25,7 @@ import {
   type UndoCreatedTasksResult,
 } from "../contract.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
+import { previewTaskLabelIds } from "./task-label-mutations.ts";
 
 export interface CreateTasksOptimisticallyInput {
   readonly conversion?: DescriptionConversionSource;
@@ -96,7 +97,7 @@ export function createTasksOptimistically(
       manualOrderKey: leadingManualTaskKey(
         [...existing.values()].filter((task) => task.deletedAt === null),
       ),
-      labelIds: [],
+      labelIds: [...previewTaskLabelIds(session, [], { addLabelIds: task.labelIds })],
       createdAt: now,
       updatedAt: now,
       createdBy: input.actorAccountId ?? "",

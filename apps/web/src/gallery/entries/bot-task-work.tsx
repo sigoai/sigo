@@ -58,8 +58,8 @@ export const TARGET: BotActionTarget = {
     readArchivePage: async () => null,
   },
   rpc: createFakeRpcClient(({ method, input }) => {
-    if (method === "ReadPast") {
-      if ((input as { conversation: { id: string } }).conversation.id === "gone")
+    if (method === "ReadAttemptWork") {
+      if ((input as { attemptId: string }).attemptId === "gone")
         return Promise.reject(new DaemonRpcError(StatusCode.NOT_FOUND, "not_found", "gone"));
       return Promise.resolve({ rows: WORK_ROWS, older: false });
     }
@@ -86,7 +86,9 @@ export function TaskWorkGallery() {
             work={{
               title: "Fix Safari pay click",
               agentName: "Claude Code",
-              conversation: { agent: "claude-code", id: state },
+              taskId: "t1",
+              attemptId: state,
+              agent: "claude-code",
               endedAt: NOW - 12 * 60_000,
             }}
             onClose={noop}

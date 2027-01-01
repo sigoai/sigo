@@ -17,7 +17,7 @@ use sigo_attempts::{
     AgentReply, AttemptEffect as Effect, AttemptExecutor, AttemptId, AttemptInput as Input,
     AttemptStatus as Status, AttemptTerminal, BotTerminal, EffectOutcome, EventId, EvidenceId,
     Feedback, GuardrailDecision, Judge, LentTerminal, OwnerCommand as Owner, PendingEffect,
-    RequestClass, RequestId, RequestStatus, RevisionNumber, SupervisorAnswer,
+    RequestClass, RequestId, RequestStatus, RevisionNumber, StartPlace, SupervisorAnswer,
     SupervisorCommand as Bot, SystemEvent as System, TaskOutcome, TaskWork, WorkDirectory,
     step_attempt,
 };
@@ -470,8 +470,17 @@ impl Sim {
             }),
             Op::Lend if personal => Input::Owner(Owner::Start {
                 attempt: new(),
-                terminal: terminal(),
-                conversation: "session".parse().unwrap(),
+                place: if detail.is_multiple_of(2) {
+                    StartPlace::Terminal {
+                        terminal: terminal(),
+                        conversation: "session".parse().unwrap(),
+                        directory: "/repo".into(),
+                    }
+                } else {
+                    StartPlace::Outside {
+                        directory: "/repo".into(),
+                    }
+                },
             }),
             Op::Lend => Input::Owner(Owner::Lend {
                 attempt: new(),
@@ -561,8 +570,8 @@ impl Sim {
         let taken = self.model.take(id, input);
         assert_eq!(stored.is_ok(), taken, "{op:?}: {stored:?}");
         if taken && matches!(op, Op::Lost) {
-            let last = &self.model.work.attempts.last().unwrap().terminal;
-            if let AttemptTerminal::Bot(terminal) = last {
+            let last = self.model.work.attempts.last().unwrap().terminal();
+            if let Some(AttemptTerminal::Bot(terminal)) = last {
                 let mut world = self.world.lock_unpoisoned();
                 world.terminals.insert(terminal.label().clone(), false);
             }
@@ -676,10 +685,10 @@ impl Sim {
         let runs = |terminal: &BotTerminal| world.terminals.get(terminal.label()) == Some(&true);
         let mut held = BTreeSet::new();
         for attempt in &model.work.attempts {
-            let AttemptTerminal::Bot(terminal) = &attempt.terminal else {
+            let Some(at @ AttemptTerminal::Bot(terminal)) = attempt.terminal() else {
                 continue;
             };
-            if model.work.holds(&attempt.terminal) {
+            if model.work.holds(at) {
                 held.insert(terminal.label());
             }
             if attempt.status == Status::Running {

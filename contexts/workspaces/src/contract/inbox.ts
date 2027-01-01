@@ -331,10 +331,12 @@ const storedAssignment: z.ZodObject<
   ...assignment,
   subject: mentionTask.extend({ number: z.number().int().positive() }),
 });
-const storedWaiting: z.ZodUnion<[typeof waitingMentionSchema, typeof storedAssignment]> = z.union([
-  waitingMentionSchema,
-  storedAssignment,
-]);
+const storedReview: z.ZodObject<
+  Omit<typeof storedAssignment.shape, "reason"> & { reason: z.ZodLiteral<"review"> }
+> = storedAssignment.extend({ reason: z.literal("review") });
+const storedWaiting: z.ZodUnion<
+  [typeof waitingMentionSchema, typeof storedAssignment, typeof storedReview]
+> = z.union([waitingMentionSchema, storedAssignment, storedReview]);
 export type StoredWaiting = z.infer<typeof storedWaiting>;
 
 /** A bounded copy of the person's waiting subjects in one Workspace (ADR-0125). */
@@ -363,7 +365,13 @@ const waitingItemSchema: z.ZodDiscriminatedUnion<
   [typeof inboxMention, typeof inboxAssignment],
   "reason"
 > = z.discriminatedUnion("reason", [inboxMention, inboxAssignment]);
-export type WorkspaceInboxWaitingItem = z.infer<typeof waitingItemSchema>;
+
+/** A result that waits for the decision of the person (ADR-0132). */
+export const workspaceInboxReviewSchema: z.ZodObject<
+  Omit<typeof inboxAssignment.shape, "reason"> & { reason: z.ZodLiteral<"review"> }
+> = inboxAssignment.extend({ reason: z.literal("review") });
+export type WorkspaceInboxReview = z.infer<typeof workspaceInboxReviewSchema>;
+export type WorkspaceInboxWaitingItem = z.infer<typeof waitingItemSchema> | WorkspaceInboxReview;
 
 export const workspaceInboxWaitingSchema: z.ZodObject<{
   workspace: typeof workspaceInboxWorkspaceSchema;
@@ -374,13 +382,20 @@ export const workspaceInboxWaitingSchema: z.ZodObject<{
   total: z.number().int().positive(),
   items: z.array(waitingItemSchema).min(1).max(50),
 });
-export type WorkspaceInboxWaiting = z.infer<typeof workspaceInboxWaitingSchema>;
+
+/** Everything that waits for the person in one Workspace, the longest wait first, up to 50 of `total`. */
+export interface WorkspaceInboxWaiting {
+  readonly workspace: WorkspaceInboxWorkspace;
+  readonly total: number;
+  readonly items: readonly WorkspaceInboxWaitingItem[];
+}
 
 export const workspaceInboxOutputSchema: z.ZodObject<{
   items: z.ZodArray<typeof workspaceInboxItemSchema>;
   notifications: z.ZodArray<typeof accountNotificationSchema>;
   waiting: z.ZodOptional<z.ZodArray<typeof workspaceInboxWaitingSchema>>;
   waitingMentions: z.ZodOptional<z.ZodArray<typeof workspaceInboxMentionSchema>>;
+  waitingReviews: z.ZodOptional<z.ZodArray<typeof workspaceInboxReviewSchema>>;
 }> = z.object({
   items: z.array(workspaceInboxItemSchema),
   notifications: z.array(accountNotificationSchema),
@@ -389,6 +404,8 @@ export const workspaceInboxOutputSchema: z.ZodObject<{
   // A field of its own: installed clients refuse the whole Inbox for a `kind` that they do not know.
   /** The oldest mention per Workspace for clients that only show mentions. */
   waitingMentions: z.array(workspaceInboxMentionSchema).optional(),
+  /** Reviews are not in `waiting`, for the same reason. The longest wait first. */
+  waitingReviews: z.array(workspaceInboxReviewSchema).optional(),
 });
 export type WorkspaceInboxOutput = z.infer<typeof workspaceInboxOutputSchema>;
 

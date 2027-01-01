@@ -1,7 +1,7 @@
 import {
-  ChatService,
   isDaemonRpcError,
   StatusCode,
+  TasksService,
   type ChatDetail,
   type ChatRow,
   type DaemonRpcClient,
@@ -9,28 +9,30 @@ import {
 
 const CALL_DEADLINE_MS = 20_000;
 
-/** A conversation an agent wrote down on its computer. It needs no terminal. */
-export interface PastConversationRef {
-  /** The agent's app id, such as `claude-code`. */
-  readonly agent: string;
-  readonly id: string;
+/** An Attempt whose agent wrote down what it did. */
+export interface AttemptRef {
+  readonly taskId: string;
+  readonly attemptId: string;
 }
 
-export interface PastRows {
+export interface AttemptWorkPage {
   readonly rows: readonly ChatRow[];
   readonly older: boolean;
 }
 
-/** The newest rows, or those before the row `before`. `undefined` when the computer has the conversation no more. */
-export async function readPastRows(
+/**
+ * The newest rows of what an agent did, or those before the row `before`. No terminal is needed and nothing starts.
+ * `undefined` when the computer has it no more.
+ */
+export async function readAttemptWork(
   rpc: DaemonRpcClient,
-  conversation: PastConversationRef,
+  { taskId, attemptId }: AttemptRef,
   { before = "", rows, signal }: { before?: string; rows: number; signal?: AbortSignal },
-): Promise<PastRows | undefined> {
+): Promise<AttemptWorkPage | undefined> {
   try {
     const page = await rpc.unary(
-      ChatService.method.readPast,
-      { conversation, before, rows },
+      TasksService.method.readAttemptWork,
+      { taskId, attemptId, before, rows },
       { deadlineMs: CALL_DEADLINE_MS, ...(signal && { signal }) },
     );
     return { rows: page.rows, older: page.older };
@@ -40,16 +42,16 @@ export async function readPastRows(
   }
 }
 
-/** What a row or a step of a past conversation opens to. */
-export async function readPastDetail(
+/** What a row or a step of it opens to. */
+export async function readAttemptWorkDetail(
   rpc: DaemonRpcClient,
-  conversation: PastConversationRef,
+  { taskId, attemptId }: AttemptRef,
   id: string,
   signal?: AbortSignal,
 ): Promise<ChatDetail | undefined> {
   const { detail } = await rpc.unary(
-    ChatService.method.readPastDetail,
-    { conversation, id },
+    TasksService.method.readAttemptWorkDetail,
+    { taskId, attemptId, id },
     { deadlineMs: CALL_DEADLINE_MS, ...(signal && { signal }) },
   );
   return detail;

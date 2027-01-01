@@ -13,7 +13,7 @@ import { z } from "zod";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 
 // What one person set up on this device: folded rows, the View each Workspace opens on, and changes
-// to a View that nobody saved (Design Decision 0216).
+// to a View that nobody saved (Design Decision 0216), and whether rows show their last change (0264).
 
 const taskDisplay = createPersistedStore({
   key: { name: "sigo:task-display:v1", medium: "localStorage", retention: "device" },
@@ -21,8 +21,9 @@ const taskDisplay = createPersistedStore({
     collapsedTaskIds: z.array(z.string()),
     openViews: z.record(z.string(), z.string()).default({}),
     changedViews: z.record(z.string(), taskViewDefinitionSchema).default({}),
+    showLastChange: z.boolean().default(false),
   }),
-  defaultValue: { collapsedTaskIds: [], openViews: {}, changedViews: {} },
+  defaultValue: { collapsedTaskIds: [], openViews: {}, changedViews: {}, showLastChange: false },
   storage: localPreferenceStorage,
   register: true,
 });
@@ -43,6 +44,14 @@ export function useCollapsedTasks() {
         };
       });
     },
+  };
+}
+
+export function useShowLastChange() {
+  return {
+    showLastChange: useStore(taskDisplay, (state) => state.showLastChange),
+    setShowLastChange: (showLastChange: boolean) =>
+      taskDisplay.update((current) => ({ ...current, showLastChange })),
   };
 }
 

@@ -58,11 +58,12 @@ async fn running_attempts(
                 }
                 if let Some(attempt) = state.unfinished_attempt()
                     && attempt.has_agent()
+                    && let Some(terminal) = attempt.terminal()
                 {
-                    let conversation = Attempts::lent_conversation(conn, &task, &attempt.terminal)?;
+                    let conversation = Attempts::lent_conversation(conn, &task, terminal)?;
                     running.push((
                         attempt.id.as_str().to_owned(),
-                        attempt.terminal.clone(),
+                        terminal.clone(),
                         conversation,
                     ));
                 }

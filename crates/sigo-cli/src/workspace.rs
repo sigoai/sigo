@@ -26,11 +26,13 @@ use sigo_service_client::{
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder_async;
 use sigo_workspace_replica::{
-    CacheInfo, POST_COMMENT_MUTATION, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskFilters, TaskListRow,
-    TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
-    WorkspaceProject, effective_task_project_id, matching_workspace_projects, resolve_task_status,
-    select_task_rows, sort_workspace_projects, task_project_progress,
+    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_DELIVERIES_COLLECTION,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskCommentThreadView, TaskDelivery, TaskFilters, TaskGraph, TaskLabel, TaskListRow,
+    TaskProjectContext, TaskRelationEntry, TaskRelations, TaskRow, TaskStatusRow, TaskTable,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject, effective_task_project_id,
+    matching_workspace_projects, resolve_task_status, sort_workspace_projects,
+    task_project_progress,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -86,7 +88,8 @@ pub struct TaskListData {
     pub workspace: Workspace,
     pub tasks: Vec<TaskListRow>,
     pub statuses: Vec<TaskStatusRow>,
-    pub labels: Vec<sigo_workspace_replica::TaskLabel>,
+    pub labels: Vec<TaskLabel>,
+    pub relations: TaskRelations,
     pub cache: Option<CacheInfo>,
 }
 
@@ -97,6 +100,9 @@ pub struct TaskViewData {
     pub status: Option<TaskStatusRow>,
     pub comment_threads: Vec<TaskCommentThreadView>,
     pub project: Option<TaskProjectContext>,
+    pub relations: Vec<TaskRelationEntry>,
+    /// The Delivery revisions, the newest first.
+    pub deliveries: Vec<TaskDelivery>,
     pub content_trust: String,
     pub cache: Option<CacheInfo>,
 }
@@ -150,6 +156,8 @@ pub enum WorkspaceOperation {
     TaskList {
         workspace_id: WorkspaceId,
         filters: TaskFilters,
+        /// Fail when the Service does not answer, because the caller decides from the rows.
+        confirm: bool,
     },
     TaskView {
         workspace_id: WorkspaceId,
@@ -230,7 +238,17 @@ pub fn workspace_role_text(entry: &Workspace) -> &'static str {
     }
 }
 
+/// Where the rows of a Workspace come from, and whether they may be old.
 pub fn cache_text(cache: Option<CacheInfo>) -> String {
+    let mut text = catalog_cache_text(cache);
+    if cache.is_some_and(|info| !info.current) {
+        text.push_str(" The Service did not answer, so it may be out of date.");
+    }
+    text
+}
+
+/// The list of Workspaces is read once for a session, so its age is all there is to say.
+fn catalog_cache_text(cache: Option<CacheInfo>) -> String {
     match cache {
         None => "Live data from the Service.".to_owned(),
         Some(info) => {
@@ -412,7 +430,7 @@ pub async fn run_list(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         }
     }
     lines.push(String::new());
-    lines.push(cache_text(catalog.cache));
+    lines.push(catalog_cache_text(catalog.cache));
     lines.push("sigo workspace use <key>".to_owned());
 
     output.result(
@@ -486,7 +504,7 @@ pub async fn run_view(
         sanitize_display(&workspace.name),
         workspace.key,
         workspace_role_text(&workspace),
-        cache_text(catalog.cache),
+        catalog_cache_text(catalog.cache),
     );
     output.result(
         &WorkspaceViewRecord {

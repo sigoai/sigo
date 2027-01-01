@@ -32,6 +32,9 @@ const VALUE_OPTIONS: &[&str] = &[
     "--due-date",
     "--description",
     "--description-file",
+    "--body-file",
+    "--attach",
+    "--thread",
     "--add-label",
     "--remove-label",
     "--project",
@@ -41,6 +44,16 @@ const VALUE_OPTIONS: &[&str] = &[
     "--key",
     "--until",
     "--timeout",
+    "--via",
+    "--reason",
+    "--from",
+    "--search",
+    "--label",
+    "--blocked-by",
+    "--remove-blocked-by",
+    "--related-to",
+    "--remove-related-to",
+    "--duplicate-of",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,7 +308,7 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
         "task"
             if matches!(
                 verb,
-                "view" | "start" | "edit" | "done" | "close" | "comment"
+                "view" | "next" | "start" | "edit" | "done" | "close" | "comment"
             ) =>
         {
             CompletionKind::Task

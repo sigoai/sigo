@@ -251,7 +251,7 @@ impl SupervisorWaker {
             let wanted = loan
                 .as_ref()
                 .is_some_and(|loan| !loan.drafted && loan.ended_at_ms.is_none());
-            let lent = state.attempt(&id).map(|it| it.terminal.clone());
+            let lent = state.attempt(&id).and_then(|it| it.terminal().cloned());
             let since = records.iter().find(|it| it.id == id);
             let only = loan.and_then(|loan| loan.conversation);
             let mut files = String::new();
@@ -483,7 +483,7 @@ fn runs(work: &TaskWork, attempt: &AttemptId) -> bool {
 
 fn is_lent(work: &TaskWork, attempt: &AttemptId) -> bool {
     work.attempt(attempt)
-        .is_some_and(|it| matches!(it.terminal, AttemptTerminal::Lent(_)))
+        .is_some_and(|it| matches!(it.terminal(), Some(AttemptTerminal::Lent(_))))
 }
 
 fn ending(work: &TaskWork, attempt: &AttemptId) -> &'static str {

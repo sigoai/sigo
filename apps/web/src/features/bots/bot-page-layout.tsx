@@ -169,7 +169,11 @@ export function BotPageLayout({
           </CloseBotHomeContext>
         </aside>
       )}
-      {over}
+      {looking && (
+        <div data-slot="bot-page-over" className="bot-page-over">
+          {over}
+        </div>
+      )}
     </div>
   );
 }

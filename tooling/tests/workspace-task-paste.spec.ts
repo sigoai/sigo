@@ -67,7 +67,7 @@ async function verifyPaste(browser: Browser, platform: ProjectPlatform) {
     await add.click();
     expect(await paste(field, "- Pick the renderer")).toBe(true);
     await expect(composer.getByRole("checkbox")).toHaveCount(0);
-    const overLimit = Array.from({ length: 63 }, (_, index) => `- Task ${index + 1}`).join("\n");
+    const overLimit = Array.from({ length: 113 }, (_, index) => `- Task ${index + 1}`).join("\n");
     expect(await paste(field, overLimit)).toBe(false);
     await expect(composer.getByRole("alert")).toContainText("Remove 13 lines to continue");
     const raw = composer.getByRole("textbox", { name: "Pasted lines" });

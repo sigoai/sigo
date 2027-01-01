@@ -7,11 +7,13 @@ import { taskSubtreeIds } from "./task-detail-tree.ts";
 import {
   activeTaskParentCommands,
   TASK_MOVE_COMMANDS,
+  TASK_RELATION_COMMANDS,
   type TaskParentCommandId,
   type TaskParentCommands,
 } from "./task-move-commands.ts";
 import type { TaskParentPickerMode } from "./task-parent-picker.tsx";
 import { isAppleTaskKeyboard } from "./task-undo-stack.ts";
+import type { SettableRelationSide } from "./use-task-relations.tsx";
 
 export function useTaskParentPicker({
   task,
@@ -19,12 +21,14 @@ export function useTaskParentPicker({
   childrenByParent,
   canMutate,
   moveTask,
+  onRelation,
 }: {
   readonly task: TaskRow;
   readonly ancestors: readonly TaskRow[];
   readonly childrenByParent: ReadonlyMap<string, readonly TaskRow[]>;
   readonly canMutate: boolean;
   readonly moveTask: (move: MoveTaskPositionInput) => void;
+  readonly onRelation: (side: SettableRelationSide) => void;
 }) {
   const [picker, setPicker] = useState<{ taskId: string; mode: TaskParentPickerMode } | null>(null);
   const sceneRole = use(WindowSceneRole);
@@ -37,6 +41,11 @@ export function useTaskParentPicker({
       if (hasParent) moveTask({ ids: [task.id], parentTaskId: null });
       return;
     }
+    const relation = TASK_RELATION_COMMANDS.find((command) => command.id === id);
+    if (relation) {
+      onRelation(relation.side);
+      return;
+    }
     setPicker({ taskId: task.id, mode: id === "set-task-parent" ? "parent" : "child" });
   }
 
@@ -46,6 +55,7 @@ export function useTaskParentPicker({
     const commands: TaskParentCommands = {
       "set-task-parent": () => dispatch("set-task-parent"),
       "add-existing-sub-task": () => dispatch("add-existing-sub-task"),
+      ...Object.fromEntries(TASK_RELATION_COMMANDS.map(({ id }) => [id, () => dispatch(id)])),
       ...(hasParent && { "remove-task-parent": () => dispatch("remove-task-parent") }),
     };
     activeTaskParentCommands.setState({ commands });

@@ -1,4 +1,9 @@
-import type { AccountNotification, Workspace, WorkspaceInboxItem } from "@sigo/workspaces/contract";
+import {
+  readWorkspaceInboxWaiting,
+  type AccountNotification,
+  type Workspace,
+  type WorkspaceInboxItem,
+} from "@sigo/workspaces/contract";
 import {
   useAcceptInvitation,
   useAcceptWorkspaceTransfer,
@@ -143,7 +148,7 @@ export function useContainerInbox({
 
   return {
     items,
-    waiting: taskWaiting(inbox.data?.waiting ?? []),
+    waiting: taskWaiting(inbox.data ? readWorkspaceInboxWaiting(inbox.data) : []),
     notifications,
     handlers,
     refetch: () => void inbox.refetch(),

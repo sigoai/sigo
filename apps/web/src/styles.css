@@ -226,6 +226,22 @@
 .chat-scroll {
   scrollbar-gutter: stable both-edges;
 }
+/* The text of a decision card between its title and its buttons: an edge fades while there is more past it. */
+.card-reading:is([data-above], [data-below]) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--card-reading-above, 0px),
+    black calc(100% - var(--card-reading-below, 0px)),
+    transparent
+  );
+}
+.card-reading[data-above] {
+  --card-reading-above: 24px;
+}
+.card-reading[data-below] {
+  --card-reading-below: 24px;
+}
 /* Title-bar tab strip (decision 0084). Tabs shrink toward 120px (never below their own width) before the strip
    scrolls; browsers without calc-size() keep tabs whole and scroll sooner. There is no scrollbar: an edge fades
    while tabs hide past it (attributes set by useStripEdges), and revealing a tab keeps it clear of the fades. */
@@ -1278,6 +1294,20 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 }
 .bot-page-veil[hidden] {
   display: none;
+}
+/* One card over both, for a peek of the page (TaskWorkPeek board). */
+.bot-page-over {
+  position: absolute;
+  inset: 8px;
+  z-index: 3;
+}
+.bot-page-over > [role="dialog"] {
+  background: var(--surface-pane);
+  box-shadow: var(--elevation-overlay);
+}
+/* As the title of the page, its header leaves room for the window controls while the Desktop sidebar is folded. */
+[data-host="desktop"] .bot-page-over > [role="dialog"] > [data-slot="peek-header"] {
+  padding-left: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
 }
 .bot-page-resize {
   position: absolute;

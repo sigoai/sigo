@@ -26,6 +26,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { useState } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
 
+import { giveTextRoom, scrollTextTo } from "../../ui/testing/text-room.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
@@ -666,6 +667,7 @@ test("a question that is gone without an answer here takes no more answers", asy
 });
 
 test("what a Guardrail stopped is shown word for word, and allowed for this one time", async () => {
+  giveTextRoom({ shown: 100, whole: 100 });
   const computer = showCards(stopped);
   const card = await screen.findByRole("region", { name: "Guardrail: Run this command?" });
   expect(card).toHaveTextContent("git push origin main");
@@ -680,18 +682,18 @@ test("what a Guardrail stopped is shown word for word, and allowed for this one 
   ]);
 });
 
-test("a long action is approved only after all of it was shown", async () => {
+test("a long action is approved only after its end was on the screen", async () => {
+  giveTextRoom({ shown: 200, whole: 4000 });
   const command = `psql <<'SQL'\n${"UPDATE orders SET region = 'eu';\n".repeat(200)}DROP TABLE orders;`;
   const computer = showCards({
     ...stopped,
     agentRequests: [{ ...stopped.agentRequests[0], command }],
   });
   const card = await screen.findByRole("region", { name: "Guardrail: Run this command?" });
-  expect(card).not.toHaveTextContent("DROP TABLE");
+  expect(card).toHaveTextContent("DROP TABLE orders;");
   expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
   fireEvent.keyDown(card, { key: "Enter", metaKey: true });
-  press("Show full text");
-  expect(card).toHaveTextContent("DROP TABLE orders;");
+  scrollTextTo(3800);
   expect(computer.sent).toEqual([]);
   expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
 });

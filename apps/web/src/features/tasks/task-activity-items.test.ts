@@ -80,3 +80,27 @@ it("folds and merges events only between two threads", () => {
     });
   expect(order([label("bug", 1), label("ios", 3)], [thread("a", 2)])).toEqual(["bug", "a", "ios"]);
 });
+
+it("says once that a result came or was decided about, without the move that comes with it", () => {
+  const work = {
+    id: "w",
+    environmentId: "e",
+    environmentName: "Mac",
+    agentName: "Codex",
+    startedAt: 1,
+  };
+  const events = [
+    event("began", 5),
+    event("moved", 10),
+    event("delivered", 10, {
+      kind: "work_ended",
+      payload: { work, outcome: "completed", revision: 1 },
+    }),
+    event("asked", 20, {
+      kind: "review_decided",
+      payload: { revision: 1, decision: "changes_requested" },
+    }),
+    event("moved again", 20),
+  ];
+  expect(order(events, [])).toEqual(["began", "delivered", "asked"]);
+});

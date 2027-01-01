@@ -20,19 +20,24 @@ use sigo_protocol::runtime::v1::{
     AttemptTerminalService, ExamineTerminalRequest, ExamineTerminalResponse,
     ListAgentTerminalsRequest, ListAgentTerminalsResponse, LookAtAttemptRequest,
     LookAtAttemptResponse, ReadAttemptRecordRequest, ReadAttemptRecordResponse,
+    ReadPastDetailRequest, ReadPastDetailResponse, ReadPastRequest, ReadPastResponse,
     SendToAttemptRequest, SendToAttemptResponse, WatchAttemptRequest, WatchAttemptResponse,
 };
 use sigo_protocol::terminals::v1::local_task_assignee::Target;
 use sigo_rpc::{LocalOwnerCall, ResponseSink, RpcAuthorizer, StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::id::{ChatRequestId, ChatSendId, CliSessionId, IdError, WorkbenchSession};
+use sigo_types::id::{
+    ChatRequestId, ChatRowId, ChatSendId, CliSessionId, IdError, WorkbenchSession,
+};
 use sigo_types::peer::PeerOrigin;
 
 use crate::ChatTerminal;
+use crate::adapter::adapter;
 use crate::chat::{ChatQuestionAnswer, ChatStatus};
 use crate::chats::{Chats, View};
 use crate::lending::{NotLendable, PermissionMode, examine};
 use crate::ports::AttemptPort;
+use crate::reader::Reader;
 use crate::record::{AttemptCommand, AttemptRecord, CommandOutcome, NoRecord};
 use crate::session::Typist;
 use crate::updates::Snapshot;
@@ -212,6 +217,37 @@ impl AttemptTerminals {
     }
 }
 
+impl Chats {
+    /// Reads a conversation without its terminal, away from the threads that serve requests.
+    async fn read_past<T: Send + 'static>(
+        &self,
+        conversation: Option<wire::PastConversation>,
+        read: impl FnOnce(&mut Reader) -> Option<T> + Send + 'static,
+    ) -> Result<T, Trailer> {
+        let wire::PastConversation { agent, id } = conversation.ok_or_else(not_kept)?;
+        let adapter = adapter(&agent).ok_or_else(not_kept)?;
+        let id = id.parse().map_err(|_| not_kept())?;
+        let paths = self.host.paths.clone();
+        self.host
+            .readers
+            .read(move |_| read(&mut Reader::past(adapter, paths, id)?))
+            .await
+            .flatten()
+            .ok_or_else(not_kept)
+    }
+}
+
+/// Older rows come in pages of at most this many.
+const MOST_ROWS: u32 = 500;
+
+fn not_kept() -> Trailer {
+    Trailer::error(
+        StatusCode::NotFound,
+        codes::NOT_FOUND,
+        "The agent does not keep this conversation any more.",
+    )
+}
+
 fn nameless() -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
@@ -332,6 +368,39 @@ where
         };
         Ok(ReadAttemptRecordResponse {
             result: Some(result),
+        })
+    }
+
+    async fn read_past(
+        &self,
+        caller: A::LocalOwnerCtx,
+        request: ReadPastRequest,
+    ) -> Result<ReadPastResponse, Trailer> {
+        self.check_runtime(&caller)?;
+        let count = usize::try_from(request.rows.clamp(1, MOST_ROWS)).unwrap_or(1);
+        let before: Option<ChatRowId> = (!request.before.is_empty())
+            .then(|| request.before.parse())
+            .transpose()
+            .map_err(|_| not_kept())?;
+        let read = move |reader: &mut Reader| reader.past_rows(before.as_ref(), count);
+        let (rows, older) = self.chats.read_past(request.conversation, read).await?;
+        Ok(ReadPastResponse {
+            rows: rows.into_iter().map(Into::into).collect(),
+            older,
+        })
+    }
+
+    async fn read_past_detail(
+        &self,
+        caller: A::LocalOwnerCtx,
+        request: ReadPastDetailRequest,
+    ) -> Result<ReadPastDetailResponse, Trailer> {
+        self.check_runtime(&caller)?;
+        let id: ChatRowId = request.id.parse().map_err(|_| not_kept())?;
+        let read = move |reader: &mut Reader| reader.past_detail(&id);
+        let detail = self.chats.read_past(request.conversation, read).await?;
+        Ok(ReadPastDetailResponse {
+            detail: Some(detail.into()),
         })
     }
 

@@ -1368,6 +1368,7 @@ impl Office {
             token: token.to_owned(),
             outcome: AttemptReportOutcome::Done.into(),
             summary: "Fixed it".to_owned(),
+            details: None,
         };
         let reported = self.tasks.report_attempt(&request, options()).await;
         reported.map(|_| ()).map_err(|error| format!("{error:?}"))
@@ -1843,6 +1844,7 @@ fn a_report_counts_although_its_terminal_ends_meanwhile() {
                 token: agent.report_token().await,
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Fixed it".to_owned(),
+                details: None,
             };
             office.desk.reads_slowly.send_replace(true);
             let report = office.tasks.report_attempt(&request, options());

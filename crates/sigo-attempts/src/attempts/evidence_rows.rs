@@ -109,14 +109,18 @@ impl Attempts {
     pub fn conversation_in(
         conn: &Connection,
         attempt: &AttemptId,
-    ) -> Result<Option<(String, String)>, AttemptsError> {
-        Ok(conn
+    ) -> Result<Option<AgentConversation>, AttemptsError> {
+        let noted: Option<(String, String)> = conn
             .query_row(
                 "SELECT agent, conversation_id FROM attempt_conversations WHERE attempt_id = ?1",
                 [attempt.as_str()],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
-            .optional()?)
+            .optional()?;
+        Ok(noted.and_then(|(agent, id)| {
+            let id = id.parse().ok()?;
+            Some(AgentConversation { agent, id })
+        }))
     }
 
     /// Keeps the conversation the agent of `attempt` is in. After `/clear` that is the newer one.

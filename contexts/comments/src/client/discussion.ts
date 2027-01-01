@@ -86,7 +86,7 @@ export function createDiscussion(
         subject: view.subject,
         resolution: view.resolution,
         comments: view.comments,
-        unsentIds: view.comments.flatMap(({ id }) => (comments.isConfirmed(id) ? [] : [id])),
+        unsentIds: view.comments.flatMap(({ id }) => (comments.getConfirmed(id) ? [] : [id])),
         reactions: view.comments
           .flatMap(({ id, body }) => (body === null ? [] : (byComment.get(id) ?? [])))
           .sort(compareReactions),

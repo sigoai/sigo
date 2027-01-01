@@ -15,6 +15,7 @@ import {
   isActiveProject,
   useWorkspaceProjects,
 } from "../workspaces/projects/workspace-projects.ts";
+import { useWaitingTasks } from "./task-waiting.tsx";
 import type { useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 
 export function useTaskListQuery(
@@ -69,8 +70,9 @@ export function useTaskListQuery(
     return result;
   }, [tasks]);
   const progressByParent = useMemo(() => selectSubTaskProgress(tasks, statuses), [tasks, statuses]);
+  const waitingByTask = useWaitingTasks(session, tasks, statuses);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
-  return { ...filtered, tasksById, progressByParent, statusById };
+  return { ...filtered, tasksById, progressByParent, waitingByTask, statusById };
 }
 
 export function useTaskListProjects(session: WorkspaceSyncSession) {

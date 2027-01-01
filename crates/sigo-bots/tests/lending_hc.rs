@@ -1338,6 +1338,7 @@ fn a_report_from_a_lent_terminal_counts_although_it_ends_meanwhile() {
                 token: token_in(&office.desk.sent()[0]),
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
+                details: None,
             };
             office.desk.reads_slowly.send_replace(true);
             let report = office.tasks.report_attempt(&request, options());
@@ -1377,6 +1378,7 @@ fn the_original_report_still_counts_after_take_back() {
                 token: token_in(&office.desk.sent()[0]),
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
+                details: None,
             };
             let back = office.take_back("back").await.unwrap();
             assert_eq!(back.attempts[0].id, lent.attempts[0].id);
@@ -1408,6 +1410,7 @@ fn deleting_a_bot_during_a_check_presents_the_result_to_the_owner() {
                 token: token_in(&office.desk.sent()[0]),
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
+                details: None,
             };
             office
                 .tasks
@@ -1460,6 +1463,7 @@ fn taking_back_during_a_check_presents_the_unverified_result_once() {
                 token: token_in(&office.desk.sent()[0]),
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
+                details: None,
             };
             office
                 .tasks
@@ -1508,6 +1512,7 @@ fn a_review_of_work_in_a_lent_terminal_waits_once_in_the_inbox() {
                 token: token_in(&office.desk.sent()[0]),
                 outcome: AttemptReportOutcome::Done.into(),
                 summary: "Added it".to_owned(),
+                details: None,
             };
             let reported = office.tasks.report_attempt(&request, options()).await;
             reported.unwrap();

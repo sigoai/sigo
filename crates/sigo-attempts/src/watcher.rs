@@ -171,7 +171,7 @@ impl TerminalWatcher {
         };
         let name = format!("attempts/{}/start", attempt.as_str());
         let baseline = snapshot(&self.state_dir, &directory, &name, SNAPSHOT_TIMEOUT).await;
-        let stored = self.attempts.store_lent_baseline(&attempt, baseline);
+        let stored = self.attempts.store_baseline(&attempt, baseline);
         if let Err(error) = stored.await {
             tracing::warn!(%error, "The start of a lent Attempt was not recorded");
         }

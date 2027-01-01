@@ -156,7 +156,7 @@ export async function listWaiting(
           if (item.commentId === null) {
             return {
               ...shared,
-              reason: "assignment" as const,
+              reason: item.reason,
               subject: taskDisplay(item.subject, key),
               commentId: null,
               excerpt: "" as const,

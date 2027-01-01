@@ -11,10 +11,11 @@ import {
   type AgentRequestReply,
   type AgentRequestView,
 } from "@sigo/bots/contract";
-import { useRequestSteps, type RequestSteps } from "@sigo/bots/headless";
+import { useRequestSteps, useTextReading, type RequestSteps } from "@sigo/bots/headless";
 import { ChevronLeft, ShieldAlert } from "lucide-react";
 import {
   useEffect,
+  useId,
   useImperativeHandle,
   useRef,
   useState,
@@ -23,12 +24,12 @@ import {
 } from "react";
 
 import { ApprovalText } from "./approval-text.tsx";
+import { CardReading, CardReadOn } from "./card-reading.tsx";
 import { isCardShortcut } from "./decision-card-marks.tsx";
 import {
   CardActions,
   CardBlock,
   CardButton,
-  CardEffect,
   CardFooter,
   CardHeader,
   CardNote,
@@ -75,8 +76,9 @@ export function AgentRequestCard({
   );
   const { step, last, chosen, choose, words, write, canSubmit, submit, back } = steps ?? ownSteps;
   const bottom = place.kind === "bottom" ? place : undefined;
-  const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const reasonId = useId();
+  const scroller = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLElement>(null);
   useImperativeHandle(ref, () => section.current ?? document.body, []);
   const shownAt = useRef(Number.POSITIVE_INFINITY);
@@ -94,10 +96,13 @@ export function AgentRequestCard({
   const ready = delivery !== undefined && delivery.state !== "sending";
   const question = questions[step];
   const own = ownWords(ask, step);
-  const text = requestText(request, fullText);
-  const canApprove = ready && text.state === "ready";
+  const text = requestText(request);
+  const textKey = JSON.stringify([step, text.fields]);
+  const reading = useTextReading(textKey);
   const title = requestTitle(request, step);
   const explanation = requestExplanation(request);
+  const hasText = Boolean(explanation) || (step === 0 && (about !== "" || text.fields.length > 0));
+  const canApprove = ready && (!hasText || reading.read);
   const typing = words !== undefined;
   // At the bottom of the conversation the message field takes the words, and sends what is marked. A question that takes
   // no words leaves the field to the Bot, so what is marked is sent from here.
@@ -180,14 +185,14 @@ export function AgentRequestCard({
         ))}
       <CardTitle>{title}</CardTitle>
       <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
-      {explanation && <CardText>{explanation}</CardText>}
-      {about && step === 0 && <CardText raw>{about}</CardText>}
-      {question?.several && !line && <CardText>You can choose more than one.</CardText>}
-      {text.fields.length > 0 && step === 0 && (
-        <div className="mt-3">
-          <ApprovalText review={text} onShowFullText={() => setFullText(true)} />
-        </div>
+      {hasText && (
+        <CardReading key={textKey} ref={scroller} reading={reading}>
+          {explanation && <CardText>{explanation}</CardText>}
+          {about && step === 0 && <CardText raw>{about}</CardText>}
+          {text.fields.length > 0 && step === 0 && <ApprovalText review={text} />}
+        </CardReading>
       )}
+      {question?.several && !line && <CardText>You can choose more than one.</CardText>}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}
       {question && question.options.length > 0 && !line && (
         <fieldset
@@ -218,10 +223,12 @@ export function AgentRequestCard({
         />
       )}
       {delivery?.state === "not_sent" && <CardProblem>Not sent. {delivery.reason}</CardProblem>}
-      {text.state === "closed" && !line && <CardEffect>{text.reason}</CardEffect>}
       {!line && hasFooter && (
         <CardFooter>
           {!typing && <CardWayOut place={place} />}
+          {ask.kind === "approval" && (
+            <CardReadOn id={reasonId} text={scroller} reading={reading} />
+          )}
           <CardActions>
             {ask.kind === "approval" && (
               <>
@@ -236,6 +243,7 @@ export function AgentRequestCard({
                   tone="main"
                   shortcut="card"
                   disabled={!canApprove}
+                  aria-describedby={canApprove ? undefined : reasonId}
                   onClick={() => onAnswer({ kind: "approve" })}
                 >
                   {delivery?.state === "sending" ? "Sending\u2026" : "Approve"}

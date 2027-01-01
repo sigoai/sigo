@@ -139,7 +139,9 @@ impl LocalTaskWork {
                 let (state, _) = attempts.read_in(tx, &existing.task)?;
                 let attempt = state
                     .unfinished_attempt()
-                    .filter(|it| it.terminal == crate::AttemptTerminal::Lent(lend.terminal.clone()))
+                    .filter(|it| {
+                        it.terminal() == Some(&crate::AttemptTerminal::Lent(lend.terminal.clone()))
+                    })
                     .ok_or(AttemptsError::TerminalBusy)?;
                 if lend.task.as_ref().is_some_and(|id| *id != existing.task)
                     || existing.conversation != lend.seen.conversation

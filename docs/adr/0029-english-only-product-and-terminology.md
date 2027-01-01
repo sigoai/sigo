@@ -4,6 +4,8 @@ status: accepted
 
 # English-only product, open-source documentation, and layered environment terminology
 
+> Amended 2026-12-31 by [ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md): the maintainer-only Multica workflow leaves the repository, with its parsers for Chinese ticket headers.
+
 Sigo was developed initially in Simplified Chinese across its web, desktop, mobile, companion CLI, relay, tests, and internal workflows. As the project prepares to go open source for an international developer audience, keeping Chinese as the default product and repository language creates friction for external users and contributors, while maintaining multi-language i18n across five surfaces (Web, Desktop, Mobile, Companion CLI, and encrypted Push/Live Activities) would add ongoing complexity before the product settles. Meanwhile, the existing English design boards (`docs/design/*.dc.html`), `GLOSSARY.md`, and implemented UI had drifted into conflicting terms—most visibly using `Environment`, `Computer`, and `Machine` interchangeably, and using five different phrases for the `Needs you` agent state.
 
 ## Decision

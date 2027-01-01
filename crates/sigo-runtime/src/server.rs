@@ -352,6 +352,17 @@ async fn wait_for_signal(signal: Option<tokio::signal::unix::Signal>) {
     }
 }
 
+fn attempt_terminals(
+    config: &RuntimeHostConfig,
+    lifecycle: &RuntimeLifecycle,
+) -> DaemonAttemptTerminals {
+    DaemonAttemptTerminals {
+        state_dir: config.state_dir.clone(),
+        tracker: lifecycle.tracker.clone(),
+        stop: lifecycle.attempts_token.clone(),
+    }
+}
+
 /// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
 /// [`RuntimeLifecycle`] cancellation hierarchy and [`TaskTracker`].
 pub async fn serve_runtime_unix_stream_with_lifecycle(
@@ -442,6 +453,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     let opened_chat_apps = Arc::new(std::sync::OnceLock::new());
     let bots_services = bots_store
         .try_map(async |store| {
+            let terminals = Arc::new(attempt_terminals(&config, &lifecycle));
             let mut bots_config = BotsConfig::new(
                 config.state_dir.clone(),
                 config.environment_id.clone(),
@@ -455,11 +467,8 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             )
             .with_migration_blocked(migration_blocked)
             .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user())
-            .with_attempt_terminals(Arc::new(DaemonAttemptTerminals {
-                state_dir: config.state_dir.clone(),
-                tracker: lifecycle.tracker.clone(),
-                stop: lifecycle.attempts_token.clone(),
-            }));
+            .with_attempt_terminals(Arc::<DaemonAttemptTerminals>::clone(&terminals))
+            .with_attempt_work(terminals);
             bots_config.workspace_work = Some(Arc::<HostClient>::clone(&host));
             if database.chat_apps.ready().is_some() {
                 bots_config.migration = Some(chat_apps::migration(&lifecycle, &opened_chat_apps));

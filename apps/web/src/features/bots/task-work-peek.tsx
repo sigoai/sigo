@@ -1,6 +1,6 @@
+import { readAttemptWork, readAttemptWorkDetail } from "@sigo/bots/client";
 import { formatBotRelativeTime, type TaskWorkRef } from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
-import { readPastDetail, readPastRows } from "@sigo/conversations/client";
 import { queryKeys } from "@sigo/state/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
@@ -48,14 +48,14 @@ export function useTaskWorkPeek(
 }
 
 /**
- * What an agent did on a Task (TaskWorkPeek board, decision 0264). It is read from what the agent wrote down on the
+ * What an agent did on a Task (TaskWorkPeek board, decision 0266). It is read from what the agent wrote down on the
  * computer: nothing starts, and nothing stays when it closes.
  */
 export function TaskWorkPeek({
   target,
   computer,
   offline,
-  work: { agentName, conversation, endedAt, title },
+  work,
   onClose,
 }: {
   readonly target: Pick<BotActionTarget, "environmentKey" | "rpc">;
@@ -64,19 +64,15 @@ export function TaskWorkPeek({
   readonly work: ShownTaskWork;
   readonly onClose: () => void;
 }) {
+  const { agent, agentName, attemptId, endedAt, title } = work;
   const now = useNow();
   const since = endedAt === undefined ? undefined : formatBotRelativeTime(endedAt, now);
   useFocusBack();
   const { rpc, environmentKey } = target;
   const { data, isPending, isFetching, fetchNextPage, hasNextPage, refetch } = useInfiniteQuery({
-    queryKey: queryKeys.environment(
-      environmentKey,
-      "past-conversation",
-      conversation.agent,
-      conversation.id,
-    ),
+    queryKey: queryKeys.environment(environmentKey, "attempt-work", attemptId),
     queryFn: async ({ pageParam, signal }) =>
-      (await readPastRows(rpc, conversation, { before: pageParam, rows: PAGE, signal })) ?? null,
+      (await readAttemptWork(rpc, work, { before: pageParam, rows: PAGE, signal })) ?? null,
     initialPageParam: "",
     getNextPageParam: (page) => (page?.older ? page.rows[0]?.id : undefined),
     enabled: !offline,
@@ -89,7 +85,7 @@ export function TaskWorkPeek({
   if (rows.length > 0)
     body = (
       <ChatStream
-        chat={{ readDetail: (id, signal) => readPastDetail(rpc, conversation, id, signal) }}
+        chat={{ readDetail: (id, signal) => readAttemptWorkDetail(rpc, work, id, signal) }}
         rows={rows}
         ownSend={undefined}
         onLoadOlder={
@@ -138,7 +134,7 @@ export function TaskWorkPeek({
       onClose={onClose}
       header={
         <>
-          <AgentMark agent={conversation.agent} fallback="agent" className="size-4 flex-none" />
+          <AgentMark agent={agent} fallback="agent" className="size-4 flex-none" />
           <h2 className="m-0 min-w-0 truncate text-body font-medium">{title}</h2>
           <span className="flex-none text-fg-subtle">What {agentName} did</span>
           <span className="flex-1" />

@@ -28,13 +28,6 @@ export {
   type ChatTerminalRef,
 } from "./client/chat-terminal.ts";
 
-export {
-  readPastDetail,
-  readPastRows,
-  type PastConversationRef,
-  type PastRows,
-} from "./client/past-conversation.ts";
-
 /** The Chat views of one computer connection. */
 export interface ChatClient {
   /** The same object for the same terminal, so a view opened again shows its last rows at once. */

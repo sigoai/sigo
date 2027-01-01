@@ -178,6 +178,28 @@ pub enum AttemptTerminal {
     Lent(LentTerminal),
 }
 
+/// Where the agent of an Attempt works (ADR-0132).
+///
+/// Everything that reads an agent, types for it, answers it or holds its terminal takes an
+/// [`AttemptTerminal`], so none of it can be asked of an agent outside:
+///
+/// ```compile_fail
+/// use sigo_attempts::{Attempt, TaskWork};
+///
+/// fn is_held(work: &TaskWork, attempt: &Attempt) -> bool {
+///     work.holds(&attempt.place)
+/// }
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttemptPlace {
+    Terminal(AttemptTerminal),
+    /// A desktop app, an editor or a terminal that Sigo does not know. Sigo knows the directory that
+    /// the agent took the Task in, and not whether the agent still runs.
+    Outside {
+        directory: PathBuf,
+    },
+}
+
 /// Whether the Bot may still use a terminal. Not whether it is alive, which core knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -209,6 +231,8 @@ pub enum LossReason {
     /// The terminal or the agent could not be started; says why.
     StartFailed(String),
     TerminalGone,
+    /// An agent of the same person took the Task over.
+    TakenOver,
 }
 
 /// How an Attempt ended. Never changes afterwards.
@@ -236,7 +260,7 @@ pub enum AttemptStatus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attempt {
     pub id: AttemptId,
-    pub terminal: AttemptTerminal,
+    pub place: AttemptPlace,
     pub origin: AttemptOrigin,
     pub status: AttemptStatus,
 }
@@ -391,14 +415,34 @@ pub enum GuardrailDecision {
     Reply(AgentReply),
 }
 
+/// Where an agent that takes a Task runs already.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartPlace {
+    Terminal {
+        terminal: LentTerminal,
+        conversation: CliSessionId,
+        directory: PathBuf,
+    },
+    Outside {
+        directory: PathBuf,
+    },
+}
+
 /// What only a person can do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnerCommand {
-    /// The agent takes the Task in the person's existing terminal.
+    /// An agent of the person takes the Task where it runs.
     Start {
         attempt: AttemptId,
-        terminal: LentTerminal,
-        conversation: CliSessionId,
+        place: StartPlace,
+    },
+    /// Ends the work of an agent that is gone, or that another one replaces.
+    TakeOver {
+        attempt: AttemptId,
+    },
+    /// Ends the work because the place that keeps the Task ended it.
+    EndWork {
+        attempt: AttemptId,
     },
     Lend {
         attempt: AttemptId,
@@ -697,6 +741,8 @@ pub enum AttemptRefused {
     AttemptNotQueued { attempt: AttemptId },
     #[error("Attempt {} is not running.", .attempt.as_str())]
     AttemptNotRunning { attempt: AttemptId },
+    #[error("The agent of Attempt {} does not run in a terminal that Sigo knows.", .attempt.as_str())]
+    NoTerminal { attempt: AttemptId },
     #[error("Attempt {} does not wait for a limit.", .attempt.as_str())]
     NotAtLimit { attempt: AttemptId },
     #[error("No unfinished Attempt works in this terminal.")]

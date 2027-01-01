@@ -41,13 +41,6 @@ export interface CoreTerminalRef {
   readonly terminalId: string;
 }
 
-/** A conversation an agent keeps under its own ID. */
-export interface AgentConversationRef {
-  /** The agent's app id, such as `claude-code`. */
-  readonly agent: string;
-  readonly id: string;
-}
-
 export interface TaskAttempt {
   readonly id: string;
   readonly state: TaskAttemptState;
@@ -60,8 +53,8 @@ export interface TaskAttempt {
   readonly lentTerminal?: CoreTerminalRef;
   /** The terminal the Bot started. `inUse` ends once Sigo stopped it or the Bot may not use it any more. */
   readonly botTerminal?: CoreTerminalRef & { readonly inUse: boolean };
-  /** The agent's own conversation, which can be read on this computer once the terminal is gone. */
-  readonly conversation?: AgentConversationRef;
+  /** The app id of the agent, such as `claude-code`, when what it did can be read on this computer. */
+  readonly workAgent?: string;
   readonly requirementsVersion: number;
   /** Set when the agent delivered a result, also one that the Bot sent back. */
   readonly evidence?: DeliveryEvidence;

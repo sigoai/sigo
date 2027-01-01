@@ -95,9 +95,11 @@ impl Attempts {
                 let Some(attempt) = work.unfinished_attempt() else {
                     continue;
                 };
-                let terminal = match &attempt.terminal {
-                    AttemptTerminal::Bot(terminal) => terminal,
-                    AttemptTerminal::Lent(LentTerminal(place)) => {
+                let terminal = match attempt.terminal() {
+                    // Nothing tells that this agent is gone.
+                    None => continue,
+                    Some(AttemptTerminal::Bot(terminal)) => terminal,
+                    Some(AttemptTerminal::Lent(LentTerminal(place))) => {
                         let core_id = place.core_id.clone();
                         let terminal = if super::workspace::keeps(conn, &task)? {
                             HeldTerminal::Workspace(place.terminal_id.clone())

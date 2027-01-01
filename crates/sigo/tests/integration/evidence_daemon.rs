@@ -8,13 +8,15 @@ use serde_json::{Value, json};
 use sigo_cli::daemon_rpc::CliDaemonClient;
 use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, ChecklistCheck, ChecklistFinding,
-    LocalTaskState, ReadDeliveryChangeRequest, ReadDeliveryChangeResponse,
-    RequestDeliveryChangesRequest, RequestDeliveryChangesResponse, TaskAttempt, TaskAttemptOrigin,
-    TaskAttemptState, checklist_check::Basis, delivery_evidence::Changes, local_task::Branch,
+    LocalTaskState, ReadAttemptWorkDetailRequest, ReadAttemptWorkDetailResponse,
+    ReadAttemptWorkRequest, ReadAttemptWorkResponse, ReadDeliveryChangeRequest,
+    ReadDeliveryChangeResponse, RequestDeliveryChangesRequest, RequestDeliveryChangesResponse,
+    TaskAttempt, TaskAttemptOrigin, TaskAttemptState, checklist_check::Basis,
+    delivery_evidence::Changes, local_task::Branch,
     read_delivery_change_response::Result as Change,
 };
 use sigo_protocol::tasks::v1::tasks_service::methods as tasks_methods;
-use sigo_rpc::RpcCallOptions;
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 
 use crate::foreman_daemon::{ATTEMPT, SIGO, TASK, connect, create_bot, say, task};
 use crate::test_bench::{Reply, Script, Step, eventually, isolated, token_in};
@@ -71,6 +73,53 @@ async fn patch(local: &CliDaemonClient, task: &str, attempt: &str, path: &str) -
         Change::Patch(patch) => patch,
         Change::NoPatch(why) => panic!("no patch: {why}"),
     }
+}
+
+/// What the agent of an Attempt did.
+async fn work(
+    local: &CliDaemonClient,
+    task: &str,
+    attempt: &str,
+) -> Result<ReadAttemptWorkResponse, RpcError> {
+    let request = ReadAttemptWorkRequest {
+        task_id: task.to_owned(),
+        attempt_id: attempt.to_owned(),
+        before: String::new(),
+        rows: 100,
+    };
+    let method = tasks_methods::READ_ATTEMPT_WORK;
+    local
+        .rpc()
+        .unary(method, &request, RpcCallOptions::default())
+        .await
+}
+
+/// What the agent did is read from what it wrote down, so it needs neither its terminal nor its Worktree.
+async fn sees_what_it_did(local: &CliDaemonClient, task: &str, attempt: &TaskAttempt) {
+    assert_eq!(attempt.work_agent, "claude-code");
+    let did = work(local, task, &attempt.id).await.unwrap();
+    let mut opened = String::new();
+    for row in did.rows.iter().filter(|row| row.opens) {
+        let request = ReadAttemptWorkDetailRequest {
+            task_id: task.to_owned(),
+            attempt_id: attempt.id.clone(),
+            id: row.id.clone(),
+        };
+        let method = tasks_methods::READ_ATTEMPT_WORK_DETAIL;
+        let read: ReadAttemptWorkDetailResponse = local
+            .rpc()
+            .unary(method, &request, RpcCallOptions::default())
+            .await
+            .unwrap();
+        opened.push_str(&format!("{read:?}"));
+    }
+    assert!(opened.contains("echo 3 tests passed"), "{did:?} {opened}");
+    // An Attempt of another Task names nothing that can be read.
+    let other = work(local, task, "another-attempt").await;
+    assert!(
+        matches!(&other, Err(RpcError::Status { status, .. }) if *status == StatusCode::NotFound as i32),
+        "{other:?}"
+    );
 }
 
 fn files(attempt: &TaskAttempt) -> Vec<&str> {
@@ -323,6 +372,7 @@ fn a_result_is_checked_sent_back_twice_and_changed_on_request() {
                 (!worktree.exists()).then_some(())
             })
             .await;
+            sees_what_it_did(&local, &done.id, done.attempts.last().unwrap()).await;
             let Some(Branch::ResultBranch(branch)) = &done.branch else {
                 panic!("{done:?}");
             };

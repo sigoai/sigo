@@ -17,7 +17,7 @@ import {
   type FakeConversation,
   botRoutes,
 } from "../test/bot-chat.tsx";
-import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { byTestID, drawText, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 
@@ -277,6 +277,7 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => root.unmount());
 
     const asks = await open({ state: { ...paused, decisionCards: [approvalCard("card-a")] } });
+    drawText(asks.root);
     await press(asks.root, "Approve");
     expect(conversation.current.answerCard).toHaveBeenCalledExactlyOnceWith("card-a", 1, {
       decision: "approve",
@@ -350,6 +351,7 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     conversation.current = botConversation({ state: asked });
     show({});
     await act(async () => void (await vi.advanceTimersByTimeAsync(NEW_CARD_MS + 20)));
+    drawText(root);
     await press(root, "Approve");
     conversation.current = botConversation({ state: settled });
     show({});
@@ -368,6 +370,7 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
       answerCard,
     });
     const card = () => textOf(byTestID(root, "bot-decision-card-card-a"));
+    drawText(root);
     await press(root, "Approve");
     expect(card()).toContain(DECISION_NOT_SENT);
     expect(shows(root, "chat-problem")).toBe(false);
@@ -425,6 +428,7 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
       state: { items: [reply], decisionCards: [approvalCard("card-a")] },
       answerCard: vi.fn(async () => ({ ok: false, ...refusal }) as never),
     });
+    drawText(root);
     await press(root, "Approve");
     expect(textOf(root.container)).toContain(text);
     act(() => root.unmount());

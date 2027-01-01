@@ -549,6 +549,16 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 41,
+        name: "outside_attempts",
+        sql: include_str!("../../../sigo-attempts/src/outside.sql"),
+    },
+    Migration {
+        version: 42,
+        name: "published_evidence",
+        sql: include_str!("../../../sigo-attempts/src/published.sql"),
+    },
+    Migration {
+        version: 43,
         name: "attempt_conversations",
         sql: include_str!("../../../sigo-attempts/src/attempt_conversations.sql"),
     },

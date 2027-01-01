@@ -11,6 +11,7 @@ import {
   taskLabelIdsSchema,
   taskLabelOperationIdSchema,
 } from "./task-labels.ts";
+import { taskRelationListSchema, taskRelationRowSchema } from "./task-relations.ts";
 import {
   taskIdSchema,
   taskStatusIdSchema,
@@ -28,7 +29,8 @@ export const TASK_COMPLETIONS_COLLECTION = "task_completions";
 
 export const CREATE_TASK_MUTATION = "tasks.create";
 export const CREATE_MANY_TASKS_MUTATION = "tasks.createMany";
-export const MAX_CREATE_TASK_BATCH_SIZE = 50;
+/** A parent with its sub-tasks fits in one write: the largest of our own has 61. */
+export const MAX_CREATE_TASK_BATCH_SIZE = 100;
 export const UPDATE_TASK_MUTATION = "tasks.update";
 export const MOVE_TASK_MUTATION = "tasks.move";
 export const DELETE_TASK_MUTATION = "tasks.delete";
@@ -131,21 +133,22 @@ export const createTaskResultSchema: z.ZodObject<{
 export type CreateTaskResult = z.infer<typeof createTaskResultSchema>;
 
 export const createTaskBatchItemSchema: z.ZodObject<
-  Omit<typeof createTaskInputSchema.shape, "labelIds" | "restoreLabelIds"> & {
-    labelIds: z.ZodOptional<z.ZodNever>;
+  Omit<typeof createTaskInputSchema.shape, "restoreLabelIds"> & {
     restoreLabelIds: z.ZodOptional<z.ZodNever>;
   }
 > = createTaskInputSchema.extend({
-  labelIds: z.never().optional(),
   restoreLabelIds: z.never().optional(),
 });
 export type CreateTaskBatchItem = z.infer<typeof createTaskBatchItemSchema>;
 
 const createTaskBatchSchema: z.ZodObject<{
   tasks: z.ZodArray<typeof createTaskBatchItemSchema>;
+  relations: z.ZodOptional<typeof taskRelationListSchema>;
   conversion: z.ZodOptional<typeof descriptionConversionSourceSchema>;
 }> = z.strictObject({
   tasks: z.array(createTaskBatchItemSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+  /** Each one has a Task of this batch, by the id it gets here. */
+  relations: taskRelationListSchema.optional(),
   conversion: descriptionConversionSourceSchema.optional(),
 });
 const undoTaskBatchSchema: z.ZodObject<{ undoOperationId: z.ZodString }> = z.strictObject({
@@ -158,11 +161,13 @@ export const createManyTasksInputSchema: z.ZodUnion<
 export const createManyTasksResultSchema: z.ZodObject<{
   operationId: z.ZodString;
   tasks: z.ZodArray<typeof createTaskResultSchema>;
+  relations: z.ZodOptional<z.ZodArray<typeof taskRelationRowSchema>>;
   purged: z.ZodOptional<z.ZodLiteral<true>>;
 }> = z
   .object({
     operationId: z.string().min(1),
     tasks: z.array(createTaskResultSchema).max(MAX_CREATE_TASK_BATCH_SIZE),
+    relations: z.array(taskRelationRowSchema).optional(),
     purged: z.literal(true).optional(),
   })
   .refine(({ tasks, purged }) => (purged ? tasks.length === 0 : tasks.length > 0));

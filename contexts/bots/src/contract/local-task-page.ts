@@ -12,12 +12,7 @@ import {
   type LocalTaskResultRow,
   type LocalTaskRowContext,
 } from "./local-task-home.ts";
-import type {
-  AgentConversationRef,
-  CoreTerminalRef,
-  LocalTask,
-  TaskAttempt,
-} from "./local-tasks.ts";
+import type { CoreTerminalRef, LocalTask, TaskAttempt } from "./local-tasks.ts";
 import { checklistItems } from "./review-checklist.ts";
 
 /** Who had a part in it: the owner, the Bot, or an agent. */
@@ -53,9 +48,12 @@ export interface LocalTaskPage {
   readonly result?: LocalTaskResultRow;
 }
 
-/** The conversation of an agent whose terminal is gone, to be read. */
+/** What an agent did whose terminal is gone, to be read. */
 export interface TaskWorkRef {
-  readonly conversation: AgentConversationRef;
+  readonly taskId: string;
+  readonly attemptId: string;
+  /** The app id of the agent. */
+  readonly agent: string;
   readonly agentName: string;
   readonly endedAt?: number;
 }
@@ -109,11 +107,13 @@ function heldTerminal({ lentTerminal, botTerminal }: TaskAttempt): CoreTerminalR
   return { coreId: botTerminal.coreId, terminalId: botTerminal.terminalId };
 }
 
-function lastWork({ attempts }: LocalTask, driver: BotAgentDriver): TaskWorkRef | undefined {
-  const attempt = attempts.findLast(({ conversation }) => conversation);
-  if (!attempt?.conversation) return undefined;
+function lastWork({ id, attempts }: LocalTask, driver: BotAgentDriver): TaskWorkRef | undefined {
+  const attempt = attempts.findLast(({ workAgent }) => workAgent);
+  if (!attempt?.workAgent) return undefined;
   return {
-    conversation: attempt.conversation,
+    taskId: id,
+    attemptId: attempt.id,
+    agent: attempt.workAgent,
     agentName: agentLabel(agentOf(attempt, driver)),
     ...(attempt.endedAt !== undefined && { endedAt: attempt.endedAt }),
   };

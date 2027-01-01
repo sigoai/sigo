@@ -6,11 +6,9 @@ use sigo_protocol::chat::v1::{
     ChatServicePressResponse, ChatServicePutImageRequest, ChatServicePutImageResponse,
     ChatServiceReadChoicesRequest, ChatServiceReadChoicesResponse, ChatServiceReadCommandsRequest,
     ChatServiceReadCommandsResponse, ChatServiceReadDetailRequest, ChatServiceReadDetailResponse,
-    ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceReadPastDetailRequest,
-    ChatServiceReadPastDetailResponse, ChatServiceReadPastRequest, ChatServiceReadPastResponse,
-    ChatServiceSendRequest, ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse,
-    ChatServiceStopRequest, ChatServiceStopResponse, ChatServiceWatchRequest,
-    ChatServiceWatchResponse, PastConversation,
+    ChatServiceReadOlderRequest, ChatServiceReadOlderResponse, ChatServiceSendRequest,
+    ChatServiceSendResponse, ChatServiceSetRequest, ChatServiceSetResponse, ChatServiceStopRequest,
+    ChatServiceStopResponse, ChatServiceWatchRequest, ChatServiceWatchResponse,
 };
 use sigo_protocol::conversations::v1::{
     ConversationsService, GetCallerContextRequest, GetCallerContextResponse,
@@ -21,12 +19,9 @@ use sigo_rpc::{
     run_to_completion,
 };
 use sigo_types::error::codes;
-use sigo_types::id::ChatRowId;
 
-use crate::adapter::adapter;
 use crate::chat::ChatQuestionAnswer;
 use crate::chats::Chats;
-use crate::reader::Reader;
 use crate::service::caller_context;
 use crate::session::Typist;
 use crate::updates::Follower;
@@ -53,27 +48,6 @@ fn gone(what: &str) -> Trailer {
         codes::NOT_FOUND,
         format!("{what} is gone."),
     )
-}
-
-impl Chats {
-    /// Reads a conversation without its terminal, away from the threads that serve requests.
-    async fn read_past<T: Send + 'static>(
-        &self,
-        conversation: Option<PastConversation>,
-        read: impl FnOnce(&mut Reader) -> Option<T> + Send + 'static,
-    ) -> Result<T, Trailer> {
-        let missing = || gone("This conversation");
-        let PastConversation { agent, id } = conversation.ok_or_else(missing)?;
-        let adapter = adapter(&agent).ok_or_else(missing)?;
-        let id = id.parse().map_err(|_| missing())?;
-        let paths = self.host.paths.clone();
-        self.host
-            .readers
-            .read(move |_| read(&mut Reader::past(adapter, paths, id)?))
-            .await
-            .flatten()
-            .ok_or_else(missing)
-    }
 }
 
 /// What types into the terminal runs to its end, also when the device that asked goes away: half of the keys would
@@ -147,41 +121,6 @@ where
             .await;
         Ok(ChatServiceReadDetailResponse {
             detail: Some(detail.ok_or_else(|| gone("This row"))?.into()),
-        })
-    }
-
-    async fn read_past(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ChatServiceReadPastRequest,
-    ) -> Result<ChatServiceReadPastResponse, Trailer> {
-        let count = usize::try_from(request.rows.clamp(1, MOST_ROWS)).unwrap_or(1);
-        let before: Option<ChatRowId> = (!request.before.is_empty())
-            .then(|| request.before.parse())
-            .transpose()
-            .map_err(|_| gone("This row"))?;
-        let (rows, older) = Self::read_past(self, request.conversation, move |reader| {
-            reader.past_rows(before.as_ref(), count)
-        })
-        .await?;
-        Ok(ChatServiceReadPastResponse {
-            rows: rows.into_iter().map(Into::into).collect(),
-            older,
-        })
-    }
-
-    async fn read_past_detail(
-        &self,
-        _caller: A::WorkbenchCtx,
-        request: ChatServiceReadPastDetailRequest,
-    ) -> Result<ChatServiceReadPastDetailResponse, Trailer> {
-        let id: ChatRowId = request.id.parse().map_err(|_| gone("This row"))?;
-        let detail = Self::read_past(self, request.conversation, move |reader| {
-            reader.past_detail(&id)
-        })
-        .await?;
-        Ok(ChatServiceReadPastDetailResponse {
-            detail: Some(detail.into()),
         })
     }
 

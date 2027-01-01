@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:d909393ec8510cd8`
+- Source hash: `sha256:d267670caaf8b26f`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -37,6 +37,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
@@ -45,6 +46,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
 | state=drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
 | state=parent-picker, width=wide / narrow, platform=web | web | partial | 0 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 1 |
 | state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
 | state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
@@ -70,15 +72,19 @@ Manifest records (`docs/design/manifest.json`):
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=desktop, width=wide / narrow | desktop | partial | 1 |
+| state=working / confirm-unassign / confirm-assign / agent-menu / confirm-end, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=unassigned / former-member / assignee-picker, platform=web, width=wide / narrow | web | partial | 1 |
-| state=working / confirm-unassign / confirm-assign, platform=web, width=wide / narrow | web | partial | 1 |
+| state=working / confirm-unassign / confirm-assign / agent-menu / confirm-end, platform=web, width=wide / narrow | web | partial | 1 |
 | state=history-open / history-name / history-name-now / history-restored, platform=desktop, width=wide | desktop | implemented | 0 |
 | state=history, platform=desktop, width=narrow | desktop | implemented | 0 |
 | state=history / history-open, platform=desktop, width=small | desktop | implemented | 0 |
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | partial | 0 |
+| state=review, platform=desktop, width=narrow | desktop | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | partial | 0 |
+| state=review, platform=web, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -178,6 +184,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=parent-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-parent-picker__width-wide.light.png` |
 | platform=desktop, state=parent-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-parent-picker__width-narrow.dark.png` |
 | platform=desktop, state=parent-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-parent-picker__width-narrow.light.png` |
+| platform=desktop, state=mark-as, width=wide | dark | `DeskTaskDetail/platform-desktop__state-mark-as__width-wide.dark.png` |
+| platform=desktop, state=mark-as, width=wide | light | `DeskTaskDetail/platform-desktop__state-mark-as__width-wide.light.png` |
+| platform=desktop, state=mark-as, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-mark-as__width-narrow.dark.png` |
+| platform=desktop, state=mark-as, width=narrow | light | `DeskTaskDetail/platform-desktop__state-mark-as__width-narrow.light.png` |
+| platform=desktop, state=relation-picker, width=wide | dark | `DeskTaskDetail/platform-desktop__state-relation-picker__width-wide.dark.png` |
+| platform=desktop, state=relation-picker, width=wide | light | `DeskTaskDetail/platform-desktop__state-relation-picker__width-wide.light.png` |
+| platform=desktop, state=relation-picker, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-relation-picker__width-narrow.dark.png` |
+| platform=desktop, state=relation-picker, width=narrow | light | `DeskTaskDetail/platform-desktop__state-relation-picker__width-narrow.light.png` |
+| platform=desktop, state=relation-remove, width=wide | dark | `DeskTaskDetail/platform-desktop__state-relation-remove__width-wide.dark.png` |
+| platform=desktop, state=relation-remove, width=wide | light | `DeskTaskDetail/platform-desktop__state-relation-remove__width-wide.light.png` |
+| platform=desktop, state=relation-remove, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-relation-remove__width-narrow.dark.png` |
+| platform=desktop, state=relation-remove, width=narrow | light | `DeskTaskDetail/platform-desktop__state-relation-remove__width-narrow.light.png` |
+| platform=desktop, state=duplicate, width=wide | dark | `DeskTaskDetail/platform-desktop__state-duplicate__width-wide.dark.png` |
+| platform=desktop, state=duplicate, width=wide | light | `DeskTaskDetail/platform-desktop__state-duplicate__width-wide.light.png` |
+| platform=desktop, state=duplicate, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-duplicate__width-narrow.dark.png` |
+| platform=desktop, state=duplicate, width=narrow | light | `DeskTaskDetail/platform-desktop__state-duplicate__width-narrow.light.png` |
 | platform=desktop, state=undo-conflict, width=wide | dark | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-wide.dark.png` |
 | platform=desktop, state=undo-conflict, width=wide | light | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-wide.light.png` |
 | platform=desktop, state=undo-conflict, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-undo-conflict__width-narrow.dark.png` |
@@ -222,6 +244,22 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=parent-picker, width=wide | light | `DeskTaskDetail/platform-web__state-parent-picker__width-wide.light.png` |
 | platform=web, state=parent-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-parent-picker__width-narrow.dark.png` |
 | platform=web, state=parent-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-parent-picker__width-narrow.light.png` |
+| platform=web, state=mark-as, width=wide | dark | `DeskTaskDetail/platform-web__state-mark-as__width-wide.dark.png` |
+| platform=web, state=mark-as, width=wide | light | `DeskTaskDetail/platform-web__state-mark-as__width-wide.light.png` |
+| platform=web, state=mark-as, width=narrow | dark | `DeskTaskDetail/platform-web__state-mark-as__width-narrow.dark.png` |
+| platform=web, state=mark-as, width=narrow | light | `DeskTaskDetail/platform-web__state-mark-as__width-narrow.light.png` |
+| platform=web, state=relation-picker, width=wide | dark | `DeskTaskDetail/platform-web__state-relation-picker__width-wide.dark.png` |
+| platform=web, state=relation-picker, width=wide | light | `DeskTaskDetail/platform-web__state-relation-picker__width-wide.light.png` |
+| platform=web, state=relation-picker, width=narrow | dark | `DeskTaskDetail/platform-web__state-relation-picker__width-narrow.dark.png` |
+| platform=web, state=relation-picker, width=narrow | light | `DeskTaskDetail/platform-web__state-relation-picker__width-narrow.light.png` |
+| platform=web, state=relation-remove, width=wide | dark | `DeskTaskDetail/platform-web__state-relation-remove__width-wide.dark.png` |
+| platform=web, state=relation-remove, width=wide | light | `DeskTaskDetail/platform-web__state-relation-remove__width-wide.light.png` |
+| platform=web, state=relation-remove, width=narrow | dark | `DeskTaskDetail/platform-web__state-relation-remove__width-narrow.dark.png` |
+| platform=web, state=relation-remove, width=narrow | light | `DeskTaskDetail/platform-web__state-relation-remove__width-narrow.light.png` |
+| platform=web, state=duplicate, width=wide | dark | `DeskTaskDetail/platform-web__state-duplicate__width-wide.dark.png` |
+| platform=web, state=duplicate, width=wide | light | `DeskTaskDetail/platform-web__state-duplicate__width-wide.light.png` |
+| platform=web, state=duplicate, width=narrow | dark | `DeskTaskDetail/platform-web__state-duplicate__width-narrow.dark.png` |
+| platform=web, state=duplicate, width=narrow | light | `DeskTaskDetail/platform-web__state-duplicate__width-narrow.light.png` |
 | platform=web, state=undo-conflict, width=wide | dark | `DeskTaskDetail/platform-web__state-undo-conflict__width-wide.dark.png` |
 | platform=web, state=undo-conflict, width=wide | light | `DeskTaskDetail/platform-web__state-undo-conflict__width-wide.light.png` |
 | platform=web, state=undo-conflict, width=narrow | dark | `DeskTaskDetail/platform-web__state-undo-conflict__width-narrow.dark.png` |
@@ -346,6 +384,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-wide.light.png` |
 | platform=desktop, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.dark.png` |
 | platform=desktop, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-assign__width-narrow.light.png` |
+| platform=desktop, state=agent-menu, width=wide | dark | `DeskTaskDetail/platform-desktop__state-agent-menu__width-wide.dark.png` |
+| platform=desktop, state=agent-menu, width=wide | light | `DeskTaskDetail/platform-desktop__state-agent-menu__width-wide.light.png` |
+| platform=desktop, state=agent-menu, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-agent-menu__width-narrow.dark.png` |
+| platform=desktop, state=agent-menu, width=narrow | light | `DeskTaskDetail/platform-desktop__state-agent-menu__width-narrow.light.png` |
+| platform=desktop, state=confirm-end, width=wide | dark | `DeskTaskDetail/platform-desktop__state-confirm-end__width-wide.dark.png` |
+| platform=desktop, state=confirm-end, width=wide | light | `DeskTaskDetail/platform-desktop__state-confirm-end__width-wide.light.png` |
+| platform=desktop, state=confirm-end, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-confirm-end__width-narrow.dark.png` |
+| platform=desktop, state=confirm-end, width=narrow | light | `DeskTaskDetail/platform-desktop__state-confirm-end__width-narrow.light.png` |
 | platform=web, state=unassigned, width=wide | dark | `DeskTaskDetail/platform-web__state-unassigned__width-wide.dark.png` |
 | platform=web, state=unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-unassigned__width-wide.light.png` |
 | platform=web, state=unassigned, width=narrow | dark | `DeskTaskDetail/platform-web__state-unassigned__width-narrow.dark.png` |
@@ -370,6 +416,14 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=confirm-assign, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-wide.light.png` |
 | platform=web, state=confirm-assign, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.dark.png` |
 | platform=web, state=confirm-assign, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-assign__width-narrow.light.png` |
+| platform=web, state=agent-menu, width=wide | dark | `DeskTaskDetail/platform-web__state-agent-menu__width-wide.dark.png` |
+| platform=web, state=agent-menu, width=wide | light | `DeskTaskDetail/platform-web__state-agent-menu__width-wide.light.png` |
+| platform=web, state=agent-menu, width=narrow | dark | `DeskTaskDetail/platform-web__state-agent-menu__width-narrow.dark.png` |
+| platform=web, state=agent-menu, width=narrow | light | `DeskTaskDetail/platform-web__state-agent-menu__width-narrow.light.png` |
+| platform=web, state=confirm-end, width=wide | dark | `DeskTaskDetail/platform-web__state-confirm-end__width-wide.dark.png` |
+| platform=web, state=confirm-end, width=wide | light | `DeskTaskDetail/platform-web__state-confirm-end__width-wide.light.png` |
+| platform=web, state=confirm-end, width=narrow | dark | `DeskTaskDetail/platform-web__state-confirm-end__width-narrow.dark.png` |
+| platform=web, state=confirm-end, width=narrow | light | `DeskTaskDetail/platform-web__state-confirm-end__width-narrow.light.png` |
 | platform=desktop, state=history-open, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history-open__width-wide.dark.png` |
 | platform=desktop, state=history-open, width=wide | light | `DeskTaskDetail/platform-desktop__state-history-open__width-wide.light.png` |
 | platform=desktop, state=history-name, width=wide | dark | `DeskTaskDetail/platform-desktop__state-history-name__width-wide.dark.png` |
@@ -398,6 +452,50 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=history, width=small | light | `DeskTaskDetail/platform-web__state-history__width-small.light.png` |
 | platform=web, state=history-open, width=small | dark | `DeskTaskDetail/platform-web__state-history-open__width-small.dark.png` |
 | platform=web, state=history-open, width=small | light | `DeskTaskDetail/platform-web__state-history-open__width-small.light.png` |
+| platform=desktop, state=review, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review__width-wide.dark.png` |
+| platform=desktop, state=review, width=wide | light | `DeskTaskDetail/platform-desktop__state-review__width-wide.light.png` |
+| platform=desktop, state=review-writing, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-writing__width-wide.dark.png` |
+| platform=desktop, state=review-writing, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-writing__width-wide.light.png` |
+| platform=desktop, state=review-changes, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-changes__width-wide.dark.png` |
+| platform=desktop, state=review-changes, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-changes__width-wide.light.png` |
+| platform=desktop, state=review-working, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-working__width-wide.dark.png` |
+| platform=desktop, state=review-working, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-working__width-wide.light.png` |
+| platform=desktop, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.dark.png` |
+| platform=desktop, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-superseded__width-wide.light.png` |
+| platform=desktop, state=review-newer, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-newer__width-wide.dark.png` |
+| platform=desktop, state=review-newer, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-newer__width-wide.light.png` |
+| platform=desktop, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.dark.png` |
+| platform=desktop, state=review-offline, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-offline__width-wide.light.png` |
+| platform=desktop, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-teammate__width-wide.dark.png` |
+| platform=desktop, state=review-teammate, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-teammate__width-wide.light.png` |
+| platform=desktop, state=review-unassigned, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-unassigned__width-wide.dark.png` |
+| platform=desktop, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-unassigned__width-wide.light.png` |
+| platform=desktop, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.dark.png` |
+| platform=desktop, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.light.png` |
+| platform=desktop, state=review, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-review__width-narrow.dark.png` |
+| platform=desktop, state=review, width=narrow | light | `DeskTaskDetail/platform-desktop__state-review__width-narrow.light.png` |
+| platform=web, state=review, width=wide | dark | `DeskTaskDetail/platform-web__state-review__width-wide.dark.png` |
+| platform=web, state=review, width=wide | light | `DeskTaskDetail/platform-web__state-review__width-wide.light.png` |
+| platform=web, state=review-writing, width=wide | dark | `DeskTaskDetail/platform-web__state-review-writing__width-wide.dark.png` |
+| platform=web, state=review-writing, width=wide | light | `DeskTaskDetail/platform-web__state-review-writing__width-wide.light.png` |
+| platform=web, state=review-changes, width=wide | dark | `DeskTaskDetail/platform-web__state-review-changes__width-wide.dark.png` |
+| platform=web, state=review-changes, width=wide | light | `DeskTaskDetail/platform-web__state-review-changes__width-wide.light.png` |
+| platform=web, state=review-working, width=wide | dark | `DeskTaskDetail/platform-web__state-review-working__width-wide.dark.png` |
+| platform=web, state=review-working, width=wide | light | `DeskTaskDetail/platform-web__state-review-working__width-wide.light.png` |
+| platform=web, state=review-superseded, width=wide | dark | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.dark.png` |
+| platform=web, state=review-superseded, width=wide | light | `DeskTaskDetail/platform-web__state-review-superseded__width-wide.light.png` |
+| platform=web, state=review-newer, width=wide | dark | `DeskTaskDetail/platform-web__state-review-newer__width-wide.dark.png` |
+| platform=web, state=review-newer, width=wide | light | `DeskTaskDetail/platform-web__state-review-newer__width-wide.light.png` |
+| platform=web, state=review-offline, width=wide | dark | `DeskTaskDetail/platform-web__state-review-offline__width-wide.dark.png` |
+| platform=web, state=review-offline, width=wide | light | `DeskTaskDetail/platform-web__state-review-offline__width-wide.light.png` |
+| platform=web, state=review-teammate, width=wide | dark | `DeskTaskDetail/platform-web__state-review-teammate__width-wide.dark.png` |
+| platform=web, state=review-teammate, width=wide | light | `DeskTaskDetail/platform-web__state-review-teammate__width-wide.light.png` |
+| platform=web, state=review-unassigned, width=wide | dark | `DeskTaskDetail/platform-web__state-review-unassigned__width-wide.dark.png` |
+| platform=web, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-review-unassigned__width-wide.light.png` |
+| platform=web, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.dark.png` |
+| platform=web, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.light.png` |
+| platform=web, state=review, width=narrow | dark | `DeskTaskDetail/platform-web__state-review__width-narrow.dark.png` |
+| platform=web, state=review, width=narrow | light | `DeskTaskDetail/platform-web__state-review__width-narrow.light.png` |
 
 ## Shared components
 
@@ -405,6 +503,7 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **AssigneePicker** (theme={{theme}}, state=other, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
+- **TaskResult** (theme={{theme}}, state={{came}}, revision={{cameAs}}, placed=true)
 - **TaskActivity** (theme={{theme}}, state={{talk.state}}, before={{talk.before}}, between={{talk.between}}, after={{talk.after}}, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
@@ -456,22 +555,34 @@ Only semantic elements, control flow (if / each) and component references are ke
               - kbd “{{m.key}}”
               - if `{{m.more}}`
                 - svg
+      - if `{{markAs}}`
+        - div role=“menu” aria-label=“Mark as”
+          - each `{{markAs}}` as `m`
+            - if `{{m.line}}`
+              - div role=“separator”
+            - button role=“menuitem” type=“button”
+              - “{{m.name}}”
+              - kbd “{{m.key}}”
   - if `{{hasPage}}`
     - h1 “{{title}}”
-    - if `{{parentPicker}}`
-      - div role=“dialog” aria-label=“Sub-task of”
-        - “Make it a sub-task of…”
+    - if `{{picker.rows}}`
+      - div role=“dialog” aria-label=“{{picker.name}}”
+        - “{{picker.hint}}”
         - div role=“listbox” aria-label=“Tasks”
-          - each `{{parentPicker}}` as `m`
+          - each `{{picker.rows}}` as `m`
             - button role=“option” aria-selected=“{{m.on}}” type=“button”
               - svg
               - “{{m.key}}”
               - “{{m.name}}”
+              - if `{{m.why}}` “{{m.why}}”
               - if `{{m.on}}`
                 - svg
-        - button type=“button” “No parent”
+        - if `{{picker.none}}`
+          - button type=“button” “{{picker.none}}”
     - if `{{line}}`
       - each `{{line}}` as `f`
+        - if `{{f.wait}}`
+          - svg
         - if `{{f.s}}`
           - svg
         - if `{{f.p}}`
@@ -484,6 +595,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{f.value}}”
         - if `{{f.note}}` “{{f.note}}”
       - button type=“button” “More”
+    - if `{{agentInLine}}`
+      - div role=“menu” aria-label=“Claude Code on Leen’s MacBook”
+        - button role=“menuitem” type=“button” “End work…”
     - if `{{assigneeInLine}}`
       - component **AssigneePicker**
     - if `{{was}}`
@@ -570,6 +684,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “6 files”
           - “+142”
           - “−38”
+    - if `{{came}}`
+      - component **TaskResult**
     - component **TaskActivity**
     - if `{{arrived}}`
       - button type=“button”
@@ -633,10 +749,16 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{f.note}}` “{{f.note}}”
             - if `{{f.labels}}`
               - each `{{f.labels}}` as `l` “{{l.name}}”
+          - if `{{f.x}}`
+            - button aria-label=“Remove {{f.value}}” type=“button” title=“Remove”
+              - svg
         - if `{{statusMenu}}`
           - component **StatusPicker**
         - if `{{assigneeMenu}}`
           - component **AssigneePicker**
+        - if `{{agentMenu}}`
+          - div role=“menu” aria-label=“Claude Code on Leen’s MacBook”
+            - button role=“menuitem” type=“button” “End work…”
         - if `{{labelMenu}}`
           - component **LabelPicker**
     - if `{{versionsOver}}`
@@ -680,10 +802,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Previous Task”
 - “Next Task”
 - “More”
-- “Sub-task of”
-- “Make it a sub-task of…”
+- “Mark as”
 - “Tasks”
-- “No parent”
+- “Claude Code on Leen’s MacBook”
+- “End work…”
 - “Mei”
 - “More for this list”
 - “This list”
@@ -711,6 +833,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Assign to”
 - “Facts”
 - “{{f.name}}: {{f.value}}”
+- “Remove {{f.value}}”
+- “Remove”
 - “Loading the Task”
 - “Your comment was not posted”
 - “Copy text”
@@ -763,6 +887,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Returning customers type their card again every time. Offer them the cards they saved.”
 - “A saved card pays in two steps”
 - “A saved card can be removed”
+- “PAY-26”
+- “Refund fails when two cards paid”
+- “A refund stops with an error when the customer paid with two cards. Each part has to go back to its own card.”
+- “Each card gets back what it paid”
 - “PAY-44”
 - “Reconcile failed payouts”
 - “A failed payout stays open in our books after the bank returns the money. Close it by itself, and tell the merchant.”
@@ -794,8 +922,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add a note, or just assign it”
 - “on the Cloud computer”
 - “Assign”
-- “This waits for PAY-39”
+- “Waiting on PAY-39”
 - “Refund flow for partial captures is in progress. Assign it to a Bot now and it starts when that is done.”
+- “This is a duplicate of PAY-39”
+- “Refund flow for partial captures goes on there.”
+- “Open PAY-39”
 - “is working on the Cloud computer”
 - “Reading src/pay/pay-button.tsx”
 - “Open chat”
@@ -845,12 +976,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Fix Safari pay click waits for your review”
 - “After it, one sub-task is left.”
 - “Review PAY-41”
-- “Answered on iPhone: Only Safari”
-- “Not sent. The cloud computer did not reply. Choose again to send it.”
-- “gets this and goes on”
+- “Claude Code”
 - “Keep the word Pay on the button. VoiceOver should read the price after it.”
 - “Cancel”
 - “Send”
+- “delivered r2”
+- “r2 waits for your review”
+- “What should change in r2?”
+- “You asked for changes”
+- “The next agent that starts PAY-41 gets them with the Task.”
+- “Copy command”
+- “What should change in r3?”
+- “Not sent. r3 came in after r2. Look at it first.”
+- “r3 came in after r2.”
+- “Look at the new result before you decide.”
+- “Show r3”
+- “You accepted r2”
+- “It is sent when you are online.”
+- “r2 waits for Leen’s review”
+- “Whoever has the Task decides. You can look and comment, or take it.”
+- “Nobody is asked to review r2”
+- “Whoever has the Task decides about it.”
+- “Answered on iPhone: Only Safari”
+- “Not sent. The cloud computer did not reply. Choose again to send it.”
+- “gets this and goes on”
 - “All 4 sub-tasks are done”
 - “Tick what is left above, then accept the Task.”
 - “It is the last one.”
@@ -860,6 +1009,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei”
 - “Leen”
 - “Noor”
+- “Claude Code on MacBook Pro”
 - “Claude Code on Leen’s MacBook”
 - “Claude Code on the Cloud computer”
 - “Add”
@@ -869,6 +1019,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Payouts”
 - “Refund”
 - “Bug”
+- “Triage”
 - “Status”
 - “Assignee”
 - “Former member”
@@ -878,15 +1029,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Priority”
 - “Due”
 - “Dec 29”
-- “Waits for”
-- “PAY-39 Refund flow for partial captures”
 - “Project”
 - “Instant payouts”
 - “Payments v2”
 - “Labels”
+- “Blocked by”
+- “PAY-39 Refund flow for partial captures”
+- “PAY-30 Download the payout report by month”
+- “Blocking”
+- “PAY-49 Audit payout CSV export”
+- “Related to”
+- “PAY-36 Retry webhook deliveries with backoff”
+- “Duplicate of”
 - “Links”
 - “Issue #88”
 - “Pull request #10812”
+- “Duplicate of PAY-39”
 - “Due Dec 29”
 - “PAY-”
 - “Show an error when the pay window is blocked”
@@ -906,10 +1064,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dec 19”
 - “created the Task”
 - “Dec 20”
-- “marked it as waiting for PAY-39”
+- “marked it as blocked by PAY-39”
+- “marked it as related to PAY-36”
+- “Dec 9”
+- “marked it as a duplicate of PAY-39”
+- “Dec 10”
+- “moved from Todo to Duplicate”
 - “Dec 18”
 - “assigned it to Leen”
-- “Claude Code”
 - “started on Leen’s MacBook”
 - “moved it to In progress”
 - “Dec 12”
@@ -917,6 +1079,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “deleted the Task”
 - “Dec 14”
 - “restored the Task”
+- “assigned it to yourself”
+- “started on MacBook Pro”
+- “delivered r1 on MacBook Pro”
+- “asked for changes to r1”
+- “delivered r2 on MacBook Pro”
+- “accepted r2”
 - “assigned it to themselves”
 - “finished on Leen’s MacBook”
 - “assigned it to Iris”
@@ -928,11 +1096,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “accepted the result”
 - “merged #10812”
 - “created the Task from Issue #88”
+- “Sub-task of”
+- “Make it a sub-task of…”
+- “No parent”
+- “Apple Pay on web checkout”
+- “Move invoices to the new PDF renderer”
+- “Blocked by…”
+- “Send payout receipts in the merchant’s language”
+- “Audit payout CSV export”
+- “Waits for this”
+- “Parent of…”
+- “Sub-task of…”
+- “⇧P”
+- “M B”
+- “Blocking…”
+- “M X”
+- “Related to…”
+- “M R”
+- “Duplicate of…”
+- “M M”
 - “Move to”
 - “P”
 - “L”
 - “Due date”
 - “D”
+- “Mark as”
 - “Copy link”
 - “⌘L”
 - “Make a copy”
@@ -963,6 +1151,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 3v10M7 5h6M7 8h6M7 11h4”
 - “Image”
 - “M2.500 3.500h11v9h-11zM2.500 11l3-3 2.500 2.500 2-2 3 3”
-- “Apple Pay on web checkout”
-- “Move invoices to the new PDF renderer”
 - “Meta+Z”

@@ -4,22 +4,20 @@
 
 use rusqlite::{Connection, OptionalExtension, Transaction};
 use sigo_protocol::bots::v1::{
-    AcceptDeliveryRequest, AnswerTaskFailureRequest, AttemptReportOutcome, BotTerminalRef,
-    CancelLocalTaskRequest, CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand,
-    ChecklistCheck, ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview,
-    DeliveryReviewState, EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason,
-    LentTerminalRef, ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState,
-    MessageWaitReason, OpenTaskDecision, ReportAttemptRequest, RequestDeliveryChangesRequest,
-    ReviewAnswer, TaskAttempt, TaskAttemptFailure, TaskAttemptOrigin, TaskAttemptState,
-    TaskDeliveryRevision, checklist_check::Basis as ShownBasis,
-    delivery_evidence::Changes as ShownChanges, local_task::Branch, open_task_decision::Decision,
+    AcceptDeliveryRequest, AnswerTaskFailureRequest, BotTerminalRef, CancelLocalTaskRequest,
+    CapturedChanges, ChangedFile, ChangedFileKind, CheckedCommand, ChecklistCheck,
+    ChecklistFinding, DeliveryEvidence, DeliveryPreview as ShownPreview, DeliveryReviewState,
+    EditLocalTaskRequest, KeptWorktree, LeftOutPath, LeftOutReason, LentTerminalRef,
+    ListLocalTasksRequest, ListLocalTasksResponse, LocalTask, LocalTaskState, MessageWaitReason,
+    OpenTaskDecision, RequestDeliveryChangesRequest, ReviewAnswer, TaskAttempt, TaskAttemptFailure,
+    TaskAttemptOrigin, TaskAttemptState, TaskDeliveryRevision,
+    checklist_check::Basis as ShownBasis, delivery_evidence::Changes as ShownChanges,
+    local_task::Branch, open_task_decision::Decision,
 };
-use sigo_protocol::chat::v1::PastConversation;
 use sigo_rpc::Trailer;
 use sigo_tasks::{RequirementsVersion, TaskDescription, TaskTextError, TaskTitle};
 use sigo_types::error::DomainError;
 use sigo_types::id::{BotId, TaskId};
-use sigo_types::report_command::ReportOutcome;
 
 use super::agent_requests::show_requests;
 use super::lending::{proposals_in, show_loan};
@@ -38,7 +36,6 @@ use crate::evidence::{self, Basis, ChangeKind, Changes, Commands, Evidence, Find
 use crate::live_preview::{PreviewState, preview_in};
 use crate::local_tasks::{LocalTaskWork, MAX_FEEDBACK_CHARS, of_task};
 
-const MAX_REPORT_SUMMARY_CHARS: usize = 8_000;
 /// Enough to see the result of a command on a card.
 const MAX_SHOWN_OUTPUT_CHARS: usize = 2_000;
 const MAX_OPERATION_ID_CHARS: usize = 128;
@@ -424,32 +421,15 @@ impl LocalTaskWork {
     }
 }
 
-/// The outcome and the trimmed summary of a report.
-pub(crate) fn read_report(
-    request: &ReportAttemptRequest,
-) -> Result<(ReportOutcome, String), Trailer> {
-    let outcome = match request.outcome() {
-        AttemptReportOutcome::Done => ReportOutcome::Done,
-        AttemptReportOutcome::GaveUp => ReportOutcome::GaveUp,
-        AttemptReportOutcome::Unspecified => {
-            return Err(invalid_request("Say whether the work is done or given up."));
-        }
-    };
-    let summary = request.summary.trim();
-    if summary.is_empty() || summary.chars().count() > MAX_REPORT_SUMMARY_CHARS {
-        return Err(invalid_request(format!(
-            "Write a summary of 1 to {MAX_REPORT_SUMMARY_CHARS} characters."
-        )));
-    }
-    Ok((outcome, summary.to_owned()))
-}
-
 fn message_waits(
     conn: &Connection,
     task: &TaskId,
     attempt: &Attempt,
 ) -> Result<Option<i32>, AttemptsError> {
-    let wait = Attempts::message_wait_in(conn, task, &attempt.id, &attempt.terminal)?;
+    let Some(terminal) = attempt.terminal() else {
+        return Ok(None);
+    };
+    let wait = Attempts::message_wait_in(conn, task, &attempt.id, terminal)?;
     Ok(wait.map(|wait| match wait {
         MessageWait::UnsentText => MessageWaitReason::UnsentText.into(),
         MessageWait::FieldNotReadable => MessageWaitReason::FieldNotReadable.into(),
@@ -486,30 +466,36 @@ fn show_attempt(
                     ending_note = why;
                     TaskAttemptFailure::NotStarted
                 }
-                LossReason::TerminalGone => TaskAttemptFailure::TerminalGone,
+                // Only Workspace work is taken over, and that is not shown here.
+                LossReason::TerminalGone | LossReason::TakenOver => {
+                    TaskAttemptFailure::TerminalGone
+                }
             });
             TaskAttemptState::Lost
         }
     };
-    let bot_terminal = match &attempt.terminal {
-        AttemptTerminal::Lent(_) => None,
-        AttemptTerminal::Bot(terminal) => Attempts::started_terminal_in(conn, terminal.label())?
-            .map(|(core_id, terminal_id)| BotTerminalRef {
-                core_id,
-                terminal_id,
-                in_use: work.holds(&attempt.terminal),
-            }),
+    let bot_terminal = match attempt.terminal() {
+        Some(AttemptTerminal::Lent(_)) | None => None,
+        Some(at @ AttemptTerminal::Bot(terminal)) => {
+            Attempts::started_terminal_in(conn, terminal.label())?.map(|(core_id, terminal_id)| {
+                BotTerminalRef {
+                    core_id,
+                    terminal_id,
+                    in_use: work.holds(at),
+                }
+            })
+        }
     };
     let conversation = Attempts::conversation_in(conn, &attempt.id)?;
     Ok(TaskAttempt {
         message_waits: None,
-        conversation: conversation.map(|(agent, id)| PastConversation { agent, id }),
+        work_agent: conversation.map_or_else(String::new, |conversation| conversation.agent),
         id: attempt.id.as_str().to_owned(),
         state: state.into(),
         ending_note: ending_note.to_owned(),
-        lent_terminal: match &attempt.terminal {
-            AttemptTerminal::Bot(_) => None,
-            AttemptTerminal::Lent(lent) => Some(LentTerminalRef {
+        lent_terminal: match attempt.terminal() {
+            Some(AttemptTerminal::Bot(_)) | None => None,
+            Some(AttemptTerminal::Lent(lent)) => Some(LentTerminalRef {
                 core_id: lent.0.core_id.to_string(),
                 terminal_id: lent.0.terminal_id.to_string(),
             }),

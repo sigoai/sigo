@@ -10,6 +10,7 @@ import { taskListRowActions } from "./task-list-row-actions.ts";
 import { useTaskListRowState } from "./task-list-row-state.ts";
 import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
+import { widestTaskNumber } from "./task-row-number.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import type { TaskViewFormTarget } from "./task-view-form.tsx";
@@ -60,6 +61,10 @@ export function TaskUpdatesView({
   const { items: statuses } = useWorkspaceTaskStatuses(session);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const memberNameById = new Map(members.map(({ accountId, name }) => [accountId, name]));
+  const widestNumber = widestTaskNumber(
+    workspaceKey,
+    items.flatMap((item) => (item.kind === "task" ? [item.task] : [])),
+  );
   const rowState = useTaskListRowState();
   const { getRowOrder, resolveActive } = rowsInOrder(items);
   const selection = useTaskListSelection(false, [], getRowOrder);
@@ -139,12 +144,13 @@ export function TaskUpdatesView({
             tasksById: NOTHING,
             projectsById: NOTHING,
             progressByParent: NO_PROGRESS,
+            waitingByTask: NOTHING,
             statusById,
             isProjectList: false,
             updates,
             resolveActive,
           }}
-          shared={{ workspaceKey, statuses, members, memberNameById, canMutate, now }}
+          shared={{ workspaceKey, widestNumber, statuses, members, memberNameById, canMutate, now }}
           actions={{
             toggleClosedGroup: () => undefined,
             toggleTask: () => undefined,

@@ -9,7 +9,7 @@ use std::time::Duration;
 use clap::Args;
 use serde::Serialize;
 use sigo_daemon_client::{LocalClientError, LocalDaemonClient};
-use sigo_protocol::bots::v1::{AttemptReportOutcome, ReportAttemptRequest};
+use sigo_protocol::bots::v1::{AttemptReportOutcome, ReportAttemptRequest, ReportAttemptResponse};
 use sigo_protocol::tasks::v1::TasksServiceClient;
 use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_types::error::{DomainError, ErrorKind};
@@ -18,6 +18,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{rpc_failure, sandbox_blocked};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
+use crate::report_file::read_report;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// The daemon may have to start the Runtime first.
@@ -35,7 +36,23 @@ of work only.
 
 Run it after you checked your work, and run it until it says that Sigo has your report. A report is \
 not the end of the Task. For Workspace work, your report ends this Attempt and a person reviews \
-completed work. A Bot may check Local Task work and send it back with a new command.";
+completed work. A Bot may check Local Task work and send it back with a new command.
+
+On a Workspace Task, --done takes the rest of the report as JSON with --from:
+
+{
+  \"checklist\": [
+    { \"item\": \"<an item of the Task, word for word>\", \"finding\": \"met\" },
+    { \"item\": \"<another item>\", \"finding\": \"not verified\", \"note\": \"<why>\" }
+  ],
+  \"checks\": [{ \"name\": \"pnpm test\", \"result\": \"passed\", \"url\": \"https://...\" }],
+  \"pullRequest\": \"https://...\",
+  \"files\": [\"shots/after.png\"]
+}
+
+Every checklist item needs one finding: met, not met or not verified. The last two need a note. Checks \
+are passed, failed or skipped. Everything but the checklist can be left out. A report that is refused \
+ends nothing: correct it and run the command again with the same token.";
 
 #[derive(Debug, Args)]
 #[command(group = clap::ArgGroup::new("outcome").required(true).args(["done", "gave_up"]))]
@@ -49,6 +66,9 @@ pub(crate) struct ReportArgs {
     /// What you changed and how you checked it, or why you gave up.
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     summary: String,
+    /// The rest of a finished report on a Workspace Task as JSON, from a file or from stdin with -.
+    #[arg(long, value_name = "FILE", conflicts_with = "gave_up")]
+    from: Option<PathBuf>,
     /// The one-use token from the message Sigo gave you.
     #[arg(long)]
     token: String,
@@ -71,19 +91,30 @@ pub(crate) async fn run(args: ReportArgs, output: &mut OutputWriter<'_>) -> Exit
         (AttemptReportOutcome::GaveUp, "gave_up")
     };
     let state_dir = args.state_dir.unwrap_or_else(cli_state_dir);
+    let details = match args.from.as_deref().map(read_report).transpose() {
+        Ok(details) => details,
+        Err(error) => return output.failure(&error),
+    };
     let request = ReportAttemptRequest {
         token: args.token,
         outcome: outcome.into(),
         summary: args.summary,
+        details,
     };
     match send(&state_dir, &request).await {
-        Ok(()) => {
+        Ok(reported) => {
+            let text = if reported.workspace && args.done {
+                "Sigo has your report, and a person reviews it next. It is sent as soon as this computer \
+                 is online. There is nothing more to do."
+            } else {
+                "Sigo has your report. There is nothing more to do."
+            };
             output.result(
                 &Reported {
                     record_type: "attempt_report",
                     outcome: word,
                 },
-                "Sigo has your report. There is nothing more to do.",
+                text,
             );
             ExitCode::Success
         }
@@ -91,7 +122,10 @@ pub(crate) async fn run(args: ReportArgs, output: &mut OutputWriter<'_>) -> Exit
     }
 }
 
-async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), CliError> {
+async fn send(
+    state_dir: &Path,
+    request: &ReportAttemptRequest,
+) -> Result<ReportAttemptResponse, CliError> {
     let daemon = LocalDaemonClient::connect(state_dir, CONNECT_TIMEOUT)
         .await
         .map_err(|error| not_connected(&error))?;
@@ -103,7 +137,7 @@ async fn send(state_dir: &Path, request: &ReportAttemptRequest) -> Result<(), Cl
         .report_attempt(request, options)
         .await;
     daemon.close();
-    reported.map(|_| ()).map_err(refused)
+    reported.map_err(refused)
 }
 
 fn not_connected(error: &LocalClientError) -> CliError {

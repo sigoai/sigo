@@ -3,6 +3,7 @@ import { z } from "zod";
 import { taskAssigneeSchema } from "../domain/assignee.ts";
 import { taskDueDateSchema } from "../domain/due-date.ts";
 import { taskPrioritySchema } from "../domain/priority.ts";
+import { taskDeliverySummarySchema } from "../domain/task-delivery.ts";
 import { taskWorkSchema } from "../domain/task-work.ts";
 import { taskLabelIdsSchema } from "./task-labels.ts";
 export const GET_TASK_CONTEXT_QUERY = "tasks.getContext";
@@ -32,6 +33,7 @@ export const taskRowSchema: z.ZodObject<{
   priority: typeof taskPrioritySchema;
   assignee: typeof taskAssigneeSchema;
   work: z.ZodOptional<typeof taskWorkSchema>;
+  delivery: z.ZodOptional<typeof taskDeliverySummarySchema>;
   dueDate: z.ZodNullable<z.ZodString>;
   descriptionMarkdown: z.ZodString;
   descriptionSource: typeof taskDescriptionSourceSchema;
@@ -54,6 +56,8 @@ export const taskRowSchema: z.ZodObject<{
   priority: taskPrioritySchema,
   assignee: assigneeRowSchema,
   work: taskWorkSchema.optional(),
+  /** The newest Delivery revision, when an agent delivered one. */
+  delivery: taskDeliverySummarySchema.optional(),
   dueDate: taskDueDateSchema.nullable(),
   descriptionMarkdown: z.string(),
   descriptionSource: taskDescriptionSourceSchema,

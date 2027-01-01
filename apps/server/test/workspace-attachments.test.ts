@@ -32,6 +32,47 @@ const SAMPLE_PNG = new Uint8Array([
 const SAMPLE_PNG_LENGTH = String(SAMPLE_PNG.length);
 
 describe("Workspace attachment R2 endpoints", () => {
+  it("takes an upload with an ID of its own again, and gives that ID to nobody else", async () => {
+    const service = await startService({ webOrigin: "https://app.sigo.test" });
+    activeService = service;
+    const d1 = await service.d1();
+    await seedSigningKey(d1);
+    const owner = await createTestAccount(d1, { name: "Leen", email: "leen@example.com" });
+    const member = await createTestAccount(d1, { name: "Mei", email: "mei@example.com" });
+    const created = await service.dispatchApi("/v1/workspaces", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${owner.sessionToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    });
+    const workspace = (await created.json()) as { id: string };
+    await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });
+    const id = crypto.randomUUID();
+    const put = (path: string, token: string, body: Uint8Array<ArrayBuffer> = SAMPLE_PNG) =>
+      service.dispatchApi(path, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "image/png",
+          "Content-Length": String(body.length),
+          "X-Filename": "shot.png",
+        },
+        body,
+      });
+    const path = workspaceAttachmentPath(workspace.id, id);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await put(path, owner.sessionToken);
+      expect(response.status).toBe(201);
+      expect(await response.json()).toMatchObject({ id, url: path, filename: "shot.png" });
+    }
+    expect((await put(path, member.sessionToken)).status).toBe(409);
+    expect((await put(path, owner.sessionToken, SAMPLE_PNG.slice(1))).status).toBe(409);
+    const named = workspaceAttachmentPath(workspace.id, "not-a-uuid");
+    expect((await put(named, owner.sessionToken)).status).toBe(405);
+  });
+
   it("stores images under workspaces/<id>/attachments/<attId>, lets every member, also a Guest, upload and read, and denies non-members (404)", async () => {
     const service = await startService({ webOrigin: "https://app.sigo.test" });
     activeService = service;

@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
 import { botConversation, localTask, botRoutes } from "../test/bot-chat.tsx";
-import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
+import { byTestID, drawText, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
@@ -279,6 +279,7 @@ it("takes the words of the field as the answer to the question that is shown, no
 it("shows what a Guardrail stopped and approves it for this one time", async () => {
   const chat = await open([guardrail]);
   expect(chat.text()).toContain("git push origin main");
+  drawText(chat.root);
   await chat.press("Approve");
   expect(computer.sent).toMatchObject([
     { method: "DecideAgentGuardrail", requestId: "q1", approve: true },

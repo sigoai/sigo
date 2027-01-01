@@ -5,13 +5,16 @@ use std::time::Duration;
 
 use sigo_bots::{
     AgentConversation, AgentLimits, AgentPanel, AgentPhase, AgentRecord, AgentRefusal, AgentStatus,
-    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, BotsTerminal, CommandOutcome,
-    LendObstacle, LimitWindow, PermissionMode, RanCommand, RefusalCode, RequestAnswer, RequestFile,
-    RequestOption, RequestQuestion, ShownRequest, ShownRequestKind, TerminalCallError,
-    TerminalFacts,
+    AgentTerminal, AnsweredRequest, AttemptTerminalsPort, AttemptWorkPort, BotsTerminal,
+    CommandOutcome, LendObstacle, LimitWindow, PermissionMode, RanCommand, RefusalCode,
+    RequestAnswer, RequestFile, RequestOption, RequestQuestion, ShownRequest, ShownRequestKind,
+    TerminalCallError, TerminalFacts,
 };
 use sigo_daemon_client::LocalDaemonClient;
-use sigo_protocol::bots::v1::{AgentPermissionMode, CannotLendReason, LentTerminalRef};
+use sigo_protocol::bots::v1::{
+    AgentPermissionMode, CannotLendReason, LentTerminalRef, ReadAttemptWorkDetailResponse,
+    ReadAttemptWorkResponse,
+};
 use sigo_protocol::chat::v1 as chat;
 use sigo_protocol::chat::v1::chat_status::Phase;
 use sigo_protocol::runtime::v1 as wire;
@@ -257,6 +260,55 @@ impl AttemptTerminalsPort for DaemonAttemptTerminals {
             let listed = listed.map_err(read_failure)?.terminals;
             Ok(listed.into_iter().filter_map(agent_terminal).collect())
         })
+    }
+}
+
+impl AttemptWorkPort for DaemonAttemptTerminals {
+    fn rows(
+        &self,
+        conversation: AgentConversation,
+        before: String,
+        rows: u32,
+    ) -> BoxFuture<'_, Result<ReadAttemptWorkResponse, TerminalCallError>> {
+        Box::pin(async move {
+            let (daemon, service) = self.connect().await?;
+            let request = wire::ReadPastRequest {
+                conversation: Some(past(conversation)),
+                before,
+                rows,
+            };
+            let read = service.read_past(&request, within(RECORD_TIMEOUT_MS)).await;
+            daemon.close();
+            let wire::ReadPastResponse { rows, older } = read.map_err(read_failure)?;
+            Ok(ReadAttemptWorkResponse { rows, older })
+        })
+    }
+
+    fn detail(
+        &self,
+        conversation: AgentConversation,
+        id: String,
+    ) -> BoxFuture<'_, Result<ReadAttemptWorkDetailResponse, TerminalCallError>> {
+        Box::pin(async move {
+            let (daemon, service) = self.connect().await?;
+            let request = wire::ReadPastDetailRequest {
+                conversation: Some(past(conversation)),
+                id,
+            };
+            let read = service
+                .read_past_detail(&request, within(RECORD_TIMEOUT_MS))
+                .await;
+            daemon.close();
+            let detail = read.map_err(read_failure)?.detail;
+            Ok(ReadAttemptWorkDetailResponse { detail })
+        })
+    }
+}
+
+fn past(conversation: AgentConversation) -> chat::PastConversation {
+    chat::PastConversation {
+        agent: conversation.agent,
+        id: conversation.id.into_inner(),
     }
 }
 

@@ -264,7 +264,7 @@ describe("Tasks of a Bot", () => {
   test("a terminal Sigo let go of makes room for what its agent did", () => {
     const [attempt] = working.attempts;
     const botTerminal = { coreId: "core", terminalId: "term", inUse: true };
-    const conversation = { agent: "claude-code", id: "c1" };
+    const workAgent = "claude-code";
     const show = (more: Partial<TaskAttempt>, state: LocalTask["state"] = "working") =>
       render(
         <HomePanel
@@ -272,7 +272,7 @@ describe("Tasks of a Bot", () => {
           tasks={homeTasks([
             localTask("Faster checkout", {
               state,
-              attempts: [{ ...attempt!, state: "running", conversation, ...more }],
+              attempts: [{ ...attempt!, state: "running", workAgent, ...more }],
             }),
           ])}
           onOpenTerminal={onOpenTerminal}
@@ -295,15 +295,19 @@ describe("Tasks of a Bot", () => {
     expect(screen.queryByRole("button", { name: "Open terminal" })).toBeNull();
     press("See what it did");
     expect(onOpenWork).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ conversation, endedAt: 5000, title: "Faster checkout" }),
+      expect.objectContaining({
+        attemptId: attempt!.id,
+        agent: workAgent,
+        endedAt: 5000,
+        title: "Faster checkout",
+      }),
     );
     over.unmount();
 
-    const { conversation: _, ...unseen } = { ...attempt!, conversation };
     render(
       <HomePanel
         first={{ page: "task", taskId: "Faster checkout" }}
-        tasks={homeTasks([localTask("Faster checkout", { state: "done", attempts: [unseen] })])}
+        tasks={homeTasks([localTask("Faster checkout", { state: "done", attempts: [attempt!] })])}
       />,
     );
     expect(screen.queryByRole("button", { name: "See what it did" })).toBeNull();
