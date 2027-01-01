@@ -294,7 +294,9 @@ test("a broken link says so, and a foreign return address is not followed", asyn
   await expect(page.getByRole("heading", { name: "This link does not work" })).toBeVisible();
   await page.getByRole("link", { name: "Open Devices" }).click();
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Computers" })).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "home" }),
+  ).toBeVisible();
 
   for (const target of ["//evil.example/x", "https://evil.example/x", "/\\evil.example/x"]) {
     await page.goto(`${site.webOrigin}/login?${service}&redirect=${encodeURIComponent(target)}`);
