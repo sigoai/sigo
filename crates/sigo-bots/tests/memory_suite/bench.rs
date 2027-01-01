@@ -63,7 +63,7 @@ pub(crate) enum Source {
     Model,
     /// Nothing was replaced: the checkpoint before is still there.
     Kept,
-    /// Somebody else did, such as a recap of the last lines.
+    /// Somebody else did, such as the recap of the last lines before SIGO-1572.
     Fallback,
 }
 

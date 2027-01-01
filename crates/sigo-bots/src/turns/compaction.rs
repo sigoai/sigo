@@ -42,12 +42,32 @@ pub struct CompactionMirrorRecord {
     pub updated_at: i64,
 }
 
-/// Approximate by Unicode scalar count when no usage was reported.
+/// For when no usage was reported: about one token for each character of Chinese, Japanese and
+/// Korean, and one for four of any other text.
 pub(crate) fn estimate_tokens(text: &str) -> usize {
-    if text.is_empty() {
-        return 0;
+    let (mut dense, mut other) = (0usize, 0usize);
+    for character in text.chars() {
+        if is_cjk(character) {
+            dense += 1;
+        } else {
+            other += 1;
+        }
     }
-    text.chars().count().div_ceil(4)
+    dense + other.div_ceil(4)
+}
+
+/// Letters, kana, Hangul and the punctuation and full-width forms that stand between them.
+fn is_cjk(character: char) -> bool {
+    matches!(character,
+        '\u{1100}'..='\u{11ff}'
+        | '\u{2e80}'..='\u{9fff}'
+        | '\u{a960}'..='\u{a97f}'
+        | '\u{ac00}'..='\u{d7ff}'
+        | '\u{f900}'..='\u{faff}'
+        | '\u{fe30}'..='\u{fe4f}'
+        | '\u{ff00}'..='\u{ffef}'
+        | '\u{1b000}'..='\u{1b16f}'
+        | '\u{20000}'..='\u{323af}')
 }
 
 const CONSTRAINT_PREFIXES: &[&str] = &["constraint:", "rule:", "guardrail:", "must:", "never:"];
@@ -136,44 +156,6 @@ pub(crate) fn verify_constraint_candidates(
 }
 
 pub(crate) const SUMMARY_LIMIT: usize = 8192;
-
-pub(crate) fn format_compaction_summary(
-    previous_summary: Option<&str>,
-    transcript_text: &str,
-    instructions: Option<&str>,
-) -> String {
-    let mut sections = Vec::new();
-    if let Some(prev) = previous_summary.map(str::trim).filter(|s| !s.is_empty()) {
-        let prior: String = prev.chars().take(SUMMARY_LIMIT / 2).collect();
-        sections.push(format!("\n## Prior Compacted Context\n{prior}"));
-    }
-
-    sections.push("\n## Compacted Transcript Recap".to_owned());
-    let lines: Vec<&str> = transcript_text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let tail_start = lines.len().saturating_sub(12);
-    if lines.is_empty() {
-        sections.push("- (no messages)".to_owned());
-    } else {
-        for line in lines.get(tail_start..).unwrap_or_default() {
-            if line.chars().count() > 240 {
-                let clipped: String = line.chars().take(240).collect();
-                sections.push(format!("- {clipped}..."));
-            } else {
-                sections.push(format!("- {line}"));
-            }
-        }
-    }
-
-    if let Some(focus) = instructions.map(str::trim).filter(|s| !s.is_empty()) {
-        sections.push(format!("\n## Compaction Focus\n{focus}"));
-    }
-
-    sections.join("\n").chars().take(SUMMARY_LIMIT).collect()
-}
 
 /// How many Attachments a summary names, the newest.
 const MAX_LISTED_ATTACHMENTS: usize = 20;
@@ -283,6 +265,17 @@ mod tests {
         assert_eq!(verified.len(), 1);
         assert_eq!(verified[0].text, "MUST: Never push directly to main");
         assert!(verified[0].verified);
+    }
+
+    #[test]
+    fn a_character_of_chinese_japanese_or_korean_is_about_one_token() {
+        assert_eq!(estimate_tokens(""), 0);
+        assert_eq!(estimate_tokens("Ship it today"), 4);
+        assert_eq!(estimate_tokens("今天发布。"), 5);
+        assert_eq!(estimate_tokens("カタカナ、ひらがな"), 9);
+        assert_eq!(estimate_tokens("오늘배포"), 4);
+        assert_eq!(estimate_tokens("发布 v1.2.3 到 main"), 3 + 4);
+        assert_eq!(estimate_tokens("😀😀😀😀"), 1);
     }
 
     #[test]

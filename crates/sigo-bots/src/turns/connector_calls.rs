@@ -164,9 +164,14 @@ impl TurnEngine {
                     .await;
             }
             if call.name != CALL_TOOL {
-                return self
-                    .handle_tool_call(bot_id, turn_id, call, preapproved_call_id, state)
-                    .await;
+                return Box::pin(self.handle_tool_call(
+                    bot_id,
+                    turn_id,
+                    call,
+                    preapproved_call_id,
+                    state,
+                ))
+                .await;
             }
             match ConnectorCall::parse(&call) {
                 Ok(call) => {
