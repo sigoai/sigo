@@ -98,7 +98,7 @@ async fn work(
 async fn sees_what_it_did(local: &CliDaemonClient, task: &str, attempt: &TaskAttempt) {
     assert_eq!(attempt.work_agent, "claude-code");
     let did = work(local, task, &attempt.id).await.unwrap();
-    let mut opened = String::new();
+    let mut opened = Vec::new();
     for row in did.rows.iter().filter(|row| row.opens) {
         let request = ReadAttemptWorkDetailRequest {
             task_id: task.to_owned(),
@@ -111,9 +111,12 @@ async fn sees_what_it_did(local: &CliDaemonClient, task: &str, attempt: &TaskAtt
             .unary(method, &request, RpcCallOptions::default())
             .await
             .unwrap();
-        opened.push_str(&format!("{read:?}"));
+        opened.push(format!("{read:?}"));
     }
-    assert!(opened.contains("echo 3 tests passed"), "{did:?} {opened}");
+    assert!(
+        opened.concat().contains("echo 3 tests passed"),
+        "{did:?} {opened:?}"
+    );
     // An Attempt of another Task names nothing that can be read.
     let other = work(local, task, "another-attempt").await;
     assert!(
