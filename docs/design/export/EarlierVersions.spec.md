@@ -3,7 +3,7 @@
 # Component · EarlierVersions versions of a text (EarlierVersions)
 
 - Source: [EarlierVersions.dc.html](../EarlierVersions.dc.html)
-- Source hash: `sha256:855c416a85c6179d`
+- Source hash: `sha256:ce430161a645755c`
 - Page title: Component · EarlierVersions versions of a text
 - Group: Shared components
 - Preview size: 336 × 620
@@ -21,6 +21,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `of` | data | — | — |
 | `placed` | data | — | — |
 | `over` | data | — | — |
+| `wide` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 

@@ -36,6 +36,7 @@ The list of the versions of one text: a Document, the description of a Task, or 
 | `of`       | Which text     | `document`, `task` or `project`. The board picks its sample rows by it, the code its sentence |
 | `placed`   | Not a prop     | Only on the board: leaves out the ground around the list                                      |
 | `over`     | Not a prop     | The code decides it from the width of the window                                              |
+| `wide`     | Not built      | The list fills a card of 376px beside the page of a Project (proposed, decision 0258)         |
 
 ## Tokens
 
