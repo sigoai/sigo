@@ -1,4 +1,5 @@
 import { createTestQueryClient } from "@sigo/state/testing";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
   TASK_STATUSES_COLLECTION,
@@ -115,6 +116,28 @@ async function page(tasks = [first], outcomes = [a, b]) {
   await screen.findByRole("heading", { name: "First" });
   return user;
 }
+
+it("undoes a move to Not sorted yet after removing the original outcome offline", async () => {
+  const child = { ...task("Child", a.id, 2), parentTaskId: first.id, subTaskOrderKey: "aV" };
+  const unrelated = task("Other Task", b.id, 3);
+  const user = await page([first, child, unrelated]);
+  const tasks = session.getCollection(tasksCollectionDescriptor);
+  const placement = () => [first, child, unrelated].map(({ id }) => tasks.get(id)?.outcomeId);
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+  expect(placement()).toEqual([null, null, b.id]);
+  await user.click(button("Task actions: First Task"));
+  screen.getByRole("menuitem", { name: "Move to..." }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(await screen.findByRole("menuitem", { name: "B" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(placement()).toEqual([b.id, b.id, b.id]);
+  await user.click(button(/Undo/));
+  expect(placement()).toEqual([null, null, b.id]);
+  const unsorted = screen.getByRole("region", { name: "Not sorted yet" });
+  expect(unsorted).toHaveTextContent("First Task");
+  expect(unsorted).toHaveTextContent("Child");
+});
 
 it("keeps a single row in the tab order when waiting Tasks fold", async () => {
   const tasks = Array.from({ length: 6 }, (_, i) => task("Waiting " + i, a.id, i + 1));
