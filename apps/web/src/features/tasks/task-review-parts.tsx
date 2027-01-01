@@ -85,7 +85,7 @@ export function StepSurface({
         event.preventDefault();
         onShortcut();
       }}
-      className="group/step mx-auto mt-2.5 mb-4 box-border w-[calc(100%-2rem)] max-w-178 flex-none rounded-panel bg-surface-popover px-4 py-3.5 text-body leading-5 text-fg shadow-composer outline-none focus-visible:shadow-composer-focus"
+      className="group/step mt-2.5 mb-4 box-border w-full flex-none rounded-panel bg-surface-popover px-4 py-3.5 text-body leading-5 text-fg shadow-composer outline-none focus-visible:shadow-composer-focus"
     >
       {header && <div className="mb-2 flex items-center gap-2 text-fg-subtle">{header}</div>}
       <h2 id={titleId} className="m-0 text-body-xl leading-5.5 font-semibold wrap-anywhere">

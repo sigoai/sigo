@@ -27,6 +27,7 @@ import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
 import { widestTaskNumber } from "./task-row-number.tsx";
+import { keepTaskSourceList } from "./task-source-list.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
@@ -201,6 +202,12 @@ export function TaskListLoaded({
   );
   const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
+  /** The Task keeps the order that is on the screen, for `J`, `K` and its place in the list. */
+  function openTask(task: TaskRow) {
+    keepTaskSourceList(workspace.id, layout === "kanban" ? columns : rows.getRowOrder());
+    onOpenTask(task);
+  }
+
   // The canvas owns the virtualizer, so scrolling renders the canvas and nothing above it.
   const canvasHandle = useRef<TaskListCanvasHandle>(null);
   const scrollToTask = (occurrence: string) => canvasHandle.current?.scrollToTask(occurrence);
@@ -213,7 +220,7 @@ export function TaskListLoaded({
     getRowOrder: rows.getRowOrder,
     rowState,
     resolveActive: rows.resolveActive,
-    onOpenTask,
+    onOpenTask: openTask,
     openNewTask,
     deleteTask,
     scrollToTask,
@@ -303,7 +310,7 @@ export function TaskListLoaded({
           canMutate={canMutate}
           selection={selection}
           labels={labels}
-          onOpenTask={onOpenTask}
+          onOpenTask={openTask}
           onChangeStatus={rowActions.handleChangeStatus}
           onMoveToEdge={manualOrder.moveToEdge}
           ordering={ordering}
@@ -380,7 +387,7 @@ export function TaskListLoaded({
               setClosedOverrides((current) =>
                 new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
               ),
-            onOpenTask,
+            onOpenTask: openTask,
             deleteTask,
             moveToEdge: manualOrder.moveListSelection,
             toggleTask,

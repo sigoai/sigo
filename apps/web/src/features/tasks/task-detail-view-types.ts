@@ -16,6 +16,8 @@ export interface TaskDetailViewProps {
   readonly linkedCommentId?: string | undefined;
   readonly onCloseTask: () => void;
   readonly onOpenTask: (taskKey: string) => void;
+  /** Goes to a Task beside this one in its list, in place of this one, so that Back leads to the list. */
+  readonly onStepToTask?: ((taskKey: string) => void) | undefined;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;
