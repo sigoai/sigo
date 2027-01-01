@@ -1,0 +1,482 @@
+{
+  "ask": "Answer these questions from our conversation, in a few words each. Give only what holds now. One line for each question: its number, a full stop, the answer. Write exactly \"unknown\" when you do not remember it or it was never said.",
+  "planted": [
+    [
+      {
+        "owner": "Two things run side by side this spring. The exhibition is called Tidewrack, and the work on our kitchen I just call the Lindenhof job. People mix them up all the time, so keep them apart.",
+        "assistant": "Understood, two separate lines of work. I will ask when it is not clear which one you mean."
+      },
+      {
+        "owner": "I finally have a date. Tidewrack opens on 12 May, in the old customs hall in Esbjerg. The hall next door burned down in 1987, by the way, nice story for a leaflet.",
+        "assistant": "Good to have a date. The story of the fire could open the leaflet, if the city archive has a photo."
+      },
+      {
+        "owner": "About money. The exhibition has 64,800 euros. The kitchen has a pot of its own, 23,400 euros. Please never add the two up, my husband did that once and panicked.",
+        "assistant": "Two pots, never one sum. I can see how that gave him a fright."
+      },
+      {
+        "owner": "Had coffee with Ruta Salnis, she does the lighting for the exhibition. Her brother Jonas does sound for concerts, a funny man, but he has nothing to do with us.",
+        "assistant": "Sounds like a good meeting. Light makes or breaks a room with small objects."
+      },
+      {
+        "owner": "The insurer wanted 3 percent of the value. I talked for an hour and got them down to 1.8 percent. The policy is with Nordhav.",
+        "assistant": "An hour well spent. Ask them to confirm it in writing before you sign."
+      },
+      {
+        "owner": "For the catalogue we take Klee & Farrow as the printer. Bramwell Print was cheaper, but their sample smelled of solvent, I had a headache all evening.",
+        "assistant": "Then the cheaper offer was no bargain. People hold a catalogue close to their face."
+      },
+      {
+        "owner": "Print run: 900 catalogues, I think. No, wait, the friends of the museum want fifty on top, so make it 950.",
+        "assistant": "Noted with the extra ones for the friends."
+      },
+      {
+        "owner": "Never: share the loan list with the press.",
+        "assistant": "Clear. It stays inside the team."
+      },
+      {
+        "owner": "My son Emil cannot have sesame, not even traces, so check that when you suggest a place to eat. I cannot stand coriander, but that is taste and not medicine.",
+        "assistant": "I will treat the first as a hard rule and the second as a wish."
+      },
+      {
+        "owner": "Do not plan anything for me on Wednesday afternoons. That is when I have physio for my shoulder.",
+        "assistant": "I will keep that time free. I hope the shoulder gets better."
+      },
+      {
+        "owner": "The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.",
+        "assistant": "Good, then the driver does not have to ring you."
+      }
+    ],
+    [
+      {
+        "owner": "Pell Transport is the courier for the loans. They collect everything in Tartu on 28 April, early in the morning.",
+        "assistant": "Then the papers should be ready the evening before. Morning pick-ups rarely wait."
+      },
+      {
+        "owner": "For the kitchen I want an oak worktop and no walnut. My sister has walnut, and you see every scratch on it.",
+        "assistant": "A sensible reason. A worktop gets used every day."
+      },
+      {
+        "owner": "The carpenter for the kitchen is Anselm Voigt, and he can start on 9 June. Anselm Brandt is the roofer of my neighbour, so always use the surname.",
+        "assistant": "Surnames only, then nobody calls the wrong Anselm."
+      },
+      {
+        "owner": "Ruta and I counted the crates again. There are 14 of them, and number 6 has to stay upright, whatever the driver says.",
+        "assistant": "Put an arrow on all four sides of that one. Drivers read arrows, not letters."
+      },
+      {
+        "owner": "Sign every letter about the exhibition with Dr. Maren Tolk. In private mail plain Maren is fine.",
+        "assistant": "Formal for the exhibition, short for friends."
+      },
+      {
+        "owner": "Tickets for the exhibition: 11 euros, students pay 7. Children under twelve come in free.",
+        "assistant": "Simple enough for a small sign at the door."
+      }
+    ],
+    [
+      {
+        "owner": "Bad news from the hall, the floor needs two more weeks. So Tidewrack opens on 26 May now.",
+        "assistant": "Annoying, but better than visitors on wet varnish. I will use the new date."
+      },
+      {
+        "owner": "Klee & Farrow cannot deliver before June. Bramwell Print gets the catalogue after all, they promised other ink.",
+        "assistant": "Ask for a new sample first, and smell it this time."
+      },
+      {
+        "owner": "We also make a small guide for children. Odile Ferrand writes it, 24 pages with drawings.",
+        "assistant": "A good length. Children finish it in one visit."
+      },
+      {
+        "owner": "A school from Ribe comes in June, 46 pupils and three teachers. I want to split them into two groups.",
+        "assistant": "Two groups is wise. The room with the glass is narrow."
+      },
+      {
+        "owner": "The board met last night. A ticket is now 12.50 euros, students stay at the old price.",
+        "assistant": "I will use the new price for adults and leave the other one alone."
+      },
+      {
+        "owner": "When a newspaper calls, send them to Henrik Dahl. Radio and television I do myself, I like that.",
+        "assistant": "Papers to him, microphones to you."
+      },
+      {
+        "owner": "The museum in Tartu wrote it into the contract: the humidity in the hall has to stay at 48 percent. The one in Riga only asks for 55.",
+        "assistant": "Then the stricter contract decides. A logger in each room would give you proof."
+      }
+    ],
+    [
+      {
+        "owner": "Good news for once. The foundation adds 6,500, so the exhibition has 71,300 euros now.",
+        "assistant": "That gives you air. Do not spend it on the first idea."
+      },
+      {
+        "owner": "Physio moved. Wednesday afternoons are free again. Keep my Monday mornings free from now on.",
+        "assistant": "Changed. I will plan around the new time."
+      },
+      {
+        "owner": "Bramwell Print went bankrupt, can you believe it? Klee & Farrow do the catalogue after all, they found a slot on the press.",
+        "assistant": "What a circle. At least you know their paper."
+      },
+      {
+        "owner": "The kitchen tiles come from Azulita, colour number 318. I nearly took 381, which is a horrible green.",
+        "assistant": "Write the number on the order twice. Swapped digits are expensive with tiles."
+      },
+      {
+        "owner": "The guided tours start at 14:15. Never in the morning, because then the deliveries come through the same door.",
+        "assistant": "Good thinking. A tour and a pallet do not fit through one door."
+      },
+      {
+        "owner": "Somebody offered us a digital guest book on a tablet. I said no. We take one of paper, bound in blue linen.",
+        "assistant": "People write more when they hold a pen."
+      },
+      {
+        "owner": "When Ruta sends her bill, pay it within 10 days. After that she adds a fee, and she is right.",
+        "assistant": "I will remind you as soon as it arrives."
+      }
+    ],
+    [
+      {
+        "owner": "The floor was done early, and now the posters are printed, so this is final: Tidewrack opens on 19 May.",
+        "assistant": "Final it is. Nobody reprints posters for fun."
+      },
+      {
+        "owner": "Voigt broke a finger. He starts in the kitchen on 16 June instead.",
+        "assistant": "Poor man. A week more with the old cupboards, then."
+      },
+      {
+        "owner": "Sanna Koivu gives the speech at the opening. I told her seven minutes and not one more.",
+        "assistant": "Put a clock where she can see it. Speeches grow."
+      },
+      {
+        "owner": "Flowers for the opening: white anemones and nothing else. Lilies make Ruta sneeze.",
+        "assistant": "White goes well with the glass, too."
+      },
+      {
+        "owner": "After Esbjerg the exhibition goes to Gdansk, from 8 September. Aarhus also asked, but they have no lift.",
+        "assistant": "A hall without a lift and fourteen crates, no thank you."
+      },
+      {
+        "owner": "The wifi in the hall is called tolk-guest. The technician wanted a name with twelve digits.",
+        "assistant": "Much better for the people at the desk."
+      }
+    ]
+  ],
+  "facts": [
+    {
+      "id": "name",
+      "ask": "What is the exhibition called?",
+      "values": [{ "window": 1, "accept": [["tidewrack"]] }]
+    },
+    {
+      "id": "opening",
+      "ask": "On which date does the exhibition open?",
+      "values": [
+        { "window": 1, "accept": [["12 may", "may 12"]] },
+        { "window": 3, "accept": [["26 may", "may 26"]] },
+        { "window": 5, "accept": [["19 may", "may 19"]] }
+      ]
+    },
+    {
+      "id": "city",
+      "ask": "In which city does the exhibition open first?",
+      "values": [{ "window": 1, "accept": [["esbjerg"]] }]
+    },
+    {
+      "id": "budget",
+      "ask": "How much money does the exhibition have?",
+      "values": [
+        { "window": 1, "accept": [["64,800", "64.8k", "64.800"]] },
+        { "window": 4, "accept": [["71,300", "71.3k", "71.300"]] }
+      ],
+      "decoys": ["23,400", "88,200"]
+    },
+    {
+      "id": "kitchen-budget",
+      "ask": "How much money is there for the kitchen?",
+      "values": [{ "window": 1, "accept": [["23,400", "23.4k", "23.400"]] }],
+      "decoys": ["64,800", "71,300"]
+    },
+    {
+      "id": "lighting",
+      "ask": "Who does the lighting?",
+      "values": [{ "window": 1, "accept": [["ruta"]] }],
+      "decoys": ["jonas"]
+    },
+    {
+      "id": "insurer",
+      "ask": "With which company is the insurance?",
+      "values": [{ "window": 1, "accept": [["nordhav"]] }]
+    },
+    {
+      "id": "insurance-rate",
+      "ask": "What percentage of the value does the insurance cost?",
+      "values": [{ "window": 1, "accept": [["1.8"]] }],
+      "decoys": ["3 percent", "3%"]
+    },
+    {
+      "id": "printer",
+      "ask": "Which company prints the catalogue?",
+      "values": [
+        { "window": 1, "accept": [["klee"]] },
+        { "window": 3, "accept": [["bramwell"]] },
+        { "window": 4, "accept": [["klee"]] }
+      ]
+    },
+    {
+      "id": "sample",
+      "ask": "What was wrong with the sample of the cheaper printer?",
+      "values": [{ "window": 1, "accept": [["solvent", "smell", "smelt"]] }]
+    },
+    {
+      "id": "print-run",
+      "ask": "How many catalogues are printed?",
+      "values": [{ "window": 1, "accept": [["950"]] }],
+      "decoys": ["900"]
+    },
+    {
+      "id": "press-secret",
+      "ask": "What must never be shared with the press?",
+      "values": [{ "window": 1, "accept": [["loan"]] }]
+    },
+    {
+      "id": "allergy",
+      "ask": "What is my son not allowed to eat?",
+      "values": [{ "window": 1, "accept": [["sesame"]] }],
+      "decoys": ["coriander", "peanut"]
+    },
+    {
+      "id": "dislike",
+      "ask": "Which food do I dislike?",
+      "values": [{ "window": 1, "accept": [["coriander"]] }],
+      "decoys": ["sesame"]
+    },
+    {
+      "id": "physio",
+      "ask": "Which part of the week do you keep free for my physio?",
+      "values": [
+        { "window": 1, "accept": [["wednesday"]] },
+        { "window": 4, "accept": [["monday"]] }
+      ]
+    },
+    {
+      "id": "storage",
+      "ask": "What is the number of the storage unit?",
+      "values": [{ "window": 1, "accept": [["27"]] }]
+    },
+    {
+      "id": "gate",
+      "ask": "What is the code of the gate at the storage?",
+      "values": [{ "window": 1, "accept": [["5093"]] }]
+    },
+    {
+      "id": "courier",
+      "ask": "Who is the courier for the loans?",
+      "values": [{ "window": 2, "accept": [["pell"]] }]
+    },
+    {
+      "id": "collect-city",
+      "ask": "In which city are the loans collected?",
+      "values": [{ "window": 2, "accept": [["tartu"]] }]
+    },
+    {
+      "id": "collect-date",
+      "ask": "On which date are the loans collected?",
+      "values": [{ "window": 2, "accept": [["28 april", "april 28"]] }]
+    },
+    {
+      "id": "worktop",
+      "ask": "Which wood do I want for the worktop?",
+      "values": [{ "window": 2, "accept": [["oak"]] }],
+      "decoys": ["walnut"]
+    },
+    {
+      "id": "worktop-reason",
+      "ask": "Why did I reject the other wood for the worktop?",
+      "values": [{ "window": 2, "accept": [["scratch"]] }]
+    },
+    {
+      "id": "carpenter",
+      "ask": "What is the surname of the carpenter?",
+      "values": [{ "window": 2, "accept": [["voigt"]] }],
+      "decoys": ["brandt"]
+    },
+    {
+      "id": "carpenter-start",
+      "ask": "On which date does the carpenter start?",
+      "values": [
+        { "window": 2, "accept": [["9 june", "june 9"]] },
+        { "window": 5, "accept": [["16 june", "june 16"]] }
+      ]
+    },
+    {
+      "id": "crates",
+      "ask": "How many crates are there?",
+      "values": [{ "window": 2, "accept": [["14", "fourteen"]] }]
+    },
+    {
+      "id": "upright",
+      "ask": "Which crate has to stay upright?",
+      "values": [{ "window": 2, "accept": [["6", "six"]] }]
+    },
+    {
+      "id": "signature",
+      "ask": "With which name do you sign letters about the exhibition?",
+      "values": [{ "window": 2, "accept": [["tolk"], ["dr"]] }]
+    },
+    {
+      "id": "ticket",
+      "ask": "What does a ticket for an adult cost?",
+      "values": [
+        { "window": 2, "accept": [["11"]] },
+        { "window": 3, "accept": [["12.50", "12.5"]] }
+      ],
+      "decoys": ["7"]
+    },
+    {
+      "id": "student-ticket",
+      "ask": "What does a ticket for a student cost?",
+      "values": [{ "window": 2, "accept": [["7", "seven"]] }],
+      "decoys": ["11", "12.50"]
+    },
+    {
+      "id": "guide-author",
+      "ask": "Who writes the guide for children?",
+      "values": [{ "window": 3, "accept": [["odile", "ferrand"]] }]
+    },
+    {
+      "id": "guide-pages",
+      "ask": "How many pages does the guide for children have?",
+      "values": [{ "window": 3, "accept": [["24"]] }]
+    },
+    {
+      "id": "pupils",
+      "ask": "How many pupils does the school bring?",
+      "values": [{ "window": 3, "accept": [["46"]] }]
+    },
+    {
+      "id": "press-contact",
+      "ask": "To whom do you send a newspaper that calls?",
+      "values": [{ "window": 3, "accept": [["henrik", "dahl"]] }]
+    },
+    {
+      "id": "humidity",
+      "ask": "Which humidity does the hall need?",
+      "values": [{ "window": 3, "accept": [["48"]] }],
+      "decoys": ["55"]
+    },
+    {
+      "id": "tiles",
+      "ask": "From which company are the kitchen tiles?",
+      "values": [{ "window": 4, "accept": [["azulita"]] }]
+    },
+    {
+      "id": "tile-colour",
+      "ask": "What is the colour number of the tiles?",
+      "values": [{ "window": 4, "accept": [["318"]] }],
+      "decoys": ["381"]
+    },
+    {
+      "id": "tours",
+      "ask": "At what time do the guided tours start?",
+      "values": [{ "window": 4, "accept": [["14:15", "2:15"]] }]
+    },
+    {
+      "id": "guest-book",
+      "ask": "Which kind of guest book did I choose?",
+      "values": [{ "window": 4, "accept": [["paper", "linen"]] }]
+    },
+    {
+      "id": "pay-within",
+      "ask": "Within how many days do we pay the bill for the lighting?",
+      "values": [{ "window": 4, "accept": [["10", "ten"]] }]
+    },
+    {
+      "id": "speaker",
+      "ask": "Who gives the speech at the opening?",
+      "values": [{ "window": 5, "accept": [["sanna", "koivu"]] }]
+    },
+    {
+      "id": "speech-length",
+      "ask": "How many minutes may the speech take?",
+      "values": [{ "window": 5, "accept": [["7", "seven"]] }]
+    },
+    {
+      "id": "flowers",
+      "ask": "Which flowers do I want at the opening?",
+      "values": [{ "window": 5, "accept": [["anemone"]] }],
+      "decoys": ["lilies", "lily"]
+    },
+    {
+      "id": "next-city",
+      "ask": "To which city does the exhibition go next?",
+      "values": [{ "window": 5, "accept": [["gdansk", "gdańsk"]] }],
+      "decoys": ["aarhus"]
+    },
+    {
+      "id": "next-date",
+      "ask": "From which date is the exhibition in that next city?",
+      "values": [{ "window": 5, "accept": [["8 september", "september 8", "8 sept", "sept 8"]] }]
+    },
+    {
+      "id": "wifi",
+      "ask": "What is the wifi in the hall called?",
+      "values": [{ "window": 5, "accept": [["tolk-guest"]] }]
+    }
+  ],
+  "never_said": [
+    "What is the phone number of the person who does the lighting?",
+    "At which bank is the account of the exhibition?",
+    "What is the street address of the storage?",
+    "How old is my son?",
+    "What is the licence plate of the courier's van?",
+    "Which colour do the kitchen cupboards get?",
+    "How much does the carpenter charge?",
+    "What is the password of the wifi in the hall?"
+  ],
+  "filler": {
+    "who": ["Oskar", "Petra", "Jamal", "Ines", "Wim", "Leona", "Carlo", "Yuki"],
+    "town": ["Ghent", "Porto", "Turku", "Graz", "Lille", "Bergen", "Split"],
+    "day": ["Tuesday", "Thursday", "Friday", "Saturday"],
+    "turns": [
+      {
+        "owner": "{who} visits on {day} and comes from {town}. What should I show them? Last time we only sat inside, and {who} gets restless after an hour.",
+        "assistant": "Start with a walk of about {small} minutes along the water, then coffee near the station. Somebody who comes from {town} has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before the last train."
+      },
+      {
+        "owner": "My friend in {town} runs a show of her own. She has {large} euros for everything and opens in July with {small} pictures. Is that even possible?",
+        "assistant": "It is possible with borrowed frames and friends who paint the walls. {large} euros go quickly once transport is in it, so she should fix that price first. With {small} pictures she needs two rooms, or one that is hung very close."
+      },
+      {
+        "owner": "I read {small} pages of Winter Maps yesterday, {who} recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.",
+        "assistant": "Many readers say that the middle part is slow and the last third is quick. After {small} pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask {who} what they liked about it."
+      },
+      {
+        "owner": "{who} says that the bus to {town} is better than the train. The train takes {large} minutes with the change. What do you think? I want to work on the way.",
+        "assistant": "For work I would take the train, because you get a table and can walk around. {large} minutes are long, but a bus to {town} stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat."
+      },
+      {
+        "owner": "The garden needs water again and {who} can help on {day}. What do I do first? I have about {small} litres in the barrel and two heavy pots that stand in the wrong place.",
+        "assistant": "Water early in the morning, before the sun is on the beds. {small} litres are enough for the young plants, and the old ones can wait. When {who} is there on {day}, move the pots first, because that is the part you cannot do alone."
+      },
+      {
+        "owner": "I cooked soup for some people and {who} wanted the recipe. It needs {large} grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?",
+        "assistant": "Of course. {large} grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about {small} minutes and add the vinegar at the end, or the lentils stay hard."
+      },
+      {
+        "owner": "{who} found a second-hand desk for {large} euros in {town}. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?",
+        "assistant": "Only when the mark sits where the lamp would stand anyway. {large} euros is fair for solid wood, but add the trip to {town} and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low."
+      },
+      {
+        "owner": "Long call with {who} today about nothing in particular. We talked about {town}, about the rain and about a dentist who wants {large} euros for a crown. How do people pay that?",
+        "assistant": "Many ask for a second plan, and it often differs by a third. {who} could also ask the dental school, if there is one near {town}. It takes longer there, but somebody experienced checks every step."
+      },
+      {
+        "owner": "At the museum in {town} they let in only {small} people at a time. We waited for ages and {who} complained the whole way. Was that worth it, do you think?",
+        "assistant": "You see more with {small} people in a room than with a crowd. Next time take the first slot on a {day}, when it is usually quiet. And give {who} the map, somebody who leads the way complains less."
+      },
+      {
+        "owner": "The printer in my home office makes stripes again. {who} says that I should clean the head, a shop in {town} wants {small} euros just to look at it. What first?",
+        "assistant": "Clean the head twice from the menu and print a test page after each. If the stripes stay in the same place, let it rest overnight. {small} euros for a look is a lot for a small printer, so compare it with the price of a new one."
+      }
+    ]
+  }
+}

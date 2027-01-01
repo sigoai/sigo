@@ -72,7 +72,7 @@ class Component extends DCLogic {
     // fromBot: in the conversation of the Bot that was asked. fromRoutine: in the Main conversation, a Routine reported something. fromRoutines: two of them, one after the other.
     // started*: the top of a Routine conversation: which Routine, when, and what started it. startedLate: the computer was off at the time it was due. startedUnsigned: a webhook without a signature. startedByYou: Start now
     // routineMade: a Routine the owner asked for in the conversation. It stands there as what it is, with when it runs; a press opens its page (decision 0233)
-    // waitsTurn: in a Side conversation, under a message of the owner that Iris cannot answer yet, because it answers in as many conversations as it can at once
+    // waitsTurn: in a Side conversation, under a message of the owner that Iris cannot answer yet, because it answers in as many conversations as it can at once. The app shows it so today; decision 0272 draws it again in BotMessage, and this goes when that is built
     const block = this.props.block ?? 'tasksMixed';
     // sign: needs, working, or nothing. The words never repeat it as a label, they say what is going on
     const row = (who, name, line, o = {}) => ({ who, next: !who && !o.clock, clock: !!o.clock, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
