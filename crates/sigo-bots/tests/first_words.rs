@@ -363,7 +363,6 @@ async fn messages_during_turns(mut talk: Talk) {
     println!("next: {next}");
     assert!(next.contains("MANGO") && !next.contains("12."));
     assert!(talk.events(at).iter().all(|event| event["group"] == group));
-    println!("{}", talk.reads().await);
     let request = DeleteBotRequest {
         bot_id: talk.bot.clone(),
     };
