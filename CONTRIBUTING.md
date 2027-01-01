@@ -100,7 +100,7 @@ External contributors submit changes through PRs. Maintainers can also push dire
 
 ## Maintainer-only skills
 
-`ship-ticket`, `ticket-pipeline`, `triage-batch`, and `architecture-to-tickets` under `.agents/skills/` work on the Tasks of the maintainers. Ignore them, and the `sigo` line of `pnpm harness status`, when you contribute from outside.
+`ship-ticket`, `ticket-pipeline`, and `triage-batch` under `.agents/skills/` work on the Tasks of the maintainers. Ignore them, and the `sigo` line of `pnpm harness status`, when you contribute from outside.
 
 ## Security
 

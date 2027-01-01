@@ -260,7 +260,7 @@ test.describe("Workspaces: settings General", () => {
     );
   });
 
-  test("the Workspace menu stays open while access is checked", async ({ page }) => {
+  test("the Workspace opens and its menu stays open while access is checked", async ({ page }) => {
     await withWorkbench(
       "workspace-menu-access",
       async ({ service, open }) => {
@@ -279,12 +279,13 @@ test.describe("Workspaces: settings General", () => {
           await route.continue();
         });
         await open(owner.sessionToken);
-        await expect(page.getByText("Checking Workspace access")).toBeVisible();
+        await expect(page.getByRole("button", { name: "New Task" })).toBeVisible();
         await page.getByRole("button", { name: "Payments, switch Workspace" }).click();
         const menu = page.getByRole("menu", { name: "Workspaces" });
         await expect(menu).toBeVisible();
+        const answered = page.waitForResponse(/\/v1\/workspaces\/[^/]+\/recovery$/);
         releaseCheck();
-        await expect(page.getByText("Checking Workspace access")).toBeHidden();
+        await answered;
         await expect(menu).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(menu).toBeHidden();
