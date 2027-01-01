@@ -22,8 +22,8 @@ import {
 } from "../../ui/dialog.tsx";
 import { useOptionalWorkspaceTasksSession } from "../tasks/index.ts";
 import { observeRecovery, useRecoveryFloor } from "../tasks/workspace-recovery-floor.ts";
-import { WorkspacesLoading } from "./workspaces-status.tsx";
 import { CopyChange, RecoveryChange, type DescriptionPort } from "./workspace-recovery-change.tsx";
+import { WorkspacesLoading } from "./workspaces-status.tsx";
 
 interface Props {
   guest?: boolean;
@@ -184,9 +184,7 @@ export function WorkspaceRecovery(scope: Props) {
   // One place in the tree for both, or the end of the check would mount the whole Workspace again.
   if (!query.isError && (trusted || open))
     return (
-      <Recovery
-        value={status && (generation > 1 || status.timeline) ? { scope, status } : null}
-      >
+      <Recovery value={status && (generation > 1 || status.timeline) ? { scope, status } : null}>
         {children}
       </Recovery>
     );
