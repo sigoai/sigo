@@ -19451,7 +19451,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "reading|asks|ready|calm|review|failed|noBot|firstMessage|notLead|guest|oldEmpty|oldTasks|sorted",
+        "state": "reading|asks|ready|calm|review|failed|noBot|firstMessage|notLead|guest",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19479,7 +19479,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "newRepository|newNoBot|readingLong|readingFailed|menu|limits|history|historyOne|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
+        "state": "newRepository|newNoBot|readingLong|readingFailed|menu|memberMenu|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19535,7 +19535,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "activity|history",
+        "state": "activity",
         "pinned": "false",
         "width": "narrow|small",
         "text": "100"
@@ -19577,7 +19577,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "made|byHand|outcomeMenu|reopened|finished|paused|canceled|unsorted",
+        "state": "made|byHand|evidence|taskMenu|outcomeMenu|reopened|finished|paused|canceled|unsorted",
         "pinned": "false",
         "width": "wide",
         "text": "100"
