@@ -78,6 +78,7 @@ export const larkAttempts: Table<
     tenantKey: Text<"tenant_key">;
     openId: Text<"open_id">;
     company: Text<"company">;
+    name: Text<"name">;
   }
 > = sqliteTable(
   "lark_attempts",
@@ -102,6 +103,7 @@ export const larkAttempts: Table<
     tenantKey: text("tenant_key"),
     openId: text("open_id"),
     company: text("company"),
+    name: text("name"),
   },
   (t) => [index("lark_attempt_expiry_idx").on(t.expiresAt)],
 );

@@ -9,6 +9,7 @@ import {
 } from "./auth.ts";
 import { prepareMobileHandoff } from "./lark-mobile.ts";
 import { random, digest } from "./lark-proof.ts";
+import type { LarkUser } from "./lark-provider.ts";
 import {
   larkApps as apps,
   larkAttempts as attempts,
@@ -49,7 +50,7 @@ export async function finishLogin(
   service: AccountService,
   row: Attempt,
   connection: string,
-  result: LarkFailure | { openId: string; tenantKey: string },
+  result: LarkFailure | LarkUser,
   verified: (target: string, accountId: string) => Promise<void>,
 ): Promise<URLSearchParams> {
   const failed = new URLSearchParams({ lark: "failed" });
@@ -91,6 +92,7 @@ export async function finishLogin(
         openId: result.openId,
         tenantKey: result.tenantKey,
         company: app.company,
+        name: result.name,
         expiresAt: Date.now() + 3 * 60_000,
       })
       .where(and(eq(attempts.id, row.id), gt(attempts.expiresAt, Date.now())))
@@ -234,7 +236,7 @@ export async function decideLark(
               db
                 .select({
                   id: sql<string>`${accountId}`.as("id"),
-                  name: sql<string>`'Lark'`.as("name"),
+                  name: sql<string>`${row.name ?? "Lark"}`.as("name"),
                   email: sql<string>`${accountId + "@lark-sub.invalid"}`.as("email"),
                   emailVerified: sql<boolean>`0`.as("email_verified"),
                   image: sql<string | null>`null`.as("image"),

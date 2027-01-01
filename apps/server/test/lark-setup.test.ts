@@ -476,7 +476,7 @@ async function redeem(handoff: string | null) {
     headers: { authorization: "Bearer " + bearer },
   });
   return z
-    .object({ user: z.object({ id: z.string(), email: z.string() }) })
+    .object({ user: z.object({ id: z.string(), email: z.string(), name: z.string() }) })
     .parse(await session.json()).user;
 }
 
@@ -651,6 +651,23 @@ test("An unknown colleague must choose, even with a matching email. Only one tab
   });
   expect(await invitation.json()).toMatchObject({ results: [{ status: "invalidEmail" }] });
   expect((await redeem((await signIn(token, browser)).get("handoff"))).id).toBe(account.id);
+});
+
+test.each([
+  ["  Leen  ", "Leen"],
+  ["\u6797\u6069", "\u6797\u6069"],
+  [undefined, "Lark"],
+  ["   ", "Lark"],
+  ["a".repeat(257), "Lark"],
+  [42, "Lark"],
+])("A new Account takes its name from Lark: %j becomes %j", async (name, expected) => {
+  const { token } = await connected();
+  const browser = "b".repeat(43);
+  lark.setUser("ou_named", "tenant_acme", name);
+  const choice = await signIn(token, browser);
+  const response = await decide(choice.get("pending"), browser, "create");
+  const { handoff } = z.object({ handoff: z.string() }).parse(await response.json());
+  expect((await redeem(handoff)).name).toBe(expected);
 });
 
 test("An existing app session links explicitly. A competing link can only switch to the rightful Account", async () => {

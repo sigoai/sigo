@@ -15,6 +15,8 @@ const user = z.object({
     open_id: z.string().min(1).max(256),
     tenant_key: z.string().min(1).max(256),
     tenant_name: larkCompanySchema.optional(),
+    // Only labels the Account, so an unusable name never stops a sign-in.
+    name: z.string().trim().min(1).max(256).optional().catch(undefined),
   }),
 });
 
@@ -88,13 +90,20 @@ export async function checkLarkApp(
   }
 }
 
+export interface LarkUser {
+  openId: string;
+  tenantKey: string;
+  company: string | null;
+  name: string | null;
+}
+
 export async function readLarkUser(
   appId: string,
   secret: string,
   callback: string,
   code: string,
   verifier: string,
-): Promise<LarkFailure | { openId: string; tenantKey: string; company: string | null }> {
+): Promise<LarkFailure | LarkUser> {
   try {
     const value = await post(oauth + "/token", {
       grant_type: "authorization_code",
@@ -116,8 +125,13 @@ export async function readLarkUser(
     const profile: unknown = await response.json();
     const parsed = user.safeParse(profile);
     if (!parsed.success) return larkProblem(profile);
-    const { open_id, tenant_key, tenant_name } = parsed.data.data;
-    return { openId: open_id, tenantKey: tenant_key, company: tenant_name ?? null };
+    const { open_id, tenant_key, tenant_name, name } = parsed.data.data;
+    return {
+      openId: open_id,
+      tenantKey: tenant_key,
+      company: tenant_name ?? null,
+      name: name ?? null,
+    };
   } catch {
     return "failed";
   }

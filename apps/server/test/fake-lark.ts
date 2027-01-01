@@ -15,12 +15,16 @@ const exchange = z.strictObject({
 export function fakeLark(appIds = ["cli_example"]) {
   const codes = new Map<string, URLSearchParams>();
   const tokens = new Set<string>();
-  let profile = { open_id: "ou_ada", tenant_key: "tenant_acme", email: "other@example.test" };
+  let profile: Record<string, unknown> = {
+    open_id: "ou_ada",
+    tenant_key: "tenant_acme",
+    email: "other@example.test",
+  };
 
   let secret = "test-application-key";
   return {
-    setUser(openId: string, tenantKey = "tenant_acme") {
-      profile = { ...profile, open_id: openId, tenant_key: tenantKey };
+    setUser(openId: string, tenantKey = "tenant_acme", name?: unknown) {
+      profile = { ...profile, open_id: openId, tenant_key: tenantKey, name };
     },
     setSecret(value: string) {
       secret = value;
