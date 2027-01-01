@@ -327,6 +327,11 @@ where
                 .iter()
                 .map(project_outcome_to_proto)
                 .collect(),
+            evidence_json: snapshot
+                .evidence
+                .iter()
+                .map(serde_json::Value::to_string)
+                .collect(),
             progress: Some(project_progress_to_proto(snapshot.progress)),
             cache: Some(cache_to_proto(snapshot.cache)),
         })

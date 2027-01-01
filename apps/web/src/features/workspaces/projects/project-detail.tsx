@@ -247,7 +247,7 @@ function ProjectPage(
           className={cn(
             "ring-hairline flex min-h-0 max-w-full flex-none flex-col overflow-hidden rounded-panel bg-surface-pane ring-line-hair outline-none",
             active === "Task" ? "w-140" : "w-94",
-            overlay && "shadow-popover absolute inset-y-0 top-11 right-0 z-(--z-overlay)",
+            overlay && "shadow-overlay absolute inset-y-0 top-11 right-0 z-(--z-overlay)",
           )}
         >
           <header className="flex h-11 shrink-0 items-center justify-between pr-2 pl-4">

@@ -1,8 +1,10 @@
+import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { taskCompletionsCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   PROJECT_STATUS_LABELS,
+  projectEvidenceSchema,
   projectOutcomeSchema,
   projectStatusSchema,
   type ProjectEvent,
@@ -15,6 +17,7 @@ import { cn, statusTone } from "../../../ui/index.ts";
 import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { WorkspaceActivityRow } from "../../tasks/workspace-activity-row.tsx";
 import type { WorkspaceTasksContextValue } from "../../tasks/workspace-tasks-sync-context.tsx";
+import { evidenceLabel } from "./project-evidence.tsx";
 
 const repositoryListSchema = z.array(z.string());
 
@@ -37,12 +40,28 @@ function outcomeSentence(value: string | null): string {
   }
 }
 
-function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string, string>): string {
+function formatProjectEvent(
+  event: ProjectEvent,
+  memberNames: ReadonlyMap<string, string>,
+  documents: ReadonlyMap<string, string>,
+): string {
   const actor = event.actorAccountId
     ? (memberNames.get(event.actorAccountId) ?? event.actorName ?? "Former member")
     : "Sigo";
   const { fromValue, toValue } = event;
   switch (event.kind) {
+    case "evidence_added":
+    case "evidence_removed": {
+      const verb = event.kind === "evidence_added" ? "added" : "removed";
+      try {
+        const evidence = projectEvidenceSchema.parse(JSON.parse(toValue ?? fromValue ?? ""));
+        const name = evidence.kind === "document" ? documents.get(evidence.documentId) : undefined;
+        const result = evidence.kind === "check" ? ` (${evidence.summary})` : "";
+        return `${actor} ${verb} evidence - ${evidenceLabel(evidence, name)}${result}`;
+      } catch {
+        return `${actor} ${verb} evidence`;
+      }
+    }
     case "outcome_added":
       return `${actor} added ${outcomeSentence(toValue)}`;
     case "outcome_updated":
@@ -100,6 +119,8 @@ export function ProjectActivity({
   readonly workspaceContext: WorkspaceTasksContextValue;
 }) {
   const { members, session, workspaceKey } = workspaceContext;
+  const { items: documents } = useWorkspaceDocuments(session);
+  const documentNames = new Map(documents.map(({ id, title }) => [id, title]));
   const { items: projectEvents } = useWorkspaceSyncCollection(
     session,
     projectEventsCollectionDescriptor,
@@ -130,7 +151,7 @@ export function ProjectActivity({
         kind: event.kind,
         createdAt: event.createdAt,
         ordinal: event.ordinal ?? 0,
-        text: formatProjectEvent(event, names),
+        text: formatProjectEvent(event, names, documentNames),
         marker:
           event.kind === "status" && event.toValue === "in_progress"
             ? statusTone("active")

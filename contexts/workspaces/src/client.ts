@@ -53,6 +53,7 @@ export {
   WORKSPACE_CONTENT_SYNC_COLLECTIONS,
   projectEventsCollectionDescriptor,
   projectOutcomesCollectionDescriptor,
+  projectEvidenceCollectionDescriptor,
   projectsCollectionDescriptor,
 } from "./client/workspace-content-collections.ts";
 

@@ -78,12 +78,14 @@ export function OutcomeMenu({
   actions,
   edit,
   addTask,
+  addEvidence,
 }: {
   outcome: ProjectOutcome;
   outcomes: readonly ProjectOutcome[];
   actions: ReturnType<typeof useProjectOutcomes>;
   edit: () => void;
   addTask: () => void;
+  addEvidence: () => void;
 }) {
   const index = outcomes.indexOf(outcome);
   const before = outcomes[index - 1];
@@ -95,6 +97,9 @@ export function OutcomeMenu({
         <>
           <DropdownMenuItem onSelect={() => afterClose(edit)}>Edit</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => afterClose(addTask)}>Add Task</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => afterClose(addEvidence)}>
+            Add evidence...
+          </DropdownMenuItem>
           {before && (
             <DropdownMenuItem
               onSelect={() =>

@@ -19576,10 +19576,10 @@
         },
         {
           "state": {
-            "state": "outcomeMenu|reopened|taskMenu|unsorted"
+            "state": "evidence"
           },
-          "what": "Outcomes have no evidence rows or Add evidence menu item.",
-          "reason": "The evidence collection and controls ship together.",
+          "what": "The hand-written page uses the Workspace bar, the New Bot action, the current About controls and a remove button on hover. Evidence rows show the link destination and check result.",
+          "reason": "The review uses the current Workspace shell. Project pins, decisions and lifecycle controls arrive in their own Tasks. A member can remove each manual item directly.",
           "ticket": "SIGO-1617"
         },
         {

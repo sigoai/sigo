@@ -530,4 +530,6 @@ message GetProjectResponse {
   ProjectProgressEntry progress = 3;
   ReplicaCacheInfo cache = 4;
   repeated ProjectOutcomeEntry outcomes = 5;
+  // The same evidence rows as in the Workspace contract, plus derived accepted deliveries.
+  repeated string evidence_json = 6;
 }

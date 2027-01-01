@@ -45,6 +45,60 @@ beforeEach(async () => {
 
 afterEach(() => store.close());
 
+it("shares evidence with Guests and preserves the original value when another Member removes it", async () => {
+  await mutate("projects.addOutcome", { projectId, id, sentence });
+  const identity = { projectId, outcomeId: id, id: crypto.randomUUID() };
+  const check = { ...identity, kind: "check", command: "pnpm test", summary: "12 tests passed" };
+  await expect(mutate("projects.addEvidence", check, "guest")).rejects.toMatchObject({
+    code: "GUEST_READ_ONLY",
+  });
+  const added = await mutate("projects.addEvidence", check);
+  const evidence = { ...check, createdBy: "member", createdAt: 100 };
+  expect(added.result).toEqual({ evidence });
+  expect(added.changes).toMatchObject([
+    { collection: "project_evidence", entityId: identity.id, payload: evidence },
+    {
+      collection: "project_events",
+      payload: {
+        kind: "evidence_added",
+        toValue: expect.any(String),
+        fromValue: null,
+        actorAccountId: "member",
+      },
+    },
+  ]);
+  const eventValue = (payload: unknown, key: "fromValue" | "toValue"): unknown =>
+    JSON.parse(z.string().parse(z.record(z.string(), z.unknown()).parse(payload)[key]));
+  expect(eventValue(added.changes[1]?.payload, "toValue")).toEqual(evidence);
+  expect(await kernel.pull({ accountId: "guest", sinceSeq: 0 })).toMatchObject({
+    collections: expect.arrayContaining([{ collection: "project_evidence", items: [evidence] }]),
+  });
+  await expect(mutate("projects.removeEvidence", identity, "guest")).rejects.toMatchObject({
+    code: "GUEST_READ_ONLY",
+  });
+  await expect(
+    mutate("projects.removeEvidence", { ...identity, outcomeId: crypto.randomUUID() }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await mutate("projects.removeEvidence", identity, "owner");
+  const delta = await kernel.pull({ accountId: "guest", sinceSeq: added.seq });
+  expect(delta).toMatchObject({
+    changes: [
+      { collection: "project_evidence", entityId: identity.id, op: "delete", payload: null },
+      {
+        collection: "project_events",
+        payload: {
+          kind: "evidence_removed",
+          fromValue: expect.any(String),
+          toValue: null,
+          actorAccountId: "owner",
+        },
+      },
+    ],
+  });
+  if (delta.mode !== "delta") throw new Error("Expected changes.");
+  expect(eventValue(delta.changes[1]?.payload, "fromValue")).toEqual(evidence);
+});
+
 it("shares a Member's outcome with a Guest and records its creation in Project Activity", async () => {
   const created = await mutate("projects.addOutcome", { projectId, id, sentence });
   expect(created.result).toMatchObject({

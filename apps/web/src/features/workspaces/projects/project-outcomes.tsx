@@ -1,10 +1,13 @@
+import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { createTaskInputSchema, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
+import { projectEvidenceCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   ADD_OUTCOME_MUTATION,
   UPDATE_OUTCOME_MUTATION,
   addOutcomeInputSchema,
 } from "@sigo/workspaces/contract";
+import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
 import { Circle, CircleCheck, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
@@ -14,12 +17,13 @@ import { TaskAssigneeAvatar, TaskStatusGlyph } from "../../tasks/task-glyphs.tsx
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
+import { EvidenceDialog, EvidenceRows } from "./project-evidence.tsx";
 import { projectGroups, type ProjectTask } from "./project-outcome-groups.ts";
 import { OutcomeMenu, ProjectTaskMenu } from "./project-outcome-menu.tsx";
 import { ProjectDraft } from "./project-text-field.tsx";
 import type { useProjectOutcomes } from "./use-project-outcomes.ts";
 
-type Draft = { kind: "add" } | { kind: "edit" | "task"; id: string };
+type Draft = { kind: "add" } | { kind: "edit" | "task" | "evidence"; id: string };
 const unsorted = "Not sorted yet";
 const rowClass =
   "flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-inner text-left focus-visible:ring-2 focus-visible:ring-line-focus";
@@ -91,6 +95,14 @@ export function ProjectOutcomes({
   const { canMutate, session, createTask, showInfoToast } = useWorkspaceTasksSession();
   const { items: statuses } = useWorkspaceTaskStatuses(session);
   const { outcomes, tasks } = metrics;
+  const { items: evidence } = useWorkspaceSyncCollection(
+    session,
+    projectEvidenceCollectionDescriptor,
+  );
+  const { items: documents } = useWorkspaceDocuments(session);
+  const activeDocuments = new Map(
+    documents.filter((row) => row.deletedAt === null).map((row) => [row.id, row]),
+  );
   const [active, setActive] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [showWaiting, setShowWaiting] = useState<ReadonlySet<string>>(new Set());
@@ -274,14 +286,35 @@ export function ProjectOutcomes({
                     actions={actions}
                     edit={() => setDraft({ kind: "edit", id })}
                     addTask={addTask}
+                    addEvidence={() => {
+                      setFold(id, false);
+                      setDraft({ kind: "evidence", id });
+                    }}
                   />
                 )}
               </div>
+            )}
+            {canMutate && outcome && draft?.kind === "evidence" && draft.id === id && (
+              <EvidenceDialog
+                outcome={outcome}
+                documents={activeDocuments}
+                close={() => finishDraft(id)}
+              />
             )}
             {!folded && (
               <>
                 {outcome?.note && (
                   <p className="m-0 text-body-lg wrap-anywhere text-fg-muted">{outcome.note}</p>
+                )}
+                {outcome && (
+                  <EvidenceRows
+                    rows={evidence.filter(
+                      (row) => row.projectId === projectId && row.outcomeId === id,
+                    )}
+                    documents={activeDocuments}
+                    deliveries={group.deliveries}
+                    openTask={openTask}
+                  />
                 )}
                 {visible.map((row) => (
                   <TaskLine

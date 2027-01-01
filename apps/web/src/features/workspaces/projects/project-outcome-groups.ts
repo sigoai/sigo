@@ -16,6 +16,7 @@ export interface OutcomeGroup {
   outcome: ProjectOutcome | null;
   open: ProjectTask[];
   finished: number;
+  deliveries: TaskRow[];
 }
 
 export function projectGroups(
@@ -24,8 +25,9 @@ export function projectGroups(
   statuses: readonly TaskStatusRow[],
 ) {
   const groups = new Map<string | null, OutcomeGroup>();
-  for (const outcome of outcomes) groups.set(outcome.id, { outcome, open: [], finished: 0 });
-  const unsorted: OutcomeGroup = { outcome: null, open: [], finished: 0 };
+  for (const outcome of outcomes)
+    groups.set(outcome.id, { outcome, open: [], finished: 0, deliveries: [] });
+  const unsorted: OutcomeGroup = { outcome: null, open: [], finished: 0, deliveries: [] };
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const children = new Map<string, TaskRow[]>();
   const roots: TaskRow[] = [];
@@ -43,6 +45,7 @@ export function projectGroups(
     const stack = [{ task: root, depth: 0 }];
     while (stack.length) {
       const { task, depth } = stack.pop()!;
+      if (group.outcome && task.delivery?.state === "accepted") group.deliveries.push(task);
       const status = resolveTaskStatus(task.statusId, statusById);
       if (status && isStatusCategoryClosed(status.category)) group.finished++;
       else group.open.push({ task, status, depth });

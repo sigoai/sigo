@@ -3568,9 +3568,99 @@
             "required": ["id", "projectId", "sentence", "orderKey", "metBy", "metAt", "deletedAt"],
             "additionalProperties": false
           }
+        },
+        "evidence": {
+          "$ref": "#/$defs/projectEvidence"
         }
       },
-      "required": ["schemaVersion", "type", "workspace", "project", "cache", "outcomes"],
+      "required": [
+        "schemaVersion",
+        "type",
+        "workspace",
+        "project",
+        "cache",
+        "outcomes",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "project_evidence_list"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcomeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/projectEvidence"
+        }
+      },
+      "required": ["schemaVersion", "type", "projectId", "outcomeId", "evidence"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "project_evidence_write"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcomeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mutationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "queued": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/manualEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "type",
+        "projectId",
+        "outcomeId",
+        "id",
+        "mutationId",
+        "queued",
+        "evidence"
+      ],
       "additionalProperties": false
     },
     {
@@ -5826,6 +5916,180 @@
           }
         }
       ]
+    },
+    "manualEvidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "document"
+            },
+            "documentId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "projectId",
+            "outcomeId",
+            "id",
+            "createdAt",
+            "createdBy",
+            "kind",
+            "documentId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "link"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": ["projectId", "outcomeId", "id", "createdAt", "createdBy", "kind", "url"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "check"
+            },
+            "command": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "projectId",
+            "outcomeId",
+            "id",
+            "createdAt",
+            "createdBy",
+            "kind",
+            "command",
+            "summary"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "projectEvidence": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/manualEvidence"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "outcomeId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "const": "delivery"
+              },
+              "taskId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "identifier": {
+                "type": ["string", "null"]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "projectId",
+              "outcomeId",
+              "kind",
+              "taskId",
+              "title",
+              "identifier",
+              "revision"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
     }
   }
 }

@@ -3,6 +3,7 @@ use crate::comments::{
     TaskCommentThread, is_agent_name, validate_post_comment,
 };
 use crate::deliveries::{TASK_DELIVERIES_COLLECTION, TaskDelivery};
+use crate::project_evidence::{ADD_EVIDENCE_MUTATION, REMOVE_EVIDENCE_MUTATION, valid_evidence};
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
     ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
@@ -14,10 +15,11 @@ use crate::relations::{ChangeTaskRelations, TaskRelation, TaskRelationRow, valid
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MAX_CREATE_TASK_BATCH_SIZE, MOVE_TASK_MUTATION,
-    PROJECT_EVENTS_COLLECTION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION,
-    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskAssignee, TaskLabel, TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
-    WorkspaceDocumentListItem, is_replica_collection, is_valid_iso_date,
+    PROJECT_EVENTS_COLLECTION, PROJECT_EVIDENCE_COLLECTION, PROJECT_OUTCOMES_COLLECTION,
+    PROJECTS_COLLECTION, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskPriority, TaskRow,
+    TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem, is_replica_collection,
+    is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -371,7 +373,10 @@ pub fn parse_replica_entity(
                 data_json: value.to_string(),
             }))
         }
-        PROJECT_EVENTS_COLLECTION => {
+        PROJECT_EVIDENCE_COLLECTION if !valid_evidence(&value, true) => {
+            Err(ReplicaValidationError::Rule("invalid Project evidence"))
+        }
+        PROJECT_EVIDENCE_COLLECTION | PROJECT_EVENTS_COLLECTION => {
             let id = value
                 .get("id")
                 .and_then(Value::as_str)
@@ -520,6 +525,22 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
                 }
             }
             Ok(())
+        }
+        ADD_EVIDENCE_MUTATION | REMOVE_EVIDENCE_MUTATION => {
+            if mutation.mutation_type == ADD_EVIDENCE_MUTATION
+                && valid_evidence(&mutation.payload, false)
+            {
+                return Ok(());
+            }
+            if mutation.mutation_type == REMOVE_EVIDENCE_MUTATION && obj.len() == 3 {
+                for key in ["id", "projectId", "outcomeId"] {
+                    validate_uuid_field(obj, key, true)?;
+                }
+                return Ok(());
+            }
+            Err(ReplicaValidationError::Rule(
+                "Choose a Document, an HTTP link or a check with a result.",
+            ))
         }
         ADD_OUTCOME_MUTATION
         | UPDATE_OUTCOME_MUTATION

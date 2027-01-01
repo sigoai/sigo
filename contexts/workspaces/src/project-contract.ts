@@ -255,6 +255,8 @@ const projectEventKinds = [
   "decision_updated",
   "decision_taken_back",
   "decision_restored",
+  "evidence_added",
+  "evidence_removed",
   "outcome_met",
   "outcome_reopened",
   "outcome_updated",

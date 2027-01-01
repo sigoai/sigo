@@ -14,6 +14,15 @@ import {
   workspaceProjectSchema,
 } from "./project-contract.ts";
 import {
+  ADD_EVIDENCE_MUTATION,
+  REMOVE_EVIDENCE_MUTATION,
+  PROJECT_EVIDENCE_COLLECTION,
+  addEvidenceInputSchema,
+  evidenceIdentitySchema,
+  evidenceResultSchema,
+  projectEvidenceSchema,
+} from "./project-evidence-contract.ts";
+import {
   MARK_MET_MUTATION,
   REOPEN_OUTCOME_MUTATION,
   outcomeIdentitySchema,
@@ -32,11 +41,14 @@ import {
 /** Project rows, events and mutations in the Workspace sync contract. */
 export const PROJECTS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
   collections: {
+    [PROJECT_EVIDENCE_COLLECTION]: projectEvidenceSchema,
     [PROJECT_OUTCOMES_COLLECTION]: projectOutcomeSchema,
     [PROJECTS_COLLECTION]: workspaceProjectSchema,
     [PROJECT_EVENTS_COLLECTION]: projectEventSchema,
   },
   mutations: {
+    [ADD_EVIDENCE_MUTATION]: { input: addEvidenceInputSchema, result: evidenceResultSchema },
+    [REMOVE_EVIDENCE_MUTATION]: { input: evidenceIdentitySchema, result: evidenceResultSchema },
     [MARK_MET_MUTATION]: { input: outcomeIdentitySchema, result: outcomeResultSchema },
     [REOPEN_OUTCOME_MUTATION]: { input: outcomeIdentitySchema, result: outcomeResultSchema },
     [UPDATE_OUTCOME_MUTATION]: { input: updateOutcomeInputSchema, result: outcomeResultSchema },

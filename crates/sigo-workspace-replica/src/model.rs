@@ -103,6 +103,7 @@ pub struct ProjectViewSnapshot {
     pub workspace: Workspace,
     pub project: WorkspaceProject,
     pub outcomes: Vec<ProjectOutcome>,
+    pub evidence: Vec<serde_json::Value>,
     pub progress: ProjectProgress,
     pub cache: CacheInfo,
 }

@@ -9,12 +9,13 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use sigo_service_client::{GUEST_REFUSAL_MESSAGE, WorkspaceRole};
 use sigo_workspace_replica::{
-    ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, CacheInfo, DELETE_OUTCOME_MUTATION,
-    DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, ProjectOutcome,
-    ProjectProgress, ProjectStatus, REOPEN_OUTCOME_MUTATION, RESTORE_PROJECT_MUTATION,
-    ReplicaMutation, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
-    deleted_project_message, normalize_create_project_payload, normalize_update_project_payload,
-    project_link_reference, validate_replica_mutation,
+    ADD_EVIDENCE_MUTATION, ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, CacheInfo,
+    DELETE_OUTCOME_MUTATION, DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION,
+    ProjectOutcome, ProjectProgress, ProjectStatus, REMOVE_EVIDENCE_MUTATION,
+    REOPEN_OUTCOME_MUTATION, RESTORE_PROJECT_MUTATION, ReplicaMutation, UPDATE_OUTCOME_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject, deleted_project_message,
+    normalize_create_project_payload, normalize_update_project_payload, project_link_reference,
+    valid_evidence, validate_replica_mutation,
 };
 
 use crate::acting_agent::acting_agent;
@@ -66,6 +67,7 @@ struct ProjectViewRecord<'a> {
     workspace: &'a Workspace,
     project: &'a WorkspaceProject,
     outcomes: &'a [ProjectOutcome],
+    evidence: &'a [Value],
     #[serde(skip_serializing_if = "Option::is_none")]
     progress: Option<ProjectProgress>,
     cache: &'a Option<CacheInfo>,
@@ -569,6 +571,13 @@ pub async fn run_view(
         if let Some(note) = &outcome.note {
             lines.push(format!("  {}", sanitize_display(note)));
         }
+        for row in result
+            .evidence
+            .iter()
+            .filter(|row| row["outcomeId"] == outcome.id)
+        {
+            lines.push(format!("  {}", evidence_line(row)));
+        }
     }
     lines.push(cache_text(result.cache));
 
@@ -578,6 +587,7 @@ pub async fn run_view(
             workspace: &result.workspace,
             project,
             outcomes: &result.outcomes,
+            evidence: &result.evidence,
             progress: result.progress,
             cache: &result.cache,
         },
@@ -878,25 +888,13 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
             payload.insert(key.to_owned(), Value::String(value));
         }
     }
-    let mutation = ReplicaMutation {
-        mutation_id: new_id()?,
-        mutation_type: mutation_type.to_owned(),
-        payload: Value::Object(payload),
-    };
-    validate_replica_mutation(&mutation).map_err(|err| {
-        CliError::new(
-            ErrorCode::Usage,
-            err.to_string(),
-            "sigo project outcome --help",
-        )
-    })?;
-    let reply = workspace_request(
+    let (mutation_id, result) = send_project_change(
         &state_dir,
-        WorkspaceOperation::Mutate {
-            workspace_id: view.workspace.id,
-            mutation,
-            wait: !args.no_wait,
-        },
+        view.workspace.id,
+        mutation_type,
+        Value::Object(payload),
+        !args.no_wait,
+        "sigo project outcome --help",
     )
     .await?;
     let failed = || {
@@ -906,20 +904,15 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
             "sigo project view",
         )
     };
-    let (mutation_id, outcome) = match reply {
-        WorkspaceReply::Mutation(MutationData::Queued { mutation_id }) => (mutation_id, None),
-        WorkspaceReply::Mutation(MutationData::Confirmed {
-            mutation_id,
-            mut result,
-        }) => {
-            let value = result.get_mut("outcome").ok_or_else(failed)?.take();
-            let outcome = serde_json::from_value::<ProjectOutcome>(value).map_err(|_| failed())?;
-            if !outcome.valid() || outcome.project_id != view.project.id || outcome.id != id {
-                return Err(failed());
-            }
-            (mutation_id, Some(outcome))
+    let outcome = if let Some(mut result) = result {
+        let value = result.get_mut("outcome").ok_or_else(failed)?.take();
+        let outcome = serde_json::from_value::<ProjectOutcome>(value).map_err(|_| failed())?;
+        if !outcome.valid() || outcome.project_id != view.project.id || outcome.id != id {
+            return Err(failed());
         }
-        _ => return Err(failed()),
+        Some(outcome)
+    } else {
+        None
     };
     let line = outcome.as_ref().map_or_else(
         || format!("Queued outcome change ({id})."),
@@ -935,6 +928,223 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
             outcome,
         },
         &line,
+    );
+    Ok(())
+}
+
+async fn send_project_change(
+    state_dir: &Path,
+    workspace_id: WorkspaceId,
+    mutation_type: &str,
+    payload: Value,
+    wait: bool,
+    help: &'static str,
+) -> Result<(WorkspaceMutationId, Option<Value>), CliError> {
+    let mutation = ReplicaMutation {
+        mutation_id: new_id()?,
+        mutation_type: mutation_type.to_owned(),
+        payload,
+    };
+    validate_replica_mutation(&mutation)
+        .map_err(|err| CliError::new(ErrorCode::Usage, err.to_string(), help))?;
+    let expected = mutation.mutation_id.clone();
+    let reply = workspace_request(
+        state_dir,
+        WorkspaceOperation::Mutate {
+            workspace_id,
+            mutation,
+            wait,
+        },
+    )
+    .await?;
+    match reply {
+        WorkspaceReply::Mutation(MutationData::Queued { mutation_id })
+            if mutation_id == expected =>
+        {
+            Ok((mutation_id, None))
+        }
+        WorkspaceReply::Mutation(MutationData::Confirmed {
+            mutation_id,
+            result,
+        }) if mutation_id == expected => Ok((mutation_id, Some(result))),
+        _ => Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not confirm the Project write.",
+            "sigo project view",
+        )),
+    }
+}
+
+#[derive(Debug, clap::Args)]
+pub struct EvidenceArgs {
+    #[arg(long, global = true)]
+    workspace: Option<String>,
+    #[arg(long, global = true)]
+    no_wait: bool,
+    #[command(subcommand)]
+    command: EvidenceCommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum EvidenceCommand {
+    /// Show the outcome's evidence, including accepted Task deliveries.
+    List { project: String, outcome: String },
+    /// Attach a Document ID, an HTTP link or a command and its result.
+    Add {
+        project: String,
+        outcome: String,
+        #[arg(long, conflicts_with_all = ["url", "command"])]
+        document: Option<String>,
+        #[arg(long, conflicts_with = "command")]
+        url: Option<String>,
+        #[arg(long, requires = "summary")]
+        command: Option<String>,
+        #[arg(long, requires = "command")]
+        summary: Option<String>,
+    },
+    /// Remove a Document, a link or a check from an outcome.
+    Remove {
+        project: String,
+        outcome: String,
+        id: String,
+    },
+}
+
+fn evidence_line(row: &Value) -> String {
+    let field = |name: &str| sanitize_display(row[name].as_str().unwrap_or_default());
+    match row["kind"].as_str() {
+        Some("delivery") => format!(
+            "{}  Accepted delivery #{}  {}",
+            field("identifier"),
+            row["revision"],
+            field("title")
+        ),
+        Some("document") => format!("{}  Document  {}", field("id"), field("documentId")),
+        Some("link") => format!("{}  {}", field("id"), field("url")),
+        _ => format!(
+            "{}  {}  {}",
+            field("id"),
+            field("command"),
+            field("summary")
+        ),
+    }
+}
+
+pub async fn run_evidence(
+    args: EvidenceArgs,
+    output: &mut OutputWriter<'_>,
+) -> Result<(), CliError> {
+    let (project, outcome, id, payload) = match args.command {
+        EvidenceCommand::List { project, outcome } => (project, outcome, None, Value::Null),
+        EvidenceCommand::Add {
+            project,
+            outcome,
+            document,
+            url,
+            command,
+            summary,
+        } => {
+            let payload = if let Some(document_id) = document {
+                serde_json::json!({"kind": "document", "documentId": document_id})
+            } else if let Some(url) = url {
+                serde_json::json!({"kind": "link", "url": url})
+            } else {
+                serde_json::json!({"kind": "check", "command": command, "summary": summary})
+            };
+            (
+                project,
+                outcome,
+                Some(uuid::Uuid::new_v4().to_string()),
+                payload,
+            )
+        }
+        EvidenceCommand::Remove {
+            project,
+            outcome,
+            id,
+        } => (project, outcome, Some(id), serde_json::json!({})),
+    };
+    let state_dir = cli_state_dir();
+    let view = read_project(
+        &state_dir,
+        args.workspace.as_deref(),
+        Some(&project),
+        output.is_json(),
+    )
+    .await?;
+    if !view.outcomes.iter().any(|row| row.id == outcome) {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "Choose an outcome in this Project.",
+            "sigo project view",
+        ));
+    }
+    let project_id = view.project.id;
+    let Some(id) = id else {
+        let rows: Vec<_> = view
+            .evidence
+            .iter()
+            .filter(|row| row["outcomeId"] == outcome)
+            .collect();
+        let text = if rows.is_empty() {
+            "No evidence yet.".to_owned()
+        } else {
+            rows.iter()
+                .map(|row| evidence_line(row))
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        output.result(&serde_json::json!({
+            "type": "project_evidence_list", "projectId": project_id, "outcomeId": outcome, "evidence": rows
+        }), &text);
+        return Ok(());
+    };
+    assert_can_write(&view.workspace)?;
+    let mutation_type = if payload.get("kind").is_some() {
+        ADD_EVIDENCE_MUTATION
+    } else {
+        REMOVE_EVIDENCE_MUTATION
+    };
+    let mut fields = payload.as_object().cloned().unwrap_or_default();
+    fields.insert("id".to_owned(), id.clone().into());
+    fields.insert("projectId".to_owned(), project_id.as_str().into());
+    fields.insert("outcomeId".to_owned(), outcome.clone().into());
+    let (mutation_id, result) = send_project_change(
+        &state_dir,
+        view.workspace.id,
+        mutation_type,
+        Value::Object(fields),
+        !args.no_wait,
+        "sigo project evidence --help",
+    )
+    .await?;
+    let queued = result.is_none();
+    let evidence = result
+        .and_then(|mut value| value.get_mut("evidence").map(Value::take))
+        .unwrap_or_default();
+    if !queued
+        && (!valid_evidence(&evidence, true)
+            || evidence.get("id").and_then(Value::as_str) != Some(id.as_str())
+            || evidence.get("outcomeId").and_then(Value::as_str) != Some(outcome.as_str())
+            || evidence.get("projectId").and_then(Value::as_str) != Some(project_id.as_str()))
+    {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not confirm the evidence write.",
+            "sigo project view",
+        ));
+    }
+    let text = if queued {
+        format!("Queued evidence change ({id}).")
+    } else {
+        evidence_line(&evidence)
+    };
+    output.result(
+        &serde_json::json!({
+            "type": "project_evidence_write", "projectId": project_id, "outcomeId": outcome,
+            "id": id, "mutationId": mutation_id, "queued": queued, "evidence": evidence
+        }),
+        &text,
     );
     Ok(())
 }

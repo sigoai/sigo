@@ -10,9 +10,9 @@ use url::Url;
 use crate::comments::is_agent_name;
 use crate::mutations::ReplicaValidationError;
 use crate::projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION,
-    MAX_PROJECT_REPOSITORIES, PROJECT_RESTORE_WINDOW_MS, ProjectStatus, ProjectUpdateFields,
-    RESTORE_PROJECT_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_REPOSITORIES,
+    PROJECT_RESTORE_WINDOW_MS, ProjectStatus, ProjectUpdateFields, RESTORE_PROJECT_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
 use crate::types::is_valid_iso_date;
 
@@ -106,7 +106,7 @@ fn is_unicode_format(ch: char) -> bool {
     )
 }
 
-fn has_control_or_format(s: &str) -> bool {
+pub(crate) fn has_control_or_format(s: &str) -> bool {
     s.chars().any(|ch| ch.is_control() || is_unicode_format(ch))
 }
 

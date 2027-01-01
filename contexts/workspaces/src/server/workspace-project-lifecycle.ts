@@ -5,6 +5,7 @@ import {
   PROJECT_RESTORE_WINDOW_MS,
   PROJECTS_COLLECTION,
 } from "../project-contract.ts";
+import { PROJECT_EVIDENCE_COLLECTION } from "../project-evidence-contract.ts";
 import { PROJECT_OUTCOMES_COLLECTION } from "../project-outcome-contract.ts";
 import { projectPurgeAlarmOwner } from "./workspace-project-mutations.ts";
 import {
@@ -29,10 +30,22 @@ export async function purgeExpiredProjects(ctx: WorkspaceHookContext): Promise<v
       const { id } = entityIdRow.parse(raw);
       system.clearProjectReferences(id);
       for (const row of system.tx.all("SELECT id FROM project_outcomes WHERE project_id = ?", id)) {
+        const outcomeId = entityIdRow.parse(row).id;
+        for (const evidence of system.tx.all(
+          "DELETE FROM project_evidence WHERE outcome_id = ? RETURNING id",
+          outcomeId,
+        )) {
+          system.emitChange({
+            collection: PROJECT_EVIDENCE_COLLECTION,
+            op: "delete",
+            entityId: entityIdRow.parse(evidence).id,
+            payload: null,
+          });
+        }
         system.emitChange({
           collection: PROJECT_OUTCOMES_COLLECTION,
           op: "delete",
-          entityId: entityIdRow.parse(row).id,
+          entityId: outcomeId,
           payload: null,
         });
       }
