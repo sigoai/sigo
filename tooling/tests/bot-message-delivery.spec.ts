@@ -337,10 +337,14 @@ test.describe("A message to a Bot", () => {
     await env.linked.restartHostDaemon();
     const all = ["First question", "One", "Two, but shorter", "Four"];
     await expect.poll(() => bot.asked(), { timeout: 90_000 }).toEqual(all);
-    await expect.poll(() => kept(page), { timeout: 30_000 }).toEqual([]);
     await expect(mine(page)).toHaveText(all);
     await expect(mine(other)).toHaveText(all);
+    // Only what was canceled is left, and it can be taken back until the next message.
+    await expect(line(page)).toHaveText("CanceledUndo");
+    await write(page, "Five");
+    await expect.poll(() => bot.asked(), { timeout: 30_000 }).toEqual([...all, "Five"]);
     await expect(line(page)).toHaveCount(0);
+    await expect.poll(() => kept(page), { timeout: 30_000 }).toEqual([]);
   });
 
   test("a message outlives its tab, and an old one asks before it goes", async ({
