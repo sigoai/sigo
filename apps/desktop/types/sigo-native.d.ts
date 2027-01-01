@@ -1269,6 +1269,8 @@ export interface KeyboardPreferences {
   autoCopy: boolean;
   bindings: (ShortcutOverride)[];
   optionMode?: TerminalOptionMode | null;
+  /** Whether Command pressed twice shows all panes. Absent means it does. */
+  doubleCommand?: boolean | null;
   terminalExit?: DesktopTerminalExit | null;
 }
 
@@ -1908,6 +1910,28 @@ export interface PaletteWorkspaceItemVm {
   route: string;
 }
 
+/** One pane as the Pane overview shows it (design decision 0266). */
+export interface PaneCardSliceVm {
+  paneId: string;
+  tabId: string;
+  coreId: string;
+  terminalId: string;
+  /** The name a person gave it. */
+  givenName?: string | null;
+  title: string;
+  cwd?: string | null;
+  branch?: string | null;
+  filePath?: string | null;
+  /** A shell at its prompt, or a program that ended. */
+  resting: boolean;
+  program: TabProgramVm;
+  /** When the agent came into this state, in milliseconds since the epoch. */
+  since?: number | null;
+  /** What the agent said last, or its question while it needs the person. */
+  message?: string | null;
+  focused: boolean;
+}
+
 export interface PaneChromeSliceVm {
   paneId: string;
   environmentId: string;
@@ -1962,6 +1986,15 @@ export interface PaneInputSnapshot {
 export interface PaneLocationVm {
   isRemoteMachine: boolean;
   machineName?: string | null;
+}
+
+/** Every pane of the active Space, in the order of its tabs. */
+export interface PaneOverviewSliceVm {
+  environmentId: string;
+  spaceId: string;
+  spaceName: string;
+  online: boolean;
+  panes: (PaneCardSliceVm)[];
 }
 
 export interface PaneProgramVm {
@@ -2063,6 +2096,17 @@ export interface PaneViewportSnapshot {
   atBottom: boolean;
   /** Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped at the retention limit, or empty away from the top and without scrollable history. */
   historyBoundary: HistoryEdge;
+}
+
+/** What was said last in one pane. */
+export interface PaneWordsVm {
+  paneId: string;
+  /** What the person last asked the agent. */
+  asked?: string | null;
+  /** The branch the agent works on now, or the name of its checkout when that is on none. */
+  branch?: string | null;
+  /** The last line that a program without an agent wrote. */
+  lastLine?: string | null;
 }
 
 export type PeekBoard = "menu" | "loading" | "exited" | "nested" | "control" | "fitted" | "observing";
@@ -3326,6 +3370,10 @@ export interface SigoProjectionModule {
   sidebarInbox(): Promise<Accessor<SidebarInboxSliceVm>>;
   /** Returns a read-only equality-checked accessor for the tabs of the active Space. */
   tabBar(): Promise<Accessor<TabBarSliceVm>>;
+  /** Returns a read-only equality-checked accessor for every pane of the active Space. */
+  paneOverview(): Promise<Accessor<PaneOverviewSliceVm>>;
+  /** Reads what was said last in the panes of the active Space, for the Pane overview. Only panes that have words are in it, and none while the Computer is offline. */
+  readPaneWords(): Promise<(PaneWordsVm)[]>;
   /** Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`. */
   paneChrome(paneId: string): Promise<Accessor<PaneChromeSliceVm>>;
   /** Returns a read-only equality-checked accessor for the Command palette index slice. */
@@ -3398,6 +3446,8 @@ export interface SigoShellModule {
   increment(): Promise<ShellSnapshot>;
   /** Reports whether the owned Tokio runtime is initialized and ready. */
   runtimeReady(): boolean;
+  /** Whether macOS is asked to Reduce transparency. The Pane overview then dims, never blurs. */
+  reduceTransparency(): boolean;
   /** Asks for files or folders and returns their paths, empty when the person cancels. */
   choosePaths(): Promise<(string)[]>;
   /** Reports whether the test-only automation seam feature is compiled into this binary. */
@@ -3415,6 +3465,8 @@ export interface SigoShortcutsModule {
   terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
   /** 0 while Command is not held alone in the workbench window, else a number that changes with every key pressed during the hold. */
   commandHold(): Promise<Accessor<number>>;
+  /** Grows by one each time Command is pressed twice, quickly and alone, in the workbench window. */
+  commandTwice(): Promise<Accessor<number>>;
   /** Drops terminal commands up to `sequence` once TSX has run them. */
   ackTerminalCommands(sequence: number): Promise<void>;
   /** Validates and persists keyboard preferences (`0600`). */

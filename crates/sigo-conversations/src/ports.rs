@@ -39,6 +39,9 @@ pub trait TerminalPort: Send + Sync {
     /// part would look like a screen that asks something else.
     fn paint<'a>(&'a self, terminal: &'a ChatTerminal) -> BoxFuture<'a, Option<String>>;
 
+    /// Its text without styles, with up to `lines` of what scrolled off the top.
+    fn text<'a>(&'a self, terminal: &'a ChatTerminal, lines: u32) -> BoxFuture<'a, Option<String>>;
+
     fn keys<'a>(
         &'a self,
         terminal: &'a ChatTerminal,

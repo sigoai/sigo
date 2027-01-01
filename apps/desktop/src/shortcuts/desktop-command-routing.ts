@@ -61,6 +61,8 @@ function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boole
     case "terminal-search":
     case "copy-terminal-id":
       return layout.peek.open || inTerminal;
+    case "show-all-panes":
+      return layout.tabs.length > 0;
     case "close-pane":
       return layout.focusedPaneId.length > 0;
     case "close-tab":

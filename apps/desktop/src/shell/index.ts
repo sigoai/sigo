@@ -5,7 +5,7 @@ export type { DeskRightRailHostProps } from "./DeskRightRailHost.tsx";
 export { DeskSidebarDrawer } from "./DeskSidebarDrawer.tsx";
 export type { DeskSidebarDrawerProps } from "./DeskSidebarDrawer.tsx";
 export { DeskSidebarToggle, resolveLeadInset, resolveTabInset } from "./DeskSidebarToggle.tsx";
-export { DeskStateCoreLostView } from "./DeskStateCoreLostView.tsx";
+export { DeskStateCoreLostView, resolveCoreLostPhase } from "./DeskStateCoreLostView.tsx";
 export type { CoreLostPhase, DeskStateCoreLostViewProps } from "./DeskStateCoreLostView.tsx";
 export { DeskStateEmptyWorkView } from "./DeskStateEmptyWorkView.tsx";
 export type { DeskStateEmptyWorkViewProps, EmptyWorkKind } from "./DeskStateEmptyWorkView.tsx";

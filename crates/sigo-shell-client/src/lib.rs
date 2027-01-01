@@ -6,6 +6,7 @@
 //! unconditionally changing timestamps.
 
 mod coalesce;
+pub mod command_hold;
 mod computer_place;
 pub mod computers;
 pub mod deep_link;
@@ -19,6 +20,7 @@ mod intent;
 pub mod layout;
 pub mod operation_approvals;
 mod palette;
+mod pane_words;
 mod ports;
 mod projection;
 pub mod projection_driver;
@@ -62,6 +64,7 @@ pub use palette::{
     PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
     PaletteTextSpan, query_palette, split_highlight,
 };
+pub use pane_words::{PaneWords, read_pane_words};
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
@@ -74,8 +77,9 @@ pub use slices::{
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
     InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
     PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
-    TerminalTarget, ThemePreference, WindowChromeSlice,
+    PaletteWebResultItem, PaletteWorkspaceItem, PaneCardSlice, PaneChromeSlice, PaneOverviewSlice,
+    PaneRest, RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
+    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, TerminalTarget, ThemePreference,
+    WindowChromeSlice,
 };

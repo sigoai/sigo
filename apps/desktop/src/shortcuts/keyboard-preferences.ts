@@ -43,6 +43,8 @@ export function parseDesktopKeyboardPreferences(stored: unknown): KeyboardPrefer
       ? {
           ...stored,
           optionMode: "optionMode" in stored ? (stored.optionMode ?? undefined) : undefined,
+          doubleCommand:
+            "doubleCommand" in stored ? (stored.doubleCommand ?? undefined) : undefined,
           terminalExit: "terminalExit" in stored ? (stored.terminalExit ?? undefined) : undefined,
           bindings: stored.bindings
             .filter((entry: { action?: unknown } | null) => isShortcutId(entry?.action))
@@ -60,6 +62,7 @@ export function desktopPreferences(preferences: KeyboardPreferences): NativeKeyb
   return {
     ...preferences,
     optionMode: preferences.optionMode ?? null,
+    doubleCommand: preferences.doubleCommand ?? null,
     terminalExit: preferences.terminalExit ?? null,
     bindings: preferences.bindings.map((entry) =>
       entry.kind === "bind"

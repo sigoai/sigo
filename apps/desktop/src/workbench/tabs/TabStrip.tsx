@@ -20,7 +20,12 @@ import type {
 
 import { type FilesView, FilesViewButtons } from "../../files/index.ts";
 import { sameTerminal } from "../../shell/terminal-ref.ts";
-import { registerComponentCommand, tabKeyAt, type TabKeys } from "../../shortcuts/index.ts";
+import {
+  registerComponentCommand,
+  runComponentCommand,
+  tabKeyAt,
+  type TabKeys,
+} from "../../shortcuts/index.ts";
 import { markRows } from "../../sidebar/sidebar-agent-menus.ts";
 import {
   IconButton,
@@ -33,6 +38,7 @@ import {
 } from "../../ui/index.ts";
 import { isRemoteVersionConflictError } from "../drag/index.ts";
 import { createAgentAvailabilityCache } from "./agent-availability-cache.ts";
+import { AllPanesButton } from "./AllPanesButton.tsx";
 import { StripTab, type TabFrame } from "./StripTab.tsx";
 import {
   nativeTabStripActions,
@@ -42,7 +48,6 @@ import {
 } from "./tab-strip-actions.ts";
 import { createMenu, tabMenu } from "./tab-strip-menus.ts";
 import { layoutTabStrip, TAB_FADE_EDGE, tabDropIndex } from "./tab-strip-model.ts";
-import { TabListPopover } from "./TabListPopover.tsx";
 
 /** Files of the Space in front, a card beside the panes. */
 export interface StripFiles {
@@ -287,7 +292,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
       <View class="shrink-0 flex-row items-center gap-1" desktop={{ windowDrag: false }}>
         {() =>
           overflowing() ? (
-            <TabListPopover tabs={tabs} spaceName={spaceName} onSelect={select} onClose={close} />
+            <AllPanesButton tabs={tabs} onPress={() => runComponentCommand("show-all-panes")} />
           ) : null
         }
         <View ref={(view) => createRef.set(view)}>

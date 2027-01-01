@@ -1,6 +1,7 @@
 import { bindingScopeLabel, SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
   desktopDefaultChords,
+  type KeyboardPreferences,
   shortcutBindingScopes,
   shortcutChordLabel,
   shortcutTriggerLabel,
@@ -8,7 +9,7 @@ import {
 import { type Accessor, computed, signal, Text, View } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
-import { SettingsInput, SettingsRow, SettingsSection } from "../ui/index.ts";
+import { SettingsInput, SettingsRow, SettingsSection, SettingsSwitch } from "../ui/index.ts";
 import { DESKTOP_SHORTCUT_IDS, type DesktopShortcutId } from "./desktop-command-routing.ts";
 import {
   MACOS_DESKTOP_ENVIRONMENT,
@@ -81,8 +82,28 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
     );
   });
 
+  const save = (next: KeyboardPreferences, what: string) => {
+    failure.set("");
+    SigoShortcuts.savePreferences(desktopPreferences(next)).catch((error: unknown) =>
+      failure.set(`Couldn't save ${what}. ${String(error)}`),
+    );
+  };
+
   return (
     <SettingsSection testID="keyboard-settings" title="Shortcuts">
+      <View class="mb-3">
+        <SettingsRow
+          title="Press Command twice to show all panes"
+          description="Every pane of the Space, one card each"
+        >
+          <SettingsSwitch
+            testID="keyboard-double-command"
+            accessibilityLabel="Press Command twice to show all panes"
+            checked={preferences().doubleCommand !== false}
+            onChange={(doubleCommand) => save({ ...preferences(), doubleCommand }, "this setting")}
+          />
+        </SettingsRow>
+      </View>
       <View class="mb-1.5">
         <SettingsInput
           testID="keyboard-search"
@@ -123,13 +144,7 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
                   action={action}
                   preferences={preferences()}
                   effective={effective()}
-                  onSave={(next) => {
-                    failure.set("");
-                    SigoShortcuts.savePreferences(desktopPreferences(next)).catch(
-                      (error: unknown) =>
-                        failure.set(`Couldn't save this shortcut. ${String(error)}`),
-                    );
-                  }}
+                  onSave={(next) => save(next, "this shortcut")}
                   onClose={() => editing.set(null)}
                 />
               </View>

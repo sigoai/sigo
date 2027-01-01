@@ -1,16 +1,12 @@
 //! Keychain adapter wiring for production, Desktop development, and automation.
 
 #[cfg(any(debug_assertions, feature = "automation", test))]
-use std::collections::BTreeMap;
-#[cfg(all(unix, any(debug_assertions, feature = "automation", test)))]
-use std::os::unix::fs::PermissionsExt;
-#[cfg(any(debug_assertions, feature = "automation", test))]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-#[cfg(any(debug_assertions, feature = "automation", test))]
-use std::sync::RwLock;
 
 use sigo_account_client::DESKTOP_KEYCHAIN_SERVICE;
+#[cfg(any(debug_assertions, feature = "automation", test))]
+use sigo_account_client::FileTestKeychain;
 use sigo_account_client::{AccountError, KeychainPort, PlatformKeychainPort, StoredDesktopSession};
 use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
 use sigo_types::secret::SecretString;
@@ -33,128 +29,6 @@ pub const DEV_KEYCHAIN_ENV: &str = "SIGO_DEV_KEYCHAIN";
 const SYSTEM_SERVICE: &str = DESKTOP_KEYCHAIN_SERVICE;
 #[cfg(debug_assertions)]
 const SYSTEM_SERVICE: &str = "sh.sigo.desktop.dev";
-
-/// Isolated `KeychainBackend` for signed-out development and automation tests.
-///
-/// Persists secrets as JSON inside the temp directory specified by `SIGO_TEST_KEYCHAIN_FILE`
-/// without ever touching macOS Keychain or Linux Secret Service.
-#[cfg(any(debug_assertions, feature = "automation", test))]
-#[derive(Debug, Clone)]
-pub struct FileTestKeychain {
-    path: Option<PathBuf>,
-    entries: Arc<RwLock<BTreeMap<String, String>>>,
-}
-
-#[cfg(any(debug_assertions, feature = "automation", test))]
-impl FileTestKeychain {
-    /// Creates a test keychain backed by `path` (or memory-only if `None`), loading existing
-    /// entries from disk if the file already exists.
-    pub fn open(path: Option<PathBuf>) -> Self {
-        let initial = path
-            .as_deref()
-            .and_then(|file| std::fs::read_to_string(file).ok())
-            .and_then(|raw| serde_json::from_str::<BTreeMap<String, String>>(&raw).ok())
-            .unwrap_or_default();
-        Self {
-            path,
-            entries: Arc::new(RwLock::new(initial)),
-        }
-    }
-
-    /// Reads an entry by raw key (used by `test.keychain.get`).
-    #[cfg(any(feature = "automation", test))]
-    pub fn get_raw(&self, key: &str) -> Option<String> {
-        let guard = self.entries.read().ok()?;
-        guard.get(key).cloned()
-    }
-
-    /// Writes an entry by raw key and persists to disk if configured (used by `test.keychain.set`).
-    pub fn set_raw(&self, key: &str, value: &str) -> Result<(), KeychainError> {
-        {
-            let mut guard = self
-                .entries
-                .write()
-                .map_err(|_| KeychainError::Other("test keychain lock poisoned".into()))?;
-            guard.insert(key.to_owned(), value.to_owned());
-        }
-        self.flush()
-    }
-
-    /// Deletes an entry by raw key and persists to disk if configured (used by `test.keychain.delete`).
-    pub fn delete_raw(&self, key: &str) -> Result<bool, KeychainError> {
-        let removed = {
-            let mut guard = self
-                .entries
-                .write()
-                .map_err(|_| KeychainError::Other("test keychain lock poisoned".into()))?;
-            guard.remove(key).is_some()
-        };
-        if removed {
-            self.flush()?;
-        }
-        Ok(removed)
-    }
-
-    /// Lists all keys currently stored in the test keychain (used by `test.keychain.list`).
-    #[cfg(any(feature = "automation", test))]
-    pub fn list_keys(&self) -> Vec<String> {
-        self.entries
-            .read()
-            .map(|guard| guard.keys().cloned().collect())
-            .unwrap_or_default()
-    }
-
-    fn flush(&self) -> Result<(), KeychainError> {
-        let Some(path) = self.path.as_deref() else {
-            return Ok(());
-        };
-        let snapshot = self
-            .entries
-            .read()
-            .map_err(|_| KeychainError::Other("test keychain lock poisoned".into()))?
-            .clone();
-        if let Some(parent) = Path::new(path).parent() {
-            std::fs::create_dir_all(parent).map_err(|err| {
-                KeychainError::Other(format!("create keychain dir failed: {err}"))
-            })?;
-        }
-        let encoded = serde_json::to_string_pretty(&snapshot)
-            .map_err(|err| KeychainError::Other(format!("serialize keychain failed: {err}")))?;
-        std::fs::write(path, encoded)
-            .map_err(|err| KeychainError::Other(format!("write keychain file failed: {err}")))?;
-        #[cfg(unix)]
-        {
-            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-        }
-        Ok(())
-    }
-
-    fn composite_key(service: &str, name: &str) -> String {
-        format!("{service}:{name}")
-    }
-}
-
-#[cfg(any(debug_assertions, feature = "automation", test))]
-impl KeychainBackend for FileTestKeychain {
-    fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
-        let key = Self::composite_key(service, name);
-        let guard = self
-            .entries
-            .read()
-            .map_err(|_| KeychainError::Other("test keychain lock poisoned".into()))?;
-        Ok(guard.get(&key).cloned().map(SecretString::new))
-    }
-
-    fn set(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
-        let key = Self::composite_key(service, name);
-        self.set_raw(&key, value)
-    }
-
-    fn delete(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
-        let key = Self::composite_key(service, name);
-        self.delete_raw(&key)
-    }
-}
 
 /// Composition-root keychain wrapper selecting an isolated backend for signed-out development
 /// and automation, and `SystemKeychain` for regular launches.

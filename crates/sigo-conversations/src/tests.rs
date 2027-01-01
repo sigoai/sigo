@@ -557,6 +557,10 @@ impl TerminalPort for Claude {
         Box::pin(std::future::ready(Some(screen.replace('\n', "\r\n"))))
     }
 
+    fn text<'a>(&'a self, _: &'a ChatTerminal, _: u32) -> BoxFuture<'a, Option<String>> {
+        unreachable!("an open conversation is read from its files")
+    }
+
     fn keys<'a>(
         &'a self,
         _: &'a ChatTerminal,

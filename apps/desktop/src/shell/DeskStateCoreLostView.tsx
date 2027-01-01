@@ -1,10 +1,21 @@
 import { type Accessor, cleanup, computed, effect, signal } from "nsh";
+import type { ComputerSnapshot } from "sigo-native";
 
 import { Notice } from "../ui/index.ts";
 import { formatLostAge } from "./core-log-format.ts";
 import { CoreLogDialog, type LoadCoreLog } from "./CoreLogDialog.tsx";
 
 export type CoreLostPhase = "connected" | "grace" | "reconnecting" | "warning";
+
+/** How long this computer's core has been away. A planned restart does not count as lost. */
+export function resolveCoreLostPhase(snapshot: ComputerSnapshot | undefined): CoreLostPhase {
+  if (!snapshot || snapshot.transport === "plannedRestart") return "connected";
+  if (snapshot.transport === "reconnecting" || snapshot.corePhase === "reconnecting")
+    return "reconnecting";
+  if (snapshot.corePhase === "warning") return "warning";
+  if (snapshot.corePhase === "grace") return "grace";
+  return "connected";
+}
 
 export interface DeskStateCoreLostViewProps {
   readonly phase: CoreLostPhase | Accessor<CoreLostPhase>;

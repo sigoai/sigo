@@ -354,6 +354,66 @@ pub struct TabBarSliceVm {
     pub tabs: Vec<TabItemSliceVm>,
 }
 
+/// One pane as the Pane overview shows it (design decision 0266).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneCardSliceVm {
+    pub pane_id: JsId<PaneId>,
+    pub tab_id: JsId<TabId>,
+    pub core_id: OptionalJsId<CoreId>,
+    pub terminal_id: OptionalJsId<TerminalId>,
+    /// The name a person gave it.
+    pub given_name: Option<String>,
+    pub title: String,
+    pub cwd: Option<String>,
+    pub branch: Option<String>,
+    pub file_path: Option<String>,
+    /// A shell at its prompt, or a program that ended.
+    pub resting: bool,
+    #[serde(flatten)]
+    pub program: TabProgramVm,
+    /// When the agent came into this state, in milliseconds since the epoch.
+    pub since: Option<u64>,
+    /// What the agent said last, or its question while it needs the person.
+    pub message: Option<String>,
+    pub focused: bool,
+}
+
+/// What was said last in one pane.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneWordsVm {
+    pub pane_id: JsId<PaneId>,
+    /// What the person last asked the agent.
+    pub asked: Option<String>,
+    /// The branch the agent works on now, or the name of its checkout when that is on none.
+    pub branch: Option<String>,
+    /// The last line that a program without an agent wrote.
+    pub last_line: Option<String>,
+}
+
+impl From<sigo_shell_client::PaneWords> for PaneWordsVm {
+    fn from(words: sigo_shell_client::PaneWords) -> Self {
+        Self {
+            pane_id: words.pane_id.into(),
+            asked: words.asked,
+            branch: words.branch,
+            last_line: words.last_line,
+        }
+    }
+}
+
+/// Every pane of the active Space, in the order of its tabs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneOverviewSliceVm {
+    pub environment_id: OptionalJsId<EnvironmentId>,
+    pub space_id: OptionalJsId<SpaceId>,
+    pub space_name: String,
+    pub online: bool,
+    pub panes: Vec<PaneCardSliceVm>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneProgramVm {

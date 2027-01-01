@@ -129,3 +129,18 @@ test("rare things wait behind the dots", async () => {
   await app.press("Cancel");
   await app.waitUntil(() => !app.shows("id:keyboard-restore-dialog"));
 });
+
+test("Command pressed twice can be turned off and on, and a changed key keeps that", async () => {
+  const app = await open("./KeyboardSettingsView.fixture.tsx", MACOS);
+  const toggle = "id:keyboard-double-command";
+  expect(app.accessibility(toggle)?.checked).toBe("true");
+  await app.press(toggle);
+  await app.waitUntil(() => app.accessibility(toggle)?.checked === "false");
+  await app.press("id:keyboard-row-command-palette");
+  await app.press("id:keyboard-editor-options");
+  await app.press("No key");
+  await app.waitFor("id:keyboard-row-command-palette");
+  expect(app.accessibility(toggle)?.checked).toBe("false");
+  await app.press(toggle);
+  await app.waitUntil(() => app.accessibility(toggle)?.checked === "true");
+});

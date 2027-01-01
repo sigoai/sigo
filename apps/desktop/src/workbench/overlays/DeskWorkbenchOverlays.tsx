@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, effect, keymap, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type JSX, keymap, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
@@ -40,6 +40,8 @@ export interface DeskWorkbenchOverlaysProps {
   readonly slots?: DeskShellOverlaySlots;
   readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
+  /** Over the peek and Scratch, and under the notices, whose Undo it offers. */
+  readonly overview?: () => JSX.Element;
 }
 
 /**
@@ -193,6 +195,8 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           </View>
         ) : null
       }
+      {props.overview?.()}
+
       {props.slots?.toasts ? (
         props.slots.toasts()
       ) : (

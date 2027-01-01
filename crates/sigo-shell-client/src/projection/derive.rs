@@ -1,11 +1,11 @@
 use super::{
     BTreeMap, ComputerFilter, ComputerGroupSlice, ComputerInboxSource, CoreId, EnvironmentId,
     Feature, InboxProjectionOptions, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
-    PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, ProjectionState,
-    SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice, TerminalId,
-    WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
-    project_active_tab_and_panes, project_computer_spaces, project_remote_machines,
-    project_sidebar_bots, project_unified_inbox,
+    PaletteSpaceItem, PaletteTerminalItem, PaneChromeSlice, PaneId, PaneOverviewSlice,
+    ProjectionState, SidebarBotsSlice, SidebarInboxSlice, SidebarSpacesSlice, SpaceId, TabBarSlice,
+    TerminalId, WindowChromeSlice, agent_state_for_terminal, non_empty_title, own_problem,
+    project_active_tab_and_panes, project_computer_spaces, project_pane_overview,
+    project_remote_machines, project_sidebar_bots, project_unified_inbox,
 };
 
 type SpaceNames = BTreeMap<EnvironmentId, BTreeMap<(CoreId, TerminalId), String>>;
@@ -221,6 +221,7 @@ pub(super) struct Projection {
     pub(super) sidebar_bots_slice: SidebarBotsSlice,
     pub(super) inbox_slice: SidebarInboxSlice,
     pub(super) tab_bar_slice: TabBarSlice,
+    pub(super) pane_overview_slice: PaneOverviewSlice,
     pub(super) palette_slice: PaletteIndexSlice,
     pub(super) pane_slices: BTreeMap<PaneId, PaneChromeSlice>,
 }
@@ -299,6 +300,9 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         tab_bar_slice.space_id.as_ref(),
     );
 
+    let pane_overview_slice =
+        project_pane_overview(active_record, state, &tab_bar_slice, &pane_slices);
+
     let window_chrome_slice = WindowChromeSlice {
         window_title: state.window_title.clone(),
         active_environment_id: state.active_environment_id.clone(),
@@ -333,6 +337,7 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         sidebar_bots_slice,
         inbox_slice,
         tab_bar_slice,
+        pane_overview_slice,
         palette_slice,
         pane_slices,
     }

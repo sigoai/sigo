@@ -333,20 +333,30 @@ pub enum TabLabelPane {
     Other(PaneId),
 }
 
-/// Returns whether `raw_title` is an informative live title for an agent terminal, reusing
-/// [`herdr_client::tab_label::telling_agent_title`] as the single source of truth.
+/// The informative part of an agent's live title, without its spinner and brand, or `None` when it
+/// says nothing. [`herdr_client::tab_label::telling_agent_title`] is the single source of truth.
+#[must_use]
+pub fn agent_title(
+    raw_title: &str,
+    address: &TerminalId,
+    program: &TabTerminalProgramInfo,
+) -> Option<String> {
+    let prog = TerminalProgram {
+        key: program.key.clone(),
+        name: program.name.clone(),
+        agent: program.agent,
+    };
+    telling_agent_title(raw_title, address.as_str(), &prog)
+}
+
+/// Returns whether `raw_title` is an informative live title for an agent terminal.
 #[must_use]
 pub fn is_telling_agent_title(
     raw_title: &str,
     address: &TerminalId,
     program: &TabTerminalProgramInfo,
 ) -> bool {
-    let prog = TerminalProgram {
-        key: program.key.clone(),
-        name: program.name.clone(),
-        agent: program.agent,
-    };
-    telling_agent_title(raw_title, address.as_str(), &prog).is_some()
+    agent_title(raw_title, address, program).is_some()
 }
 
 /// Derives a Tab display title reusing [`herdr_client::tab_label::tab_label`].
