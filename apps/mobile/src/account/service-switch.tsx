@@ -144,7 +144,7 @@ export function ServiceSwitch({
   if (!editing)
     return (
       <QuietButton
-        label={official ? "Use self-hosted server" : `Server · ${service.host}`}
+        label={official ? "Self-hosted" : `Server · ${service.host}`}
         onPress={() => {
           setNotSaved(false);
           setEditing(true);

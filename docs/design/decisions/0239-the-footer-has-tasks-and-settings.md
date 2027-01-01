@@ -9,6 +9,8 @@ date: 2026-12-29
 
 > 2026-12-29, decided by the owner after a second look at a navigation with three places, which was taken off main. The rest of the sidebar stays as it is.
 
+> Amended by [0267](./0267-a-device-that-waits-stands-in-the-middle.md) (2027-01-01): the name stands at the left again and opens a menu, and Tasks is beside Settings.
+
 ## Background
 
 - **The name of the person took the whole row.** It says what the person already knows, and stood in front of a menu whose parts are all in Settings.

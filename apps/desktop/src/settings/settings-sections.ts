@@ -2,16 +2,16 @@ import type { PaletteItem } from "@sigo/commands";
 
 import type { IconName } from "../ui/index.ts";
 
-/** Desktop Settings pages in window order (Decision 0167). Those after `account` open inside it. */
+/** Desktop Settings pages in window order (Decision 0267). Those after `account` open inside another. */
 export const DESKTOP_SETTINGS_SECTIONS = [
   "general",
   "appearance",
   "keyboard",
+  "devices",
   "models",
   "connectors",
   "account",
   "plan",
-  "devices",
   "add-phone",
   "tokens",
 ] as const;
@@ -28,7 +28,7 @@ const SECTION_ALIASES: Readonly<Record<string, DesktopSettingsSection>> = {
 };
 
 export interface SettingsNavItemDescriptor {
-  readonly id: "general" | "appearance" | "keyboard" | "models" | "connectors";
+  readonly id: "general" | "appearance" | "keyboard" | "devices" | "models" | "connectors";
   readonly label: string;
   readonly icon: IconName;
 }
@@ -38,6 +38,7 @@ export const DESKTOP_SETTINGS_NAV_ITEMS: readonly SettingsNavItemDescriptor[] = 
   { id: "general", label: "General", icon: "sliders-horizontal" },
   { id: "appearance", label: "Appearance", icon: "sun" },
   { id: "keyboard", label: "Keyboard", icon: "keyboard" },
+  { id: "devices", label: "Devices", icon: "monitor-smartphone" },
   { id: "models", label: "Models", icon: "bot" },
   { id: "connectors", label: "Connectors", icon: "plug" },
 ];
@@ -46,11 +47,11 @@ export const DESKTOP_SETTINGS_SECTION_TITLES: Readonly<Record<DesktopSettingsSec
   general: "General",
   appearance: "Appearance",
   keyboard: "Keyboard",
+  devices: "Devices",
   models: "Models",
   connectors: "Connectors",
   account: "Account",
   plan: "Plan",
-  devices: "Devices",
   "add-phone": "Add phone",
   tokens: "Personal access tokens",
 };
@@ -70,7 +71,6 @@ export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
 
 const PARENT_SECTIONS: Partial<Record<DesktopSettingsSection, DesktopSettingsSection>> = {
   plan: "account",
-  devices: "account",
   tokens: "account",
   "add-phone": "devices",
 };

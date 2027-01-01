@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · A device wants to connect</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.scene{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.scrim{position:absolute;inset:0;z-index:8;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%)}
+.ask{position:absolute;left:50%;top:50%;z-index:9;transform:translate(-50%,-50%);width:480px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:40px 32px 24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);text-align:center}
+.ask h2{margin:24px 0 0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.ask p{margin:6px 0 0;font-size:15px;line-height:22px;color:var(--fg-muted)}
+.ask .code{margin-top:20px;font:600 40px/48px var(--font-mono);letter-spacing:.05em;margin-right:-.05em}
+.ask button{font:inherit;border:0}
+.ask .go{width:100%;display:flex;gap:10px;margin-top:28px}
+.ask .go button{flex:1;height:40px;display:flex;align-items:center;justify-content:center;gap:8px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font-size:14px;font-weight:600}
+.ask .go .main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.ask .close{position:absolute;right:14px;top:14px;width:28px;height:28px;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.ask .steps{margin-top:24px}
+.pair{display:flex;align-items:center;gap:16px;color:var(--fg)}
+.pair span{display:flex;gap:6px}.pair span b{width:5px;height:5px;border-radius:var(--radius-capsule);background:var(--fg-subtle)}
+.pair .ok{color:var(--status-done)}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.steps{display:flex;align-items:center;gap:10px;margin:0;padding:0;list-style:none;font-size:13px;line-height:20px;color:var(--fg-subtle)}
+.steps li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.steps li + li::before{content:"";width:28px;height:1px;margin-right:4px;background:var(--line-control)}
+.steps i{width:18px;height:18px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg-muted);font-size:11px;line-height:18px;font-style:normal;font-weight:600}
+.steps .now{color:var(--fg);font-weight:600}
+.steps .now i{background:var(--fill-primary);color:var(--fg-on-primary)}
+.steps .done i{background:none;color:var(--status-done)}
+</style>
+</helmet>
+<!-- A phone, browser or computer signed in to this account and wants to connect (decision 0267). It is asked in the middle of the main window, large, wherever the person is in Sigo, and a notification of macOS says the same while Sigo is not in front.
+     Nothing that is typed answers it: no button has the focus and Return does nothing, because a terminal may have the keyboard at that moment. Close and Esc put it aside; it waits in Settings, under Devices, with the red dot on the gear.
+     While Add phone is open, that page shows the request instead (DeskAddPhone) -->
+<div class="{{themeClass}} scene">
+  <dc-import name="DeskShell" theme="{{theme}}" device-waiting="{{waits}}" hint-size="100%,900px"></dc-import>
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="ask" role="dialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-body">
+    <sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><button type="button" class="close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+    <div class="pair" aria-hidden="true">
+      <svg width="44" height="64" viewBox="0 0 44 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="34" height="60" rx="8"></rect><path d="M18 8h8"></path></svg>
+      <sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><span><b></b><b></b><b></b></span></sc-if>
+      <sc-if value="{{connected}}" hint-placeholder-val="{{ false }}"><svg class="ok" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
+      <svg width="92" height="64" viewBox="0 0 92 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 50V12a6 6 0 0 1 6-6h54a6 6 0 0 1 6 6v38M3 54h86a7 7 0 0 1-7 6H10a7 7 0 0 1-7-6z"></path></svg>
+    </div>
+    <h2 id="ask-title">{{title}}</h2>
+    <p id="ask-body">{{text}}</p>
+    <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
+      <span class="code" role="img" aria-label="Code K 7 Q M, 2 X F D">K7QM-2XFD</span>
+      <div class="go"><button type="button">Deny</button><button type="button" class="main" aria-busy="{{busyText}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{approve}}</button></div>
+    </sc-if>
+    <sc-if value="{{connected}}" hint-placeholder-val="{{ false }}"><div class="go"><button type="button" class="main">Done</button></div></sc-if>
+    <ol class="steps" aria-label="Steps"><sc-for list="{{steps}}" as="s" hint-placeholder-count="3"><li class="{{s.cls}}" aria-current="{{s.current}}"><i aria-hidden="true">{{s.n}}<sc-if value="{{s.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></i>{{s.name}}</li></sc-for></ol>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["waiting","connecting","connected"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // connecting: Approve was pressed and the phone has not answered yet
+    const state = this.props.state ?? 'waiting', connected = state === 'connected', busy = state === 'connecting';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', waits: connected ? '' : 'true', connected, open: !connected, busy, busyText: String(busy), approve: busy ? 'Connecting…' : 'Approve',
+      title: connected ? 'iPhone is connected' : 'iPhone wants to connect', text: connected ? 'What needs you now reaches you there too.' : 'Approve only if its screen shows this code.',
+      steps: ['Signed in', 'Approve here', 'Connected'].map((name, i) => { const at = connected ? 3 : busy ? 2 : 1; return { name: i === 1 && at > 1 ? 'Approved' : name, n: i < at ? '' : String(i + 1), done: i < at, current: i === at ? 'step' : 'false', cls: i < at ? 'done' : i === at ? 'now' : '' }; })
+    };
+  }
+}
+</script>
+</body>
+</html>

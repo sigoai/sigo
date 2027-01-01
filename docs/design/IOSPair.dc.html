@@ -84,7 +84,7 @@ class Component extends DCLogic {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark', qr, sheet, busy: state === 'connecting', bar: !sheet,
       camera: !noCamera, showQr: true, settings: noCamera, tail: noCamera ? '' : 'height: ' + (state === 'otherCode' ? 26 : 58) + 'px;', filled: filled.slice(0, -1),
       title: noCamera ? 'Sigo can’t use the camera' : 'Scan the code on your computer',
-      text: noCamera ? 'Turn on Camera for Sigo in iPhone Settings, then come back.' : 'In Sigo there, open Settings, then Devices, and press Add phone.',
+      text: noCamera ? 'Turn on Camera for Sigo in iPhone Settings, then come back.' : 'In Sigo there, click your name at the bottom left, then Add phone.',
       problem: state === 'otherCode' ? 'That code is not from Sigo.' : ''
     };
   }

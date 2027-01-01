@@ -1,5 +1,6 @@
 import type { LayoutCommand } from "sigo-native";
 import {
+  SigoAccount,
   SigoComputers,
   SigoInbox,
   SigoLayout,
@@ -85,6 +86,7 @@ export interface SidebarActions extends LendActions {
   /** Rejects with what to do when the Bot is still there. */
   readonly deleteBot: (environmentId: string, botId: string) => Promise<void>;
   readonly openSettings: (section?: DesktopSettingsSection) => void;
+  readonly signOut: () => void;
   readonly runUpdate: (action: UpdateAction) => void;
   readonly openInFinder: (path: string) => void;
   readonly copyPath: (path: string) => void;
@@ -205,6 +207,7 @@ export const nativeSidebarActions: SidebarActions = {
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),
   openSettings,
+  signOut: () => void SigoAccount.signOut().catch(toastFailure("Could not sign out. Try again.")),
   runUpdate: (action) => void runUpdateAction(action),
   openInFinder,
   copyPath: (path) => void copyText(path, "the path", "Path copied"),

@@ -45,6 +45,14 @@
       "x": 1520,
       "y": 5708
     },
+    "DeskDeviceRequest.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · A device wants to connect",
+      "w": 1440,
+      "x": 7660,
+      "y": 5708
+    },
     "DeskStateEmptyWork.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -1529,6 +1537,7 @@
     "IOSStateNoMachine.dc.html",
     "IOSStateApproval.dc.html",
     "DeskAddPhone.dc.html",
+    "DeskDeviceRequest.dc.html",
     "IOSQuickReply.dc.html",
     "IOSLockScreen.dc.html",
     "DeskAppearance.dc.html",

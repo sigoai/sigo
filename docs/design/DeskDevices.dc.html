@@ -98,7 +98,7 @@ body{margin:0}
 .cmd code{min-width:0}
 </style>
 </helmet>
-<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Revoke are behind the dots and ask first (0103, 0143) -->
+<!-- Devices, a page of the Settings menu (decision 0267): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Revoke are behind the dots and ask first (0103, 0143) -->
 <div class="{{themeClass}} set-scene {{sceneKind}}">
   <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import>
@@ -108,11 +108,11 @@ body{margin:0}
     <aside class="set-side">
       <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
       <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><div class="set-corner">Settings</div></sc-if>
-      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="account" platform="{{platform}}" hint-size="100%,100%"></dc-import></div>
+      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="devices" platform="{{platform}}" hint-size="100%,100%"></dc-import></div>
     </aside>
     <div class="set-main">
       <header class="set-head">
-        <button type="button" class="set-back" aria-label="Back to {{backTo}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+        <sc-if value="{{onRevoked}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-back" aria-label="Back to Devices"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></sc-if>
         <h1>{{title}}</h1>
         <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}"><a class="set-btn" href="DeskAddPhone.dc.html" style="margin-right: 0; padding-right: 10px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Add phone</a>
           <!-- For a computer without a browser (sigo computer link with a device code) -->
@@ -129,6 +129,10 @@ body{margin:0}
         <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}">
         <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
           <div class="set-note" role="status"><span class="set-text">iPhone wants to connect<span class="set-sub">Approve only if its screen shows <span class="set-mono code">K7QM-2XFD</span></span></span><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
+        </sc-if>
+        <sc-if value="{{newDevice}}" hint-placeholder-val="{{ false }}">
+          <!-- This computer does not ask, and a device connected by itself. Disconnect acts at once; Revoked keeps the way back (owner, 2026-12-15). Neither answer stands out: Sigo cannot know which one is right -->
+          <div class="set-note" role="status"><span class="set-text">iPhone just connected. Was that you?<span class="set-sub">It can open this computer now.</span></span><button type="button" class="set-btn">It was me</button><button type="button" class="set-btn">Disconnect it</button></div>
         </sc-if>
         <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
           <!-- Two running Sigos that look like one computer (decision 0190). Shown only on the computer it is about; signing in there opens this page -->
@@ -211,7 +215,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","offline","menu","linkComputer","linkTyped","linkWrong","revoked","development","updateBy","listedTwice","notInAccount"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"replace":{"editor":"enum","options":["none","ask","replacing","failed"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","offline","menu","linkComputer","linkTyped","linkWrong","revoked","development","updateBy","listedTwice","notInAccount","newDevice"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"replace":{"editor":"enum","options":["none","ask","replacing","failed"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -252,8 +256,8 @@ class Component extends DCLogic {
     }[removal] ?? '';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
-      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Revoked' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
-      development, hasDevelopment: view === 'development', note: !!note, noteTitle: note?.title ?? '', noteWhy: note?.why ?? '', noteFix: note?.fix ?? '',
+      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Revoked' : 'Devices', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
+      development, hasDevelopment: view === 'development', newDevice: view === 'newDevice', note: !!note, noteTitle: note?.title ?? '', noteWhy: note?.why ?? '', noteFix: note?.fix ?? '',
       replacing: replace !== 'none', replaceError: replace === 'failed' ? 'It was not replaced. Check your network, then try again.' : '', replaceLabel: replace === 'replacing' ? 'Replacing…' : 'Replace', replaceBusy: String(replace === 'replacing'), replaceWorks: replace === 'replacing', replaceIdle: replace !== 'replacing',
       computers, devices, hasRevoked: true, request: approval, approvalOn: String(approval),
       removing: !['none', 'menu', 'revokeDevice'].includes(removal), revoking: removal === 'revokeDevice', removeError, removeLabel: removal === 'removing' ? 'Removing…' : 'Remove', busy: String(removal === 'removing'), working: removal === 'removing', idle: removal !== 'removing',

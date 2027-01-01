@@ -5,12 +5,13 @@ component: apps/desktop/src/settings/DevicesSettingsPage.tsx#DevicesSettingsPage
 
 # DevicesSettingsPage (Native Desktop)
 
-Your computers, and the phones and browsers that can open this one (`DeskDevices.dc.html`, Decisions 0143, 0167 and 0190). A page inside Account.
+Your computers, and the phones and browsers that can open this one (`DeskDevices.dc.html`, Decisions 0143, 0167, 0190 and 0267). A page of the Settings menu.
 
 ## Structure
 
 - Header: `Add phone`, and dots with `Server without a screen…`, the only place with a command.
-- One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint.
+- One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint. The same request is in the middle of the main window (`account/DeviceRequestDialog.tsx`).
+- One line for each device that just connected: `It was me` keeps it, `Disconnect it` removes it in one press. Neither is filled, because Sigo cannot know which is right.
 - Then what is wrong with the place of this computer in the account, if anything (`ComputerConflictNotice.tsx`): one title, one sentence and the only filled button of the page.
 - `Computers` and, when there is one, `Development` (both `ComputersGroup.tsx`), then `Phones and browsers`.
 - `Disconnected` opens a page inside this one, and only shows when there is something in it.
@@ -22,11 +23,12 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 - `view=listedTwice`: both Sigos of this computer are in the account. `Keep this one…` replaces the other one. When that one is offline, the sentence says `was running too`.
 - `view=notInAccount`: another Sigo has the place. This computer is then not in the list, nor in its count. When the other one left the account too, the sentence says so and `Use this one` takes the free place without a question.
 - `view=updateBy`: a computer that has not reported its origin shows `Update Sigo by <date>` in place of its state. The date is a setting of the Service (`SIGO_COMPUTER_UPDATE_BY`); without it the state shows as usual. A computer that waits for approval or refused keeps its own message.
+- `view=newDevice`: a device that connected and nobody has confirmed yet.
 - `view=revoked`: one row for each revoked device, with `Restore`.
 
 ## States
 
-- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount
+- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount / newDevice
 - `requireApproval`: true / false
 - `removal`: none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice
 - `replace`: none / ask / replacing / failed
@@ -63,5 +65,6 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 
 - Do not replace a computer without a press on `Replace`, and never one that the dialog did not name.
 - Do not write a word for a device that is online. Only what is not normal is said.
+- Do not ask for confirmation on `Disconnect it`: that path stays one press, and `Restore` undoes it.
 - Do not approve by device alone: send the code and expiry that were shown.
 - Do not report a revoke that the person cancelled.

@@ -37,12 +37,12 @@ export function phonePairingCopy(
     case "reconnecting":
       if (!snapshot.retryAvailable) return { title: "Checking on your phone…" };
       return snapshot.approvalPending
-        ? { title: "Couldn't check this request", detail: "Inbox has the latest" }
+        ? { title: "Couldn't check this request", detail: "Devices has the latest" }
         : { title: "Couldn't check on your phone", detail: "Check that Sigo is running here" };
     case "outcomeUnavailable":
       return {
         title: "Couldn't tell if your phone was added",
-        detail: "Look for it in Devices or Inbox",
+        detail: "Look for it in Devices",
       };
     case "serviceUnavailable":
       return { title: "Couldn't reach your account", detail: "Check your network, then try again" };
@@ -51,7 +51,7 @@ export function phonePairingCopy(
     case "pending":
       return {
         title: `${snapshot.deviceName || "A phone"} wants to connect`,
-        detail: "Its screen should show the same code",
+        detail: "Approve only if its screen shows this code.",
       };
     case "denied":
       return {
@@ -74,7 +74,10 @@ export function phonePairingCopy(
     case "creating":
       return { title: "Making your code…" };
     case "waiting":
-      return { title: "Scan this with Sigo on your phone" };
+      return {
+        title: "Scan this with Sigo on your phone",
+        detail: `It signs in as ${snapshot.target.account} and connects to ${snapshot.target.computer}.`,
+      };
     case "added":
       return { title: `${snapshot.deviceName || "Your phone"} is connected` };
   }

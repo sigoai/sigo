@@ -101,7 +101,7 @@ body{margin:0}
 .set-kit .set-actions .lead{margin-left:-10px}
 </style>
 </helmet>
-<!-- Account (decision 0167): who you are, and the three things that belong to you. Opened from your name at the bottom of the sidebar -->
+<!-- Account (decision 0167): who you are, and what belongs to you. Opened from your name at the bottom of the sidebar. Devices is a page of its own (decision 0267) -->
 <div class="{{themeClass}} set-scene {{sceneKind}}">
   <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="{{shellBots}}" hint-size="100%,900px"></dc-import>
@@ -127,16 +127,11 @@ body{margin:0}
       <main class="set-page">
         <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
           <div class="who"><span aria-hidden="true" class="face">Z</span><span class="set-text"><b>zio-314</b><span class="set-value">zio@example.com{{provider}}</span></span><button type="button" class="set-btn">Sign out</button></div>
-          <sc-if value="{{newDevice}}" hint-placeholder-val="{{ true }}">
-            <!-- Disconnect acts at once, without asking again; Devices keeps the way back (owner, 2026-12-15). Neither answer stands out: Sigo cannot know which one is right -->
-            <div class="set-note" role="status"><span class="set-text">iPhone just connected. Was that you?<span class="set-sub">It can open this computer now.</span></span><button type="button" class="set-btn soft">It was me</button><button type="button" class="set-btn soft">Disconnect it</button></div>
-          </sc-if>
           <sc-if value="{{linkProblem}}" hint-placeholder-val="{{ true }}">
             <div class="set-note" role="alert"><span class="set-text">{{linkProblem}}<span class="set-sub">{{linkFix}}</span></span><button type="button" class="set-btn main">{{linkAction}}</button></div>
           </sc-if>
           <div class="set-group">
           <a class="set-row go" href="DeskPlanUsage.dc.html"><span class="set-text">Plan</span><span class="set-value">Pro</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
-          <a class="set-row go" href="DeskDevices.dc.html"><span class="set-text">Devices</span><span class="set-value">6</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
           <a class="set-row go" href="DeskAccessTokens.dc.html"><span class="set-text">Personal access tokens</span><span class="set-value">4</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
           </div>
         </sc-if>
@@ -162,7 +157,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"notice":{"editor":"enum","options":["none","newDevice","environmentTaken","keyChanged"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"notice":{"editor":"enum","options":["none","environmentTaken","keyChanged"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -186,7 +181,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       signedIn, signedOut: !signedIn, menu: this.props.menu === true || this.props.menu === 'true', provider: ownServer ? ' · sigo.example.com' : '', shellBots: signedIn ? 'populated' : 'signedOut',
-      newDevice: notice === 'newDevice', linkProblem, linkFix, linkAction,
+      linkProblem, linkFix, linkAction,
       stateTitle, stateBody, signingIn: account === 'signingIn',
       canSignIn: account !== 'signingIn' && !ownServer, signInLabel: account === 'failed' ? 'Try again' : 'Sign in',
       chooseWay: account === 'signingIn' || !ownServer, offerServer: account !== 'signingIn' && !ownServer, ownServer: ownServer && account !== 'signingIn'

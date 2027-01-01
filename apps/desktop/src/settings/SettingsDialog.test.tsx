@@ -13,11 +13,12 @@ import {
   topSettingsSection,
 } from "./settings-sections.ts";
 
-test("Settings has five pages and Account, and old section names still open the right one", () => {
+test("Settings has six pages and Account, and old section names still open the right one", () => {
   expect(DESKTOP_SETTINGS_NAV_ITEMS.map((item) => item.id)).toEqual([
     "general",
     "appearance",
     "keyboard",
+    "devices",
     "models",
     "connectors",
   ]);
@@ -36,7 +37,7 @@ test("Settings has five pages and Account, and old section names still open the 
   expect(normalizeDesktopSettingsSection("devices", false)).toBe("account");
   // Add phone has its own way to sign in.
   expect(normalizeDesktopSettingsSection("add-phone", false)).toBe("add-phone");
-  expect(topSettingsSection("add-phone")).toBe("account");
+  expect(topSettingsSection("add-phone")).toBe("devices");
   expect(topSettingsSection("models")).toBe("models");
 
   const pages = buildDesktopSettingsPaletteItems(true);
@@ -120,18 +121,17 @@ test("Settings opens every page, goes back from one inside another, and never cr
   await app.press("id:desk-settings-nav-models");
   await app.waitFor("id:desk-settings-page-models");
 
-  await app.press("id:desk-settings-nav-account");
-  await app.waitFor("id:desk-settings-page-account");
-  await app.press("id:desk-settings-account-devices");
+  await app.press("id:desk-settings-nav-devices");
   await app.waitFor("id:desk-settings-page-devices");
+  expect(app.shows("id:desk-settings-back")).toBe(false);
   await app.press("id:desk-settings-devices-add-phone");
   await app.waitFor("id:desk-settings-page-add-phone");
-  expect(app.accessibility("id:desk-settings-nav-account")?.selected).toBe(true);
+  expect(app.accessibility("id:desk-settings-nav-devices")?.selected).toBe(true);
   await app.press("id:desk-settings-back");
   await app.waitFor("id:desk-settings-page-devices");
-  await app.press("id:desk-settings-back");
-  await app.waitFor("id:desk-settings-page-account");
 
+  await app.press("id:desk-settings-nav-account");
+  await app.waitFor("id:desk-settings-page-account");
   await app.press("id:desk-settings-account-plan");
   await app.waitFor("id:desk-settings-page-plan");
   await app.press("id:desk-settings-back");
@@ -146,6 +146,7 @@ test("Settings opens every page, goes back from one inside another, and never cr
   await app.press("id:desk-settings-nav-account");
   await app.waitFor("id:desktop-account-sign-in");
   expect(app.shows("id:desk-settings-account-plan")).toBe(false);
+  expect(app.shows("id:desk-settings-nav-devices")).toBe(false);
 
   expect(app.shows("text:webviews:1")).toBe(true);
   await app.window("fixture").pressClose();

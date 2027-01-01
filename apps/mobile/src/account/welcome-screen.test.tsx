@@ -3,19 +3,14 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "test-renderer";
 import { afterEach, expect, it, vi } from "vitest";
 
+const platform = vi.hoisted(() => ({ OS: "ios" }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
-  Pressable: "Pressable",
+  Platform: platform,
   StyleSheet: { create: <T,>(styles: T) => styles },
   Text: "Text",
-  useColorScheme: () => "light",
   View: "View",
 }));
-vi.mock("expo-apple-authentication", () => ({
-  AppleAuthenticationButton: "AppleAuthenticationButton",
-  AppleAuthenticationButtonType: { CONTINUE: 1 },
-  AppleAuthenticationButtonStyle: { BLACK: 2, WHITE: 0 },
-}));
+vi.mock("react-native-svg", () => ({ default: "Svg", Path: "Path" }));
 vi.mock("../platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));
 vi.mock("./service-choice.ts", () => ({
   isOfficial: (service: URL) => service.origin === "https://api.sigo.sh",
@@ -31,7 +26,6 @@ vi.mock("../ui/index.ts", () => ({
   EmptyArt: "EmptyArt",
   FormScrollView: "FormScrollView",
   GoogleMark: "GoogleMark",
-  Icon: "Icon",
 }));
 
 import { lastSignInProviderStore } from "../storage/preferences-storage.ts";
@@ -57,12 +51,11 @@ function render(props: Partial<ComponentProps<typeof WelcomeScreen>> = {}) {
     ),
   );
   const all = (id: string) => root.container.queryAll((node) => node.props.testID === id);
-  const apple = () =>
-    root.container.queryAll((node) => node.type === "AppleAuthenticationButton")[0];
-  return { all, apple, text: (id: string) => JSON.stringify(all(id)[0]?.toJSON() ?? null) };
+  return { all, text: (id: string) => JSON.stringify(all(id)[0]?.toJSON() ?? null) };
 }
 
 afterEach(() => {
+  platform.OS = "ios";
   lastSignInProviderStore.clear();
   onlineManager.setOnline(true);
 });
@@ -81,12 +74,12 @@ it("offers Lark on the selected Service when enabled", () => {
 it("signs in each way, and says which one did not work", () => {
   const onSignIn = vi.fn();
   const onScan = vi.fn();
-  const { all, apple, text } = render({
+  const { all, text } = render({
     onSignIn,
     onScan,
     signInProblem: "GitHub did not sign you in. Try again.",
   });
-  act(() => apple()?.props.onPress());
+  act(() => all("sign-in-apple")[0]?.props.onPress());
   act(() => all("sign-in-google")[0]?.props.onPress());
   act(() => all("scan-computer-code")[0]?.props.onPress());
   expect(onSignIn.mock.calls).toEqual([["apple"], ["google"]]);
@@ -107,7 +100,8 @@ it("names the way that was used last, and offers the accounts that are still on 
 it("starts nothing without a connection or while one way is under way", () => {
   const onSignIn = vi.fn();
   const busy = render({ onSignIn, signingIn: "apple" });
-  expect(busy.apple()).toBeUndefined();
+  expect(busy.all("sign-in-apple")[0]?.props.loading).toBe(true);
+  expect(busy.all("scan-computer-code")[0]?.props.disabled).toBe(true);
   act(() => busy.all("sign-in-github")[0]?.props.onPress());
   act(() => onlineManager.setOnline(false));
   const offline = render({ onSignIn });
@@ -118,8 +112,8 @@ it("starts nothing without a connection or while one way is under way", () => {
 
 it("has only the code of a computer on a server that is not Sigo's own", () => {
   // A browser sign-in started by another server could take over an official session.
-  const { all, apple } = render({ service: new URL("https://sigo.internal.example") });
-  expect(apple()).toBeUndefined();
+  const { all } = render({ service: new URL("https://sigo.internal.example") });
+  expect(all("sign-in-apple")).toHaveLength(0);
   expect(all("sign-in-github")).toHaveLength(0);
   expect(all("scan-computer-code")).toHaveLength(1);
 });
@@ -139,4 +133,15 @@ it("keeps the ways to sign in while the server cannot be reached, and says so", 
     serviceProblem: { ok: false, reason: "unsupported_version" },
   });
   expect(newer.text("sign-in-problem")).toContain("This server is newer than the app.");
+});
+
+it("names each mark for a screen reader, and has no Apple on Android", () => {
+  const label = (id: string) => render().all(id)[0]?.props.accessibilityLabel;
+  expect(label("sign-in-apple")).toBe("Continue with Apple");
+  expect(label("sign-in-github")).toBe("Continue with GitHub");
+  expect(label("sign-in-google")).toBe("Continue with Google");
+  platform.OS = "android";
+  const android = render();
+  expect(android.all("sign-in-apple")).toHaveLength(0);
+  expect(android.all("sign-in-google")).toHaveLength(1);
 });

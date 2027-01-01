@@ -18,16 +18,18 @@ import {
   type PairingReview,
   type ReadyPairing,
 } from "./add-device.ts";
+import { ApproveThere } from "./approve-there.tsx";
 
 type Pairing = ReturnType<typeof createPhonePairing>;
 
-const scanAgain = 'Open "Add phone" on your computer and scan a new QR code.';
+const scanAgain = "Open Add phone on your computer and scan its new code.";
 const refusalMessages: Readonly<Record<AddDeviceRefusal, string>> = {
   login_rejected: `This QR code was used, expired or cancelled. ${scanAgain}`,
   invalid_ticket: `This QR code was used, expired or cancelled. ${scanAgain}`,
   not_in_account: `This computer is missing from the selected account. ${scanAgain}`,
   key_mismatch: `This QR code does not match the computer. ${scanAgain}`,
-  device_revoked: 'Open "Account and devices" on the computer to restore access for this phone.',
+  device_revoked:
+    "This phone was disconnected on the computer. To let it in again, run sigo device list there, then sigo device restore <device>.",
   code_mismatch: `This phone and the computer have different verification codes, so the phone was not added. ${scanAgain}`,
   approval_denied: `The request was declined. ${scanAgain}`,
   approval_expired: `The request expired. ${scanAgain}`,
@@ -160,7 +162,8 @@ export function PairConfirmation({
     else {
       setWaiting(undefined);
       setProblem({
-        message: "Could not confirm cancellation. Check the request in Inbox on your computer.",
+        message:
+          "Could not confirm cancellation. The request may still wait on your computer, in Settings, under Devices.",
         retry: false,
       });
     }
@@ -172,44 +175,41 @@ export function PairConfirmation({
       accessibilityLabel="Confirm phone connection"
       style={[
         styles.sheet,
+        waiting && styles.tall,
         { backgroundColor: colors.surfaceModal, paddingBottom: insets.bottom + 8 },
       ]}
       testID="pair-sheet"
     >
       <View style={[styles.grabber, { backgroundColor: colors.fgMuted }]} />
       <ScrollView contentContainerStyle={styles.sheetContent}>
-        <Text accessibilityRole="header" className="text-title-lg font-bold text-fg">
-          {waiting ? "Approve this phone" : "Connect to computer"}
-        </Text>
-        <View style={[styles.card, { backgroundColor: colors.fillStrong }]}>
-          <Icon name="laptop-outline" size={20} color={colors.fgMuted} />
-          <View style={styles.accountText}>
-            <Text className="text-body font-semibold text-fg">
-              {waiting?.computer ?? review?.computer ?? "Computer"}
-              {review && !review.computerVerified && !waiting ? " (from QR code)" : ""}
-            </Text>
-            <Text className="text-body text-fg-muted">
-              {review?.target.name ? `${review.target.name} · ${service.host}` : service.host}
-            </Text>
-          </View>
-        </View>
-        {review?.action === "Switch account and connect" && review.current && (
-          <Text className="text-body text-fg-muted">
-            {review.current.account} stays signed in on this phone.
-          </Text>
-        )}
-        {waiting && (
+        {waiting ? (
+          <ApproveThere
+            computer={waiting.computer}
+            device={mobileDeviceLabel().name}
+            code={waiting.code}
+          />
+        ) : (
           <>
-            <Text className="text-body text-fg">
-              On {waiting.computer}, approve {mobileDeviceLabel().name} with this verification code.
+            <Text accessibilityRole="header" className="text-title-lg font-bold text-fg">
+              Connect to computer
             </Text>
-            <Text
-              accessibilityLabel={`Verification code ${waiting.code}`}
-              className="text-title-lg font-bold text-fg"
-              selectable
-            >
-              {waiting.code}
-            </Text>
+            <View style={[styles.card, { backgroundColor: colors.fillStrong }]}>
+              <Icon name="laptop-outline" size={20} color={colors.fgMuted} />
+              <View style={styles.accountText}>
+                <Text className="text-body font-semibold text-fg">
+                  {review?.computer ?? "Computer"}
+                  {review && !review.computerVerified ? " (from QR code)" : ""}
+                </Text>
+                <Text className="text-body text-fg-muted">
+                  {review?.target.name ? `${review.target.name} · ${service.host}` : service.host}
+                </Text>
+              </View>
+            </View>
+            {review?.action === "Switch account and connect" && review.current && (
+              <Text className="text-body text-fg-muted">
+                {review.current.account} stays signed in on this phone.
+              </Text>
+            )}
           </>
         )}
         {problem && (
@@ -219,8 +219,8 @@ export function PairConfirmation({
         )}
       </ScrollView>
       {waiting && (!problem || problem.retry) ? (
-        <Button full size="large" variant="secondary" onPress={() => void cancelRequest()}>
-          Cancel request
+        <Button full size="large" variant="ghost" onPress={() => void cancelRequest()}>
+          Cancel
         </Button>
       ) : null}
       {problem && !problem.retry ? (
@@ -260,6 +260,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     gap: 12,
   },
+  // The picture of the computer needs the room; the camera is off by then.
+  tall: { maxHeight: "92%" },
   grabber: { alignSelf: "center", width: 36, height: 5, borderRadius: 999, opacity: 0.4 },
   sheetContent: { paddingVertical: 6, gap: 12 },
   accountText: { flex: 1 },

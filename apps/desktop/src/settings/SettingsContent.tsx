@@ -11,6 +11,7 @@ import {
   type WindowChromeSliceVm,
 } from "sigo-native";
 
+import { deviceRequests } from "../account/device-approvals.ts";
 import { hasComputerNotice } from "../computer/computer-format.ts";
 import type { ShellSignals } from "../shell/shell-signals.ts";
 import { KeyboardPageMenu, KeyboardSettingsView } from "../shortcuts/index.ts";
@@ -81,6 +82,7 @@ export function SettingsContent(props: SettingsContentProps) {
           signedIn={signedIn}
           accountName={accountName}
           computerNotice={computerNotice}
+          deviceWaiting={() => deviceRequests().length > 0}
         />
       </View>
 
@@ -167,9 +169,7 @@ export function SettingsContent(props: SettingsContentProps) {
       case "account":
         return (
           <AccountSettingsPage
-            windowOpen={windowOpen}
             {...(props.account ? { account: props.account } : {})}
-            {...(props.computers ? { computers: props.computers } : {})}
             onNavigateSection={(target) => selectSection(target)}
           />
         );

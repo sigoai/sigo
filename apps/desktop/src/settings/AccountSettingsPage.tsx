@@ -1,37 +1,21 @@
 import { type Accessor, cleanup, computed, signal, View } from "nsh";
-import {
-  type AccountSnapshot,
-  type ComputersSnapshot,
-  SigoAccount,
-  SigoDevices,
-  type SigoDevicesModule,
-} from "sigo-native";
+import { type AccountSnapshot, SigoAccount } from "sigo-native";
 
 import { AccountPanel } from "../account/index.ts";
 import {
   openLink,
-  SettingsButton,
   SettingsMenuButton,
-  SettingsNotice,
   SettingsRow,
   SettingsSection,
   showAlertDialog,
 } from "../ui/index.ts";
-import { deviceName, linkedComputers } from "./owner-devices-format.ts";
-import { createOwnerDevicesModel } from "./owner-devices-model.ts";
-import { OwnerDecisionFailed } from "./OwnerDecisionFailed.tsx";
 import { formatPlanName } from "./plan-usage-helpers.ts";
 import type { DesktopSettingsSection } from "./settings-sections.ts";
 import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
 export interface AccountSettingsPageProps {
   readonly account?: Accessor<AccountSnapshot>;
-  readonly computers?: Accessor<ComputersSnapshot>;
-  /** False while the Settings window is closed, which pauses refreshing. */
-  readonly windowOpen?: Accessor<boolean>;
   readonly onNavigateSection?: (section: DesktopSettingsSection) => void;
-  /** Replaced by fixtures; the Host daemon on this computer otherwise. */
-  readonly devices?: SigoDevicesModule;
   /** Replaced by fixtures; your account otherwise. */
   readonly summary?: () => Promise<AccountSummary>;
 }
@@ -80,7 +64,7 @@ async function deleteAccount() {
   });
 }
 
-/** Who you are, and the three things that belong to you (`DeskAccount.dc.html`, Decision 0167). */
+/** Who you are, and what belongs to you (`DeskAccount.dc.html`, Decisions 0167 and 0267). */
 export function AccountSettingsPage(props: AccountSettingsPageProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   return (
@@ -112,17 +96,6 @@ export function AccountSettingsPage(props: AccountSettingsPageProps) {
 }
 
 function YourThings(props: AccountSettingsPageProps) {
-  const source = props.devices ?? SigoDevices;
-  const { data, actionFailed, busy, decide } = createOwnerDevicesModel(
-    source,
-    () => props.windowOpen?.() ?? true,
-  );
-  const unconfirmed = computed(() => (data()?.devices ?? []).filter((d) => !d.confirmed));
-  const deviceCount = computed(() => {
-    const devices = data()?.devices.length;
-    const computers = linkedComputers(props.computers?.()).length;
-    return devices === undefined ? undefined : String(devices + computers);
-  });
   const summary = signal<AccountSummary>({});
   let disposed = false;
   cleanup(() => {
@@ -136,71 +109,37 @@ function YourThings(props: AccountSettingsPageProps) {
   const open = (section: DesktopSettingsSection) => () => props.onNavigateSection?.(section);
 
   return (
-    <>
-      <OwnerDecisionFailed failed={actionFailed} />
-      <Each of={unconfirmed()} key={(device) => device.id}>
-        {(device) => (
-          <SettingsNotice
-            testID={`new-device-${device().id}`}
-            title={`${deviceName(device())} just connected. Was that you?`}
-          >
-            <SettingsButton
-              inset
-              label="Yes"
-              accessibilityLabel={`Yes, ${deviceName(device())} is mine`}
-              disabled={busy()}
-              onPress={() => void decide(() => source.confirm(device().id))}
-            />
-            {/* Acts at once. Devices keeps the way back (owner, 2026-12-15). */}
-            <SettingsButton
-              variant="primary"
-              label="No, revoke"
-              accessibilityLabel={`No, revoke ${deviceName(device())}`}
-              disabled={busy()}
-              onPress={() => void decide(() => source.revokeNow(device().id))}
-            />
-          </SettingsNotice>
-        )}
-      </Each>
-      <SettingsSection>
-        {() => {
-          const account = props.account?.();
-          return account?.credentialSource === "interactiveSession" ? (
-            <SettingsRow
-              testID="desk-settings-account-methods"
-              title="Sign-in methods"
-              chevron="page"
-              onPress={() =>
-                void openLink(
-                  account.serviceOrigin + "/v1/account/sign-in-methods/browser",
-                  "Sign-in methods",
-                )
-              }
-            />
-          ) : null;
-        }}
-        <SettingsRow
-          testID="desk-settings-account-plan"
-          title="Plan"
-          value={summary().plan}
-          chevron="page"
-          onPress={open("plan")}
-        />
-        <SettingsRow
-          testID="desk-settings-account-devices"
-          title="Devices"
-          value={deviceCount()}
-          chevron="page"
-          onPress={open("devices")}
-        />
-        <SettingsRow
-          testID="desk-settings-account-tokens"
-          title="Personal access tokens"
-          value={summary().tokens?.toString()}
-          chevron="page"
-          onPress={open("tokens")}
-        />
-      </SettingsSection>
-    </>
+    <SettingsSection>
+      {() => {
+        const account = props.account?.();
+        return account?.credentialSource === "interactiveSession" ? (
+          <SettingsRow
+            testID="desk-settings-account-methods"
+            title="Sign-in methods"
+            chevron="page"
+            onPress={() =>
+              void openLink(
+                account.serviceOrigin + "/v1/account/sign-in-methods/browser",
+                "Sign-in methods",
+              )
+            }
+          />
+        ) : null;
+      }}
+      <SettingsRow
+        testID="desk-settings-account-plan"
+        title="Plan"
+        value={summary().plan}
+        chevron="page"
+        onPress={open("plan")}
+      />
+      <SettingsRow
+        testID="desk-settings-account-tokens"
+        title="Personal access tokens"
+        value={summary().tokens?.toString()}
+        chevron="page"
+        onPress={open("tokens")}
+      />
+    </SettingsSection>
   );
 }

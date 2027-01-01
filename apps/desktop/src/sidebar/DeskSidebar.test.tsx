@@ -91,18 +91,27 @@ test("sidebar rendered: Tasks has the red dot while somebody who mentioned you w
   await app.waitUntil(() => !app.shows("id:sidebar-tasks-dot"));
 });
 
-test("sidebar rendered: the foot has Tasks and Settings and says nothing about the person", async () => {
+test("sidebar rendered: the foot has the person with a menu, then Tasks and Settings", async () => {
   const app = await openSidebar();
   expect(app.shows("id:sidebar-sign-in")).toBe(false);
+  for (const [row, said] of [
+    ["Add phone…", "openSettings add-phone"],
+    ["Account", "openSettings account"],
+    ["Sign out", "signOut"],
+  ] as const) {
+    await app.press("id:sidebar-account");
+    await app.chooseMenuItem(row);
+    await app.waitFor(`label:Last action: ${said}`);
+  }
   await app.press("id:sidebar-tasks");
   await app.waitFor("label:Last action: openPage workspaces /?workspaces=ws-personal Workspaces");
   await app.press("id:sidebar-settings");
   await app.waitFor("label:Last action: openSettings undefined");
-  const foot = app.layout("id:sidebar-footer");
+  const person = app.layout("id:sidebar-account");
   const tasks = app.layout("id:sidebar-tasks");
   const settings = app.layout("id:sidebar-settings");
-  if (!foot || !tasks || !settings) throw new Error("The foot is not laid out.");
-  expect(tasks.x - foot.x).toBe(foot.x + foot.width - settings.x - settings.width);
+  if (!person || !tasks || !settings) throw new Error("The foot is not laid out.");
+  expect(person.x + person.width <= tasks.x && tasks.x < settings.x).toBe(true);
 });
 
 const lastAction = (what: string) => `label:Last action: ${what}`;

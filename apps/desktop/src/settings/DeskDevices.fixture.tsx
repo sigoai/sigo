@@ -21,6 +21,7 @@ export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { platform: "desktop", view: "devices", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "devices", requireApproval: "true", removal: "none" },
+  { platform: "desktop", view: "newDevice", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "development", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "updateBy", requireApproval: "false", removal: "none" },
   { platform: "desktop", view: "listedTwice", requireApproval: "false", removal: "none" },
@@ -35,6 +36,7 @@ const removal = REMOVALS.find((name) => name === state["removal"]);
 const replace = REPLACEMENTS.find((name) => name === state["replace"]);
 const options: DevicesFixtureOptions = {
   approval: state["requireApproval"] === "true",
+  newDevice: state["view"] === "newDevice",
   unreachable: state["unreachable"] === "true",
   ...(removal !== undefined && { removal }),
   ...(replace !== undefined && { replace }),

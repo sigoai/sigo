@@ -60,6 +60,7 @@ import maximize2Svg from "./assets/icons/maximize-2.svg";
 import messageCircleSvg from "./assets/icons/message-circle.svg";
 import miniSvg from "./assets/icons/mini.svg";
 import minimize2Svg from "./assets/icons/minimize-2.svg";
+import monitorSmartphoneSvg from "./assets/icons/monitor-smartphone.svg";
 import monitorSvg from "./assets/icons/monitor.svg";
 import moonSvg from "./assets/icons/moon.svg";
 import moreHorizontalSvg from "./assets/icons/more-horizontal.svg";
@@ -165,6 +166,7 @@ export const ICON_ASSETS = {
   mini: miniSvg,
   "minimize-2": minimize2Svg,
   monitor: monitorSvg,
+  "monitor-smartphone": monitorSmartphoneSvg,
   moon: moonSvg,
   "more-horizontal": moreHorizontalSvg,
   "panel-left": panelLeftSvg,

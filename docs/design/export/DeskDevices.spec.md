@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:2031acff35fdf0f8`
+- Source hash: `sha256:3dba72254ee472c4`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount | "devices" |
+| `view` | enum | devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount / newDevice | "devices" |
 | `requireApproval` | boolean | true / false | false |
 | `removal` | enum | none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
 | `replace` | enum | none / ask / replacing / failed | "none" |
@@ -27,13 +27,14 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, requireApproval=true / false | desktop | partial | 1 |
-| platform=desktop, view=devices / revoked / linkComputer / development / updateBy / listedTwice / notInAccount | desktop | partial | 0 |
+| platform=desktop, view=devices / revoked / linkComputer / development / updateBy / listedTwice / notInAccount / newDevice | desktop | partial | 0 |
 | platform=desktop, view=menu | desktop | partial | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
 | platform=desktop, removal=menu | desktop | partial | 0 |
 | platform=desktop, removal=revokeDevice | desktop | partial | 2 |
 | platform=web, requireApproval=true / false | web | partial | 0 |
 | platform=web, view=development / updateBy | web | partial | 0 |
+| platform=web, view=newDevice | web | partial | 1 |
 | platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
 | platform=desktop, view=offline / linkTyped / linkWrong | desktop | not-started | 0 |
 | platform=desktop, replace=none / ask / replacing / failed | desktop | partial | 0 |
@@ -61,6 +62,8 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, view=listedTwice | light | `DeskDevices/platform-desktop__view-listedTwice.light.png` |
 | platform=desktop, view=notInAccount | dark | `DeskDevices/platform-desktop__view-notInAccount.dark.png` |
 | platform=desktop, view=notInAccount | light | `DeskDevices/platform-desktop__view-notInAccount.light.png` |
+| platform=desktop, view=newDevice | dark | `DeskDevices/platform-desktop__view-newDevice.dark.png` |
+| platform=desktop, view=newDevice | light | `DeskDevices/platform-desktop__view-newDevice.light.png` |
 | platform=desktop, view=menu | dark | `DeskDevices/platform-desktop__view-menu.dark.png` |
 | platform=desktop, view=menu | light | `DeskDevices/platform-desktop__view-menu.light.png` |
 | platform=desktop, removal=none | dark | `DeskDevices/platform-desktop__removal-none.dark.png` |
@@ -87,6 +90,8 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, view=development | light | `DeskDevices/platform-web__view-development.light.png` |
 | platform=web, view=updateBy | dark | `DeskDevices/platform-web__view-updateBy.dark.png` |
 | platform=web, view=updateBy | light | `DeskDevices/platform-web__view-updateBy.light.png` |
+| platform=web, view=newDevice | dark | `DeskDevices/platform-web__view-newDevice.dark.png` |
+| platform=web, view=newDevice | light | `DeskDevices/platform-web__view-newDevice.light.png` |
 | platform=web, view=menu | dark | `DeskDevices/platform-web__view-menu.dark.png` |
 | platform=web, view=menu | light | `DeskDevices/platform-web__view-menu.light.png` |
 | platform=web, view=linkComputer | dark | `DeskDevices/platform-web__view-linkComputer.dark.png` |
@@ -119,7 +124,7 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}})
-- **DeskSettingsNav** (theme={{theme}}, page=account, platform={{platform}})
+- **DeskSettingsNav** (theme={{theme}}, page=devices, platform={{platform}})
 
 ## Token
 
@@ -140,8 +145,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isWeb}}` “Settings”
     - component **DeskSettingsNav**
   - header
-    - button aria-label=“Back to {{backTo}}” type=“button”
-      - svg
+    - if `{{onRevoked}}`
+      - button aria-label=“Back to Devices” type=“button”
+        - svg
     - h1 “{{title}}”
     - if `{{onDevices}}`
       - a → DeskAddPhone
@@ -169,6 +175,12 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “K7QM-2XFD”
           - button type=“button” “Deny”
           - button type=“button” “Approve”
+      - if `{{newDevice}}`
+        - div role=“status”
+          - “iPhone just connected. Was that you?”
+          - “It can open this computer now.”
+          - button type=“button” “It was me”
+          - button type=“button” “Disconnect it”
       - if `{{note}}`
         - div role=“status”
           - “{{noteTitle}}”
@@ -270,7 +282,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close Settings”
 - “Minimize”
 - “Zoom”
-- “Back to {{backTo}}”
+- “Back to Devices”
 - “Add phone”
 - “More”
 - “Server without a screen…”
@@ -283,6 +295,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “K7QM-2XFD”
 - “Deny”
 - “Approve”
+- “iPhone just connected. Was that you?”
+- “It can open this computer now.”
+- “It was me”
+- “Disconnect it”
 - “Computers”
 - “More for {{d.name}}”
 - “Development”
@@ -338,7 +354,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “vps-tokyo is still signing off. Try again in a minute.”
 - “Revoked”
 - “Devices”
-- “Account”
 - “It was not replaced. Check your network, then try again.”
 - “Replacing…”
 - “Replace”

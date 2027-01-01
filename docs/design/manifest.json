@@ -1012,6 +1012,29 @@
     {
       "board": "DeskShell",
       "state": {
+        "accountMenu": "true|false",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/SidebarFooter.tsx#SidebarFooter"
+      },
+      "fixture": "desktop-native:apps/desktop/src/sidebar/DeskSidebar.fixture.tsx",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "accountMenu": "true",
+            "platform": "desktop"
+          },
+          "what": "The menu of the name is a native macOS menu",
+          "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156)."
+        }
+      ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "bots": "signedOut",
         "platform": "desktop"
       },
@@ -1079,7 +1102,7 @@
             "platform": "web"
           },
           "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
-          "reason": "Decision 0239 changes Desktop first. In the browser the account menu is the way to sign out, and Explainers has no other entry."
+          "reason": "Decisions 0239 and 0267 change Desktop first. In the browser Add phone is on the computer, and Explainers has no other entry."
         },
         {
           "state": {
@@ -2000,7 +2023,7 @@
     {
       "board": "DeskSettingsNav",
       "state": {
-        "page": "general|appearance|keyboard|models|account",
+        "page": "general|appearance|keyboard|devices|models|account",
         "platform": "desktop",
         "signedIn": "true"
       },
@@ -2066,6 +2089,16 @@
       },
       "status": "partial",
       "fixture": "gallery:settings"
+    },
+    {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "devices",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainCards",
@@ -2411,6 +2444,13 @@
           },
           "what": "The QR code is denser than the drawing",
           "reason": "It carries the real pairing link"
+        },
+        {
+          "state": {
+            "state": "waiting"
+          },
+          "what": "macOS asks once before the code is made, and after Cancel the page has Show QR code",
+          "reason": "ADR-0087: a code that signs in is made only after a native confirmation that names the account"
         }
       ]
     },
@@ -2422,6 +2462,18 @@
       "platform": "desktop",
       "target": {},
       "status": "not-started"
+    },
+    {
+      "board": "DeskDeviceRequest",
+      "state": {
+        "state": "waiting|connecting|connected"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/account/DeviceRequestDialog.tsx#DeviceRequestDialog"
+      },
+      "fixture": "desktop-native:apps/desktop/src/account/DeskDeviceRequest.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskAccount",
@@ -2495,7 +2547,7 @@
       "board": "DeskAccount",
       "state": {
         "platform": "desktop",
-        "notice": "none|newDevice"
+        "notice": "none"
       },
       "platform": "desktop",
       "target": {
@@ -2557,29 +2609,6 @@
       "board": "DeskAccount",
       "state": {
         "platform": "web",
-        "notice": "newDevice"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
-      },
-      "fixture": "manual:verify-web",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web",
-            "notice": "newDevice"
-          },
-          "what": "The new-device notice names the computer: '{name} just connected to this computer through your account'",
-          "reason": "The notice is shared with workbench notices and e2e specs"
-        }
-      ]
-    },
-    {
-      "board": "DeskAccount",
-      "state": {
-        "platform": "web",
         "menu": "true"
       },
       "platform": "web",
@@ -2615,7 +2644,7 @@
       "board": "DeskDevices",
       "state": {
         "platform": "desktop",
-        "view": "devices|revoked|linkComputer|development|updateBy|listedTwice|notInAccount"
+        "view": "devices|revoked|linkComputer|development|updateBy|listedTwice|notInAccount|newDevice"
       },
       "platform": "desktop",
       "target": {
@@ -2720,6 +2749,29 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
+        "view": "newDevice"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
+      },
+      "fixture": "manual:verify-web",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "newDevice"
+          },
+          "what": "The new-device notice names the computer: '{name} just connected to this computer through your account'",
+          "reason": "The notice is shared with workbench notices and e2e specs"
+        }
+      ]
     },
     {
       "board": "DeskDevices",
@@ -4847,6 +4899,13 @@
           "what": "Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs",
           "reason": "Decision 0161 requires an authorized pairing target for either QR entry point",
           "ticket": "SIGO-1126"
+        },
+        {
+          "state": {
+            "state": "scan"
+          },
+          "what": "The title is Scan to connect in the bar, and the sentence below the frame says where the code is",
+          "reason": "The page keeps the bar it had, so the sentence has to name the computer itself."
         }
       ]
     },
@@ -4916,29 +4975,36 @@
     {
       "board": "IOSStateApproval",
       "state": {
-        "state": "waiting"
+        "state": "waiting|notSeen"
       },
       "platform": "ios",
       "target": {
-        "component": "apps/mobile/src/account/approval-views.tsx#WaitingForApproval"
+        "component": "apps/mobile/src/account/approve-there.tsx#ApproveThere"
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
       "exceptions": [
         {
           "state": {
-            "state": "waiting"
+            "state": "notSeen"
           },
-          "what": "The page lists every place that can approve the phone, including the terminal commands on the computer.",
-          "reason": "New devices need approval by default (ADR-0098). A first phone has no other trusted device, and a headless computer has no Sigo window, so the page must name the command line.",
+          "what": "The page also names the terminal commands on the computer",
+          "reason": "A computer without a window has no Sigo to open, so its terminal is the only way (ADR-0098).",
           "ticket": "SIGO-1271"
+        },
+        {
+          "state": {
+            "state": "waiting|notSeen"
+          },
+          "what": "The picture, the code and the words follow each other in the middle of the page of the computer or of its sheet, with the button below them, and not at the two ends of the screen",
+          "reason": "The same view stands in the Terminals page, in the sheet of a computer and in the sheet after scanning."
         }
       ]
     },
     {
       "board": "IOSStateApproval",
       "state": {
-        "state": "notSeen|offline|declined|approved"
+        "state": "offline|declined|approved"
       },
       "platform": "ios",
       "target": {},

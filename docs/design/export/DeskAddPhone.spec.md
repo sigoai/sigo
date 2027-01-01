@@ -3,7 +3,7 @@
 # Desktop · Add phone (DeskAddPhone)
 
 - Source: [DeskAddPhone.dc.html](../DeskAddPhone.dc.html)
-- Source hash: `sha256:067e2e8d9b33fac8`
+- Source hash: `sha256:bb093b0cb94c88ca`
 - Page title: Desktop · Add phone
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / approval / connected / problem | desktop | partial | 2 |
+| state=waiting / approval / connected / problem | desktop | partial | 3 |
 | state=denied / offline | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/export/DeskAddPhone/`, 2×, not committed):
@@ -45,7 +45,7 @@ State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/expor
 ## Shared components
 
 - **DeskShell** (theme={{theme}})
-- **DeskSettingsNav** (theme={{theme}}, page=account)
+- **DeskSettingsNav** (theme={{theme}}, page=devices)
 
 ## Token
 
@@ -71,17 +71,22 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isWaiting}}`
       - div role=“img” aria-label=“QR code for adding a phone”
         - each `{{cells}}` as `c`
-      - h2 “Scan this with your phone's camera”
-      - p “It opens Sigo, or the store if Sigo is not on it yet, and signs in as zio-314.”
+      - h2 “Scan this with Sigo on your phone”
+      - p “It signs in as zio-314 and connects to MacBook Pro.”
       - p “Works for 4:52 · What you see on the phone is encrypted, so only your devices can read it”
     - if `{{isApproval}}`
       - h2 “iPhone wants to connect”
       - p “Approve only if its screen shows this code.”
       - “K7QM-2XFD”
       - button type=“button” “Deny”
-      - button type=“button”
-        - “Approve”
-        - “⌘⏎”
+      - button type=“button” “Approve”
+      - ol aria-label=“Steps”
+        - each `{{steps}}` as `s`
+          - li aria-current=“{{s.current}}”
+            - “{{s.n}}”
+            - if `{{s.done}}`
+              - svg
+            - “{{s.name}}”
     - if `{{isDone}}`
       - svg
       - h2 “iPhone is connected”
@@ -105,15 +110,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Back to Devices”
 - “Add phone”
 - “QR code for adding a phone”
-- “Scan this with your phone's camera”
-- “It opens Sigo, or the store if Sigo is not on it yet, and signs in as zio-314.”
+- “Scan this with Sigo on your phone”
+- “It signs in as zio-314 and connects to MacBook Pro.”
 - “Works for 4:52 · What you see on the phone is encrypted, so only your devices can read it”
 - “iPhone wants to connect”
 - “Approve only if its screen shows this code.”
 - “K7QM-2XFD”
 - “Deny”
 - “Approve”
-- “⌘⏎”
+- “Steps”
 - “iPhone is connected”
 - “What needs you now reaches you there too.”
 - “Add another”
@@ -129,3 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This computer is offline”
 - “A phone can find it as soon as the network is back.”
 - “Try again”
+- “Signed in”
+- “Approve here”
+- “Connected”
+- “Approved”
