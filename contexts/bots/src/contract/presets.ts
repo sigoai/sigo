@@ -85,18 +85,6 @@ export function nextBotAvatar(current: BotAvatar): BotAvatar {
 }
 
 /**
- * The beat all Bots at work share (Decision 0269). Their dots close and open in the first 56% of it, then rest:
- * `BOT_BEAT_PICTURES` pictures forward and the same ones back, about 30 in a second.
- */
-export const BOT_BEAT_MS = 3000;
-export const BOT_BEAT_PICTURES = 26;
-
-/** How long after the first row of a list the mark in `row` starts, in milliseconds. */
-export function botBeatDelay(row: number): number {
-  return Math.min(row, 7) * 70;
-}
-
-/**
  * The dots of a Bot as an SVG path (MarkIcon board, Decision 0269), in a box of 24 by 24 for each picture. The size of
  * a dot follows a wave and a soft spot that are the Bot's own, and every Bot goes the whole way from faint to strong.
  * `gridSize` keeps the dots apart: 7 up to 24px, 9 below 48px, 11 from there.

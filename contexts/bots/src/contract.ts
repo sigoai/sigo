@@ -110,9 +110,6 @@ export {
   BOT_IDEAS,
   BOT_PRESET_IDS,
   BOT_PRESETS,
-  BOT_BEAT_MS,
-  BOT_BEAT_PICTURES,
-  botBeatDelay,
   DEFAULT_NEW_BOT_AVATAR,
   DEFAULT_NEW_BOT_NAME,
   botHalftonePath,
@@ -191,6 +188,7 @@ export {
 } from "./contract/tasks.ts";
 export * from "./contract/attachment-view.ts";
 export * from "./contract/attachments.ts";
+export * from "./contract/beat.ts";
 export {
   BOT_CODING_PLANS,
   BOT_MODEL_READINESS_STATES,

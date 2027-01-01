@@ -184,9 +184,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     cloud: cloudEnv !== undefined,
     away: readOnlySource === "snapshot",
   });
-  const resetTimeLabel = cloudUsage.data
-    ? formatQuotaResetTime(cloudUsage.data.resetsAt)
-    : undefined;
+  const resetTimeLabel = cloudUsage.data && formatQuotaResetTime(cloudUsage.data.resetsAt);
 
   const taskHome = localTaskHome(localTasks.tasks ?? [], {
     agent: bot.agentDriver,
