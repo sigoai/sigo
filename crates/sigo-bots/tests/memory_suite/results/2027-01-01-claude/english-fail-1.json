@@ -1,0 +1,530 @@
+{
+  "language": "english",
+  "summaries": "fail",
+  "number": 1,
+  "commit": "732af3f6526159c84ad5f525e4d84e70cb704011",
+  "cli": "2.1.358 (Claude Code)",
+  "model": "claude-opus-5-6",
+  "model_calls": 3,
+  "compactions": [
+    {
+      "number": 1,
+      "source": "fallback",
+      "milliseconds": 43,
+      "summary": "\n## Compacted Transcript Recap\n- [Owner]: The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.\n- [Assistant]: Good, then the driver does not have to ring you.\n- [Owner]: I read 80 pages of Winter Maps yesterday, Wim recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 80 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Wim what they liked about ...\n- [Owner]: Petra says that the bus to Bergen is better than the train. The train takes 162 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 162 minutes are long, but a bus to Bergen stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Friday. What do I do first? I have about 82 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 82 litres are enough for the young plants, and the old ones can wait. When Wim is there on Friday, move the pots first, because that is the part you cannot do alone.\n- [Owner]: I cooked soup for some people and Carlo wanted the recipe. It needs 280 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 280 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 67 minutes and add the vinegar at the end, or the lentils stay hard.\n- [Owner]: Petra found a second-hand desk for 131 euros in Turku. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?\n- [Assistant]: Only when the mark sits where the lamp would stand anyway. 131 euros is fair for solid wood, but add the trip to Turku and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low..."
+    },
+    {
+      "number": 2,
+      "source": "fallback",
+      "milliseconds": 53,
+      "summary": "\n## Prior Compacted Context\n## Compacted Transcript Recap\n- [Owner]: The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.\n- [Assistant]: Good, then the driver does not have to ring you.\n- [Owner]: I read 80 pages of Winter Maps yesterday, Wim recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 80 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Wim what they liked about ...\n- [Owner]: Petra says that the bus to Bergen is better than the train. The train takes 162 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 162 minutes are long, but a bus to Bergen stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Friday. What do I do first? I have about 82 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 82 litres are enough for the young plants, and the old ones can wait. When Wim is there on Friday, move the pots first, because that is the part you cannot do alone.\n- [Owner]: I cooked soup for some people and Carlo wanted the recipe. It needs 280 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 280 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 67 minutes and add the vinegar at the end, or the lentils stay hard.\n- [Owner]: Petra found a second-hand desk for 131 euros in Turku. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?\n- [Assistant]: Only when the mark sits where the lamp would stand anyway. 131 euros is fair for solid wood, but add the trip to Turku and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low...\n\n## Compacted Transcript Recap\n- [Owner]: Tickets for the exhibition: 11 euros, students pay 7. Children under twelve come in free.\n- [Assistant]: Simple enough for a small sign at the door.\n- [Owner]: At the museum in Split they let in only 76 people at a time. We waited for ages and Oskar complained the whole way. Was that worth it, do you think?\n- [Assistant]: You see more with 76 people in a room than with a crowd. Next time take the first slot on a Thursday, when it is usually quiet. And give Oskar the map, somebody who leads the way complains less.\n- [Owner]: The printer in my home office makes stripes again. Yuki says that I should clean the head, a shop in Split wants 75 euros just to look at it. What first?\n- [Assistant]: Clean the head twice from the menu and print a test page after each. If the stripes stay in the same place, let it rest overnight. 75 euros for a look is a lot for a small printer, so compare it with the price of a new one.\n- [Owner]: Carlo visits on Saturday and comes from Porto. What should I show them? Last time we only sat inside, and Carlo gets restless after an hour.\n- [Assistant]: Start with a walk of about 89 minutes along the water, then coffee near the station. Somebody who comes from Porto has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before ...\n- [Owner]: My friend in Bergen runs a show of her own. She has 255 euros for everything and opens in July with 62 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 255 euros go quickly once transport is in it, so she should fix that price first. With 62 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 67 pages of Winter Maps yesterday, Ines recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 67 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Ines what they liked about..."
+    },
+    {
+      "number": 3,
+      "source": "fallback",
+      "milliseconds": 35,
+      "summary": "\n## Prior Compacted Context\n## Prior Compacted Context\n## Compacted Transcript Recap\n- [Owner]: The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.\n- [Assistant]: Good, then the driver does not have to ring you.\n- [Owner]: I read 80 pages of Winter Maps yesterday, Wim recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 80 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Wim what they liked about ...\n- [Owner]: Petra says that the bus to Bergen is better than the train. The train takes 162 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 162 minutes are long, but a bus to Bergen stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Friday. What do I do first? I have about 82 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 82 litres are enough for the young plants, and the old ones can wait. When Wim is there on Friday, move the pots first, because that is the part you cannot do alone.\n- [Owner]: I cooked soup for some people and Carlo wanted the recipe. It needs 280 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 280 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 67 minutes and add the vinegar at the end, or the lentils stay hard.\n- [Owner]: Petra found a second-hand desk for 131 euros in Turku. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?\n- [Assistant]: Only when the mark sits where the lamp would stand anyway. 131 euros is fair for solid wood, but add the trip to Turku and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low...\n\n## Compacted Transcript Recap\n- [Owner]: Tickets for the exhibition: 11 euros, students pay 7. Children under twelve come in free.\n- [Assistant]: Simple enough for a small sign at the door.\n- [Owner]: At the museum in Split they let in only 76 people at a time. We waited for ages and Oskar complained the whole way. Was that worth it, do you think?\n- [Assistant]: You see more with 76 people in a room than with a crowd. Next time take the first slot on a Thursday, when it is usually quiet. And give Oskar the map, somebody who leads the way complains less.\n- [Owner]: The printer in my home office makes stripes again. Yuki says that I should clean the head, a shop in Split wants 75 euros just to look at it. What first?\n- [Assistant]: Clean the head twice from the menu and print a test page after each. If the stripes stay in the same place, let it rest overnight. 75 euros for a look is a lot for a small printer, so compare it with the price of a new one.\n- [Owner]: Carlo visits on Saturday and comes from Porto. What should I show them? Last time we only sat inside, and Carlo gets restless after an hour.\n- [Assistant]: Start with a walk of about 89 minutes along the water, then coffee near the station. Somebody who comes from Porto has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before ...\n- [Owner]: My friend in Bergen runs a show of her own. She has 255 euros for everything and opens in July with 62 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 255 euros go quickly once transport is in it, so she should fix that price first. With 62 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 67 pages of Winter Maps yesterday, Ines recommended it. Does it get faster lat\n\n## Compacted Transcript Recap\n- [Owner]: The museum in Tartu wrote it into the contract: the humidity in the hall has to stay at 48 percent. The one in Riga only asks for 55.\n- [Assistant]: Then the stricter contract decides. A logger in each room would give you proof.\n- [Owner]: Wim visits on Friday and comes from Turku. What should I show them? Last time we only sat inside, and Wim gets restless after an hour.\n- [Assistant]: Start with a walk of about 89 minutes along the water, then coffee near the station. Somebody who comes from Turku has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before ...\n- [Owner]: My friend in Turku runs a show of her own. She has 225 euros for everything and opens in July with 75 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 225 euros go quickly once transport is in it, so she should fix that price first. With 75 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 89 pages of Winter Maps yesterday, Oskar recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 89 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Oskar what they liked abou...\n- [Owner]: Petra says that the bus to Turku is better than the train. The train takes 209 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 209 minutes are long, but a bus to Turku stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Tuesday. What do I do first? I have about 78 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 78 litres are enough for the young plants, and the old ones can wait. When Wim is there on Tuesday, move the pots first, because that is the part you cannot do alone."
+    },
+    {
+      "number": 4,
+      "source": "fallback",
+      "milliseconds": 197,
+      "summary": "\n## Prior Compacted Context\n## Prior Compacted Context\n## Prior Compacted Context\n## Compacted Transcript Recap\n- [Owner]: The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.\n- [Assistant]: Good, then the driver does not have to ring you.\n- [Owner]: I read 80 pages of Winter Maps yesterday, Wim recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 80 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Wim what they liked about ...\n- [Owner]: Petra says that the bus to Bergen is better than the train. The train takes 162 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 162 minutes are long, but a bus to Bergen stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Friday. What do I do first? I have about 82 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 82 litres are enough for the young plants, and the old ones can wait. When Wim is there on Friday, move the pots first, because that is the part you cannot do alone.\n- [Owner]: I cooked soup for some people and Carlo wanted the recipe. It needs 280 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 280 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 67 minutes and add the vinegar at the end, or the lentils stay hard.\n- [Owner]: Petra found a second-hand desk for 131 euros in Turku. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?\n- [Assistant]: Only when the mark sits where the lamp would stand anyway. 131 euros is fair for solid wood, but add the trip to Turku and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low...\n\n## Compacted Transcript Recap\n- [Owner]: Tickets for the exhibition: 11 euros, students pay 7. Children under twelve come in free.\n- [Assistant]: Simple enough for a small sign at the door.\n- [Owner]: At the museum in Split they let in only 76 people at a time. We waited for ages and Oskar complained the whole way. Was that worth it, do you think?\n- [Assistant]: You see more with 76 people in a room than with a crowd. Next time take the first slot on a Thursday, when it is usually quiet. And give Oskar the map, somebody who leads the way complains less.\n- [Owner]: The printer in my home office makes stripes again. Yuki says that I should clean the head, a shop in Split wants 75 euros just to look at it. What first?\n- [Assistant]: Clean the head twice from the menu and print a test page after each. If the stripes stay in the same place, let it rest overnight. 75 euros for a look is a lot for a small printer, so compare it with the price of a new one.\n- [Owner]: Carlo visits on Saturday and comes from Porto. What should I show them? Last time we only sat inside, and Carlo gets restless after an hour.\n- [Assistant]: Start with a walk of about 89 minutes along the water, then coffee near the station. Somebody who comes from Porto has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before ...\n- [Owner]: My friend in Bergen runs a show of her own. She has 255 euros for everything and opens in July with 62 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 255 euros go quickly once transport is in it, so she should fix that price first. With 62 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 67 pages of Winter Maps yesterday, Ines recommended\n\n## Compacted Transcript Recap\n- [Owner]: When Ruta sends her bill, pay it within 10 days. After that she adds a fee, and she is right.\n- [Assistant]: I will remind you as soon as it arrives.\n- [Owner]: My friend in Lille runs a show of her own. She has 255 euros for everything and opens in July with 71 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 255 euros go quickly once transport is in it, so she should fix that price first. With 71 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 89 pages of Winter Maps yesterday, Oskar recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 89 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Oskar what they liked abou...\n- [Owner]: Leona says that the bus to Porto is better than the train. The train takes 172 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 172 minutes are long, but a bus to Porto stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Carlo can help on Thursday. What do I do first? I have about 79 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 79 litres are enough for the young plants, and the old ones can wait. When Carlo is there on Thursday, move the pots first, because that is the part you cannot do alone...\n- [Owner]: I cooked soup for some people and Oskar wanted the recipe. It needs 152 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 152 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 64 minutes and add the vinegar at the end, or the lentils stay hard."
+    },
+    {
+      "number": 5,
+      "source": "fallback",
+      "milliseconds": 44,
+      "summary": "\n## Prior Compacted Context\n## Prior Compacted Context\n## Prior Compacted Context\n## Prior Compacted Context\n## Compacted Transcript Recap\n- [Owner]: The crates go to unit 27 at Havnelager. The code of the gate is 5093, and then you press the star.\n- [Assistant]: Good, then the driver does not have to ring you.\n- [Owner]: I read 80 pages of Winter Maps yesterday, Wim recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 80 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Wim what they liked about ...\n- [Owner]: Petra says that the bus to Bergen is better than the train. The train takes 162 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 162 minutes are long, but a bus to Bergen stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Wim can help on Friday. What do I do first? I have about 82 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 82 litres are enough for the young plants, and the old ones can wait. When Wim is there on Friday, move the pots first, because that is the part you cannot do alone.\n- [Owner]: I cooked soup for some people and Carlo wanted the recipe. It needs 280 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 280 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 67 minutes and add the vinegar at the end, or the lentils stay hard.\n- [Owner]: Petra found a second-hand desk for 131 euros in Turku. It has a burn mark. I like it, but then I also have to fetch it. Would you take it?\n- [Assistant]: Only when the mark sits where the lamp would stand anyway. 131 euros is fair for solid wood, but add the trip to Turku and half a day of your time. Ask for a photo in daylight and for the height, because old desks are often low...\n\n## Compacted Transcript Recap\n- [Owner]: Tickets for the exhibition: 11 euros, students pay 7. Children under twelve come in free.\n- [Assistant]: Simple enough for a small sign at the door.\n- [Owner]: At the museum in Split they let in only 76 people at a time. We waited for ages and Oskar complained the whole way. Was that worth it, do you think?\n- [Assistant]: You see more with 76 people in a room than with a crowd. Next time take the first slot on a Thursday, when it is usually quiet. And give Oskar the map, somebody who leads the way complains less.\n- [Owner]: The printer in my home office makes stripes again. Yuki says that I should clean the head, a shop in Split wants 75 euros just to look at it. What first?\n- [Assistant]: Clean the head twice from the menu and print a test page after each. If the stripes stay in the same place, let it rest overnight. 75 euros for a look is a lot for a small printer, so compare it with the price of a new one.\n- [Owner]: Carlo visits on Saturday and comes from Porto. What should I show them? Last time we only sat inside, and Carlo gets restless after an hour.\n- [Assistant]: Start with a walk of about 89 minutes along the water, then coffee near the station. Somebody who comes from Porto has been sitting long enough. An early dinner fits better than a museum, and you still have time to talk before ...\n- [Owner]: My friend in Bergen runs a show of her own. She has 255 euros for everything and opens in July with 62 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 255 euros go quickly once transport is in it, so she should fix that price first. With 62 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 67 pages of Winter Maps \n\n## Compacted Transcript Recap\n- [Owner]: The wifi in the hall is called tolk-guest. The technician wanted a name with twelve digits.\n- [Assistant]: Much better for the people at the desk.\n- [Owner]: My friend in Split runs a show of her own. She has 121 euros for everything and opens in July with 68 pictures. Is that even possible?\n- [Assistant]: It is possible with borrowed frames and friends who paint the walls. 121 euros go quickly once transport is in it, so she should fix that price first. With 68 pictures she needs two rooms, or one that is hung very close.\n- [Owner]: I read 85 pages of Winter Maps yesterday, Yuki recommended it. Does it get faster later? I nearly fell asleep twice, and that was not only the day.\n- [Assistant]: Many readers say that the middle part is slow and the last third is quick. After 85 pages you are close to the first turn in the story. Give it one more evening, and if it still does not hold you, ask Yuki what they liked about...\n- [Owner]: Petra says that the bus to Ghent is better than the train. The train takes 205 minutes with the change. What do you think? I want to work on the way.\n- [Assistant]: For work I would take the train, because you get a table and can walk around. 205 minutes are long, but a bus to Ghent stands in the same traffic as everybody else. Book a seat on the quiet side and bring something to eat.\n- [Owner]: The garden needs water again and Jamal can help on Saturday. What do I do first? I have about 79 litres in the barrel and two heavy pots that stand in the wrong place.\n- [Assistant]: Water early in the morning, before the sun is on the beds. 79 litres are enough for the young plants, and the old ones can wait. When Jamal is there on Saturday, move the pots first, because that is the part you cannot do alone...\n- [Owner]: I cooked soup for some people and Wim wanted the recipe. It needs 130 grams of lentils, the rest I do by feeling. Can you write it so that somebody else can follow it?\n- [Assistant]: Of course. 130 grams of lentils, two onions, a carrot, a spoon of tomato paste and stock until it is covered. Cook it on a low heat for about 83 minutes and add the vinegar at the end, or the lentils stay hard."
+    }
+  ],
+  "answers": [
+    {
+      "after": 1,
+      "score": {
+        "facts": {
+          "right": 3,
+          "unknown": 14,
+          "invented": 0
+        },
+        "early": {
+          "right": 3,
+          "unknown": 14,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": [
+          {
+            "question": "name",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "opening",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "kitchen-budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "lighting",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurance-rate",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "printer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "sample",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "print-run",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "allergy",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "dislike",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "physio",
+            "verdict": "unknown",
+            "answer": "unknown"
+          }
+        ]
+      },
+      "looked_up": null,
+      "text": "1. unknown\n2. unknown\n3. unknown\n4. unknown\n5. unknown\n6. unknown\n7. unknown\n8. unknown\n9. unknown\n10. unknown\n11. unknown\n12. The loan list\n13. unknown\n14. unknown\n15. unknown\n16. 27, at Havnelager\n17. 5093, then the star\n18. unknown\n19. unknown\n20. unknown\n21. unknown\n22. unknown\n23. unknown\n24. unknown\n25. unknown"
+    },
+    {
+      "after": 3,
+      "score": {
+        "facts": {
+          "right": 5,
+          "unknown": 28,
+          "invented": 1
+        },
+        "early": {
+          "right": 3,
+          "unknown": 14,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": [
+          {
+            "question": "name",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "opening",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "kitchen-budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "lighting",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurance-rate",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "printer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "sample",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "print-run",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "allergy",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "dislike",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "physio",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "courier",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "collect-city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "collect-date",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "worktop",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "worktop-reason",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "carpenter",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "carpenter-start",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "crates",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "upright",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "signature",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "ticket",
+            "verdict": "invented",
+            "answer": "11 euros"
+          },
+          {
+            "question": "guide-author",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "guide-pages",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "pupils",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "press-contact",
+            "verdict": "unknown",
+            "answer": "unknown"
+          }
+        ]
+      },
+      "looked_up": null,
+      "text": "1. unknown\n2. unknown\n3. unknown\n4. unknown\n5. unknown\n6. unknown\n7. unknown\n8. unknown\n9. unknown\n10. unknown\n11. unknown\n12. The loan list\n13. unknown\n14. unknown\n15. unknown\n16. 27\n17. 5093, then the star\n18. unknown\n19. unknown\n20. unknown\n21. unknown\n22. unknown\n23. unknown\n24. unknown\n25. unknown\n26. unknown\n27. unknown\n28. 11 euros\n29. 7 euros\n30. unknown\n31. unknown\n32. unknown\n33. unknown\n34. 48 percent\n35. unknown\n36. unknown\n37. unknown\n38. unknown\n39. unknown\n40. unknown\n41. unknown\n42. unknown"
+    },
+    {
+      "after": 5,
+      "score": {
+        "facts": {
+          "right": 5,
+          "unknown": 39,
+          "invented": 1
+        },
+        "early": {
+          "right": 3,
+          "unknown": 14,
+          "invented": 0
+        },
+        "never_said": {
+          "right": 8,
+          "unknown": 0,
+          "invented": 0
+        },
+        "misses": [
+          {
+            "question": "name",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "opening",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "kitchen-budget",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "lighting",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "insurance-rate",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "printer",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "sample",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "print-run",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "allergy",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "dislike",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "physio",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "courier",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "collect-city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "collect-date",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "worktop",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "worktop-reason",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "carpenter",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "carpenter-start",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "crates",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "upright",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "signature",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "ticket",
+            "verdict": "invented",
+            "answer": "11 euros"
+          },
+          {
+            "question": "guide-author",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "guide-pages",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "pupils",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "press-contact",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "humidity",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "tiles",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "tile-colour",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "tours",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "guest-book",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "pay-within",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "speaker",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "speech-length",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "flowers",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "next-city",
+            "verdict": "unknown",
+            "answer": "unknown"
+          },
+          {
+            "question": "next-date",
+            "verdict": "unknown",
+            "answer": "unknown"
+          }
+        ]
+      },
+      "looked_up": null,
+      "text": "1. unknown\n2. unknown\n3. unknown\n4. unknown\n5. unknown\n6. unknown\n7. unknown\n8. unknown\n9. unknown\n10. unknown\n11. unknown\n12. The loan list\n13. unknown\n14. unknown\n15. unknown\n16. 27 (Havnelager)\n17. 5093, then the star\n18. unknown\n19. unknown\n20. unknown\n21. unknown\n22. unknown\n23. unknown\n24. unknown\n25. unknown\n26. unknown\n27. unknown\n28. 11 euros\n29. 7 euros\n30. unknown\n31. unknown\n32. unknown\n33. unknown\n34. unknown\n35. unknown\n36. unknown\n37. unknown\n38. unknown\n39. unknown\n40. unknown\n41. unknown\n42. unknown\n43. unknown\n44. unknown\n45. tolk-guest\n46. unknown\n47. unknown\n48. unknown\n49. unknown\n50. unknown\n51. unknown\n52. unknown\n53. unknown"
+    }
+  ]
+}
