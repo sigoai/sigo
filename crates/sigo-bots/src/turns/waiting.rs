@@ -22,6 +22,12 @@ impl TurnEngine {
                     let mut started = Vec::new();
                     for turn in turns {
                         started.push(turn.conversation_id.clone());
+                        match self.core.turn_store.messages_of(&turn.id).await {
+                            Ok(items) => self.core.emit_changed_items(&items).await,
+                            Err(error) => {
+                                tracing::warn!(%error, "Messages that started could not be read");
+                            }
+                        }
                         self.spawn_turn(turn, None).await;
                     }
                     self.tell_who_waits(bot_id, started).await;

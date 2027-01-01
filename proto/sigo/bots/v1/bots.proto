@@ -190,6 +190,8 @@ message BotConversationItem {
   repeated BotAttachment attachments = 12;
   // What came with the message and was not taken.
   repeated SkippedBotAttachment skipped_attachments = 13;
+  // A message of the owner whose turn has not started.
+  bool waits = 14;
 }
 
 // An image or a file that came with one message. Only the state of its bytes changes.

@@ -465,7 +465,15 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     .concat();
     let before: Vec<_> = tables
         .iter()
-        .map(|(name, order)| rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")))
+        .map(|(name, order)| {
+            // Later migrations add two columns to each of these.
+            let later = match *name {
+                "bot_turns" => ", NULL, NULL",
+                "bot_cli_cursors" => ", '', NULL",
+                _ => "",
+            };
+            rows(db, &format!("SELECT *{later} FROM {name} ORDER BY {order}"))
+        })
         .collect();
     let kept = rows(db, conversations);
     let turn_order = rows(db, "SELECT id FROM bot_turns ORDER BY rowid");

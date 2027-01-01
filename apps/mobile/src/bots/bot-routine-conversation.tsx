@@ -18,6 +18,7 @@ import {
   useOwnerConversation,
   useWaitingMessages,
   type BotActionTarget,
+  useTurnProgress,
 } from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
 import type { RoutineHit } from "@sigo/routines/contract";
@@ -102,6 +103,7 @@ export function BotRoutineConversation({
   const pictures = useBotPictures({ target, place, computerName: computer, live: online });
   const [notSent, setNotSent] = useState("");
   const active = content?.activeTurn;
+  const progress = useTurnProgress(conversation, active?.turnId);
   const items = content?.items ?? [];
   const withPicture = lastPictureMessage(items);
   const thread = cards.filter(
@@ -215,7 +217,13 @@ export function BotRoutineConversation({
                 />
               );
             if (item.kind === "user_message") {
-              const delivery = messageDelivery(item, items, thread, waiting.has(messageKey(item)));
+              const delivery = messageDelivery(
+                item,
+                items,
+                thread,
+                waiting.has(messageKey(item)),
+                progress,
+              );
               return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
                 <BotOwnerMessage
                   key={messageKey(item)}

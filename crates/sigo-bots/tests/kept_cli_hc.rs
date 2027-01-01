@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "kept_cli_hc/joining.rs"]
+mod joining;
 mod test_bench;
 
 use std::path::PathBuf;
@@ -425,10 +427,18 @@ fn a_memory_that_changes_elsewhere_reaches_the_process_that_waits() {
             assert!(!third.prompt().contains("memory_update"));
             assert!(!chat.transcript(&bot).await.contains("memory_update"));
 
+            // A note of its own does not make the conversation cold either.
+            let remember = json!({ "entry": "Likes tea" });
+            let reply = Reply::when("I like tea").call("bot_update_memory", remember);
+            chat.turn(&bot, "I like tea", reply, Vec::new()).await;
+            let own = chat.say(&bot, "Own").await;
+            assert_eq!((own.pid(), own.number()), (first.pid(), 5));
+            assert!(own.prompt().contains("- Likes tea\n"), "{}", own.prompt());
+
             // What was edited by hand, and a session whose process is gone.
             let file = chat.bench.state_dir().join("bots").join(&bot);
             std::fs::write(file.join("MEMORY.md"), "# Memory\n\n- Ada reviews\n").unwrap();
-            signal_process(third.pid(), Signal::Kill).unwrap();
+            signal_process(own.pid(), Signal::Kill).unwrap();
             tokio::time::sleep(Duration::from_millis(100)).await;
             let fourth = chat.say(&bot, "Fourth").await;
             assert!(fourth.resumes().is_some() && !fourth.prompt().contains("Third"));

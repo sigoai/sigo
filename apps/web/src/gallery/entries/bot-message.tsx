@@ -54,6 +54,12 @@ interface State {
 const COMPUTER = { kind: "computer" } as const;
 const STATES: readonly State[] = [
   { title: "With the Bot", code: "state=sent", delivery: { state: "delivered" } },
+  { title: "Taken into the work it is at", code: "state=seen", delivery: { state: "seen" } },
+  {
+    title: "Sent while an answer is written",
+    code: "state=next",
+    delivery: waits({ kind: "answer", newest: true }, { kept: "computer", changeable: false }),
+  },
   { title: "The computer is offline", code: "state=offline", delivery: waits(COMPUTER) },
   {
     title: "This device is offline",

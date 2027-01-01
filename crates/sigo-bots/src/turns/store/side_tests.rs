@@ -254,17 +254,17 @@ async fn side_conversations_share_three_slots_and_leave_main_its_own() {
     assert_eq!(main.turn.status, "running");
     assert!(!main.steered);
 
-    // A conversation has one turn at a time: its next message joins the turn that runs.
+    // A conversation has one turn at a time: its next message waits for the one that runs.
     let more = bench
         .send(bench.message("side_1", "turn_more", false, 2_100))
         .await;
-    assert!(more.steered);
-    assert_eq!(more.turn.id.as_str(), "turn_1");
+    assert_eq!(more.turn.status, "queued");
+    assert_eq!(more.turn.during_turn_id.unwrap().as_str(), "turn_1");
     let again = bench
         .send(bench.message(bench.main().as_str(), "turn_main_more", false, 2_100))
         .await;
-    assert!(again.steered);
-    assert_eq!(again.turn.id.as_str(), "turn_main");
+    assert_eq!(again.turn.status, "queued");
+    assert_eq!(again.turn.during_turn_id.unwrap().as_str(), "turn_main");
     let running: Vec<(String, u32)> = bench
         .store
         .sqlite()
@@ -514,7 +514,8 @@ async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing()
             .map(|(id, archived)| (id.to_owned(), archived))
     );
 
-    // Each conversation takes its next message as one new turn, and a second joins it.
+    // Each conversation takes its next message as one new turn. Those that come while it runs wait in
+    // one turn together.
     for (conversation, turn) in [
         ("side_a", "next_a"),
         ("side_b", "next_b"),
@@ -528,8 +529,13 @@ async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing()
         let more = bench
             .send(bench.message(conversation, &format!("{turn}_more"), false, 3_300))
             .await;
-        assert!(more.steered, "{conversation}");
-        assert_eq!(more.turn.id, next.turn.id);
+        assert_eq!(more.turn.status, "queued", "{conversation}");
+        assert!(more.user_item.waits && !more.steered, "{conversation}");
+        let last = bench
+            .send(bench.message(conversation, &format!("{turn}_last"), false, 3_400))
+            .await;
+        assert!(last.steered, "{conversation}");
+        assert_eq!(last.turn.id, more.turn.id);
     }
     assert_eq!(crowded(&bench).await, []);
     bench.close().await;

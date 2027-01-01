@@ -516,6 +516,8 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
          ALTER TABLE bot_conversations DROP COLUMN summary_failed_at;
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_begun_with;
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_told_through;
+         ALTER TABLE bot_turns DROP COLUMN during_turn_id;
+         ALTER TABLE bot_turns DROP COLUMN joined;
          DELETE FROM schema_migrations WHERE namespace = 'bots' AND version >= 45;",
     )
     .unwrap();

@@ -520,7 +520,10 @@ impl TurnEngine {
             self.emit_conversation_updated(&bot_id, &outcome.user_item.conversation_id)
                 .await;
 
-            if !outcome.steered {
+            if outcome.turn.status == "queued" {
+                self.message_waits(&outcome.turn.conversation_id);
+                self.start_waiting(&bot_id).await;
+            } else if !outcome.steered {
                 self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
                     .await;
             }

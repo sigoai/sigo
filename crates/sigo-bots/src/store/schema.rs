@@ -579,6 +579,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 47,
+        name: "messages_during_turns",
+        sql: include_str!("messages_during_turns.sql"),
+    },
+    Migration {
+        version: 48,
         name: "held_memory",
         // A session from before has a memory in its prompt that nobody kept, so its hash no longer
         // fits and the next turn begins a new one.
