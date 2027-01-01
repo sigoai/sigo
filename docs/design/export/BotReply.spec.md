@@ -25,12 +25,18 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / remembered / corrected / forgot / undone / rememberedMany / summaryFailed | desktop | not-started | 0 |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / remembered / corrected / forgot / undone / rememberedMany / summaryFailed | web | not-started | 0 |
-| platform=ios, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / remembered / corrected / forgot / undone / rememberedMany / summaryFailed | ios | not-started | 0 |
-| platform=android, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / remembered / corrected / forgot / undone / rememberedMany / summaryFailed | android | not-started | 0 |
-| platform=desk, width=narrow, state=corrected / withdrawn / summaryFailed | desktop | not-started | 0 |
-| platform=desk, width=narrow, state=corrected / withdrawn / summaryFailed | web | not-started | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | desktop | not-started | 0 |
+| platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | desktop | partial | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | web | not-started | 0 |
+| platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | web | partial | 0 |
+| platform=ios, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | ios | not-started | 0 |
+| platform=ios, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | ios | partial | 0 |
+| platform=android, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn / summaryFailed | android | not-started | 0 |
+| platform=android, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | android | partial | 0 |
+| platform=desk, width=narrow, state=withdrawn / summaryFailed | desktop | not-started | 0 |
+| platform=desk, width=narrow, state=corrected | desktop | partial | 0 |
+| platform=desk, width=narrow, state=withdrawn / summaryFailed | web | not-started | 0 |
+| platform=desk, width=narrow, state=corrected | web | partial | 0 |
 
 State screenshots (run `pnpm design:render BotReply` into `docs/design/export/BotReply/`, 2×, not committed):
 
@@ -48,6 +54,8 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=desk, state=stopped, width=wide | light | `BotReply/platform-desk__state-stopped__width-wide.light.png` |
 | platform=desk, state=withdrawn, width=wide | dark | `BotReply/platform-desk__state-withdrawn__width-wide.dark.png` |
 | platform=desk, state=withdrawn, width=wide | light | `BotReply/platform-desk__state-withdrawn__width-wide.light.png` |
+| platform=desk, state=summaryFailed, width=wide | dark | `BotReply/platform-desk__state-summaryFailed__width-wide.dark.png` |
+| platform=desk, state=summaryFailed, width=wide | light | `BotReply/platform-desk__state-summaryFailed__width-wide.light.png` |
 | platform=desk, state=remembered, width=wide | dark | `BotReply/platform-desk__state-remembered__width-wide.dark.png` |
 | platform=desk, state=remembered, width=wide | light | `BotReply/platform-desk__state-remembered__width-wide.light.png` |
 | platform=desk, state=corrected, width=wide | dark | `BotReply/platform-desk__state-corrected__width-wide.dark.png` |
@@ -58,8 +66,6 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=desk, state=undone, width=wide | light | `BotReply/platform-desk__state-undone__width-wide.light.png` |
 | platform=desk, state=rememberedMany, width=wide | dark | `BotReply/platform-desk__state-rememberedMany__width-wide.dark.png` |
 | platform=desk, state=rememberedMany, width=wide | light | `BotReply/platform-desk__state-rememberedMany__width-wide.light.png` |
-| platform=desk, state=summaryFailed, width=wide | dark | `BotReply/platform-desk__state-summaryFailed__width-wide.dark.png` |
-| platform=desk, state=summaryFailed, width=wide | light | `BotReply/platform-desk__state-summaryFailed__width-wide.light.png` |
 | platform=ios, state=thinking, width=wide | dark | `BotReply/platform-ios__state-thinking__width-wide.dark.png` |
 | platform=ios, state=thinking, width=wide | light | `BotReply/platform-ios__state-thinking__width-wide.light.png` |
 | platform=ios, state=step, width=wide | dark | `BotReply/platform-ios__state-step__width-wide.dark.png` |
@@ -72,6 +78,8 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=ios, state=stopped, width=wide | light | `BotReply/platform-ios__state-stopped__width-wide.light.png` |
 | platform=ios, state=withdrawn, width=wide | dark | `BotReply/platform-ios__state-withdrawn__width-wide.dark.png` |
 | platform=ios, state=withdrawn, width=wide | light | `BotReply/platform-ios__state-withdrawn__width-wide.light.png` |
+| platform=ios, state=summaryFailed, width=wide | dark | `BotReply/platform-ios__state-summaryFailed__width-wide.dark.png` |
+| platform=ios, state=summaryFailed, width=wide | light | `BotReply/platform-ios__state-summaryFailed__width-wide.light.png` |
 | platform=ios, state=remembered, width=wide | dark | `BotReply/platform-ios__state-remembered__width-wide.dark.png` |
 | platform=ios, state=remembered, width=wide | light | `BotReply/platform-ios__state-remembered__width-wide.light.png` |
 | platform=ios, state=corrected, width=wide | dark | `BotReply/platform-ios__state-corrected__width-wide.dark.png` |
@@ -82,8 +90,6 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=ios, state=undone, width=wide | light | `BotReply/platform-ios__state-undone__width-wide.light.png` |
 | platform=ios, state=rememberedMany, width=wide | dark | `BotReply/platform-ios__state-rememberedMany__width-wide.dark.png` |
 | platform=ios, state=rememberedMany, width=wide | light | `BotReply/platform-ios__state-rememberedMany__width-wide.light.png` |
-| platform=ios, state=summaryFailed, width=wide | dark | `BotReply/platform-ios__state-summaryFailed__width-wide.dark.png` |
-| platform=ios, state=summaryFailed, width=wide | light | `BotReply/platform-ios__state-summaryFailed__width-wide.light.png` |
 | platform=android, state=thinking, width=wide | dark | `BotReply/platform-android__state-thinking__width-wide.dark.png` |
 | platform=android, state=thinking, width=wide | light | `BotReply/platform-android__state-thinking__width-wide.light.png` |
 | platform=android, state=step, width=wide | dark | `BotReply/platform-android__state-step__width-wide.dark.png` |
@@ -96,6 +102,8 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=android, state=stopped, width=wide | light | `BotReply/platform-android__state-stopped__width-wide.light.png` |
 | platform=android, state=withdrawn, width=wide | dark | `BotReply/platform-android__state-withdrawn__width-wide.dark.png` |
 | platform=android, state=withdrawn, width=wide | light | `BotReply/platform-android__state-withdrawn__width-wide.light.png` |
+| platform=android, state=summaryFailed, width=wide | dark | `BotReply/platform-android__state-summaryFailed__width-wide.dark.png` |
+| platform=android, state=summaryFailed, width=wide | light | `BotReply/platform-android__state-summaryFailed__width-wide.light.png` |
 | platform=android, state=remembered, width=wide | dark | `BotReply/platform-android__state-remembered__width-wide.dark.png` |
 | platform=android, state=remembered, width=wide | light | `BotReply/platform-android__state-remembered__width-wide.light.png` |
 | platform=android, state=corrected, width=wide | dark | `BotReply/platform-android__state-corrected__width-wide.dark.png` |
@@ -106,14 +114,12 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 | platform=android, state=undone, width=wide | light | `BotReply/platform-android__state-undone__width-wide.light.png` |
 | platform=android, state=rememberedMany, width=wide | dark | `BotReply/platform-android__state-rememberedMany__width-wide.dark.png` |
 | platform=android, state=rememberedMany, width=wide | light | `BotReply/platform-android__state-rememberedMany__width-wide.light.png` |
-| platform=android, state=summaryFailed, width=wide | dark | `BotReply/platform-android__state-summaryFailed__width-wide.dark.png` |
-| platform=android, state=summaryFailed, width=wide | light | `BotReply/platform-android__state-summaryFailed__width-wide.light.png` |
-| platform=desk, state=corrected, width=narrow | dark | `BotReply/platform-desk__state-corrected__width-narrow.dark.png` |
-| platform=desk, state=corrected, width=narrow | light | `BotReply/platform-desk__state-corrected__width-narrow.light.png` |
 | platform=desk, state=withdrawn, width=narrow | dark | `BotReply/platform-desk__state-withdrawn__width-narrow.dark.png` |
 | platform=desk, state=withdrawn, width=narrow | light | `BotReply/platform-desk__state-withdrawn__width-narrow.light.png` |
 | platform=desk, state=summaryFailed, width=narrow | dark | `BotReply/platform-desk__state-summaryFailed__width-narrow.dark.png` |
 | platform=desk, state=summaryFailed, width=narrow | light | `BotReply/platform-desk__state-summaryFailed__width-narrow.light.png` |
+| platform=desk, state=corrected, width=narrow | dark | `BotReply/platform-desk__state-corrected__width-narrow.dark.png` |
+| platform=desk, state=corrected, width=narrow | light | `BotReply/platform-desk__state-corrected__width-narrow.light.png` |
 
 ## Shared components
 

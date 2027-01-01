@@ -85,6 +85,8 @@ export interface BotConversationActions {
   readonly updateBotAction: (action: "pause" | "resume") => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
+  /** Takes the id of a memory receipt. */
+  readonly undoMemory: (changeId: string) => Promise<void>;
   readonly freshStart: FreshStart;
   readonly removeBot: () => Promise<void>;
   readonly openPreview: (attemptId: string, wake?: boolean) => Promise<OpenLivePreviewResponse>;
@@ -255,6 +257,9 @@ export function useBotConversation({
     },
     async saveDocument(kind, content) {
       await mutations.saveDocument.mutateAsync({ kind, content });
+    },
+    async undoMemory(changeId) {
+      await mutations.undoMemory.mutateAsync(changeId);
     },
     freshStart: freshStartOf(mutations.startFresh, conversation.view, readOnlySource === "live"),
     async removeBot() {

@@ -16,6 +16,7 @@ import {
   type MarkBotReadResponse as ProtoMarkBotReadResponse,
   type ReplyDecisionCardResponse as ProtoReplyDecisionCardResponse,
   type SaveBotDocumentResponse as ProtoSaveBotDocumentResponse,
+  type UndoBotMemoryChangeResponse as ProtoUndoBotMemoryChangeResponse,
   type SendBotMessageResponse as ProtoSendBotMessageResponse,
   type StopBotTurnResponse as ProtoStopBotTurnResponse,
   type StreamBotsResponse,
@@ -133,6 +134,8 @@ export function decodeBotDocument(proto: ProtoBotDocument): BotDocument {
     content: proto.content,
     updatedAt: proto.updatedAt,
     updatedBy: proto.updatedBy,
+    undoableChanges: proto.undoableChanges,
+    undoneChanges: proto.undoneChanges,
   });
 }
 
@@ -281,7 +284,7 @@ export function decodeGetBotDocumentResponse(
 }
 
 export function decodeSaveBotDocumentResponse(
-  proto: ProtoSaveBotDocumentResponse,
+  proto: ProtoSaveBotDocumentResponse | ProtoUndoBotMemoryChangeResponse,
 ): SaveBotDocumentResponse {
   if (!proto.document || !proto.bot) {
     throw new BotConversationError("invalid_response");

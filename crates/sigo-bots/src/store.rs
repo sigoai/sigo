@@ -558,40 +558,20 @@ impl BotStore {
             .await
     }
 
-    pub async fn record_document_saved(
+    pub(crate) async fn record_soul_saved(
         &self,
         bot_id: &BotId,
-        kind: &str,
-        updated_by: &str,
         now_ms: i64,
-        memory_note_count: Option<u32>,
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
-        let kind = kind.to_owned();
-        let updated_by = updated_by.to_owned();
         self.sqlite
             .write_async(move |conn| {
-                let changed = if kind == "soul" {
-                    conn.execute(
-                        "UPDATE bot_bots
-                     SET soul_updated_at = ?1, soul_updated_by = ?2, updated_at = ?1
-                     WHERE id = ?3",
-                        params![now_ms, updated_by, bot_id.as_str()],
-                    )?
-                } else {
-                    conn.execute(
-                        "UPDATE bot_bots
-                     SET memory_updated_at = ?1,
-                         memory_updated_by = ?2,
-                         memory_note_count = COALESCE(?3, memory_note_count),
-                         updated_at = ?1
-                     WHERE id = ?4",
-                        params![now_ms, updated_by, memory_note_count, bot_id.as_str()],
-                    )?
-                };
-                if changed == 0 {
-                    return Ok(None);
-                }
+                conn.execute(
+                    "UPDATE bot_bots
+                     SET soul_updated_at = ?1, soul_updated_by = 'user', updated_at = ?1
+                     WHERE id = ?2",
+                    params![now_ms, bot_id.as_str()],
+                )?;
                 query_bot_by_id(conn, &bot_id)
             })
             .await

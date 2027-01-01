@@ -121,7 +121,8 @@ impl BotFileStore {
         }
     }
 
-    async fn lock_writes(&self, bot_id: &BotId) -> tokio::sync::OwnedMutexGuard<()> {
+    /// Held by everything that reads a document to write it again.
+    pub(crate) async fn lock_writes(&self, bot_id: &BotId) -> tokio::sync::OwnedMutexGuard<()> {
         let lock = Arc::clone(
             self.writes
                 .lock()
@@ -130,6 +131,21 @@ impl BotFileStore {
                 .or_default(),
         );
         lock.lock_owned().await
+    }
+
+    /// When the file was last written, in milliseconds. `None` when it is not there.
+    pub(crate) async fn document_written_at(
+        &self,
+        bot_id: &BotId,
+        kind: &str,
+    ) -> io::Result<Option<i64>> {
+        let written = match fs::metadata(self.document_path(bot_id, kind)?).await {
+            Ok(file) => file.modified()?,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(err),
+        };
+        let since = written.duration_since(std::time::UNIX_EPOCH);
+        Ok(since.ok().and_then(|it| i64::try_from(it.as_millis()).ok()))
     }
 
     pub(crate) async fn write_document(
@@ -143,7 +159,12 @@ impl BotFileStore {
     }
 
     /// The caller holds the lock of [`Self::lock_writes`].
-    async fn write_locked(&self, bot_id: &BotId, kind: &str, content: &str) -> io::Result<()> {
+    pub(crate) async fn write_locked(
+        &self,
+        bot_id: &BotId,
+        kind: &str,
+        content: &str,
+    ) -> io::Result<()> {
         ensure_private_dir_async(&self.root_dir)
             .await
             .map_err(io::Error::other)?;
@@ -237,46 +258,6 @@ impl BotFileStore {
             }
         }
         Ok(())
-    }
-
-    /// Appends a normalized bullet line to `MEMORY.md` atomically, returning `(content, added_line)`.
-    pub(crate) async fn append_memory_entry(
-        &self,
-        bot_id: &BotId,
-        entry: &str,
-    ) -> io::Result<(String, String)> {
-        let cleaned = entry.replace("\r\n", " ").replace('\n', " ");
-        let trimmed = cleaned.trim();
-        let added_line = if trimmed.starts_with("- ") {
-            trimmed.to_owned()
-        } else {
-            format!("- {trimmed}")
-        };
-        let _writing = self.lock_writes(bot_id).await;
-        let existing = self
-            .read_document(bot_id, "memory")
-            .await?
-            .unwrap_or_else(|| "# Memory\n".to_owned());
-        let mut lines: Vec<String> = existing
-            .lines()
-            .filter(|line| line.trim() != "No saved notes yet.")
-            .map(ToOwned::to_owned)
-            .collect();
-        while lines.last().is_some_and(|line| line.trim().is_empty()) {
-            lines.pop();
-        }
-        if lines.is_empty() {
-            lines.push("# Memory".to_owned());
-        }
-        if let [heading] = lines.as_slice()
-            && heading.starts_with('#')
-        {
-            lines.push(String::new());
-        }
-        lines.push(added_line.clone());
-        let next_content = format!("{}\n", lines.join("\n"));
-        self.write_locked(bot_id, "memory", &next_content).await?;
-        Ok((next_content, added_line))
     }
 
     pub(crate) async fn delete_bot_files(&self, bot_id: &BotId) -> io::Result<()> {
@@ -380,76 +361,6 @@ mod tests {
         store.delete_bot_files(&bot_id).await.unwrap();
         assert_eq!(store.read_document(&bot_id, "soul").await.unwrap(), None);
 
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn a_note_of_the_bot_never_undoes_what_the_owner_saves_at_the_same_time() {
-        let root = std::env::temp_dir().join(format!("sigo-bot-files-{}", Uuid::new_v4()));
-        let store = BotFileStore::new(root.clone());
-        let bot_id: BotId = "bot_abc123".parse().unwrap();
-        for round in 0..50 {
-            let saved = format!("# Memory\n\n- The owner saved {round}\n");
-            let (append, save) = tokio::join!(
-                tokio::spawn({
-                    let (store, bot_id) = (store.clone(), bot_id.clone());
-                    async move { store.append_memory_entry(&bot_id, "A note").await }
-                }),
-                tokio::spawn({
-                    let (store, bot_id, saved) = (store.clone(), bot_id.clone(), saved.clone());
-                    async move { store.write_document(&bot_id, "memory", &saved).await }
-                }),
-            );
-            append.unwrap().unwrap();
-            save.unwrap().unwrap();
-            let memory = store.read_document(&bot_id, "memory").await.unwrap();
-            let memory = memory.unwrap();
-            assert!(memory.starts_with(saved.trim_end()), "{round}: {memory}");
-        }
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn two_conversations_that_write_memory_at_once_both_keep_their_notes() {
-        let root = std::env::temp_dir().join(format!("sigo-bot-files-{}", Uuid::new_v4()));
-        let store = BotFileStore::new(root.clone());
-        let bot_id: BotId = "bot_abc123".parse().unwrap();
-        let writers = ["main", "side"].map(|conversation| {
-            let (store, bot_id) = (store.clone(), bot_id.clone());
-            tokio::spawn(async move {
-                for note in 0..25 {
-                    store
-                        .append_memory_entry(&bot_id, &format!("{conversation} note {note}"))
-                        .await
-                        .unwrap();
-                }
-            })
-        });
-        for writer in writers {
-            writer.await.unwrap();
-        }
-        let memory = store
-            .read_document(&bot_id, "memory")
-            .await
-            .unwrap()
-            .unwrap();
-        let notes: Vec<&str> = memory
-            .lines()
-            .filter(|line| line.starts_with("- "))
-            .collect();
-        assert_eq!(notes.len(), 50, "{memory}");
-        for conversation in ["main", "side"] {
-            // Each conversation finds its own notes in the order in which it wrote them.
-            let own: Vec<&str> = notes
-                .iter()
-                .copied()
-                .filter(|line| line.starts_with(&format!("- {conversation} ")))
-                .collect();
-            let expected: Vec<String> = (0..25)
-                .map(|note| format!("- {conversation} note {note}"))
-                .collect();
-            assert_eq!(own, expected);
-        }
         let _ = fs::remove_dir_all(&root);
     }
 }

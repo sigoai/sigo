@@ -2,16 +2,12 @@ import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   lastPictureMessage,
-  memoryWithout,
-  rememberedWords,
   toldActivity,
   waitingMessageId,
   type ActiveBotTurn,
   type BotConversationItem,
   type BotDecisionCardView,
-  type BotDocument,
   type BotTurnWait,
-  type MemoryReceipt,
 } from "@sigo/bots/contract";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
@@ -21,6 +17,7 @@ import { RoutineReportRow, type RoutineReports } from "../routines/routine-repor
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotAskCard } from "./bot-ask-card.tsx";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotMemoryLines, type TimelineMemory } from "./bot-memory-lines.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
@@ -28,14 +25,6 @@ import { BotTurnWaits } from "./bot-turn-waits.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 import { TaskResultMessage } from "./task-result-message.tsx";
-
-/** What the Bot remembers, for the lines that say what it wrote there. */
-export interface TimelineMemory {
-  readonly documents: readonly BotDocument[];
-  readonly onOpen: () => void;
-  /** Undefined while its computer is away. */
-  readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
-}
 
 interface BotChatTimelineProps {
   /** The result that a link led to. */
@@ -200,9 +189,7 @@ export function BotChatTimeline({
           return (
             <Fragment key={item.id}>
               {steps.length > 0 && <ActivitySummaryRow label={item.label} entries={steps} />}
-              {remembered.map((receipt) => (
-                <RememberedLine key={receipt.id} receipt={receipt} memory={memory} />
-              ))}
+              <BotMemoryLines receipts={remembered} memory={memory} />
             </Fragment>
           );
         }
@@ -231,48 +218,5 @@ export function BotChatTimeline({
           </div>
         )}
     </BotTimeline>
-  );
-}
-
-const QUIET =
-  "cursor-pointer rounded-inner border-0 bg-transparent px-1 py-0.5 text-body transition-colors outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
-
-/**
- * What the Bot wrote into Memory, where it happened (DeskBotChat `state=remembered`, decision 0255). The words open
- * Memory, and Undo is there as long as the line is there unchanged.
- */
-function RememberedLine({
-  receipt,
-  memory: { documents, onOpen, onForget },
-}: {
-  readonly receipt: MemoryReceipt;
-  readonly memory: TimelineMemory;
-}) {
-  const words = rememberedWords(receipt);
-  return (
-    <div
-      data-slot="bot-remembered"
-      className="flex min-w-0 items-center gap-0.5 text-body text-fg-subtle"
-    >
-      <span className="flex-none">Remembered:</span>
-      <button
-        type="button"
-        title={words}
-        onClick={onOpen}
-        className={`${QUIET} min-w-0 truncate text-fg-muted`}
-      >
-        {words}
-      </button>
-      {onForget && memoryWithout(documents, receipt) !== undefined && (
-        <button
-          type="button"
-          aria-label={`Undo: forget ${words}`}
-          onClick={() => onForget(receipt)}
-          className={`${QUIET} flex-none font-medium text-fg`}
-        >
-          Undo
-        </button>
-      )}
-    </div>
   );
 }

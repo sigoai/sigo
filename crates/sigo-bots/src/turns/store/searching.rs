@@ -12,7 +12,7 @@ use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
 
 use super::reading::{UNTRUSTED_ITEM, column, said};
 use crate::turn_machine::OwnerScope;
-use crate::turns::{attachment_text, connector_calls, conversation_tools};
+use crate::turns::{attachment_text, connector_calls, conversation_tools, memory_tool};
 
 /// How many words of one search count.
 const MAX_WORDS: usize = 8;
@@ -28,12 +28,14 @@ const SUMMARY_TAIL: usize = 490;
 
 /// Tools whose results are not kept to be searched. They repeat what has a place of its own, where
 /// its owner can change it, and the text of an Attachment belongs to one conversation (ADR-0124).
-/// Migration 44 names the same ones.
-const NOT_KEPT: [&str; 7] = [
+/// A note that was forgotten must not be found in the result of the call that wrote it. The
+/// migrations `tool_summaries` and `memory_changes` name the same ones.
+const NOT_KEPT: [&str; 8] = [
     conversation_tools::READ_CONVERSATIONS,
     "routine_read_reports",
     attachment_text::READ_ATTACHMENT,
     "bot_read_materials",
+    memory_tool::UPDATE_MEMORY,
     "read_skill",
     connector_calls::SEARCH_TOOLS,
     conversation_tools::NAME_CONVERSATION,

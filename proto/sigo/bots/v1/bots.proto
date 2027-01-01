@@ -44,6 +44,10 @@ service BotsService {
   rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse) {
     option (sigo.rpc.v1.person_only) = true;
   }
+  // Takes back one change that the Bot made in its memory. It is refused once that note was changed again.
+  rpc UndoBotMemoryChange(UndoBotMemoryChangeRequest) returns (UndoBotMemoryChangeResponse) {
+    option (sigo.rpc.v1.person_only) = true;
+  }
   rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
     option (sigo.rpc.v1.person_only) = true;
@@ -158,6 +162,10 @@ message BotDocument {
   string content = 3;
   int64 updated_at = 4 [jstype = JS_NUMBER];
   string updated_by = 5;
+  // Changes of the Bot in its memory, by the id of their receipt: the ones that
+  // `UndoBotMemoryChange` takes back now, and the ones that it took back.
+  repeated string undoable_changes = 6;
+  repeated string undone_changes = 7;
 }
 
 message BotReplyPart {
@@ -509,6 +517,16 @@ message SaveBotDocumentRequest {
 }
 
 message SaveBotDocumentResponse {
+  BotDocument document = 1;
+  BotSummary bot = 2;
+}
+
+message UndoBotMemoryChangeRequest {
+  string bot_id = 1;
+  string change_id = 2;
+}
+
+message UndoBotMemoryChangeResponse {
   BotDocument document = 1;
   BotSummary bot = 2;
 }
