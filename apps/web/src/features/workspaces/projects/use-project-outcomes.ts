@@ -34,18 +34,15 @@ export function useProjectOutcomes(outcomes: readonly ProjectOutcome[]) {
     type: typeof MARK_MET_MUTATION | typeof REOPEN_OUTCOME_MUTATION,
   ) {
     if (!currentAccountId) return;
-    if (type === MARK_MET_MUTATION) {
-      send({ type, input, accountId: currentAccountId });
-      setNoteId(null);
-      return;
-    }
+    const markMet = () => {
+      send({ type: MARK_MET_MUTATION, input, accountId: currentAccountId });
+      setNoteId((current) => (current === input.id ? null : current));
+    };
+    if (type === MARK_MET_MUTATION) return markMet();
     const handle = send({ type, input });
     if (!handle) return;
     setNoteId(input.id);
-    recordWorkspaceUndo(handle.mutationId, "Outcome opened again", () => {
-      send({ type: MARK_MET_MUTATION, input, accountId: currentAccountId });
-      setNoteId(null);
-    });
+    recordWorkspaceUndo(handle.mutationId, "Outcome opened again", markMet);
   }
 
   return { send, mark, note, dismissNote: () => setNoteId(null) };
