@@ -11,6 +11,7 @@
         feature = "host",
         feature = "keychain",
         feature = "local-time",
+        all(feature = "memory", target_os = "macos"),
         feature = "net",
         feature = "process",
         feature = "service",
@@ -43,6 +44,8 @@ pub mod host;
 pub mod keychain;
 #[cfg(all(unix, feature = "local-time"))]
 pub mod local_time;
+#[cfg(feature = "memory")]
+pub mod memory;
 #[cfg(all(unix, feature = "net"))]
 pub mod net;
 #[cfg(all(unix, feature = "peer-auth"))]

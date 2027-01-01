@@ -57,6 +57,12 @@ impl FakeActivity {
     }
 }
 
+impl FakeActivity {
+    pub(crate) fn leases(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+}
+
 impl ActivityPort for FakeActivity {
     fn acquire_lease(&self) -> ActivityLease {
         self.active.fetch_add(1, Ordering::SeqCst);
@@ -93,7 +99,7 @@ pub(crate) async fn open_state(
         saved,
     )
     .await;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
@@ -118,7 +124,30 @@ pub(crate) async fn open_state_with_brain(
     // `HOME` is a folder of the bench.
     .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user());
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
+}
+
+/// Like [`open_state_with_brain`] with limits of the test's own for the processes that wait for a turn.
+pub(crate) async fn open_state_keeping(
+    state_dir: &Path,
+    activity: &FakeActivity,
+    executable: PathBuf,
+    keep: sigo_bots::KeepCliProcesses,
+) -> Arc<BotsServiceState> {
+    let config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        activity,
+        None,
+        SavedSocket(None),
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user())
+    .with_kept_cli_processes(keep);
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state_with_brain`] with Skills of the test's own.
@@ -140,7 +169,7 @@ pub(crate) async fn open_state_with_skills(
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }))
     .with_skills(skills);
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state_with_brain`] with a stand-in for what the Host daemon reads and types in the
@@ -168,7 +197,7 @@ pub(crate) async fn open_state_with_terminals(
     .with_attempt_terminals(terminals)
     .with_patience(patience);
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Starts and stops nothing. A test that is not on the test bench must not reach the user's core.

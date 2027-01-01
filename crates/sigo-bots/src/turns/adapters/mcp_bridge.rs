@@ -1,8 +1,12 @@
-//! Ephemeral loopback HTTP JSON-RPC 2.0 MCP tool bridge for Coding plan subprocesses (ADR-0032).
+//! Loopback HTTP JSON-RPC 2.0 MCP tool bridge for one Coding plan subprocess (ADR-0032).
 //!
 //! Binds exclusively to `127.0.0.1:0`, authenticates every request with a 32-byte CSPRNG Bearer
 //! token verified in constant time, writes a `0600` temporary `--mcp-config` file for strict
 //! isolation, and routes `tools/call` strictly to declared Sigo Bot / Connector tools.
+//!
+//! The bridge lives as long as its process, and a process can serve many turns. A tool runs only for
+//! the turn that is open when the CLI connects: none runs between two turns, and a call that is late
+//! never reaches the turn after it.
 use sigo_types::id::ToolCallId;
 
 use std::collections::HashSet;
@@ -10,7 +14,8 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -23,9 +28,11 @@ use sigo_types::BoxFuture;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -38,6 +45,8 @@ pub(crate) const MCP_TOKEN_ENV: &str = "SIGO_MCP_TOKEN";
 
 const MAX_MCP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_MCP_BODY_BYTES: usize = 1024 * 1024;
+/// How long a tool that runs when its turn is stopped may take to end, so that its result is known.
+const LAST_CALL_LIMIT: Duration = Duration::from_secs(1);
 
 /// Result returned by executing a declared tool through `CliMcpBridge`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,27 +85,53 @@ impl McpToolExecutor for UnavailableToolExecutor {
     }
 }
 
-/// Ephemeral loopback MCP HTTP bridge handle (auto-cleans temp `0600` config on `close` or `Drop`).
+/// Loopback MCP HTTP bridge handle. `Drop` ends it and removes its `0600` config.
 pub(crate) struct CliMcpBridge {
     pub url: String,
     pub token: SecretString,
     pub config_path: PathBuf,
+    port: u16,
+    state: Arc<BridgeState>,
     shutdown_tx: Option<watch::Sender<bool>>,
     tasks: Arc<std::sync::Mutex<JoinSet<()>>>,
+}
+
+/// What runs the tools of one turn.
+struct BridgeTurn {
+    executor: Arc<dyn McpToolExecutor>,
+    ran: AtomicBool,
+    calls: TaskTracker,
+    over: CancellationToken,
+}
+
+impl BridgeTurn {
+    /// `None` when the turn is over before the tool has a result.
+    async fn run(&self, id: &ToolCallId, name: &str, args: Value) -> Option<McpToolCallResult> {
+        // Counted before the look, so that the end of the turn waits for this call or this call sees
+        // that the turn is over.
+        let _counted = self.calls.token();
+        if self.calls.is_closed() {
+            return None;
+        }
+        self.ran.store(true, Ordering::SeqCst);
+        self.over
+            .run_until_cancelled(self.executor.execute(id, name, args))
+            .await
+    }
 }
 
 struct BridgeState {
     token: SecretString,
     tools: Vec<BrainToolSpec>,
     allowed_names: HashSet<String>,
-    executor: Arc<dyn McpToolExecutor>,
+    turn: std::sync::Mutex<Option<Arc<BridgeTurn>>>,
     call_seq: AtomicU64,
 }
 
 impl CliMcpBridge {
     pub(crate) async fn start(
         tools: Vec<BrainToolSpec>,
-        executor: Option<Arc<dyn McpToolExecutor>>,
+        config_path: PathBuf,
     ) -> std::io::Result<Self> {
         let mut token_bytes = Zeroizing::new([0u8; 32]);
         let rng = SystemRandom::new();
@@ -116,8 +151,6 @@ impl CliMcpBridge {
         let port = listener.local_addr()?.port();
         let url = format!("http://127.0.0.1:{port}/mcp");
 
-        let config_path =
-            std::env::temp_dir().join(format!("sigo-mcp-{}.json", Uuid::new_v4().simple()));
         let config_body = serde_json::json!({
             "mcpServers": {
                 MCP_SERVER_NAME: {
@@ -136,7 +169,7 @@ impl CliMcpBridge {
             token: token.clone(),
             tools,
             allowed_names,
-            executor: executor.unwrap_or_else(|| Arc::new(UnavailableToolExecutor)),
+            turn: std::sync::Mutex::default(),
             call_seq: AtomicU64::new(0),
         });
 
@@ -145,6 +178,7 @@ impl CliMcpBridge {
             Arc::new(std::sync::Mutex::new(JoinSet::new()));
         {
             let tasks_for_accept = Arc::clone(&tasks);
+            let state = Arc::clone(&state);
             let mut set = tasks.lock_unpoisoned();
             set.spawn(async move {
                 loop {
@@ -153,8 +187,11 @@ impl CliMcpBridge {
                         accept = listener.accept() => {
                             let Ok((stream, _)) = accept else { break };
                             let st = Arc::clone(&state);
-                            tasks_for_accept.lock_unpoisoned().spawn(async move {
-                                let _ = handle_mcp_http_conn(stream, st).await;
+                            let turn = state.turn.lock_unpoisoned().clone();
+                            let mut tasks = tasks_for_accept.lock_unpoisoned();
+                            while tasks.try_join_next().is_some() {}
+                            tasks.spawn(async move {
+                                let _ = handle_mcp_http_conn(stream, st, turn).await;
                             });
                         }
                     }
@@ -166,17 +203,48 @@ impl CliMcpBridge {
             url,
             token,
             config_path,
+            port,
+            state,
             shutdown_tx: Some(shutdown_tx),
             tasks,
         })
     }
 
-    pub(crate) fn close(mut self) {
-        if let Some(tx) = self.shutdown_tx.take() {
-            let _ = tx.send(true);
+    /// Opens a turn: until it is over, `executor` runs the tools that the CLI calls.
+    pub(crate) async fn begin_turn(
+        &self,
+        executor: Option<Arc<dyn McpToolExecutor>>,
+    ) -> std::io::Result<()> {
+        // Connections are accepted in their order. Once this one has its answer, every connection that
+        // was made before it is known to belong to no turn.
+        let address = (std::net::Ipv4Addr::LOCALHOST, self.port);
+        let mut last = TcpStream::connect(address).await?;
+        last.write_all(b"GET / HTTP/1.1\r\n\r\n").await?;
+        last.read_to_end(&mut Vec::new()).await?;
+        *self.state.turn.lock_unpoisoned() = Some(Arc::new(BridgeTurn {
+            executor: executor.unwrap_or_else(|| Arc::new(UnavailableToolExecutor)),
+            ran: AtomicBool::new(false),
+            calls: TaskTracker::new(),
+            over: CancellationToken::new(),
+        }));
+        Ok(())
+    }
+
+    /// Whether a tool was called in the turn that is open.
+    pub(crate) fn ran_tool(&self) -> bool {
+        let turn = self.state.turn.lock_unpoisoned();
+        turn.as_ref()
+            .is_some_and(|turn| turn.ran.load(Ordering::SeqCst))
+    }
+
+    /// No tool starts from now on. One that runs gets a moment to end.
+    pub(crate) async fn end_turn(&self) {
+        let turn = self.state.turn.lock_unpoisoned().take();
+        if let Some(turn) = turn {
+            turn.calls.close();
+            let _ = tokio::time::timeout(LAST_CALL_LIMIT, turn.calls.wait()).await;
+            turn.over.cancel();
         }
-        self.tasks.lock_unpoisoned().abort_all();
-        let _ = fs::remove_file(&self.config_path);
     }
 }
 
@@ -222,8 +290,9 @@ fn matches_bearer_token(auth_header: &str, expected_token: &str) -> bool {
 }
 
 async fn handle_mcp_http_conn(
-    mut stream: tokio::net::TcpStream,
+    mut stream: TcpStream,
     state: Arc<BridgeState>,
+    turn: Option<Arc<BridgeTurn>>,
 ) -> std::io::Result<()> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
@@ -426,7 +495,14 @@ async fn handle_mcp_http_conn(
                 let call_id = format!("mcp_{seq}_{}", &hex[..8])
                     .parse()
                     .map_err(std::io::Error::other)?;
-                let result = state.executor.execute(&call_id, name, args).await;
+                let result = match &turn {
+                    Some(turn) => turn.run(&call_id, name, args).await,
+                    None => None,
+                };
+                let result = result.unwrap_or_else(|| McpToolCallResult {
+                    text: format!("\"{name}\" did not run: its turn is over."),
+                    is_error: true,
+                });
                 serde_json::json!({
                     "jsonrpc": "2.0",
                     "id": id,
@@ -446,11 +522,7 @@ async fn handle_mcp_http_conn(
     write_http_json(&mut stream, 200, &resp).await
 }
 
-async fn write_http_json(
-    stream: &mut tokio::net::TcpStream,
-    status: u16,
-    body: &Value,
-) -> std::io::Result<()> {
+async fn write_http_json(stream: &mut TcpStream, status: u16, body: &Value) -> std::io::Result<()> {
     let payload = serde_json::to_vec(body).unwrap_or_else(|_| b"{}".to_vec());
     let reason = match status {
         200 => "OK",
@@ -492,17 +564,55 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn mcp_bridge_enforces_bearer_auth_allowlist_and_executes_tools() {
+    /// Never has a result.
+    struct Stuck;
+
+    impl McpToolExecutor for Stuck {
+        fn execute<'a>(
+            &'a self,
+            _: &'a ToolCallId,
+            _: &'a str,
+            _: Value,
+        ) -> BoxFuture<'a, McpToolCallResult> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    async fn echo_bridge() -> CliMcpBridge {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let tools = vec![BrainToolSpec {
             name: "sigo_echo".to_owned(),
             description: "Echo arguments".to_owned(),
             parameters: serde_json::json!({"type": "object", "properties": {}}),
         }];
-        let bridge = CliMcpBridge::start(tools, Some(Arc::new(EchoExecutor)))
+        let config = std::env::temp_dir().join(format!("sigo-bridge-{}.json", Uuid::new_v4()));
+        CliMcpBridge::start(tools, config).await.unwrap()
+    }
+
+    async fn post(bridge: &CliMcpBridge, token: Option<&str>, rpc: &Value) -> (u16, Value) {
+        let mut request = reqwest::Client::new().post(&bridge.url).json(rpc);
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        let answer = request.send().await.unwrap();
+        (answer.status().as_u16(), answer.json().await.unwrap())
+    }
+
+    async fn call(bridge: &CliMcpBridge, name: &str) -> Value {
+        let params = serde_json::json!({ "name": name, "arguments": { "hello": "world" } });
+        let rpc = serde_json::json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": params});
+        post(bridge, Some(bridge.token.expose_secret()), &rpc)
             .await
-            .expect("bridge starts");
+            .1
+    }
+
+    #[tokio::test]
+    async fn mcp_bridge_enforces_bearer_auth_allowlist_and_executes_tools() {
+        let bridge = echo_bridge().await;
+        bridge
+            .begin_turn(Some(Arc::new(EchoExecutor)))
+            .await
+            .unwrap();
 
         #[cfg(unix)]
         {
@@ -514,93 +624,71 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
 
-        let client = reqwest::Client::new();
-
-        // Missing auth -> 401
-        let unauth = client
-            .post(&bridge.url)
-            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(unauth.status().as_u16(), 401);
-
-        // Wrong token -> 401
-        let wrong = client
-            .post(&bridge.url)
-            .header("Authorization", "Bearer wrong-token")
-            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(wrong.status().as_u16(), 401);
-
-        // Valid tools/list
-        let list_resp: Value = client
-            .post(&bridge.url)
-            .header(
-                "Authorization",
-                format!("Bearer {}", bridge.token.expose_secret()),
-            )
-            .json(&serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
+        let list = serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+        assert_eq!(post(&bridge, None, &list).await.0, 401);
+        assert_eq!(post(&bridge, Some("wrong-token"), &list).await.0, 401);
+        let (_, listed) = post(&bridge, Some(bridge.token.expose_secret()), &list).await;
         assert_eq!(
-            list_resp["result"]["tools"][0]["name"].as_str(),
+            listed["result"]["tools"][0]["name"].as_str(),
             Some("sigo_echo")
         );
 
-        // Undeclared tool -> -32601
-        let denied_resp: Value = client
-            .post(&bridge.url)
-            .header(
-                "Authorization",
-                format!("Bearer {}", bridge.token.expose_secret()),
-            )
-            .json(&serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 3,
-                "method": "tools/call",
-                "params": { "name": "Bash", "arguments": { "cmd": "rm -rf /" } }
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(denied_resp["error"]["code"].as_i64(), Some(-32601));
+        assert_eq!(
+            call(&bridge, "Bash").await["error"]["code"].as_i64(),
+            Some(-32601)
+        );
 
-        // Declared tool -> executes via McpToolExecutor
-        let ok_resp: Value = client
-            .post(&bridge.url)
-            .header(
-                "Authorization",
-                format!("Bearer {}", bridge.token.expose_secret()),
-            )
-            .json(&serde_json::json!({
-                "jsonrpc": "2.0",
-                "id": 4,
-                "method": "tools/call",
-                "params": { "name": "sigo_echo", "arguments": { "hello": "world" } }
-            }))
-            .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert_eq!(ok_resp["result"]["isError"].as_bool(), Some(false));
-        let text = ok_resp["result"]["content"][0]["text"].as_str().unwrap();
+        let answer = call(&bridge, "sigo_echo").await;
+        assert_eq!(answer["result"]["isError"].as_bool(), Some(false));
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap();
         assert!(text.contains("sigo_echo(mcp_1_"));
         assert!(text.contains("world"));
 
         let cfg_path = bridge.config_path.clone();
-        bridge.close();
+        drop(bridge);
         assert!(!cfg_path.exists());
+    }
+
+    #[tokio::test]
+    async fn a_tool_runs_only_for_the_turn_that_its_call_belongs_to() {
+        let bridge = echo_bridge().await;
+        let refused = |answer: &Value| {
+            let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+            answer["result"]["isError"] == true && text.contains("its turn is over")
+        };
+        assert!(refused(&call(&bridge, "sigo_echo").await), "before a turn");
+
+        bridge.begin_turn(Some(Arc::new(Stuck))).await.unwrap();
+        // Its request is written only once the next turn runs.
+        let mut late = TcpStream::connect(("127.0.0.1", bridge.port))
+            .await
+            .unwrap();
+        let (running, ()) = tokio::join!(call(&bridge, "sigo_echo"), async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            bridge.end_turn().await;
+        });
+        assert!(refused(&running), "{running}");
+        assert!(refused(&call(&bridge, "sigo_echo").await), "after a turn");
+
+        bridge
+            .begin_turn(Some(Arc::new(EchoExecutor)))
+            .await
+            .unwrap();
+        let body =
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"sigo_echo"}}"#;
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+            bridge.token.expose_secret(),
+            body.len()
+        );
+        late.write_all(request.as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        late.read_to_string(&mut answer).await.unwrap();
+        assert!(answer.contains("its turn is over"), "{answer}");
+        assert_eq!(
+            call(&bridge, "sigo_echo").await["result"]["isError"],
+            false,
+            "the turn of today"
+        );
     }
 }

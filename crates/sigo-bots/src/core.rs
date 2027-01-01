@@ -21,6 +21,7 @@ use crate::config::ActivityPort;
 use crate::files::BotFileStore;
 use crate::memory::BotMemory;
 use crate::store::{BotStore, BotsStore};
+use crate::turns::adapters::kept::{KeepCliProcesses, KeptSessions};
 use crate::turns::store::TurnStore;
 use crate::turns::{
     StreamEventEnvelope, bot_document_to_json, bot_item_to_json, bot_summary_to_json,
@@ -36,6 +37,7 @@ pub(crate) struct BotCore {
     pub memory: BotMemory,
     pub attachments: Arc<Attachments>,
     pub cli_sessions: Arc<CliSessions>,
+    pub kept_sessions: Arc<KeptSessions>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -57,13 +59,19 @@ impl BotCore {
         activity: Arc<dyn ActivityPort>,
         pictures: Arc<dyn PicturePort>,
         cli_session_folders: CliSessionFolders,
+        keep_cli_processes: KeepCliProcesses,
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
         let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
-        let cli_sessions =
-            CliSessions::new(sqlite.clone(), cli_session_folders, Arc::clone(&clock));
+        let kept_sessions = Arc::new(KeptSessions::new(keep_cli_processes, Arc::clone(&activity)));
+        let cli_sessions = CliSessions::new(
+            sqlite.clone(),
+            cli_session_folders,
+            Arc::clone(&clock),
+            Arc::clone(&kept_sessions),
+        );
         let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
         let memory = BotMemory::new(files.clone(), bot_store.clone());
         let (events_tx, _) = broadcast::channel(512);
@@ -77,6 +85,7 @@ impl BotCore {
             memory,
             attachments,
             cli_sessions: Arc::new(cli_sessions),
+            kept_sessions,
             state_dir: state_dir.to_owned(),
             clock,
             activity,
@@ -168,13 +177,15 @@ impl BotCore {
         self.cli_sessions.sweep().await;
     }
 
-    /// `pictures` from before the messages of the turn were read.
+    /// `pictures` from before the messages of the turn were read. `goes_on` when the next turn of the
+    /// conversation goes on in the session of this one.
     pub(crate) fn sessions_of_turn(
         &self,
         conversation: &ConversationId,
         pictures: &PicturesSeen,
+        goes_on: bool,
     ) -> SessionsOfTurn {
-        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures)
+        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures, goes_on)
     }
 
     /// The owner removes an Attachment, see [`Attachments::remove`]. Also returns the CLIs that may

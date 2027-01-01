@@ -33,7 +33,9 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(300);
 const PROGRAM: &str = r#"#!/bin/bash
 here="$(dirname "$0")"
 mode="$(cat "$here/mode")"
-cat > "$here/prompt"
+# The input stays open for the turns after this one.
+IFS= read -r line
+printf '%s\n' "$line" > "$here/prompt"
 case "$mode" in
   says) tee "$here/output" < "$here/reply" ;;
   fails) : > "$here/output"; exit 1 ;;
