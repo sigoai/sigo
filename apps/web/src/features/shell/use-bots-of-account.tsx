@@ -46,7 +46,9 @@ export function useBotsOfAccount(
     opened,
     directory,
   );
-  const canCreate = makerId && trusted.includes(makerId);
+  // An offline computer can still offer the Cloud choice to an enrolled browser.
+  const canCreate =
+    makerId && (trusted.includes(makerId) || (maker?.online === false && trusted.length > 0));
   const onNewBot = canCreate ? () => setCreating({ on: undefined }) : undefined;
   return {
     list: bots,
