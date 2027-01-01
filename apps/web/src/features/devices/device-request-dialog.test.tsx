@@ -113,3 +113,25 @@ test("putting one request aside leaves another computer and a new code eligible"
   update([{ ...first, requests: [{ ...request, code: "ZZZZ-9999" }] }]);
   expect(screen.getByRole("dialog")).toHaveTextContent("ZZZZ-9999");
 });
+
+test.each([
+  { method: "Escape", computers: ["Mac"] },
+  { method: "Escape", computers: ["Mac", "Tokyo"] },
+  { method: "Close", computers: ["Mac", "Tokyo"] },
+])("returns to the original focus after $method on $computers", async ({ method, computers }) => {
+  render(<textarea aria-label="Draft" />);
+  const draft = screen.getByRole("textbox", { name: "Draft" });
+  draft.focus();
+  const { first, update } = show(() => ({}));
+  const other = { ...first, environmentId: "server", computer: "Tokyo", cloud: true };
+  if (computers.length > 1) update([first, other]);
+  for (const computer of computers) {
+    const heading = screen.getByRole("heading", {
+      name: `iPad Air wants to connect to ${computer}`,
+    });
+    await waitFor(() => expect(heading).toHaveFocus());
+    if (method === "Escape") fireEvent.keyDown(heading, { key: "Escape" });
+    else fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  }
+  await waitFor(() => expect(draft).toHaveFocus());
+});

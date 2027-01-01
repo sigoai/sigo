@@ -26,6 +26,7 @@ export function DeviceRequestDialog() {
   const { devices, clientFor } = useAccountInbox();
   const [aside, setAside] = useState<ReadonlySet<string>>(() => new Set());
   const [current, setCurrent] = useState<string>();
+  const returnFocus = useRef<{ owner: string; target: HTMLElement | null } | undefined>(undefined);
   // The list refreshes inside the mutation, before it reports success.
   const [answering, setAnswering] = useState<Prompt>();
   const prompts = devices.flatMap(({ environmentId, computer, cloud, requests }) =>
@@ -45,6 +46,18 @@ export function DeviceRequestDialog() {
   if (!prompt) return null;
 
   const id = prompt.id;
+  function captureFocus() {
+    // A new prompt opens before Radix finishes closing the previous one.
+    const active = document.activeElement;
+    const target = returnFocus.current?.target ?? (active instanceof HTMLElement ? active : null);
+    returnFocus.current = { owner: id, target };
+  }
+  function restoreFocus() {
+    if (returnFocus.current?.owner !== id) return;
+    const { target } = returnFocus.current;
+    returnFocus.current = undefined;
+    target?.focus();
+  }
   function close() {
     setAside((before) => new Set(before).add(id));
     setAnswering(undefined);
@@ -54,6 +67,8 @@ export function DeviceRequestDialog() {
     <DeviceRequest
       key={prompt.id}
       prompt={prompt}
+      captureFocus={captureFocus}
+      restoreFocus={restoreFocus}
       onAnswer={() => setAnswering(prompt)}
       onError={() => setAnswering(undefined)}
       onClose={close}
@@ -73,11 +88,15 @@ function problemOf(error: unknown): string {
 
 function DeviceRequest({
   prompt,
+  captureFocus,
+  restoreFocus,
   onAnswer,
   onError,
   onClose,
 }: {
   prompt: Prompt;
+  captureFocus: () => void;
+  restoreFocus: () => void;
   onAnswer: () => void;
   onError: () => void;
   onClose: () => void;
@@ -89,7 +108,6 @@ function DeviceRequest({
   );
   const [ready, setReady] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
-  const previous = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const timer = setTimeout(() => setReady(true), SETTLE_MS);
     return () => clearTimeout(timer);
@@ -117,13 +135,12 @@ function DeviceRequest({
         onPointerDownOutside={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          previous.current =
-            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          captureFocus();
           title.current?.focus();
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          previous.current?.focus();
+          restoreFocus();
         }}
       >
         <ConnectionPicture cloud={cloud} connected={connected} />
