@@ -483,6 +483,9 @@ fn take_up_tx(
     read_item(conn, &item.conversation_id, &item.id)
 }
 
+/// The items and the cards that changed with one message.
+type ChangedOne = (Vec<BotConversationItem>, Vec<DecisionCardView>);
+
 /// A message that had no room in its conversation. Its turn is over, and its card sends it again from its
 /// item, so other words are all that a change needs.
 fn change_without_room_tx(
@@ -491,7 +494,7 @@ fn change_without_room_tx(
     item: &BotConversationItem,
     change: &WaitingChange,
     now: i64,
-) -> Result<Option<(Vec<BotConversationItem>, Vec<DecisionCardView>)>, StoreError> {
+) -> Result<Option<ChangedOne>, StoreError> {
     let card: Option<DecisionCardId> = tx
         .query_row(
             "SELECT id FROM bot_decision_cards
@@ -567,7 +570,7 @@ fn change_one_tx(
     item: &ConversationItemId,
     change: &WaitingChange,
     now: i64,
-) -> Result<Option<(Vec<BotConversationItem>, Vec<DecisionCardView>)>, StoreError> {
+) -> Result<Option<ChangedOne>, StoreError> {
     if let WaitingChange::UndoCancel { prompt } = change {
         let canceled = tx
             .query_row(
