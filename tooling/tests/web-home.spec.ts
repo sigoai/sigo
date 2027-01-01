@@ -71,7 +71,10 @@ for (const [visitor, userAgent, width, primary, secondary, note] of [
         await page.keyboard.press("Tab");
         await expect(link).toBeFocused();
       }
-      expect(scripts).toEqual([site + "appearance-boot.js", site + "home/entry.js"]);
+      expect(scripts).toEqual([
+        site + "appearance-boot.js",
+        expect.stringMatching(/\/home\/entry-[0-9a-f]{10}\.js$/),
+      ]);
       await page.locator(".wh-side .wh-btn-soft:visible").click();
       const anchor = visitor === "mac" ? "#get" : visitor === "other" ? "#computers" : "#how";
       await expect(page.locator(anchor)).toBeInViewport();
@@ -109,7 +112,7 @@ test("The ordinary and Desktop builds exclude the official home", () => {
     const root = new URL("../../apps/web/" + dir + "/", import.meta.url);
     if (dir === "dist-desktop" && !existsSync(root)) continue;
     expect(existsSync(new URL("home", root))).toBe(false);
-    expect(readFileSync(new URL("index.html", root), "utf8")).not.toContain("home/entry.js");
+    expect(readFileSync(new URL("index.html", root), "utf8")).not.toContain("/home/entry");
   }
 });
 for (const signedIn of [true, false]) {
@@ -157,6 +160,25 @@ for (const signedIn of [true, false]) {
     },
   );
 }
+test("A browser keeps the files of the site, and never the page or the release probe", async ({
+  request,
+}) => {
+  const origin = await host.ready;
+  const page = await (await request.get(origin)).text();
+  const files = [
+    ...page.matchAll(
+      /(?:href|src)="(\/(?:assets|home)\/[^"]+\.(?:js|css)|\/appearance-boot\.js)"/g,
+    ),
+  ];
+  expect(files.length).toBeGreaterThan(20);
+  const caching = async (path: string) =>
+    (await request.get(origin + path)).headers()["cache-control"];
+  for (const path of new Set(files.map(([, path]) => path ?? "")))
+    expect(await caching(path), path).toBe("public, max-age=60, stale-while-revalidate=31536000");
+  expect(await caching("/")).toBe("public, max-age=0, must-revalidate");
+  expect(await caching("/version.json")).toBe("no-store");
+});
+
 test("The workbench opens in its own color while its files are on their way", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() =>
@@ -166,7 +188,7 @@ test("The workbench opens in its own color while its files are on their way", as
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  for (const late of ["**/home/home.css", "**/assets/*.css"])
+  for (const late of ["**/home/home-*.css", "**/assets/*.css"])
     await page.route(late, async (route) => {
       await held;
       await route.fallback();

@@ -15,6 +15,16 @@
 /.well-known/assetlinks.json
   Content-Type: application/json
 
+# Files named after their content never change, so a browser opens the site from its own copy and asks
+# about it afterwards. Not `immutable`: a missing file answers with the page (not_found_handling), and a
+# browser that met one during a release must recover by itself.
+/assets/*
+  Cache-Control: public, max-age=60, stale-while-revalidate=31536000
+/home/*
+  Cache-Control: public, max-age=60, stale-while-revalidate=31536000
+/appearance-boot.js
+  Cache-Control: public, max-age=60, stale-while-revalidate=31536000
+
 # Release probe (written by the Vite build): never cached so the release workflow reads the live commit.
 /version.json
   Cache-Control: no-store
