@@ -1124,9 +1124,9 @@ pub async fn run_evidence(
         .unwrap_or_default();
     if !queued
         && (!valid_evidence(&evidence, true)
-            || evidence["id"] != id
-            || evidence["outcomeId"] != outcome
-            || evidence["projectId"] != project_id.as_str())
+            || evidence.get("id").and_then(Value::as_str) != Some(id.as_str())
+            || evidence.get("outcomeId").and_then(Value::as_str) != Some(outcome.as_str())
+            || evidence.get("projectId").and_then(Value::as_str) != Some(project_id.as_str()))
     {
         return Err(CliError::new(
             ErrorCode::Failed,
