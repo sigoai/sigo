@@ -4,6 +4,8 @@
 #![cfg(unix)]
 
 mod common;
+#[path = "kept_cli_hc/joining.rs"]
+mod joining;
 mod test_bench;
 
 use std::path::PathBuf;

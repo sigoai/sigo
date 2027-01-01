@@ -7,6 +7,7 @@ import {
   isTaskAsk,
   type LocalTaskCard,
   type ReviewChangesRef,
+  useTurnProgress,
 } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useRef, useState } from "react";
@@ -112,6 +113,7 @@ export function BotChatScreen({
 
   const { liveConversation, localTasks, state } = conv;
   const { activeTurn, bot, decisionCards } = state;
+  const progress = useTurnProgress(conv.liveConversation, activeTurn?.turnId);
   const tasks: typeof localTasks = {
     ...localTasks,
     answer: (...given) => {
@@ -245,6 +247,7 @@ export function BotChatScreen({
               state.items,
               cardsById,
               activeTurn?.turnId,
+              progress,
               aside ? [] : routines.reports,
               conv.outgoing.messages,
             )}
