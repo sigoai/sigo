@@ -16,6 +16,8 @@
   min-height: 6rem;
 }
 
+/* Only for blocks that set no margin of their own, such as images: the rules below outweigh it for text, so a surface
+   that wants room between paragraphs says so itself, as `.sigo-task-text` and comments.css do. */
 .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) > * + * {
   margin-top: 0.5rem;
 }
@@ -248,6 +250,73 @@
   border: 0;
   border-top: 1px solid var(--line-hair);
   margin: 0.75rem 0;
+}
+
+/* The description of a Task, its earlier versions and its copy without a connection (DeskTaskDetail board, decision 0273):
+   15px on 24px lines, 12px between blocks, 6px between the items of a list, and headings with 28px above and 10px below. */
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) {
+  font-size: var(--text-body-xl);
+  line-height: var(--text-body-xl--line-height);
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) > *:nth-child(n + 2) {
+  margin-top: 0.75rem;
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) :is(h1, h2) {
+  font-size: var(--text-title-lg);
+  line-height: var(--text-title-lg--line-height);
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) :is(h3, h4, h5, h6) {
+  font-size: var(--text-body-xl);
+  line-height: var(--text-body-xl--line-height);
+}
+
+.sigo-task-text
+  .sigo-collab-editor
+  :is(.ProseMirror, .sigo-rich-text)
+  > :is(h1, h2, h3, h4, h5, h6):nth-child(n + 2) {
+  margin-top: 1.75rem;
+}
+
+.sigo-task-text
+  .sigo-collab-editor
+  :is(.ProseMirror, .sigo-rich-text)
+  > :is(h1, h2, h3, h4, h5, h6)
+  + *:nth-child(n + 2) {
+  margin-top: 0.625rem;
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) :is(ul, ol) {
+  gap: 0.375rem;
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) li > * + * {
+  margin-top: 0.375rem;
+}
+
+.sigo-task-text .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) ul[data-type="taskList"] li {
+  gap: 0.625rem;
+}
+
+.sigo-task-text
+  .sigo-collab-editor
+  :is(.ProseMirror, .sigo-rich-text)
+  ul[data-type="taskList"]
+  li
+  > * {
+  margin-top: 0;
+}
+
+/* The box of 16px stands in the middle of a line of 24px. */
+.sigo-task-text
+  .sigo-collab-editor
+  :is(.ProseMirror, .sigo-rich-text)
+  ul[data-type="taskList"]
+  li
+  > label {
+  margin-top: 0.25rem;
 }
 
 /* Toggle block (`<details><summary>...</summary>...</details>`, Decision 0077, ADR-0069) */

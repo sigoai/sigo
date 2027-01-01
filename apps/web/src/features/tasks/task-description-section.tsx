@@ -91,10 +91,11 @@ function renderBlock(
           : block.level === 2
             ? "m-0 text-title font-semibold text-fg"
             : "m-0 text-body-lg font-semibold text-fg";
+      const Heading = `h${block.level}` as const;
       return (
-        <h3 key={key} className={headingClass}>
+        <Heading key={key} className={headingClass}>
           {renderInlineTokens(parseInlineMarkdown(block.text))}
-        </h3>
+        </Heading>
       );
     }
     case "paragraph":
@@ -105,7 +106,7 @@ function renderBlock(
       );
     case "checklist":
       return (
-        <ul key={key} className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul key={key} data-type="taskList" className="m-0 flex list-none flex-col gap-1 p-0">
           {block.items.map((item, itemIdx) => (
             <li
               key={`chk-${String(itemIdx)}`}
@@ -207,24 +208,22 @@ export function TaskDescriptionSection({
   embedded = false,
 }: TaskDescriptionSectionProps) {
   const content = (
-    <MarkdownPreview
-      markdown={task.descriptionMarkdown}
-      serviceOrigin={serviceOrigin}
-      getToken={getToken}
-      empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}
-    />
+    <div className="sigo-collab-editor">
+      <div className="sigo-rich-text">
+        <MarkdownPreview
+          markdown={task.descriptionMarkdown}
+          serviceOrigin={serviceOrigin}
+          getToken={getToken}
+          empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}
+        />
+      </div>
+    </div>
   );
 
-  if (embedded) {
-    return <div className="flex flex-col gap-2.5">{content}</div>;
-  }
+  if (embedded) return content;
 
   return (
-    <section
-      aria-label="Description"
-      data-slot="task-description"
-      className="relative flex flex-col gap-2.5"
-    >
+    <section aria-label="Description" data-slot="task-description" className="relative">
       {content}
     </section>
   );
