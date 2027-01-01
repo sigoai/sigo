@@ -20,6 +20,12 @@ import {
   type UpdateProjectInput,
   type WorkspaceProject,
 } from "../project-contract.ts";
+import {
+  canManageProject,
+  canRestoreProject,
+  isProjectManagement,
+  isRestrictedProjectCreation,
+} from "../project-permissions.ts";
 import { projectsCollectionDescriptor } from "./workspace-content-collections.ts";
 import type {
   WorkspaceOptimisticOp,
@@ -90,6 +96,12 @@ export function createProjectOptimistically(
 ): ProjectMutationHandle {
   const payload = createProjectInputSchema.parse(input);
   const project = createWorkspaceProject(payload, accountId, Date.now());
+  if (
+    session.getRole() === "guest" ||
+    (payload.via !== undefined && isRestrictedProjectCreation(payload))
+  ) {
+    return mutateProject(session, CREATE_PROJECT_MUTATION, payload, project, []);
+  }
   return mutateProject(session, CREATE_PROJECT_MUTATION, payload, project, [
     {
       collection: PROJECTS_COLLECTION,
@@ -164,6 +176,15 @@ export function updateProjectOptimistically(
   const payload = updateProjectInputSchema.parse(input);
   const current = session.getCollection(projectsCollectionDescriptor).get(payload.id);
   if (!current || current.deletedAt !== null) return;
+  const role = session.getRole();
+  if (
+    role === "guest" ||
+    (isProjectManagement(payload) &&
+      (payload.via !== undefined ||
+        !canManageProject({ project: current, accountId: session.accountId ?? null, role })))
+  ) {
+    return mutateProject(session, UPDATE_PROJECT_MUTATION, payload, current, []);
+  }
   const now = Date.now();
   return mutateProject(
     session,
@@ -182,6 +203,15 @@ export function deleteProjectOptimistically(
   const payload = projectLifecycleInputSchema.parse({ id });
   const current = session.getCollection(projectsCollectionDescriptor).get(id);
   if (!current || current.deletedAt !== null) return;
+  if (
+    !canManageProject({
+      project: current,
+      accountId: session.accountId ?? actor.accountId,
+      role: session.getRole(),
+    })
+  ) {
+    return mutateProject(session, DELETE_PROJECT_MUTATION, payload, current, []);
+  }
   const now = Date.now();
   return mutateProject(
     session,
@@ -216,6 +246,16 @@ export function restoreProjectOptimistically(
   const current = session.getCollection(projectsCollectionDescriptor).get(id);
   if (!current || current.deletedAt === null) return;
   const now = Date.now();
+  if (
+    !canRestoreProject({
+      project: current,
+      accountId: session.accountId ?? null,
+      role: session.getRole(),
+      now,
+    })
+  ) {
+    return mutateProject(session, RESTORE_PROJECT_MUTATION, payload, current, []);
+  }
   return mutateProject(
     session,
     RESTORE_PROJECT_MUTATION,

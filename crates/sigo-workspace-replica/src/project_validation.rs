@@ -77,6 +77,14 @@ pub fn can_restore_project(
     if now >= project_restore_deadline(deleted_at) {
         return false;
     }
+    can_manage_project(project, account_id, role)
+}
+
+pub(crate) fn can_manage_project(
+    project: &WorkspaceProject,
+    account_id: Option<&AccountId>,
+    role: WorkspaceRole,
+) -> bool {
     match role {
         WorkspaceRole::Owner => true,
         WorkspaceRole::Member => {

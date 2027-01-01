@@ -127,6 +127,7 @@ export function openWorkspaceSyncSession(
 
   return {
     ...session,
+    accountId,
     workspaceId,
     async listArchivedMutations() {
       return (await session.listArchivedMutations()).flatMap((rejection) => {

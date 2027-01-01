@@ -55,43 +55,49 @@ async function createHarness() {
   };
 }
 
-it("migrates live and deleted Projects, their Activity and receipts without losing Tasks", async () => {
-  const { store, kernel: before } = await createHarness();
-  const deletedId = "660a1cdc-c11c-4c1f-98ac-ba8c680e45fa";
-  const create = {
-    accountId,
-    mutationId: "create",
-    type: CREATE_PROJECT_MUTATION,
-    payload: { id: projectId, name: "backlog" },
-  };
-  try {
-    const original = await before.executeMutation(create);
-    const tasks = [
-      { id: "live", projectId },
-      { id: "deleted", projectId: deletedId },
-    ];
-    await before.executeMutation({
-      ...create,
-      mutationId: "second",
-      payload: { id: deletedId, name: "Archive" },
-    });
-    for (const task of tasks) {
-      await before.executeMutation({
-        accountId,
-        mutationId: task.id,
-        type: CREATE_TASK_MUTATION,
-        payload: { ...task, title: "backlog" },
-      });
-    }
-    const deletion = await before.executeMutation({
+it.each([6, 7])(
+  "refreshes Projects, Activity and receipts from migration %i without losing Tasks",
+  async (version) => {
+    const { store, kernel: before } = await createHarness();
+    const deletedId = "660a1cdc-c11c-4c1f-98ac-ba8c680e45fa";
+    const create = {
       accountId,
-      mutationId: "delete",
-      type: DELETE_PROJECT_MUTATION,
-      payload: { id: deletedId },
-    });
-    // Recreate the earlier Project shape, including retained v9 deltas and a v8 receipt.
-    store.exec(`
-      DELETE FROM schema_migrations WHERE namespace = 'projects' AND version >= 7;
+      mutationId: "create",
+      type: CREATE_PROJECT_MUTATION,
+      payload: { id: projectId, name: "backlog" },
+    };
+    try {
+      const original = await before.executeMutation(create);
+      const tasks = [
+        { id: "live", projectId },
+        { id: "deleted", projectId: deletedId },
+      ];
+      await before.executeMutation({
+        ...create,
+        mutationId: "second",
+        payload: { id: deletedId, name: "Archive" },
+      });
+      for (const task of tasks) {
+        await before.executeMutation({
+          accountId,
+          mutationId: task.id,
+          type: CREATE_TASK_MUTATION,
+          payload: { ...task, title: "backlog" },
+        });
+      }
+      const deletion = await before.executeMutation({
+        accountId,
+        mutationId: "delete",
+        type: DELETE_PROJECT_MUTATION,
+        payload: { id: deletedId },
+      });
+      // Recreate the earlier Project shape, including retained v9 deltas and a v8 receipt.
+      store.run(
+        "DELETE FROM schema_migrations WHERE namespace = 'projects' AND version > ?",
+        version,
+      );
+      if (version === 6)
+        store.exec(`
       UPDATE projects SET status = 'backlog';
       UPDATE project_events SET to_value = 'backlog' WHERE kind = 'status';
       UPDATE ws_changes SET payload = json_set(payload, '$.status', 'backlog') WHERE collection = 'projects';
@@ -99,79 +105,112 @@ it("migrates live and deleted Projects, their Activity and receipts without losi
         WHERE collection = 'project_events' AND json_extract(payload, '$.kind') = 'status';
       UPDATE ws_mutations SET result_json = json_set(result_json, '$.project.status', 'backlog')
         WHERE mutation_type LIKE 'projects.%';
-      UPDATE ws_mutations SET changes_json = '[]' WHERE mutation_id = 'create';
     `);
-    const after = new WorkspaceStoreKernel({
-      verifyOutgoing: true,
-      store,
-      now: () => 100,
-      modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
-    });
-    const snapshot = await after.pull({ accountId, sinceSeq: 0 });
-    expect(snapshot).toMatchObject({
-      mode: "snapshot",
-      collections: expect.arrayContaining([
-        {
-          collection: PROJECTS_COLLECTION,
-          items: [
-            expect.objectContaining({
-              id: projectId,
-              name: "backlog",
-              status: "planned",
-              deletedAt: null,
+      store.run("UPDATE ws_mutations SET changes_json = '[]' WHERE mutation_id = 'create'");
+      const after = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
+        store,
+        now: () => 100,
+        modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
+      });
+      const snapshot = await after.pull({ accountId, sinceSeq: 0 });
+      expect(snapshot).toMatchObject({
+        mode: "snapshot",
+        collections: expect.arrayContaining([
+          {
+            collection: PROJECTS_COLLECTION,
+            items: [
+              expect.objectContaining({
+                id: projectId,
+                name: "backlog",
+                status: "planned",
+                deletedAt: null,
+              }),
+              expect.objectContaining({ id: deletedId, status: "planned", deletedAt: 100 }),
+            ],
+          },
+          {
+            collection: TASKS_COLLECTION,
+            items: expect.arrayContaining(
+              tasks.map((task) => expect.objectContaining({ ...task, title: "backlog" })),
+            ),
+          },
+        ]),
+      });
+      if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+      expect(
+        snapshot.collections.find(({ collection }) => collection === TASKS_COLLECTION)?.items,
+      ).toHaveLength(2);
+      const latest = await after.pull({ accountId, sinceSeq: deletion.seq });
+      expect(latest.seq).toBeGreaterThan(deletion.seq);
+      expect(latest).toMatchObject({
+        mode: "delta",
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: projectId, status: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: deletedId, status: "planned", deletedAt: 100 }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({ projectId, kind: "status", toValue: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({
+              projectId: deletedId,
+              kind: "status",
+              toValue: "planned",
             }),
-            expect.objectContaining({ id: deletedId, status: "planned", deletedAt: 100 }),
-          ],
-        },
-        {
-          collection: TASKS_COLLECTION,
-          items: expect.arrayContaining(
-            tasks.map((task) => expect.objectContaining({ ...task, title: "backlog" })),
-          ),
-        },
-      ]),
-    });
-    if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
-    expect(
-      snapshot.collections.find(({ collection }) => collection === TASKS_COLLECTION)?.items,
-    ).toHaveLength(2);
-    const delta = await after.pull({ accountId, sinceSeq: original.seq });
-    expect(delta).toMatchObject({
-      mode: "delta",
-      changes: expect.arrayContaining([
-        expect.objectContaining({
-          collection: PROJECTS_COLLECTION,
-          payload: expect.objectContaining({ id: deletedId, status: "planned" }),
+          }),
+        ]),
+      });
+      expect(await after.pull({ accountId, sinceSeq: latest.seq })).toMatchObject({
+        mode: "delta",
+        changes: [],
+        seq: latest.seq,
+      });
+      const delta = await after.pull({ accountId, sinceSeq: original.seq });
+      expect(delta).toMatchObject({
+        mode: "delta",
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: deletedId, status: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({ kind: "status", toValue: "planned" }),
+          }),
+        ]),
+      });
+      expect(await after.executeMutation(create)).toMatchObject({
+        deduplicated: true,
+        seq: original.seq,
+        result: original.result,
+        changes: [],
+      });
+      expect(
+        await after.executeMutation({
+          accountId,
+          mutationId: "delete",
+          type: DELETE_PROJECT_MUTATION,
+          payload: { id: deletedId },
         }),
-        expect.objectContaining({
-          collection: PROJECT_EVENTS_COLLECTION,
-          payload: expect.objectContaining({ kind: "status", toValue: "planned" }),
-        }),
-      ]),
-    });
-    expect(await after.executeMutation(create)).toMatchObject({
-      deduplicated: true,
-      seq: original.seq,
-      result: original.result,
-      changes: [],
-    });
-    expect(
-      await after.executeMutation({
-        accountId,
-        mutationId: "delete",
-        type: DELETE_PROJECT_MUTATION,
-        payload: { id: deletedId },
-      }),
-    ).toMatchObject({
-      deduplicated: true,
-      seq: deletion.seq,
-      result: deletion.result,
-      changes: deletion.changes,
-    });
-  } finally {
-    store.close();
-  }
-});
+      ).toMatchObject({
+        deduplicated: true,
+        seq: deletion.seq,
+        result: deletion.result,
+        changes: deletion.changes,
+      });
+    } finally {
+      store.close();
+    }
+  },
+);
 
 it.each(["planned", "paused"] as const)(
   "handles the first started Task in a %s Project in the Task transaction",

@@ -744,7 +744,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
         account_id: acct("acct_1"),
         receipt_id: Some("rcpt_1".parse().unwrap()),
     };
-    let ws = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Owner);
+    let ws = sample_workspace("ws-pay", "PAY", "Payments", WorkspaceRole::Member);
     assert!(store.save_catalog(&scope, vec![ws]).await.unwrap());
 
     let synced_pid = Uuid::new_v4().to_string();
@@ -881,7 +881,7 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
                 entities,
                 WorkspaceSyncMetadata {
                     key: "PAY".to_owned(),
-                    role: WorkspaceRole::Owner,
+                    role: WorkspaceRole::Member,
                 },
             )
             .await
@@ -900,6 +900,56 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
     assert_eq!(view.progress.total, 0);
     assert_eq!(view.progress.ratio, None);
 
+    let wid = "ws-pay".parse().unwrap();
+    for (index, (mutation_type, payload)) in [
+        (
+            UPDATE_PROJECT_MUTATION,
+            json!({"id":synced_pid,"via":"Codex","status":"completed"}),
+        ),
+        (
+            UPDATE_PROJECT_MUTATION,
+            json!({"id":synced_pid,"via":"Codex","leadAccountId":"acct_2"}),
+        ),
+        (
+            DELETE_PROJECT_MUTATION,
+            json!({"id":synced_pid,"via":"Codex"}),
+        ),
+        (
+            UPDATE_PROJECT_MUTATION,
+            json!({"id":synced_pid,"leadAccountId":"acct_2"}),
+        ),
+        (
+            UPDATE_PROJECT_MUTATION,
+            json!({"id":synced_pid,"name":"Taken","status":"paused"}),
+        ),
+        (DELETE_PROJECT_MUTATION, json!({"id":synced_pid})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mutation = ReplicaMutation {
+            mutation_id: Uuid::new_v4().to_string().parse().unwrap(),
+            mutation_type: mutation_type.to_owned(),
+            payload,
+        };
+        assert_eq!(
+            store.enqueue(&scope, &wid, mutation).await.unwrap(),
+            EnqueueResult::Ok
+        );
+        let current = store
+            .read_project_view(&scope, &wid, &synced_pid)
+            .await
+            .unwrap()
+            .unwrap()
+            .project;
+        assert_eq!(current.status, ProjectStatus::Planned);
+        assert_eq!(current.name, "Settlement");
+        assert_eq!(
+            current.lead_account_id,
+            Some(acct(if index < 3 { "acct_1" } else { "acct_2" }))
+        );
+        assert_eq!(current.deleted_at, None);
+    }
     // Starting the child task offline auto-starts the inherited Project!
     assert_eq!(
         store

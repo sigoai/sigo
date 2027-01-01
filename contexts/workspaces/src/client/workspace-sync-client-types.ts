@@ -131,6 +131,7 @@ export interface OpenWorkspaceSyncSessionOptions {
 }
 
 export interface WorkspaceSyncSession {
+  readonly accountId?: string | undefined;
   getRecoveryGeneration?(): number;
   readonly workspaceId: string;
   /** Resolves once the local IndexedDB replica and persisted outbox overlays are hydrated (works offline). */

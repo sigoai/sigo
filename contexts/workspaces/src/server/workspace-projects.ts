@@ -22,6 +22,7 @@ import {
 } from "../project-outcome-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
+import { publishPlannedProjects } from "./workspace-project-migration.ts";
 import {
   handleCreateProject,
   handleProjectLifecycle,
@@ -190,6 +191,11 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
               WHERE collection = 'project_events' AND json_extract(payload, '$.kind') = 'status'
               AND json_extract(payload, '$.toValue') = 'backlog';
           `,
+        },
+        {
+          version: 8,
+          name: "publish_planned_project_history",
+          sql: publishPlannedProjects,
         },
         {
           version: 9,
