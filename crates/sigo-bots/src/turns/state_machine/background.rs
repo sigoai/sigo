@@ -158,7 +158,7 @@ impl TurnEngine {
             return;
         }
         match self.room_after(turn).await {
-            Ok(room) if room.wants_summary() => {
+            Ok(Some(room)) if room.wants_summary() => {
                 self.sum_up(&turn.bot_id, conversation, Some(turn)).await;
             }
             Ok(_) => {}

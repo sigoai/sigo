@@ -99,16 +99,22 @@ impl TurnEngine {
         }
     }
 
-    /// How full the context is that `turn` left behind.
-    pub(super) async fn room_after(&self, turn: &TurnRecord) -> Result<Room, TurnContextError> {
+    /// How full the context is that `turn` left behind. `None` when the conversation was deleted.
+    pub(super) async fn room_after(
+        &self,
+        turn: &TurnRecord,
+    ) -> Result<Option<Room>, TurnContextError> {
         let (bot, conversation) = (&turn.bot_id, &turn.conversation_id);
         let store = &self.core.turn_store;
-        let kind = store.conversation_kind(bot, conversation).await?;
-        let kind = kind.ok_or_else(|| std::io::Error::other("Conversation unavailable"))?;
+        let Some(kind) = store.conversation_kind(bot, conversation).await? else {
+            return Ok(None);
+        };
         let (system_prompt, messages, epoch) = self
             .build_completed_history_prompt(bot, conversation, kind, u32::MAX)
             .await?;
-        Ok(self.room(conversation, (&system_prompt, &messages, epoch)))
+        Ok(Some(
+            self.room(conversation, (&system_prompt, &messages, epoch)),
+        ))
     }
 
     /// Waits for a summary when the context of a turn is nearly full. Returns whether there is one.
