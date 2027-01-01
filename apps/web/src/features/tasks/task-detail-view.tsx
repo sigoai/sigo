@@ -219,19 +219,18 @@ export function TaskDetailView({
     if (related.id !== task.id) onOpenTask(related.identifier ?? related.id);
   }
 
-  const labelControls = (
-    <TaskLabelControls
-      task={task}
-      labels={labels}
-      canMutate={canMutate}
-      mode="fact"
-      open={activePicker === "labels"}
-      onOpenChange={(open) => setActivePicker(open ? "labels" : null)}
-    />
-  );
   const propertiesProps = {
     ...relations.properties,
-    labelControls,
+    labelControls: (
+      <TaskLabelControls
+        task={task}
+        labels={labels}
+        canMutate={canMutate}
+        mode="fact"
+        open={activePicker === "labels"}
+        onOpenChange={(open) => setActivePicker(open ? "labels" : null)}
+      />
+    ),
     task,
     statuses,
     members,
@@ -310,6 +309,7 @@ export function TaskDetailView({
         {isNarrow && history}
 
         <TaskPageScroll
+          {...(linkedCommentId !== undefined && { opensAt: "comment" })}
           beside={!isNarrow && (history ?? <TaskDetailPropertiesSidebar {...propertiesProps} />)}
           notice={
             !embedded &&

@@ -339,6 +339,7 @@ export function TaskListLoaded({
             handle: canvasHandle,
             layout: flatItems,
             items: preview.items,
+            name: [workspace.id, fixedProjectId, view.open.id].join(),
             spareRows: groupByLabel ? 3 : 12,
           }}
           rowState={rowState}

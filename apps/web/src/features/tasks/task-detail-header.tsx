@@ -136,13 +136,13 @@ export function TaskDetailHeader({
         <span
           aria-hidden="true"
           data-slot="task-header-title"
-          className="min-w-0 truncate font-medium text-fg"
+          className="min-w-0 flex-[1_1_0] truncate font-medium text-fg"
         >
           {scrolledTitle}
         </span>
       )}
 
-      <span className="flex-1" />
+      {scrolledTitle === undefined && <span className="flex-1" />}
 
       {showHistory && (
         <button

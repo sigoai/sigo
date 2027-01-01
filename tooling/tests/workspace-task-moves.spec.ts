@@ -150,7 +150,7 @@ async function verifyTaskParentPicker(browser: Browser, platform: ProjectPlatfor
     });
     await expect(page.getByRole("button", { name: "Priority: High" })).toBeVisible();
     await toast(page).getByRole("button", { name: /Undo/ }).click();
-    await expect(page.getByRole("button", { name: `Sub-task of PAY-1 ${title}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Sub-task of ${title}` })).toBeVisible();
     await expect(page.getByRole("complementary", { name: "Properties" })).toContainText("Checkout");
     await expect(page.getByRole("button", { name: "Priority: High" })).toBeVisible();
 
@@ -160,7 +160,7 @@ async function verifyTaskParentPicker(browser: Browser, platform: ProjectPlatfor
     await expect(toast(page)).toContainText("PAY-2 is now a top-level Task");
     await expect(page.getByRole("button", { name: "Project: Checkout" })).toBeVisible();
     await toast(page).getByRole("button", { name: /Undo/ }).click();
-    await expect(page.getByRole("button", { name: `Sub-task of PAY-1 ${title}` })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Sub-task of ${title}` })).toBeVisible();
 
     await page.getByRole("button", { name: "More actions" }).click();
     await page.getByRole("menuitem", { name: "Mark as" }).hover();
@@ -298,7 +298,7 @@ async function verifyMoveConflicts(browser: Browser, platform: ProjectPlatform) 
     await row(member, first).getByRole("button", { name: first, exact: true }).click();
     await selectParent(member, destination);
     await expect(
-      member.getByRole("button", { name: `Sub-task of PAY-6 ${destination}` }),
+      member.getByRole("button", { name: `Sub-task of ${destination}` }),
     ).toBeVisible();
     const owner = await fixture.openOwner();
     await openTask(owner, destination);

@@ -1,7 +1,9 @@
-import { createContext, use, useState, type ReactNode } from "react";
+import { createContext, use, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
+import { pageEntryKey } from "../account/page-location.ts";
+import { useKeptScroll } from "./use-kept-scroll.ts";
 
 const OverPage = createContext<HTMLElement | null>(null);
 
@@ -17,8 +19,11 @@ export function TaskPageScroll({
   notice,
   footer,
   beside,
+  opensAt = "where it was left",
   children,
 }: {
+  /** A link to a comment leads there, also when the page was open before. */
+  readonly opensAt?: "comment" | "where it was left";
   /** A notice of the page stands at its end. What floats keeps clear of it. */
   readonly notice: ReactNode;
   /** The next step. It keeps its room, so it covers nothing that is read. */
@@ -28,11 +33,15 @@ export function TaskPageScroll({
   readonly children: ReactNode;
 }) {
   const [place, setPlace] = useState<HTMLElement | null>(null);
+  const scroller = useRef<HTMLElement>(null);
+  const [entry] = useState(pageEntryKey);
+  useKeptScroll(scroller, opensAt === "comment" || !entry ? undefined : `task:${entry}`);
   const spacer = beside && <span aria-hidden="true" className="w-64 flex-none" />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div className="relative flex min-h-0 flex-1 flex-col">
         <section
+          ref={scroller}
           aria-label="Task"
           data-slot="task-detail-scroll"
           className="@container-size min-h-0 flex-1 overflow-y-auto"

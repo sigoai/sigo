@@ -143,7 +143,13 @@ export function TaskUpdatesView({
         </EmptyPage>
       ) : (
         <TaskListVirtualRows
-          canvas={{ handle: canvasHandle, layout: items, items, spareRows: 3 }}
+          canvas={{
+            handle: canvasHandle,
+            layout: items,
+            items,
+            name: [workspace.id, view.open.id].join(),
+            spareRows: 3,
+          }}
           rowState={rowState}
           selection={selection}
           display={{
