@@ -87,7 +87,7 @@ Manifest records (`docs/design/manifest.json`):
 | accountMenu=true / false, platform=desktop | desktop | partial | 1 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 14 |
+| platform=web | web | partial | 12 |
 | reach=online / offline / notApproved / noneApproved / allOffline, platform=web | web | not-started | 0 |
 | computers=other / all, platform=web | web | not-started | 0 |
 | width=narrow, sidebarOver=true / false, platform=web | web | not-started | 0 |

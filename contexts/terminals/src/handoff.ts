@@ -13,7 +13,7 @@ export const HANDOFF_IDLE_MS: number = 5 * 60_000;
 /** How long the handoff entry remains after departure. */
 export const HANDOFF_TTL_MS: number = 2 * 60 * 60_000;
 
-/** Handoff entry in the Inbox stream: the terminal focused when leaving the computer. Mobile looks up the computer name from "My computers". */
+/** Handoff entry in the Inbox stream: the terminal focused when leaving the computer. Mobile looks up the computer name from the computer list. */
 export interface Handoff {
   reference: TerminalReference;
   /** Terminal title: uses `status.title` for agents, otherwise falls back through terminal name, terminal title, and address. */

@@ -243,14 +243,20 @@ async function packedInstall(page: Page) {
 
 async function signIn(page: Page) {
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
 }
 
 async function openComputer(page: Page, entry: string) {
   await page.goto(entry);
-  const computer = page.getByRole("list", { name: "Computers" }).getByRole("link");
-  await expect(computer).toBeVisible({ timeout: 20_000 });
-  await computer.click();
+  const computer = page
+    .getByRole("complementary", { name: "Sidebar" })
+    .locator('[data-slot="computer-branch"]')
+    .getByRole("link")
+    .first();
+  await expect(computer.or(page.locator('[data-slot="computer-surface"]'))).toBeVisible({
+    timeout: 20_000,
+  });
+  if (await computer.isVisible()) await computer.click();
 }
 
 async function waitForConnectedComputer(page: Page) {

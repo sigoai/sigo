@@ -9,7 +9,7 @@ import { routeGitHub, signInAs, startAccountSite, type AccountSite } from "./acc
 import { runLogin } from "./host-daemon-fixture.ts";
 
 // `sigo login`: real Host daemon CLI requests a device code, the user approves on the Web confirmation page,
-// and the Environment appears in "My computers" once linked to the Account.
+// and the Environment appears in Settings > Devices once linked to the Account.
 // The Service is a local Worker (Miniflare + applied migrations) with GitHub mocked. CLI polls at the 5s interval returned by the Service.
 
 let site: AccountSite | undefined;
@@ -103,14 +103,15 @@ test("signing in via GitHub then confirming the device code links the computer a
   expect(result.code, result.output).toBe(0);
   expect(result.output).toContain("This computer is linked to account Ada Lovelace");
 
-  await page.getByRole("link", { name: "View my computers" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-  const list = page.getByRole("list", { name: "Computers" });
+  await page.getByRole("link", { name: "Open Devices" }).click();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  // The isolated CLI state directory identifies this as a development instance.
+  const list = page.getByRole("list", { name: "Development" });
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("listitem")).toContainText("Studio");
   await expect(list.getByRole("listitem")).toContainText("Offline");
-  await expect(page.getByText("1 / 3 computers")).toBeVisible();
-  // "View my computers" navigates back to `/` without user_code.
+  await expect(page.getByText("1 of 3")).toBeVisible();
+  // "Open Devices" navigates back to `/` without user_code.
   expect(new URL(page.url()).pathname).toBe("/");
   expect(new URL(page.url()).searchParams.has("user_code")).toBe(false);
 });
@@ -137,11 +138,11 @@ test("reaching the computer quota warns on confirmation and CLI reports it was n
   expect(result.code, result.output).toBe(1);
   expect(result.output).toContain("Account grace has reached its computer limit (1 / 1)");
 
-  await page.getByRole("link", { name: "View my computers" }).click();
+  await page.getByRole("link", { name: "Open Devices" }).click();
   await expect(page.getByRole("list", { name: "Computers" }).getByRole("listitem")).toHaveText(
     /home-mini/,
   );
-  await expect(page.getByRole("alert")).toContainText("Computer limit reached (1 / 1)");
+  await expect(page.getByText("1 of 1")).toBeVisible();
 });
 
 test("denying on the confirmation page causes CLI to report denial and exit", async ({ page }) => {

@@ -15,7 +15,6 @@ import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { useComputerKeys } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ComputersSettings } from "./computers-settings.tsx";
-import { MyComputersPage } from "./my-computers-page.tsx";
 
 const SERVICE = new URL("https://api.sigo.test");
 const DAY_MS = 86_400_000;
@@ -78,7 +77,7 @@ function stubReleaseBuild() {
   vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
 }
 
-/** My computers starts with the Inbox of the account, which the shell owns. */
+/** Devices reads the account Inbox from the shell. */
 function WithInbox({ children }: { children: ReactNode }) {
   const inbox = useCreateAccountInbox({
     service: SERVICE,
@@ -104,22 +103,6 @@ function show(page: ReactNode) {
   });
   render(<RouterProvider router={router as never} />);
 }
-
-test("a release build leaves development instances out of My computers, but counts them", async () => {
-  stubReleaseBuild();
-  show(<MyComputersPage service={SERVICE} name="Ada" />);
-  const list = await screen.findByRole("list", { name: "Computers" });
-  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-  expect(within(list).getByText("MacBook Pro")).toBeTruthy();
-  expect(screen.getByText(/^3 \/ 3 computers/)).toBeTruthy();
-  expect(screen.queryByText(/development/i)).toBeNull();
-});
-
-test("a development build shows them with their label", async () => {
-  show(<MyComputersPage service={SERVICE} name="Ada" />);
-  const list = await screen.findByRole("list", { name: "Computers" });
-  expect(within(list).getByText("MacBook Pro (main)")).toBeTruthy();
-});
 
 test("Settings lists them under Development, where an offline one can be removed", async () => {
   stubReleaseBuild();

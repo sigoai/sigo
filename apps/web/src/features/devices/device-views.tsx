@@ -61,7 +61,7 @@ function BrowserIcon() {
   );
 }
 
-/** Bare 15px computer icon for My computers rows (DeskDevices, decision 0134: no tile). */
+/** Bare 15px computer icon for computer rows (DeskDevices, decision 0134: no tile). */
 export function ComputerIcon() {
   return (
     <svg

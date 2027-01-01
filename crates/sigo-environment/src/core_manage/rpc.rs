@@ -129,7 +129,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
                 Trailer::error(
                     StatusCode::Unavailable,
                     codes::UNAVAILABLE,
-                    "Could not resolve this Computer's origin. Refresh My computers to try again.",
+                    "Could not resolve this Computer's origin. Refresh the computer list in Settings > Devices.",
                 )
             })?;
         let (host_key, development_label) = match origin {

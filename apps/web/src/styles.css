@@ -55,7 +55,7 @@
     padding: 48px 24px;
     margin: auto;
   }
-  /* Account page column widths and spacing follow the WebPair and WebEnvironments boards (content width 360 / 880). */
+  /* Account page column widths and spacing follow the WebPair board (content width 360 / 880). */
   main[data-layout="sign-in"] {
     max-width: 392px;
     padding: 104px 16px 48px;
@@ -662,8 +662,7 @@
   background: var(--surface-pane);
   box-shadow: 0 0 0 0.5px var(--line);
 }
-[data-slot="desktop-page-card"]
-  :is(.workspaces-view, .workbench-cover, [data-slot="my-computers"]) {
+[data-slot="desktop-page-card"] :is(.workspaces-view, .workbench-cover) {
   flex: 1;
   padding: 0;
   background: transparent;

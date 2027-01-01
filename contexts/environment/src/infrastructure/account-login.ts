@@ -49,7 +49,7 @@ export type LoginOutcome =
 
 export interface LoginOptions extends DeviceConfirmation {
   service: URL;
-  /** Display name shown in "My computers", typically the hostname. */
+  /** Display name shown in the computer list, typically the hostname. */
   name: string;
   origin: ReportedEnvironmentOrigin;
 }
@@ -83,7 +83,7 @@ export interface LinkOptions {
   /** Account Bearer session token; used only for this registration and never persisted. */
   bearer: string;
   stateDirectory: string;
-  /** Display name shown in "My computers", typically the hostname. */
+  /** Display name shown in the computer list, typically the hostname. */
   name: string;
   origin: ReportedEnvironmentOrigin;
   signal?: AbortSignal;
@@ -216,7 +216,7 @@ export interface TokenLoginOptions {
   /** Personal access token (ADR-0050); used only for this registration, never persisted and never signed out. */
   token: string;
   stateDirectory: string;
-  /** Display name shown in "My computers", typically the hostname. */
+  /** Display name shown in the computer list, typically the hostname. */
   name: string;
   origin: ReportedEnvironmentOrigin;
   signal?: AbortSignal;

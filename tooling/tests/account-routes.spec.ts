@@ -108,12 +108,13 @@ test("in-app links preserve the self-hosted service query param", async ({ page 
 
   await page.goto(deviceUrl(site, "ABCD2345").href);
   await expect(page.getByRole("heading", { name: "Device code expired" })).toBeVisible();
-  await page.getByRole("link", { name: "View my computers" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await page.getByRole("link", { name: "Open Devices" }).click();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
   let url = new URL(page.url());
   expect(url.pathname).toBe("/");
   expect(url.searchParams.get("service")).toBe(service);
 
+  await page.getByRole("button", { name: "Close Settings" }).click();
   await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
   url = new URL(page.url());

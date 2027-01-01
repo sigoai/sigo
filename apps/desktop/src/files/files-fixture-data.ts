@@ -42,7 +42,7 @@ export const SAMPLE_MARKDOWN_CONTENT = [
   "",
   "## Environment",
   "A place where terminals run. Use Environment in architecture, domain and API concepts. The user-facing name is Computer.",
-  "- My computers",
+  "- Settings > Devices",
   "- This computer",
   "- Computer offline",
   "",

@@ -1103,14 +1103,6 @@
           "state": {
             "platform": "web"
           },
-          "what": "Closing the page while an answer is held asks first and then does not send it (decision 0173 sends it)",
-          "reason": "A browser cannot promise that a request leaves while its page closes, and an answer that may have arrived is worse than one that did not. The card is still there when the page opens again.",
-          "ticket": "SIGO-1281"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
           "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
           "reason": "Design Decision 0272 settles it and is not built yet. The foot becomes the one of Desktop: the person, then Tasks and Settings."
         },
@@ -1129,14 +1121,6 @@
           "what": "Spaces have no create button in the sidebar and no context menu",
           "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
           "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The address / opens My computers, and the logo in the sidebar leads to it",
-          "reason": "Design Decision 0272 settles it and is not built yet. It has no home page: first use is the board WebFirstUse.",
-          "ticket": "SIGO-1276"
         },
         {
           "state": {
@@ -2318,7 +2302,7 @@
       "target": {
         "component": "apps/web/src/features/account/sign-in-page.tsx#LoginPage"
       },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
+      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to first use, stays signed in on reload, and invalidates session on sign out",
       "status": "implemented",
       "exceptions": [
         {
@@ -2427,68 +2411,6 @@
       },
       "fixture": "e2e:tooling/tests/account-exists.spec.ts#A refused provider leads to the account's own sign-in and can then be added",
       "status": "partial"
-    },
-    {
-      "board": "WebEnvironments",
-      "state": {
-        "state": "remove|removeFailed"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/computers/remove-computer.tsx#RemoveComputerDialog"
-      },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web My computers removes an offline computer after confirming and refuses a stale list without removing it",
-      "status": "implemented"
-    },
-    {
-      "board": "WebEnvironments",
-      "state": {
-        "state": "list|offline|empty"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/computers/my-computers-page.tsx#MyComputersPage"
-      },
-      "fixture": "e2e:tooling/tests/accounts.spec.ts#Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "offline"
-          },
-          "what": "An offline Computer with a local snapshot offers Open snapshot beside Remove",
-          "reason": "The offline row predates durable Computer snapshots. Opening a saved view leaves the offline status and removal affordance visible.",
-          "ticket": "SIGO-761"
-        }
-      ],
-      "legacyDeviations": [
-        {
-          "what": "The header 'Add computer' action button, per-computer 'N needs you' attention capsule, core/terminal count metadata, and 'Awaiting approval' row state are not yet implemented on Web",
-          "reason": "Relay's AccountEnvironments payload only exposes online state, latencyMs, linkedAt, and lastSeenAt without E2E terminal metadata, and Web has no dedicated Add computer flow yet; visual 0055/0056 alignment preserves existing behavior",
-          "ticket": "SIGO-315"
-        }
-      ]
-    },
-    {
-      "board": "WebEnvironments",
-      "state": {
-        "state": "menu|approval|add|addServer|slow|failed"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started"
-    },
-    {
-      "board": "WebEnvironments",
-      "state": {
-        "state": "loading"
-      },
-      "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/computers/my-computers-pending.tsx#MyComputersPending"
-      },
-      "fixture": "manual:verify-web",
-      "status": "implemented"
     },
     {
       "board": "WebFirstUse",
@@ -5737,7 +5659,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useAgentsSection"
       },
       "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
       "status": "partial"
@@ -16666,7 +16588,7 @@
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Tasks and waits in a card, until its Task is opened or answered",
       "exceptions": [
         {
           "state": {
@@ -16699,7 +16621,7 @@
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Workspaces and waits in one card until opened or withdrawn",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Tasks and waits in one card until opened or withdrawn",
       "exceptions": [
         {
           "state": {

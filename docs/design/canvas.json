@@ -195,14 +195,6 @@
       "x": 470,
       "y": 1260
     },
-    "WebEnvironments.dc.html": {
-      "expand": "fill",
-      "h": 900,
-      "title": "Web · My computers",
-      "w": 1440,
-      "x": 0,
-      "y": 4688
-    },
     "WebPair.dc.html": {
       "expand": "fill",
       "h": 900,
@@ -1562,7 +1554,6 @@
     "DeskNewTerminal.dc.html",
     "DeskWorktrees.dc.html",
     "DeskDevices.dc.html",
-    "WebEnvironments.dc.html",
     "WebFirstUse.dc.html",
     "DeskStateEmptyWork.dc.html",
     "DeskStatePanes.dc.html",

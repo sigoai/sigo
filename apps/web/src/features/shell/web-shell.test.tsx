@@ -2,6 +2,7 @@ import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import type { EnvironmentOrigin } from "@sigo/relay/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -47,6 +48,7 @@ function renderAt(
   queryClient.setQueryData(accountQueryKeys.session(SERVICE), ADA);
   if (listLoaded)
     queryClient.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments });
+  queryClient.setQueryData(workspacesQueryKeys.list(SERVICE), []);
   const separator = path.includes("?") ? "&" : "?";
   const history = createMemoryHistory({
     initialEntries: [`${path}${separator}service=${encodeURIComponent(SERVICE)}`],
@@ -77,9 +79,11 @@ beforeEach(() => {
     vi.fn(() => Promise.reject(new TypeError("offline"))),
   );
   localStorage.clear();
+  localStorage.setItem(`sigo-account:${SERVICE}`, "token");
 });
 
 afterEach(() => {
+  localStorage.clear();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.mocked(deviceKeyEnvironments).mockResolvedValue([]);
@@ -166,7 +170,7 @@ test.each([
     { kind: "computer", environmentId: MAC },
   );
   const router = renderAt("/", environments);
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Choose a computer to open" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
 });
 
@@ -180,7 +184,7 @@ test("a release build leaves development instances out of the sidebar and does n
   const router = renderAt("/", [developmentMac(), computer(VPS, "Attic")]);
   const groups = within(await sidebar()).getAllByRole("group");
   expect(groups.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic"]);
-  expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "Choose a computer to open" })).toBeVisible();
   expect(router.state.location.pathname).toBe("/");
 });
 

@@ -1,11 +1,4 @@
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,7 +7,7 @@ import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { sidebarOf } from "./web-shell-page.ts";
@@ -105,15 +98,12 @@ test.afterAll(async () => {
 
 const tell = (agent: string, command: string) =>
   appendFileSync(join(agents, `${agent}.in`), `${command}\n`);
-const typed = (agent: string) => readFileSync(join(agents, `${agent}.typed`), "utf8");
 
 const inboxOf = (page: Page) => sidebarOf(page).locator('[data-slot="sidebar-inbox"]');
 const group = (page: Page, label: string) =>
   inboxOf(page).getByRole("region", { name: label, exact: true });
 const row = (page: Page, agent: string) =>
   inboxOf(page).locator('[data-slot="inbox-row"]').filter({ hasText: agent });
-const card = (page: Page, agent: string) =>
-  page.getByRole("list", { name: "Needs you" }).getByRole("listitem", { name: agent });
 
 function access(computer: LinkedEnvironment) {
   const listed = runSigoCapture(computer.env, ["device", "list", "--json"]);
@@ -134,16 +124,6 @@ async function openComputer(page: Page, computer: LinkedEnvironment) {
     .getByRole("link")
     .first()
     .click();
-}
-
-async function openHome(page: Page) {
-  await page.evaluate(() => {
-    for (const key of Object.keys(localStorage)) {
-      if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
-    }
-  });
-  await page.goto(site.entry);
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
 }
 
 /** A signed-in browser on the first page that two computers trust, because the person opened both. */
@@ -241,79 +221,26 @@ test("a browser away for eight days follows the computers that still trust its k
   await page.context().close();
 });
 
-test("agents of every trusted computer appear live, and one is answered on the first page", async ({
+test("the sidebar shows an agent asking on another computer and opens its terminal", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
-  await page.evaluate(() => Reflect.set(window, "__samePage", true));
   await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4);
-  await expect(page.locator('[data-slot="home-inbox"]')).toContainText("Nothing needs you");
+  await expect(group(page, "Needs you")).toHaveCount(0);
 
   tell("alpha", "done");
   await expect(group(page, "Done").locator('[data-slot="inbox-row"]')).toContainText("alpha");
   tell("delta", "ask");
-  await expect(card(page, "delta")).toBeVisible({ timeout: 20_000 });
-  await expect(card(page, "delta")).toContainText("Run this command?");
-  await expect(card(page, "delta")).toContainText("touch probe.txt");
-  await expect(group(page, "Needs you").locator('[data-slot="inbox-row"]')).toContainText("delta");
-  await expect(group(page, "Needs you")).toContainText("1");
-
-  const yes = card(page, "delta").getByRole("button", { name: "Yes, run command" });
-  await yes.click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(card(page, "delta")).toBeVisible();
-  await page.waitForTimeout(6_000);
-  expect(typed("delta")).toBe("");
-
-  await yes.click();
-  // The answer is not lost when another page comes in front while it can still be taken back.
-  await sidebarOf(page).getByRole("link", { name: "Tasks", exact: true }).click();
-  await expect(page.getByText('Answered "Yes, run command"')).toBeVisible();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("\r");
-  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(3);
-  await expect(page.getByText('Answered "Yes, run command"')).toHaveCount(0);
-  expect(typed("delta")).toBe("\r");
-  expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
-  // Following Inboxes asked the third computer for nothing.
-  expect(access(guarded).pending).toEqual([]);
-
-  // What the computer cannot read as a question is answered in the chat, on the agent's own screen.
-  await openHome(page);
-  tell("delta", "unclear");
-  await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
-  await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
-  await card(page, "delta").getByRole("button", { name: "Open" }).click();
+  const waiting = group(page, "Needs you");
+  await expect(waiting).toContainText("delta", { timeout: 20_000 });
+  await expect(waiting).toContainText("1");
+  await expect(row(page, "delta")).toHaveAttribute("title", /Run this command/);
+  await row(page, "delta").click();
   await expect(page).toHaveURL(/layoutTab=delta-tab/);
+  await expect(row(page, "delta")).toHaveAttribute("aria-current", "page");
+  expect(access(guarded).pending).toEqual([]);
   tell("delta", "working");
-  await page.context().close();
-});
-
-test("a question answered at the keyboard gives way to the next one, which the late answer does not reach", async ({
-  browser,
-}) => {
-  const page = await openBrowser(browser);
-  tell("delta", "chain");
-  await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
-  // The page holds an answer before it sends it, so the keyboard is first although it comes second.
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
-    terminal: addresses.get("delta"),
-    keys: ["2"],
-  });
-  expect(pressed.error).toBeUndefined();
-  await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
-  const before = typed("delta");
-
-  await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
-  await expect(page.getByText(/^(Answered|Sending) "Yes, run command"/)).toHaveCount(0, {
-    timeout: 20_000,
-  });
-  expect(typed("delta")).toBe(before);
-
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}\r`);
+  await expect(group(page, "Working")).toContainText("delta");
   await page.context().close();
 });
 
