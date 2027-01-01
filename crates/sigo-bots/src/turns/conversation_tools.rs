@@ -10,10 +10,10 @@ pub(super) use search::RECALL;
 use serde_json::Value;
 use sigo_types::id::{BotId, TurnId};
 
-use super::TurnEngine;
 use super::provider::{BrainToolSpec, ModelToolCall, ResolvedBrainTarget};
 use super::store::{TITLE_CHARS, ToolExecutionResult, TurnRecord};
 use super::tools::ExecutedToolOutcome;
+use super::{TurnEngine, TurnReply};
 use crate::ConversationKind;
 use crate::presets::truncate_preview;
 
@@ -56,6 +56,16 @@ fn answered(text: impl Into<String>, is_error: bool) -> ExecutedToolOutcome {
 }
 
 impl TurnEngine {
+    /// What [`Self::step_tools`] gives a coding plan in every turn of Main or a Side conversation that
+    /// answers the owner.
+    pub(super) fn owner_session_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
+        let mut specs = self.turn_tools(kind, TurnReply::Always, false);
+        if kind == ConversationKind::SIDE {
+            specs.push(name_tool());
+        }
+        specs
+    }
+
     /// The tools of one model step. A Side conversation offers its name to the first turn that
     /// the Bot answers. A coding plan reads its tools once for a session, so there every turn of
     /// a Side conversation has the tool, and the call decides.

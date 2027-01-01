@@ -306,8 +306,7 @@ impl TurnEngine {
         preapproved_call_id: Option<ToolCallId>,
     ) {
         let _lease = self.core.activity.acquire_lease();
-        let bot_id = initial_turn.bot_id.clone();
-        let turn_id = initial_turn.id.clone();
+        let (bot_id, turn_id) = (initial_turn.bot_id.clone(), initial_turn.id.clone());
         let started_at = initial_turn.started_at;
 
         let conversation = &initial_turn.conversation_id;
@@ -417,6 +416,7 @@ impl TurnEngine {
                             &pictures,
                             is_in_conversation(&turn, kind),
                         )),
+                        codex: Arc::clone(&self.core.codex),
                     },
                     epoch,
                     (&turn, kind),
@@ -871,9 +871,10 @@ impl TurnEngine {
 
             // If a resumed delta session failed because the provider's CLI session is missing
             // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
-            if request.mode_delta
-                && !retried_after_resume_error
+            // The same for a new session that was prepared and is gone.
+            if !retried_after_resume_error
                 && let ProviderStepOutcome::Failed(ref failure) = step_outcome
+                && (request.mode_delta || failure.failure_code == super::adapters::SESSION_LOST)
                 && !failure.is_quota_exhausted
                 && failure.failure_code != "auth_failed"
                 && is_session_resume_failure(failure)

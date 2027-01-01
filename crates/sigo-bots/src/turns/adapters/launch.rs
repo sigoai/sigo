@@ -100,10 +100,10 @@ pub(super) fn provider_command(
             MCP_TOKEN_ENV.to_owned(),
             bridge.token.expose_secret().to_owned(),
         );
-        env.insert(
-            "SIGO_MCP_CONFIG".to_owned(),
-            bridge.config_path.to_string_lossy().into_owned(),
-        );
+        if let Some(path) = &bridge.config_path {
+            let path = path.to_string_lossy().into_owned();
+            env.insert("SIGO_MCP_CONFIG".to_owned(), path);
+        }
     }
 
     let mut cmd = Command::new(executable_path);
