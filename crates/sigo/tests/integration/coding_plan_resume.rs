@@ -727,7 +727,7 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
 case "$*" in *--no-session-persistence*)
-  cat > /dev/null
+  read -r prompt
   echo '{{"type":"result","result":"{{\"summary\":\"They talked about latency.\",\"constraints\":[]}}"}}'
   exit 0 ;;
 esac

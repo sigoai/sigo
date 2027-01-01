@@ -279,7 +279,7 @@ async fn a_cli_that_stays_after_its_answer_does_not_hold_it_up() {
     fs::write(
         &executable,
         r#"#!/bin/sh
-cat >/dev/null
+read -r message
 echo '{"type":"result","session_id":"s","result":"Done at once."}'
 sleep 60
 "#,

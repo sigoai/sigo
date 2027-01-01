@@ -50,7 +50,7 @@ One English run of `Work` on 1 January 2027, with the same CLI and model, to see
 
 - **It is no measure of the summary alone.** The Bot called tools 16 to 19 times before each answer. The commit also has the search through the history (SIGO-1574), which the baseline did not have.
 - **`Fail` has no run with a real model.** The CLI ended with an error of its own at its questions. The suite in CI shows with a scripted CLI that nothing is lost there.
-- **A finished summary could count as one that took too long.** In an earlier try Claude Code had written its answer after 7 seconds and did not exit for minutes, twice in a row. Sigo now takes the answer two seconds after the event that ends the turn. Some of the three summaries over 30 seconds in the baseline may have had the same reason; their runs did not record it.
+- **A finished summary could count as one that took too long.** In an earlier try Claude Code had written its answer after 7 seconds and did not exit for minutes, twice in a row. Sigo now takes the answer with the event that ends the turn. Some of the three summaries over 30 seconds in the baseline may have had the same reason; their runs did not record it.
 
 ## What it does not show
 
