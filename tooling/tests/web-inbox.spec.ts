@@ -377,7 +377,7 @@ test("a browser with a key and a copy, but no trust any more, shows no agents an
 
   await page.goto(site.entry);
   await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
-  await expect(inboxOf(page).getByText("It no longer trusts this browser")).toBeVisible({
+  await expect(sidebarOf(page).getByRole("group", { name: "attic" })).toContainText("No access", {
     timeout: 20_000,
   });
   await expect(inboxOf(page).getByText("delta")).toHaveCount(0);

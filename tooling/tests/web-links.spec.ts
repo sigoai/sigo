@@ -213,7 +213,13 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
     .toContain("THIS-IS-right");
 
   // The terminal that the person chooses here is the one that a refresh and the back button show.
-  await page.locator('[data-pane-id="p-left"] h1').click();
+  const title = page.locator('[data-pane-id="p-left"] h1');
+  await title.click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(focusedPane(page)).toHaveAttribute("data-pane-id", "p-left");
+  await title.click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect.poll(() => screen(focusedPane(page))).toContain("THIS-IS-left");
   await page.reload();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");

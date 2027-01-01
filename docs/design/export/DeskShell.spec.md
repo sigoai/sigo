@@ -76,7 +76,7 @@ Manifest records (`docs/design/manifest.json`):
 | claudeView=chat, platform=desktop | desktop | partial | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
-| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 1 |
+| bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
 | bots=unavailable / needsFix, platform=desktop | desktop | partial | 0 |
 | inboxUnavailable=true / false, platform=desktop | desktop | partial | 0 |
 | bots=unavailable / needsFix, platform=web | web | partial | 0 |
@@ -87,12 +87,12 @@ Manifest records (`docs/design/manifest.json`):
 | accountMenu=true / false, platform=desktop | desktop | partial | 1 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 12 |
-| reach=online / offline / notApproved / noneApproved / allOffline, platform=web | web | not-started | 0 |
-| computers=other / all, platform=web | web | not-started | 0 |
-| width=narrow, sidebarOver=true / false, platform=web | web | not-started | 0 |
-| accountMenu=true / false, platform=web | web | not-started | 0 |
-| deviceWaiting=true / false, platform=web | web | not-started | 0 |
+| platform=web | web | partial | 3 |
+| reach=online / offline / notApproved / noneApproved / allOffline, platform=web | web | partial | 1 |
+| computers=other / all, platform=web | web | partial | 0 |
+| width=narrow, sidebarOver=true / false, platform=web | web | partial | 0 |
+| accountMenu=true / false, platform=web | web | partial | 0 |
+| deviceWaiting=true / false, platform=web | web | partial | 0 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |

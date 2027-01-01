@@ -153,6 +153,8 @@ function PaneBody({
     <>
       <PaneMenu
         {...menu}
+        focused={focused}
+        onFocus={() => layout.focusPane(pane.id)}
         title={title}
         renaming={renaming}
         setRenaming={setRenaming}

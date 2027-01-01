@@ -155,7 +155,7 @@ export function FirstUseApproval({
               .split("-")
               .map((part) => part.split("").join(" "))
               .join(", ")}`}
-            className="-me-[0.05em] mt-4.5 font-mono text-display-lg leading-12 font-semibold tracking-[0.05em] max-sm:text-display-sm"
+            className="-me-[0.05em] mt-4.5 font-mono text-verification-code font-semibold tracking-[0.05em] max-sm:text-display-sm"
           >
             {code}
           </span>

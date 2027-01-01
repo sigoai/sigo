@@ -68,6 +68,11 @@ test.beforeAll(async ({ browser }) => {
   });
 });
 
+test.afterEach(() => {
+  // A request left by a closed browser can interrupt the next test with a device dialog.
+  if (other && pendingRequests().length) expireRequests();
+});
+
 test.afterAll(async () => {
   await cleanUp(
     () => other?.dispose(),
@@ -245,7 +250,6 @@ test("a first-use code expires without asking a second time", async ({ page }) =
   expect(pendingRequests()).toEqual(before);
   await page.getByRole("button", { name: "Choose another computer" }).click();
   await expect(homeHeading(page)).toBeVisible();
-  expireRequests();
 });
 
 test("the sidebar switches computers, Spaces and terminals without a new page", async ({

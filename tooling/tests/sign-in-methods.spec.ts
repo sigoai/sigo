@@ -61,6 +61,7 @@ test("A Lark user can skip the suggestion, add GitHub and remove it in Settings"
       });
     });
     await page.goto(site.entry);
+    await expect(page).toHaveURL(/workspaces=/);
     await expect(page.getByText("Add another way to sign in")).toBeVisible();
     await capture("suggest");
     await page.getByRole("button", { name: "Skip" }).click();

@@ -15,7 +15,7 @@ import {
   Rows2,
   X,
 } from "lucide-react";
-import { use, useState, type ReactNode } from "react";
+import { use, useRef, useState, type ReactNode } from "react";
 
 import {
   AgentMark,
@@ -244,6 +244,8 @@ export function PaneMenu({
   children,
   title,
   agent,
+  focused,
+  onFocus,
   renaming,
   setRenaming,
   ...props
@@ -251,10 +253,13 @@ export function PaneMenu({
   children: ReactNode;
   title: string;
   agent: string | undefined;
+  focused: boolean;
+  onFocus: () => void;
   renaming: boolean;
   setRenaming: (value: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const focusedAtPress = useRef(false);
   const loan = useTerminalLoanAction(props.reference);
   const menu = { ...props, loan, onRename: () => setRenaming(true) };
   const returnFocus = (event: Event) => {
@@ -268,8 +273,15 @@ export function PaneMenu({
             <ContextMenuTrigger asChild>
               <DropdownMenuTrigger
                 // Wait until release so a drag from the title can move the pane.
-                onPointerDown={(event) => event.preventDefault()}
-                onClick={() => setOpen(!open)}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  // The drag handler can focus the pane on release before the click arrives.
+                  focusedAtPress.current = focused;
+                }}
+                onClick={(event) => {
+                  if (event.detail ? focusedAtPress.current : focused) setOpen(!open);
+                  else onFocus();
+                }}
                 aria-label="Pane menu"
                 title={title}
                 className="flex h-7.5 max-w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2 text-body text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"

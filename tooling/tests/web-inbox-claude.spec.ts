@@ -86,7 +86,7 @@ test("the sidebar opens a Claude Code permission request in Chat", async ({ brow
   const row = waiting.locator(`[data-terminal-id="${agent.address}"]`);
   await expect(row).toBeVisible({ timeout: 20_000 });
   await row.click();
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Show chat" }).click();
   const request = page.getByRole("region", { name: "Waiting for reply" });
   await expect(request).toContainText("pnpm test", { timeout: 20_000 });
   await request.getByRole("button", { name: "Yes", exact: true }).click();

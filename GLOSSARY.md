@@ -66,7 +66,7 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web workbench**:
-The workbench in a browser, opened after signing in to an account. It reaches every computer through the relay, including the one the browser runs on, so it is never a **Local workbench**. It is not a **Web surface**, and the Desktop app never hosts it ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)).
+The signed-in workbench in a browser. It uses the Desktop window layout and opens the last location, a trusted computer, Workspace Tasks or first use. It reaches every computer through the relay, including the computer the browser runs on. Desktop hosts individual **Web surfaces** and draws its workbench natively ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md), [Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)).
 _Avoid_: Browser workbench, Web terminal, Web client
 
 **Web surface**:
@@ -289,7 +289,7 @@ One rolling allowance window of an agent's vendor subscription on an environment
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `Working`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `Working`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The data behind the cross-computer list of agents and requests. Web and Desktop show it under `Agents`, with pinned agents first and groups by State or Space. The State groups are `Needs you`, `Done`, `Working` and `Idle`. Helpers appear beneath their agent. Operations to approve and waiting Local Tasks appear in `Needs you`. Workspace mentions and requests mark `Tasks`, and pending device requests mark `Settings` ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)). Mobile still calls this view `Inbox`. It includes Workspace Tasks by person and a collapsed `Snoozed` group ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Done**:
@@ -330,7 +330,7 @@ A named product operation the user can invoke on its own, registered once and re
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Computer filter**:
-The one Computer whose Spaces, agents and Bots the sidebar lists, and where Search starts, or all of them. On Desktop it starts at the Computer that Desktop runs on. On Web it starts at all Computers, because a browser sits at none of them ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md), not implemented yet). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+The one Computer whose Spaces, agents and Bots the sidebar lists, and where Search starts, or all of them. On Desktop it starts at the Computer that Desktop runs on. On Web it starts at all Computers, because a browser sits at none of them ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
 _Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
 
 **Command palette**:

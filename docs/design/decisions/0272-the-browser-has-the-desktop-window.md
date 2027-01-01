@@ -7,7 +7,7 @@ date: 2027-01-01
 
 # 0272 The browser has the window of Desktop, and no home page
 
-> 2027-01-01, decided by the owner after comparing both clients. Not built yet. Boards: [DeskShell](../DeskShell.dc.html) (`platform` = `web`, `reach`), [WebFirstUse](../WebFirstUse.dc.html) (new), [DeskDevices](../DeskDevices.dc.html) (`view` = `computer`, `computerOffline`, `waiting`), [DeskDeviceRequest](../DeskDeviceRequest.dc.html) (`platform` = `web`) and [DeskAccount](../DeskAccount.dc.html).
+> 2027-01-01, decided by the owner after comparing both clients. Implemented in SIGO-1594. Boards: [DeskShell](../DeskShell.dc.html) (`platform` = `web`, `reach`), [WebFirstUse](../WebFirstUse.dc.html) (new), [DeskDevices](../DeskDevices.dc.html) (`view` = `computer`, `computerOffline`, `waiting`), [DeskDeviceRequest](../DeskDeviceRequest.dc.html) (`platform` = `web`) and [DeskAccount](../DeskAccount.dc.html).
 
 ## Background
 
@@ -21,7 +21,7 @@ date: 2027-01-01
 ### Scope
 
 - **The whole signed-in interface is the one of Desktop**: sidebar, tab bar with `Files` and `Changes` at its end, context menus, selecting several agents, empty states, notices, and the groups and order of Settings. [0270](./0270-helpers-show-below-their-agent.md) and [0271](./0271-the-agent-that-changed-last-is-first.md) are part of it. Tasks, Projects, Documents and Bot conversations are the same pages already.
-- **One board, `DeskShell`, rules both clients**, with `platform` = `web` for the differences. `WebEnvironments` goes with the page that it draws.
+- **One board, `DeskShell`, rules both clients**, with `platform` = `web` for the differences. `DeskDevices` shows the computer list in Settings. `WebFirstUse` shows the steps before a computer opens.
 - **Not in the browser**: window controls, the menu bar, updates of the app, native menus (the same entries stand in menus of the page), and keys that the browser keeps for itself.
 - **A narrow window keeps one pane**, with the sidebar over the page (rule [M15](../rules/main-window.md)).
 
@@ -32,7 +32,7 @@ date: 2027-01-01
   2. a Space on the trusted computer that was online most recently;
   3. the Tasks of a Workspace, for people who have no computer, such as colleagues who came in with Lark;
   4. the first-use page.
-- **`My computers` is gone.** Computers, quota and account deletion are in Settings. `Show in My computers` leaves the menus of Desktop. `/computers/<id>` stays for the CLI and notifications. A button that led to `My computers` leads to Devices in Settings, or goes.
+- **`My computers` is gone.** Computers, quota and account deletion are in Settings. `Show in My computers` leaves the menus of Desktop. `/computers/<id>` stays for the CLI and notifications. Settings opens Devices directly from the computer links that need it.
 - **First use keeps the shell and the sidebar and has one next step.** The sidebar offers neither `New Bot` nor the `+` of Spaces, because there is no computer for them:
   - No computer is linked: `Get Sigo for Mac`, with the command for a server in small text below.
   - No computer has approved this browser: the list of computers. Choosing one sends the request, and the code and where to approve it show in place. Once approved, a Space opens by itself.
@@ -42,8 +42,8 @@ date: 2027-01-01
 ### Sidebar
 
 - **Same structure, order, words and empty states**: Bots, Spaces, Agents, and at the foot the person, Tasks and Settings as in [0268](./0268-a-device-that-waits-stands-in-the-middle.md). The menu of the person has `Account` and `Sign out`. `Add phone…` is not in it, because a computer makes that code.
-- **Intentional difference: the filter starts at all computers**, because a browser sits at none of them. The choice is kept. Every computer has its real name, and none is `This computer`.
-- **Every computer is listed.** The one in use is open, also while it is offline; every other one is folded and shows who waits. What a person opens or folds still wins, and the only listed computer stays open ([0212](./0212-the-sidebar-lists-one-computer.md)). This holds for both clients, so Desktop changes: today it folds the one in use when it goes offline. `Agents` lists the agents of every connected computer.
+- **Intentional difference: the filter starts at all computers**, because a browser sits at none of them. The choice is kept for this account and Service. Every computer has its real name, and none is `This computer`.
+- **Every linked computer is listed in Devices.** Release builds keep development computers there unless opened explicitly. The sidebar lists the other computers and the ones opened explicitly. The one in use is open, also while it is offline; every other one is folded and shows who waits. What a person opens or folds still wins, and the only listed computer stays open ([0212](./0212-the-sidebar-lists-one-computer.md)). This holds for both clients. On Desktop the Space in front stays open while its computer is offline. `Agents` lists the agents of every connected computer.
 - **Every computer for which this browser holds a device key is tried quietly in the background.** This never causes a request. One that has not approved the browser says `Not approved`. Cloud computers cost while they are connected, so they connect only when opened.
 - **An offline computer stays listed** with its last known content, which can be read and not operated.
 - **`Agents` takes the place of `Inbox`.** Agents, operations to approve and Local Tasks that wait are in `Needs you`. A mention or a request in a Workspace is the red dot on Tasks. A device that waits for approval is the red dot on Settings, which then opens Devices.
@@ -54,7 +54,9 @@ date: 2027-01-01
 
 - **Structure as on Desktop, without `General`.** Devices is a page of its own in the menu, after Keyboard. Account holds Sign-in methods, Plan and Personal access tokens, with `Delete account…` behind `⋯`.
 - **Devices lists the computers and the quota.** Development ones are a group of their own, so the number adds up.
-- **A computer opens its own page**: which phones and browsers can reach it, approve, revoke, its approval policy, sign out of it, remove it. Devices of several computers are never on one list, because access belongs to one computer.
+- **Each computer has its own page.** A trusted browser can see the phones and browsers with access, decide pending requests, revoke other devices, change the approval policy and sign out. An offline computer can be removed from the account. Devices of several computers are never on one list, because access belongs to one computer.
+- **Restoring a revoked device requires local owner access (P4).** On the computer, use `sigo device list` and `sigo device restore`. The browser can only see trusted devices and pending requests.
+- **Space icons follow separately.** The browser assigns a mark to each Space. The computer will own that choice under [ADR-0134](../../adr/0134-the-computer-owns-the-space-icon.md) (SIGO-1605).
 
 ## Rationale
 
@@ -79,4 +81,4 @@ P1 decides: a person who knows one client knows the other, and the first thing t
 
 ## Corresponding check rules
 
-- Rules [M3, M4 and M11](../rules/main-window.md) and [D9, D13](../rules/dialogs.md), checked by eye.
+- Rules [M3, M4, M11 and M15](../rules/main-window.md) and [D9, D13](../rules/dialogs.md), checked by eye.

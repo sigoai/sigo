@@ -915,17 +915,7 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "bots": "localOffline",
-            "platform": "desktop"
-          },
-          "what": "An offline computer that is in use is folded",
-          "reason": "Design Decision 0272 keeps it open, and it is not built yet."
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -1087,72 +1077,9 @@
           "state": {
             "platform": "web"
           },
-          "what": "There are no right-rail tools, and a dropped pane is at its new place at once instead of moving there",
-          "reason": "docs/client-capabilities.md plans the rail for the Web. Without the move, a drop resizes each program once.",
-          "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "A button beside + starts an agent, and the menu of a tab has Rename, Move and Close only",
-          "reason": "The browser has no New terminal dialog yet, and it keeps the shortcuts for new and closed tabs to itself.",
-          "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
-          "reason": "Design Decision 0272 settles it and is not built yet. The foot becomes the one of Desktop: the person, then Tasks and Settings."
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
-          "reason": "Design Decision 0272 settles it and is not built yet. Until then everything that waits on any computer comes together in this section.",
-          "ticket": "SIGO-1281"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "Spaces have no create button in the sidebar and no context menu",
-          "reason": "The page of a computer has New Space. Renaming, moving and closing Spaces are not part of SIGO-1280.",
-          "ticket": "SIGO-1280"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "A closed sidebar leaves a 44px strip with its button above the page",
-          "reason": "The widths follow rule M15 (1080px and 820px). The tabs of a Space share that line with the button; pages without tabs have their own title row under it.",
-          "ticket": "SIGO-1276"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "A folded computer or section has no tail of dots (rule M18)",
-          "reason": "The state of agents reaches the browser with SIGO-1281. Until then nothing says that something in it works or waits.",
-          "ticket": "SIGO-1281"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
           "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
-          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons). ADR-0134 gives them to the computer of the Space and is not built yet.",
-          "ticket": "SIGO-1276"
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "The red dot of the folded sidebar's button counts what Workspaces ask, not agents (rule M15)",
-          "reason": "SIGO-1281 adds the agents.",
-          "ticket": "SIGO-1281"
+          "reason": "ADR-0134 assigns the icon to the computer in SIGO-1605. Until then the browser chooses a mark locally.",
+          "ticket": "SIGO-1605"
         },
         {
           "state": {
@@ -1168,13 +1095,6 @@
           },
           "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
           "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
-        },
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "Spaces has no filter by computer, and a computer that did not answer in the last seven days is not listed",
-          "reason": "Design Decision 0272 settles it and is not built yet."
         }
       ]
     },
@@ -1185,8 +1105,21 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "reach": "noneApproved"
+          },
+          "what": "First use shows the computer chooser in the main pane.",
+          "reason": "DeskShell shows the frame. WebFirstUse draws the chooser that opens inside it (0272)."
+        }
+      ]
     },
     {
       "board": "DeskShell",
@@ -1195,8 +1128,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/web-inbox.spec.ts#filtering the sidebar hides an agent but keeps its notice after a reload"
     },
     {
       "board": "DeskShell",
@@ -1206,8 +1142,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#a narrow window shows one pane, and the sidebar opens over it"
     },
     {
       "board": "DeskShell",
@@ -1216,8 +1155,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-web"
     },
     {
       "board": "DeskShell",
@@ -1226,8 +1168,11 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/new-device-approval.spec.ts#Escape leaves Settings marked while another trusted browser can still answer"
     },
     {
       "board": "MainUndoClose",
@@ -2418,8 +2363,11 @@
         "state": "noComputer|choose|waiting|declined|expired"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/computers/first-use.tsx#FirstUse"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/web-shell.spec.ts#only choosing a computer asks it, and approving the code opens its Space"
     },
     {
       "board": "DeskAddPhone",
@@ -2486,8 +2434,11 @@
         "computer": "mac|server"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/devices/device-request-dialog.tsx#DeviceRequestDialog"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/new-device-approval.spec.ts#a trusted browser compares the code and approves without a reload"
     },
     {
       "board": "DeskAccount",
@@ -2755,7 +2706,7 @@
         {
           "state": {
             "platform": "web",
-            "requireApproval": "true|false"
+            "requireApproval": "true"
           },
           "what": "The current browser is marked and has no Revoke action. Restoring revoked devices uses the CLI on the computer",
           "reason": "The Trusted device service only lists trusted devices and pending requests. The local owner can see and restore revoked devices."
@@ -2786,7 +2737,17 @@
         "component": "apps/web/src/features/devices/computer-devices.tsx#ComputerDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "view": "newDevice"
+          },
+          "what": "The current browser is marked and has no Revoke action. The list omits Revoked.",
+          "reason": "The local owner can list and restore revoked devices on the computer. A trusted browser can revoke other devices (0272)."
+        }
+      ]
     },
     {
       "board": "DeskDevices",
@@ -2868,7 +2829,7 @@
           "reason": "The Trusted device service only lists trusted devices and pending requests. The local owner can see and restore revoked devices."
         }
       ],
-      "fixture": "manual:verify-web"
+      "fixture": "e2e:tooling/tests/web-devices-settings.spec.ts#each computer manages its own devices, policy, approvals and sign-out"
     },
     {
       "board": "DeskPalette",

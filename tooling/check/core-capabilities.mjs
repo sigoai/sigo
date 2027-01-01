@@ -24,8 +24,9 @@ export const CORE_CAPABILITIES = {
     Web: [
       spec(
         "web-inbox",
-        "agents of every trusted computer appear live, and one is answered on the first page",
+        "the sidebar shows an agent asking on another computer and opens its terminal",
       ),
+      spec("web-inbox-claude", "the sidebar opens a Claude Code permission request in Chat"),
     ],
     Mobile: [
       mobile(

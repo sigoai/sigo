@@ -65,8 +65,12 @@ test("Devices links a server by code and refreshes the quota", async ({ page }) 
   await settings.getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Server without a screen…" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a server without a screen" });
+  await expect(dialog.getByLabel("Code")).toBeFocused();
   await dialog.getByLabel("Code").fill("bad");
-  await dialog.getByRole("button", { name: "Add server" }).click();
+  const add = dialog.getByRole("button", { name: "Add server" });
+  const shortcut = process.platform === "darwin" ? "Meta+Enter" : "Control+Enter";
+  await expect(add).toHaveAttribute("aria-keyshortcuts", shortcut);
+  await dialog.getByLabel("Code").press(shortcut);
   await expect(dialog.getByRole("alert")).toContainText("No server shows this code");
   await dialog.getByLabel("Code").fill(code.slice(0, 4) + "-" + code.slice(4));
   await dialog.getByRole("button", { name: "Add server" }).click();

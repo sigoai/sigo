@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=noComputer / choose / waiting / declined / expired | web | not-started | 0 |
+| state=noComputer / choose / waiting / declined / expired | web | partial | 0 |
 
 State screenshots (run `pnpm design:render WebFirstUse` into `docs/design/export/WebFirstUse/`, 2×, not committed):
 
