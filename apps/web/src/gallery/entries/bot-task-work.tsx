@@ -1,3 +1,4 @@
+import { createOutgoingMessages } from "@sigo/bots/client";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 // oxlint-disable-next-line sigo/no-test-doubles -- The Gallery is a development page; production bundles leave it out.
@@ -49,7 +50,9 @@ const WORK_ROWS = [
 ];
 
 /** A computer that knows one conversation about a Task, and what Claude Code did on it. */
+const OUTGOING = createOutgoingMessages();
 export const TARGET: BotActionTarget = {
+  outgoing: () => OUTGOING,
   environmentId: IRIS.environmentId,
   environmentKey: "gallery",
   snapshots: {

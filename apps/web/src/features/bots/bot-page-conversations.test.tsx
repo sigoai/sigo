@@ -2,8 +2,13 @@
 // the real client, against a computer that keeps the conversations.
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
-import type { BotConversationSummary, BotDecisionCardView } from "@sigo/bots/contract";
-import { createBotComputer, sideConversation } from "@sigo/bots/testing";
+import type {
+  BotConversationItem,
+  BotConversationSummary,
+  BotDecisionCardView,
+} from "@sigo/bots/contract";
+import { createBotComputer, sideConversation, type TestBotComputer } from "@sigo/bots/testing";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -11,6 +16,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { createAppRouter } from "../../router.tsx";
 import { resolveEnvironmentSession } from "../environment/environment-context.ts";
+import { forgetBotOutgoing } from "./bot-outgoing-storage.ts";
 import { iris } from "./testing/iris.ts";
 
 vi.mock("../environment/device-key.ts", async (original) => ({
@@ -32,6 +38,8 @@ const bot = {
   needsYouCount: 0,
   inProgressCount: 0,
 };
+/** Where this browser keeps what the computer has not confirmed. */
+const OUTGOING = `sigo:bot-outgoing:v1:${encodeURIComponent(SERVICE)}:${MAC}:${bot.id}`;
 const refunds = sideConversation("side_refunds", { title: "Refunds", lastActivityAt: 3000 });
 const coupons = sideConversation("side_coupons", { title: "Coupons", lastActivityAt: 4000 });
 
@@ -50,19 +58,40 @@ const question = (
   ...more,
 });
 
+const unanswered = (id: string, message: BotConversationItem): BotDecisionCardView => ({
+  id,
+  botId: bot.id,
+  conversationId: message.conversationId,
+  kind: "error",
+  status: "pending",
+  version: 1,
+  createdAt: 1000,
+  updatedAt: 1000,
+  payload: {
+    title: "Codex stopped before answering",
+    summary: "Codex exited with code 1 before its first reply.",
+    cause: "model",
+    retryItemId: message.id,
+  },
+});
+
 function openPage(
   search: Readonly<Record<string, string>> = {},
   {
     sides = [refunds, coupons],
     cards = [],
     of = bot,
+    before,
   }: {
     readonly sides?: readonly BotConversationSummary[];
     readonly cards?: readonly BotDecisionCardView[];
     readonly of?: typeof bot;
+    /** What the computer has before the page opens. */
+    readonly before?: (computer: TestBotComputer) => void;
   } = {},
 ) {
   const computer = createBotComputer(of, sides, cards);
+  before?.(computer);
   const { client } = resolveEnvironmentSession({
     service: new URL(SERVICE),
     environmentId: MAC,
@@ -132,6 +161,7 @@ const newConversation = async () => {
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn());
+  forgetBotOutgoing({ kind: "service", origin: SERVICE });
   localStorage.clear();
   localStorage.setItem(`sigo-account:${SERVICE}`, "token");
   vi.mocked(fetch).mockImplementation(() => new Promise<Response>(() => undefined));
@@ -162,33 +192,183 @@ test("an address with a decision and another conversation stays at that conversa
   expect(page.conversation()).toBe(coupons.id);
 });
 
-test("a failed send keeps both that message and a newer draft", async () => {
+const bubbles = () => [...document.querySelectorAll('[data-slot="bot-user-message"]')];
+const bubble = (words: string) => bubbles().find((each) => each.textContent === words);
+const line = () => document.querySelector('[data-slot="bot-message-line"]')?.textContent;
+const operations = (computer: TestBotComputer) =>
+  computer.asked("SendBotMessage").map((input) => input["operationId"]);
+
+test("a message stands in the conversation before its computer answers, and stays one message", async () => {
   const { computer } = openPage({ conversation: refunds.id });
   await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
-  computer.failing.set("SendBotMessage", new Error("Away"));
   const release = computer.hold("SendBotMessage");
   await send("When is it paid back?");
-  await write("A second question");
+  // In the same turn of the event loop as the press.
+  expect(bubble("When is it paid back?")).toHaveAttribute("data-with-bot", "true");
+  expect(line()).toBeUndefined();
+  expect(await field()).toHaveValue("");
+  const shown = bubble("When is it paid back?");
   await act(async () => release());
-  expect(await screen.findByText("Not sent. Try again.")).toBeVisible();
-  expect(await field()).toHaveValue("When is it paid back?\nA second question");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(bubbles()).toHaveLength(1);
+  // What the computer has takes its place without a new bubble.
+  expect(bubble("When is it paid back?")).toBe(shown);
 });
 
-test("a message that failed after the owner went on is back in the conversation it was written in", async () => {
+test("two messages in a row stay in their order while the first one arrives", async () => {
   const { computer } = openPage({ conversation: refunds.id });
   await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
-  await row("Coupons");
-  computer.failing.set("SendBotMessage", new Error("Away"));
-  const release = computer.hold("SendBotMessage");
+  const first = computer.hold("SendBotMessage");
+  await send("One");
+  await send("Two");
+  const order = () => bubbles().map((each) => each.textContent);
+  expect(order()).toEqual(["One", "Two"]);
+  // They go one after the other.
+  expect(computer.asked("SendBotMessage")).toHaveLength(1);
+  const second = computer.hold("SendBotMessage");
+  await act(async () => first());
+  await waitFor(() => expect(computer.asked("SendBotMessage")).toHaveLength(2));
+  expect(order()).toEqual(["One", "Two"]);
+  await act(async () => second());
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(order()).toEqual(["One", "Two"]);
+});
+
+test("a message that the computer refuses says so, and goes again as the same one", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
+  computer.failing.set(
+    "SendBotMessage",
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.BOT_PAUSED, "paused"),
+  );
   await send("When is it paid back?");
-  await openRow("Coupons");
-  await waitFor(async () => expect(await title()).toHaveTextContent("Coupons"));
-  await write("About coupons");
+  await write("A second question");
+  await waitFor(() => expect(line()).toBe("Not sent. Iris is paused.Try againEditCancel"));
+  expect(bubble("When is it paid back?")).toHaveAttribute("data-with-bot", "false");
+  expect(await field()).toHaveValue("A second question");
+
+  computer.failing.clear();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(line()).toBeUndefined();
+  expect(bubbles()).toHaveLength(1);
+  const [first, second] = operations(computer);
+  expect(second).toBe(first);
+});
+
+test("a message whose answer was lost is found on the computer, and is there once", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
+  computer.losing.add("SendBotMessage");
+  await send("When is it paid back?");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(line()).toBeUndefined();
+  expect(bubbles()).toHaveLength(1);
+  expect(operations(computer)).toHaveLength(1);
+});
+
+test("without an answer nobody can change the message before the computer says that it is not there", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  const release = computer.hold("GetBotConversation");
+  await send("When is it paid back?");
+  await waitFor(() => expect(line()).toBe("Not sent. This computer did not reply.Try again"));
   await act(async () => release());
-  expect(await screen.findByText("Not sent. Try again.")).toBeVisible();
-  expect(await field()).toHaveValue("About coupons");
+  await waitFor(() =>
+    expect(line()).toBe("Not sent. This computer did not reply.Try againEditCancel"),
+  );
+  await write("And when?");
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(await field()).toHaveValue("When is it paid back?\nAnd when?");
+  expect(bubbles()).toHaveLength(0);
+  expect(localStorage.getItem(OUTGOING)).toBeNull();
+});
+
+test("a message that did not go is there after a reload, in the conversation it was written in", async () => {
+  const kept = {
+    operationId: "web_kept",
+    conversationId: refunds.id,
+    opensConversation: false,
+    text: "When is it paid back?",
+    attachments: [],
+    afterSeq: 0,
+    progress: { state: "not_sent", why: "refused" },
+  };
+  localStorage.setItem(OUTGOING, JSON.stringify([kept]));
+  const { computer } = openPage({ conversation: coupons.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Coupons"));
+  expect(bubbles()).toHaveLength(0);
   await openRow("Refunds");
-  await waitFor(async () => expect(await field()).toHaveValue("When is it paid back?"));
+  await waitFor(() => expect(bubble("When is it paid back?")).toBeDefined());
+  expect(line()).toBe("Not sent. This computer could not save it.Try againEditCancel");
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(operations(computer)).toEqual(["web_kept"]);
+  expect(bubbles()).toHaveLength(1);
+});
+
+test("a page that was closed while it sent finds out whether the message arrived", async () => {
+  const sending = (operationId: string, since: number) => ({
+    operationId,
+    conversationId: refunds.id,
+    opensConversation: false,
+    text: operationId,
+    attachments: [],
+    afterSeq: 0,
+    progress: { state: "sending", since },
+  });
+  localStorage.setItem(
+    OUTGOING,
+    JSON.stringify([sending("arrived", Date.now() - 60_000), sending("lost", Date.now() - 60_000)]),
+  );
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    { before: (each) => void each.wrote(refunds.id, "arrived", "turn-0", "arrived") },
+  );
+  await waitFor(() =>
+    expect(line()).toBe("Not sent. This computer did not reply.Try againEditCancel"),
+  );
+  expect(bubbles().map((each) => each.textContent)).toEqual(["arrived", "lost"]);
+  expect(operations(computer)).toEqual([]);
+});
+
+test("a first message that did not go keeps its page, and goes again into one conversation", async () => {
+  const page = openPage({ conversation: "new" });
+  await waitFor(async () => expect(await title()).toHaveTextContent("New conversation"));
+  page.computer.losing.add("SendBotMessage");
+  page.computer.failing.set("GetBotConversation", new Error("Away"));
+  await send("Plan the launch");
+  await waitFor(() => expect(line()).toBe("Not sent. This computer did not reply.Try again"));
+  page.computer.losing.clear();
+  page.computer.failing.clear();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(page.conversation()).toMatch(/^side_/));
+  await waitFor(() => expect(bubbles()).toHaveLength(1));
+  expect(page.computer.titles().filter((name) => name === "Plan the launch")).toHaveLength(1);
+});
+
+test("a turn without an answer is told under its message and not in a card", async () => {
+  const asked = createBotComputer(bot, [refunds]).wrote(refunds.id, "When is it paid back?");
+  const { computer } = openPage(
+    { conversation: refunds.id },
+    {
+      cards: [unanswered("card-failed", asked)],
+      before: (each) => void each.wrote(refunds.id, "When is it paid back?"),
+    },
+  );
+  await waitFor(() =>
+    expect(line()).toBe(
+      "No answer. Codex exited with code 1 before its first reply.Try againUse another model",
+    ),
+  );
+  expect(bubble("When is it paid back?")).toHaveAttribute("data-with-bot", "true");
+  expect(screen.queryByText("Iris did not get an answer")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() =>
+    expect(computer.asked("AnswerDecisionCard")).toMatchObject([{ cardId: "card-failed" }]),
+  );
+  expect(computer.asked("SendBotMessage")).toEqual([]);
 });
 
 test("a first message that arrives leaves the owner where they went meanwhile", async () => {

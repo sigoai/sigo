@@ -1,0 +1,77 @@
+// A message of the owner in a Bot's chat: what came with it, its words, and what became of it (decision 0272).
+import {
+  messageLook,
+  type BotConversationItem,
+  type BotMessageDelivery,
+  type MessageAction,
+  type OutgoingMessage,
+} from "@sigo/bots/contract";
+import { useMessageLate } from "@sigo/bots/headless";
+import type { ReactNode } from "react";
+import { Text, View } from "react-native";
+
+import { BotMessage } from "../ui/index.ts";
+import { BotAttachments, BotSkippedAttachments } from "./bot-attachments.tsx";
+
+/** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
+export function BotOwnerMessage({
+  item,
+  delivery,
+  onAction,
+  botId,
+  botName,
+  computerName,
+  online,
+  answering = false,
+  sight,
+}: {
+  /** The same message before and after the computer has it. */
+  readonly item: Extract<BotConversationItem, { kind: "user_message" }> | OutgoingMessage;
+  readonly delivery: BotMessageDelivery;
+  /** What was pressed in the line under it (`messageAct`). */
+  readonly onAction: (action: MessageAction) => void;
+  readonly botId: string;
+  readonly botName: string;
+  readonly computerName: string;
+  readonly online: boolean;
+  /** A turn runs in this conversation. */
+  readonly answering?: boolean;
+  /** That the model cannot see its images, below everything else. */
+  readonly sight?: ReactNode;
+}) {
+  const { text, attachments, conversationId } = item;
+  const late = useMessageLate("progress" in item ? item : undefined);
+  const said = "kind" in item ? item : undefined;
+  const chatApp = said?.source.kind === "chat_account" ? said.source.label : undefined;
+  return (
+    <View className="items-end gap-1.5">
+      <BotAttachments
+        attachments={attachments}
+        botId={botId}
+        conversationId={conversationId}
+        side="end"
+      />
+      <View className="w-full">
+        <BotMessage
+          look={messageLook(delivery, { botName, computerName, online, answering, late })}
+          onAction={onAction}
+          testID={said ? `bot-msg-user-${said.seq}` : "bot-msg-outgoing"}
+        >
+          {text}
+        </BotMessage>
+      </View>
+      {chatApp !== undefined && (
+        <Text className="mx-4 max-w-[82%] text-label text-fg-muted">
+          {`via \u2068${chatApp}\u2069`}
+        </Text>
+      )}
+      <BotSkippedAttachments
+        skipped={said?.skippedAttachments}
+        botName={botName}
+        chatApp={chatApp}
+        side="end"
+      />
+      {sight}
+    </View>
+  );
+}

@@ -8,6 +8,7 @@ import { botAttachmentTrayEntries } from "./entries/bot-attachment-tray.tsx";
 import { botAttachmentsEntries } from "./entries/bot-attachments.tsx";
 import { botFreshStartEntries } from "./entries/bot-fresh-start.tsx";
 import { botMaterialsEntries } from "./entries/bot-materials.tsx";
+import { botMessageEntries } from "./entries/bot-message.tsx";
 import { botModelSettingsEntries } from "./entries/bot-model-settings.tsx";
 import { botProposalEntries } from "./entries/bot-proposal-card.tsx";
 import { chatEntries } from "./entries/chat.tsx";
@@ -44,6 +45,7 @@ export const GALLERY: Record<GalleryId, GalleryEntry> = {
   ...addProviderEntries,
   ...botAnsweringEntries,
   ...botAttachmentsEntries,
+  ...botMessageEntries,
   ...botAttachmentTrayEntries,
   ...botFreshStartEntries,
   ...botMaterialsEntries,

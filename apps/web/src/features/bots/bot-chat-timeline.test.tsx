@@ -1,5 +1,6 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotActivityEntry, BotDocument } from "@sigo/bots/contract";
+import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -25,6 +26,9 @@ function timeline(entries: readonly BotActivityEntry[], over: Partial<TimelineMe
   };
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      onEditMessage={vi.fn()}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[

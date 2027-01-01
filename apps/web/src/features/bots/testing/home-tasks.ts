@@ -1,3 +1,4 @@
+import { createOutgoingMessages } from "@sigo/bots/client";
 import type { LocalTask } from "@sigo/bots/contract";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 
@@ -10,6 +11,7 @@ export function homeTasks(
   reply: Parameters<typeof createFakeRpcClient>[0] = () => new Promise<unknown>(() => undefined),
 ): BotHomeLocalTasks {
   const rpc = createFakeRpcClient(reply);
+  const outgoing = createOutgoingMessages();
   return {
     tasks,
     cards: [],
@@ -19,6 +21,7 @@ export function homeTasks(
     target: {
       environmentId: "env_local",
       environmentKey: "local:env_local",
+      outgoing: () => outgoing,
       rpc,
       snapshots: {
         readPresence: async () => null,

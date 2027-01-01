@@ -1,14 +1,13 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
-import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotSummary } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
 import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
-import { BotOwnerMessage, BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
 import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
-import { BotSeen } from "../../../bots/bot-seen.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
@@ -154,20 +153,14 @@ export const botChatGalleryEntry: GalleryEntry = {
   })),
 };
 
-const SEEN = createBotConversationStore("iris");
-SEEN.apply({
-  kind: "part_started",
-  revision: 1,
-  botId: "iris",
-  conversationId: "iris",
-  turnId: "now",
-  startedAt: FIXED_NOW,
-  part: { kind: "status", id: "status", status: "thinking" },
-});
-
 function Mine({ id, text }: { readonly id: string; readonly text: string }) {
   return (
     <BotOwnerMessage
+      delivery={{ state: "delivered" }}
+      onAction={noop}
+      botId="iris"
+      computerName="MacBook Pro"
+      online
       botName="Iris"
       item={{
         id,
@@ -189,7 +182,7 @@ export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
     {
-      label: "state=seen",
+      label: "state=sent",
       render: () => (
         <GalleryAttachments>
           <View className="px-[20px]">
@@ -201,7 +194,6 @@ export const botConversationGalleryEntry: GalleryEntry = {
             <BotTimelineGap />
             <View className="gap-[6px]">
               <Mine id="now" text="Now make the checkout page open faster." />
-              <BotSeen conversation={SEEN} turnId="now" />
             </View>
           </View>
         </GalleryAttachments>

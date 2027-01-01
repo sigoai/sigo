@@ -295,7 +295,9 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   shared slot of its Bot, and what holds those slots (ADR-0116).
 /// - 12: Task conversations. A `task_result` item says what a result says where the owner asked for the
 ///   Task, and a Decision card says when it is in the conversation of a Task (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 12;
+/// - 13: A message of the owner's device names the `operationId` that sent it, so that the device
+///   shows one message for both its own copy and the one that arrived (ADR-0133).
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 13;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

@@ -51,7 +51,12 @@ export {
   isModelNotReady,
   type BotsProblem,
 } from "./client/bots-errors.ts";
-export { messageOutcome, sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";
+export { sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";
+export {
+  createOutgoingMessages,
+  type OutgoingMessages,
+  type OutgoingStorage,
+} from "./client/outgoing-messages.ts";
 export {
   createUploadTray,
   isImage,

@@ -1,4 +1,8 @@
-import { createBotConversationStore, type BotConversationRead } from "@sigo/bots/client";
+import {
+  createBotConversationStore,
+  createOutgoingMessages,
+  type BotConversationRead,
+} from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDocument,
@@ -12,6 +16,7 @@ import {
   useBotConversationSubscription,
   useOwnerConversation,
 } from "@sigo/bots/headless";
+import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -33,6 +38,8 @@ vi.mock("../environment/use-open-terminal-pane.ts", () => ({
   useOpenTerminalPane: () => () => undefined,
 }));
 
+const messages = createOutgoingMessages();
+const outgoing = () => messages;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 /** Opens a menu (Radix opens on keyboard in jsdom). */
 const openMenu = (name: string) =>
@@ -217,7 +224,9 @@ describe("Tasks of a Bot", () => {
         { conversationId: "about_payment", text: "Start with the webhook." },
       ]),
     );
-    expect(field).toHaveValue("Start with the webhook.");
+    // The words leave the field and stand under it, also before the computer answers.
+    expect(field).toHaveValue("");
+    expect(screen.getByText("Start with the webhook.")).toBeVisible();
   });
 
   test("a Task that needs you leads to its card, and its result opens beside it", () => {
@@ -346,6 +355,7 @@ test("uses a warm conversation on its first render while both live transports ar
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(send, () => new ReadableStream<unknown>()),
     snapshots: {
@@ -372,7 +382,7 @@ test("uses a warm conversation on its first render while both live transports ar
     );
     seen.push(model.view.bot?.name);
     return (
-      <button type="button" onClick={() => main.send.mutate({ text: "Hello" })}>
+      <button type="button" onClick={() => void main.outgoing.say({ text: "Hello" })}>
         {model.view.bot?.name}
       </button>
     );
@@ -408,6 +418,7 @@ test("keeps the open conversation while its source changes, but never shows it f
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(
       () => new Promise<unknown>(() => undefined),
@@ -453,6 +464,7 @@ test("streams a formatted reply without rendering the timeline and announces set
   const writer = writable.getWriter();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(
       () => new Promise<unknown>(() => undefined),
@@ -737,6 +749,9 @@ test("a chat label is isolated below its message and device messages have no lab
   const label = "\u05d0\u05d1 (Chat)";
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      onEditMessage={vi.fn()}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[

@@ -213,7 +213,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
       }),
     }),
   );
-  expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+  expect(byTestID(root, "chat-field-input").props.value).toBe("");
 
   // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
   const said = (conversationId: string, text: string) => ({
@@ -253,11 +253,12 @@ it("reads and replies in the original hit without sending a draft after reconnec
   expect(textOf(root.container)).toContain("Yesterday's changes");
   expect(textOf(root.container)).toContain("And today's changes");
   expect(textOf(root.container)).not.toContain("Said in the Main conversation");
-  expect(textOf(root.container)).toContain("Not sent. Check your connection and try again.");
-  // The words outlive the page, as those of the chat with the Bot do.
+  expect(textOf(root.container)).toContain("Not sent. Studio did not reply.");
+  // The message outlives the page.
   act(() => root.unmount());
   const again = render(page(true));
-  expect(byTestID(again, "chat-field-input").props.value).toBe("More detail");
+  expect(textOf(again.container)).toContain("More detail");
+  expect(textOf(again.container)).toContain("Not sent. Studio did not reply.");
 
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
     canceled: false,

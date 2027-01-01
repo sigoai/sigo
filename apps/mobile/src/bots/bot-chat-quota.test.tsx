@@ -1,4 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { createOutgoingMessages } from "@sigo/bots/client";
 import type { BotConversationItem, BotModelReadiness, NewBotCard } from "@sigo/bots/contract";
 import { newBotCard } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
@@ -42,7 +43,9 @@ vi.mock("../ui/index.ts", async () => ({
   Sheet: () => null,
 }));
 const computer = vi.hoisted(() => ({ plans: [] as CodingPlanReadiness[] }));
+const messages = createOutgoingMessages();
 const target = {
+  outgoing: () => messages,
   snapshots: { readPresence: vi.fn(), readConversation: vi.fn(), readArchivePage: vi.fn() },
   environmentKey: "env-key",
   environmentId: "env-mac",
@@ -448,7 +451,7 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
     expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Or say what to change");
     type(root, "Only on Mondays");
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledWith({ text: "Only on Mondays" });
+    expect(conversation.current.outgoing.say).toHaveBeenCalledWith({ text: "Only on Mondays" });
     expect(conversation.current.answerCard).not.toHaveBeenCalled();
     await press(root, "Show full text");
     expect(textOf(root.container)).toContain(responsibility);

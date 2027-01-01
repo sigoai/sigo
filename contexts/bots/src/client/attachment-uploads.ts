@@ -79,7 +79,7 @@ export function attachmentUploads(
     const request = { botId, conversationId, operationId, name, data };
     const attachment = await putBotAttachment(rpc, request, cut.signal);
     if (signal.reason === "taken_out") discard(attachment.id);
-    return { savedAs: attachment.id, isImage: attachment.kind.type === "image" };
+    return { savedAs: attachment.id, isImage: attachment.kind.type === "image", attachment };
   }
 
   /**

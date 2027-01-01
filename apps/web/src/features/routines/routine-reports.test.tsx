@@ -1,4 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { noOutgoing } from "@sigo/bots/testing";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -34,6 +35,9 @@ test("Main links just the report first line in time order, skipping quiet hits",
   };
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      onEditMessage={vi.fn()}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[

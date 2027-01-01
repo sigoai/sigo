@@ -1,6 +1,7 @@
 import { NEW_BOT_CONVERSATION, localTaskHome, workOfConversation } from "@sigo/bots/contract";
-import { decisionTarget, waitingAsks, type LocalTaskCard } from "@sigo/bots/headless";
+import { asksInCard, decisionTarget, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
@@ -19,23 +20,19 @@ import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { BotConversationsPage } from "./bot-conversations-page.tsx";
 import { useBotDraft, useBotDrafts } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
-import { BOT_HOME_TITLES, botHomeTab, type BotHomeRequest } from "./bot-home-view.ts";
+import { BOT_HOME_TITLES, botHomeTab } from "./bot-home-view.ts";
 import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotPageConversation } from "./bot-page-conversation.tsx";
 import { BotPageGate } from "./bot-page-gate.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
-import { answerProblemOf, botPresence, isFirstPage } from "./bot-page-state.ts";
-import type { BotPanelHost } from "./bot-panel-host.ts";
+import { answerProblemOf, botPresence, isFirstPage, type BotPageProps } from "./bot-page-state.ts";
 import { botStanding } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
 import { useTaskWorkPeek } from "./task-work-peek.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
-import {
-  useBotPageConversation,
-  type BotConversationAddress,
-} from "./use-bot-page-conversation.ts";
+import { useBotPageConversation } from "./use-bot-page-conversation.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
@@ -47,18 +44,6 @@ import { useLivePreview } from "./use-live-preview.ts";
 export function BotPage(props: BotPageProps) {
   // Another Bot is another page: nothing typed or chosen for one may reach the other.
   return <OneBotPage key={`${props.environmentId}:${props.botId}`} {...props} />;
-}
-
-interface BotPageProps {
-  readonly environmentId: string;
-  readonly botId: string;
-  /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
-  readonly panelHost?: BotPanelHost | undefined;
-  readonly request?: BotHomeRequest | undefined;
-  /** What a link, such as the one in a chat app, asks the person to decide. */
-  readonly decision?: string | undefined;
-  /** Where the shell keeps which conversation is open. Without it the page keeps that itself. */
-  readonly address?: BotConversationAddress | undefined;
 }
 
 function OneBotPage({ environmentId, botId, panelHost, request, decision, address }: BotPageProps) {
@@ -199,7 +184,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   // Each Local Task is shown where the owner asked for it.
   const sideId = open.kind === "side" ? open.id : undefined;
   const here = workOfConversation(aside ? sideId : bot.ownerConversationId, localTasks, view);
-  const asks = waitingAsks(aside ? standing.sideCards : standing.mainCards, here.cards, {
+  const asks = asksInCard(aside ? standing.sideCards : standing.mainCards, here.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
@@ -335,6 +320,12 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               timelineRef,
               linked: linked?.key,
               items,
+              outgoing: owner.outgoing,
+              onEditMessage(text) {
+                setComposerDraft((current) => withTextBack(current, text));
+                composerRef.current?.focus();
+              },
+              onRetryCard: handlers.handleRetry,
               activeTurn,
               waits: standing.waits,
               conversation,
@@ -382,7 +373,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
                 answerDecision.isPending ||
                 replyDecision.isPending ||
                 // The first message opens the conversation, and a second one waits for it.
-                (open.kind === "new" && owner.send.isPending),
+                (open.kind === "new" && owner.outgoing.sending),
               answerProblem: answerProblemOf(answerDecision, asks[0]?.key),
               skills,
               draft: composerDraft,

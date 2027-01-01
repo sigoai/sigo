@@ -2,7 +2,7 @@
 // real client, against a computer that keeps the conversations.
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { createBotComputer, sideConversation } from "@sigo/bots/testing";
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, Fragment, useLayoutEffect, useState, type ReactNode } from "react";
@@ -324,30 +324,72 @@ it("opens a conversation with its first message, and leaves none behind when not
   expect(app.rows()).toHaveLength(2);
 });
 
-it("keeps what is typed while the first message is on its way, and gives the words back when it did not leave", async () => {
+/** The line under a message. */
+const line = (app: { readonly top: () => Root }) =>
+  shows(app.top(), "bot-message-line") ? textOf(byTestID(app.top(), "bot-message-line")) : "";
+const times = (app: { readonly top: () => Root }, words: string) =>
+  textOf(app.top().container).split(words).length - 1;
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+it("shows a first message at once, and sends it again as the same one when its answer was lost", async () => {
   const computer = createBotComputer(bot);
   const start = openBotConversation(openBotFromHome(onBots, { ref }), {
     ref,
     conversation: NEW_BOT_CONVERSATION,
   });
   const app = await phone(computer, start);
-  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.losing.add("SendBotMessage");
+  computer.failing.set("GetBotConversation", new Error("Away"));
   await app.write("退款怎么算?");
   await app.pressLabel("Send");
-  expect(app.field().value).toBe("退款怎么算?");
-  expect(textOf(app.top().container)).toContain("Not sent.");
+  expect(app.field().value).toBe("");
+  expect(times(app, "退款怎么算?")).toBe(1);
+  expect(line(app)).toBe("Not sent. MacBook did not reply.");
+  computer.losing.clear();
   computer.failing.clear();
 
-  const release = computer.hold();
-  await app.pressLabel("Send");
   await app.write("And two cards?");
-  release();
-  await settle();
+  await app.tap("bot-message-try_again");
   // The same message, sent again, opens one conversation.
   const [first, again] = computer.asked("SendBotMessage");
   expect(again).toEqual(first);
   expect(app.title()).toBe("退款怎么算?");
+  expect(times(app, "退款怎么算?")).toBe(1);
   expect(app.field().value).toBe("And two cards?");
+});
+
+it("says what a message waits for from the third second on, and nothing once it arrived", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  const release = computer.hold("SendBotMessage");
+  await app.write("When is it paid back?");
+  // No time passes: the field waits for no picture.
+  await act(async () => void byTestID(app.top(), "chat-field-send").props.onPress());
+  expect(times(app, "When is it paid back?")).toBe(1);
+  expect(line(app)).toBe("");
+  await pass(2900);
+  expect(line(app)).toBe("");
+  await pass(200);
+  expect(line(app)).toBe("Waits for MacBook.");
+  release();
+  await settle();
+  expect(line(app)).toBe("");
+  expect(times(app, "When is it paid back?")).toBe(1);
+});
+
+it("keeps a refused message with its reason, and gives its words back to change them", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  computer.failing.set(
+    "SendBotMessage",
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.BOT_PAUSED, "paused"),
+  );
+  await app.write("When is it paid back?");
+  await app.pressLabel("Send");
+  expect(line(app)).toBe("Not sent. Iris is paused.");
+  await app.tap("bot-message-edit");
+  expect(line(app)).toBe("");
+  expect(app.field().value).toBe("When is it paid back?");
 });
 
 it("keeps a draft in each conversation", async () => {

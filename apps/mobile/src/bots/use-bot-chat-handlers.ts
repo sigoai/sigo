@@ -1,11 +1,6 @@
-// Sends what is written and answered in a Bot's chat. What did not leave comes back into the field, and nothing is sent
-// again by itself (rule A14).
-import {
-  isAttachmentGone,
-  isModelNotReady,
-  messageOutcome,
-  type MessageOutcome,
-} from "@sigo/bots/client";
+// Sends what is written and answered in a Bot's chat. A message that did not go stands in the chat and says so, an answer
+// comes back into the field, and nothing is sent again by itself (rule A14, decision 0272).
+import type { MessageOutcome } from "@sigo/bots/client";
 import {
   memoryWithout,
   type BotDecisionAnswer,
@@ -65,12 +60,14 @@ export function useBotChatHandlers(
     }
   }
 
-  const say = (message: BotMessageInput): Promise<MessageOutcome> =>
-    messageOutcome(conversation.sendMessage(message), (error) => {
+  async function say(message: BotMessageInput): Promise<MessageOutcome> {
+    const outcome = await conversation.outgoing.say(message);
+    if (outcome === "attachments_gone") {
       giveBack(message.text);
-      // A message refused for a model that is not ready adds nothing; the card above the field says why.
-      if (!isModelNotReady(error)) setProblem({ text: messageNotSent(error) });
-    });
+      setProblem({ text: ATTACHMENTS_GONE });
+    }
+    return outcome;
+  }
 
   /** The words stay in the field until its pictures are there. */
   async function send(text: string): Promise<void> {
@@ -104,12 +101,8 @@ export function useBotChatHandlers(
     forgetting.current = false;
   }
 
-  return { problem, setProblem, answerCard, replyCard, send, stop, forget };
+  return { problem, setProblem, giveBack, answerCard, replyCard, send, stop, forget };
 }
 
-/** The connection is no part of it when the computer answered that it has lost what was uploaded. */
-export function messageNotSent(error: unknown): string {
-  return isAttachmentGone(error)
-    ? "Not sent. Try again."
-    : "Not sent. Check your connection and try again.";
-}
+/** The computer has lost what was uploaded, and it is uploaded again. */
+export const ATTACHMENTS_GONE = "Not sent. Try again.";

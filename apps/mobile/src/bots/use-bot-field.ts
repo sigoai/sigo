@@ -45,6 +45,7 @@ export function useBotField({
   function forget() {
     setDraft("");
     botPictureTrays.forgetBot(bot);
+    target.outgoing(bot.botId).forget();
   }
   return { draft, setDraft, pictures, voice, forget };
 }

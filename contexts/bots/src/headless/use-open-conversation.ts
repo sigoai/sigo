@@ -86,7 +86,14 @@ export function useOpenConversation(
   // a computer that is known to be away says that there is none.
   if (open?.kind === "gone" && !streaming && !target.avoidWake)
     open = { kind: "unknown", id: open.id };
-  const [newId, setNewId] = useState(() => `side_${newUuid()}`);
+  // A first message that did not go stands on the page of the new conversation again.
+  const [newId, setNewId] = useState(
+    () =>
+      target
+        .outgoing(botId)
+        .store.getState()
+        .find(({ opensConversation }) => opensConversation)?.conversationId ?? `side_${newUuid()}`,
+  );
 
   // An answer can come after the owner went to another conversation, or left the page.
   const stands = useRef<string>(undefined);
@@ -102,11 +109,14 @@ export function useOpenConversation(
   else if (open.kind === "side") place = { id: open.id, source: "own" };
   else if (open.kind === "new") place = { id: newId, source: "new" };
   // What this device keeps of the conversation, for when the computer is away.
-  const kept =
+  const savedSide =
     open?.kind === "side" && read?.source === "snapshot"
       ? read.snapshot.sideConversations.find(({ id }) => id === place.id)
       : undefined;
-  const saved: BotConversationContent | undefined = kept && { items: kept.items, activeTurn: null };
+  const saved: BotConversationContent | undefined = savedSide && {
+    items: savedSide.items,
+    activeTurn: null,
+  };
   const owner = useOwnerConversation(target, botId, conversation, place, {
     online,
     newOperationId,
@@ -119,16 +129,37 @@ export function useOpenConversation(
       if (stands.current === NEW_BOT_CONVERSATION) onOpened(id);
     },
   });
+  const kept =
+    streaming && conversationList.length
+      ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
+      : undefined;
+  useForgetOutgoing(target, botId, kept);
   return {
     open,
     owner,
     list: conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)],
     working,
-    kept:
-      streaming && conversationList.length
-        ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
-        : undefined,
+    kept,
   };
+}
+
+/** A Side conversation that was deleted takes the words with it that never reached it. */
+function useForgetOutgoing(
+  target: BotActionTarget,
+  botId: string,
+  kept: readonly string[] | undefined,
+): void {
+  const ids = kept?.join("\n");
+  const forget = useEffectEvent((there: ReadonlySet<string>) => {
+    const outgoing = target.outgoing(botId);
+    for (const { operationId, conversationId, opensConversation } of outgoing.store.getState())
+      // The conversation of a Task or of a Routine is in no list.
+      if (conversationId.startsWith("side_") && !opensConversation && !there.has(conversationId))
+        outgoing.remove(operationId);
+  });
+  useEffect(() => {
+    if (ids !== undefined) forget(new Set(ids.split("\n")));
+  }, [ids]);
 }
 
 /** Leaves a conversation that the Bot does not have, or no longer has. */

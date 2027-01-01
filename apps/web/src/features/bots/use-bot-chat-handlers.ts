@@ -1,4 +1,4 @@
-import { isModelNotReady, messageOutcome, type MessageOutcome } from "@sigo/bots/client";
+import type { MessageOutcome } from "@sigo/bots/client";
 import {
   memoryWithout,
   type BotAutonomyLevel,
@@ -9,6 +9,7 @@ import {
   type BotMessageInput,
   type BotSummary,
   type MemoryReceipt,
+  type UnansweredCard,
 } from "@sigo/bots/contract";
 import type { OwnerConversation } from "@sigo/bots/headless";
 import { withTextBack } from "@sigo/conversations/client";
@@ -41,7 +42,7 @@ interface UseBotChatHandlersOptions {
   readonly activeTurn: BotChatController["view"]["activeTurn"];
   readonly conversation: BotChatController;
   /** Sends and stops in the conversation that is open. */
-  readonly owner: Pick<OwnerConversation, "send" | "stop">;
+  readonly owner: Pick<OwnerConversation, "outgoing" | "stop">;
   readonly routines: BotChatRoutines;
   readonly navigate: ReturnType<typeof useNavigate>;
   readonly timelineRef: { readonly current: BotTimelineHandle | null };
@@ -54,10 +55,12 @@ interface UseBotChatHandlersOptions {
 
 export interface BotChatHandlers {
   readonly handleStop: () => void;
-  /** Says itself that a message did not go in, and gives its words back. */
+  /** The message stands in the conversation, and says itself when it did not go. */
   readonly handleSend: (message: BotMessageInput) => Promise<MessageOutcome>;
   /** Answers the question of the Bot with words. */
   readonly handleReplyCard: (cardId: string, text: string) => void;
+  /** Asks the model once more about a message that got no answer. */
+  readonly handleRetry: (card: UnansweredCard) => void;
   readonly handleAnswerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly handleUpdateAutonomy: (autonomyLevel: BotAutonomyLevel) => void;
   readonly handleShowTask: (taskId: string) => void;
@@ -111,13 +114,26 @@ export function useBotChatHandlers({
     );
   }
 
-  function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
-    // Callbacks of `mutate` are dropped once another conversation is open. The promise is not.
-    return messageOutcome(owner.send.mutateAsync(message), (error) => {
+  async function handleSend(message: BotMessageInput): Promise<MessageOutcome> {
+    timelineRef.current?.jumpToLatest();
+    const outcome = await owner.outgoing.say(message);
+    if (outcome === "attachments_gone") {
       giveBack(message.text);
-      // The card at the bottom shows what is missing, from the readiness that the refusal streams (decision 0122).
-      if (!isModelNotReady(error)) toast.error("Not sent. Try again.");
-    });
+      toast.error("Not sent. Try again.");
+    }
+    return outcome;
+  }
+
+  function handleRetry({ id, version }: UnansweredCard) {
+    conversation.answerDecision.mutate(
+      {
+        cardId: id,
+        expectedVersion: version,
+        answer: { decision: "retry" },
+        deviceLabel: "This computer",
+      },
+      { onError: () => toast.error("Not sent. Try again.") },
+    );
   }
 
   function handleAnswerCard(card: BotDecisionCardView, answer: BotDecisionAnswer) {
@@ -231,7 +247,10 @@ export function useBotChatHandlers({
     conversation.deleteBot.mutate(undefined, {
       onSuccess() {
         setComposerDraft("");
-        if (bot) forgetBotWork({ environmentId, botId: bot.id });
+        if (bot) {
+          forgetBotWork({ environmentId, botId: bot.id });
+          conversation.target.outgoing(bot.id).forget();
+        }
         toast.success(`Deleted ${bot?.name ?? "Bot"}`);
         void navigate({ to: "/" });
       },
@@ -245,6 +264,7 @@ export function useBotChatHandlers({
     handleStop,
     handleSend,
     handleReplyCard,
+    handleRetry,
     handleAnswerCard,
     handleUpdateAutonomy,
     handleShowTask,

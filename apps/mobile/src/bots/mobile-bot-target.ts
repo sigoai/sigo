@@ -1,6 +1,7 @@
 import type { BotActionTarget } from "@sigo/bots/headless";
 
 import { relayConnectionFor } from "../environment/relay.ts";
+import { botOutgoing } from "./bot-outgoing.ts";
 import {
   fetchMobileDecryptedArchivePage,
   fetchMobileDecryptedPresence,
@@ -14,6 +15,7 @@ export function mobileBotTarget(service: URL, environmentId: string): BotActionT
     environmentKey: connection.id,
     environmentId,
     rpc: connection.rpc,
+    outgoing: (botId) => botOutgoing.of(service.origin, environmentId, botId),
     snapshots: {
       readPresence: () => fetchMobileDecryptedPresence(service, environmentId),
       readConversation: (botId) => fetchMobileDecryptedReadSnapshot(service, environmentId, botId),
