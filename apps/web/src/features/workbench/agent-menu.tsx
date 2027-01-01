@@ -3,7 +3,7 @@ import { AGENT_PRESETS, type AgentPreset, type TerminalLaunch } from "@sigo/layo
 import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 import { GitBranch, Plus, Square, SquareTerminal } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import {
   AgentMark,
@@ -20,6 +20,7 @@ import {
 import { EmptyPage } from "../../ui/patterns/empty-page.tsx";
 import { environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useAfterMenu } from "../files/use-after-menu.ts";
 import { useShortcutHint } from "../keyboard/shortcuts.ts";
 import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { NewTerminal, NAMES } from "./new-terminal.tsx";
@@ -106,7 +107,7 @@ export function AgentMenu({
   const [dialog, setDialog] = useState<"terminal" | "new" | "open">();
   const [open, setOpen] = useState(false);
   const scratchKey = useShortcutHint("toggle-scratch");
-  const chosen = useRef(false);
+  const { after, onCloseAutoFocus } = useAfterMenu();
   const found = useInstalledAgents(coreId, open);
   const missing = (preset: AgentPreset) => found?.[preset] === "missing";
   const presets = [
@@ -128,13 +129,10 @@ export function AgentMenu({
           align="start"
           onCloseAutoFocus={(event) => {
             if (dialog) event.preventDefault();
-            if (!chosen.current) return;
-            chosen.current = false;
-            event.preventDefault();
-            scratch.toggle();
+            onCloseAutoFocus(event);
           }}
         >
-          <DropdownMenuItem onSelect={() => onStart("shell")}>
+          <DropdownMenuItem onSelect={after(() => onStart("shell"))}>
             <SquareTerminal aria-hidden="true" />
             Terminal
           </DropdownMenuItem>
@@ -145,7 +143,7 @@ export function AgentMenu({
               <DropdownMenuItem
                 key={preset}
                 disabled={missing(preset)}
-                onSelect={() => onStart(preset)}
+                onSelect={after(() => onStart(preset))}
               >
                 <AgentMark
                   agent={preset}
@@ -165,8 +163,7 @@ export function AgentMenu({
           <DropdownMenuItem
             disabled={!scratch.open && scratch.unavailable !== undefined}
             title={scratch.unavailable}
-            // After the menu is gone, which would take the keyboard from the sheet.
-            onSelect={() => (chosen.current = true)}
+            onSelect={after(scratch.toggle)}
           >
             <SquareTerminal aria-hidden="true" className="size-4" />
             <span className="flex-1">

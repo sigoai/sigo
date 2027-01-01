@@ -1,4 +1,6 @@
+import { createTestQueryClient } from "@sigo/state/testing";
 import { NO_INBOX_MARK, type InboxEntry } from "@sigo/terminals/contract";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -69,7 +71,11 @@ test("a range includes visible helpers and their menu acts on the whole selectio
     routeTree: createRootRoute({ component: Agents }),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  render(<RouterProvider router={router} />);
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
   const first = await screen.findByRole("link", { name: /alpha/ });
   const last = screen.getByRole("link", { name: /beta/ });
   const nested = screen.getByRole("link", { name: /helper/ });

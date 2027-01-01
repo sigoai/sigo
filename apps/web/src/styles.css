@@ -806,12 +806,12 @@
   top: calc(var(--spacing) * 11);
 }
 /* The Files rail is a card level with the panes, below the row of the tabs (DeskFiles board). */
-.workbench-shell[data-right-rail] .workbench-right-rail-track {
-  padding-top: calc(var(--spacing) * 11);
+.workbench-shell[data-right-rail]:not([data-right-rail-overlay]) .workbench-right-rail-track {
+  /* The tab strip spans the rail. Its buttons must receive clicks above the card. */
+  margin-top: calc(var(--spacing) * 11);
 }
 .workbench-shell[data-right-rail][data-right-rail-overlay="true"] .workbench-right-rail-track {
   top: calc(var(--spacing) * 11);
-  padding-top: 0;
   background: transparent;
   box-shadow: none;
 }
